@@ -48,6 +48,30 @@ struct BrowserTabGroupingTests {
     #expect(browser.tabs.first?.id == first.id)
   }
 
+  @Test("Dropping on a loose tab groups the pair at the target's position")
+  func groupByDroppingOnLooseTab() throws {
+    _ = NSApplication.shared
+    let workspace = BrowserWorkspace()
+    let source = workspace.open(page("source"), in: session, openedBy: .user)
+    let firstLoose = workspace.open(page("first"), in: session, openedBy: .user)
+    let target = workspace.open(page("target"), in: session, openedBy: .user)
+    let lastLoose = workspace.open(page("last"), in: session, openedBy: .user)
+    let browser = workspace.browser(for: session)
+
+    browser.setPinned(source.id, true)
+    browser.groupTab(source.id, with: target.id)
+
+    let group = try #require(browser.group(of: target.id))
+    #expect(browser.members(of: group.id).map(\.id) == [target.id, source.id])
+    #expect(browser.sidebarItems.map(\.id) == [
+      .tab(firstLoose.id), .group(group.id), .tab(lastLoose.id),
+    ])
+    #expect(!source.isPinned)
+
+    browser.groupTab(lastLoose.id, with: target.id)
+    #expect(browser.group(of: lastLoose.id) == nil)
+  }
+
   @Test("The ticket's links gather in its group, first after the pinned tabs")
   func ticketLinks() async throws {
     _ = NSApplication.shared
@@ -128,8 +152,12 @@ struct BrowserTabGroupingTests {
     let workspace = BrowserWorkspace(stateStore: store)
     let browser = await workspace.restoredBrowser(for: session)
     #expect(browser.tabs.map(\.id) == [one.id, two.id, loose.id])
-    #expect(browser.groups == [group])
-    #expect(browser.persisted.groups == [group])
+    // Written before #666, the group had no number: it takes the session's first one.
+    var numbered = group
+    numbered.number = 1
+    #expect(browser.groups == [numbered])
+    #expect(browser.persisted.groups == [numbered])
+    #expect(browser.persisted.nextGroupNumber == 2)
     #expect(browser.persisted.tabs.map(\.groupID) == [group.id, group.id, nil])
   }
 
@@ -142,6 +170,8 @@ struct BrowserTabGroupingTests {
       URL(string: "about:blank#b")!, in: session, openedBy: .user, activate: false, from: a.id)
     let browser = workspace.browser(for: session)
     let group = try #require(browser.group(of: a.id))
+    // Not named yet, the agent reads « Group N », as the sidebar shows it (#666).
+    #expect(group.displayName == "Group 1")
     browser.renameGroup(group.id, to: "Review")
 
     let result = await workspace.run(tool: "tabs_list", arguments: [:], session: session)
