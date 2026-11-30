@@ -51,7 +51,9 @@ never sent anywhere. Transcripts are never modified.
 ### What a transcript says is not trusted
 
 It holds what a repository, a web page or an MCP server made the agent write. Only `http`,
-`https` and `mailto` links are links; no remote image is loaded (an image is a link to itself); no
+`https` and `mailto` links open their URL. Local Markdown links are clickable too, but only reveal
+the target in Finder, never launch it; relative paths use the session working directory and line
+references are removed before revealing the file. No remote image is loaded (an image is a link to itself); no
 HTML is interpreted. The file a diff names is shown in the Finder, never opened: opening an
 application or a `.command` an agent was made to write would run it. A command's output is kept to 32 KiB (its start and its end), a diff to 2,000
 lines per file and 500 drawn; `originalFile` and base64 images are never decoded into the model.

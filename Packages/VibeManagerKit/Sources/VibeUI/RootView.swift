@@ -2541,6 +2541,9 @@ extension View {
   /// the links SwiftUI draws — a table's cells, a tool's address — go through `openURL`.
   func conversationLinks(of id: SessionID, in model: AppModel) -> some View {
     let links = ConversationLinks(
+      workingDirectory: model.sessions.first(where: { $0.id == id })
+        .flatMap { RestartSession.workingDirectoryPath(of: $0) }
+        .map { URL(fileURLWithPath: $0, isDirectory: true) },
       open: { [weak model] url, gesture in model?.openLink(url, from: id, gesture: gesture) },
       hasWebView: { [weak model] in model?.hasWebView(id) ?? false })
     return
