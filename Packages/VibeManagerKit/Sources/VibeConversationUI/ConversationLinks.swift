@@ -16,6 +16,7 @@ public struct ConversationLinks: Sendable {
     hasWebView: @escaping @MainActor @Sendable () -> Bool
   ) {
     self.workingDirectory = workingDirectory
+    // Opens outside: stores the session link router; no URL is opened here.
     self.open = open
     self.hasWebView = hasWebView
   }
@@ -30,6 +31,7 @@ public struct ConversationLinks: Sendable {
       return
     }
     let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+    // Opens outside: web and mail URLs use the session link router; local targets returned above.
     open(url, .click(alternate: flags.contains(.option)))
   }
 
@@ -46,6 +48,7 @@ public struct ConversationLinks: Sendable {
   @MainActor
   func perform(_ action: LinkMenuAction, on url: URL) {
     if let gesture = action.gesture {
+      // Opens outside: uses the session link router, which rejects executable URL schemes.
       open(url, gesture)
     } else {
       LinkPasteboard.copy(url)
