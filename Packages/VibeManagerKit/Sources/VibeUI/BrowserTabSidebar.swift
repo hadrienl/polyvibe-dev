@@ -89,7 +89,7 @@ struct BrowserTabSidebarOverlay: View {
           BrowserTabSidebar(model: model, workspace: workspace, browser: browser)
             .frame(width: Self.width(in: proxy.size.width))
             .frame(maxHeight: .infinity)
-            .background(.regularMaterial)
+            .background(Color(nsColor: .windowBackgroundColor))
             // Alone in an overlay, a Divider lies flat across the middle: in an HStack it
             // stands up as the sidebar's edge.
             .overlay(alignment: .trailing) { HStack(spacing: 0) { Divider() } }
@@ -154,7 +154,12 @@ struct BrowserTabSidebar: View {
   let browser: SessionBrowser
   @State private var highlighted: SidebarRow?
   @State private var dragged: SidebarDragged?
+  @State private var dragLocation: CGPoint?
+  @GestureState private var isDragging = false
   @State private var mark: SidebarMark?
+  @State private var dropFrames: [SidebarTarget: CGRect] = [:]
+  @State private var dropViewport: CGSize = .zero
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var renaming: BrowserTabGroupID?
   @FocusState private var hasKeyboard: Bool
 
@@ -178,6 +183,27 @@ struct BrowserTabSidebar: View {
             endDropZone
           }
           .padding(8)
+          .background(SidebarDragAutoscroll(direction: dragScrollDirection).allowsHitTesting(false))
+        }
+        .coordinateSpace(name: SidebarDropFrames.coordinateSpace)
+        .onGeometryChange(for: CGSize.self, of: \.size) { dropViewport = $0 }
+        .onPreferenceChange(SidebarDropFrames.self) { frames in
+          dropFrames = frames
+          if let dragged, let dragLocation {
+            mark = dropDestination(dragged, at: dragLocation)
+          }
+        }
+        .overlay(alignment: .topLeading) {
+          ZStack(alignment: .topLeading) {
+            insertionIndicator
+            if let dragLocation, let dragged {
+              dragPreview(dragged)
+                .position(x: dragLocation.x, y: dragLocation.y)
+            }
+          }
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+          .clipped()
         }
         .onChange(of: highlighted) { _, row in
           if let row { proxy.scrollTo(row) }
@@ -225,9 +251,16 @@ struct BrowserTabSidebar: View {
       highlighted = .group(previous)
       hasKeyboard = true
     }
-    .clearsWhenDragEnds(dragged != nil || mark != nil) {
-      dragged = nil
-      mark = nil
+    .task(id: collapsedDropGroup) { [group = collapsedDropGroup] in
+      guard let group else { return }
+      do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+      guard collapsedDropGroup == group else { return }
+      withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+        browser.setCollapsed(group, false)
+      }
+    }
+    .onChange(of: isDragging) { _, active in
+      if !active { clearDrag() }
     }
     .onAppear {
       highlighted = browser.activeTab.map { .tab($0.id) }
@@ -261,7 +294,6 @@ struct BrowserTabSidebar: View {
           .fill(mark?.target == .pinned ? Color.accentColor.opacity(0.2) : .clear)
       )
       .accessibilityAddTraits(.isHeader)
-      .onDrop(of: [.text], delegate: dropDelegate(.pinned) { _ in .into })
 
       // Empty, it is where a tab is dropped to pin it.
       if pinned.isEmpty {
@@ -276,12 +308,12 @@ struct BrowserTabSidebar: View {
               .foregroundStyle(
                 mark?.target == .pinned ? Color.accentColor : Color.secondary.opacity(0.4))
           )
-          .onDrop(of: [.text], delegate: dropDelegate(.pinned) { _ in .into })
       }
       ForEach(pinned) { row($0) }
     }
     .padding(6)
     .background(BrowserTabBlockBackground(isLit: false))
+    .sidebarDropFrame(.pinned)
   }
 
   /// The loose tabs that come right after a block — the pinned group, or a group.
@@ -327,17 +359,7 @@ struct BrowserTabSidebar: View {
         rename: { browser.renameGroup(group.id, to: $0) }
       )
       .id(SidebarRow.group(group.id))
-      .onDrag {
-        dragged = .group(group.id)
-        return NSItemProvider(object: BrowserTabGroupDrag.text(for: group.id) as NSString)
-      }
-      .onDrop(
-        of: [.text],
-        delegate: dropDelegate(.group(group.id)) { y in
-          if case .group = dragged { return y > 14 ? .after : .before }
-          return .into
-        }
-      )
+      .simultaneousGesture(dragGesture(for: .group(group.id)), including: renaming == group.id ? .subviews : .all)
       .contextMenu { groupMenu(group) }
       .accessibilityActions { groupActions(group) }
 
@@ -349,6 +371,8 @@ struct BrowserTabSidebar: View {
     .background(BrowserTabBlockBackground(isLit: highlighted == .group(group.id)))
     // A plain container: its header is the heading VoiceOver reads (#666).
     .accessibilityElement(children: .contain)
+    .opacity(dragged == .group(group.id) ? 0.35 : 1)
+    .sidebarDropFrame(.group(group.id))
     .padding(.top, sidebarBlockGap)
   }
 
@@ -404,13 +428,8 @@ struct BrowserTabSidebar: View {
     Color.clear
       .frame(height: 40)
       .frame(maxWidth: .infinity)
-      .overlay(alignment: .top) {
-        if mark?.target == .end {
-          Capsule().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 6)
-        }
-      }
       .contentShape(Rectangle())
-      .onDrop(of: [.text], delegate: dropDelegate(.end) { _ in .into })
+      .sidebarDropFrame(.end)
       .accessibilityHidden(true)
   }
 
@@ -421,19 +440,15 @@ struct BrowserTabSidebar: View {
       tab: tab, browser: browser, model: model,
       isActive: browser.activeTab?.id == tab.id,
       isHighlighted: highlighted == .tab(tab.id),
-      mark: mark?.target == .tab(tab.id) ? mark?.place : nil,
+      isGroupingTarget: mark == SidebarMark(target: .tab(tab.id), place: .into),
       activate: { activate(tab.id) },
       close: { close(tab.id) }
     )
     .id(SidebarRow.tab(tab.id))
-    .modifier(BrowserTabSidebarRowDrag(tab: tab, dragged: $dragged))
-    .onDrop(
-      of: [.text],
-      delegate: dropDelegate(.tab(tab.id)) { y in
-        // Dropped on the ticket's, a tab becomes the first pinned one: after it, always.
-        tab.isPinnedTicket ? .after : y > 22 ? .after : .before
-      }
-    )
+    .simultaneousGesture(dragGesture(for: .tab(tab.id)), including: tab.isPinnedTicket ? .subviews : .all)
+    .opacity(dragged == .tab(tab.id) ? 0.35 : 1)
+    .contentShape(Rectangle())
+    .sidebarDropFrame(.tab(tab.id))
     .contextMenu { tabMenu(tab) }
     .accessibilityActions { tabActions(tab) }
   }
@@ -658,30 +673,149 @@ struct BrowserTabSidebar: View {
 
   // MARK: - Dropping
 
-  private func dropDelegate(
-    _ target: SidebarTarget, place: @escaping (CGFloat) -> SidebarMark.Place
-  ) -> BrowserTabSidebarDropDelegate {
-    BrowserTabSidebarDropDelegate(
-      target: target, place: place, accepts: { accepts($0, on: target) },
-      dragged: $dragged, mark: $mark,
-      perform: { dragged, place in perform(dragged, on: target, place: place) })
+  private var dragScrollDirection: SidebarDragAutoscroll.Direction? {
+    guard let dragLocation, CGRect(origin: .zero, size: dropViewport).contains(dragLocation)
+    else { return nil }
+    let edge = min(32, dropViewport.height / 2)
+    if dragLocation.y < edge { return .up }
+    if dragLocation.y > dropViewport.height - edge { return .down }
+    return nil
   }
 
-  /// A group is never pinned: it is refused over the pinned group.
-  private func accepts(_ dragged: SidebarDragged, on target: SidebarTarget) -> Bool {
-    guard case .group = dragged else { return true }
-    switch target {
-    case .pinned: return false
+  private func dragGesture(for item: SidebarDragged) -> some Gesture {
+    DragGesture(minimumDistance: 5, coordinateSpace: .named(SidebarDropFrames.coordinateSpace))
+      .updating($isDragging) { _, active, _ in active = true }
+      .onChanged { value in
+        dragged = item
+        dragLocation = value.location
+        mark = dropDestination(item, at: value.location)
+      }
+      .onEnded { value in
+        if let destination = dropDestination(item, at: value.location) {
+          perform(item, on: destination.target, place: destination.place)
+        }
+        clearDrag()
+      }
+  }
+
+  private func clearDrag() {
+    dragged = nil
+    dragLocation = nil
+    mark = nil
+  }
+
+  private func dragPreview(_ item: SidebarDragged) -> some View {
+    let title: String
+    let symbol: String
+    switch item {
     case .tab(let id):
-      guard let tab = browser.tab(id) else { return false }
-      return !tab.isPinned && !tab.isPinnedTicket
-    case .group, .end: return true
+      title = browser.tab(id)?.displayTitle ?? ""
+      symbol = "globe"
+    case .group(let id):
+      title = browser.groups.first { $0.id == id }.map(BrowserTabGroupName.shown) ?? ""
+      symbol = "folder"
     }
+    return Label(title, systemImage: symbol)
+      .font(.callout.weight(.medium))
+      .lineLimit(1)
+      .frame(maxWidth: 220)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 6)
+      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+      .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.15)) }
+      .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+  }
+
+  // Keep the insertion indicator out of layout so it cannot move its own drop target.
+  @ViewBuilder
+  private var insertionIndicator: some View {
+    if let mark, let frame = dropFrames[mark.target],
+      mark.place != .into || mark.target == .end
+    {
+      Capsule()
+        .fill(Color.accentColor)
+        .frame(width: max(0, frame.width - 12), height: 2)
+        .position(x: frame.midX, y: mark.place == .after ? frame.maxY : frame.minY)
+    }
+  }
+
+  private var collapsedDropGroup: BrowserTabGroupID? {
+    guard case .tab = dragged, let mark, mark.place == .into,
+      case .group(let id) = mark.target,
+      browser.groups.contains(where: { $0.id == id && $0.isCollapsed })
+    else { return nil }
+    return id
+  }
+
+  private func tabDropPlace(_ id: BrowserTabID, frame: CGRect, y: CGFloat) -> SidebarMark.Place {
+    guard let tab = browser.tab(id), !tab.isPinnedTicket else { return .after }
+    if tab.isPinned || browser.group(of: id) != nil {
+      return y > frame.midY ? .after : .before
+    }
+
+    let edge = frame.height / 4
+    if y < frame.minY + edge { return .before }
+    if y > frame.maxY - edge { return .after }
+    return .into
+  }
+
+  /// Resolve the pointer in the scroll viewport, including the space below the last row.
+  private func dropDestination(_ item: SidebarDragged, at point: CGPoint) -> SidebarMark? {
+    guard CGRect(origin: .zero, size: dropViewport).contains(point),
+      let end = dropFrames[.end]
+    else { return nil }
+    if point.y >= end.minY { return SidebarMark(target: .end, place: .into) }
+    let candidates = dropFrames.filter { target, _ in
+      switch (item, target) {
+      case (.tab, _), (.group, .end):
+        return true
+      case (.group, .pinned):
+        return false
+      case (.group, .group):
+        return true
+      case (.group, .tab(let id)):
+        return browser.tab(id)?.isPinned == false
+          && browser.tab(id)?.isPinnedTicket == false && browser.group(of: id) == nil
+      }
+    }
+    guard dropFrames[.pinned]?.contains(point) != true || candidates[.pinned] != nil else {
+      return nil
+    }
+    // A tab's row takes precedence over its containing block. Between blocks, use the nearest
+    // edge so the two-point stack spacing doesn't interrupt a drag.
+    guard let (target, frame) = candidates.min(by: { lhs, rhs in
+      let left = max(lhs.value.minY - point.y, point.y - lhs.value.maxY, 0)
+      let right = max(rhs.value.minY - point.y, point.y - rhs.value.maxY, 0)
+      if left != right { return left < right }
+      if lhs.value.height != rhs.value.height { return lhs.value.height < rhs.value.height }
+      return lhs.value.minY < rhs.value.minY
+    }) else { return nil }
+
+    let place: SidebarMark.Place
+    switch (item, target) {
+    case (.tab(let id), .tab(let targetID)):
+      guard id != targetID else { return nil }
+      place = tabDropPlace(targetID, frame: frame, y: point.y)
+    case (.group(let id), .group(let targetID)):
+      guard id != targetID else { return nil }
+      place = point.y > frame.midY ? .after : .before
+    case (.group, .tab):
+      place = point.y > frame.midY ? .after : .before
+    case (_, .end), (.tab, .pinned), (.tab, .group), (.group, .pinned):
+      place = .into
+    }
+    return SidebarMark(target: target, place: place)
   }
 
   private func perform(
     _ dragged: SidebarDragged, on target: SidebarTarget, place: SidebarMark.Place
   ) {
+    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.86)) {
+      move(dragged, on: target, place: place)
+    }
+  }
+
+  private func move(_ dragged: SidebarDragged, on target: SidebarTarget, place: SidebarMark.Place) {
     let isAfter = place == .after
     switch (dragged, target) {
     case (.tab(let id), .pinned):
@@ -691,7 +825,11 @@ struct BrowserTabSidebar: View {
     case (.tab(let id), .group(let group)):
       browser.move(id, to: .group(group, .end))
     case (.tab(let id), .tab(let target)):
-      browser.move(id, nextTo: target, after: isAfter)
+      if place == .into {
+        browser.groupTab(id, with: target)
+      } else {
+        browser.move(id, nextTo: target, after: isAfter)
+      }
     case (.group(let group), .end):
       browser.moveGroup(group, to: .end)
     case (.group(let group), .group(let target)):
@@ -706,58 +844,71 @@ struct BrowserTabSidebar: View {
   }
 }
 
-/// Shows where a dragged row would go, and moves it there when it is let go. Only a row dragged
-/// from the sidebar is taken: text or a link from elsewhere is refused.
-private struct BrowserTabSidebarDropDelegate: DropDelegate {
-  let target: SidebarTarget
-  let place: (CGFloat) -> SidebarMark.Place
-  let accepts: (SidebarDragged) -> Bool
-  @Binding var dragged: SidebarDragged?
-  @Binding var mark: SidebarMark?
-  let perform: (SidebarDragged, SidebarMark.Place) -> Void
-
-  func validateDrop(info: DropInfo) -> Bool {
-    dragged.map(accepts) ?? false
+/// A view inside the scroll content so it can reach the sidebar's own AppKit scroll view.
+private struct SidebarDragAutoscroll: NSViewRepresentable {
+  enum Direction: CGFloat {
+    case up = -1
+    case down = 1
   }
 
-  func dropUpdated(info: DropInfo) -> DropProposal? {
-    guard let dragged, accepts(dragged) else {
-      if mark?.target == target { mark = nil }
-      return DropProposal(operation: .forbidden)
+  let direction: Direction?
+
+  func makeNSView(context: Context) -> NSView { NSView() }
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func updateNSView(_ view: NSView, context: Context) {
+    context.coordinator.update(direction, from: view)
+  }
+
+  static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+    coordinator.update(nil, from: view)
+  }
+
+  @MainActor
+  final class Coordinator {
+    private var direction: Direction?
+    private var task: Task<Void, Never>?
+
+    func update(_ direction: Direction?, from view: NSView) {
+      guard self.direction != direction else { return }
+      self.direction = direction
+      task?.cancel()
+      task = nil
+      guard let direction else { return }
+      task = Task { [weak view] in
+        while !Task.isCancelled {
+          do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
+          guard let scrollView = view?.enclosingScrollView else { return }
+          let clip = scrollView.contentView
+          var bounds = clip.bounds
+          bounds.origin.y += direction.rawValue * (clip.isFlipped ? 1 : -1) * 10
+          let origin = clip.constrainBoundsRect(bounds).origin
+          if origin != clip.bounds.origin {
+            clip.scroll(to: origin)
+            scrollView.reflectScrolledClipView(clip)
+          }
+        }
+      }
     }
-    let next = SidebarMark(target: target, place: place(info.location.y))
-    // Once per change, not on every move of the pointer: each write draws the sidebar again.
-    if mark != next { mark = next }
-    return DropProposal(operation: .move)
-  }
-
-  func dropExited(info: DropInfo) {
-    if mark?.target == target { mark = nil }
-  }
-
-  func performDrop(info: DropInfo) -> Bool {
-    let place = place(info.location.y)
-    mark = nil
-    guard let item = dragged, accepts(item) else { return false }
-    dragged = nil
-    perform(item, place)
-    return true
   }
 }
 
-/// A row dragged elsewhere in the sidebar: marked, so that a tab let go over the session is not
-/// typed into its agent (#42). The ticket's tab stays where it is.
-private struct BrowserTabSidebarRowDrag: ViewModifier {
-  let tab: BrowserTabModel
-  @Binding var dragged: SidebarDragged?
+private struct SidebarDropFrames: PreferenceKey {
+  static let coordinateSpace = "browser-tab-sidebar-drop"
+  static let defaultValue: [SidebarTarget: CGRect] = [:]
 
-  func body(content: Content) -> some View {
-    if tab.isPinnedTicket {
-      content
-    } else {
-      content.onDrag {
-        dragged = .tab(tab.id)
-        return NSItemProvider(object: BrowserTabDrag.text(for: tab.id) as NSString)
+  static func reduce(value: inout [SidebarTarget: CGRect], nextValue: () -> [SidebarTarget: CGRect]) {
+    value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+  }
+}
+
+extension View {
+  fileprivate func sidebarDropFrame(_ target: SidebarTarget) -> some View {
+    background {
+      GeometryReader { geometry in
+        Color.clear.preference(
+          key: SidebarDropFrames.self,
+          value: [target: geometry.frame(in: .named(SidebarDropFrames.coordinateSpace))])
       }
     }
   }
@@ -793,6 +944,7 @@ private struct BrowserTabGroupHeader: View {
   let rename: (String) -> Void
   @State private var draft = ""
   @State private var isHovering = false
+  @State private var showsCloseConfirmation = false
   @FocusState private var isEditing: Bool
 
   var body: some View {
@@ -826,8 +978,10 @@ private struct BrowserTabGroupHeader: View {
           .truncationMode(.tail)
       }
       Spacer(minLength: 4)
-      if isHovering || isHighlighted, !isRenaming {
-        Button(action: closeAll) {
+      if isHovering || isHighlighted || showsCloseConfirmation, !isRenaming {
+        Button {
+          showsCloseConfirmation = true
+        } label: {
           HStack(spacing: 4) {
             Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
             Text("Close All", bundle: .module, comment: "Closes every tab of a group of web tabs.")
@@ -840,6 +994,28 @@ private struct BrowserTabGroupHeader: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
+        .popover(isPresented: $showsCloseConfirmation, arrowEdge: .bottom) {
+          VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: BrowserTabGroupName.count(count))
+              .font(.callout.weight(.semibold))
+            HStack {
+              Button(role: .cancel) {
+                showsCloseConfirmation = false
+              } label: {
+                Text("Cancel", bundle: .module)
+              }
+              .keyboardShortcut(.cancelAction)
+              Button(role: .destructive) {
+                showsCloseConfirmation = false
+                closeAll()
+              } label: {
+                Text("Close All", bundle: .module)
+              }
+            }
+          }
+          .padding(12)
+          .fixedSize()
+        }
       }
       Text(verbatim: "\(count)")
         .font(.caption2.weight(.semibold))
@@ -859,11 +1035,6 @@ private struct BrowserTabGroupHeader: View {
             ? Color.accentColor.opacity(0.2)
             : isHovering || isHighlighted ? Color.primary.opacity(0.06) : .clear)
     )
-    .overlay(alignment: mark == .after ? .bottom : .top) {
-      if mark == .before || mark == .after {
-        Capsule().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 6)
-      }
-    }
     .contentShape(Rectangle())
     .onTapGesture(count: 2) { isRenaming = true }
     .onTapGesture(perform: toggle)
@@ -900,7 +1071,7 @@ private struct BrowserTabSidebarRow: View {
   let model: AppModel
   let isActive: Bool
   let isHighlighted: Bool
-  let mark: SidebarMark.Place?
+  let isGroupingTarget: Bool
   let activate: () -> Void
   let close: () -> Void
   @State private var isHovering = false
@@ -954,18 +1125,9 @@ private struct BrowserTabSidebarRow: View {
     }
     .background {
       RoundedRectangle(cornerRadius: 6)
-        .fill(background)
+        .fill(isGroupingTarget ? Color.accentColor.opacity(0.2) : background)
         // The tab in front stands out, in light as in dark (#536).
         .strokeBorder(Color.accentColor.opacity(isActive ? 0.55 : 0), lineWidth: 1)
-    }
-    .overlay(alignment: mark == .after ? .bottom : .top) {
-      if mark != nil {
-        Capsule()
-          .fill(Color.accentColor)
-          .frame(height: 2)
-          .padding(.horizontal, 6)
-          .offset(y: mark == .after ? 1 : -1)
-      }
     }
     .contentShape(Rectangle())
     .onHover { isHovering = $0 }

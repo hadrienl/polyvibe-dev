@@ -310,6 +310,19 @@ public final class SessionBrowser {
     stateDidChange?()
   }
 
+  /// Dropping a tab onto a loose tab creates a group at the destination.
+  public func groupTab(_ id: BrowserTabID, with target: BrowserTabID) {
+    guard id != target, let source = tab(id), let destination = tab(target),
+      !source.isPinnedTicket, !destination.isPinnedTicket, !destination.isPinned,
+      group(of: target) == nil
+    else { return }
+    arrange {
+      guard let group = $0.newGroup(with: target) else { return }
+      $0.move(id, to: .group(group, .end))
+    }
+    stateDidChange?()
+  }
+
   /// The user's name, never replaced by one made from the tabs (#666). Empty: « Group N » again.
   public func renameGroup(_ id: BrowserTabGroupID, to name: String) {
     titling[id]?.cancel()

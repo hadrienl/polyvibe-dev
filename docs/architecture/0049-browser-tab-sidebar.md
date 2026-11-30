@@ -221,22 +221,25 @@ agent must not undo it.
 
 ### Dragging
 
-One drop delegate type, parameterised by what the row is, resolves to a `Destination`:
+The sidebar tracks a local drag in the scroll viewport. It shows an insertion line at the edge
+of a row or block, or highlights targets that take the tab inside. The indicator leaves the
+positions of the rows and blocks unchanged during the drag.
 
 | Dragged | Dropped on | Result |
 |---|---|---|
-| tab | a tab row, top/bottom half | before/after it, in its container (pinned, its group, loose) |
+| tab | a pinned or grouped tab, top/bottom half | before/after it, in the same container |
+| tab | a loose tab, top/bottom quarter | before/after it, as a loose tab |
+| tab | a loose tab, middle half | a new group with the target tab first |
 | tab | the ticket's row | first of the pinned group |
-| tab | a group header | last of that group (header lit) |
+| tab | a group header | last of that group; hovering over a collapsed group opens it after 500 ms |
 | tab | the « Épinglés » header or its empty zone | last of the pinned group |
 | tab | the empty space under the list | loose, last |
-| group header | a loose tab or another group's header, top/bottom half | the whole group before/after that item |
-| group header | a pinned row or « Épinglés » | refused |
+| group header | a loose tab or another group block, top/bottom half | the whole group before/after that item |
+| group header | any part of « Épinglés » | refused |
 
-The tab payload keeps `BrowserTabDrag` (#42): dropped on a session it is refused there as today.
-The group payload has its own prefix (`vibe-manager-browser-group:`), which `DropReader` must
-refuse as well, or a group dragged onto a session would be typed into its terminal. A drag ending
-anywhere clears the indicator (`clearsWhenDragEnds`, as #536).
+Holding a drag near the top or bottom of the viewport scrolls the sidebar and updates the drop
+target as the rows pass under the pointer. Releasing outside the viewport or cancelling the gesture
+clears the preview without moving the tab or group.
 
 ### Keyboard and accessibility
 
@@ -358,9 +361,9 @@ named (*Grouping follows the opener*, « Name »); the rest of this document sta
   keyboard's highlight), right of the name. A click folds or unfolds the group, a double click
   renames it; it is what drags the group, and holds its context menu. Collapsed, the block is its
   header alone.
-- Close All is `closeGroup`, without asking, as « Fermer le groupe » of the menu was. After it,
-  or a click that folds or unfolds, the sidebar takes the keyboard back: on the group, or on the
-  row after it (else the one before) once the group is gone.
+- Close All opens a popover below the button with the tab count and actions to cancel or confirm.
+  Confirming calls `closeGroup` and returns keyboard focus to the next row, or the previous row
+  if there is no next row. Folding or unfolding returns focus to the group.
 - VoiceOver: the block is a plain container. The header is the heading: its name as label, « 3
   onglets » (and « Replié ») as value, the header trait, folding as its default action, and
   #648's actions (Replier / Déplier said once, Renommer, Déplacer, Dissoudre, Fermer le groupe).
