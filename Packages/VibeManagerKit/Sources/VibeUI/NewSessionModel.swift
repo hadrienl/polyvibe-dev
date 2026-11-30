@@ -305,6 +305,12 @@ public final class NewSessionModel {
     settledName = nil
   }
 
+  /// Written before the editor accepts a large paste; normal attachment ownership then applies.
+  func attachLargePrompt(_ text: String) throws {
+    let file = try LargePromptInsertion.save(text)
+    attach([file])
+  }
+
   /// Files joined to the prompt (#291): chips under the text, as in a conversation's composer,
   /// in the order they came and each once. Their paths reach the agent with the prompt. A
   /// template's prompt is its own; nothing is joined to it.

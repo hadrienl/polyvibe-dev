@@ -1834,6 +1834,7 @@ public final class ConversationModel {
   }
 
   public var canSend: Bool {
+    if pendingLargeInsertions > 0 { return false }
     switch composerState {
     case .ready:
       // Keys typed now would go to the panel open in the conversation, not to the prompt.
@@ -2074,6 +2075,29 @@ public final class ConversationModel {
   }
 
   public var isAgentWorking: Bool { activity == .working && isProcessRunning }
+
+  @ObservationIgnored public var reportLargePromptError: (((any Error)) -> Void)?
+  @ObservationIgnored public var saveLargePrompt: ((String) async throws -> URL)?
+  public private(set) var pendingLargeInsertions = 0
+
+  /// Refuses a large edit before TextKit sees it, then saves it through the session's drop store.
+  func acceptsInsertion(_ text: String) -> Bool {
+    guard text.utf16.count >= LargePromptPolicy.threshold, composerMode != .shell,
+      composerState == .ready, let saveLargePrompt
+    else { return true }
+    pendingLargeInsertions += 1
+    Task { @MainActor in
+      defer { pendingLargeInsertions -= 1 }
+      do {
+        let file = try await saveLargePrompt(text)
+        attachments.append(file)
+        requestComposerFocus()
+      } catch {
+        reportLargePromptError?(error)
+      }
+    }
+    return false
+  }
 
   /// Joins files to the draft. `focusing`: the composer takes the keyboard — not for a message
   /// put there for the user (#291).

@@ -32,6 +32,7 @@ public struct PromptTextEditor: View {
   /// is open.
   private let commands: ComposerCommands?
   private var leavesFileDrags = false
+  private var attachLargeInsertion: ((String) throws -> Void)?
   @State private var height: CGFloat?
 
   public init(
@@ -76,7 +77,8 @@ public struct PromptTextEditor: View {
       onCancel: onCancel,
       commands: commands,
       token: commands?.insertedInvocation,
-      leavesFileDrags: leavesFileDrags
+      leavesFileDrags: leavesFileDrags,
+      attachLargeInsertion: attachLargeInsertion
     )
     .frame(height: height ?? PromptTextStyle.height(forLines: minimumLines))
     .overlay(alignment: .topLeading) {
@@ -114,6 +116,13 @@ public struct PromptTextEditor: View {
 }
 
 extension PromptTextEditor {
+  /// Diverts a large insertion before AppKit lays it out or publishes it to SwiftUI.
+  func attachingLargeInsertions(_ attach: @escaping (String) throws -> Void) -> Self {
+    var editor = self
+    editor.attachLargeInsertion = attach
+    return editor
+  }
+
   /// The field without the drags of files and images, for what lies behind it to take them: it
   /// would type a file's path and do nothing of an image. A text still lands in it.
   func leavingFileDrags() -> Self {
@@ -205,6 +214,7 @@ private struct GrowingTextView: NSViewRepresentable {
   /// The command inserted from the list, tinted as a token.
   let token: String?
   let leavesFileDrags: Bool
+  let attachLargeInsertion: ((String) throws -> Void)?
 
   func makeCoordinator() -> Coordinator {
     Coordinator()
@@ -349,6 +359,16 @@ private struct GrowingTextView: NSViewRepresentable {
         return commands.dismiss()
       default:
         return false
+      }
+    }
+
+    func textView(
+      _ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange,
+      replacementString: String?
+    ) -> Bool {
+      guard let replacementString, let attach = parent?.attachLargeInsertion else { return true }
+      return LargePromptInsertion.accept(replacementString, attach: attach) { error in
+        NSApp.presentError(error)
       }
     }
 

@@ -29,6 +29,25 @@ struct NewSessionModelTests {
     )
   }
 
+  @Test("Large pasted prompts become removable attachments without changing the draft text (#671)")
+  func largePromptAttachment() throws {
+    let model = makeModel()
+    model.draft.initialPrompt = "Existing instructions"
+    let text = String(repeating: "Task é🙂\n", count: 2_000)
+    try model.attachLargePrompt(text)
+    try model.attachLargePrompt(text)
+    #expect(model.draft.initialPrompt == "Existing instructions")
+    #expect(model.draft.attachments.count == 2)
+    let files = model.draft.attachments
+    #expect(files[0] != files[1])
+    #expect(try Data(contentsOf: files[0]) == Data(text.utf8))
+    #expect(model.draft.effectivePrompt.contains(files[0].path))
+    model.removeAttachment(files[0])
+    #expect(!FileManager.default.fileExists(atPath: files[0].path))
+    #expect(FileManager.default.fileExists(atPath: files[1].path))
+    model.removeAttachment(files[1])
+  }
+
   @Test("Send waits for a folder and an agent, not for a name (#177), and says what it waits for")
   func submissionRequiresFolderAndAgent() async {
     let model = makeModel()
