@@ -208,7 +208,16 @@ public enum MarkdownDocument {
 
   /// Local Markdown targets are revealed in Finder, never launched by the URL handler.
   static func localLink(_ destination: String?) -> URL? {
-    guard let destination, !destination.isEmpty, let url = URL(string: destination),
+    guard var destination, !destination.isEmpty else { return nil }
+    // A root-relative filename with a line reference looks like a URL scheme to Foundation.
+    // Restrict this disambiguation to filenames with an extension and numeric line/column suffixes.
+    if destination.range(
+      of: #"^[^/:?#]+\.[^/:?#]+:[0-9]+(?::[0-9]+)?$"#,
+      options: .regularExpression) != nil
+    {
+      destination = "./" + destination
+    }
+    guard let url = URL(string: destination),
       url.scheme == nil || url.isFileURL,
       url.host == nil || url.host == "" || url.host == "localhost",
       url.query == nil, !url.path.isEmpty,

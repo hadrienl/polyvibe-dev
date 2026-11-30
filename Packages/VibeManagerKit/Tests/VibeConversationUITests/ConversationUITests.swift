@@ -163,6 +163,31 @@ struct MarkdownDocumentTests {
     #expect(MarkdownDocument.safeLink("file:///tmp/Polyvibe.app") == nil)
   }
 
+  @Test("Root-relative filenames with source references remain clickable")
+  func rootRelativeSourceLinks() throws {
+    let links = ConversationLinks(
+      workingDirectory: URL(fileURLWithPath: "/tmp/project", isDirectory: true),
+      open: { _, _ in }, hasWebView: { false })
+    for (target, filename) in [
+      ("Package.swift:12", "Package.swift"), ("README.md:42", "README.md"),
+      ("App.swift:12:3", "App.swift"),
+    ] {
+      let blocks = MarkdownDocument.blocks(from: "[source](" + target + ")")
+      guard case .paragraph(let runs) = blocks.first else {
+        Issue.record("Expected a paragraph")
+        continue
+      }
+      let url = try #require(runs.first?.link)
+      #expect(url.scheme == nil)
+      #expect(links.localFile(for: url)?.path == "/tmp/project/" + filename)
+    }
+    for target in [
+      "javascript:12", "javascript:alert(1)", "data:text/plain,12", "https://example.com:12",
+    ] {
+      #expect(MarkdownDocument.localLink(target) == nil)
+    }
+  }
+
   @Test("Local targets resolve against the session folder and strip source line references")
   func localFileResolution() throws {
     let links = ConversationLinks(
