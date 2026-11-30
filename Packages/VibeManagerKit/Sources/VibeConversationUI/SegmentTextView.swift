@@ -62,10 +62,13 @@ struct SegmentView: NSViewRepresentable {
       }
       // Only what the parser let through is a link. The session's rule when there is one (#186),
       // else `openURL`, which is what SwiftUI's links used.
-      guard MarkdownDocument.safeLink(url.absoluteString) != nil else { return true }
+      guard
+        MarkdownDocument.safeLink(url.absoluteString) != nil
+          || MarkdownDocument.localLink(url.absoluteString) != nil
+      else { return true }
       if let links {
         links.click(url)
-      } else {
+      } else if MarkdownDocument.safeLink(url.absoluteString) != nil {
         openURL?(url)
       }
       return true
@@ -523,7 +526,9 @@ final class SegmentTextView: NSTextView {
     guard index < textStorage.length else { return nil }
     let value = textStorage.attribute(.link, at: index, effectiveRange: nil)
     let url = value as? URL ?? (value as? String).flatMap(URL.init(string:))
-    return url.flatMap { MarkdownDocument.safeLink($0.absoluteString) }
+    return url.flatMap {
+      MarkdownDocument.safeLink($0.absoluteString) ?? MarkdownDocument.localLink($0.absoluteString)
+    }
   }
 
   @objc private func copyMessage(_ sender: NSMenuItem) {

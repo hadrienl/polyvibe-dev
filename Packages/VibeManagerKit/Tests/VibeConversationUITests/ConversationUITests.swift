@@ -143,6 +143,39 @@ struct MarkdownDocumentTests {
         == "/tmp/L'été $(echo test).command")
   }
 
+  @Test("Codex local file links preserve paths, spaces and line references")
+  func localFileLinks() {
+    for target in [
+      "/Users/me/Build/Polyvibe.app", ".build/Release/Polyvibe.app",
+      "/tmp/My%20Project/App.swift:12", "file:///tmp/Polyvibe.app", "/tmp/App.swift#L12",
+    ] {
+      let blocks = MarkdownDocument.blocks(from: "[Polyvibe.app](" + target + ")")
+      guard case .paragraph(let runs) = blocks.first else {
+        Issue.record("Expected a paragraph")
+        continue
+      }
+      #expect(runs.first?.link?.absoluteString == target)
+      #expect(runs.first?.commandPath == nil)
+    }
+    for target in ["javascript:alert(1)", "file://remote/tmp/App", "#heading", "/tmp/a%0A.txt"] {
+      #expect(MarkdownDocument.localLink(target) == nil)
+    }
+    #expect(MarkdownDocument.safeLink("file:///tmp/Polyvibe.app") == nil)
+  }
+
+  @Test("Local targets resolve against the session folder and strip source line references")
+  func localFileResolution() throws {
+    let links = ConversationLinks(
+      workingDirectory: URL(fileURLWithPath: "/tmp/project", isDirectory: true),
+      open: { _, _ in }, hasWebView: { false })
+    let relative = try #require(URL(string: ".build/Release/Polyvibe.app"))
+    #expect(links.localFile(for: relative)?.path == "/tmp/project/.build/Release/Polyvibe.app")
+    let source = try #require(URL(string: "/tmp/My%20Project/App.swift:12:3"))
+    #expect(links.localFile(for: source)?.path == "/tmp/My Project/App.swift")
+    let web = try #require(URL(string: "https://example.com"))
+    #expect(links.localFile(for: web) == nil)
+  }
+
   @Test("Headings, lists and task lists, quotes, code, tables, rules")
   func blocks() {
     let blocks = MarkdownDocument.blocks(
@@ -193,7 +226,7 @@ struct MarkdownDocumentTests {
     #expect(blocks[7] == .rule)
   }
 
-  @Test("Only web and mail links survive; images are links, never loaded")
+  @Test("Web, mail and local links survive; images are never loaded")
   func links() {
     let blocks = MarkdownDocument.blocks(
       from:
@@ -204,7 +237,8 @@ struct MarkdownDocumentTests {
       return
     }
     let links = runs.compactMap(\.link).map(\.absoluteString)
-    #expect(links == ["https://example.com", "https://tracker.example/p.gif"])
+    #expect(
+      links == ["https://example.com", "file:///etc/passwd", "https://tracker.example/p.gif"])
     #expect(runs.contains { $0.text == "pixel" })
   }
 }
@@ -401,7 +435,8 @@ struct ConversationScrollStateTests {
     #expect(state.isFollowing && state.unseenCount == 0)
   }
 
-  @Test("The button back to the end: nothing at the end, an arrow above, the count once some arrive")
+  @Test(
+    "The button back to the end: nothing at the end, an arrow above, the count once some arrive")
   func jumpToBottomButton() {
     var state = ConversationScrollState()
     #expect(state.jumpToBottom == .hidden)

@@ -10,8 +10,7 @@ public struct InlineRun: Hashable, Sendable {
   public var isItalic = false
   public var isCode = false
   public var isStrikethrough = false
-  /// Only `http`, `https` and `mailto` survive: a transcript holds what a web page or a server
-  /// made the agent write, and a link to anything else must not be one click away (ADR 0025).
+  /// Web and mail links open normally; local targets are only revealed in Finder (ADR 0025).
   public var link: URL?
   /// A local launcher, rendered as an explicit command action rather than a URL.
   public var commandPath: String?
@@ -128,7 +127,9 @@ public enum MarkdownDocument {
       if markup is Strong { run.isBold = true }
       if markup is Strikethrough { run.isStrikethrough = true }
       if let link = markup as? Markdown.Link {
-        run.link = safeLink(link.destination)
+        run.link =
+          safeLink(link.destination)
+          ?? (commandPath(link.destination) == nil ? localLink(link.destination) : nil)
         run.commandPath = commandPath(link.destination)
         run.commandLinkID = run.commandPath == nil ? nil : runs.count
       }
@@ -203,6 +204,17 @@ public enum MarkdownDocument {
       !path.contains(where: \.isNewline)
     else { return nil }
     return path
+  }
+
+  /// Local Markdown targets are revealed in Finder, never launched by the URL handler.
+  static func localLink(_ destination: String?) -> URL? {
+    guard let destination, !destination.isEmpty, let url = URL(string: destination),
+      url.scheme == nil || url.isFileURL,
+      url.host == nil || url.host == "" || url.host == "localhost",
+      url.query == nil, !url.path.isEmpty,
+      PathInsertion.isWritablePath(url.path), !url.path.contains(where: \.isNewline)
+    else { return nil }
+    return url
   }
 
   static func safeLink(_ destination: String?) -> URL? {
