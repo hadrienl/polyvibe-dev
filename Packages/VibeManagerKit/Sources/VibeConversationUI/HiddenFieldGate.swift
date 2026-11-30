@@ -10,16 +10,25 @@ import SwiftUI
 /// drawn; what it holds, its caret and its undo stay.
 struct HiddenFieldGate: NSViewRepresentable {
   let isShown: Bool
+  var acceptsInsertion: ((String, NSRange) -> Bool)? = nil
 
   func makeNSView(context: Context) -> GateView { GateView() }
 
   func updateNSView(_ view: GateView, context: Context) {
+    view.acceptsInsertion = acceptsInsertion
     view.isShown = isShown
     // Each update is another chance to find a field not placed yet.
     view.findFieldIfNeeded()
   }
 
+  static func dismantleNSView(_ view: GateView, coordinator: ()) {
+    view.restoreDelegate()
+  }
+
   final class GateView: NSView {
+    var acceptsInsertion: ((String, NSRange) -> Bool)?
+    private var insertionDelegate: InsertionDelegate?
+
     var isShown = true {
       didSet { if oldValue != isShown { apply() } }
     }
@@ -46,11 +55,13 @@ struct HiddenFieldGate: NSViewRepresentable {
 
     func findFieldIfNeeded() {
       if field == nil { apply() }
+      installInsertionDelegate()
     }
 
     private func apply() {
       guard window != nil else { return }
       guard let field = field ?? claimField() else { return scheduleRetry() }
+      installInsertionDelegate()
       guard field.isHidden == isShown else { return }
       // Hiding the view with the keyboard would hand it to the next key view, a button that would
       // then receive what was typed.
@@ -60,6 +71,58 @@ struct HiddenFieldGate: NSViewRepresentable {
         window.makeFirstResponder(nil)
       }
       field.isHidden = !isShown
+    }
+
+    private func installInsertionDelegate() {
+      guard acceptsInsertion != nil else {
+        restoreDelegate()
+        return
+      }
+      guard let textView = field?.documentView as? NSTextView else {
+        return
+      }
+      if textView.delegate !== insertionDelegate || insertionDelegate == nil {
+        let proxy = InsertionDelegate()
+        proxy.original = textView.delegate
+        proxy.acceptsInsertion = { [weak self] text, range in
+          self?.acceptsInsertion?(text, range) ?? true
+        }
+        insertionDelegate = proxy
+        textView.delegate = proxy
+      }
+    }
+
+    func restoreDelegate() {
+      if let textView = field?.documentView as? NSTextView,
+        let insertionDelegate, textView.delegate === insertionDelegate
+      {
+        textView.delegate = insertionDelegate.original
+      }
+      insertionDelegate = nil
+    }
+
+    /// Preserves SwiftUI's delegate and all of its edit notifications and command handling.
+    final class InsertionDelegate: NSObject, NSTextViewDelegate {
+      weak var original: (any NSTextViewDelegate)?
+      var acceptsInsertion: ((String, NSRange) -> Bool)?
+
+      override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || original?.responds(to: selector) == true
+      }
+
+      override func forwardingTarget(for selector: Selector!) -> Any? {
+        original?.responds(to: selector) == true ? original : super.forwardingTarget(for: selector)
+      }
+
+      func textView(
+        _ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?
+      ) -> Bool {
+        if let replacementString, acceptsInsertion?(replacementString, range) == false {
+          return false
+        }
+        return original?.textView?(
+          textView, shouldChangeTextIn: range, replacementString: replacementString) ?? true
+      }
     }
 
     private func claimField() -> NSScrollView? {

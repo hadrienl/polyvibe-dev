@@ -142,3 +142,28 @@ drop would. Every drop is announced to VoiceOver.
   is inserted where it is let go.
 - A drop on a session whose agent has not asked for bracketed pastes — a bare shell — types the paths
   as characters, which is what Terminal.app does too.
+
+### Large prompt insertions (#671)
+
+The new-session prompt intercepts an insertion of at least 1,000 UTF-16 code units in
+`NSTextViewDelegate.shouldChangeTextIn`, before TextKit lays it out and before the binding publishes
+it to SwiftUI. It writes the exact UTF-8 text as `prompt.txt` in a unique draft-drop folder and
+attaches it through the same chips and creation pipeline as dropped files. Existing text and the
+selection are left intact. Small insertions and template editors keep their usual editing behavior. An unsuccessful write reports the underlying error and refuses the edit;
+the clipboard remains available for retry. No message is sent automatically.
+
+The draft owns the staged file. Removing its chip or abandoning the draft cleans it up; session
+creation copies it to the session's durable drop store. This does not migrate prompts already
+stored in sessions.
+
+The conversation composer uses the same threshold for normal messages. Its existing field gate
+installs a delegate proxy that refuses the insertion before SwiftUI receives it and forwards all
+other delegate methods to SwiftUI. The original delegate is restored when the gate is dismantled.
+The session drop store saves the text asynchronously; Send waits for all pending saves. Success
+adds an ordinary attachment chip. Errors are presented through AppKit, with the clipboard left
+available for retry. Shell commands and answers to structured questions retain their editing
+semantics.
+
+Bulk insertions also count the existing text minus the replaced selection. When their combined
+size reaches 1,000 UTF-16 units, the inserted text becomes an attachment and the existing field
+stays unchanged. Single-character typing and deletion remain ordinary edits.

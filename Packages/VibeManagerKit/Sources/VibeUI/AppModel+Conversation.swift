@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import VibeApplication
 import VibeConversationUI
@@ -161,6 +162,12 @@ extension AppModel {
         return await Task.detached {
           Self.dictationVocabulary(atPath: path, branch: branch)
         }.value
+      }
+      if let drops = self?.dropStore {
+        model.reportLargePromptError = { error in NSApp.presentError(error) }
+        model.saveLargePrompt = { text in
+          try await drops.save(Data(text.utf8), suggestedName: "prompt.txt", for: id)
+        }
       }
       model.chooseFiles = { [weak self] in
         guard let self else { return }
