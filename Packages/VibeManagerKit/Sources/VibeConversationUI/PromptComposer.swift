@@ -53,7 +53,8 @@ struct PromptComposer: View {
           .frame(minHeight: size * 1.6, maxHeight: size * 1.5 * 8)
           .fixedSize(horizontal: false, vertical: true)
           .background(
-            HiddenFieldGate(isShown: isActive, acceptsInsertion: model.acceptsInsertion)
+            HiddenFieldGate(
+              isShown: isActive, acceptsInsertion: { model.acceptsInsertion($0, replacing: $1) })
           )
           // A file dropped on the field is a chip, as anywhere else on the conversation (#146).
           .overlay(ComposerFileDropCatcher())

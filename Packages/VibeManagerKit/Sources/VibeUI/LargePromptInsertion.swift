@@ -9,9 +9,10 @@ enum LargePromptInsertion {
 
   /// A refusal never falls back to inserting the text: the clipboard remains available to retry.
   static func accept(
-    _ text: String, attach: (String) throws -> Void, report: (any Error) -> Void
+    _ text: String, existing: String = "", replacing range: NSRange = NSRange(),
+    attach: (String) throws -> Void, report: (any Error) -> Void
   ) -> Bool {
-    guard text.utf16.count >= threshold else { return true }
+    guard LargePromptPolicy.shouldAttach(text, in: existing, replacing: range) else { return true }
     do {
       try attach(text)
     } catch {

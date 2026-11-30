@@ -10,7 +10,7 @@ import SwiftUI
 /// drawn; what it holds, its caret and its undo stay.
 struct HiddenFieldGate: NSViewRepresentable {
   let isShown: Bool
-  var acceptsInsertion: ((String) -> Bool)? = nil
+  var acceptsInsertion: ((String, NSRange) -> Bool)? = nil
 
   func makeNSView(context: Context) -> GateView { GateView() }
 
@@ -26,7 +26,7 @@ struct HiddenFieldGate: NSViewRepresentable {
   }
 
   final class GateView: NSView {
-    var acceptsInsertion: ((String) -> Bool)?
+    var acceptsInsertion: ((String, NSRange) -> Bool)?
     private var insertionDelegate: InsertionDelegate?
 
     var isShown = true {
@@ -84,7 +84,9 @@ struct HiddenFieldGate: NSViewRepresentable {
       if textView.delegate !== insertionDelegate || insertionDelegate == nil {
         let proxy = InsertionDelegate()
         proxy.original = textView.delegate
-        proxy.acceptsInsertion = { [weak self] text in self?.acceptsInsertion?(text) ?? true }
+        proxy.acceptsInsertion = { [weak self] text, range in
+          self?.acceptsInsertion?(text, range) ?? true
+        }
         insertionDelegate = proxy
         textView.delegate = proxy
       }
@@ -102,7 +104,7 @@ struct HiddenFieldGate: NSViewRepresentable {
     /// Preserves SwiftUI's delegate and all of its edit notifications and command handling.
     final class InsertionDelegate: NSObject, NSTextViewDelegate {
       weak var original: (any NSTextViewDelegate)?
-      var acceptsInsertion: ((String) -> Bool)?
+      var acceptsInsertion: ((String, NSRange) -> Bool)?
 
       override func responds(to selector: Selector!) -> Bool {
         super.responds(to: selector) || original?.responds(to: selector) == true
@@ -115,7 +117,9 @@ struct HiddenFieldGate: NSViewRepresentable {
       func textView(
         _ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?
       ) -> Bool {
-        if let replacementString, acceptsInsertion?(replacementString) == false { return false }
+        if let replacementString, acceptsInsertion?(replacementString, range) == false {
+          return false
+        }
         return original?.textView?(
           textView, shouldChangeTextIn: range, replacementString: replacementString) ?? true
       }

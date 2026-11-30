@@ -145,7 +145,7 @@ drop would. Every drop is announced to VoiceOver.
 
 ### Large prompt insertions (#671)
 
-The new-session prompt intercepts an insertion of at least 8,000 UTF-16 code units in
+The new-session prompt intercepts an insertion of at least 1,000 UTF-16 code units in
 `NSTextViewDelegate.shouldChangeTextIn`, before TextKit lays it out and before the binding publishes
 it to SwiftUI. It writes the exact UTF-8 text as `prompt.txt` in a unique draft-drop folder and
 attaches it through the same chips and creation pipeline as dropped files. Existing text and the
@@ -163,3 +163,7 @@ The session drop store saves the text asynchronously; Send waits for all pending
 adds an ordinary attachment chip. Errors are presented through AppKit, with the clipboard left
 available for retry. Shell commands and answers to structured questions retain their editing
 semantics.
+
+Bulk insertions also count the existing text minus the replaced selection. When their combined
+size reaches 1,000 UTF-16 units, the inserted text becomes an attachment and the existing field
+stays unchanged. Single-character typing and deletion remain ordinary edits.

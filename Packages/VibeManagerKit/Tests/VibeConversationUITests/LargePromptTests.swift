@@ -91,6 +91,20 @@ struct LargePromptTests {
       await Task.yield()
     }
     #expect(textView.string == "keep!")
+    let chunk = String(repeating: "x", count: 600)
+    textView.insertText(chunk, replacementRange: NSRange(location: 5, length: 0))
+    while model.draft != "keep!" + chunk {
+      try Task.checkCancellation()
+      await Task.yield()
+    }
+    textView.insertText(chunk, replacementRange: NSRange(location: 605, length: 0))
+    #expect(textView.string == "keep!" + chunk)
+    #expect(model.draft == "keep!" + chunk)
+    while model.pendingLargeInsertions > 0 {
+      try Task.checkCancellation()
+      await Task.yield()
+    }
+    #expect(model.attachments.count == 2)
   }
 
   private func findTextView(_ view: NSView) -> NSTextView? {
@@ -102,8 +116,34 @@ struct LargePromptTests {
     @Bindable var model: ConversationModel
     var body: some View {
       ReplaceableTextEditor(text: $model.draft)
-        .background(HiddenFieldGate(isShown: true, acceptsInsertion: model.acceptsInsertion))
+        .background(
+          HiddenFieldGate(
+            isShown: true, acceptsInsertion: { model.acceptsInsertion($0, replacing: $1) }))
     }
+  }
+
+  @Test func cumulativeSizeRespectsReplacementAndTyping() async throws {
+    let model = model()
+    model.draft = String(repeating: "a", count: 600)
+    let pasted = String(repeating: "b", count: 600)
+    var saved: [String] = []
+    model.saveLargePrompt = { text in
+      saved.append(text)
+      return URL(fileURLWithPath: "/tmp/prompt.txt")
+    }
+    #expect(model.acceptsInsertion(pasted, replacing: NSRange(location: 0, length: 600)))
+    #expect(model.acceptsInsertion("x"))
+    #expect(
+      !LargePromptPolicy.shouldAttach(
+        "🙂", in: String(repeating: "a", count: 999), replacing: NSRange(location: 999, length: 0)))
+    #expect(model.acceptsInsertion("", replacing: NSRange(location: 0, length: 600)))
+    #expect(!model.acceptsInsertion(pasted))
+    while model.pendingLargeInsertions > 0 {
+      try Task.checkCancellation()
+      await Task.yield()
+    }
+    #expect(saved == [pasted])
+    #expect(model.draft == String(repeating: "a", count: 600))
   }
 
   @Test func delegatesPreserveNormalEdits() {
@@ -111,7 +151,7 @@ struct LargePromptTests {
     let original = Delegate()
     let proxy = HiddenFieldGate.GateView.InsertionDelegate()
     proxy.original = original
-    proxy.acceptsInsertion = { $0.utf16.count < LargePromptPolicy.threshold }
+    proxy.acceptsInsertion = { text, _ in text.utf16.count < LargePromptPolicy.threshold }
     #expect(proxy.textView(view, shouldChangeTextIn: NSRange(), replacementString: "ok"))
     #expect(original.edits == 1)
     #expect(

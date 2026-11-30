@@ -367,7 +367,9 @@ private struct GrowingTextView: NSViewRepresentable {
       replacementString: String?
     ) -> Bool {
       guard let replacementString, let attach = parent?.attachLargeInsertion else { return true }
-      return LargePromptInsertion.accept(replacementString, attach: attach) { error in
+      return LargePromptInsertion.accept(
+        replacementString, existing: textView.string, replacing: affectedCharRange, attach: attach
+      ) { error in
         NSApp.presentError(error)
       }
     }

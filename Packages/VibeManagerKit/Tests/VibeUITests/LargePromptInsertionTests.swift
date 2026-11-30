@@ -12,9 +12,9 @@ struct LargePromptInsertionTests {
     var failed = false
     #expect(
       LargePromptInsertion.accept(
-        String(repeating: "a", count: 7_999), attach: { attached.append($0) },
+        String(repeating: "a", count: 999), attach: { attached.append($0) },
         report: { _ in failed = true }))
-    let large = String(repeating: "a", count: 8_000)
+    let large = String(repeating: "a", count: 1_000)
     #expect(
       !LargePromptInsertion.accept(
         large, attach: { attached.append($0) }, report: { _ in failed = true }))
@@ -24,6 +24,21 @@ struct LargePromptInsertionTests {
       !LargePromptInsertion.accept(
         large, attach: { _ in throw Failure() }, report: { _ in failed = true }))
     #expect(failed)
+  }
+
+  @Test func cumulativeSizeRespectsSelection() {
+    let existing = String(repeating: "a", count: 600)
+    let insertion = String(repeating: "b", count: 600)
+    var attached: [String] = []
+    #expect(
+      LargePromptInsertion.accept(
+        insertion, existing: existing, replacing: NSRange(location: 0, length: 600),
+        attach: { attached.append($0) }, report: { _ in Issue.record("Unexpected failure") }))
+    #expect(
+      !LargePromptInsertion.accept(
+        insertion, existing: existing, replacing: NSRange(location: 600, length: 0),
+        attach: { attached.append($0) }, report: { _ in Issue.record("Unexpected failure") }))
+    #expect(attached == [insertion])
   }
 
   @Test func savedTextIsExactAndUnique() throws {

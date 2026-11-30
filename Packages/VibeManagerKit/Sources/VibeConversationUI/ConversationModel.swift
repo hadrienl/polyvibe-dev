@@ -2081,8 +2081,11 @@ public final class ConversationModel {
   public private(set) var pendingLargeInsertions = 0
 
   /// Refuses a large edit before TextKit sees it, then saves it through the session's drop store.
-  func acceptsInsertion(_ text: String) -> Bool {
-    guard text.utf16.count >= LargePromptPolicy.threshold, composerMode != .shell,
+  func acceptsInsertion(_ text: String, replacing range: NSRange? = nil) -> Bool {
+    guard
+      LargePromptPolicy.shouldAttach(
+        text, in: draft, replacing: range ?? NSRange(location: draft.utf16.count, length: 0)),
+      composerMode != .shell,
       composerState == .ready, let saveLargePrompt
     else { return true }
     pendingLargeInsertions += 1

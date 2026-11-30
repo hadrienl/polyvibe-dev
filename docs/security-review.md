@@ -252,7 +252,7 @@ shipped with the application.
 
 ### Large pasted initial prompts (#671)
 
-Initial-prompt insertions of at least 8,000 UTF-16 units are saved as exact UTF-8 text in a unique
+Initial-prompt insertions of at least 1,000 UTF-16 units are saved as exact UTF-8 text in a unique
 `VibeManagerDrops/<UUID>/prompt.txt` staging folder (directory mode 0700, file mode 0600). They use
 the existing draft attachment ownership and durable session-drop copy path. Failed writes remove
 the staging folder and do not insert the text. The text is not logged. Like other session drops,
@@ -262,3 +262,7 @@ For an existing conversation, the same threshold routes normal message insertion
 `SessionDropStore.save` in the session's durable folder. The composer waits for saving before
 allowing Send, and forwards failures to AppKit. Shell commands and structured-question answers
 are not converted to files.
+
+Bulk insertions also count the existing text minus the replaced selection. When their combined
+size reaches 1,000 UTF-16 units, the inserted text becomes an attachment and the existing field
+stays unchanged. Single-character typing and deletion remain ordinary edits.
