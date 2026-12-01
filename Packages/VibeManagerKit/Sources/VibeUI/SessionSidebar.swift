@@ -154,17 +154,8 @@ struct SessionSidebar: View {
         rows(sessions, positions: positions, width: width)
       case .grouped(let groups):
         ForEach(groups) { group in
-          Section(
-            isExpanded: Binding(
-              get: { model.isExpanded(group) },
-              set: { model.setExpanded($0, group: group) })
-          ) {
-            // A folded group holds no rows. Folded with rows inside, a change to them during an
-            // update made the outline view ask for children SwiftUI no longer had, and its
-            // assertion ended the application (crash reports of 2026-11-23).
-            if model.isExpanded(group) {
-              rows(group.sessions, positions: positions, width: width)
-            }
+          SessionFolderSection(isExpanded: model.isExpanded(group)) {
+            rows(group.sessions, positions: positions, width: width)
           } header: {
             groupHeader(group)
           }
@@ -1000,5 +991,23 @@ private struct ArchiveRulesButton: View {
     }
     .padding(.horizontal, 12)
     .padding(.bottom, 4)
+  }
+}
+
+/// The application owns folding and its disclosure button. Native collapsible sidebar sections
+/// insert a trailing chevron on hover and move the usage button and its attached popover.
+struct SessionFolderSection<Content: View, Header: View>: View {
+  let isExpanded: Bool
+  @ViewBuilder var content: () -> Content
+  @ViewBuilder var header: () -> Header
+
+  var body: some View {
+    Section {
+      // A folded group holds no rows: an outline view must not retain removed child items.
+      if isExpanded { content() }
+    } header: {
+      header()
+    }
+    .collapsible(false)
   }
 }

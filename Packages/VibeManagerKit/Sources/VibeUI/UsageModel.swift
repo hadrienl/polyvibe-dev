@@ -21,6 +21,26 @@ public final class UsageModel {
     didSet { if grouping != oldValue { scheduleRecompute() } }
   }
   public private(set) var report = UsageReport()
+  /// Only one folder popover is presented. A closed popover watches no transcripts.
+  var presentedFolder: SessionFolderKey? {
+    didSet {
+      guard presentedFolder != oldValue else { return }
+      folderGeneration += 1
+      folderUsage = nil
+      folderMembership = nil
+      folderSessions = []
+      if presentedFolder != nil { ensureWatching() } else { stopIfUnwatched() }
+    }
+  }
+  private(set) var folderUsage: UsageOverview.Folder?
+  private(set) var folderMembership: ProjectUsageMembership?
+  private var folderSessions: [WorkSession] = []
+  private var folderGeneration = 0
+  private var computationGeneration = 0
+  private var refreshPending = false
+  @ObservationIgnored private var refreshTask: Task<Void, Never>?
+  @ObservationIgnored private var pricingTask: Task<Void, Never>?
+  private(set) var hasTrackingGaps = false
   /// The whole usage of each session, for its status bar.
   public private(set) var sessionUsage: [SessionID: SessionUsage] = [:]
   /// A coordinator's whole usage with every session under it, for the coordinators shown that
@@ -144,6 +164,10 @@ public final class UsageModel {
     } else {
       everythingWatchers += 1
     }
+    ensureWatching()
+  }
+
+  private func ensureWatching() {
     if watchTask == nil {
       let interval = refreshInterval
       watchTask = Task { [weak self] in
@@ -165,7 +189,11 @@ public final class UsageModel {
     } else {
       everythingWatchers = max(everythingWatchers - 1, 0)
     }
-    guard everythingWatchers == 0, sessionWatchers.isEmpty else { return }
+    stopIfUnwatched()
+  }
+
+  private func stopIfUnwatched() {
+    guard everythingWatchers == 0, sessionWatchers.isEmpty, presentedFolder == nil else { return }
     watchTask?.cancel()
     watchTask = nil
   }
@@ -176,7 +204,10 @@ public final class UsageModel {
     let all = sessions()
     guard everythingWatchers == 0 else { return all }
     let under = Set(families.values.joined().map(\.id))
-    return all.filter { sessionWatchers[$0.id] != nil || under.contains($0.id) }
+    return all.filter {
+      sessionWatchers[$0.id] != nil || under.contains($0.id)
+        || folderMembership?.ids.contains($0.id) == true
+    }
   }
 
   /// The sessions under each coordinator shown.
@@ -186,18 +217,73 @@ public final class UsageModel {
 
   /// Reads the transcripts again, then the figures.
   public func refresh() async {
-    guard !isReading else { return }
-    isReading = true
-    await service.refreshTokens(for: watchedSessions(families: watchedFamilies()))
-    isReading = false
-    // At most once a day, checked here so that it waits for something to show a cost; the
-    // figures do not wait for it, and are computed again when new prices arrive.
-    Task { [service] in
-      if await service.updatePricesIfDue() { await self.recompute() }
+    if let refreshTask {
+      refreshPending = true
+      await refreshTask.value
+      return
     }
-    Task { await updateConversion(fetch: true) }
-    await refreshContexts(sessions().filter { sessionWatchers[$0.id] != nil })
-    await recompute()
+    isReading = true
+    // The local reader belongs to the coalesced requests, not to the watcher that happened
+    // to start it. Closing that watcher cannot cancel a newer observer's pending reading.
+    let task = Task { await readPendingUsage() }
+    refreshTask = task
+    await task.value
+  }
+
+  private func readPendingUsage() async {
+    defer {
+      isReading = false
+      refreshTask = nil
+    }
+    repeat {
+      refreshPending = false
+      await resolveWatchedFolder()
+      await service.refreshTokens(for: watchedSessions(families: watchedFamilies()))
+      await refreshContexts(sessions().filter { sessionWatchers[$0.id] != nil })
+      await recompute()
+      await updateConversion(fetch: false)
+    } while refreshPending
+    updatePricingInBackground()
+  }
+
+  /// Network latency never holds the local reader or a caller awaiting fresh transcripts.
+  /// Keep one request in flight; hold the service, but not the model or its session source,
+  /// across network waits. Only a still-observed model needs to publish the new prices.
+  private func updatePricingInBackground() {
+    guard pricingTask == nil else { return }
+    let service = service
+    let code = currencyCode
+    pricingTask = Task { [weak self] in
+      let pricesChanged = await service.updatePricesIfDue()
+      await service.updateRatesIfDue(currency: code)
+      guard let self else { return }
+      self.pricingTask = nil
+      guard self.watchTask != nil else { return }
+      if pricesChanged { await self.recompute() }
+      await self.updateConversion(fetch: false)
+    }
+  }
+
+  /// Session metadata can change while a folder is open. Do not retain its previous attribution.
+  func folderSessionsChanged() {
+    guard presentedFolder != nil else { return }
+    folderGeneration += 1
+    folderUsage = nil
+    folderMembership = nil
+    Task { await refresh() }
+  }
+
+  private func resolveWatchedFolder() async {
+    guard let folder = presentedFolder else { return }
+    let generation = folderGeneration
+    let all = sessions()
+    let paths = Set(all.compactMap(SessionFolderKey.primaryPath(of:))).union([folder.path])
+    let resolution = await SessionFolderResolution.resolve(paths)
+    guard !Task.isCancelled, generation == folderGeneration, sessions() == all else { return }
+    let key = resolution.keys[folder.path] ?? folder
+    folderMembership = ProjectUsageMembership.resolve(
+      folder: key, sessions: all, resolution: resolution)
+    folderSessions = all
   }
 
   /// Reads the context of a session again, if it is on screen: its agent just ended a turn.
@@ -227,15 +313,29 @@ public final class UsageModel {
   }
 
   private func recompute() async {
+    computationGeneration += 1
+    let computation = computationGeneration
     await loadTracking()
+    let folderGeneration = folderGeneration
+    let all = sessions()
+    let folder = presentedFolder
+    let membership = folderMembership
+    let folderReady = folder != nil && folderSessions == all && membership != nil
     let period = period
     let grouping = grouping
     let families = watchedFamilies()
     let members = Set(families.values.joined().map(\.id))
+    var folders: [SessionFolderKey: Set<SessionID>] = [:]
+    if folderReady, let folder, let membership { folders[folder] = membership.ids }
     let overview = await service.overview(
       period: period, grouping: grouping, sessions: Array(members.union(sessionWatchers.keys)),
-      families: families.mapValues { $0.map(\.id) })
-    guard !Task.isCancelled, period == self.period, grouping == self.grouping else { return }
+      families: families.mapValues { $0.map(\.id) },
+      folders: folders)
+    guard !Task.isCancelled, computation == computationGeneration,
+      folderGeneration == self.folderGeneration, sessions() == all,
+      period == self.period, grouping == self.grouping
+    else { return }
+    if folderReady, let folder { folderUsage = overview.folders[folder] }
     report = overview.report
     sessionUsage = overview.sessions
     familyUsage = overview.families
@@ -262,6 +362,7 @@ public final class UsageModel {
 
   private func loadTracking() async {
     let intervals = await service.trackingIntervals()
+    hasTrackingGaps = intervals.contains { $0.to != nil }
     isTrackingEnabled = intervals.isTracking
     trackingOffSince = isTrackingEnabled ? nil : intervals.last?.to
   }
@@ -277,6 +378,9 @@ public final class UsageModel {
   }
 
   public func clear() async {
+    computationGeneration += 1
+    folderGeneration += 1
+    folderUsage = nil
     await service.clear()
     await refresh()
   }

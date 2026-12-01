@@ -289,3 +289,40 @@ Decided on 2026-11-22, with a mock-up validated by the user.
 - **Not done here.** A quota reached in a conversation does not yet ask the account again at once;
   the next popover or background reading does.
 
+
+## Amendment — folder usage in the sidebar (#673)
+
+A neutral ring immediately before a folder header's session count opens a popover toward the
+conversation. It appears together with the + on hover, with both slots reserved at rest, and remains visible
+while focused or presenting the popover. The whole trailing control group, including the +,
+stays revealed while the popover is open, even after mouseout. Folder sections explicitly disable
+native collapsibility: AppKit's hover-only disclosure shifts the entire header despite stable
+SwiftUI button slots. A fixed-size disclosure in the header uses the same folding commands and
+remains revealed with the usage/+ controls. A full-width plain button behind the header restores
+click-to-fold on the title, icon and blank space while foreground controls retain their own actions.
+A folded group's title keeps its primary color; a selected session inside it is still named to
+VoiceOver without tinting the title blue. It stays available with the group folded and through
+VoiceOver's header action; the count's hover-to-create behaviour stays in its own fixed slot. The ring is an action, not a context, quota or budget gauge. The popover
+reuses the session's cost, model, token and running-time figures without its context or account
+quota: neither has a meaningful sum across sessions. Its height follows its content, like the
+session popover; an unconstrained scroll view must not determine its fitting height. Its primary
+foreground, font and active control state are reset at the popover root, so a muted sidebar header
+cannot dim the figures.
+
+The scope is the folder and its descendants, over all recorded time, including archived sessions.
+Worktrees resolve to their repository as the sidebar does. A delegated session belongs to its
+root coordinator's project, even when working elsewhere. A missing parent or a cyclic chain
+falls back to the session's own folder and is disclosed. Raw runs and token buckets are selected
+by a set of session identifiers before aggregation; family totals are never added together.
+
+One folder popover is open at a time. Only an open popover asks the shared usage reader to watch
+its sessions, together with the sessions other views already watch. Closing it releases that
+scope. Resolution runs off the main thread. A change of project or session metadata invalidates
+pending results. Tracking off keeps recorded figures visible and starts no transcript or price
+reading. Unknown prices and missing usage are disclosed, never treated as measured zeroes.
+
+No new persistence is needed: token buckets already carry their session identifier. Attribution
+uses the sessions' current metadata, so moving a session moves its past usage with it. Deleted
+sessions whose attribution is no longer known remain in global usage but cannot be charged to
+a folder. The popover explains this limitation. Prices and currency use the existing API-equivalent
+estimate, not a bill or historical-price accounting.

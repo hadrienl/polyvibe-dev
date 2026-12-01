@@ -32,7 +32,9 @@ final class SmokeTests: XCTestCase {
 
   /// In English unless told otherwise, whatever the language of the Mac that runs the test: the
   /// test finds its buttons and menus by their English titles.
-  private func launch(language: String = "en", locale: String = "en_US") -> XCUIApplication {
+  private func launch(
+    language: String = "en", locale: String = "en_US", appearance: String? = nil
+  ) -> XCUIApplication {
     // `Scripts/clean-install-check.sh` points it at the notarized application it installed:
     // `TEST_RUNNER_VIBE_SMOKE_APP` reaches this process as `VIBE_SMOKE_APP`.
     let app =
@@ -53,6 +55,7 @@ final class SmokeTests: XCTestCase {
       "-AppleLanguages", "(\(language))",
       "-AppleLocale", locale,
     ]
+    if let appearance { app.launchArguments += ["-AppleInterfaceStyle", appearance] }
     app.launch()
     XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20))
     return app
@@ -121,6 +124,63 @@ final class SmokeTests: XCTestCase {
       .matching(identifier: "session-creation-placeholder").firstMatch
     XCTAssertTrue(
       placeholder.waitForNonExistence(timeout: 20), "\(name) was never done being created")
+  }
+
+  /// The ring is a separate accessible action, including on a folded group (#673).
+  func testFolderUsagePopover() throws {
+    for (index, appearance) in ["Light", "Dark"].enumerated() {
+      let app = launch(appearance: appearance)
+      defer { app.terminate() }
+      if index == 0 {
+        createSession(named: "Folder usage", isFirst: true, in: app)
+        expectSessionRows(1, in: app)
+        app.typeKey("g", modifierFlags: [.command, .control])
+      }
+      // A mock agent's completed session may have moved to another column after relaunch.
+      let ring = app.buttons["folder-usage-button"].firstMatch
+      for column in ["doing", "todo", "waiting", "done"] {
+        app.buttons["column-tab-\(column)"].click()
+        if ring.exists { break }
+      }
+      XCTAssertTrue(ring.waitForExistence(timeout: 10))
+      ring.click()
+      let scope = app.staticTexts[
+        "Includes subfolders, worktrees, delegated and archived sessions."]
+      XCTAssertTrue(scope.waitForExistence(timeout: 10))
+      XCTAssertTrue(app.staticTexts["All time"].exists)
+      let screenshot = XCTAttachment(screenshot: app.screenshot())
+      screenshot.name = "Folder usage — \(appearance)"
+      screenshot.lifetime = .keepAlways
+      add(screenshot)
+      app.typeKey(.escape, modifierFlags: [])
+      XCTAssertTrue(scope.waitForNonExistence(timeout: 5))
+      app.typeKey(.leftArrow, modifierFlags: [.command, .option, .control])
+      XCTAssertTrue(ring.exists, "Folding a folder must keep its usage action")
+      ring.click()
+      XCTAssertTrue(scope.waitForExistence(timeout: 5))
+      app.typeKey(.escape, modifierFlags: [])
+      XCTAssertTrue(scope.waitForNonExistence(timeout: 5))
+    }
+  }
+
+  /// Whole-row folding is independent of the custom, fixed-position disclosure (#673).
+  func testFolderHeaderWholeRowToggle() throws {
+    let app = launch()
+    defer { app.terminate() }
+    createSession(named: "Header click", isFirst: true, in: app)
+    expectSessionRows(1, in: app)
+    app.typeKey("g", modifierFlags: [.command, .control])
+    for column in ["doing", "todo", "waiting", "done"] {
+      app.buttons["column-tab-\(column)"].click()
+      if sessionRows(in: app).count == 1 { break }
+    }
+    let header = app.buttons["session-group-toggle"].firstMatch
+    XCTAssertTrue(header.waitForExistence(timeout: 10))
+    let row = sessionRows(in: app).firstMatch
+    header.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
+    XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Clicking the title folds the group")
+    header.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).click()
+    XCTAssertTrue(row.waitForExistence(timeout: 5), "Clicking blank header space unfolds it")
   }
 
   func testNominalJourneyFromTheKeyboard() throws {

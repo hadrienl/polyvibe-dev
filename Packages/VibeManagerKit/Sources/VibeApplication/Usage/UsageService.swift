@@ -173,7 +173,8 @@ public actor UsageService {
   /// together with every session under it.
   public func overview(
     period: UsagePeriod, grouping: UsageGrouping, sessions: [SessionID],
-    families: [SessionID: [SessionID]] = [:], calendar: Calendar = .current
+    families: [SessionID: [SessionID]] = [:],
+    folders: [SessionFolderKey: Set<SessionID>] = [:], calendar: Calendar = .current
   ) async -> UsageOverview {
     let now = clock.now()
     let runs = await runs()
@@ -184,6 +185,7 @@ public actor UsageService {
       runs: runs, tokens: buckets, period: period.interval(now: now, calendar: calendar),
       grouping: grouping, now: now, calendar: calendar, cost: Self.cost(at: list))
     let wanted = Set(sessions).union(families.keys).union(families.values.joined())
+      .union(folders.values.flatMap { $0 })
     let runsBySession = Dictionary(grouping: runs.filter { wanted.contains($0.sessionID) }) {
       $0.sessionID
     }
@@ -191,6 +193,7 @@ public actor UsageService {
       grouping: buckets.filter { wanted.contains($0.sessionID) }
     ) { $0.sessionID }
     func usage(of ids: [SessionID]) -> UsageOverview.Session {
+      let ids = Set(ids)
       let runs = ids.flatMap { runsBySession[$0] ?? [] }
       let buckets = ids.flatMap { bucketsBySession[$0] ?? [] }
       let whole = UsageAggregator.report(
@@ -215,8 +218,14 @@ public actor UsageService {
     for (id, members) in families where !members.isEmpty {
       perFamily[id] = usage(of: [id] + members)
     }
+    var perFolder: [SessionFolderKey: UsageOverview.Folder] = [:]
+    for (folder, ids) in folders {
+      perFolder[folder] = UsageOverview.Folder(
+        figures: usage(of: Array(ids)),
+        missingUsage: Set(ids.filter { (bucketsBySession[$0] ?? []).isEmpty }))
+    }
     return UsageOverview(
-      report: report, sessions: perSession, families: perFamily,
+      report: report, sessions: perSession, families: perFamily, folders: perFolder,
       runsRecordedSince: runs.map(\.startedAt).min(), pricesFetchedAt: list?.fetchedAt)
   }
 
@@ -275,11 +284,18 @@ public struct UsageOverview: Sendable {
     public var cost = UsageCost.Estimate()
   }
 
+  public struct Folder: Equatable, Sendable {
+    public var figures: Session
+    /// No recorded tokens, which cannot be treated as a measured zero.
+    public var missingUsage: Set<SessionID>
+  }
+
   public var report: UsageReport
   public var sessions: [SessionID: Session]
   /// A coordinator's usage together with that of every session under it (#606), for the
   /// coordinators that have any.
   public var families: [SessionID: Session] = [:]
+  public var folders: [SessionFolderKey: Folder] = [:]
   /// When the first run was recorded: running time and runs start there, tokens do not.
   public var runsRecordedSince: Date?
   /// When the prices the costs were computed with were read; `nil` without any.

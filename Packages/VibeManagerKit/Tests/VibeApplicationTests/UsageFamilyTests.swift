@@ -168,6 +168,58 @@ struct UsageFamilyTests {
     #expect(overview.sessions[coordinator.id]?.cost.total == 1)
   }
 
+  @Test("Folder totals filter raw sessions, including archives, without summing family totals")
+  func folderTotals() async {
+    let coordinator = Self.session("Coordinator")
+    let child = Self.session("Child", under: coordinator)
+    let unknown = Self.session("Unpriced", under: child)
+    let noTokens = Self.session("Not recorded")
+    let outside = Self.session("Outside")
+    let service = Self.service([
+      Self.file(coordinator, model: Self.priced, tokens: TokenCounts(input: 1_000)),
+      Self.file(child, model: Self.priced, tokens: TokenCounts(output: 300, reasoning: 200)),
+      Self.file(unknown, model: Self.unpriced, tokens: TokenCounts(cacheRead: 200)),
+      Self.file(outside, model: Self.priced, tokens: TokenCounts(input: 10_000)),
+    ])
+    let folder = SessionFolderKey.lexical("/project")
+    let ids: Set<SessionID> = [coordinator.id, child.id, unknown.id, noTokens.id]
+    let overview = await service.overview(
+      period: .today, grouping: .provider, sessions: [coordinator.id],
+      families: [coordinator.id: [child.id, unknown.id]], folders: [folder: ids])
+    let result = overview.folders[folder]
+    #expect(result?.figures.cost.total == 4)
+    #expect(
+      result?.figures.total.tokens
+        == TokenCounts(
+          input: 1_000, cacheRead: 200, output: 300, reasoning: 200))
+    #expect(result?.missingUsage == [noTokens.id])
+    #expect(
+      result?.figures.cost.unpriced == [
+        UsageModelKey(providerID: "claude-code", model: Self.unpriced)
+      ])
+    #expect(overview.sessions[coordinator.id]?.cost.total == 1)
+    #expect(overview.families[coordinator.id]?.cost.total == 4)
+  }
+
+  @Test("An empty folder and a measured zero are distinct from unavailable usage")
+  func emptyFolder() async {
+    let measuredZero = Self.session("A zero was reported")
+    let absent = Self.session("No transcript")
+    let service = Self.service([
+      Self.file(measuredZero, model: Self.priced, tokens: .zero)
+    ])
+    let empty = SessionFolderKey.lexical("/empty")
+    let folder = SessionFolderKey.lexical("/project")
+    let overview = await service.overview(
+      period: .allTime, grouping: .session, sessions: [],
+      folders: [empty: [], folder: [measuredZero.id, absent.id]])
+    #expect(overview.folders[empty]?.figures.total.hasReportedTokens == false)
+    #expect(overview.folders[empty]?.missingUsage.isEmpty == true)
+    #expect(overview.folders[folder]?.figures.total.hasReportedTokens == true)
+    #expect(overview.folders[folder]?.missingUsage == [absent.id])
+    #expect(overview.folders[folder]?.figures.cost.hasPrice == false)
+  }
+
   private struct NoFetch: ModelPriceFetching {
     func fetchPriceList() async throws -> Data { throw CancellationError() }
   }
