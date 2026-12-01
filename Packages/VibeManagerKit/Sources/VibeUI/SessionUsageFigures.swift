@@ -23,14 +23,18 @@ struct SessionUsageFigures: View {
   /// The CLI that reported the context, for its source.
   var contextAgentName: String?
 
+  var showsContext = true
+
   /// The labels follow it in `Text`; the values are said in the same language.
   @Environment(\.locale) private var locale
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      SessionContextWindowLine(
-        usage: context, unavailability: contextUnavailability, agentName: contextAgentName)
-      Divider().padding(.vertical, 4)
+      if showsContext {
+        SessionContextWindowLine(
+          usage: context, unavailability: contextUnavailability, agentName: contextAgentName)
+        Divider().padding(.vertical, 4)
+      }
       cost(figures)
       Divider().padding(.vertical, 4)
       if !isTrackingEnabled {

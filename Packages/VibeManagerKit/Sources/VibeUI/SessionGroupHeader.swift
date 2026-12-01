@@ -14,9 +14,16 @@ struct SessionGroupHeader: View {
   /// What the header carries when it is dragged to move its group; `nil` when it cannot move.
   var startDrag: (() -> NSItemProvider)? = nil
   @State private var isRenaming = false
-  @State private var isHovering = false
+  @State var isHovering = false
+  @State private var actionReveal: CGFloat = 0
+  @State private var chevronExpansion: CGFloat?
+  private static let animationFrames = 8
+  private static let animationDuration = Double(animationFrames) * 0.016
   @State private var name = ""
   @FocusState private var isNameFocused: Bool
+  @FocusState private var isDisclosureFocused: Bool
+  @State private var isUsageFocused = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     if let startDrag {
@@ -31,6 +38,13 @@ struct SessionGroupHeader: View {
     }
   }
 
+  /// Hovering and the open popover share one state for the whole trailing control group.
+  private var showsActions: Bool {
+    let isUsagePresented = group.id.map { model.usage?.presentedFolder == $0 } ?? false
+    return (isHovering || isUsagePresented || isDisclosureFocused || isUsageFocused) && !isDragging
+      && !isRenaming
+  }
+
   @ViewBuilder
   private var header: some View {
     let summary = model.summary(of: group)
@@ -38,8 +52,13 @@ struct SessionGroupHeader: View {
     let containsSelection =
       !isExpanded && group.sessions.contains { $0.id == model.selectedSessionID }
     let newSession = model.newSessionAvailability(in: group, isRenaming: isRenaming)
+    // Both endpoints must be numeric: SwiftUI cannot interpolate a width from 0 to nil.
+    let actionCount =
+      1 + (group.id != nil && model.usage != nil ? 1 : 0)
+      + (group.id != nil && newSession.isShown ? 1 : 0)
+    let actionsWidth = CGFloat(actionCount * 26)
     HStack(spacing: 6) {
-      badge
+      badge.allowsHitTesting(false)
       if isRenaming {
         TextField(text: $name) {
           Text("Group name", bundle: .module, comment: "The field that renames a group.")
@@ -55,14 +74,42 @@ struct SessionGroupHeader: View {
         }
       } else {
         title
-          .foregroundStyle(containsSelection ? Color.accentColor : Color.primary)
+          .foregroundStyle(Color.primary)
+          .allowsHitTesting(false)
       }
       if group.isMissing {
         Image(systemName: "questionmark.folder")
           .foregroundStyle(.secondary)
       }
       Spacer(minLength: 4)
-      countOrNewSession(newSession)
+      HStack(spacing: 0) {
+        Text(verbatim: "\(group.sessions.count)")
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
+          .frame(minWidth: 20, minHeight: 20)
+          .contentShape(Rectangle())
+          .instantTooltip(countHelp)
+        HStack(spacing: 6) {
+          if let folder = group.id, let usage = model.usage {
+            FolderUsageButton(
+              model: model, usage: usage, folder: folder, title: group.title,
+              isVisible: showsActions, focusChanged: { isUsageFocused = $0 })
+          }
+          if group.id != nil, newSession.isShown {
+            newSessionButton(newSession)
+          }
+          disclosure(isExpanded: isExpanded)
+        }
+        .padding(.leading, 6)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(width: actionsWidth * actionReveal, alignment: .trailing)
+        .opacity(actionReveal)
+        .allowsHitTesting(showsActions)
+        .clipped()
+      }
+      .task(id: showsActions) {
+        await revealActions(showsActions)
+      }
       if let headline = summary.headline {
         Image(systemName: headline.symbolName)
           .foregroundStyle(tint(headline.severity))
@@ -71,10 +118,29 @@ struct SessionGroupHeader: View {
     }
     .font(.subheadline.weight(.semibold))
     .lineLimit(1)
+    .background {
+      // A full-width tap target behind the controls restores the native header's click
+      // behaviour. Foreground buttons and the rename field keep their own hit targets.
+      Button {
+        toggleGroup()
+      } label: {
+        Color.clear.contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .disabled(isRenaming || !model.canFold)
+      .focusable(false)
+      .accessibilityLabel(
+        Text(
+          isExpanded
+            ? LocalizedStringResource("Collapse Group", bundle: .module)
+            : LocalizedStringResource("Expand Group", bundle: .module))
+      )
+      .accessibilityIdentifier("session-group-toggle")
+    }
     .instantTooltip(helpText)
     .onHover { isHovering = $0 }
     .contextMenu { menu(isExpanded: isExpanded) }
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isHeader)
     .accessibilityIdentifier("session-group-header")
     .accessibilityLabel(
@@ -87,13 +153,18 @@ struct SessionGroupHeader: View {
         ? Text("Collapse", bundle: .module, comment: "Folds a group of the sidebar.")
         : Text("Expand", bundle: .module, comment: "Unfolds a group of the sidebar.")
     ) {
-      model.setExpanded(!isExpanded, group: group)
+      toggleGroup()
     }
     .accessibilityAction(named: Text("Rename", bundle: .module, comment: "Renames a group.")) {
       beginRename()
     }
     // Dragging the header, without the drag (#44).
     .accessibilityActions {
+      if let folder = group.id, let usage = model.usage {
+        Button(LocalizedStringResource("Folder usage", bundle: .module)) {
+          usage.presentedFolder = folder
+        }
+      }
       if newSession.isEnabled {
         Button {
           model.beginNewSession(in: group)
@@ -118,21 +189,98 @@ struct SessionGroupHeader: View {
     }
   }
 
-  /// The + takes the count's place on hover, in a slot as wide as the wider of the two, so that
-  /// neither the title nor the state moves when it shows (#106).
-  private func countOrNewSession(_ newSession: GroupNewSession) -> some View {
-    let showsButton = isHovering && !isDragging && newSession.isShown
-    return ZStack(alignment: .trailing) {
-      Text(verbatim: "\(group.sessions.count)")
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
-        .opacity(showsButton ? 0 : 1)
-      if group.id != nil {
-        newSessionButton(newSession)
-          .opacity(showsButton ? 1 : 0)
-          .allowsHitTesting(showsButton)
-      }
+  /// Sidebar section headers can discard SwiftUI animation transactions when AppKit
+  /// rehosts them. Drive the short reveal with actual intermediate layout values instead.
+  /// Cancellation starts the reverse transition at its current position on a quick mouseout.
+  @MainActor
+  private func revealActions(_ shown: Bool) async {
+    let target: CGFloat = shown ? 1 : 0
+    guard !reduceMotion else {
+      actionReveal = target
+      return
     }
+    await animateHeader(from: actionReveal, to: target) { actionReveal = $0 }
+  }
+
+  @MainActor
+  private func animateChevron(_ expanded: Bool) async {
+    let target: CGFloat = expanded ? 1 : 0
+    guard let start = chevronExpansion, !reduceMotion else {
+      chevronExpansion = target
+      return
+    }
+    await animateHeader(from: start, to: target) { chevronExpansion = $0 }
+  }
+
+  /// One timing and easing curve for both the controls and the disclosure chevron.
+  @MainActor
+  private func animateHeader(
+    from start: CGFloat, to target: CGFloat, update: (CGFloat) -> Void
+  ) async {
+    guard start != target else { return }
+    for frame in 1...Self.animationFrames {
+      do {
+        try await Task.sleep(for: .milliseconds(16))
+      } catch {
+        return
+      }
+      let fraction = CGFloat(frame) / CGFloat(Self.animationFrames)
+      let eased = fraction * fraction * (3 - 2 * fraction)
+      update(start + (target - start) * eased)
+    }
+  }
+
+  /// Match the short header transition, scoped to this fold action.
+  /// Do not add a blanket animation to list updates (archives, search or incoming activity).
+  private func toggleGroup() {
+    withAnimation(reduceMotion ? nil : .easeInOut(duration: Self.animationDuration)) {
+      model.setExpanded(!model.isExpanded(group), group: group)
+    }
+  }
+
+  private var countHelp: Text {
+    let count = group.sessions.count
+    switch model.filter.column {
+    case .todo:
+      return Text("\(count) to-do sessions in this folder", bundle: .module)
+    case .doing:
+      return Text("\(count) in-progress sessions in this folder", bundle: .module)
+    case .waiting:
+      return Text("\(count) waiting sessions in this folder", bundle: .module)
+    case .done:
+      return Text("\(count) done sessions in this folder", bundle: .module)
+    case .archived:
+      return Text("\(count) archived sessions in this folder", bundle: .module)
+    }
+  }
+
+  /// Fixed geometry at rest, on hover and during the popover. The native Section chevron
+  /// cannot be used here: AppKit removes it on mouseout even while our popover is attached.
+  private func disclosure(isExpanded: Bool) -> some View {
+    let label =
+      isExpanded
+      ? LocalizedStringResource("Collapse Group", bundle: .module)
+      : LocalizedStringResource("Expand Group", bundle: .module)
+    return Button {
+      toggleGroup()
+    } label: {
+      Image(systemName: "chevron.right")
+        .rotationEffect(.degrees(Double(chevronExpansion ?? (isExpanded ? 1 : 0)) * 90))
+        .transaction { $0.animation = nil }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .frame(width: 20, height: 20)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)
+    .task(id: isExpanded) { await animateChevron(isExpanded) }
+    .focused($isDisclosureFocused)
+    .opacity(showsActions ? 1 : 0)
+    .allowsHitTesting(showsActions && model.canFold)
+    .accessibilityLabel(Text(label))
+    .accessibilityHidden(false)
+    .accessibilityIdentifier("session-group-disclosure")
+    .instantTooltip(Text(label))
   }
 
   /// Never `.disabled`: the help tag of a disabled control does not show, and it is what says why
@@ -230,7 +378,7 @@ struct SessionGroupHeader: View {
         ? LocalizedStringResource("Collapse Group", bundle: .module)
         : LocalizedStringResource("Expand Group", bundle: .module)
     ) {
-      model.setExpanded(!isExpanded, group: group)
+      toggleGroup()
     }
     .disabled(!model.canFold)
     if group.id != nil, model.canReorder {

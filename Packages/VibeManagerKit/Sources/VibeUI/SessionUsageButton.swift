@@ -368,6 +368,7 @@ struct SessionUsagePopoverContent: View {
   var quota: SessionQuota? = nil
   /// A coordinator's figures with its children (#606), after its own.
   var family: SessionFamilyUsage? = nil
+  var addsPadding = true
 
   @Environment(\.locale) private var locale
 
@@ -415,7 +416,7 @@ struct SessionUsagePopoverContent: View {
       .foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
     }
-    .padding(14)
-    .frame(width: SessionUsagePopover.width, alignment: .leading)
+    .padding(addsPadding ? 14 : 0)
+    .frame(width: addsPadding ? SessionUsagePopover.width : nil, alignment: .leading)
   }
 }
