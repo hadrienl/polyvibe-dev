@@ -170,12 +170,11 @@ final class SmokeTests: XCTestCase {
     createSession(named: "Header click", isFirst: true, in: app)
     expectSessionRows(1, in: app)
     app.typeKey("g", modifierFlags: [.command, .control])
-    let list = app.outlines["session-list"]
     for column in ["doing", "todo", "waiting", "done"] {
       app.buttons["column-tab-\(column)"].click()
       if sessionRows(in: app).count == 1 { break }
     }
-    let header = list.children(matching: .row).firstMatch
+    let header = app.buttons["session-group-toggle"].firstMatch
     XCTAssertTrue(header.waitForExistence(timeout: 10))
     let row = sessionRows(in: app).firstMatch
     header.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
