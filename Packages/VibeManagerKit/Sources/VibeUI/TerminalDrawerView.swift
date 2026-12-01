@@ -28,14 +28,6 @@ struct TerminalDrawerView: View {
             accessibilityTitle: accessibilityTitle(of: terminal), showsStatusBar: false,
             claimsKeyboardOnActivation: false
           )
-          .overlay(alignment: .bottom) {
-            if let status = terminal.exitStatus {
-              ShellEndedBar(
-                status: status,
-                relaunch: { Task { await drawer.relaunch(terminal.id) } },
-                close: { Task { await drawer.close(terminal.id) } })
-            }
-          }
           .opacity(isActive ? 1 : 0)
           .allowsHitTesting(isActive)
           .accessibilityHidden(!isActive)
@@ -247,7 +239,7 @@ private struct DrawerTab: View {
   private var accessibilityLabel: String {
     let state: String
     if let status = terminal.exitStatus {
-      state = ShellEndedBar.label(of: status)
+      state = ShellEndedToast.label(of: status)
     } else if terminal.isRunningCommand {
       state = String(
         localized: "running a command", bundle: .module, comment: "A side terminal's state.")
@@ -491,19 +483,19 @@ private struct RenameTerminalForm: View {
 }
 
 /// Over a tab whose shell ended with an error or a signal: what happened, and the two ways on.
-private struct ShellEndedBar: View {
+struct ShellEndedToast: View {
   let status: TerminalPaneModel.Status
   let relaunch: () -> Void
   let close: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: nil) {
       Image(systemName: "exclamationmark.circle")
         .foregroundStyle(.orange)
         .accessibilityHidden(true)
       Text(verbatim: Self.label(of: status))
         .font(.callout)
-      Spacer()
+    } actions: {
       Button(action: relaunch) {
         Text("Restart", bundle: .module, comment: "Starts a new shell in a side terminal.")
       }
@@ -513,10 +505,7 @@ private struct ShellEndedBar: View {
       }
       .controlSize(.small)
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 6)
-    .background(.regularMaterial)
-    .accessibilityElement(children: .contain)
+    .announcedOnAppear(Self.label(of: status))
   }
 
   static func label(of status: TerminalPaneModel.Status) -> String {

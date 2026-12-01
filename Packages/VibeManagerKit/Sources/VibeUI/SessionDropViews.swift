@@ -178,13 +178,13 @@ struct DropVeil: View {
 }
 
 /// What the last drop on the session on screen had to say, at the foot of the column.
-struct DropNoticeBar: View {
+struct DropNoticeToast: View {
   let notice: SessionDropNotice
   let allowFullDiskAccess: () -> Void
   let dismiss: () -> Void
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
+    WorkspaceToast(dismiss: dismiss) {
       Image(systemName: notice.offersFullDiskAccess ? "lock" : "info.circle")
         .foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: 4) {
@@ -193,25 +193,15 @@ struct DropNoticeBar: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
-      Spacer(minLength: 8)
+    } actions: {
       if notice.offersFullDiskAccess {
         Button(action: allowFullDiskAccess) {
           Text("Allow Full Disk Access…", bundle: .module)
         }
       }
-      Button(action: dismiss) {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
     }
     .font(.callout)
-    .padding(.horizontal, 14)
-    .padding(.vertical, 10)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-    .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
-    .padding(12)
-    .frame(maxWidth: 640)
+    .announcedOnAppear(notice.messages.joined(separator: " "))
   }
 }
 

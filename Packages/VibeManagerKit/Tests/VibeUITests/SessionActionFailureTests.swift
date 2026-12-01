@@ -19,6 +19,7 @@ struct SessionActionFailureTests {
     await model.setTaskStatus(.waiting, for: session.id)
 
     let message = try #require(model.actionFailure?.message)
+    #expect(model.actionFailure?.sessionID == session.id)
     #expect(message.contains("Refactor the parser"))
     #expect(message.contains("change the status"))
     #expect(!message.contains("Unable to load work sessions"))

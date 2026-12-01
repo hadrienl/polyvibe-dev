@@ -29,6 +29,7 @@ public final class AppModel {
   /// What failed — the action and the session it was about — and how to run it again.
   public struct ActionFailure {
     public let message: String
+    public let sessionID: SessionID?
     let retry: @MainActor () async -> Void
   }
 
@@ -3549,7 +3550,7 @@ public final class AppModel {
     if let reason = (error as? LocalizedError)?.errorDescription {
       message += " " + reason
     }
-    actionFailure = ActionFailure(message: message, retry: retry)
+    actionFailure = ActionFailure(message: message, sessionID: id, retry: retry)
   }
 
   private static func headline(of action: SessionAction, on name: String?) -> String {
