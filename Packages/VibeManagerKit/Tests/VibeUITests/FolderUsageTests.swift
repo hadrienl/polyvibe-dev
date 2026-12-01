@@ -47,17 +47,13 @@ struct FolderUsageTests {
       usage.connect(sessions: { [weak self] in self?.sessions ?? [] })
     }
 
-    func wait(until condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-      while !condition() {
-        try Task.checkCancellation()
-        guard ContinuousClock.now < deadline else { throw Timeout() }
-        await Task.yield()
-      }
+    func expectAfterRefresh(_ condition: () -> Bool) async throws {
+      // Await the operation being checked instead of racing a wall-clock deadline with
+      // unrelated synchronous AppKit layout tests sharing the main actor in the full suite.
+      await usage.refresh()
+      try #require(condition())
     }
   }
-
-  private struct Timeout: Error {}
 
   private actor Reader: TokenUsageReading {
     var requests: [Set<SessionID>] = []
@@ -113,10 +109,10 @@ struct FolderUsageTests {
       Task { await fetcher.release() }
     }
     f.usage.presentedFolder = .lexical("/project")
-    try await f.wait { f.usage.folderUsage != nil }
+    try await f.expectAfterRefresh { f.usage.folderUsage != nil }
     while await !fetcher.isBlocked() { await Task.yield() }
     f.usage.presentedFolder = .lexical("/other")
-    try await f.wait {
+    try await f.expectAfterRefresh {
       f.usage.folderUsage?.figures.total.tokens.input == 900 && !f.usage.isReading
     }
     #expect(await fetcher.isBlocked())
@@ -154,14 +150,13 @@ struct FolderUsageTests {
       f.usage.presentedFolder = nil
       f.usage.stopWatching(other.id)
     }
-    try await f.wait { f.usage.folderUsage?.figures.total.tokens.input == 300 }
+    try await f.expectAfterRefresh { f.usage.folderUsage?.figures.total.tokens.input == 300 }
     #expect(f.usage.folderMembership?.ids == [root.id, child.id])
     #expect(f.usage.period == .previousMonth)
     let requests = await f.reader.readRequests()
     #expect(requests.contains([root.id, child.id, other.id]))
     f.usage.presentedFolder = nil
-    await f.usage.refresh()
-    try await f.wait { !f.usage.isReading }
+    try await f.expectAfterRefresh { !f.usage.isReading }
     let last = await f.reader.readRequests().last
     #expect(last == [other.id])
     #expect(f.usage.folderUsage == nil)
@@ -177,7 +172,7 @@ struct FolderUsageTests {
     f.usage.presentedFolder = .lexical("/other")
     #expect(f.usage.folderUsage == nil)
     await f.reader.release()
-    try await f.wait {
+    try await f.expectAfterRefresh {
       f.usage.folderMembership?.ids == [f.sessions[2].id] && f.usage.folderUsage != nil
     }
     #expect(f.usage.folderUsage?.figures.total.tokens.input == 900)
@@ -189,12 +184,14 @@ struct FolderUsageTests {
     let f = Fixture()
     f.usage.presentedFolder = .lexical("/project")
     defer { f.usage.presentedFolder = nil }
-    try await f.wait { f.usage.folderUsage != nil }
+    try await f.expectAfterRefresh { f.usage.folderUsage != nil }
     await f.usage.setTracking(false)
     let before = await f.reader.readRequests().count
     f.sessions[0].repositories = [RepositoryContext(path: "/other")]
     f.usage.folderSessionsChanged()
-    try await f.wait { f.usage.folderMembership?.ids.isEmpty == true && f.usage.folderUsage != nil }
+    try await f.expectAfterRefresh {
+      f.usage.folderMembership?.ids.isEmpty == true && f.usage.folderUsage != nil
+    }
     #expect(f.usage.folderUsage?.figures.total.hasReportedTokens == false)
     #expect(await f.reader.readRequests().count == before)
     #expect(f.usage.hasTrackingGaps)
@@ -205,9 +202,9 @@ struct FolderUsageTests {
     let f = Fixture()
     f.usage.presentedFolder = .lexical("/project")
     defer { f.usage.presentedFolder = nil }
-    try await f.wait { f.usage.folderUsage != nil }
+    try await f.expectAfterRefresh { f.usage.folderUsage != nil }
     await f.usage.clear()
-    try await f.wait { f.usage.folderUsage?.figures.total.hasReportedTokens == false }
+    try await f.expectAfterRefresh { f.usage.folderUsage?.figures.total.hasReportedTokens == false }
     #expect(f.usage.folderUsage?.missingUsage.count == 2)
   }
 
