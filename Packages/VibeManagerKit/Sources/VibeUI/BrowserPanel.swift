@@ -16,18 +16,12 @@ struct BrowserPanel: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      BrowserAddressBar(model: model, workspace: workspace, browser: browser, tab: browser.activeTab)
+      BrowserAddressBar(
+        model: model, workspace: workspace, browser: browser, tab: browser.activeTab)
       Divider()
       ZStack(alignment: .top) {
         content
-        if let request = workspace.requests(for: browser.sessionID).first {
-          BrowserPermissionBanner(request: request) { answer in
-            workspace.answer(request, with: answer)
-          }
-          .padding(10)
-          .transition(.move(edge: .top).combined(with: .opacity))
-        }
-        // Over the page and its banner (#648).
+        // Over the page (#648); approvals join the workspace toast stack.
         BrowserTabSidebarOverlay(model: model, workspace: workspace, browser: browser)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -761,59 +755,47 @@ private struct BrowserStateView<Actions: View>: View {
 
 // MARK: - Agent
 
-private struct BrowserPermissionBanner: View {
+struct BrowserPermissionToast: View {
   let request: BrowserPermissionRequest
   let answer: (BrowserPermissionAnswer) -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Image(systemName: isThePagesOwn ? "arrow.up.forward.app" : "sparkle")
-          .foregroundStyle(Color.accentColor)
-          .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 3) {
-          question.font(.body.weight(.semibold))
-          detail
-            .font(.caption)
-            .foregroundStyle(.secondary)
+    WorkspaceToast(dismiss: nil) {
+      Image(systemName: isThePagesOwn ? "arrow.up.forward.app" : "sparkle")
+        .foregroundStyle(Color.accentColor)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        question.font(.body.weight(.semibold))
+        detail
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+    } actions: {
+      Button {
+        answer(.deny)
+      } label: {
+        Text("Deny", bundle: .module)
+      }
+      .keyboardShortcut(.cancelAction)
+      if request.grantKey != nil {
+        Button {
+          answer(.alwaysAllow)
+        } label: {
+          Text("Always Allow for \(request.site)", bundle: .module)
         }
       }
-      HStack(spacing: 8) {
-        Spacer()
-        Button {
-          answer(.deny)
-        } label: {
-          Text("Deny", bundle: .module)
+      Button {
+        answer(.allowOnce)
+      } label: {
+        if case .read = request.kind {
+          // A site read once is read for the rest of the session: the button says so.
+          Text("Allow in This Session", bundle: .module)
+        } else {
+          Text("Allow Once", bundle: .module)
         }
-        .keyboardShortcut(.cancelAction)
-        if request.grantKey != nil {
-          Button {
-            answer(.alwaysAllow)
-          } label: {
-            Text("Always Allow for \(request.site)", bundle: .module)
-          }
-        }
-        Button {
-          answer(.allowOnce)
-        } label: {
-          if case .read = request.kind {
-            // A site read once is read for the rest of the session: the button says so.
-            Text("Allow in This Session", bundle: .module)
-          } else {
-            Text("Allow Once", bundle: .module)
-          }
-        }
-        .buttonStyle(.borderedProminent)
       }
+      .buttonStyle(.borderedProminent)
     }
-    .padding(12)
-    .background(
-      RoundedRectangle(cornerRadius: 10).fill(.regularMaterial)
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.35))
-    )
-    .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isModal)
     .onAppear {

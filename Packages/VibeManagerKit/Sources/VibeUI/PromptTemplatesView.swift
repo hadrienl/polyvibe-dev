@@ -34,7 +34,6 @@ public struct PromptTemplatesView: View {
   /// tabs and cut the window's top into bands.
   public var body: some View {
     VStack(spacing: 0) {
-      banners
       HStack(alignment: .top, spacing: 16) {
         sidebar
           .frame(width: 220)
@@ -48,6 +47,11 @@ public struct PromptTemplatesView: View {
     // No least width here: the list and the detail give it. A `minWidth` below theirs would be
     // the one the window reads, and the page would overflow it on both sides (#152).
     .frame(idealWidth: 1180, minHeight: 600, idealHeight: 700)
+    .overlay(alignment: .bottomTrailing) {
+      if hasNotifications {
+        WorkspaceToastStack { notifications }
+      }
+    }
     .task { await model.load() }
     .confirmationDialog(
       Text(
@@ -258,10 +262,15 @@ public struct PromptTemplatesView: View {
     }
   }
 
+  private var hasNotifications: Bool {
+    if case .unreadable = model.state { return true }
+    return model.failure != nil || model.importSummary != nil
+  }
+
   @ViewBuilder
-  private var banners: some View {
+  private var notifications: some View {
     if case .unreadable(let reason) = model.state {
-      Banner(symbol: "exclamationmark.triangle", text: reason) {
+      TemplateToast(symbol: "exclamationmark.triangle", text: reason, dismiss: nil) {
         if let url = model.fileURL {
           Button(LocalizedStringResource("Reveal in Finder", bundle: .module)) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -270,14 +279,16 @@ public struct PromptTemplatesView: View {
       }
     }
     if let failure = model.failure {
-      Banner(symbol: "exclamationmark.triangle", text: failure) {
-        Button(LocalizedStringResource("Dismiss", bundle: .module)) { model.dismissFailure() }
-      }
+      TemplateToast(
+        symbol: "exclamationmark.triangle", text: failure,
+        dismiss: { model.dismissFailure() }
+      ) { EmptyView() }
     }
     if let summary = model.importSummary {
-      Banner(symbol: "checkmark.circle", text: summary) {
-        Button(LocalizedStringResource("Dismiss", bundle: .module)) { model.dismissImportSummary() }
-      }
+      TemplateToast(
+        symbol: "checkmark.circle", text: summary,
+        dismiss: { model.dismissImportSummary() }
+      ) { EmptyView() }
     }
   }
 
@@ -940,26 +951,24 @@ private struct ImportReviewSheet: View {
   }
 }
 
-private struct Banner<Actions: View>: View {
+private struct TemplateToast<Actions: View>: View {
   let symbol: String
   let text: String
+  let dismiss: (() -> Void)?
   @ViewBuilder let actions: Actions
 
   var body: some View {
-    HStack(spacing: 8) {
+    WorkspaceToast(dismiss: dismiss) {
       Image(systemName: symbol)
         .foregroundStyle(.secondary)
       Text(text)
         .font(.callout)
         .fixedSize(horizontal: false, vertical: true)
-      Spacer()
+    } actions: {
       actions
         .controlSize(.small)
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 8)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-    .padding([.horizontal, .top], 16)
+    .announcedOnAppear(text)
   }
 }
 

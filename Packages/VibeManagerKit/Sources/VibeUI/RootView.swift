@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 import VibeApplication
+import VibeBrowser
 import VibeConversationUI
 import VibeDomain
 import VibeTerminalUI
@@ -14,6 +15,8 @@ public struct RootView: View {
   @State private var idealSidebarWidth: Double?
   /// The "Don't ask again" box of the close and archive confirmations, unticked each time one opens.
   @State private var suppressesCloseConfirmation = false
+  /// An informational closed-state notice can be set aside without hiding a later closure.
+  @State private var sessionToastState = SessionToastState()
   /// The window this view is drawn in: the only one whose visibility says whether its sessions
   /// are in front of the user.
   @State private var hostWindow = HostWindow()
@@ -190,6 +193,17 @@ public struct RootView: View {
     return { Task { await model.restart(session.id) } }
   }
 
+  private func openSessionAction(for id: SessionID?) -> (() -> Void)? {
+    guard let session = session(id) else { return nil }
+    return {
+      if session.taskStatus == .archived {
+        model.showArchived(session.id)
+      } else {
+        model.select(session.id)
+      }
+    }
+  }
+
   /// Which sheet the window is showing, out of the ones asking to be shown.
   ///
   /// One modifier, not two. SwiftUI presents a single sheet per view and drops the rest on the
@@ -248,6 +262,225 @@ public struct RootView: View {
     var id: Self { self }
   }
 
+  private var sessionStateNotice: WorkSession? {
+    sessionToastState.notice(
+      for: model.selectedSession, isPresentingDraft: model.isPresentingNewSession,
+      restartFailureSession: model.restartFailure?.sessionID,
+      switchFailureSession: model.switchFailure?.sessionID,
+      actionFailureSession: model.actionFailure?.sessionID)
+  }
+
+  private var shownDropNotice: SessionDropNotice? {
+    guard !model.isPresentingNewSession, let notice = model.dropNotice,
+      notice.sessionID == model.selectedSessionID
+    else { return nil }
+    return notice
+  }
+
+  private var inProcessNoticeIsVisible: Bool {
+    guard !model.isPresentingNewSession, let id = model.selectedSessionID else { return false }
+    return model.willStopWithApplication(id)
+  }
+
+  private var browserPermissionRequest: BrowserPermissionRequest? {
+    guard model.isWebViewAvailable, model.isWebViewOpen, let id = model.selectedSessionID,
+      model.layout.columns.browser != .alternating || model.layout.showsBrowserWhenAlternating
+    else { return nil }
+    return model.browser?.requests(for: id).first
+  }
+
+  private var endedShell: (drawer: SessionTerminalDrawer, terminal: DrawerTerminal)? {
+    guard !model.isPresentingNewSession, let session = model.selectedSession,
+      model.canUseDrawer(session), let drawer = model.terminals?.drawer(for: session.id),
+      drawer.isVisible, let terminal = drawer.activeTerminal, terminal.exitStatus != nil
+    else { return nil }
+    return (drawer, terminal)
+  }
+
+  private var hasWorkspaceNotifications: Bool {
+    sessionStateNotice != nil || shownDropNotice != nil || inProcessNoticeIsVisible
+      || browserPermissionRequest != nil || endedShell != nil
+      || model.refreshFailure != nil || model.actionFailure != nil
+      || !model.sessionsStoppedWithHost.isEmpty || model.detachWarning != nil
+      || model.restartFailure != nil || model.switchFailure != nil
+      || model.restoration != nil || model.restoreOffer != nil
+      || model.otherInstanceProcessIdentifier != nil || model.restoreReport != nil
+      || model.batchReport != nil || model.hostUnavailableReason != nil
+      || model.detachedNotice != nil || model.permissions?.showsRestartNotice == true
+  }
+
+  /// Keep the recovery action with the failure even when no terminal pane has been mounted.
+  var restartFailureNotice: RestartFailureToast? {
+    guard let failure = model.restartFailure else { return nil }
+    return RestartFailureToast(
+      failure: failure,
+      openSession: openSessionAction(for: failure.sessionID),
+      detect: { Task { await model.refreshAgents(forceRefresh: true) } },
+      isDetecting: model.isRefreshingAgents,
+      // This card replaces the closed-state toast, including its recovery action.
+      restart: restartAction(for: failure.sessionID),
+      // An agent that cannot run is exactly when another one is wanted — for the session
+      // the banner names, whichever one is selected by now.
+      switchAgent: switchAction(for: failure.sessionID),
+      dismiss: { model.dismissRestartFailure() }
+    )
+  }
+
+  /// Existing model state owns each notice's lifetime. Moving one into a toast must not
+  /// dismiss an error, restart an agent, or lose a report when the selected session changes.
+  @ViewBuilder
+  private var workspaceNotifications: some View {
+    if let session = sessionStateNotice, session.status == .archived {
+      ArchivedSessionToast(
+        unarchive: { Task { await model.restore(session.id) } },
+        dismiss: { sessionToastState.dismiss(session) }
+      )
+      .id(session.id)
+    }
+    if let session = sessionStateNotice, session.status == .closed {
+      ClosedSessionToast(
+        title: model.restartTitle(for: session),
+        isRestarting: model.restartingSessionIDs.contains(session.id),
+        canRestart: model.canRestart(session),
+        restart: { Task { await model.restart(session.id) } },
+        dismiss: {
+          sessionToastState.dismiss(session)
+        },
+        switchBack: model.switchBackOffers[session.id].flatMap { offer in
+          model.canSwitchAgent(session)
+            ? (offer.label, { model.switchBack(session.id) }) : nil
+        }
+      )
+      .id(session.id)
+    }
+    if let failure = model.refreshFailure {
+      RefreshFailureToast(
+        failure: failure,
+        retry: { Task { await model.reload() } },
+        restore: { Task { await model.restoreBackup() } },
+        export: model.canExportDiagnostics ? { model.beginDiagnosticsExport() } : nil,
+        dismiss: { model.dismissRefreshFailure() }
+      )
+    }
+    if let failure = model.actionFailure {
+      // The store's banner, without what belongs to the store: there is no backup to offer
+      // over an archive that failed, and Try Again runs the action, not a reload.
+      RefreshFailureToast(
+        failure: AppModel.RefreshFailure(message: failure.message, canRestoreBackup: false),
+        retry: { Task { await model.retryActionFailure() } },
+        restore: {},
+        export: nil,
+        dismiss: { model.dismissActionFailure() },
+        openSession: openSessionAction(for: failure.sessionID)
+      )
+    }
+    if !model.sessionsStoppedWithHost.isEmpty {
+      HostStoppedToast(
+        count: model.sessionsStoppedWithHost.count,
+        restartAll: { Task { await model.restartSessionsStoppedWithHost() } },
+        dismiss: { model.setAsideSessionsStoppedWithHost() }
+      )
+    }
+    if let warning = model.detachWarning {
+      DetachWarningToast(warning: warning) { model.dismissDetachWarning() }
+    }
+    if let notice = restartFailureNotice {
+      notice
+    }
+    if let failure = model.switchFailure {
+      RestartFailureToast(
+        failure: failure,
+        openSession: openSessionAction(for: failure.sessionID),
+        detect: { Task { await model.refreshAgents(forceRefresh: true) } },
+        isDetecting: model.isRefreshingAgents,
+        // Back on its previous agent, the session resumes its own conversation with Restart;
+        // or another switch can be tried, on the agent the refused one was going to.
+        restart: restartAction(for: failure.sessionID),
+        switchAgent: switchAction(
+          for: failure.sessionID, preselected: failure.switchTarget),
+        dismiss: { model.dismissSwitchFailure() }
+      )
+    }
+    // The four faces of #11, and only ever one of them at a time: a restoration running, one
+    // offered after an unexpected stop, a second copy of the application holding the
+    // sessions, or the account of what did not come back.
+    if let restoration = model.restoration {
+      RestorationToast(restoration: restoration, cancel: { model.cancelRestore() })
+    }
+    if let offer = model.restoreOffer {
+      RestoreOfferToast(
+        offer: offer,
+        resume: { Task { await model.acceptRestoreOffer() } },
+        dismiss: { model.dismissRestoreOffer() }
+      )
+    }
+    if let processIdentifier = model.otherInstanceProcessIdentifier {
+      OtherInstanceToast(
+        processIdentifier: processIdentifier,
+        dismiss: { model.dismissOtherInstanceNotice() }
+      )
+    }
+    if let report = model.restoreReport {
+      RestoreReportToast(
+        report: report, openSession: { openSessionAction(for: $0) },
+        dismiss: { model.dismissRestoreReport() })
+    }
+    if let report = model.batchReport {
+      BatchReportToast(
+        report: report, openSession: { openSessionAction(for: $0) },
+        dismiss: { model.dismissBatchReport() })
+    }
+    if let reason = model.hostUnavailableReason {
+      HostUnavailableToast(
+        reason: reason,
+        isRetrying: model.isRetryingHost,
+        retry: { Task { await model.retryHostReattach() } },
+        dismiss: { model.dismissHostUnavailableNotice() }
+      )
+    }
+    if let notice = model.detachedNotice {
+      DetachedNoticeToast(notice: notice, dismiss: { model.dismissDetachedNotice() })
+    }
+    if let permissions = model.permissions, permissions.showsRestartNotice,
+      case .pendingRestart(let runner, let running) = permissions.situation
+    {
+      FullDiskAccessRestartToast(
+        permissions: permissions, runner: runner, runningAgents: running)
+    }
+    if inProcessNoticeIsVisible {
+      InProcessAgentToast()
+    }
+    if let notice = shownDropNotice {
+      DropNoticeToast(
+        notice: notice,
+        allowFullDiskAccess: {
+          model.dismissDropNotice()
+          model.settingsPage = .privacy
+          openSettings()
+        },
+        dismiss: { model.dismissDropNotice() }
+      )
+      .id(notice.id)
+    }
+    if let endedShell, let status = endedShell.terminal.exitStatus {
+      ShellEndedToast(
+        status: status,
+        relaunch: { Task { await endedShell.drawer.relaunch(endedShell.terminal.id) } },
+        close: { Task { await endedShell.drawer.close(endedShell.terminal.id) } }
+      )
+      .id(endedShell.terminal.id)
+    }
+    // Approval is explicit, never a timed notice or an implicit dismissal. Kept last so it is
+    // reachable at the bottom of the same stack, without overlapping workspace errors.
+    if let request = browserPermissionRequest, let browser = model.browser {
+      BrowserPermissionToast(request: request) { answer in
+        browser.answer(request, with: answer)
+      }
+      .id(request.id)
+    }
+
+  }
+
   private var workspace: some View {
     NavigationSplitView(columnVisibility: sidebarVisibility) {
       SessionSidebar(model: model)
@@ -260,117 +493,6 @@ public struct RootView: View {
         .replacingSystemSidebarToggle(model: model)
     } detail: {
       VStack(spacing: 0) {
-        if let failure = model.refreshFailure {
-          RefreshFailureBanner(
-            failure: failure,
-            retry: { Task { await model.reload() } },
-            restore: { Task { await model.restoreBackup() } },
-            export: model.canExportDiagnostics ? { model.beginDiagnosticsExport() } : nil,
-            dismiss: { model.dismissRefreshFailure() }
-          )
-          Divider()
-        }
-        if let failure = model.actionFailure {
-          // The store's banner, without what belongs to the store: there is no backup to offer
-          // over an archive that failed, and Try Again runs the action, not a reload.
-          RefreshFailureBanner(
-            failure: AppModel.RefreshFailure(message: failure.message, canRestoreBackup: false),
-            retry: { Task { await model.retryActionFailure() } },
-            restore: {},
-            export: nil,
-            dismiss: { model.dismissActionFailure() }
-          )
-          Divider()
-        }
-        if !model.sessionsStoppedWithHost.isEmpty {
-          HostStoppedBanner(
-            count: model.sessionsStoppedWithHost.count,
-            restartAll: { Task { await model.restartSessionsStoppedWithHost() } },
-            dismiss: { model.setAsideSessionsStoppedWithHost() }
-          )
-          Divider()
-        }
-        if let warning = model.detachWarning {
-          DetachWarningBanner(warning: warning) { model.dismissDetachWarning() }
-          Divider()
-        }
-        if let failure = model.restartFailure {
-          RestartFailureBanner(
-            failure: failure,
-            detect: { Task { await model.refreshAgents(forceRefresh: true) } },
-            isDetecting: model.isRefreshingAgents,
-            restart: nil,
-            // An agent that cannot run is exactly when another one is wanted — for the session
-            // the banner names, whichever one is selected by now.
-            switchAgent: switchAction(for: failure.sessionID),
-            dismiss: { model.dismissRestartFailure() }
-          )
-          Divider()
-        }
-        if let failure = model.switchFailure {
-          RestartFailureBanner(
-            failure: failure,
-            detect: { Task { await model.refreshAgents(forceRefresh: true) } },
-            isDetecting: model.isRefreshingAgents,
-            // Back on its previous agent, the session resumes its own conversation with Restart;
-            // or another switch can be tried, on the agent the refused one was going to.
-            restart: restartAction(for: failure.sessionID),
-            switchAgent: switchAction(
-              for: failure.sessionID, preselected: failure.switchTarget),
-            dismiss: { model.dismissSwitchFailure() }
-          )
-          Divider()
-        }
-        // The four faces of #11, and only ever one of them at a time: a restoration running, one
-        // offered after an unexpected stop, a second copy of the application holding the
-        // sessions, or the account of what did not come back.
-        if let restoration = model.restoration {
-          RestorationBanner(restoration: restoration, cancel: { model.cancelRestore() })
-          Divider()
-        }
-        if let offer = model.restoreOffer {
-          RestoreOfferBanner(
-            offer: offer,
-            resume: { Task { await model.acceptRestoreOffer() } },
-            dismiss: { model.dismissRestoreOffer() }
-          )
-          Divider()
-        }
-        if let processIdentifier = model.otherInstanceProcessIdentifier {
-          OtherInstanceBanner(
-            processIdentifier: processIdentifier,
-            dismiss: { model.dismissOtherInstanceNotice() }
-          )
-          Divider()
-        }
-        if let report = model.restoreReport {
-          RestoreReportBanner(report: report, dismiss: { model.dismissRestoreReport() })
-          Divider()
-        }
-        if let report = model.batchReport {
-          BatchReportBanner(report: report, dismiss: { model.dismissBatchReport() })
-          Divider()
-        }
-        if let reason = model.hostUnavailableReason {
-          HostUnavailableBanner(
-            reason: reason,
-            isRetrying: model.isRetryingHost,
-            retry: { Task { await model.retryHostReattach() } },
-            dismiss: { model.dismissHostUnavailableNotice() }
-          )
-          Divider()
-        }
-        if let notice = model.detachedNotice {
-          DetachedNoticeBanner(notice: notice, dismiss: { model.dismissDetachedNotice() })
-          Divider()
-        }
-        if let permissions = model.permissions, permissions.showsRestartNotice,
-          case .pendingRestart(let runner, let running) = permissions.situation
-        {
-          FullDiskAccessRestartBanner(
-            permissions: permissions, runner: runner, runningAgents: running)
-          Divider()
-        }
         // Renaming, or a new icon or theme, for a session the sidebar does not show (#578).
         if !model.isPresentingNewSession, let session = model.selectedSession,
           model.isEditingIdentityInDetail(of: session.id)
@@ -422,6 +544,13 @@ public struct RootView: View {
               .environment(\.conversationTheme, conversationTheme)
             }
           }
+      }
+      .overlay(alignment: .bottomTrailing) {
+        if hasWorkspaceNotifications {
+          WorkspaceToastStack {
+            workspaceNotifications
+          }
+        }
       }
       .onGeometryChange(for: CGRect.self) {
         $0.frame(in: .global)
@@ -886,33 +1015,6 @@ public struct RootView: View {
       // restored from the store without a terminal used to take the whole stack down with it,
       // and its neighbours came back scrolled to the bottom.
       VStack(spacing: 0) {
-        // A closed session keeps its terminal on screen, so the way back to work has to be on
-        // screen too — next to what the agent said last, not only in a menu.
-        // The archive card is what the terminal side shows; over a conversation, the same way
-        // back sits above it.
-        if session.status == .archived, model.presentation(of: session) == .conversation {
-          ArchivedConversationBar { Task { await model.restore(session.id) } }
-          Divider()
-        }
-        if session.status == .closed {
-          ClosedSessionBar(
-            title: model.restartTitle(for: session),
-            isRestarting: model.restartingSessionIDs.contains(session.id),
-            canRestart: model.canRestart(session),
-            restart: { Task { await model.restart(session.id) } },
-            switchBack: model.switchBackOffers[session.id].flatMap { offer in
-              model.canSwitchAgent(session)
-                ? (offer.label, { model.switchBack(session.id) }) : nil
-            }
-          )
-          Divider()
-        }
-        // Said where the agent is, and only when it is true: the user who counts on leaving it
-        // running when they quit must learn now that this one cannot be.
-        if model.willStopWithApplication(session.id) {
-          InProcessAgentBar()
-          Divider()
-        }
         sessionWithDrawer(for: session)
       }
     } else {
@@ -1070,9 +1172,7 @@ public struct RootView: View {
         ArchivedSessionDetail(
           model: model, session: session, appearance: appearance,
           icon: model.icons.image(for: appearance.iconID)
-        ) {
-          Task { await model.restore(session.id) }
-        }
+        )
       } else if model.pane(for: session.id) == nil {
         ContentUnavailableView {
           Label(session.name, systemImage: session.appearance.symbolName)
@@ -1098,21 +1198,6 @@ public struct RootView: View {
     }
     // One place to drop files on, whichever of the two is on screen (#42).
     .modifier(SessionDropZone(model: model, sessionID: session.id))
-    // At the top: at the foot it would cover the line the paths were just typed on, or the
-    // composer.
-    .overlay(alignment: .top) {
-      if let notice = model.dropNotice, notice.sessionID == session.id {
-        DropNoticeBar(
-          notice: notice,
-          allowFullDiskAccess: {
-            model.dismissDropNotice()
-            model.settingsPage = .privacy
-            openSettings()
-          },
-          dismiss: { model.dismissDropNotice() }
-        )
-      }
-    }
     .task(id: ConversationShowKey(session: session, presentation: presentation)) {
       if presentation == .conversation { model.conversations.show(session) }
     }
@@ -1130,22 +1215,23 @@ private struct DrawerPreparationKey: Hashable {
   let isActive: Bool
 }
 
-/// What a closed session offers above its terminal: the way back to work.
-private struct ClosedSessionBar: View {
+/// The way back to work, in a dismissible toast instead of a second full-width status strip.
+private struct ClosedSessionToast: View {
   let title: String
   let isRestarting: Bool
   let canRestart: Bool
   let restart: () -> Void
+  let dismiss: () -> Void
   /// The agent a switch left, offered back when the new one stopped at once.
   var switchBack: (label: String, action: () -> Void)?
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: dismiss) {
       Image(systemName: "stop.circle")
         .foregroundStyle(.secondary)
       Text("This session is closed. Everything it carries is kept.", bundle: .module)
         .font(.callout)
-      Spacer(minLength: 8)
+    } actions: {
       if isRestarting {
         ProgressView()
           .controlSize(.small)
@@ -1166,39 +1252,51 @@ private struct ClosedSessionBar: View {
         // the first process is exactly where a second click would have forked a second agent.
         .disabled(!canRestart)
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
   }
 }
 
 /// A restart that never reached a process. It names the session, because the banner outlives the
 /// selection that started it.
-private struct RestartFailureBanner: View {
+struct RestartFailureToast: View {
   let failure: AppModel.RestartFailure
+  let openSession: (() -> Void)?
   let detect: () -> Void
   let isDetecting: Bool
   let restart: (() -> Void)?
   let switchAgent: (() -> Void)?
   let dismiss: () -> Void
 
+  @State private var isShowingDetails = false
+
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "exclamationmark.triangle.fill")
         .foregroundStyle(.orange)
       VStack(alignment: .leading, spacing: 2) {
-        Text(
-          "\(failure.sessionName): \(failure.message)", bundle: .module,
-          comment: "A session's name, then a sentence about it."
-        )
-        .font(.callout)
-        if let suggestion = failure.suggestion {
+        Text(verbatim: failure.sessionName)
+          .font(.callout.weight(.semibold))
+        Text(failure.message)
+          .font(.callout)
+          .lineLimit(isShowingDetails ? nil : 3)
+        if isShowingDetails, let suggestion = failure.suggestion {
           Text(suggestion)
             .font(.caption)
             .foregroundStyle(.secondary)
         }
       }
-      Spacer(minLength: 8)
+    } actions: {
+      if let openSession {
+        Button(LocalizedStringResource("Open Session", bundle: .module), action: openSession)
+          .buttonStyle(.borderedProminent)
+          .controlSize(.small)
+      }
+      Button(
+        isShowingDetails
+          ? LocalizedStringResource("Hide Details", bundle: .module)
+          : LocalizedStringResource("Show Details", bundle: .module)
+      ) {
+        isShowingDetails.toggle()
+      }
       // Most of these failures are an agent the Mac cannot run right now, and detecting again is
       // what turns that around without leaving the workspace.
       Button(LocalizedStringResource("Detect Again", bundle: .module), action: detect)
@@ -1212,17 +1310,7 @@ private struct RestartFailureBanner: View {
         Button(LocalizedStringResource("Switch Agent…", bundle: .module), action: switchAgent)
           .controlSize(.small)
       }
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(
       String(
@@ -1323,21 +1411,26 @@ private struct RestartContextSheet: View {
 }
 
 /// A store failure shown over a workspace that keeps working.
-private struct RefreshFailureBanner: View {
+private struct RefreshFailureToast: View {
   let failure: AppModel.RefreshFailure
   let retry: () -> Void
   let restore: () -> Void
   let export: (() -> Void)?
   let dismiss: () -> Void
+  var openSession: (() -> Void)? = nil
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "exclamationmark.triangle.fill")
         .foregroundStyle(.orange)
       Text(failure.message)
         .font(.callout)
-        .lineLimit(2)
-      Spacer(minLength: 8)
+        .fixedSize(horizontal: false, vertical: true)
+    } actions: {
+      if let openSession {
+        Button(LocalizedStringResource("Open Session", bundle: .module), action: openSession)
+          .buttonStyle(.borderedProminent)
+      }
       if failure.canRestoreBackup {
         Button(LocalizedStringResource("Restore Backup", bundle: .module), action: restore)
           .controlSize(.small)
@@ -1348,17 +1441,7 @@ private struct RefreshFailureBanner: View {
         Button(LocalizedStringResource("Export Diagnostics…", bundle: .module), action: export)
           .controlSize(.small)
       }
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(failure.message)
   }
@@ -1366,7 +1449,7 @@ private struct RefreshFailureBanner: View {
 
 /// The terminal host stopped, and took these sessions' agents with it (#237): the cause, once,
 /// and the one thing to do about it. It goes away as they are restarted, or when dismissed.
-private struct HostStoppedBanner: View {
+private struct HostStoppedToast: View {
   let count: Int
   let restartAll: () -> Void
   let dismiss: () -> Void
@@ -1378,25 +1461,18 @@ private struct HostStoppedBanner: View {
   }
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: dismiss) {
       Image(systemName: "exclamationmark.triangle.fill")
         .foregroundStyle(.orange)
         .accessibilityHidden(true)
       Text(message)
         .font(.callout)
         .lineLimit(2)
-      Spacer(minLength: 8)
+    } actions: {
       Button(LocalizedStringResource("Restart All", bundle: .module), action: restartAll)
         .controlSize(.small)
-      Button(action: dismiss) {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
+
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     .announcedOnAppear(message)
   }
 }
@@ -1406,24 +1482,21 @@ private struct HostStoppedBanner: View {
 /// Cancel empties the queue and touches nothing that is already running: a restoration that
 /// could not be interrupted would be an application deciding, for several minutes, what the
 /// machine is busy with.
-private struct RestorationBanner: View {
+private struct RestorationToast: View {
   let restoration: AppModel.Restoration
   let cancel: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: nil) {
       ProgressView()
         .controlSize(.small)
       Text(restoration.message)
         .font(.callout)
-        .lineLimit(1)
-      Spacer(minLength: 8)
+        .fixedSize(horizontal: false, vertical: true)
+    } actions: {
       Button(LocalizedStringResource("Cancel", bundle: .module), action: cancel)
         .controlSize(.small)
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(restoration.message)
     // Announced as it moves, once per session rather than once per line of output: the count and
@@ -1435,13 +1508,13 @@ private struct RestorationBanner: View {
 }
 
 /// An unexpected stop, offering what it left behind instead of taking it upon itself.
-private struct RestoreOfferBanner: View {
+private struct RestoreOfferToast: View {
   let offer: AppModel.RestoreOffer
   let resume: () -> Void
   let dismiss: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: nil) {
       Image(systemName: "exclamationmark.arrow.circlepath")
         .foregroundStyle(.orange)
       VStack(alignment: .leading, spacing: 2) {
@@ -1453,28 +1526,25 @@ private struct RestoreOfferBanner: View {
             .foregroundStyle(.secondary)
         }
       }
-      Spacer(minLength: 8)
+    } actions: {
       Button(LocalizedStringResource("Resume Sessions", bundle: .module), action: resume)
         .controlSize(.small)
         .buttonStyle(.borderedProminent)
       Button(LocalizedStringResource("Ignore", bundle: .module), action: dismiss)
         .controlSize(.small)
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(offer.message)
   }
 }
 
 /// Two copies of the application, and the sessions belong to the other one.
-private struct OtherInstanceBanner: View {
+private struct OtherInstanceToast: View {
   let processIdentifier: Int32
   let dismiss: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "rectangle.on.rectangle")
         .foregroundStyle(.orange)
       VStack(alignment: .leading, spacing: 2) {
@@ -1490,18 +1560,9 @@ private struct OtherInstanceBanner: View {
         .font(.caption)
         .foregroundStyle(.secondary)
       }
-      Spacer(minLength: 8)
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
+    } actions: {
+
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(
       String(
@@ -1512,21 +1573,21 @@ private struct OtherInstanceBanner: View {
 }
 
 /// An agent running inside the application, because the terminal host could not be used.
-private struct InProcessAgentBar: View {
+private struct InProcessAgentToast: View {
   var body: some View {
-    HStack(spacing: 8) {
+    WorkspaceToast(dismiss: nil) {
       Image(systemName: "exclamationmark.triangle")
         .foregroundStyle(.orange)
-      Text("This agent will stop when Polyvibe quits.", bundle: .module)
-        .font(.callout)
-      Text("The background terminal host could not be used for it.", bundle: .module)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      Spacer(minLength: 0)
+      VStack(alignment: .leading, spacing: 2) {
+        Text("This agent will stop when Polyvibe quits.", bundle: .module)
+          .font(.callout)
+        Text("The background terminal host could not be used for it.", bundle: .module)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+    } actions: {
+      EmptyView()
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 6)
-    .background(.quaternary)
     .accessibilityElement(children: .combine)
   }
 }
@@ -1535,14 +1596,14 @@ private struct InProcessAgentBar: View {
 ///
 /// Said as it is: they are running, nothing was stopped or closed, and trying again is the way
 /// back. Calling it "another copy of Polyvibe" would be wrong — it is the host.
-private struct HostUnavailableBanner: View {
+private struct HostUnavailableToast: View {
   let reason: String
   let isRetrying: Bool
   let retry: () -> Void
   let dismiss: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
         .foregroundStyle(.orange)
       VStack(alignment: .leading, spacing: 2) {
@@ -1558,7 +1619,7 @@ private struct HostUnavailableBanner: View {
         .font(.caption)
         .foregroundStyle(.secondary)
       }
-      Spacer(minLength: 8)
+    } actions: {
       Button(
         isRetrying
           ? LocalizedStringResource("Retrying…", bundle: .module)
@@ -1566,17 +1627,7 @@ private struct HostUnavailableBanner: View {
         action: retry
       )
       .disabled(isRetrying)
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(
       String(
@@ -1589,13 +1640,13 @@ private struct HostUnavailableBanner: View {
 
 /// Full Disk Access granted, and not yet to the agents: the process that runs them started before
 /// (#76). It offers the two ways through, and neither stops an agent unnamed.
-private struct FullDiskAccessRestartBanner: View {
+private struct FullDiskAccessRestartToast: View {
   let permissions: PermissionsModel
   let runner: FullDiskAccessSituation.PendingRunner
   let runningAgents: Int
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: { permissions.dismissRestartNotice() }) {
       Image(systemName: "lock.open.rotation")
         .foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: 2) {
@@ -1605,21 +1656,11 @@ private struct FullDiskAccessRestartBanner: View {
           .font(.caption)
           .foregroundStyle(.secondary)
       }
-      Spacer(minLength: 8)
+    } actions: {
       if runner == .host, runningAgents > 0 {
         RestartHostButtons(permissions: permissions, origin: .workspace)
       }
-      Button {
-        permissions.dismissRestartNotice()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(
       String(
@@ -1628,12 +1669,12 @@ private struct FullDiskAccessRestartBanner: View {
 }
 
 /// Agents that went on working while the application was closed, back on screen as they are.
-private struct DetachedNoticeBanner: View {
+private struct DetachedNoticeToast: View {
   let notice: AppModel.DetachedNotice
   let dismiss: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "arrow.triangle.2.circlepath")
         .foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: 2) {
@@ -1645,18 +1686,9 @@ private struct DetachedNoticeBanner: View {
             .foregroundStyle(.secondary)
         }
       }
-      Spacer(minLength: 8)
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
+    } actions: {
+
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(notice.message)
   }
@@ -1672,14 +1704,15 @@ private struct DetachedNoticeBanner: View {
 /// against each other on every pass: AppKit counted 186 requests to update the window's
 /// constraints in a single display cycle, tripped its own loop guard at 180, and threw — which
 /// with an application built for development is a crash, seconds after launch.
-private struct RestoreReportBanner: View {
+private struct RestoreReportToast: View {
   let report: AppModel.RestoreReport
+  let openSession: (SessionID) -> (() -> Void)?
   let dismiss: () -> Void
 
-  @State private var isShowingDetails = true
+  @State private var isShowingDetails = false
 
   var body: some View {
-    HStack(alignment: .top, spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "info.circle")
         .foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: 4) {
@@ -1699,11 +1732,15 @@ private struct RestoreReportBanner: View {
                   .font(.caption2)
                   .foregroundStyle(.secondary)
               }
+              if let open = openSession(line.id) {
+                Button(LocalizedStringResource("Open Session", bundle: .module), action: open)
+                  .controlSize(.small)
+              }
             }
           }
         }
       }
-      Spacer(minLength: 8)
+    } actions: {
       if !report.lines.isEmpty {
         Button(
           isShowingDetails
@@ -1714,31 +1751,22 @@ private struct RestoreReportBanner: View {
         }
         .controlSize(.small)
       }
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(report.message)
   }
 }
 
 /// What a command on several sessions could not do (#77).
-private struct BatchReportBanner: View {
+private struct BatchReportToast: View {
   let report: SessionBatchReport
+  let openSession: (SessionID) -> (() -> Void)?
   let dismiss: () -> Void
 
-  @State private var isShowingDetails = true
+  @State private var isShowingDetails = false
 
   var body: some View {
-    HStack(alignment: .top, spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "info.circle")
         .foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: 4) {
@@ -1754,11 +1782,15 @@ private struct BatchReportBanner: View {
                   .font(.caption2)
                   .foregroundStyle(.secondary)
               }
+              if let open = openSession(line.id) {
+                Button(LocalizedStringResource("Open Session", bundle: .module), action: open)
+                  .controlSize(.small)
+              }
             }
           }
         }
       }
-      Spacer(minLength: 8)
+    } actions: {
       if !report.lines.isEmpty {
         Button(
           isShowingDetails
@@ -1769,17 +1801,7 @@ private struct BatchReportBanner: View {
         }
         .controlSize(.small)
       }
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     .accessibilityIdentifier("batch-report")
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(report.message)
@@ -1787,12 +1809,12 @@ private struct BatchReportBanner: View {
 }
 
 /// A stop the system would not confirm, shown over a workspace that keeps working.
-private struct DetachWarningBanner: View {
+private struct DetachWarningToast: View {
   let warning: AppModel.DetachWarning
   let dismiss: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: { dismiss() }) {
       Image(systemName: "exclamationmark.triangle.fill")
         .foregroundStyle(.orange)
       VStack(alignment: .leading, spacing: 2) {
@@ -1802,18 +1824,9 @@ private struct DetachWarningBanner: View {
           .font(.caption)
           .foregroundStyle(.secondary)
       }
-      Spacer(minLength: 8)
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark")
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(Text("Dismiss", bundle: .module))
+    } actions: {
+
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
     // Said as it appears: VoiceOver does not read what shows up away from its cursor.
     .announcedOnAppear(warning.message)
   }
@@ -1829,28 +1842,9 @@ private struct ArchivedSessionDetail: View {
   /// Its badge as drawn: the one previewed while its icon is being changed (#183).
   let appearance: SessionAppearance
   let icon: NSImage?
-  let restore: () -> Void
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 10) {
-        Image(systemName: "archivebox.fill")
-          .foregroundStyle(.secondary)
-        Text(
-          "This session is archived: nothing was deleted, and it cannot be reopened.",
-          bundle: .module
-        )
-        .font(.callout)
-        Spacer(minLength: 8)
-        Button(LocalizedStringResource("Unarchive", bundle: .module), action: restore)
-          .controlSize(.small)
-      }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 8)
-      .background(.quaternary)
-
-      Divider()
-
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           HStack(spacing: 10) {
@@ -2481,12 +2475,13 @@ extension View {
   }
 }
 
-/// Over the conversation of an archived session: what it is, and the way back.
-private struct ArchivedConversationBar: View {
+/// The selected archived session: what it is, and the way back.
+private struct ArchivedSessionToast: View {
   let unarchive: () -> Void
+  let dismiss: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorkspaceToast(dismiss: dismiss) {
       Image(systemName: "archivebox.fill")
         .foregroundStyle(.secondary)
       Text(
@@ -2494,13 +2489,10 @@ private struct ArchivedConversationBar: View {
         bundle: .module
       )
       .font(.callout)
-      Spacer(minLength: 8)
+    } actions: {
       Button(LocalizedStringResource("Unarchive", bundle: .module), action: unarchive)
         .controlSize(.small)
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
-    .background(.quaternary)
   }
 }
 

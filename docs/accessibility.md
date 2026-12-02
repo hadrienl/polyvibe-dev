@@ -270,6 +270,27 @@ same sessions, a store that could not be read, an agent that will stop with the 
 restart that failed. The restoration banner is also marked as updating frequently, and is read once
 per session, never once per line.
 
+Workspace notices appear as toasts at the bottom right of the detail column (#675).
+They do not resize the session. Each card keeps its existing announcement and named actions;
+Dismiss is a labeled button in its top corner when the notice can be dismissed. Errors and
+requests for action keep their existing lifetime and are never silently answered or expired by
+the toast view. Existing informational confirmations retain their model's dismissal behavior.
+
+Restart, switch and session-action failures offer Open Session for the session the notice names,
+including when its sidebar group is folded. Restoration and batch reports offer the same action
+on each session in their expanded details. Missing sessions offer no stale navigation action.
+
+Closed and archived states, dropped-file notices and side-terminal failures share this stack.
+An error for a session replaces its closed-state notice. Dismissing a session's state is remembered
+per window and lifecycle; navigating or renaming does not bring it back, while a later closure does.
+Details expand inside a card, actions wrap at narrow widths, and multiple notices scroll in a
+viewport bounded by the available height. Space outside the cards keeps accepting input.
+
+Web approvals share the stack while their session's web view is visible. They retain Deny (Escape),
+Allow Once / Allow in This Session and, when supported, Always Allow. They remain modal to
+accessibility and have no dismiss button that could be mistaken for an answer. Template-library
+errors and import confirmations use the same presentation in their own settings page.
+
 ### The conversation view
 
 Each folded tool call is one button whose label is its title and its state — "Read Session.swift,
