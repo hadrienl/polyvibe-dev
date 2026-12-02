@@ -474,7 +474,7 @@ struct SessionRestartTests {
         restartFailureSession: failure.sessionID, switchFailureSession: nil) == nil)
 
     let other = session(path: path)
-    try await repository.save(other)
+    await repository.save(other)
     await model.reload()
     model.select(other.id)
     let notice = try #require(RootView(model: model).restartFailureNotice)
