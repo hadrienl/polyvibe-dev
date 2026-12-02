@@ -309,6 +309,23 @@ public struct RootView: View {
       || model.detachedNotice != nil || model.permissions?.showsRestartNotice == true
   }
 
+  /// Keep the recovery action with the failure even when no terminal pane has been mounted.
+  var restartFailureNotice: RestartFailureToast? {
+    guard let failure = model.restartFailure else { return nil }
+    return RestartFailureToast(
+      failure: failure,
+      openSession: openSessionAction(for: failure.sessionID),
+      detect: { Task { await model.refreshAgents(forceRefresh: true) } },
+      isDetecting: model.isRefreshingAgents,
+      // This card replaces the closed-state toast, including its recovery action.
+      restart: restartAction(for: failure.sessionID),
+      // An agent that cannot run is exactly when another one is wanted — for the session
+      // the banner names, whichever one is selected by now.
+      switchAgent: switchAction(for: failure.sessionID),
+      dismiss: { model.dismissRestartFailure() }
+    )
+  }
+
   /// Existing model state owns each notice's lifetime. Moving one into a toast must not
   /// dismiss an error, restart an agent, or lose a report when the selected session changes.
   @ViewBuilder
@@ -367,18 +384,8 @@ public struct RootView: View {
     if let warning = model.detachWarning {
       DetachWarningToast(warning: warning) { model.dismissDetachWarning() }
     }
-    if let failure = model.restartFailure {
-      RestartFailureToast(
-        failure: failure,
-        openSession: openSessionAction(for: failure.sessionID),
-        detect: { Task { await model.refreshAgents(forceRefresh: true) } },
-        isDetecting: model.isRefreshingAgents,
-        restart: nil,
-        // An agent that cannot run is exactly when another one is wanted — for the session
-        // the banner names, whichever one is selected by now.
-        switchAgent: switchAction(for: failure.sessionID),
-        dismiss: { model.dismissRestartFailure() }
-      )
+    if let notice = restartFailureNotice {
+      notice
     }
     if let failure = model.switchFailure {
       RestartFailureToast(
@@ -1250,7 +1257,7 @@ private struct ClosedSessionToast: View {
 
 /// A restart that never reached a process. It names the session, because the banner outlives the
 /// selection that started it.
-private struct RestartFailureToast: View {
+struct RestartFailureToast: View {
   let failure: AppModel.RestartFailure
   let openSession: (() -> Void)?
   let detect: () -> Void

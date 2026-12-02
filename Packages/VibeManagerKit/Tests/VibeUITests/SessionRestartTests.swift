@@ -448,6 +448,49 @@ struct SessionRestartTests {
     #expect(model.restartingSessionIDs.isEmpty)
   }
 
+  @Test("The failure toast retries a restored folder without a pane, even after selection changes")
+  func failureToastKeepsRestartWithoutPane() async throws {
+    let path = folder()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let subject = session(path: path)
+    let (model, launcher, supervisor, repository) = makeWorkspace(session: subject)
+    await model.reload()
+    model.select(subject.id)
+    model.setPresentation(.terminal, of: subject.id)
+    try FileManager.default.removeItem(atPath: path)
+
+    await model.restart(subject.id)
+
+    let failure = try #require(model.restartFailure)
+    #expect(failure.sessionID == subject.id)
+    #expect(model.pane(for: subject.id) == nil)
+    #expect(model.presentation(of: subject) == .terminal)
+    #expect(await supervisor.startCount == 0)
+    // The failed session's ordinary state toast is suppressed, so its recovery must be
+    // available on the error card itself.
+    #expect(
+      SessionToastState().notice(
+        for: subject, isPresentingDraft: false,
+        restartFailureSession: failure.sessionID, switchFailureSession: nil) == nil)
+
+    let other = session(path: path)
+    try await repository.save(other)
+    await model.reload()
+    model.select(other.id)
+    let notice = try #require(RootView(model: model).restartFailureNotice)
+    let retry = try #require(notice.restart)
+    try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+
+    retry()
+    await waitUntil("the toast restarts its session") { launcher.isRunning(subject.id) }
+
+    #expect(model.restartFailure == nil)
+    #expect(await supervisor.startCount == 1)
+    #expect(launcher.isRunning(subject.id))
+    #expect(model.pane(for: other.id) == nil)
+    await launcher.stopAll(gracePeriod: .zero)
+  }
+
   @Test("A terminal that cannot be opened is reported, and the session stays closed")
   func failedLaunchIsReported() async {
     let path = folder()

@@ -40,6 +40,16 @@ Ticket: [#675 — Notifications : remplacer les bandeaux par des toasts en bas �
 - The final macOS application built successfully in Release, signed ad hoc with the companion disabled for this isolated verification build.
 - Formatting, all 16 translation languages, external-open validation and whitespace checks passed.
 
+## Independent review follow-up
+
+The independent review identified a recovery regression for a terminal session without a mounted
+pane: the failure toast suppressed the closed-state toast but had no Restart action. The failure
+card now uses `restartAction(for: failure.sessionID)` and retains the existing eligibility guard.
+`SessionRestartTests.failureToastKeepsRestartWithoutPane` exercises the real RootView card action:
+missing folder, no pane, restored folder, changed selection, and exactly one launch of the original
+session. The focused integration test and all 42 tests across the restart/toast regression suites
+pass; the independent reviewer confirmed the fix without identifying a new regression.
+
 ## Issues found
 
 No missing implementation requirements. The conversation’s inline composer state and form validation remain contextual content; they are not top-of-workspace notification strips.
