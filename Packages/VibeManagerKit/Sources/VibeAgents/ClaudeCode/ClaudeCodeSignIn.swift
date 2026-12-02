@@ -22,7 +22,7 @@ extension ClaudeCodeAgentProvider: AgentSigningIn {
     await authenticationStatus().flatMap(ClaudeCodeAuthenticationStatus.account(in:))
   }
 
-  private func authenticationStatus() async -> String? {
+  func authenticationStatus() async -> String? {
     await signInStatus(arguments: ["auth", "status", "--json"]).map {
       String(decoding: $0.standardOutput, as: UTF8.self)
     }

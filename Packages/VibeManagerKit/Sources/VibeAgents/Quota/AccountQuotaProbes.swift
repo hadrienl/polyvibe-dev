@@ -87,6 +87,17 @@ enum AccountQuotaProbe {
     return .unavailable(.unrecognized)
   }
 
+  /// An answer not read, told apart by `auth status`: signed out, claude 2.1.334 ends `/usage` as
+  /// if all was well, its costs at zero, without a report and without a word of it (#678).
+  static func claude(
+    _ reading: AccountQuotaReading, authenticationStatus: String?
+  ) -> AccountQuotaReading {
+    guard case .unavailable(.unrecognized) = reading, let authenticationStatus,
+      ClaudeCodeAuthenticationStatus.saysSignedOut(in: authenticationStatus)
+    else { return reading }
+    return .unavailable(.signedOut)
+  }
+
   /// The windows `/usage` writes as text — `Current session: 100% used · resets Nov 22 at
   /// 11:09pm (Europe/Paris)`, `Current week (all models): 41% used · resets …` — when its report
   /// leaves them out. Only these lines are read: the rest of the text, which describes the
@@ -263,10 +274,9 @@ extension ClaudeCodeAgentProvider: AgentQuotaReporting {
       let result = await AccountQuotaProbe.run(plan, arguments: AccountQuotaProbe.claudeArguments)
     else { return .unavailable(.failed) }
     let reading = AccountQuotaProbe.claude(result.standardOutput, now: Date())
-    if case .unavailable(.unrecognized) = reading, result.didTimeOut {
-      return .unavailable(.failed)
-    }
-    return reading
+    guard case .unavailable(.unrecognized) = reading else { return reading }
+    if result.didTimeOut { return .unavailable(.failed) }
+    return AccountQuotaProbe.claude(reading, authenticationStatus: await authenticationStatus())
   }
 }
 

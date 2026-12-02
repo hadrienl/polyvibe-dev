@@ -10,6 +10,12 @@ public enum ClaudeCodeAuthenticationStatus {
     return result.exitCode == 0 ? nil : false
   }
 
+  /// Whether `auth status --json` answered that the account is signed out (#678). An answer that
+  /// cannot be read says nothing.
+  public static func saysSignedOut(in output: String) -> Bool {
+    decodeStatus(in: output)?.loggedIn == false
+  }
+
   /// How the account `auth status --json` describes is signed in again (#419). `auth login`
   /// without an option signs a Claude subscription in; a Console account — a key the CLI's
   /// `/login` manages — is signed in from the terminal, where `/login` asks which. A key, a

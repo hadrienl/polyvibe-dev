@@ -222,10 +222,13 @@ struct AccountQuotaSection: View {
   let isAsking: Bool
   let display: QuotaModel.Display
   let now: Date
+  var signIn: QuotaSignIn? = nil
 
   @Environment(\.locale) private var locale
 
   var body: some View {
+    let isSignedOut = entry?.reading == .unavailable(.signedOut)
+    let step = signIn?.step(isSignedOut: isSignedOut)
     VStack(alignment: .leading, spacing: 6) {
       switch entry?.reading {
       case .measured(let quota):
@@ -236,9 +239,11 @@ struct AccountQuotaSection: View {
           .font(.caption2)
           .foregroundStyle(.tertiary)
       case .unavailable(let reason):
-        Text(verbatim: QuotaPresentation.unavailable(reason, locale: locale))
-          .font(.callout)
-          .foregroundStyle(.secondary)
+        if QuotaSignIn.showsReason(reason, step: step) {
+          Text(verbatim: QuotaPresentation.unavailable(reason, locale: locale))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
       case nil:
         if isAsking {
           HStack(spacing: 6) {
@@ -250,6 +255,69 @@ struct AccountQuotaSection: View {
           Text(verbatim: "—").foregroundStyle(.secondary)
         }
       }
+      if let signIn, let step {
+        Group {
+          switch step {
+          case .offer:
+            AgentSignInButton(model: signIn.model, agent: signIn.agent)
+          case .progress(let progress):
+            AgentSignInSteps(
+              model: signIn.model, agent: signIn.agent, name: account, progress: progress,
+              buttonAlignment: .leading)
+          }
+        }
+        .font(.callout)
+        .controlSize(.small)
+        .fixedSize(horizontal: false, vertical: true)
+      }
     }
+  }
+}
+
+/// Signing an account in again where its quota shows (#678): offered once it is signed out, as in
+/// the settings.
+@MainActor
+struct QuotaSignIn {
+  enum Step: Equatable {
+    case offer
+    case progress(AgentSignInProgress)
+  }
+
+  let model: AppModel
+  let agent: AgentProviderID
+
+  init(model: AppModel, account: String) {
+    self.model = model
+    agent = AgentProviderID(account)
+  }
+
+  func step(isSignedOut: Bool) -> Step? {
+    switch model.signIns[agent] {
+    // Signed in, to an account the user may not have meant: told with its quota.
+    case .otherAccount?, .sameAccount?:
+      return model.signIns[agent].map(Step.progress)
+    case .running?, .failed?:
+      return isSignedOut ? model.signIns[agent].map(Step.progress) : nil
+    case nil:
+      return isSignedOut && model.agentsSigningIn.contains(agent) ? .offer : nil
+    }
+  }
+
+  /// The sign-in under way says it already, or why it failed.
+  nonisolated static func showsReason(_ reason: QuotaUnavailability, step: Step?) -> Bool {
+    guard reason == .signedOut, case .progress(let progress)? = step else { return true }
+    if case .failed(nil, _) = progress { return true }
+    return false
+  }
+}
+
+extension View {
+  /// What the quotas' popovers need to offer the sign-in; a question about `accounts` goes with
+  /// them, as it does with a page of the settings.
+  func offersQuotaSignIn(_ model: AppModel, accounts: @escaping () -> [String]) -> some View {
+    task { await model.loadSigningAgents() }
+      .onDisappear {
+        for account in accounts() { model.leaveSignIn(of: AgentProviderID(account)) }
+      }
   }
 }

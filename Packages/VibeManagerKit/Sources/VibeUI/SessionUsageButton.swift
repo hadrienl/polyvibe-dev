@@ -12,6 +12,7 @@ import VibeTerminalUI
 /// The transcripts are read while the session is the one shown — a coordinator's children's too.
 /// Every session keeps its status bar in the window's stack, hidden: the others read nothing.
 struct SessionUsageButton: View {
+  let model: AppModel
   let usage: UsageModel
   let session: WorkSession
   /// Whether the session is the one shown.
@@ -38,7 +39,8 @@ struct SessionUsageButton: View {
     // Not fixed horizontally: the label narrows when the bar runs out of room.
     .fixedSize(horizontal: false, vertical: true)
     .popover(isPresented: $isPresented, arrowEdge: .top) {
-      SessionUsagePopover(usage: usage, session: session, agentNames: agentNames)
+      SessionUsagePopover(
+        model: model, usage: usage, session: session, agentNames: agentNames)
     }
     // The whole value, whichever form the label takes.
     .instantTooltip(summary.help(locale: locale))
@@ -306,6 +308,7 @@ struct ContextRing: View {
 /// Every figure of the session's usage — a coordinator's with its children after (#606) — then
 /// where the prices come from and what stays on the Mac.
 struct SessionUsagePopover: View {
+  let model: AppModel
   let usage: UsageModel
   let session: WorkSession
   let agentNames: [String: String]
@@ -337,6 +340,7 @@ struct SessionUsagePopover: View {
       if let watch { usage.quotas.stopWatching(watch) }
       watch = nil
     }
+    .offersQuotaSignIn(model) { account.map { [$0] } ?? [] }
   }
 
   /// The account the session's agent runs on, when its CLI can tell its quota.
@@ -349,7 +353,8 @@ struct SessionUsagePopover: View {
     guard let account, usage.isTrackingEnabled else { return nil }
     return SessionQuota(
       account: agentNames[account] ?? account, entry: usage.quotas.entry(for: account),
-      isAsking: usage.quotas.asking.contains(account), display: usage.quotas.display)
+      isAsking: usage.quotas.asking.contains(account), display: usage.quotas.display,
+      signIn: QuotaSignIn(model: model, account: account))
   }
 }
 
@@ -359,6 +364,7 @@ struct SessionQuota {
   let entry: AccountQuotaService.Entry?
   let isAsking: Bool
   let display: QuotaModel.Display
+  var signIn: QuotaSignIn? = nil
 }
 
 /// The popover's layout, apart from the model it reads: what a test draws.
@@ -393,7 +399,7 @@ struct SessionUsagePopoverContent: View {
           TimelineView(.periodic(from: .now, by: 30)) { context in
             AccountQuotaSection(
               account: quota.account, entry: quota.entry, isAsking: quota.isAsking,
-              display: quota.display, now: context.date)
+              display: quota.display, now: context.date, signIn: quota.signIn)
           }
         }
       }

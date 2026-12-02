@@ -284,6 +284,8 @@ extension AppModel {
     signInTasks[provider] = nil
     switch outcome {
     case .signedIn:
+      // Whichever account it is: its quota is the one to show.
+      if let quotas = usage?.quotas { Task { await quotas.signedIn(provider.rawValue) } }
       let expected = before ?? signedInAccounts.account(of: provider)
       signedInAddresses[provider] = after?.label
       if let expected, !(after?.isSame(as: expected) ?? false) {

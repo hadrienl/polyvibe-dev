@@ -33,7 +33,8 @@ struct SessionStatusAccessory: View {
         .statusBarItem("effort")
       if let usage = model.usage {
         SessionUsageButton(
-          usage: usage, session: session, isShown: model.selectedSessionID == session.id,
+          model: model, usage: usage, session: session,
+          isShown: model.selectedSessionID == session.id,
           agentNames: model.agentNames
         )
         .statusBarItem("usage")

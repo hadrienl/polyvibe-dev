@@ -11,7 +11,7 @@ struct QuotaModelTests {
   private let english = Locale(identifier: "en_US")
 
   final class Fixed: AgentQuotaReporting, @unchecked Sendable {
-    let reading: AccountQuotaReading
+    var reading: AccountQuotaReading
     var calls = 0
     init(_ reading: AccountQuotaReading) { self.reading = reading }
     func readQuota() async -> AccountQuotaReading {
@@ -74,6 +74,53 @@ struct QuotaModelTests {
     #expect(codex.calls == 2)
     #expect(entry?.reading == quota(0.5))
     #expect(await model.reading(of: "claude-code", since: .distantPast) == nil)
+  }
+
+  @Test("Signed in again, the account is asked at once, its signed-out reading gone (#678)")
+  func signedIn() async {
+    let model = QuotaModel()
+    let claude = Fixed(.unavailable(.signedOut))
+    model.connect(accounts: [
+      (QuotaModel.Account(id: "claude-code", name: "Claude Code", symbolName: "c"), claude)
+    ])
+    await model.refresh()
+    claude.reading = quota(0.4)
+    await model.signedIn("claude-code")
+    #expect(claude.calls == 2)
+    #expect(model.entry(for: "claude-code")?.reading == quota(0.4))
+    #expect(model.asking.isEmpty)
+    await model.signedIn("codex")
+    #expect(model.asking.isEmpty)
+  }
+
+  @Test("A signed-out account offers to sign in, then says where that stands (#678)")
+  func signInSteps() {
+    let app = AppModel(repository: WorkspaceRepository(sessions: []))
+    let agent = AgentProviderID("claude-code")
+    let signIn = QuotaSignIn(model: app, account: "claude-code")
+    // Not an agent that signs in by itself: Antigravity.
+    #expect(signIn.step(isSignedOut: true) == nil)
+    app.agentsSigningIn = [agent]
+    #expect(signIn.step(isSignedOut: true) == .offer)
+    #expect(signIn.step(isSignedOut: false) == nil)
+
+    let failed = AgentSignInProgress.failed(detail: "No browser", at: now)
+    for progress in [AgentSignInProgress.running, failed] {
+      app.signIns[agent] = progress
+      #expect(signIn.step(isSignedOut: true) == .progress(progress))
+      // Signed in since, from a terminal: the quota shows, and nothing else.
+      #expect(signIn.step(isSignedOut: false) == nil)
+      #expect(!QuotaSignIn.showsReason(.signedOut, step: .progress(progress)))
+    }
+    #expect(
+      QuotaSignIn.showsReason(.signedOut, step: .progress(.failed(detail: nil, at: now))))
+    #expect(QuotaSignIn.showsReason(.signedOut, step: .offer))
+
+    // The wrong account: asked beside its quota.
+    let other = AgentSignInProgress.otherAccount(
+      expected: "pro@x.io", actual: "perso@x.io", at: now, awaited: false)
+    app.signIns[agent] = other
+    #expect(signIn.step(isSignedOut: false) == .progress(other))
   }
 
   @Test("A spent window is blocked until it comes back; tracking off shows and asks nothing")

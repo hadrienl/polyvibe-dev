@@ -226,66 +226,23 @@ struct AgentAccountSections: View {
             Text("Account", bundle: .module, comment: "The account an agent is signed in to.")
           }
         }
-        switch progress {
-        case .running?:
+        if let progress {
+          AgentSignInSteps(
+            model: model, agent: agent.id, name: agent.displayName, progress: progress)
+        } else if isSignedOut {
           HStack {
-            ProgressView().controlSize(.small)
-            Text(
-              "Signing in to \(agent.displayName) in the browser…", bundle: .module,
-              comment: "An agent's name.")
             Spacer()
-            Button {
-              model.cancelSignIn(agent: agent.id)
-            } label: {
-              Text("Cancel", bundle: .module)
-            }
+            AgentSignInButton(model: model, agent: agent.id)
           }
-        case .otherAccount(let expected, let actual, let detail, _, _)?:
-          Text(
-            "\(agent.displayName) is now signed in to \(AgentSignInProgress.label(of: actual)), not \(expected.label).",
-            bundle: .module, comment: "An agent's name, then two email addresses.")
-          if let detail { Text(verbatim: detail).foregroundStyle(.secondary) }
+        } else if model.agentsSigningIn.contains(agent.id),
+          model.signInRoutes[agent.id]?.route ?? .browser == .browser
+        {
           HStack {
             Spacer()
             Button {
               model.signIn(agent: agent.id)
             } label: {
               Text("Sign In Again", bundle: .module)
-            }
-            Button {
-              model.keepSignedInAccount(of: agent.id)
-            } label: {
-              Text("Keep This Account", bundle: .module)
-            }
-          }
-        case .sameAccount(let other)?:
-          Text(
-            "\(agent.displayName) is signed in to the same account as \(other).", bundle: .module,
-            comment: "Two agents' names: an extra account of Claude Code or Codex, and another.")
-          HStack {
-            Spacer()
-            Button {
-              model.signIn(agent: agent.id)
-            } label: {
-              Text("Sign In Again", bundle: .module)
-            }
-          }
-        case .failed(let detail, _)?:
-          if let detail { Text(verbatim: detail).foregroundStyle(.secondary) }
-          signInButton
-        case nil:
-          if isSignedOut {
-            signInButton
-          } else if model.agentsSigningIn.contains(agent.id),
-            model.signInRoutes[agent.id]?.route ?? .browser == .browser
-          {
-            HStack {
-              Spacer()
-              Button {
-                model.signIn(agent: agent.id)
-              } label: {
-                Text("Sign In Again", bundle: .module)
-              }
             }
           }
         }
@@ -300,18 +257,6 @@ struct AgentAccountSections: View {
             .textSelection(.enabled)
         }
       }
-    }
-  }
-
-  private var signInButton: some View {
-    HStack {
-      Spacer()
-      Button {
-        model.signIn(agent: agent.id)
-      } label: {
-        Text("Sign In", bundle: .module)
-      }
-      .buttonStyle(.borderedProminent)
     }
   }
 }

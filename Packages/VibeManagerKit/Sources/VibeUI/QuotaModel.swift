@@ -124,6 +124,16 @@ public final class QuotaModel {
     return entry
   }
 
+  /// The account was signed in again (#678): what was read before is no longer its quota, and it
+  /// is asked now.
+  func signedIn(_ providerID: String) async {
+    guard isTrackingEnabled(), reporters[providerID] != nil else { return }
+    entries[providerID] = nil
+    asking.insert(providerID)
+    _ = await reading(of: providerID, since: Date())
+    asking.remove(providerID)
+  }
+
   // MARK: - When
 
   /// A popover that shows quotas opened: its accounts — every one for `nil` — asked now, then
