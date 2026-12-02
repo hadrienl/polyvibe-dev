@@ -482,7 +482,12 @@ struct SessionRestartTests {
     try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
 
     retry()
-    await waitUntil("the toast restarts its session") { launcher.isRunning(subject.id) }
+    // isRunning also includes a pane that is only starting. Wait for attachment and the
+    // restart command's completion before asserting how many processes actually started.
+    await waitUntil("the toast finishes restarting its session") {
+      model.pane(for: subject.id)?.status == .running
+        && !model.restartingSessionIDs.contains(subject.id)
+    }
 
     #expect(model.restartFailure == nil)
     #expect(await supervisor.startCount == 1)
