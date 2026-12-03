@@ -300,3 +300,19 @@ too, since macOS holds the application responsible for them — as with any term
 A full browser (bookmarks, global history, extensions, passwords), developer tools beyond what
 `page_read` and `page_console` give (Safari's Web Inspector remains in development builds only),
 and sharing a tab between sessions.
+
+## Amendment — the aside, a second caller (#677)
+
+The process that answers an aside (ADR 0051) speaks for its session on the channel as well, by the
+same ancestry, and only while it answers: it is listed with the session's processes when it starts
+and no longer when it ends, and every line it sends is checked against that list, not its connection
+alone. `SessionProcess.caller` says which of the two connected; `BrowserCaller.current` carries it
+to the tools for the length of a call.
+
+The rules are the agent's: the same questions, the same grants, the same sites read or refused in
+the session. What differs is the name. A question says it is the aside's, and so does each action in
+the trace; a repeated read is never counted with the agent's. Erasing the aside refuses what it
+waits for, and leaves the agent's questions.
+
+The tabs it opens are gathered in an « Aside » group, which is the user's from then on, and stays
+once the aside is erased.
