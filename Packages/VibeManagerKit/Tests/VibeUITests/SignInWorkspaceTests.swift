@@ -168,6 +168,25 @@ struct SignInWorkspaceTests {
     #expect(await supervisor.startCount == started)
   }
 
+  @Test("Signed in again after the wrong account, its quota is asked, named or not (#678)")
+  func quotaAskedAgain() async throws {
+    let usage = StatusBarUsage.usage(of: SessionID())
+    let provider = WorkspaceProvider()
+    let reporter = QuotaModelTests.Fixed(.unavailable(.signedOut))
+    let model = AppModel(
+      repository: WorkspaceRepository(sessions: []),
+      agents: WorkspaceRegistry(providers: [provider]), usage: usage)
+    usage.quotas.connect(accounts: [
+      (QuotaModel.Account(id: provider.id, name: "Stub", symbolName: "s"), reporter)
+    ])
+    let stub = AgentProviderID(provider.id)
+    model.signIns[stub] = .otherAccount(
+      expected: "pro@x.io", actual: "perso@x.io", at: Date(), awaited: false)
+    model.signIn(agent: stub)
+    try await waitUntil { usage.quotas.entry(for: provider.id) != nil }
+    #expect(reporter.calls == 1)
+  }
+
   @Test("A question no session waits on goes with its page, or with the next expiry (#478)")
   func questionDoesNotOutliveItsSignIn() async throws {
     let (model, subject) = try await running()

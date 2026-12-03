@@ -9,6 +9,7 @@ import VibeConversationUI
 /// dial. Its popover lists every account plugged in, its windows and its last thirty days at
 /// public prices.
 struct QuotasToolbarButton: View {
+  let model: AppModel
   let usage: UsageModel
   /// Opens an address beside the session, or in the browser when no session is shown.
   let openPage: (URL) -> Void
@@ -38,7 +39,7 @@ struct QuotasToolbarButton: View {
         Text(verbatim: Self.help(quotas: quotas, gauge: gauge, now: context.date, locale: locale)))
     }
     .popover(isPresented: $isPresented, arrowEdge: .bottom) {
-      QuotasPopover(usage: usage, openPage: openPage)
+      QuotasPopover(model: model, usage: usage, openPage: openPage)
     }
   }
 
@@ -114,6 +115,7 @@ struct QuotaDial: View {
 /// Every account plugged in: its name, its plan, its last thirty days at public prices, its
 /// windows; the total under them, then the Usage window.
 struct QuotasPopover: View {
+  let model: AppModel
   let usage: UsageModel
   let openPage: (URL) -> Void
 
@@ -170,6 +172,7 @@ struct QuotasPopover: View {
       watch = nil
       usage.stopWatching()
     }
+    .offersQuotaSignIn(model) { usage.isTrackingEnabled ? quotas.accounts.map(\.id) : [] }
   }
 
   private func accountRow(_ account: QuotaModel.Account, now: Date) -> some View {
@@ -195,7 +198,8 @@ struct QuotasPopover: View {
       }
       AccountQuotaSection(
         account: account.name, entry: entry, isAsking: quotas.asking.contains(account.id),
-        display: quotas.display, now: now)
+        display: quotas.display, now: now,
+        signIn: QuotaSignIn(model: model, account: account.id))
       if let url = account.usageURL {
         Button {
           openPage(url)

@@ -587,7 +587,7 @@ public struct RootView: View {
         // Every account's quota, always there (#599).
         if let usage = model.usage {
           ToolbarItem(placement: .primaryAction) {
-            QuotasToolbarButton(usage: usage) { url in
+            QuotasToolbarButton(model: model, usage: usage) { url in
               if model.browser != nil, model.selectedSessionID != nil {
                 model.openInWebView(url.absoluteString)
               } else {

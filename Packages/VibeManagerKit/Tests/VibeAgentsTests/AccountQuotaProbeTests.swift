@@ -72,6 +72,31 @@ struct AccountQuotaProbeTests {
     #expect(AccountQuotaProbe.claude(Data("garbage".utf8), now: now) == .unavailable(.unrecognized))
   }
 
+  @Test("Claude Code: a report left out of a signed-out account's answer is told by auth status")
+  func claudeSignedOutWithoutAWord() {
+    // claude 2.1.334, its sign-in past its time limit, on 2026-12-02 (#678).
+    let output = #"""
+      {"type":"system","subtype":"init","cwd":"/tmp","apiKeySource":"none"}
+      {"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"Estimated cost:        $0.0000\nTotal duration (API):  0s\nUsage:                 0 input, 0 output, 0 cache read, 0 cache write"}]},"local_command_run":{"command":"usage","args":""}}
+      {"type":"result","subtype":"success","is_error":false,"num_turns":0,"total_cost_usd":0}
+      """#
+    let reading = AccountQuotaProbe.claude(Data(output.utf8), now: now)
+    #expect(reading == .unavailable(.unrecognized))
+    let signedOut = #"{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}"#
+    #expect(
+      AccountQuotaProbe.claude(reading, authenticationStatus: signedOut)
+        == .unavailable(.signedOut))
+    // Signed in, or no answer: the format is what is not read.
+    for status in [#"{"loggedIn": true, "authMethod": "claude.ai"}"#, "", nil] {
+      #expect(AccountQuotaProbe.claude(reading, authenticationStatus: status) == reading)
+    }
+    // What was read stays, whatever auth status says.
+    #expect(
+      AccountQuotaProbe.claude(
+        .unavailable(.notReportedByAgent), authenticationStatus: signedOut)
+        == .unavailable(.notReportedByAgent))
+  }
+
   @Test("Codex: five hours and a week, from the app-server's result, with the plan")
   func codex() throws {
     let result = """

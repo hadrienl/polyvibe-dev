@@ -222,10 +222,13 @@ struct AccountQuotaSection: View {
   let isAsking: Bool
   let display: QuotaModel.Display
   let now: Date
+  var signIn: QuotaSignIn? = nil
 
   @Environment(\.locale) private var locale
 
   var body: some View {
+    let isSignedOut = entry?.reading == .unavailable(.signedOut)
+    let step = signIn?.step(isSignedOut: isSignedOut)
     VStack(alignment: .leading, spacing: 6) {
       switch entry?.reading {
       case .measured(let quota):
@@ -236,9 +239,11 @@ struct AccountQuotaSection: View {
           .font(.caption2)
           .foregroundStyle(.tertiary)
       case .unavailable(let reason):
-        Text(verbatim: QuotaPresentation.unavailable(reason, locale: locale))
-          .font(.callout)
-          .foregroundStyle(.secondary)
+        if QuotaSignIn.showsReason(reason, step: step) {
+          Text(verbatim: QuotaPresentation.unavailable(reason, locale: locale))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
       case nil:
         if isAsking {
           HStack(spacing: 6) {
@@ -250,6 +255,85 @@ struct AccountQuotaSection: View {
           Text(verbatim: "—").foregroundStyle(.secondary)
         }
       }
+      if let signIn, let step {
+        Group {
+          switch step {
+          case .offer:
+            AgentSignInButton(model: signIn.model, agent: signIn.agent)
+          case .progress(let progress):
+            AgentSignInSteps(
+              model: signIn.model, agent: signIn.agent, name: account, progress: progress,
+              buttonAlignment: .leading)
+          }
+        }
+        .font(.callout)
+        .controlSize(.small)
+        .fixedSize(horizontal: false, vertical: true)
+      }
     }
+    // How a signed-out account is signed in again is asked before it is offered.
+    .task(id: isSignedOut ? entry?.readAt : nil) {
+      guard let signIn, isSignedOut, let readAt = entry?.readAt else { return }
+      signIn.model.lookUpSignInRoute(of: signIn.agent, after: readAt)
+    }
+  }
+}
+
+/// Signing an account in again where its quota shows (#678): offered once it is signed out, as in
+/// the settings.
+@MainActor
+struct QuotaSignIn {
+  enum Step: Equatable {
+    case offer
+    case progress(AgentSignInProgress)
+  }
+
+  let model: AppModel
+  let agent: AgentProviderID
+
+  init(model: AppModel, account: String) {
+    self.model = model
+    agent = AgentProviderID(account)
+  }
+
+  func step(isSignedOut: Bool) -> Step? {
+    switch model.signIns[agent] {
+    // Under way, whatever the quota says meanwhile; or signed in, to an account the user may not
+    // have meant: told with its quota.
+    case .running?, .otherAccount?, .sameAccount?:
+      return model.signIns[agent].map(Step.progress)
+    case .failed(_, let at)? where isFailureCurrent(at):
+      return model.signIns[agent].map(Step.progress)
+    case .failed?, nil:
+      // Not a key or a provider set outside the CLI, which a sign-in would replace (#419).
+      guard isSignedOut, model.agentsSigningIn.contains(agent),
+        model.signInRoutes[agent]?.route == .browser
+      else { return nil }
+      return .offer
+    }
+  }
+
+  private func isFailureCurrent(_ at: Date) -> Bool {
+    model.usage?.quotas.isSignInFailureCurrent(of: agent.rawValue, at: at) ?? true
+  }
+
+  /// The sign-in under way says it already, or why it failed.
+  nonisolated static func showsReason(_ reason: QuotaUnavailability, step: Step?) -> Bool {
+    guard reason == .signedOut, case .progress(let progress)? = step else { return true }
+    if case .failed(nil, _) = progress { return true }
+    return false
+  }
+}
+
+extension View {
+  /// What the quotas' popovers need to offer the sign-in. Closed, what they said of the accounts
+  /// `shown` goes with them; a question stays until it is answered.
+  func offersQuotaSignIn(_ model: AppModel, shown: @escaping () -> [String]) -> some View {
+    task { await model.loadSigningAgents() }
+      .onDisappear {
+        for agent in shown().map({ AgentProviderID($0) }) {
+          if case .sameAccount? = model.signIns[agent] { model.leaveSignIn(of: agent) }
+        }
+      }
   }
 }
