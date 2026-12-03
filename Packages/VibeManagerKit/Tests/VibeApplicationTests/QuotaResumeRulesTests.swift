@@ -80,14 +80,28 @@ struct QuotaResumeRulesTests {
     #expect(QuotaResumeRules.mayBeLimited(quota(window("w", .weekly, used: 0.8, in: 60)), at: now))
   }
 
+  @Test("A command of the CLI after the refusal is no turn, unless it moves the conversation on")
+  func commandsAfterTheRefusal() {
+    func ends(_ contents: ConversationEntry.Content...) -> Bool {
+      QuotaResumeRules.endsOnRefusal(
+        contents.enumerated().map { ConversationEntry(id: "\($0.offset)", content: $0.element) })
+    }
+    let refusal = ConversationEntry.Content.notice(.error("You've hit your limit"))
+    #expect(ends(refusal))
+    #expect(ends(refusal, .notice(.command("/usage")), .notice(.information("41%"))))
+    #expect(!ends(refusal, .notice(.command("/clear"))))
+    #expect(!ends(refusal, .userPrompt("go", attachments: [])))
+    #expect(!ends())
+  }
+
   @Test("A draft in Codex's prompt is seen, its greyed hint left out of the screen")
   func unframedPrompt() {
-    func holds(_ screen: String) -> Bool {
+    func holds(_ screen: String) -> Bool? {
       PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screen)
     }
-    #expect(!holds("› an old message\n\nanswer\n\n› \n  gpt-5 · 40% left"))
-    #expect(holds("› an old message\n\nanswer\n\n› and then\n  gpt-5"))
-    #expect(!holds("no prompt"))
+    #expect(holds("› an old message\n\nanswer\n\n› \n  gpt-5 · 40% left") == false)
+    #expect(holds("› an old message\n\nanswer\n\n› and then\n  gpt-5") == true)
+    #expect(holds("no prompt") == nil)
   }
 
   @Test("What the session is told is the application's message, not the user's")

@@ -60,6 +60,21 @@ struct QuotaResumeWorkspaceTests {
     return workspace
   }
 
+  /// Antigravity's refusal, as its request says it.
+  private func refused(_ id: SessionID) -> AgentActivityState {
+    var refused = AgentActivityState(source: .structured)
+    refused.activity = .awaitingUser(.question)
+    refused.requests.append(
+      AgentRequest(
+        id: AgentRequestID(sessionID: id, key: "quota"), receivedAt: Date(), kind: .question,
+        content: .inTerminal(
+          AgentTerminalPrompt(
+            kind: .account, message: "Individual quota reached.",
+            error: AgentTerminalPrompt.quotaExhaustedError)),
+        reference: AgentToolReference(tool: nil), isShown: true))
+    return refused
+  }
+
   /// What the session's conversation ends on.
   private func converse(in workspace: Workspace, endingOn content: ConversationEntry.Content) {
     let session = workspace.model.sessions.first { $0.id == workspace.session.id }
@@ -194,16 +209,7 @@ struct QuotaResumeWorkspaceTests {
     let (model, id) = (workspace.model, workspace.session.id)
     var working = AgentActivityState(source: .structured)
     working.activity = .working
-    var refused = AgentActivityState(source: .structured)
-    refused.activity = .awaitingUser(.question)
-    refused.requests.append(
-      AgentRequest(
-        id: AgentRequestID(sessionID: id, key: "quota"), receivedAt: Date(), kind: .question,
-        content: .inTerminal(
-          AgentTerminalPrompt(
-            kind: .account, message: "Individual quota reached.",
-            error: AgentTerminalPrompt.quotaExhaustedError)),
-        reference: AgentToolReference(tool: nil), isShown: true))
+    let refused = refused(id)
     model.activityCells.set(refused, for: id)
     model.activityDidChange(id, from: working, to: refused)
     let deadline = ContinuousClock.now + .seconds(30)
@@ -238,6 +244,60 @@ struct QuotaResumeWorkspaceTests {
     model.quotaResume.ticker?.cancel()
   }
 
+  @Test("Two turns refused in a row: the session waits, for the second")
+  func refusedTwice() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let refused = refused(id)
+    var working = AgentActivityState(source: .structured)
+    working.activity = .working
+    model.activityCells.set(refused, for: id)
+    model.activityDidChange(id, from: working, to: refused)
+    model.activityDidChange(id, from: refused, to: working)
+    model.activityDidChange(id, from: working, to: refused)
+    let deadline = ContinuousClock.now + .seconds(30)
+    while !model.fallingBackSessionIDs.isEmpty, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.quotaResume.waits[id] != nil)
+    model.quotaResume.ticker?.cancel()
+  }
+
+  @Test("The quota is asked again when it could not be read at the refusal")
+  func readAgain() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    model.quotaResume.readingRetryDelay = .milliseconds(50)
+    workspace.reporter.reading = .unavailable(.failed)
+    let spent = quota(spent: true)
+    let reporter = workspace.reporter
+    let wait = Task { await model.waitForQuota(id, of: "stub", since: Date()) }
+    while reporter.calls == 0 { await Task.yield() }
+    reporter.reading = spent
+    await model.usage?.quotas.signedIn("stub")
+    await wait.value
+    #expect(model.quotaResume.waits[id] != nil)
+    model.quotaResume.ticker?.cancel()
+  }
+
+  @Test("A session whose agent does not run yet keeps its wait")
+  func notRunningYet() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    workspace.reporter.reading = quota(spent: false)
+    model.setQuotaWait(dueWait(), for: id)
+    await workspace.supervisor.finish(id: id, state: .exited(code: 0))
+    let deadline = ContinuousClock.now + .seconds(30)
+    while model.launcher?.isRunning(id) == true, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    // As after a relaunch that restores it only once the user accepts.
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(model.quotaResume.waits[id] != nil)
+    #expect(try #require(model.quotaResume.dueDate(of: id)) > Date())
+  }
+
   @Test("A turn that starts, a session closed and the switch turned off end the wait")
   func ends() async throws {
     let workspace = try await makeWorkspace()
@@ -259,7 +319,6 @@ struct QuotaResumeWorkspaceTests {
     model.quotaResume.isEnabled = true
     model.setQuotaWait(dueWait(), for: id)
     await model.close(id)
-    await model.resumeDueSessions()
     #expect(model.quotaResume.waits.isEmpty)
   }
 

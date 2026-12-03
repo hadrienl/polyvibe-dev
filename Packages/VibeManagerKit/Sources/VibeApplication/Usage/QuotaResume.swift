@@ -37,14 +37,14 @@ public enum QuotaResumeRules {
   public static let unknownResetDelay: TimeInterval = 30 * 60
   /// A session that could not be written to — a draft, a panel, a question — is tried again.
   public static let busyDelay: TimeInterval = 60
-  /// How long after the reset a session is still tried.
+  /// How long a session is tried, from the first try.
   public static let patience: TimeInterval = 24 * 60 * 60
   /// A session resumed this many times in a row, each refused again at once, is left as it is.
   public static let maximumAttempts = 3
   /// A turn refused later than this after a resume did work: the resume is no refused one.
   public static let refusalDelay: TimeInterval = 10 * 60
   /// A reading older than this says too little of an account now.
-  public static let readingAge: TimeInterval = 5 * 60
+  public static let readingAge: TimeInterval = 2 * 60
 
   /// What a session that stopped at `now` waits for, by what its CLI said of the quota: every
   /// window of the account's spent. None, the window of a model or of a group first to come back:
@@ -83,7 +83,23 @@ public enum QuotaResumeRules {
   /// Whether a turn that just ended may have stopped at the account's limit, by a recent reading:
   /// its conversation is only read then.
   public static func mayBeLimited(_ quota: AccountQuota?, at now: Date) -> Bool {
-    (quota?.mostUsed(at: now)?.usedFraction ?? 0) >= 0.7
+    (quota?.mostUsed(at: now)?.usedFraction ?? 0) >= 0.6
+  }
+
+  /// Whether a conversation still ends on the refusal: what the user asked of the CLI itself since
+  /// — `/usage`, a shell command — does not count, unless it moved the conversation on.
+  public static func endsOnRefusal(_ entries: [ConversationEntry]) -> Bool {
+    let end = entries.lastIndex { entry in
+      switch entry.content {
+      case .notice(.command(let command)):
+        ["/clear", "/compact", "/new", "/resume", "/rewind"].contains {
+          command.trimmingCharacters(in: .whitespaces).hasPrefix($0)
+        }
+      case .notice(.shell), .notice(.information): false
+      default: true
+      }
+    }
+    return end.map { AccountFallbackRules.endsOnLimitError(Array(entries[...$0])) } ?? false
   }
 
   /// What the session is told: in English, as every message of the application to an agent.

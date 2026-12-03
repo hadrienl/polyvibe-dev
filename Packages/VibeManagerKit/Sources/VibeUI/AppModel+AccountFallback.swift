@@ -36,26 +36,32 @@ extension AppModel {
     guard quotaSpent || state.activity == .idle else { return }
     guard let providerID = sessions.first(where: { $0.id == id })?.agent?.providerID else { return }
     let isChained = accountFallback.isActive && accountFallback.contains(providerID)
-    guard isChained || canWaitForQuota(of: providerID),
-      fallingBackSessionIDs.insert(id).inserted
-    else { return }
-    let endedAt = clock.now()
+    guard isChained || canWaitForQuota(of: providerID) else { return }
+    let end = TurnEnd(
+      providerID: providerID, date: clock.now(), quotaSpent: quotaSpent, isChained: isChained,
+      turn: quotaResume.turns[id])
+    // Two turns refused in a row: the second is looked into once the first is, which it outdates.
+    guard fallingBackSessionIDs.insert(id).inserted else {
+      quotaResume.endsToLookInto[id] = end
+      return
+    }
     Task { [weak self] in
-      await self?.fallBackIfLimited(
-        id, from: providerID, endedAt: endedAt, quotaSpent: quotaSpent, isChained: isChained)
+      var next: TurnEnd? = end
+      while let end = next {
+        await self?.fallBackIfLimited(id, at: end)
+        next = self?.quotaResume.endsToLookInto.removeValue(forKey: id)
+      }
       self?.fallingBackSessionIDs.remove(id)
     }
   }
 
-  func fallBackIfLimited(
-    _ id: SessionID, from providerID: String, endedAt: Date, quotaSpent: Bool, isChained: Bool
-  ) async {
-    let turn = quotaResume.turns[id]
-    if !quotaSpent {
-      if !isChained { guard await mayBeLimited(providerID) else { return } }
+  func fallBackIfLimited(_ id: SessionID, at end: TurnEnd) async {
+    let (providerID, endedAt) = (end.providerID, end.date)
+    if !end.quotaSpent {
+      if !end.isChained { guard await mayBeLimited(providerID) else { return } }
       guard await endsOnLimitError(id) else { return }
     }
-    if isChained, let limit = await accountLimit(of: providerID, since: endedAt) {
+    if end.isChained, let limit = await accountLimit(of: providerID, since: endedAt) {
       diagnostics.record(
         .session, .info, "session.accountLimit",
         [
@@ -65,7 +71,7 @@ extension AppModel {
       await fallBack(id, from: providerID, limit: limit)
     }
     // No account took it: it goes on once the quota is back (#681).
-    await waitForQuota(id, of: providerID, since: endedAt, turn: turn)
+    await waitForQuota(id, of: providerID, since: endedAt, turn: end.turn)
   }
 
   /// Whether the session's conversation ends on the provider's refusal at a limit. A conversation

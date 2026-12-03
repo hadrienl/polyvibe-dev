@@ -1467,6 +1467,7 @@ public final class AppModel {
     diagnostics.record(
       .lifecycle, .info, "session.closeRequested", ["session": diagnostics.pseudonym(id)])
     let closure = try await closeSession(id: id)
+    forgetQuotaWait(id)
     asides.erase(id)
     // Closing a session is reading it.
     await activityTracker?.forget(id)
@@ -1668,6 +1669,7 @@ public final class AppModel {
   ) async throws -> SessionArchival {
     let before = sessions.first { $0.id == id }
     let archival = try await archiveSession(id: id, cause: cause)
+    forgetQuotaWait(id)
     // An archive by hand joins the day's batch (#408); a rule's, or a selection's, forms its own.
     if cause == .user, recordsByHand, let before { await recordArchiveByHand(before) }
     await activityTracker?.forget(id)

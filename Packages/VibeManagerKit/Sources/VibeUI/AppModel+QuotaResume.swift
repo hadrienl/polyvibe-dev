@@ -21,7 +21,12 @@ extension AppModel {
   func mayBeLimited(_ providerID: String) async -> Bool {
     let recent = clock.now().addingTimeInterval(-QuotaResumeRules.readingAge)
     var entry = usage?.quotas.entry(for: providerID)
-    if entry.map({ $0.readAt < recent }) ?? true {
+    let isUnread: Bool =
+      switch entry?.reading {
+      case .unavailable(.failed), .unavailable(.unrecognized), nil: true
+      case .measured, .unavailable: false
+      }
+    if isUnread || entry.map({ $0.readAt < recent }) ?? true {
       entry = await quotaReading(of: providerID, since: recent)
     }
     return QuotaResumeRules.mayBeLimited(entry?.reading.quota, at: clock.now())
@@ -40,7 +45,7 @@ extension AppModel {
     }
     guard quotaResume.isEnabled, isStoppedAtLimit(id, of: providerID),
       quotaResume.resumes[id].map({ $0.count < QuotaResumeRules.maximumAttempts }) ?? true,
-      let entry = await quotaReading(of: providerID, since: date), entry.readAt >= date,
+      let entry = await readingAtRefusal(of: id, providerID, since: date, turn: turn),
       let wait = QuotaResumeRules.wait(
         for: entry.reading.quota, of: providerID, at: clock.now()),
       quotaResume.isEnabled, isStoppedAtLimit(id, of: providerID), quotaResume.turns[id] == turn
@@ -52,9 +57,33 @@ extension AppModel {
   }
 
   private func isStoppedAtLimit(_ id: SessionID, of providerID: String) -> Bool {
+    launcher?.isRunning(id) == true && mayGoOn(id, with: providerID)
+  }
+
+  /// Whether the session is still the one that waits, its agent running or not.
+  private func mayGoOn(_ id: SessionID, with providerID: String) -> Bool {
     guard let session = sessions.first(where: { $0.id == id }) else { return false }
     return session.status != .archived && session.agent?.providerID == providerID
-      && launcher?.isRunning(id) == true && activity(for: id)?.promptActivity != .working
+      && activity(for: id)?.promptActivity != .working
+  }
+
+  /// The account's quota after the refusal, asked again while it fails: nothing else would tell
+  /// what to wait for. Given up when the session moves on.
+  private func readingAtRefusal(
+    of id: SessionID, _ providerID: String, since date: Date, turn: Int?
+  ) async -> AccountQuotaService.Entry? {
+    for attempt in 0..<3 {
+      if attempt > 0 { try? await Task.sleep(for: quotaResume.readingRetryDelay) }
+      guard quotaResume.turns[id] == turn, canWaitForQuota(of: providerID) else { return nil }
+      // A failure keeps the figures of before: neither they nor it say anything of now.
+      guard let entry = await quotaReading(of: providerID, since: date), entry.readAt >= date
+      else { continue }
+      switch entry.reading {
+      case .unavailable(.failed), .unavailable(.unrecognized): continue
+      case .measured, .unavailable: return entry
+      }
+    }
+    return nil
   }
 
   /// The conversation's Cancel, and whatever moves the session on.
@@ -114,9 +143,16 @@ extension AppModel {
   }
 
   private func resumeIfQuotaIsBack(_ id: SessionID, _ wait: QuotaWait) async {
-    guard isStoppedAtLimit(id, of: wait.providerID),
-      clock.now().timeIntervalSince(wait.resetsAt) < QuotaResumeRules.patience
+    let firstTry = quotaResume.firstTries[id] ?? clock.now()
+    quotaResume.firstTries[id] = firstTry
+    guard mayGoOn(id, with: wait.providerID),
+      clock.now().timeIntervalSince(firstTry) < QuotaResumeRules.patience
     else { return forgetQuotaWait(id) }
+    // Not running yet: a restoration the user has still to accept, a restart under way. Nor is an
+    // agent that has not drawn its prompt written to.
+    guard await launcher?.showsPrompt(of: id) == true else {
+      return postpone(wait, of: id, by: QuotaResumeRules.busyDelay)
+    }
     // Before the quota is asked: a draft left for hours costs nothing more than this look.
     if await typingBlock(of: id, overQuotaNotice: true) != nil {
       return postpone(wait, of: id, by: QuotaResumeRules.busyDelay)
@@ -126,8 +162,6 @@ extension AppModel {
     case false?: return forgetQuotaWait(id)
     case nil: return postpone(wait, of: id, by: QuotaResumeRules.busyDelay)
     }
-    // A key typed since in a prompt that cannot be read may be a draft: the session is the user's.
-    if await mayHoldUnreadDraft(id) { return forgetQuotaWait(id) }
     let entry = await quotaReading(of: wait.providerID, since: wait.resumesAt)
     // Cancelled, or gone on, meanwhile.
     guard quotaResume.waits[id] == wait else { return }
@@ -141,6 +175,9 @@ extension AppModel {
       }
       return postpone(wait, of: id, by: QuotaResumeRules.unknownResetDelay)
     }
+    // A key typed since in a prompt that cannot be read may be a draft: the session is the user's.
+    if await mayHoldUnreadDraft(id) { return forgetQuotaWait(id) }
+    guard quotaResume.waits[id] == wait else { return }
     // Counted before: a turn refused at once may end while Return is still being watched.
     let before = quotaResume.resumes[id]
     quotaResume.resumes[id] = ((before?.count ?? 0) + 1, now)
@@ -168,7 +205,7 @@ extension AppModel {
   private func stillEndsOnRefusal(_ id: SessionID) async -> Bool? {
     if waitsOnQuotaNoticeOnly(id) { return true }
     guard let session = sessions.first(where: { $0.id == id }) else { return false }
-    return await conversations.entries(of: session).map(AccountFallbackRules.endsOnLimitError)
+    return await conversations.entries(of: session).map(QuotaResumeRules.endsOnRefusal)
   }
 
   private func mayHoldUnreadDraft(_ id: SessionID) async -> Bool {
@@ -177,6 +214,7 @@ extension AppModel {
     else { return false }
     guard let screens = await launcher?.screens(of: id) else { return true }
     return PromptInputRecognition.input(screen: screens.undimmed) == nil
+      && PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screens.undimmed) == nil
   }
 
   /// Whether all the session waits on is what its CLI says of the quota — Antigravity's refusal,

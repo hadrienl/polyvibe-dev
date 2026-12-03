@@ -25,6 +25,12 @@ public final class QuotaResumeModel {
   @ObservationIgnored var turns: [SessionID: Int] = [:]
   /// Since when each session waits, in this run: a key typed later is a draft it may hold.
   @ObservationIgnored var since: [SessionID: ContinuousClock.Instant] = [:]
+  /// The last turn that ended while the one before was still looked into: looked into next.
+  @ObservationIgnored var endsToLookInto: [SessionID: TurnEnd] = [:]
+  /// How long a quota that could not be read at the refusal is asked again after.
+  @ObservationIgnored var readingRetryDelay = Duration.seconds(35)
+  /// When each session was first tried.
+  @ObservationIgnored var firstTries: [SessionID: Date] = [:]
   /// When a session that could not be resumed is tried again.
   @ObservationIgnored var retries: [SessionID: Date] = [:]
   @ObservationIgnored var ticker: Task<Void, Never>?
@@ -59,6 +65,7 @@ public final class QuotaResumeModel {
     guard waits[id] != wait else { return }
     waits[id] = wait
     retries[id] = nil
+    firstTries[id] = nil
     since[id] = wait == nil ? nil : since[id] ?? .now
     guard let store else { return }
     let previous = writes
@@ -67,4 +74,16 @@ public final class QuotaResumeModel {
       await store.setWait(wait, for: id)
     }
   }
+}
+
+/// A turn that ended, and may have been refused at the account's limit.
+struct TurnEnd {
+  let providerID: String
+  let date: Date
+  /// The session's own request says so.
+  let quotaSpent: Bool
+  /// The account is in the backup chain (#600).
+  let isChained: Bool
+  /// How many turns the session had started.
+  let turn: Int?
 }

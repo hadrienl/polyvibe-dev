@@ -642,11 +642,11 @@ public final class ConversationModel {
   @ObservationIgnored private var heldSnapshot: ConversationSnapshot?
 
   /// The snapshot most recently received, laid out or not.
-  private var latestSnapshot: ConversationSnapshot { heldSnapshot ?? snapshot }
+  public var latestSnapshot: ConversationSnapshot { heldSnapshot ?? snapshot }
 
-  /// Whether `snapshot` follows the transcripts as they are written: on screen, and read. Hidden or
-  /// paused, it stays as it last was on screen.
-  public var isUpToDate: Bool { isShown && followTask != nil }
+  /// Whether what was received follows the transcripts as they are written. Paused, or read again
+  /// from the start, it is what was read before.
+  public var isUpToDate: Bool { followTask != nil && !isRereading }
 
   /// Whether the window shows it, as its view last said.
   @ObservationIgnored private var isShownInWindow = true

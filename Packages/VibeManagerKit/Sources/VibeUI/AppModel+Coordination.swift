@@ -345,7 +345,7 @@ extension AppModel {
       }
       // Typed with nobody there, hours later (#681): a prompt drawn otherwise is read too.
       if overQuotaNotice, PromptInputRecognition.input(screen: screens.undimmed) == nil,
-        PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screens.undimmed)
+        PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screens.undimmed) == true
       {
         return .promptText
       }
@@ -855,7 +855,9 @@ extension AppModel {
       if !resources.isEmpty { parts.append("Mentioned:\n" + resources.joined(separator: "\n")) }
     }
     let count = arguments["last"]?.intValue ?? CoordinationDigest.defaultEntryCount
-    if let entries = await conversations.entries(of: child) {
+    // One that cannot be read in time is told as it was last read.
+    let read = await conversations.entries(of: child)
+    if let entries = read ?? conversations.lastEntries(of: child.id) {
       let budget = CoordinationDigest.readLimit - parts.joined(separator: "\n\n").count
       parts.append(
         "Last entries of its conversation:\n\n"

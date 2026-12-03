@@ -155,14 +155,14 @@ public final class ConversationWorkspace {
   }
 
   /// What a session's conversation holds now, read once — for a coordinator reading a child
-  /// (#352), never for a view. The model of a conversation on screen holds it; otherwise — hidden,
-  /// its model may be far behind (#681) — its transcripts are read once, and let go. `nil` when it
-  /// cannot be read in a few seconds.
+  /// (#352), never for a view. The model of a conversation followed holds it, on screen or not;
+  /// otherwise — paused, its model may be far behind (#681) — its transcripts are read once, and
+  /// let go. `nil` when it cannot be read in a few seconds.
   public func entries(of session: WorkSession) async -> [ConversationEntry]? {
-    if let model = models[session.id], model.snapshot.availability == .available,
+    if let model = models[session.id], model.latestSnapshot.availability == .available,
       model.isUpToDate || follow == nil
     {
-      return model.snapshot.entries
+      return model.latestSnapshot.entries
     }
     guard let follow else { return nil }
     let stream = await follow.follow(session, live: false)
@@ -181,6 +181,14 @@ public final class ConversationWorkspace {
       group.cancelAll()
       return first
     }
+  }
+
+  /// What was last read of a conversation kept, however long ago.
+  func lastEntries(of id: SessionID) -> [ConversationEntry]? {
+    guard let snapshot = models[id]?.latestSnapshot, snapshot.availability == .available else {
+      return nil
+    }
+    return snapshot.entries
   }
 
   /// Readies the session's model: created — and its transcripts followed — the first time, and

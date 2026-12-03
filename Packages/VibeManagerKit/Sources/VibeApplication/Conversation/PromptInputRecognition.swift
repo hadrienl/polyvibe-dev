@@ -46,10 +46,10 @@ public enum PromptInputRecognition {
   }
 
   /// Whether a prompt `input` does not read holds text: Codex's, its last line opening on `›` on a
-  /// screen without its dim text. A screen that shows none tells nothing.
-  public static func unframedPromptHoldsText(undimmedScreen: String) -> Bool {
+  /// screen without its dim text. `nil` when the screen shows none.
+  public static func unframedPromptHoldsText(undimmedScreen: String) -> Bool? {
     let prompt = undimmedScreen.components(separatedBy: "\n").last { $0.hasPrefix("›") }
-    return prompt?.dropFirst().contains { !$0.isWhitespace } ?? false
+    return prompt?.dropFirst().contains { !$0.isWhitespace }
   }
 
   /// Claude Code shows a long text arriving at once as a placeholder rather than the text.

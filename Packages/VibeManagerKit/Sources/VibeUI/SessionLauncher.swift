@@ -481,6 +481,15 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     return outcome == .submitted ? .sent : .notYet
   }
 
+  /// Whether a session's agent runs, and shows its prompt if its screen is read for one: an agent
+  /// started again draws it only once it is ready.
+  func showsPrompt(of id: SessionID) async -> Bool {
+    guard let agentInput = await agentInput(of: id) else { return false }
+    guard agentInput.format.readsInputOnScreen else { return true }
+    guard let screen = await screen(of: id) else { return false }
+    return PromptInputRecognition.input(screen: screen) != nil
+  }
+
   /// The prompt format of a session's running agent, and what writes into its terminal as long as
   /// it is the same process.
   private func agentInput(of id: SessionID) async
