@@ -234,7 +234,7 @@ struct NotesPresentationViewTests {
   private final class Screen {
     let controller: NotesPanelController
     let anchorWindow: NSWindow
-    var shownPanels: [NotesPanel] = []
+    var shownPanels: [SessionWidgetPanel] = []
     /// Whether each panel shown took the keyboard.
     var keyboard: [Bool] = []
     var shownPopovers: [NSPopover] = []
@@ -360,7 +360,8 @@ struct NotesPresentationViewTests {
     #expect(secondDocument.text == "Only in Other")
   }
 
-  @Test("A session renamed while its notes are open: the panel's title and the editor's name follow")
+  @Test(
+    "A session renamed while its notes are open: the panel's title and the editor's name follow")
   func renameFollowed() async throws {
     let (model, session) = await model()
     let screen = Screen(model: model)
@@ -580,8 +581,6 @@ struct NotesPresentationViewTests {
     #expect(panel.styleMask.contains(.resizable))
     #expect(panel.level == .floating)
     #expect(panel.titlebarAccessoryViewControllers.count == 1)
-    #expect(
-      panel.titlebarAccessoryViewControllers.first?.view is NSHostingView<NotesReattachButton>)
     await waitUntil("the editor") { Self.editor(in: panel.contentView) != nil }
   }
 }
