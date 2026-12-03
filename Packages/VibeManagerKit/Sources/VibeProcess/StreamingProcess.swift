@@ -2,12 +2,12 @@ import Darwin
 import Foundation
 
 /// A child that runs for as long as its caller wants and talks through its standard input and
-/// output: a bridge to a simulator or an emulator (#480).
+/// output: a bridge to a simulator or an emulator (#480), an aside's agent (#677).
 ///
 /// Launched as `BoundedProcess` launches: a process group of its own, no descriptor but its three,
-/// default signal dispositions, an explicit environment, standard error on `/dev/null`. It has no
-/// timeout: `stop()` ends it, as does the application's exit through `ChildProcessGroupGuard`, and
-/// a bridge leaves by itself once its input closes.
+/// default signal dispositions, an explicit environment, standard error on `/dev/null` or with
+/// what it writes. It has no timeout: `stop()` ends it, as does the application's exit through
+/// `ChildProcessGroupGuard`, and a bridge leaves by itself once its input closes.
 public final class StreamingProcess: @unchecked Sendable {
   /// What the child reads. A write once it has left fails, and never raises `SIGPIPE`.
   public let input: FileHandle
@@ -21,6 +21,8 @@ public final class StreamingProcess: @unchecked Sendable {
     executablePath: String,
     arguments: [String],
     environment: [String: String],
+    workingDirectoryPath: String? = nil,
+    mergesError: Bool = false,
     terminationGrace: Duration = .seconds(1)
   ) throws {
     var input: [Int32] = [-1, -1]
@@ -38,7 +40,8 @@ public final class StreamingProcess: @unchecked Sendable {
     do {
       processIdentifier = try BoundedProcess.spawn(
         path: executablePath, arguments: arguments, environment: environment,
-        workingDirectoryPath: nil, input: input[0], output: output[1], error: nil)
+        workingDirectoryPath: workingDirectoryPath, input: input[0], output: output[1],
+        error: mergesError ? output[1] : nil)
     } catch {
       for descriptor in input + output { close(descriptor) }
       throw error
