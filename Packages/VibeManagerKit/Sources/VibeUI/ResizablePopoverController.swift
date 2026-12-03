@@ -72,7 +72,7 @@ final class ResizablePopoverController: NSViewController {
 /// How a popover follows the edge being dragged.
 @MainActor
 enum PopoverResize {
-  static let minimum = CGSize(width: 300, height: 240)
+  static let minimum = CGSize(width: 260, height: 160)
 
   static func bounded(_ size: CGSize, in room: CGSize) -> CGSize {
     CGSize(

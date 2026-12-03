@@ -86,7 +86,16 @@ extension AppModel {
 
   /// Another session on screen: the popover closes, the floating window follows.
   func widgetsSelectionChanged(to id: SessionID?) {
-    notesPresentation.selectionChanged(to: id)
-    asidePresentation.selectionChanged(to: id)
+    for presentation in widgetPresentations { presentation.selectionChanged(to: id) }
+  }
+
+  var widgetPresentations: [SessionWidgetPresentation] {
+    [notesPresentation, asidePresentation, devicesPresentation]
+  }
+
+  /// A popover under a toolbar button is no window to close: ⌘W puts it away, as Escape does.
+  public var isWidgetPopoverShown: Bool { widgetPresentations.contains(where: \.isPopoverShown) }
+  public func widgetPopoversDismissed() {
+    for presentation in widgetPresentations { presentation.popoverClosed() }
   }
 }

@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import VibeDomain
 
-/// A widget's floating window — the notes' (#578), the aside's (#677): a utility panel above the application's windows, moved and
-/// resized as any window. It hides while another application is in front, like every panel.
+/// A widget's floating window — the notes' (#578), the aside's (#677): a utility panel above the
+/// application's windows, moved and resized as any window. It hides while another application is in
+/// front, like every panel.
 final class SessionWidgetPanel: NSPanel {
   init(identifier: String) {
     super.init(
@@ -24,8 +25,8 @@ final class SessionWidgetPanel: NSPanel {
   override var canBecomeMain: Bool { false }
 }
 
-/// Puts on screen what `SessionWidgetPresentation.active` says, and nothing else: the popover under the
-/// toolbar's button or the floating panel, for one session.
+/// Puts on screen what `SessionWidgetPresentation.active` says, and nothing else: the popover under
+/// the toolbar's button or the floating panel, for one session.
 ///
 /// Both are AppKit's, owned here rather than by SwiftUI bindings, so that a change is one
 /// synchronous step: the window showing the previous request closes and lets go of its editor,
@@ -49,6 +50,12 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
   /// Under the toolbar's button, as the simulators' list.
   let toolbarPopover = ToolbarPopover()
   var popover: NSPopover? { toolbarPopover.popover }
+  /// The widget pulled off its button or its popover's header.
+  let tearOff = WidgetTearOff()
+  /// Where the panel about to open goes: under the pointer that pulled it off.
+  private var tornOffFrame: ((SessionWidgetPanel) -> NSRect)?
+  /// The pointer in the panel being pulled, from its top left.
+  private var grip = CGSize.zero
   /// The request the window on screen shows; `nil` with nothing on screen, including a popover
   /// waiting for the toolbar's button to be back in the toolbar.
   private(set) var displayed: SessionWidgetPresentation.Request?
@@ -81,6 +88,7 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
       guard let self, let request = self.displayed else { return }
       self.presentation.dismiss(request.id)
     }
+    connectTearOff()
     update()
   }
 
@@ -91,6 +99,76 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
   }
   var reattachButton: AnyView { AnyView(EmptyView()) }
   func title(of name: String) -> String { name }
+  /// Whether the selected session has the widget.
+  var isOffered: Bool { false }
+  /// Detach to a Floating Window.
+  func detach() {}
+
+  // MARK: Pulled off the toolbar
+
+  private func connectTearOff() {
+    tearOff.button = { [weak self] in self?.presentation.anchor }
+    tearOff.header = { [weak self] in
+      self?.presentation.isPopoverShown == true ? self?.presentation.header : nil
+    }
+    tearOff.began = { [weak self] in self?.tear(from: $0, at: $1) ?? false }
+    tearOff.moved = { [weak self] in self?.pull(to: $0) }
+    tearOff.ended = { [weak self] in
+      guard let self else { return }
+      self.panel?.saveFrame(usingName: self.frameName)
+      self.presentation.tornOff()
+    }
+    tearOff.start()
+  }
+
+  /// The floating window, under the pointer: the popover's size where its header was held, the size
+  /// it was left at otherwise.
+  private func tear(from source: WidgetTearOff.Source, at pointer: NSPoint) -> Bool {
+    guard presentation.isShown || isOffered else { return false }
+    // The press that pulls the widget off is not a click on its button, wherever it ends.
+    presentation.ignoresPress = true
+    var content: NSRect?
+    if source == .header, let view = popover?.contentViewController?.view, let window = view.window
+    {
+      content = window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
+    tornOffFrame = { panel in
+      var frame = panel.frame
+      if let content {
+        frame.size = panel.frameRect(forContentRect: content).size
+      }
+      let held = content.map { pointer.x - $0.minX } ?? frame.width / 2
+      frame.origin.x = pointer.x - min(max(held, 0), frame.width)
+      // In its title bar.
+      frame.origin.y = pointer.y + 12 - frame.height
+      return frame
+    }
+    let shown = panel
+    detach()
+    tornOffFrame = nil
+    guard let panel else {
+      presentation.tornOff()
+      return false
+    }
+    // Already floating, it comes under the pointer.
+    if panel === shown {
+      panel.setFrameOrigin(
+        NSPoint(x: pointer.x - panel.frame.width / 2, y: pointer.y + 12 - panel.frame.height))
+    }
+    grip = CGSize(
+      width: pointer.x - panel.frame.minX, height: panel.frame.maxY - pointer.y)
+    return true
+  }
+
+  private func pull(to pointer: NSPoint) {
+    guard let panel else { return }
+    var top = pointer.y + grip.height
+    // Its title bar stays under the menu bar.
+    if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) {
+      top = min(top, screen.visibleFrame.maxY)
+    }
+    panel.setFrameTopLeftPoint(NSPoint(x: pointer.x - grip.width, y: top))
+  }
 
   private func update() {
     let request = presentation.active
@@ -106,6 +184,7 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
       displayed = request
       let panel = makePanel(session: session)
       self.panel = panel
+      if let tornOffFrame { panel.setFrame(tornOffFrame(panel), display: false) }
       showPanel(panel, request.activates || wasKey)
     case .popover:
       toolbarPopover.anchor = presentation.anchor

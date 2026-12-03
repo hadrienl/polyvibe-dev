@@ -76,7 +76,7 @@ struct AsidePopoverContent: View {
         AsideEraseButton(model: model, session: session)
         SessionWidgetDetachButton(identifier: "aside-detach") { model.detachAside() }
       }
-      .sessionWidgetHeader()
+      .sessionWidgetHeader(of: model.asidePresentation)
       .padding(.bottom, 6)
       AsideContent(model: model, session: session)
     }

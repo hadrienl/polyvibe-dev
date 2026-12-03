@@ -19,8 +19,12 @@ struct SessionWidgetTitle: View {
 }
 
 extension View {
-  func sessionWidgetHeader() -> some View {
+  /// The popover's header, from which the widget is pulled off.
+  func sessionWidgetHeader(of presentation: SessionWidgetPresentation) -> some View {
     padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+      .background(
+        ToolbarPopoverAnchor { [weak presentation] in presentation?.header = $0 }
+          .allowsHitTesting(false))
   }
 }
 

@@ -30,4 +30,6 @@ public final class AsidePanelController: SessionWidgetPanelController {
       localized: "Aside · \(name)", bundle: .module,
       comment: "The title of the aside's floating window: the session's name.")
   }
+  override var isOffered: Bool { model.canShowAside }
+  override func detach() { model.detachAside() }
 }

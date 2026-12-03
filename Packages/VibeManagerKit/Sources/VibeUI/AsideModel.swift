@@ -150,9 +150,6 @@ extension AppModel {
     focusAside(of: id)
   }
 
-  /// The popover dismissed by ⌘W, as Escape does.
-  public func asidePopoverDismissed() { asidePresentation.popoverClosed() }
-
   func connectAsides() {
     asides.session = { [weak self] in self?.session(withID: $0) }
     asides.pending = { [weak self] id, first in

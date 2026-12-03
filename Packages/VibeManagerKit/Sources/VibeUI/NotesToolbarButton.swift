@@ -65,7 +65,7 @@ struct NotesPopoverContent: View {
         NotesStateLabel(document: document)
         SessionWidgetDetachButton(identifier: "notes-detach") { model.detachNotes() }
       }
-      .sessionWidgetHeader()
+      .sessionWidgetHeader(of: model.notesPresentation)
       SessionNotesSection(
         session: session, document: document, notes: model.notes,
         ticketTitles: model.ticketTitles, leave: { model.leaveNotes() })
