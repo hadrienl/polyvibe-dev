@@ -116,9 +116,9 @@ extension SegmentTextView {
     super.mouseMoved(with: event)
     let point = convert(event.locationInWindow, from: nil)
     guard offersParagraphReply, replyAction != nil, selectionReplyOffset == nil else { return }
-    if let button = replyButton, !button.isHidden,
-      button.frame.insetBy(dx: -4, dy: -4).contains(point)
-    {
+    if [replyButton, asideButton].compactMap(\.self).contains(where: {
+      !$0.isHidden && $0.frame.insetBy(dx: -4, dy: -4).contains(point)
+    }) {
       return
     }
     guard let paragraph = paragraph(at: point) else { return hideReplyButton() }
@@ -139,11 +139,14 @@ extension SegmentTextView {
 
   /// The selection ends here: « Reply to Selection » at its end, for `passage`, replied to by
   /// `reply` — the action of the message it starts in.
-  func offerSelectionReply(endingAt offset: Int, passage: String, reply: @escaping (String) -> Void)
-  {
+  func offerSelectionReply(
+    endingAt offset: Int, passage: String, reply: @escaping (String) -> Void,
+    aside: ((String) -> Void)? = nil
+  ) {
     showReplyButton(
       after: offset, passage: passage,
-      title: String(localized: "Reply to Selection", bundle: .module), action: reply)
+      title: String(localized: "Reply to Selection", bundle: .module),
+      actions: (reply, aside))
     selectionReplyOffset = offset
     repliedParagraph = nil
   }
@@ -151,6 +154,7 @@ extension SegmentTextView {
   func hideReplyButton() {
     if replyButton?.isHidden == false { window?.invalidateCursorRects(for: self) }
     replyButton?.isHidden = true
+    asideButton?.isHidden = true
     repliedParagraph = nil
     selectionReplyOffset = nil
   }
@@ -217,7 +221,8 @@ extension SegmentTextView {
   }
 
   private func showReplyButton(
-    after offset: Int, passage: String, title: String, action: ((String) -> Void)? = nil
+    after offset: Int, passage: String, title: String,
+    actions: (reply: (String) -> Void, aside: ((String) -> Void)?)? = nil
   ) {
     let button = replyButton ?? ReplyAccessoryButton(tint: replyTint)
     if replyButton == nil {
@@ -229,12 +234,25 @@ extension SegmentTextView {
     let iconSize = button.fittingSize
     button.set(title: title, iconOnly: false)
     let size = button.fittingSize
-    guard let (frame, iconOnly) = replyButtonFrame(after: offset, size: size, iconSize: iconSize)
+    let aside = actions.map(\.aside) ?? asideAction
+    let asideWidth = aside.map { prepareAsideButton(passage: passage, action: $0) } ?? 0
+    // Both, one after the other: placed as one button of their width.
+    guard
+      let (frame, iconOnly) = replyButtonFrame(
+        after: offset, size: CGSize(width: size.width + asideWidth, height: size.height),
+        iconSize: CGSize(width: iconSize.width + asideWidth, height: iconSize.height))
     else { return hideReplyButton() }
     button.set(title: title, iconOnly: iconOnly)
-    button.frame = frame
+    button.frame = CGRect(
+      origin: frame.origin, size: CGSize(width: frame.width - asideWidth, height: frame.height))
     button.passage = passage
-    let reply = action ?? replyAction
+    if let asideButton {
+      asideButton.frame = CGRect(
+        x: button.frame.maxX + Self.replyGap, y: frame.midY - asideButton.frame.height / 2,
+        width: asideButton.frame.width, height: asideButton.frame.height)
+      asideButton.isHidden = aside == nil
+    }
+    let reply = actions?.reply ?? replyAction
     button.reply = { [weak self] passage in
       reply?(passage)
       self?.hideReplyButton()
@@ -243,10 +261,31 @@ extension SegmentTextView {
     window?.invalidateCursorRects(for: self)
   }
 
-  /// Whether `event` is over « Reply », while it shows.
+  /// « Aside », its icon alone, for `passage`. Returns the width it takes after « Reply ».
+  private func prepareAsideButton(passage: String, action: @escaping (String) -> Void) -> CGFloat {
+    let button = asideButton ?? ReplyAccessoryButton(tint: replyTint)
+    if asideButton == nil {
+      asideButton = button
+      button.image = NSImage(
+        systemSymbolName: AsideLabel.symbol, accessibilityDescription: nil)
+      addSubview(button)
+    }
+    button.paint(fill: replyFill, border: replyBorder, tint: replyTint)
+    button.set(title: String(localized: "Ask in an Aside", bundle: .module), iconOnly: true)
+    button.passage = passage
+    button.reply = { [weak self] passage in
+      action(passage)
+      self?.hideReplyButton()
+    }
+    return button.frame.width + Self.replyGap
+  }
+
+  /// Whether `event` is over « Reply » or « Aside », while they show.
   func replyButtonContains(_ event: NSEvent) -> Bool {
-    guard let button = replyButton, !button.isHidden else { return false }
-    return button.frame.contains(convert(event.locationInWindow, from: nil))
+    let point = convert(event.locationInWindow, from: nil)
+    return [replyButton, asideButton].compactMap(\.self).contains {
+      !$0.isHidden && $0.frame.contains(point)
+    }
   }
 }
 
@@ -285,7 +324,10 @@ extension ConversationSelection {
     let passage = SelectionText.plain(selectedPieces)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     guard !passage.isEmpty else { return }
-    ending.offerSelectionReply(endingAt: offset, passage: passage, reply: reply)
+    let aside =
+      source.map { $0.aside(first.block) }
+      ?? shown.first { $0.block == first.block }?.view.asideAction
+    ending.offerSelectionReply(endingAt: offset, passage: passage, reply: reply, aside: aside)
   }
 }
 
@@ -294,8 +336,12 @@ struct PassageReply: Equatable {
   /// The message, and whose it is.
   let id: String
   let action: (String) -> Void
+  /// Asks about a passage in the aside (#677), where there is one.
+  var aside: ((String) -> Void)?
 
-  static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.id == rhs.id && (lhs.aside == nil) == (rhs.aside == nil)
+  }
 }
 
 extension EnvironmentValues {

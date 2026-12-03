@@ -342,6 +342,9 @@ public final class AppModel {
   public let notes: NotesModel
   /// Where the notes are on screen: under the toolbar's button, or in their panel (#578).
   public let notesPresentation: NotesPresentation
+  /// Every session's aside, and where it is on screen (#677).
+  public let asides: AsideModel
+  public let asidePresentation: AsidePresentation
   /// The titles of the tickets a new session names, read in its web view for its notes (#89).
   public let ticketTitles: TicketTitlesModel
   /// Every session's journal: its resources (#36). Absent in a workspace
@@ -894,6 +897,8 @@ public final class AppModel {
     worktrees: WorktreesModel = WorktreesModel(),
     /// Durable conversation snapshots for switching agents; absent in an in-memory workspace.
     conversationHandover: (any ConversationHandoverExporting)? = nil,
+    /// Asks the asides' questions (#677). A workspace assembled without one offers none.
+    askAside: AskAside? = nil,
     /// Says that a gesture did nothing. Silent in a workspace assembled without it: the tests run
     /// while the user works, and are not to be heard.
     beep: @escaping @MainActor () -> Void = {}
@@ -951,6 +956,8 @@ public final class AppModel {
     self.recentFolderStore = recentFolderStore
     self.layout = layout
     notesPresentation = NotesPresentation(layout: layout, notes: notes)
+    asides = AsideModel(askAside: askAside)
+    asidePresentation = AsidePresentation(layout: layout)
 
     // A workspace without a launcher has nothing running, so the use cases are handed a runtime
     // that says exactly that rather than an optional they would each have to second-guess.
@@ -1017,6 +1024,7 @@ public final class AppModel {
     }
 
     connectBrowser()
+    connectAsides()
     launcher?.keyboardInput = { [weak self] id in self?.coordinationCallAnswered(id) }
     launcher?.agentRecorded = { [weak self] session in self?.showAgent(of: session) }
 
@@ -1456,6 +1464,7 @@ public final class AppModel {
     diagnostics.record(
       .lifecycle, .info, "session.closeRequested", ["session": diagnostics.pseudonym(id)])
     let closure = try await closeSession(id: id)
+    asides.erase(id)
     // Closing a session is reading it.
     await activityTracker?.forget(id)
     return closure
@@ -1660,6 +1669,7 @@ public final class AppModel {
     if cause == .user, recordsByHand, let before { await recordArchiveByHand(before) }
     await activityTracker?.forget(id)
     ticketTitles.forget(id)
+    asides.release(id)
     browser?.release(id)
     conversations.release(id)
     await dropStore?.remove(id)
@@ -3009,6 +3019,7 @@ public final class AppModel {
     let descriptors = await agents.descriptors()
     agentDescriptors = descriptors
     name(descriptors)
+    await asides.refreshOffering()
     usage?.reportingProviderIDs = Set(
       descriptors.filter(\.capabilities.reportsUsage).map(\.id.rawValue))
     await connectQuotas(descriptors)
@@ -3095,7 +3106,7 @@ public final class AppModel {
     if let previous = selectedSessionID, previous != id {
       Task { [notes] in await notes.flush(previous) }
     }
-    if selectedSessionID != id { notesSelectionChanged(to: id) }
+    if selectedSessionID != id { widgetsSelectionChanged(to: id) }
     selectedSessionID = id
     conversations.cancelPendingComposerFocus(unless: id)
     layout.select(id)

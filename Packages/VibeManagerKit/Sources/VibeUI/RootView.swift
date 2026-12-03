@@ -659,6 +659,9 @@ public struct RootView: View {
         ToolbarItem(placement: .primaryAction) {
           NotesToolbarButton(model: model)
         }
+        ToolbarItem(placement: .primaryAction) {
+          AsideToolbarButton(model: model)
+        }
         // Last of the group, at the window's edge: the buttons added before it pushed it among the
         // others.
         ToolbarItem(placement: .primaryAction) {
@@ -2666,6 +2669,9 @@ private struct SessionConversationSlot: View {
           }
         )
         .conversationLinks(of: id, in: model)
+        .onChange(of: model.offersAside(listed), initial: true) { _, offers in
+          if conversation.offersAside != offers { conversation.offersAside = offers }
+        }
         // The terminal's bar, and its button of the drawer, whichever form the session is
         // shown in.
         if let pane = model.pane(for: id) {

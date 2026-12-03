@@ -766,7 +766,8 @@ struct BrowserPermissionToast: View {
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
         question.font(.body.weight(.semibold))
-        detail
+        (request.caller == .aside
+          ? Text("Asked by the aside", bundle: .module) + Text(verbatim: " · ") + detail : detail)
           .font(.caption)
           .foregroundStyle(.secondary)
       }
@@ -978,6 +979,9 @@ private struct BrowserTraceRow: View {
       Text(verbatim: record.count > 1 ? "\(record.tool) ×\(record.count)" : record.tool)
         .font(.system(.callout, design: .monospaced))
         .frame(width: 120, alignment: .leading)
+      if record.caller == .aside {
+        AsideToolbarButton.heading.foregroundStyle(.secondary)
+      }
       Text(verbatim: [record.origin, record.target].filter { !$0.isEmpty }.joined(separator: " "))
         .lineLimit(1)
         .truncationMode(.middle)

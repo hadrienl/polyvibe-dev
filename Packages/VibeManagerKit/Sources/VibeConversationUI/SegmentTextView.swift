@@ -95,6 +95,7 @@ struct SegmentView: NSViewRepresentable {
     view.selectionBlock = block ?? ""
     if view.selection !== selection { view.selection = selection }
     view.replyAction = replyToPassage?.action
+    view.asideAction = replyToPassage?.aside
     if case .prose = content {
       view.offersParagraphReply = true
     } else {
@@ -184,6 +185,10 @@ final class SegmentTextView: NSTextView {
   var replyAction: ((String) -> Void)? {
     didSet { if replyAction == nil { hideReplyButton() } }
   }
+  /// Asks about a passage of its message in the aside (#677): `nil` where there is none.
+  var asideAction: ((String) -> Void)?
+  /// « Aside », right after « Reply ».
+  var asideButton: ReplyAccessoryButton?
   /// Whether « Reply » shows at the end of the paragraph under the pointer: in the agent's prose,
   /// not in a code block, a table or a bubble that hugs its words.
   var offersParagraphReply = false
