@@ -304,8 +304,10 @@ extension AppModel {
 
   /// What keeps a message from being typed into this session now, as `canTypeCoordinationMessage`
   /// says; nil when nothing does. Logged once a minute at most per session and reason (#464).
-  func typingBlock(of id: SessionID) async -> TypingBlock? {
-    let block = await findTypingBlock(of: id)
+  ///
+  /// - Parameter overQuotaNotice: a notice of the account's quota is no dialog (#681).
+  func typingBlock(of id: SessionID, overQuotaNotice: Bool = false) async -> TypingBlock? {
+    let block = await findTypingBlock(of: id, overQuotaNotice: overQuotaNotice)
     if let block {
       let now = coordination.now()
       let last = coordination.deferralLogged[id]
@@ -321,13 +323,13 @@ extension AppModel {
     return block
   }
 
-  private func findTypingBlock(of id: SessionID) async -> TypingBlock? {
+  private func findTypingBlock(of id: SessionID, overQuotaNotice: Bool) async -> TypingBlock? {
     guard launcher?.isRunning(id) == true else { return .notRunning }
     // Sub-agents at work in the background leave the prompt free for a message (#532).
-    switch activity(for: id)?.promptActivity {
+    switch typingState(of: id, overQuotaNotice: overQuotaNotice) {
     case .working: return .working
     case .awaitingUser: return .awaitingUser
-    case .idle, nil: break
+    case .atRest: break
     }
     if let typed = pane(for: id)?.lastKeyboardInputAt, ContinuousClock.now - typed < .seconds(2) {
       return .recentKeyboard
@@ -338,6 +340,12 @@ extension AppModel {
       // the agent shows greyed there — a hint, a suggested answer — is no text (#464).
       if let input = PromptInputRecognition.input(screen: screens.undimmed),
         PromptInputRecognition.holdsText(input)
+      {
+        return .promptText
+      }
+      // Typed with nobody there, hours later (#681): a prompt drawn otherwise is read too.
+      if overQuotaNotice, PromptInputRecognition.input(screen: screens.undimmed) == nil,
+        PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screens.undimmed) == true
       {
         return .promptText
       }
@@ -354,9 +362,9 @@ extension AppModel {
 
   /// What became of the message. A message an agent at rest did not take is given Return again
   /// before the next one is typed (#435): never typed twice, and never in the way of the next.
-  func typeCoordinationMessageReporting(_ text: String, into id: SessionID) async
-    -> TypingOutcome
-  {
+  func typeCoordinationMessageReporting(
+    _ text: String, into id: SessionID, overQuotaNotice: Bool = false
+  ) async -> TypingOutcome {
     // Taken before the checks, which wait: two messages checked together would both be typed.
     guard coordination.typing.insert(id).inserted else { return .notTyped }
     defer { coordination.typing.remove(id) }
@@ -364,11 +372,11 @@ extension AppModel {
       noteTypingBlock(nil, for: id)
       return .notTyped
     }
-    let block = await typingBlock(of: id)
+    let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
     noteTypingBlock(block, for: id)
     if block != nil { return .notTyped }
     let outcome = await launcher.typeMessage(text, into: id) { [weak self] in
-      self?.typingState(of: id) ?? .atRest
+      self?.typingState(of: id, overQuotaNotice: overQuotaNotice) ?? .atRest
     }
     switch outcome {
     case .leftInInput:
@@ -376,7 +384,8 @@ extension AppModel {
         .session, .notice, "coordination.messageLeftInInput",
         ["session": diagnostics.pseudonym(id)])
     case .notTaken:
-      coordination.leftInInput[id] = LeftMessage(text: text, since: .now)
+      coordination.leftInInput[id] = LeftMessage(
+        text: text, since: .now, overQuotaNotice: overQuotaNotice)
       diagnostics.record(
         .session, .notice, "coordination.messageNotTaken", ["session": diagnostics.pseudonym(id)])
     case .notTyped, .submitted, .queued: break
@@ -384,10 +393,10 @@ extension AppModel {
     return outcome
   }
 
-  private func typingState(of id: SessionID) -> TypingState {
+  private func typingState(of id: SessionID, overQuotaNotice: Bool = false) -> TypingState {
     switch activity(for: id)?.promptActivity {
     case .working: .working
-    case .awaitingUser: .awaitingUser
+    case .awaitingUser: overQuotaNotice && waitsOnQuotaNoticeOnly(id) ? .atRest : .awaitingUser
     case .idle, nil: .atRest
     }
   }
@@ -405,14 +414,16 @@ extension AppModel {
         ["session": diagnostics.pseudonym(id)])
       return true
     }
-    guard case .atRest = typingState(of: id) else { return false }
+    guard case .atRest = typingState(of: id, overQuotaNotice: left.overQuotaNotice) else {
+      return false
+    }
     if let typed = pane(for: id)?.lastKeyboardInputAt, ContinuousClock.now - typed < .seconds(2) {
       return false
     }
     switch await launcher.submitLeftMessage(
       left.text, into: id,
       state: { [weak self] in
-        self?.typingState(of: id) ?? .atRest
+        self?.typingState(of: id, overQuotaNotice: left.overQuotaNotice) ?? .atRest
       })
     {
     case .sent:
@@ -844,7 +855,9 @@ extension AppModel {
       if !resources.isEmpty { parts.append("Mentioned:\n" + resources.joined(separator: "\n")) }
     }
     let count = arguments["last"]?.intValue ?? CoordinationDigest.defaultEntryCount
-    if let entries = await conversations.entries(of: child) {
+    // One that cannot be read in time is told as it was last read.
+    let read = await conversations.entries(of: child)
+    if let entries = read ?? conversations.lastEntries(of: child.id) {
       let budget = CoordinationDigest.readLimit - parts.joined(separator: "\n\n").count
       parts.append(
         "Last entries of its conversation:\n\n"

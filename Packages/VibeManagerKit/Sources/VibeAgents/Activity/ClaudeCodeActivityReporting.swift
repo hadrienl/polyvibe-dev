@@ -108,7 +108,7 @@ public struct ClaudeCodeSignalDecoder: AgentSignalDecoding {
     "permission_prompt": .permission,
     "elicitation_url_dialog": .form,
     "agent_needs_input": .other,
-    "quota_auto_resume_stale": .other,
+    AgentTerminalPrompt.quotaBackError: .other,
   ]
 
   private let makeInterruptionWatch: @Sendable (URL) -> AsyncStream<AgentSignal>
@@ -157,7 +157,10 @@ public struct ClaudeCodeSignalDecoder: AgentSignalDecoding {
         guard message?.localizedCaseInsensitiveContains("network") == true else { return nil }
         kind = .network
       }
-      return .dialogAnnounced(AgentTerminalPrompt(kind: kind, message: message))
+      return .dialogAnnounced(
+        AgentTerminalPrompt(
+          kind: kind, message: message,
+          error: type == AgentTerminalPrompt.quotaBackError ? type : nil))
     case "Elicitation":
       return .questionAsked(
         .question,

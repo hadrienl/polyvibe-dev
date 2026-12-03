@@ -607,6 +607,107 @@
         }
       }
     },
+    "A session stopped at its account's limit that no backup account took goes on by itself." : {
+      "comment" : "Under the switch “Resume sessions when the quota is back”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجلسة التي توقفت عند حد حسابها ولم يتولَّها أي حساب احتياطي تتابع من تلقاء نفسها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Sitzung, die am Limit ihres Kontos angehalten hat und von keinem Ersatzkonto übernommen wurde, läuft von selbst weiter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una sesión detenida por el límite de su cuenta, que ninguna cuenta de respaldo ha retomado, continúa por sí sola."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une session arrêtée par la limite de son compte, qu’aucun compte de secours n’a reprise, repart d’elle-même."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अपने खाते की सीमा पर रुका सत्र, जिसे किसी बैकअप खाते ने नहीं संभाला, अपने-आप आगे बढ़ता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una sessione fermata dal limite del suo account, che nessun account di riserva ha ripreso, prosegue da sola."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウントの上限で停止し、どのバックアップアカウントにも引き継がれなかったセッションは、自動的に続行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 한도에 걸려 멈췄고 어떤 예비 계정도 이어받지 않은 세션은 스스로 계속됩니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een sessie die op de limiet van haar account is gestopt en door geen reserveaccount is overgenomen, gaat vanzelf verder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesja zatrzymana na limicie swojego konta, której nie przejęło żadne konto zapasowe, rusza dalej sama."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma sessão parada no limite da sua conta, que nenhuma conta reserva assumiu, continua sozinha."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сеанс, остановленный лимитом своего аккаунта и не принятый ни одним резервным аккаунтом, продолжается сам."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesabının sınırında duran ve hiçbir yedek hesabın devralmadığı oturum kendiliğinden devam eder."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сеанс, зупинений лімітом свого акаунта й не перейнятий жодним резервним акаунтом, продовжується сам."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "因账户达到上限而停止、且没有备用账户接手的会话会自动继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "因帳號達到上限而停止、且沒有備用帳號接手的工作階段會自動繼續。"
+          }
+        }
+      }
+    },
     "An archived session has no asides." : {
       "comment" : "Why the Aside button is disabled.",
       "localizations" : {
@@ -4642,6 +4743,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "儲存庫、Git 後設資料、筆記和初始提示詞都會保留。已封存的工作階段會留在「已關閉」中，但無法重新打開：請先取消封存，之後重新啟動其代理程式是另一個需刻意執行的步驟。"
+          }
+        }
+      }
+    },
+    "Resume sessions when the quota is back" : {
+      "comment" : "A switch of Settings › Backup Accounts (#681).",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استئناف الجلسات عند عودة الحصة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sitzungen fortsetzen, wenn das Kontingent wieder verfügbar ist"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reanudar las sesiones cuando vuelva la cuota"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre les sessions quand le quota revient"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कोटा वापस आने पर सत्र फिर शुरू करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprendi le sessioni quando la quota torna disponibile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "割り当てが回復したらセッションを再開"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "할당량이 회복되면 세션 재개"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessies hervatten wanneer het quotum terug is"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wznawiaj sesje, gdy limit się odnowi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retomar as sessões quando a cota voltar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возобновлять сеансы, когда квота восстановится"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kota geri geldiğinde oturumları sürdür"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відновлювати сеанси, коли квота повернеться"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配额恢复后继续会话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配額恢復後繼續工作階段"
           }
         }
       }

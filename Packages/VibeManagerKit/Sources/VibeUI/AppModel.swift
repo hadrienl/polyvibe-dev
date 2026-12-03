@@ -201,6 +201,9 @@ public final class AppModel {
   /// Settings › Backup Accounts (#600): the accounts a session goes on with when its own reaches
   /// its limit. In memory unless the composition sets one kept in the defaults.
   public var accountFallback = AccountFallbackModel()
+  /// The sessions that go on once their account's quota is back (#681). In memory unless the
+  /// composition sets one kept beside the store.
+  public var quotaResume = QuotaResumeModel()
   /// The agent's answers read aloud (#357). Set by the composition from macOS 15, which the voice
   /// model needs; `nil` before, and no answer offers to be read.
   public var readAloud: ReadAloudController? {
@@ -1464,6 +1467,7 @@ public final class AppModel {
     diagnostics.record(
       .lifecycle, .info, "session.closeRequested", ["session": diagnostics.pseudonym(id)])
     let closure = try await closeSession(id: id)
+    forgetQuotaWait(id)
     asides.erase(id)
     // Closing a session is reading it.
     await activityTracker?.forget(id)
@@ -1665,6 +1669,7 @@ public final class AppModel {
   ) async throws -> SessionArchival {
     let before = sessions.first { $0.id == id }
     let archival = try await archiveSession(id: id, cause: cause)
+    forgetQuotaWait(id)
     // An archive by hand joins the day's batch (#408); a rule's, or a selection's, forms its own.
     if cause == .user, recordsByHand, let before { await recordArchiveByHand(before) }
     await activityTracker?.forget(id)
@@ -2402,6 +2407,7 @@ public final class AppModel {
     guard restartingSessionIDs.insert(id).inserted else { return }
     defer { restartingSessionIDs.remove(id) }
     forgetAgentUpdate(id)
+    forgetQuotaWait(id)
     // A switch the user did not make leaves the failure they may be reading where it is.
     if cause == nil { switchFailure = nil }
     switchBackOffers[id] = nil
@@ -2942,6 +2948,8 @@ public final class AppModel {
     // by session, with a progress bar in front of the user.
     await refreshAgents()
     await resume(shutdown)
+    // Once the accounts can tell their quota, and what was running runs again (#681).
+    await startQuotaResume()
   }
 
   private func name(_ descriptors: [AgentDescriptor]) {

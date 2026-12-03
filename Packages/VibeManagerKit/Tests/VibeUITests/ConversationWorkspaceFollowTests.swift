@@ -86,6 +86,28 @@ private struct WholeFiles: TranscriptTailing {
 @MainActor
 @Suite("Following the sessions the workspace shows", .timeLimit(.minutes(1)))
 struct ConversationWorkspaceFollowTests {
+  @Test("A hidden conversation is read from its transcripts, not from what it last showed (#681)")
+  func hiddenIsReadAgain() async throws {
+    let file = URL(fileURLWithPath: "/t/one.jsonl")
+    let alpha = AgentDescriptor(id: AgentProviderID("alpha"), displayName: "Alpha")
+    let follow = FollowConversation(
+      agents: Providers(providers: [PromptProvider(descriptor: alpha, files: [file])]),
+      tail: WholeFiles(contents: [file: ["user:first"]]),
+      refreshInterval: .milliseconds(20), safetyInterval: .seconds(3600),
+      publishInterval: .milliseconds(10))
+    let workspace = ConversationWorkspace(follow: follow)
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "one"))
+    let model = workspace.show(session)
+    let stale = ConversationEntry(id: "stale", content: .notice(.error("limit")))
+    model.pause()
+    model.apply(ConversationSnapshot(entries: [stale], availability: .available))
+    model.setShown(false)
+    let entries = try #require(await workspace.entries(of: session))
+    #expect(!entries.contains(stale))
+    #expect(entries.contains { $0.isUserPrompt })
+  }
+
   @Test("A switch of agent heard while the follow is set up still reaches it (#255)")
   func changeBeforeTheFollowExists() async throws {
     let one = URL(fileURLWithPath: "/t/one.jsonl")

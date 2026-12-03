@@ -418,6 +418,10 @@ public final class ConversationModel {
   @ObservationIgnored public var restartForUpdate: ((Bool) -> Void)?
   /// Drops the restart waiting for the agent to be done.
   @ObservationIgnored public var closeUpdateNotice: (() -> Void)?
+  /// When the session, stopped at its account's limit, goes on by itself (#681).
+  public var quotaResumesAt: Date?
+  /// Leaves the session stopped.
+  @ObservationIgnored public var cancelQuotaResume: (() -> Void)?
   /// The agent's sign-in expired, and where signing in again stands (#410).
   public var signIn: ConversationSignIn?
   @ObservationIgnored public var startSignIn: (() -> Void)?
@@ -638,7 +642,11 @@ public final class ConversationModel {
   @ObservationIgnored private var heldSnapshot: ConversationSnapshot?
 
   /// The snapshot most recently received, laid out or not.
-  private var latestSnapshot: ConversationSnapshot { heldSnapshot ?? snapshot }
+  public var latestSnapshot: ConversationSnapshot { heldSnapshot ?? snapshot }
+
+  /// Whether what was received follows the transcripts as they are written. Paused, or read again
+  /// from the start, it is what was read before.
+  public var isUpToDate: Bool { followTask != nil && !isRereading }
 
   /// Whether the window shows it, as its view last said.
   @ObservationIgnored private var isShownInWindow = true

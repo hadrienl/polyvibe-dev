@@ -127,6 +127,8 @@ public final class InMemoryCoordinationPreferences: CoordinationPreferences {
 struct LeftMessage {
   let text: String
   let since: ContinuousClock.Instant
+  /// Typed over a notice of the account's quota, which is no dialog (#681).
+  var overQuotaNotice = false
   /// How long Return is given again to it: past that, the prompt is the user's.
   static let lifetime = Duration.seconds(600)
 }

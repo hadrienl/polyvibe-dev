@@ -21,6 +21,11 @@ extension AppModel {
   func accountFallbackActivityChanged(
     _ id: SessionID, from previous: AgentActivityState?, to state: AgentActivityState
   ) {
+    // A turn under way: the session no longer waits for its quota (#681).
+    if state.promptActivity == .working {
+      if previous?.promptActivity != .working { quotaResume.turns[id, default: 0] += 1 }
+      forgetQuotaWait(id)
+    }
     guard case .working? = previous?.activity else { return }
     // Antigravity writes its refusal nowhere but the terminal: its request says it (#599).
     let quotaSpent = state.requests.contains { request in
@@ -29,31 +34,44 @@ extension AppModel {
     }
     // Any other refusal ends the turn at rest; a permission or a question asked is no refusal.
     guard quotaSpent || state.activity == .idle else { return }
-    guard accountFallback.isActive,
-      let providerID = sessions.first(where: { $0.id == id })?.agent?.providerID,
-      accountFallback.contains(providerID), fallingBackSessionIDs.insert(id).inserted
-    else { return }
-    let endedAt = clock.now()
+    guard let providerID = sessions.first(where: { $0.id == id })?.agent?.providerID else { return }
+    let isChained = accountFallback.isActive && accountFallback.contains(providerID)
+    guard isChained || canWaitForQuota(of: providerID) else { return }
+    let end = TurnEnd(
+      providerID: providerID, date: clock.now(), quotaSpent: quotaSpent, isChained: isChained,
+      turn: quotaResume.turns[id])
+    // Two turns refused in a row: the second is looked into once the first is, which it outdates.
+    guard fallingBackSessionIDs.insert(id).inserted else {
+      quotaResume.endsToLookInto[id] = end
+      return
+    }
     Task { [weak self] in
-      await self?.fallBackIfLimited(id, from: providerID, endedAt: endedAt, quotaSpent: quotaSpent)
+      var next: TurnEnd? = end
+      while let end = next {
+        await self?.fallBackIfLimited(id, at: end)
+        next = self?.quotaResume.endsToLookInto.removeValue(forKey: id)
+      }
       self?.fallingBackSessionIDs.remove(id)
     }
   }
 
-  func fallBackIfLimited(
-    _ id: SessionID, from providerID: String, endedAt: Date, quotaSpent: Bool
-  ) async {
-    if !quotaSpent {
+  func fallBackIfLimited(_ id: SessionID, at end: TurnEnd) async {
+    let (providerID, endedAt) = (end.providerID, end.date)
+    if !end.quotaSpent {
+      if !end.isChained { guard await mayBeLimited(providerID) else { return } }
       guard await endsOnLimitError(id) else { return }
     }
-    guard let limit = await accountLimit(of: providerID, since: endedAt) else { return }
-    diagnostics.record(
-      .session, .info, "session.accountLimit",
-      [
-        "session": diagnostics.pseudonym(id),
-        "agent": .token(AgentProviderID(providerID).diagnosticToken),
-      ])
-    await fallBack(id, from: providerID, limit: limit)
+    if end.isChained, let limit = await accountLimit(of: providerID, since: endedAt) {
+      diagnostics.record(
+        .session, .info, "session.accountLimit",
+        [
+          "session": diagnostics.pseudonym(id),
+          "agent": .token(AgentProviderID(providerID).diagnosticToken),
+        ])
+      await fallBack(id, from: providerID, limit: limit)
+    }
+    // No account took it: it goes on once the quota is back (#681).
+    await waitForQuota(id, of: providerID, since: endedAt, turn: end.turn)
   }
 
   /// Whether the session's conversation ends on the provider's refusal at a limit. A conversation
@@ -65,7 +83,7 @@ extension AppModel {
       guard let session = sessions.first(where: { $0.id == id }) else { return false }
       // Written to again meanwhile: the turn that failed is behind.
       if activity(for: id)?.activity == .working { return false }
-      let isFollowed = conversations.existingModel(for: id) != nil
+      let isFollowed = conversations.existingModel(for: id)?.isUpToDate == true
       if let entries = await conversations.entries(of: session),
         AccountFallbackRules.endsOnLimitError(entries)
       {
@@ -86,7 +104,7 @@ extension AppModel {
     return limit
   }
 
-  private func quotaReading(of providerID: String, since date: Date) async
+  func quotaReading(of providerID: String, since date: Date) async
     -> AccountQuotaService.Entry?
   {
     await usage?.quotas.reading(of: providerID, since: date)
@@ -173,9 +191,14 @@ extension AppModel {
       for: briefInput(for: session, names: names), to: target
     ).text
     let entries = await conversations.entries(of: session) ?? []
-    guard let index = entries.lastIndex(where: \.isUserPrompt),
-      case .userPrompt(let request, _) = entries[index].content
-    else { return summary }
+    // Not what told the session to go on (#681): what it went on with.
+    let requests = entries.compactMap { entry -> String? in
+      guard case .userPrompt(let text, _) = entry.content, text != QuotaResumeRules.message else {
+        return nil
+      }
+      return text
+    }
+    guard let request = requests.last else { return summary }
     let introduction = """
 
 

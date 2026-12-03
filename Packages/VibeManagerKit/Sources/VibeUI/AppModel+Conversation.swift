@@ -218,6 +218,10 @@ extension AppModel {
       model.closeUpdateNotice = { [weak self] in
         self?.closeUpdateNotice(id)
       }
+      model.quotaResumesAt = self?.quotaResume.waits[id]?.resumesAt
+      model.cancelQuotaResume = { [weak self] in
+        self?.forgetQuotaWait(id)
+      }
       model.signIn = self?.signInNotice(for: id)
       model.startSignIn = { [weak self] in self?.signIn(from: id) }
       model.cancelSignIn = { [weak self] in self?.cancelSignIn(from: id) }

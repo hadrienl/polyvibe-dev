@@ -39,6 +39,13 @@ public struct RelayedMessage: Equatable, Sendable {
       return
     }
     guard let mark = CoordinatorInstructions.applicationMark(of: trimmed) else { return nil }
+    // The session told to go on, its account's quota back (#681).
+    if trimmed == QuotaResumeRules.message {
+      sender = .application
+      children = []
+      body = trimmed.dropFirst(mark.count).trimmingCharacters(in: .whitespaces)
+      return
+    }
     let rest = trimmed.dropFirst(mark.count)
       .trimmingCharacters(in: .whitespaces)
     var lines = rest.split(separator: "\n", omittingEmptySubsequences: false)

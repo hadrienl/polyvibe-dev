@@ -236,6 +236,12 @@ public struct AgentTerminalPrompt: Hashable, Codable, Sendable {
   public var reportsQuotaExhausted: Bool {
     kind == .account && error == Self.quotaExhaustedError
   }
+
+  /// The name Claude Code gives its notice that the quota came back while the Mac slept: it goes
+  /// on at Return, or at whatever is typed (#681).
+  public static let quotaBackError = "quota_auto_resume_stale"
+
+  public var reportsQuotaBack: Bool { error == Self.quotaBackError }
 }
 
 /// A tool the agent wants to run.
