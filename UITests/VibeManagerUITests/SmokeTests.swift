@@ -91,6 +91,22 @@ final class SmokeTests: XCTestCase {
     XCTAssertEqual(found, expected, "Sessions in the four columns together")
   }
 
+  /// A group's header. The sidebar hands it to accessibility as one element, which carries the
+  /// identifiers of what it holds joined together.
+  private func groupHeader(in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any)
+      .matching(NSPredicate(format: "identifier CONTAINS 'session-group-toggle'")).firstMatch
+  }
+
+  /// The ring, shown while the header is hovered: the first of its three trailing buttons, 20
+  /// points each and 6 apart. No element of its own: its place in the header's.
+  private func clickFolderUsage(of header: XCUIElement) {
+    header.hover()
+    Thread.sleep(forTimeInterval: 0.5)
+    header.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+      .withOffset(CGVector(dx: -62, dy: 0)).click()
+  }
+
   private func createSession(named name: String, isFirst: Bool, in app: XCUIApplication) {
     app.typeKey("n", modifierFlags: .command)
     let nameField = app.textFields["new-session-name"]
@@ -137,13 +153,13 @@ final class SmokeTests: XCTestCase {
         app.typeKey("g", modifierFlags: [.command, .control])
       }
       // A mock agent's completed session may have moved to another column after relaunch.
-      let ring = app.buttons["folder-usage-button"].firstMatch
+      let header = groupHeader(in: app)
       for column in ["doing", "todo", "waiting", "done"] {
         app.buttons["column-tab-\(column)"].click()
-        if ring.exists { break }
+        if header.exists { break }
       }
-      XCTAssertTrue(ring.waitForExistence(timeout: 10))
-      ring.click()
+      XCTAssertTrue(header.waitForExistence(timeout: 10))
+      clickFolderUsage(of: header)
       let scope = app.staticTexts[
         "Includes subfolders, worktrees, delegated and archived sessions."]
       XCTAssertTrue(scope.waitForExistence(timeout: 10))
@@ -155,8 +171,9 @@ final class SmokeTests: XCTestCase {
       app.typeKey(.escape, modifierFlags: [])
       XCTAssertTrue(scope.waitForNonExistence(timeout: 5))
       app.typeKey(.leftArrow, modifierFlags: [.command, .option, .control])
-      XCTAssertTrue(ring.exists, "Folding a folder must keep its usage action")
-      ring.click()
+      XCTAssertTrue(sessionRows(in: app).firstMatch.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(header.exists, "Folding a folder must keep its header")
+      clickFolderUsage(of: header)
       XCTAssertTrue(scope.waitForExistence(timeout: 5))
       app.typeKey(.escape, modifierFlags: [])
       XCTAssertTrue(scope.waitForNonExistence(timeout: 5))
@@ -174,7 +191,7 @@ final class SmokeTests: XCTestCase {
       app.buttons["column-tab-\(column)"].click()
       if sessionRows(in: app).count == 1 { break }
     }
-    let header = app.buttons["session-group-toggle"].firstMatch
+    let header = groupHeader(in: app)
     XCTAssertTrue(header.waitForExistence(timeout: 10))
     let row = sessionRows(in: app).firstMatch
     header.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
