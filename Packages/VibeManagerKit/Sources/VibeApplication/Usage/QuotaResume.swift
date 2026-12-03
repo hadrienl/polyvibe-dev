@@ -54,8 +54,10 @@ public enum QuotaResumeRules {
     let account = spent.filter(\.isOfTheAccount)
     let awaited: [QuotaWindow]
     if account.isEmpty {
-      awaited = spent.filter { $0.resetsAt != nil }
-        .min { ($0.resetsAt ?? .distantFuture) < ($1.resetsAt ?? .distantFuture) }.map { [$0] } ?? []
+      awaited =
+        spent.filter { $0.resetsAt != nil }
+        .min { ($0.resetsAt ?? .distantFuture) < ($1.resetsAt ?? .distantFuture) }.map { [$0] }
+        ?? []
     } else {
       awaited = account
     }
