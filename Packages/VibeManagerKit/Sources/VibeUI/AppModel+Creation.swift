@@ -120,7 +120,7 @@ extension AppModel {
   public func showNewSessionDraft() {
     guard newSessionModel != nil else { return }
     // The popover would only be hidden under the draft, and come back by itself after it (#578).
-    notesPopoverDismissed()
+    widgetPopoversDismissed()
     isPresentingNewSession = true
     newSessionFocusRequest += 1
     onboarding.send(.draftOpened)

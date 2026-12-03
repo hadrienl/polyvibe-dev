@@ -10,6 +10,12 @@ import SwiftUI
 /// again.
 @MainActor
 final class ToolbarPopover: NSObject, NSPopoverDelegate {
+  /// The size the user keeps a popover at, and what keeps it.
+  struct Sizing {
+    let size: CGSize
+    let didResize: (CGSize) -> Void
+  }
+
   /// The popover on screen, if any.
   private(set) var popover: NSPopover?
   /// The button's view, under which the popover opens. `nil` while the button is folded into the
@@ -48,8 +54,9 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
   /// Opens `content` under the button, or at the top trailing corner of the workspace window when
   /// the button is in no window — rather than a popover asked for and never shown. Returns whether
   /// it opened.
+  /// With `sizing`, it opens at that size and the user resizes it from its edges.
   @discardableResult
-  func show(_ content: some View) -> Bool {
+  func show(_ content: some View, sizing: Sizing? = nil) -> Bool {
     close(animated: false)
     finishFading()
     guard let (view, place) = place() else { return false }
@@ -57,9 +64,16 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
     popover.behavior = .transient
     popover.animates = true
     popover.delegate = self
-    let host = NSHostingController(rootView: content)
-    host.sizingOptions = .preferredContentSize
-    popover.contentViewController = host
+    if let sizing {
+      popover.contentViewController = ResizablePopoverController(
+        content, in: popover, size: sizing.size,
+        room: { [weak view] in view.map { Self.room(under: place, of: $0) } ?? sizing.size },
+        didResize: sizing.didResize)
+    } else {
+      let host = NSHostingController(rootView: content)
+      host.sizingOptions = .preferredContentSize
+      popover.contentViewController = host
+    }
     self.popover = popover
     present(popover, view, place)
     if let identifier {
@@ -72,6 +86,8 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
   /// beside its replacement. Its content goes with it — hidden but alive, an editor would still
   /// answer focus requests.
   func close(animated: Bool = true) {
+    // One still fading too, when another window takes its place.
+    if !animated { finishFading() }
     guard let popover else { return }
     finishFading()
     self.popover = nil
@@ -115,6 +131,20 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
       let window = anchor?.window
     else { return false }
     return event.window === window
+  }
+
+  /// The room a popover has under `place` on its screen. Taller, AppKit would open it beside the
+  /// button.
+  private static func room(under place: NSRect, of view: NSView) -> CGSize {
+    guard let window = view.window, let screen = window.screen ?? NSScreen.main else {
+      return CGSize(width: CGFloat.infinity, height: .infinity)
+    }
+    let button = window.convertToScreen(view.convert(place, to: nil))
+    // The popover's own border and arrow, around its content.
+    let border: CGFloat = 13
+    return CGSize(
+      width: screen.visibleFrame.width - 2 * border,
+      height: button.minY - screen.visibleFrame.minY - 2 * border)
   }
 
   private func place() -> (NSView, NSRect)? {

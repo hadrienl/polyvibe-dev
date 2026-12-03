@@ -27,6 +27,8 @@ public final class NotesPanelController: SessionWidgetPanelController {
   }
 
   override func title(of name: String) -> String { Self.title(of: name) }
+  override var isOffered: Bool { model.canShowNotes }
+  override func detach() { model.detachNotes() }
 
   static func title(of name: String) -> String {
     String(

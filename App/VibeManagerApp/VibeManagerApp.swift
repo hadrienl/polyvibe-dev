@@ -88,6 +88,9 @@ struct VibeManagerApp: App {
           if appDelegate.asidePanel == nil {
             appDelegate.asidePanel = AsidePanelController(model: environment.appModel)
           }
+          if appDelegate.devicesPanel == nil {
+            appDelegate.devicesPanel = DevicesPanelController(model: environment.appModel)
+          }
           // The updater replaces the bundle this process runs from (#92): made here, not in the
           // package, whose tests have no bundle of their own to replace.
           if environment.appModel.updates == nil {
@@ -877,9 +880,8 @@ private struct InnerCloseButton: View {
     Button(title) {
       switch focus.front {
       case .workspace: model.closeInnerElement()
-      // The notes' popover is no window to close: ⌘W puts it away, as Escape does (#578).
-      case .other where model.notesPresentation.isPopoverShown: model.notesPopoverDismissed()
-      case .other where model.asidePresentation.isPopoverShown: model.asidePopoverDismissed()
+      // A widget's popover is no window to close: ⌘W puts it away, as Escape does (#578).
+      case .other where model.isWidgetPopoverShown: model.widgetPopoversDismissed()
       case .other: focus.closeKeyWindow()
       case .sheet, .none: break
       }
@@ -1002,6 +1004,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var floatingPanel: FloatingRequestPanelController?
   var notesPanel: NotesPanelController?
   var asidePanel: AsidePanelController?
+  var devicesPanel: DevicesPanelController?
 
   /// How long quitting may spend being tidy.
   ///

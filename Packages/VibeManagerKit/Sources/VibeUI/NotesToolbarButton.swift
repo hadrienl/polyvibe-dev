@@ -61,7 +61,7 @@ struct NotesPopoverContent: View {
       HStack(spacing: 8) {
         SessionWidgetTitle(
           heading: Text("Notes", bundle: .module, comment: "The heading of a session's notes."),
-          session: session)
+          session: session, presentation: model.notesPresentation)
         NotesStateLabel(document: document)
         SessionWidgetDetachButton(identifier: "notes-detach") { model.detachNotes() }
       }
@@ -70,7 +70,6 @@ struct NotesPopoverContent: View {
         session: session, document: document, notes: model.notes,
         ticketTitles: model.ticketTitles, leave: { model.leaveNotes() })
     }
-    .frame(width: SessionWidgetSize.width, height: SessionWidgetSize.height)
   }
 }
 

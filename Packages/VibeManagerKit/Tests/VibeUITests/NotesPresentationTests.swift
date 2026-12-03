@@ -177,7 +177,7 @@ struct NotesPresentationTests {
     #expect(model.notesPresentation.isPopoverShown)
   }
 
-  @Test("The panel closed by its own button stays closed, its placement kept")
+  @Test("The panel closed by its own button stays closed, the popover being next")
   func panelClosed() async {
     let workspace = await workspace()
     let model = workspace.model
@@ -186,7 +186,7 @@ struct NotesPresentationTests {
     model.notesPanelClosed()
 
     #expect(!model.notesPresentation.isShown)
-    #expect(model.notesPresentation.placement == .panel)
+    #expect(model.notesPresentation.placement == .popover)
   }
 
   @Test("Without a session, or behind a new session's draft, the button opens nothing")
@@ -447,7 +447,7 @@ struct NotesPresentationViewTests {
     #expect(screen.presentations == 1)
   }
 
-  @Test("The panel closed by its own button stays closed; the button opens a fresh one")
+  @Test("The panel closed by its own button goes back under the toolbar's button")
   func panelClosedAndReopened() async throws {
     let (model, session) = await model()
     let screen = Screen(model: model)
@@ -466,9 +466,13 @@ struct NotesPresentationViewTests {
     #expect(first.contentView == nil)
 
     model.toggleNotes()
+    #expect(model.notesPresentation.isPopoverShown)
+    #expect(screen.controller.panel == nil)
+
+    // Detached again, a fresh panel on the same notes.
+    model.detachNotes()
     let second = try #require(screen.controller.panel)
     #expect(second !== first)
-    #expect(screen.presentations == 1)
     await waitUntil("the editor") { Self.editor(in: second.contentView) != nil }
     #expect(Self.editor(in: second.contentView)?.string == "Kept")
   }

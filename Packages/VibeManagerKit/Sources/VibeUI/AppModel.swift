@@ -348,6 +348,8 @@ public final class AppModel {
   /// Every session's aside, and where it is on screen (#677).
   public let asides: AsideModel
   public let asidePresentation: AsidePresentation
+  /// Where the simulators' list is on screen.
+  public let devicesPresentation: DevicesPresentation
   /// The titles of the tickets a new session names, read in its web view for its notes (#89).
   public let ticketTitles: TicketTitlesModel
   /// Every session's journal: its resources (#36). Absent in a workspace
@@ -961,6 +963,7 @@ public final class AppModel {
     notesPresentation = NotesPresentation(layout: layout, notes: notes)
     asides = AsideModel(askAside: askAside)
     asidePresentation = AsidePresentation(layout: layout)
+    devicesPresentation = DevicesPresentation(layout: layout)
 
     // A workspace without a launcher has nothing running, so the use cases are handed a runtime
     // that says exactly that rather than an optional they would each have to second-guess.

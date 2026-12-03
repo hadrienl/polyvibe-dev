@@ -246,6 +246,32 @@ public final class WorkspaceLayoutController {
     updateIntent { $0.asidePlacement = placement }
   }
 
+  /// Where the simulators' list opens.
+  public var devicesPlacement: SessionWidgetPlacement {
+    settings.devicesPlacement
+  }
+
+  public func setDevicesPlacement(_ placement: SessionWidgetPlacement) {
+    updateIntent { $0.devicesPlacement = placement }
+  }
+
+  /// The sizes their popovers are kept at (#677).
+  public var notesPopoverSize: SessionWidgetSize { settings.notesPopoverSize }
+  public var asidePopoverSize: SessionWidgetSize { settings.asidePopoverSize }
+  public var devicesPopoverSize: SessionWidgetSize { settings.devicesPopoverSize }
+
+  public func setDevicesPopoverSize(_ size: SessionWidgetSize) {
+    updateIntent { $0.devicesPopoverSize = size }
+  }
+
+  public func setNotesPopoverSize(_ size: SessionWidgetSize) {
+    updateIntent { $0.notesPopoverSize = size }
+  }
+
+  public func setAsidePopoverSize(_ size: SessionWidgetSize) {
+    updateIntent { $0.asidePopoverSize = size }
+  }
+
   /// Folds the palette of pending requests into its count, or unfolds it (#40).
   public var isRequestPaletteCollapsed: Bool {
     settings.isRequestPaletteCollapsed

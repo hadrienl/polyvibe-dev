@@ -60,7 +60,8 @@ struct WorkspaceLayoutTests {
       selectedSessionID: SessionID(),
       isSidebarVisible: false,
       sidebarWidth: 300,
-      notesPlacement: .panel
+      notesPlacement: .panel,
+      asidePopoverSize: SessionWidgetSize(width: 520, height: 600)
     )
 
     let data = try JSONEncoder().encode(layout)
@@ -99,6 +100,7 @@ struct WorkspaceLayoutTests {
     let layout = try JSONDecoder().decode(WorkspaceLayout.self, from: json)
 
     #expect(layout.notesPlacement == .popover)
+    #expect(layout.notesPopoverSize == .standard)
     #expect(layout.sidebarWidth == 300)
   }
 

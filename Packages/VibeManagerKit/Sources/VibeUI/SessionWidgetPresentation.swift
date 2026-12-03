@@ -46,6 +46,11 @@ public class SessionWidgetPresentation {
   /// The toolbar button's view, under which the popover opens. `nil` while the button is out of
   /// the toolbar: the popover then opens once it is back.
   @ObservationIgnored weak var anchor: NSView?
+  /// The popover's header, from which the widget is pulled off. `nil` out of a popover.
+  @ObservationIgnored weak var header: NSView?
+  /// The button is being held to pull its widget off: its press does nothing.
+  @ObservationIgnored private(set) var ignoresPress = false
+  @ObservationIgnored private var release: Task<Void, Never>?
   /// Whether the panel holds the keyboard, as its window says: a second Edit Notes hands it
   /// back.
   @ObservationIgnored var isPanelKey = false
@@ -61,12 +66,29 @@ public class SessionWidgetPresentation {
   private let readPlacement: @MainActor () -> SessionWidgetPlacement
   private let keepPlacement: @MainActor (SessionWidgetPlacement) -> Void
 
+  private let readSize: @MainActor () -> SessionWidgetSize
+  private let keepSize: @MainActor (SessionWidgetSize) -> Void
+
   init(
     placement: @escaping @MainActor () -> SessionWidgetPlacement,
-    keep: @escaping @MainActor (SessionWidgetPlacement) -> Void
+    keep: @escaping @MainActor (SessionWidgetPlacement) -> Void,
+    size: @escaping @MainActor () -> SessionWidgetSize,
+    keepSize: @escaping @MainActor (SessionWidgetSize) -> Void
   ) {
     readPlacement = placement
     keepPlacement = keep
+    readSize = size
+    self.keepSize = keepSize
+  }
+
+  /// The size the user keeps the popover at.
+  var popoverSize: CGSize {
+    let size = readSize()
+    return CGSize(width: size.width, height: size.height)
+  }
+
+  func keepPopoverSize(_ size: CGSize) {
+    keepSize(SessionWidgetSize(width: size.width, height: size.height))
   }
 
   /// Where the user keeps the widget.
@@ -93,6 +115,21 @@ public class SessionWidgetPresentation {
     if active?.sessionID == sessionID { dismiss() } else { show(for: sessionID) }
   }
 
+  /// The widget is being pulled off.
+  func tearing() {
+    release?.cancel()
+    ignoresPress = true
+  }
+
+  /// Let go: the press's own end, when it is over the button, comes just after.
+  func tornOff() {
+    release = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(200))
+      guard !Task.isCancelled else { return }
+      self?.ignoresPress = false
+    }
+  }
+
   /// Puts the widget away. With `requestID`, only if that opening is still the one on screen.
   func dismiss(_ requestID: UUID? = nil) {
     guard requestID == nil || active?.id == requestID else { return }
@@ -104,9 +141,12 @@ public class SessionWidgetPresentation {
     if isPopoverShown { dismiss() }
   }
 
-  /// Closed by its own button or ⌘W.
-  func panelClosed() {
-    if isPanelShown { dismiss() }
+  /// Closed by its own button or ⌘W: the widget goes back under its toolbar button, where it opens
+  /// next. With `requestID`, only if that opening is still the one on screen.
+  func panelClosed(_ requestID: UUID? = nil) {
+    guard isPanelShown, requestID == nil || active?.id == requestID else { return }
+    keepPlacement(.popover)
+    dismiss()
   }
 
   /// Another session on screen: the popover closes over what it was showing; the floating

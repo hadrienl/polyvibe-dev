@@ -133,15 +133,15 @@ private final class DeviceMirrorSession: @unchecked Sendable {
   }
 }
 
-/// Beside the web view's button, what opens a simulator in one of its tabs.
-/// Its list opens in the same kind of popover as the session's notes, beside it.
+/// Beside the web view's button, what opens a simulator in one of its tabs. Its list is shown as
+/// the session's notes are.
 struct DeviceMirrorToolbarButton: View {
   let model: AppModel
-  @State private var popover = ToolbarPopover()
 
   var body: some View {
+    let presentation = model.devicesPresentation
     Button {
-      toggle()
+      model.toggleDevices()
     } label: {
       Label {
         Text("Simulators", bundle: .module)
@@ -149,34 +149,24 @@ struct DeviceMirrorToolbarButton: View {
         Image(systemName: "iphone")
       }
     }
-    .disabled(!model.isWebViewAvailable)
+    .disabled(!model.isWebViewAvailable && !presentation.isShown)
     .instantTooltip(Text("Simulators", bundle: .module))
     .background(
       // Out of the toolbar, the button takes its list with it: no list left open without a button.
       ToolbarPopoverAnchor(
-        entered: { [popover] in popover.anchor = $0 },
-        left: { [popover] in popover.close(animated: false) }
+        entered: { [weak presentation] in
+          presentation?.anchor = $0
+          presentation?.changed?()
+        },
+        left: { [weak presentation] in presentation?.popoverClosed() }
       )
       .allowsHitTesting(false))
-  }
-
-  private func toggle() {
-    if popover.isShown {
-      popover.close()
-      return
-    }
-    // The click that closed the list, now acting on the button: the list stays away.
-    guard !popover.pressEndsClosingClick() else { return }
-    popover.show(
-      DeviceMirrorPicker { [weak popover, model] udid, name in
-        popover?.close()
-        guard let url = URL(string: "vibe-device://\(udid)") else { return }
-        model.openDeviceTab(url, title: name)
-      })
   }
 }
 
 struct DeviceMirrorPicker: View {
+  /// How long between two looks.
+  var interval: Duration = .seconds(1)
   let open: (_ udid: String, _ name: String) -> Void
   @State private var listing: DeviceCatalog.Listing?
   @State private var simulators: [DeviceCatalog.Device] = []
@@ -208,17 +198,20 @@ struct DeviceMirrorPicker: View {
     .padding(6)
     .frame(minWidth: 200, maxWidth: 320, alignment: .leading)
     .task {
-      // Again each second while open: a phone shows up, or is authorized, as the user watches.
+      // Again while open: a phone shows up, or is authorized, as the user watches. The floating
+      // window is hidden while another application is in front.
       while !Task.isCancelled {
-        listing = await DeviceCatalog.listing(includeSimulators: false)
-        try? await Task.sleep(for: .seconds(1))
+        if NSApplication.shared.isActive {
+          listing = await DeviceCatalog.listing(includeSimulators: false)
+        }
+        try? await Task.sleep(for: interval)
       }
     }
     .task {
       // simctl can take tens of seconds; it must not delay adb or its next refresh.
       while !Task.isCancelled {
-        simulators = await DeviceCatalog.simulators()
-        try? await Task.sleep(for: .seconds(1))
+        if NSApplication.shared.isActive { simulators = await DeviceCatalog.simulators() }
+        try? await Task.sleep(for: interval)
       }
     }
   }

@@ -2,31 +2,38 @@ import SwiftUI
 import VibeConversationUI
 import VibeDomain
 
-/// A widget under its toolbar button: the same room for each.
-enum SessionWidgetSize {
-  static let width: CGFloat = 380
-  static let height: CGFloat = 440
-}
-
 /// What a widget is, and the session it is of, at the start of its popover's header.
 struct SessionWidgetTitle: View {
   let heading: Text
   let session: WorkSession
+  let presentation: SessionWidgetPresentation
 
   var body: some View {
-    heading.font(.headline)
-    Text(session.name)
-      .font(.callout)
-      .foregroundStyle(.secondary)
-      .lineLimit(1)
-      .truncationMode(.tail)
-    Spacer(minLength: 8)
+    HStack(spacing: 8) {
+      heading.font(.headline)
+      Text(session.name)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Spacer(minLength: 8)
+    }
+    .sessionWidgetHandle(of: presentation)
   }
 }
 
 extension View {
   func sessionWidgetHeader() -> some View {
     padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+  }
+
+  /// What the header is pulled off by: its title and the room around, short of its buttons, whose
+  /// press can be taken back by sliding off them.
+  func sessionWidgetHandle(of presentation: SessionWidgetPresentation) -> some View {
+    background(
+      ToolbarPopoverAnchor { [weak presentation] in presentation?.header = $0 }
+        .padding(EdgeInsets(top: -10, leading: -12, bottom: -6, trailing: 0))
+        .allowsHitTesting(false))
   }
 }
 

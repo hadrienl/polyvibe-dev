@@ -90,7 +90,8 @@ public final class AsideModel {
 public final class AsidePresentation: SessionWidgetPresentation {
   init(layout: WorkspaceLayoutController) {
     super.init(
-      placement: { layout.asidePlacement }, keep: { layout.setAsidePlacement($0) })
+      placement: { layout.asidePlacement }, keep: { layout.setAsidePlacement($0) },
+      size: { layout.asidePopoverSize }, keepSize: { layout.setAsidePopoverSize($0) })
   }
 }
 
@@ -107,6 +108,7 @@ extension AppModel {
 
   /// The toolbar's button.
   public func toggleAside() {
+    guard !asidePresentation.ignoresPress else { return }
     guard canShowAside, let id = selectedSessionID else {
       asidePresentation.dismiss()
       return
@@ -148,9 +150,6 @@ extension AppModel {
     asidePresentation.show(for: id, placement: placement)
     focusAside(of: id)
   }
-
-  /// The popover dismissed by ⌘W, as Escape does.
-  public func asidePopoverDismissed() { asidePresentation.popoverClosed() }
 
   func connectAsides() {
     asides.session = { [weak self] in self?.session(withID: $0) }
