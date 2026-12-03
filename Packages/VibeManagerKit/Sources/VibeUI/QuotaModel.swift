@@ -57,6 +57,10 @@ public final class QuotaModel {
   @ObservationIgnored private(set) var followers: Set<UUID> = []
   /// Moved on when tracking is turned off: a reading asked before is not kept.
   @ObservationIgnored private var generation = 0
+  /// How many times each account was signed in again (#678): a reading asked before is not kept.
+  @ObservationIgnored private var signInCounts: [String: Int] = [:]
+  /// When each account's quota was last measured: a sign-in that failed before is past.
+  @ObservationIgnored private var measuredAt: [String: Date] = [:]
   @ObservationIgnored private var watchTask: Task<Void, Never>?
   @ObservationIgnored private var backgroundTask: Task<Void, Never>?
   @ObservationIgnored private let watchInterval: Duration
@@ -94,6 +98,7 @@ public final class QuotaModel {
     guard isTrackingEnabled() else { return }
     let ids = providerIDs ?? accounts.map(\.id)
     let generation = generation
+    let signInCounts = signInCounts
     await withTaskGroup(of: (String, AccountQuotaService.Entry).self) { group in
       for id in ids {
         guard let reporter = reporters[id], !asking.contains(id) else { continue }
@@ -102,8 +107,11 @@ public final class QuotaModel {
       }
       for await (id, entry) in group {
         // Tracking turned off meanwhile: what comes back is not kept.
-        guard generation == self.generation, isTrackingEnabled() else { continue }
-        entries[id] = entry
+        guard generation == self.generation, isTrackingEnabled(),
+          // Signed in again meanwhile: what `signedIn` asks is the one kept.
+          signInCounts[id] == self.signInCounts[id]
+        else { continue }
+        keep(entry, of: id)
         asking.remove(id)
       }
     }
@@ -114,24 +122,42 @@ public final class QuotaModel {
   public func reading(of providerID: String, since date: Date) async -> AccountQuotaService.Entry? {
     guard isTrackingEnabled(), let reporter = reporters[providerID] else { return nil }
     let generation = generation
+    let signInCount = signInCounts[providerID]
     var entry = await service.refresh(providerID, with: reporter, freshSince: date)
     // A reading already under way when asked was started before: the next one is not.
     if entry.readAt < date {
       entry = await service.refresh(providerID, with: reporter, freshSince: date)
     }
-    guard generation == self.generation, isTrackingEnabled() else { return nil }
-    entries[providerID] = entry
+    guard generation == self.generation, isTrackingEnabled(),
+      signInCount == signInCounts[providerID]
+    else { return nil }
+    keep(entry, of: providerID)
     return entry
+  }
+
+  private func keep(_ entry: AccountQuotaService.Entry, of providerID: String) {
+    entries[providerID] = entry
+    if entry.reading.quota != nil { measuredAt[providerID] = entry.readAt }
+  }
+
+  /// Whether a sign-in that failed at `date` is still what stands between the account and its
+  /// quota (#678): measured since, the account was signed in some other way.
+  func isSignInFailureCurrent(of providerID: String, at date: Date) -> Bool {
+    date > measuredAt[providerID] ?? .distantPast
   }
 
   /// The account was signed in again (#678): what was read before is no longer its quota, and it
   /// is asked now.
   func signedIn(_ providerID: String) async {
     guard isTrackingEnabled(), reporters[providerID] != nil else { return }
+    let count = signInCounts[providerID, default: 0] + 1
+    signInCounts[providerID] = count
     entries[providerID] = nil
     asking.insert(providerID)
-    _ = await reading(of: providerID, since: Date())
-    asking.remove(providerID)
+    await service.forget(providerID)
+    _ = await reading(of: providerID, since: .distantPast)
+    // Signed in again since, the next one asks.
+    if signInCounts[providerID] == count { asking.remove(providerID) }
   }
 
   // MARK: - When

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import VibeApplication
+import os
 
 @testable import VibeUI
 
@@ -93,6 +94,73 @@ struct QuotaModelTests {
     #expect(model.asking.isEmpty)
   }
 
+  /// Answers one after the other, each when the test says.
+  final class HeldFirst: AgentQuotaReporting, @unchecked Sendable {
+    let before: AccountQuotaReading
+    let after: AccountQuotaReading
+    let started = ProbeGate()
+    let released = ProbeGate()
+    private let calls = OSAllocatedUnfairLock(initialState: 0)
+    init(before: AccountQuotaReading, after: AccountQuotaReading) {
+      self.before = before
+      self.after = after
+    }
+    func readQuota() async -> AccountQuotaReading {
+      let call = calls.withLock { value in
+        value += 1
+        return value
+      }
+      guard call == 1 else { return after }
+      await started.open()
+      await released.wait()
+      return before
+    }
+    var quotaPageURL: URL? { nil }
+  }
+
+  @Test("A reading asked before the sign-in never replaces the one asked after it (#678)")
+  func signedInWhileAsking() async {
+    let model = QuotaModel()
+    let claude = HeldFirst(before: .unavailable(.signedOut), after: quota(0.4))
+    model.connect(accounts: [
+      (QuotaModel.Account(id: "claude-code", name: "Claude Code", symbolName: "c"), claude)
+    ])
+    let polling = Task { await model.refresh() }
+    await claude.started.wait()
+    await model.signedIn("claude-code")
+    #expect(model.entry(for: "claude-code")?.reading == quota(0.4))
+    await claude.released.open()
+    await polling.value
+    #expect(model.entry(for: "claude-code")?.reading == quota(0.4))
+    #expect(model.asking.isEmpty)
+  }
+
+  @Test("The last account's figures do not come back as the new one's when its CLI fails (#678)")
+  func signedInThenFailed() async {
+    let model = QuotaModel()
+    let claude = Fixed(quota(0.95))
+    model.connect(accounts: [
+      (QuotaModel.Account(id: "claude-code", name: "Claude Code", symbolName: "c"), claude)
+    ])
+    await model.refresh()
+    claude.reading = .unavailable(.failed)
+    await model.signedIn("claude-code")
+    #expect(model.entry(for: "claude-code")?.reading == .unavailable(.failed))
+  }
+
+  @Test("A sign-in that failed is past once the quota was measured (#678)")
+  func signInFailurePast() async throws {
+    let model = QuotaModel()
+    model.connect(accounts: [
+      (QuotaModel.Account(id: "codex", name: "Codex", symbolName: "c"), Fixed(quota(0.5)))
+    ])
+    #expect(model.isSignInFailureCurrent(of: "codex", at: .distantPast.addingTimeInterval(1)))
+    await model.refresh()
+    let readAt = try #require(model.entry(for: "codex")?.readAt)
+    #expect(!model.isSignInFailureCurrent(of: "codex", at: readAt.addingTimeInterval(-1)))
+    #expect(model.isSignInFailureCurrent(of: "codex", at: readAt.addingTimeInterval(1)))
+  }
+
   @Test("A signed-out account offers to sign in, then says where that stands (#678)")
   func signInSteps() {
     let app = AppModel(repository: WorkspaceRepository(sessions: []))
@@ -101,6 +169,11 @@ struct QuotaModelTests {
     // Not an agent that signs in by itself: Antigravity.
     #expect(signIn.step(isSignedOut: true) == nil)
     app.agentsSigningIn = [agent]
+    // Until its CLI said how, and for a key a sign-in would replace.
+    #expect(signIn.step(isSignedOut: true) == nil)
+    app.signInRoutes[agent] = (.elsewhere, now)
+    #expect(signIn.step(isSignedOut: true) == nil)
+    app.signInRoutes[agent] = (.browser, now)
     #expect(signIn.step(isSignedOut: true) == .offer)
     #expect(signIn.step(isSignedOut: false) == nil)
 
@@ -108,8 +181,8 @@ struct QuotaModelTests {
     for progress in [AgentSignInProgress.running, failed] {
       app.signIns[agent] = progress
       #expect(signIn.step(isSignedOut: true) == .progress(progress))
-      // Signed in since, from a terminal: the quota shows, and nothing else.
-      #expect(signIn.step(isSignedOut: false) == nil)
+      // Another account's sign-in, tried again: its quota shows meanwhile.
+      #expect(signIn.step(isSignedOut: false) == .progress(progress))
       #expect(!QuotaSignIn.showsReason(.signedOut, step: .progress(progress)))
     }
     #expect(

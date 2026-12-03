@@ -105,6 +105,8 @@ public actor AccountQuotaService {
   private var pending: [String: Task<Entry, Never>] = [:]
   /// Moved on by `clear`: a reading asked before is not kept.
   private var generation = 0
+  /// The same for one account, moved on by `forget`.
+  private var generations: [String: Int] = [:]
 
   public init(
     minimumInterval: TimeInterval = 30, now: @escaping @Sendable () -> Date = { Date() }
@@ -132,12 +134,13 @@ public actor AccountQuotaService {
     }
     asked[providerID] = now()
     let clock = now
-    let generation = generation
+    let generation = (generation, generations[providerID])
     let task = Task { Entry(reading: await reporter.readQuota(), readAt: clock()) }
     pending[providerID] = task
     let entry = await task.value
-    // Cleared meanwhile, as when tracking is turned off: the answer is not kept.
-    guard generation == self.generation else { return entry }
+    // Cleared meanwhile, as when tracking is turned off, or the account signed in again: the
+    // answer is not kept.
+    guard generation == (self.generation, generations[providerID]) else { return entry }
     pending[providerID] = nil
     // A failure does not hide what was measured before: the last figures stay, with their age.
     if case .unavailable(let reason) = entry.reading, reason == .failed,
@@ -147,6 +150,15 @@ public actor AccountQuotaService {
     }
     entries[providerID] = entry
     return entry
+  }
+
+  /// The account was signed in again (#678): neither what was read nor what is being read says
+  /// anything of it any more.
+  public func forget(_ providerID: String) {
+    generations[providerID, default: 0] += 1
+    entries[providerID] = nil
+    asked[providerID] = nil
+    pending[providerID] = nil
   }
 
   public func clear() {

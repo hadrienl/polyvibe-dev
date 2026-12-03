@@ -172,7 +172,7 @@ struct QuotasPopover: View {
       watch = nil
       usage.stopWatching()
     }
-    .offersQuotaSignIn(model) { quotas.accounts.map(\.id) }
+    .offersQuotaSignIn(model) { usage.isTrackingEnabled ? quotas.accounts.map(\.id) : [] }
   }
 
   private func accountRow(_ account: QuotaModel.Account, now: Date) -> some View {

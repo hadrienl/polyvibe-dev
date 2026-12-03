@@ -131,6 +131,10 @@ extension AppModel {
       // Read before: an expired sign-in still names its account, even one changed outside.
       let before = wanted == nil ? await signing?.signedInAccount() : wanted
       let outcome = await signing?.signIn() ?? .notSignedIn(detail: nil)
+      // Whichever account it is: its quota is the one to show (#678).
+      if outcome == .signedIn, let quotas = self?.usage?.quotas {
+        Task { await quotas.signedIn(provider.rawValue) }
+      }
       // Asked twice: resuming on an account not read is what this check is there to prevent.
       var after: AgentSignedInAccount?
       if outcome == .signedIn {
@@ -284,8 +288,6 @@ extension AppModel {
     signInTasks[provider] = nil
     switch outcome {
     case .signedIn:
-      // Whichever account it is: its quota is the one to show.
-      if let quotas = usage?.quotas { Task { await quotas.signedIn(provider.rawValue) } }
       let expected = before ?? signedInAccounts.account(of: provider)
       signedInAddresses[provider] = after?.label
       if let expected, !(after?.isSame(as: expected) ?? false) {

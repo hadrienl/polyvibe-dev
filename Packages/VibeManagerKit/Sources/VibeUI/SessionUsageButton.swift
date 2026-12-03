@@ -340,7 +340,7 @@ struct SessionUsagePopover: View {
       if let watch { usage.quotas.stopWatching(watch) }
       watch = nil
     }
-    .offersQuotaSignIn(model) { account.map { [$0] } ?? [] }
+    .offersQuotaSignIn(model) { usage.isTrackingEnabled ? account.map { [$0] } ?? [] : [] }
   }
 
   /// The account the session's agent runs on, when its CLI can tell its quota.

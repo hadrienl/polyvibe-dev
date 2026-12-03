@@ -271,6 +271,11 @@ struct AccountQuotaSection: View {
         .fixedSize(horizontal: false, vertical: true)
       }
     }
+    // How a signed-out account is signed in again is asked before it is offered.
+    .task(id: isSignedOut ? entry?.readAt : nil) {
+      guard let signIn, isSignedOut, let readAt = entry?.readAt else { return }
+      signIn.model.lookUpSignInRoute(of: signIn.agent, after: readAt)
+    }
   }
 }
 
@@ -293,14 +298,23 @@ struct QuotaSignIn {
 
   func step(isSignedOut: Bool) -> Step? {
     switch model.signIns[agent] {
-    // Signed in, to an account the user may not have meant: told with its quota.
-    case .otherAccount?, .sameAccount?:
+    // Under way, whatever the quota says meanwhile; or signed in, to an account the user may not
+    // have meant: told with its quota.
+    case .running?, .otherAccount?, .sameAccount?:
       return model.signIns[agent].map(Step.progress)
-    case .running?, .failed?:
-      return isSignedOut ? model.signIns[agent].map(Step.progress) : nil
-    case nil:
-      return isSignedOut && model.agentsSigningIn.contains(agent) ? .offer : nil
+    case .failed(_, let at)? where isFailureCurrent(at):
+      return model.signIns[agent].map(Step.progress)
+    case .failed?, nil:
+      // Not a key or a provider set outside the CLI, which a sign-in would replace (#419).
+      guard isSignedOut, model.agentsSigningIn.contains(agent),
+        model.signInRoutes[agent]?.route == .browser
+      else { return nil }
+      return .offer
     }
+  }
+
+  private func isFailureCurrent(_ at: Date) -> Bool {
+    model.usage?.quotas.isSignInFailureCurrent(of: agent.rawValue, at: at) ?? true
   }
 
   /// The sign-in under way says it already, or why it failed.
@@ -312,12 +326,14 @@ struct QuotaSignIn {
 }
 
 extension View {
-  /// What the quotas' popovers need to offer the sign-in; a question about `accounts` goes with
-  /// them, as it does with a page of the settings.
-  func offersQuotaSignIn(_ model: AppModel, accounts: @escaping () -> [String]) -> some View {
+  /// What the quotas' popovers need to offer the sign-in. Closed, what they said of the accounts
+  /// `shown` goes with them; a question stays until it is answered.
+  func offersQuotaSignIn(_ model: AppModel, shown: @escaping () -> [String]) -> some View {
     task { await model.loadSigningAgents() }
       .onDisappear {
-        for account in accounts() { model.leaveSignIn(of: AgentProviderID(account)) }
+        for agent in shown().map({ AgentProviderID($0) }) {
+          if case .sameAccount? = model.signIns[agent] { model.leaveSignIn(of: agent) }
+        }
       }
   }
 }
