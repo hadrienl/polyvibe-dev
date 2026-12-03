@@ -59,37 +59,18 @@ struct NotesPopoverContent: View {
     let session = model.session(withID: session.id) ?? session
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
-        Text("Notes", bundle: .module, comment: "The heading of a session's notes.")
-          .font(.headline)
-        Text(session.name)
-          .font(.callout)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .truncationMode(.tail)
-        Spacer(minLength: 8)
+        SessionWidgetTitle(
+          heading: Text("Notes", bundle: .module, comment: "The heading of a session's notes."),
+          session: session)
         NotesStateLabel(document: document)
-        Button {
-          model.detachNotes()
-        } label: {
-          Image(systemName: "pip.enter")
-        }
-        .buttonStyle(.borderless)
-        .instantTooltip(Self.detach)
-        .accessibilityLabel(Self.detach)
-        .accessibilityIdentifier("notes-detach")
+        SessionWidgetDetachButton(identifier: "notes-detach") { model.detachNotes() }
       }
-      .padding(.horizontal, 12)
-      .padding(.top, 10)
-      .padding(.bottom, 2)
+      .sessionWidgetHeader()
       SessionNotesSection(
         session: session, document: document, notes: model.notes,
         ticketTitles: model.ticketTitles, leave: { model.leaveNotes() })
     }
-    .frame(width: 380, height: 440)
-  }
-
-  static var detach: Text {
-    Text("Detach to a Floating Window", bundle: .module)
+    .frame(width: SessionWidgetSize.width, height: SessionWidgetSize.height)
   }
 }
 
@@ -117,27 +98,5 @@ struct NotesPanelContent: View {
     .id(session.id)
     .frame(minWidth: 260, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
     .onChange(of: session.name) { _, name in retitle(name) }
-  }
-}
-
-/// In the panel's title bar: back to the popover under the toolbar's button.
-struct NotesReattachButton: View {
-  let model: AppModel
-
-  var body: some View {
-    Button {
-      model.attachNotes()
-    } label: {
-      Image(systemName: "pip.exit")
-    }
-    .buttonStyle(.borderless)
-    .instantTooltip(Self.reattach)
-    .accessibilityLabel(Self.reattach)
-    .accessibilityIdentifier("notes-reattach")
-    .padding(.horizontal, 8)
-  }
-
-  static var reattach: Text {
-    Text("Reattach to the Toolbar", bundle: .module)
   }
 }

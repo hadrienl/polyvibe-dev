@@ -145,11 +145,14 @@ public struct BrowserActionRecord: Hashable, Codable, Sendable, Identifiable {
   /// How many times the same read was repeated in a row: reads are grouped so that the trace
   /// stays about what the agent did.
   public var count: Int
+  /// Who did it: `nil` is the session's agent, as in every record written before asides (#677).
+  public let caller: BrowserCaller?
 
   public init(
     id: UUID = UUID(), date: Date, tool: String, origin: String, target: String,
-    decision: Decision, succeeded: Bool, count: Int = 1
+    decision: Decision, succeeded: Bool, count: Int = 1, caller: BrowserCaller = .agent
   ) {
+    self.caller = caller == .agent ? nil : caller
     self.id = id
     self.date = date
     self.tool = tool
@@ -177,14 +180,15 @@ public struct BrowserActionLog: Sendable, Equatable {
   /// Adds a record, newest last. A read repeating the one just before is counted there instead.
   public mutating func append(_ record: BrowserActionRecord, isRead: Bool) {
     if isRead, let last = records.last, last.tool == record.tool, last.origin == record.origin,
-      last.decision == record.decision, last.succeeded == record.succeeded
+      last.decision == record.decision, last.succeeded == record.succeeded,
+      last.caller == record.caller
     {
       var updated = record
       updated.count = last.count + 1
       records[records.count - 1] = BrowserActionRecord(
         id: last.id, date: record.date, tool: record.tool, origin: record.origin,
         target: record.target, decision: record.decision, succeeded: record.succeeded,
-        count: updated.count)
+        count: updated.count, caller: record.caller ?? .agent)
       return
     }
     records.append(record)

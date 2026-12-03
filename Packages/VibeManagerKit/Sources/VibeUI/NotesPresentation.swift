@@ -3,119 +3,15 @@ import Observation
 import VibeApplication
 import VibeDomain
 
-/// Where the session's notes are on screen (#578): under the toolbar's button, in a floating
-/// window, or nowhere.
-///
-/// One presentation at a time, for one session: `active` says which session's notes are shown and
-/// how. Opening the other placement, or another session's notes, replaces it — the window or the
-/// popover that showed the previous one closes before the next opens. Each window is built for one
-/// session and never retargeted: when the floating window follows the selection, a new window,
-/// the next session's, replaces the previous one.
-///
-/// The placement — popover or panel — is the user's and is kept in the layout; whether either is
-/// open is not, and a relaunch opens neither.
+/// Where the session's notes are on screen (#578).
 @MainActor
-@Observable
-public final class NotesPresentation {
-  /// One opening of the notes. A fresh identity each time, so that a window closing late — its
-  /// delegate called after its replacement opened — cannot put the replacement away.
-  struct Request: Equatable {
-    let id = UUID()
-    let sessionID: SessionID
-    let placement: NotesPlacement
-    /// Whether the window takes the keyboard. A panel following the selection does not: the user
-    /// is choosing a session, not writing notes.
-    var activates = true
-  }
-
-  /// What is on screen, if anything.
-  private(set) var active: Request? {
-    didSet {
-      guard active != oldValue else { return }
-      isPanelKey = false
-      // Every keystroke is written already; what waits for its pause is written now, so that
-      // nothing stays Edited once the notes are out of sight.
-      if let oldValue {
-        Task { [notes] in await notes.flush(oldValue.sessionID) }
-      }
-      changed?()
-    }
-  }
-
-  /// AppKit closes the previous presentation and opens the next one, synchronously. Set by
-  /// `NotesPanelController`, which owns both windows.
-  @ObservationIgnored var changed: (() -> Void)?
-  /// The toolbar button's view, under which the popover opens. `nil` while the button is out of
-  /// the toolbar: the popover then opens once it is back.
-  @ObservationIgnored weak var anchor: NSView?
-  /// Whether the panel holds the keyboard, as its window says: a second Edit Notes hands it back.
-  @ObservationIgnored var isPanelKey = false
-  /// Gives the keyboard back to the workspace window, for the panel's editor to let go of it. Set
-  /// by the panel's controller, which knows the windows.
-  @ObservationIgnored var returnFromPanel: (() -> Void)?
-  /// Whether the button's press ends the click that just closed the popover: it then does
-  /// nothing. Asked of the popover by `NotesPanelController`.
-  @ObservationIgnored var pressEndsClosingClick: () -> Bool = { false }
-
-  private let layout: WorkspaceLayoutController
-  private let notes: NotesModel
-
+public final class NotesPresentation: SessionWidgetPresentation {
   init(layout: WorkspaceLayoutController, notes: NotesModel) {
-    self.layout = layout
-    self.notes = notes
-  }
-
-  /// Where the user keeps the notes.
-  public var placement: NotesPlacement { layout.notesPlacement }
-  public var isPopoverShown: Bool { active?.placement == .popover }
-  public var isPanelShown: Bool { active?.placement == .panel }
-  /// Whether the notes are on screen, in whichever placement.
-  public var isShown: Bool { active != nil }
-
-  /// Shows a session's notes — where the user keeps them, or in `placement`, which becomes where
-  /// they are kept from now on. Whatever showed notes before is replaced.
-  func show(for sessionID: SessionID, placement: NotesPlacement? = nil) {
-    if let placement { layout.setNotesPlacement(placement) }
-    let mode = placement ?? self.placement
-    guard active?.sessionID != sessionID || active?.placement != mode else { return }
-    active = Request(sessionID: sessionID, placement: mode)
-  }
-
-  /// The toolbar's button: puts this session's notes away, or shows them in place of anything
-  /// else.
-  func toggle(for sessionID: SessionID) {
-    // The click that closed the popover, now acting on the button: the notes stay away.
-    if pressEndsClosingClick() { return }
-    if active?.sessionID == sessionID { dismiss() } else { show(for: sessionID) }
-  }
-
-  /// Puts the notes away. With `requestID`, only if that opening is still the one on screen.
-  func dismiss(_ requestID: UUID? = nil) {
-    guard requestID == nil || active?.id == requestID else { return }
-    active = nil
-  }
-
-  /// Closed by a click elsewhere, Escape, ⌘W, or another session.
-  func popoverClosed() {
-    if isPopoverShown { dismiss() }
-  }
-
-  /// Closed by its own button or ⌘W.
-  func panelClosed() {
-    if isPanelShown { dismiss() }
-  }
-
-  /// Another session on screen: the popover closes over the notes it was showing; the floating
-  /// window is replaced by the new session's, or closes without a session.
-  func selectionChanged(to sessionID: SessionID?) {
-    switch active?.placement {
-    case .popover: dismiss()
-    case .panel:
-      guard let sessionID else { return dismiss() }
-      guard active?.sessionID != sessionID else { return }
-      active = Request(sessionID: sessionID, placement: .panel, activates: isPanelKey)
-    case nil: break
-    }
+    super.init(
+      placement: { layout.notesPlacement }, keep: { layout.setNotesPlacement($0) })
+    // Every keystroke is written already; what waits for its pause is written now, so that
+    // nothing stays Edited once the notes are out of sight.
+    putAway = { [notes] id in Task { await notes.flush(id) } }
   }
 }
 
@@ -157,8 +53,12 @@ extension AppModel {
   /// Escape in the editor, or a second Edit Notes: the popover closes, the panel stays, and the
   /// session takes the keyboard back.
   public func leaveNotes() {
-    if notesPresentation.isPopoverShown { notesPresentation.dismiss() }
-    if notesPresentation.isPanelKey { notesPresentation.returnFromPanel?() }
+    leave(notesPresentation)
+  }
+
+  func leave(_ presentation: SessionWidgetPresentation) {
+    if presentation.isPopoverShown { presentation.dismiss() }
+    if presentation.isPanelKey { presentation.returnFromPanel?() }
     focusSession()
   }
 
@@ -184,5 +84,8 @@ extension AppModel {
   public func notesPanelClosed() { notesPresentation.panelClosed() }
 
   /// Another session on screen: the popover closes, the floating window follows.
-  func notesSelectionChanged(to id: SessionID?) { notesPresentation.selectionChanged(to: id) }
+  func widgetsSelectionChanged(to id: SessionID?) {
+    notesPresentation.selectionChanged(to: id)
+    asidePresentation.selectionChanged(to: id)
+  }
 }

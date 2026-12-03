@@ -34,6 +34,8 @@ public struct BrowserPermissionRequest: Identifiable, Hashable, Sendable {
   /// The key an "Always Allow" is kept under; `nil` where it cannot be offered.
   public let grantKey: String?
   public let expiresAt: Date
+  /// Who asks: the session's agent, or its aside (#677).
+  public var caller: BrowserCaller = .agent
 }
 
 /// Every session's web view, and what the agents do in them (#69).
@@ -87,6 +89,8 @@ public final class BrowserWorkspace {
   /// Names the sidebar's groups from their tabs, on this Mac (#666). `nil` — tests, a Mac without
   /// Apple Intelligence — leaves them « Group N ».
   @ObservationIgnored public var groupTitler: (any BrowserTabGroupTitler)?
+  /// What the group of the tabs an aside opens is named (#677), in the application's language.
+  @ObservationIgnored public var asideGroupName = "Aside"
 
   public init(
     stateStore: any BrowserStateStore = InMemoryBrowserStateStore(),
@@ -157,7 +161,8 @@ public final class BrowserWorkspace {
     let blank = await Self.blank(pages, probe)
     // A page closed, let go or given another web view meanwhile is not the one looked at.
     let leftWithKeyboard = pageLeftWithKeyboard
-    for (tab, webView) in blank where !tab.isClosed && tab.webView === webView && !tab.isAgentActing {
+    for (tab, webView) in blank where !tab.isClosed && tab.webView === webView && !tab.isAgentActing
+    {
       tab.replaceWebView()
     }
     pageLeftWithKeyboard = leftWithKeyboard
@@ -295,6 +300,7 @@ public final class BrowserWorkspace {
     // A tab the agent's page opens stays asked of whatever its opener scripts in it (#241).
     let tab = makeTab(
       url, openedBy: openedBy, isOpenedByAgentPage: openedBy == .agent && origin != nil, in: id)
+    if let origin, let opener = browser.tab(origin) { tab.driver = opener.driver }
     browser.append(tab, activate: activate, after: anchor(origin, in: browser), opener: origin)
     if activate || openedBy != .agent { tab.ensureWebView() }
     touch(tab)
@@ -315,6 +321,7 @@ public final class BrowserWorkspace {
     let browser = browser(for: id)
     let tab = makeTab(
       url, openedBy: byAgent ? .agent : .user, isOpenedByAgentPage: byAgent, in: id)
+    if let origin, let opener = browser.tab(origin) { tab.driver = opener.driver }
     tab.adopt(popup)
     browser.append(tab, activate: activate, after: anchor(origin, in: browser), opener: origin)
     touch(tab)
@@ -424,8 +431,10 @@ public final class BrowserWorkspace {
     }
     tab.confirmAgentEffect = { [weak self] effect, tab in
       guard let self else { return false }
-      let outcome = await self.ask(
-        .effect(effect), tab: tab, in: id, grantKey: nil)
+      // Asked from WebKit's callbacks, outside the tool's call: the tab says who drives it.
+      let outcome = await BrowserCaller.$current.withValue(tab.driver) {
+        await self.ask(.effect(effect), tab: tab, in: id, grantKey: nil)
+      }
       return outcome.isAllowed
     }
     return tab
@@ -522,7 +531,8 @@ public final class BrowserWorkspace {
       id: UUID(), sessionID: id, tabID: tab.id, kind: kind,
       site: site ?? tab.origin?.description ?? tab.url.absoluteString, grantKey: grantKey,
       expiresAt: Date().addingTimeInterval(
-        TimeInterval(Self.permissionTimeout.components.seconds)))
+        TimeInterval(Self.permissionTimeout.components.seconds)),
+      caller: BrowserCaller.current)
     pendingRequests.append(request)
     // The session's web view comes forward with the question in it.
     if !(browsers[id]?.isVisible ?? false) { setVisible(true, for: id) }
@@ -541,6 +551,14 @@ public final class BrowserWorkspace {
   private func resolve(_ requestID: UUID, with outcome: AnswerOutcome) {
     pendingRequests.removeAll { $0.id == requestID }
     answers.removeValue(forKey: requestID)?.resume(returning: outcome)
+  }
+
+  /// What an aside waited for the user on goes with it (#677): unanswered, not refused — a refusal
+  /// to read a site would hold for the session's agent too.
+  public func cancelAsideRequests(of id: SessionID) {
+    for request in pendingRequests where request.sessionID == id && request.caller == .aside {
+      resolve(request.id, with: .expired)
+    }
   }
 
   private func cancelRequests(of id: SessionID) {
@@ -574,6 +592,7 @@ public final class BrowserWorkspace {
   func willAct(on tab: BrowserTabModel) {
     tab.isAgentActing = true
     tab.isAgentDriven = true
+    tab.driver = BrowserCaller.current
     touch(tab)
   }
 

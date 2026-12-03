@@ -39,6 +39,8 @@ public final class SessionBrowser {
   /// The N of the next « Group N » (#666).
   private(set) var nextGroupNumber = 1
   /// Names groups from their tabs, on this Mac (#666); `nil`: they stay « Group N ».
+  /// The group of the tabs the aside opened (#677).
+  @ObservationIgnored private var asideGroupID: BrowserTabGroupID?
   @ObservationIgnored var titler: (any BrowserTabGroupTitler)?
   /// The names asked for and not answered yet, by group.
   @ObservationIgnored private var titling: [BrowserTabGroupID: Task<Void, Never>] = [:]
@@ -318,6 +320,17 @@ public final class SessionBrowser {
   public func newGroup(with id: BrowserTabID) {
     guard tabs.contains(where: { $0.id == id }) else { return }
     arrange { $0.newGroup(with: id) }
+    stateDidChange?()
+  }
+
+  /// A tab the aside opened joins the aside's group (#677), made with its first: a named one, the
+  /// user's to rename, move or dissolve like any.
+  func gatherInAsideGroup(_ id: BrowserTabID, name: String) {
+    if let group = asideGroupID, groups.contains(where: { $0.id == group }) {
+      arrange { $0.move(id, to: .group(group, .end)) }
+    } else {
+      arrange { asideGroupID = $0.newGroup(with: id, name: name) }
+    }
     stateDidChange?()
   }
 

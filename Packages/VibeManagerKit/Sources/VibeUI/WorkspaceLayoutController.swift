@@ -229,12 +229,21 @@ public final class WorkspaceLayoutController {
   }
 
   /// Where the notes open from the toolbar (#578).
-  public var notesPlacement: NotesPlacement {
+  public var notesPlacement: SessionWidgetPlacement {
     settings.notesPlacement
   }
 
-  public func setNotesPlacement(_ placement: NotesPlacement) {
+  public func setNotesPlacement(_ placement: SessionWidgetPlacement) {
     updateIntent { $0.notesPlacement = placement }
+  }
+
+  /// Where the aside opens (#677).
+  public var asidePlacement: SessionWidgetPlacement {
+    settings.asidePlacement
+  }
+
+  public func setAsidePlacement(_ placement: SessionWidgetPlacement) {
+    updateIntent { $0.asidePlacement = placement }
   }
 
   /// Folds the palette of pending requests into its count, or unfolds it (#40).

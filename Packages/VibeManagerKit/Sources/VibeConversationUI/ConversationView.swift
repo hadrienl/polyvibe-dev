@@ -865,6 +865,7 @@ struct BlockView: View {
             text: text, attachments: attachments, date: entry.date, agentName: model.agentName,
             showQuote: isNested ? nil : { model.showSource(of: $0, replyID: entry.id) },
             reply: replyAction(entry, author: .user),
+            aside: asideAction(entry, author: .user),
             replies: model.replyLinks.replies[entry.id] ?? [], showReply: model.showReply
           )
           .environment(\.selectionBlock, selectionBlock)
@@ -876,7 +877,8 @@ struct BlockView: View {
         AgentTextView(
           text: text, id: entry.id, readAloud: model.readAloud, date: entry.date,
           replies: model.replyLinks.replies[entry.id] ?? [], showReply: model.showReply,
-          reply: replyAction(entry, author: .agent)
+          reply: replyAction(entry, author: .agent),
+          aside: asideAction(entry, author: .agent)
         )
         .environment(\.selectionBlock, selectionBlock)
         .environment(\.replyToPassage, passageReply(entry, author: .agent))
@@ -911,6 +913,13 @@ struct BlockView: View {
     return { model.reply(to: $0, author: author, date: entry.date, blockID: entry.id) }
   }
 
+  /// Asks about a passage of `entry` in the aside (#677): none inside a sub-agent's activity.
+  private func asideAction(_ entry: ConversationEntry, author: ReplyQuote.Author)
+    -> ((String) -> Void)?
+  {
+    isNested ? nil : model.asideAction(author: author, date: entry.date)
+  }
+
   /// The passage a reply quotes, while it is lit in `entry`.
   private func litPassage(_ entry: ConversationEntry) -> PassageLight? {
     guard !isNested, let lit = model.litPassage, lit.blockID == entry.id else { return nil }
@@ -919,7 +928,9 @@ struct BlockView: View {
 
   private func passageReply(_ entry: ConversationEntry, author: ReplyQuote.Author) -> PassageReply?
   {
-    replyAction(entry, author: author).map { PassageReply(id: entry.id, action: $0) }
+    replyAction(entry, author: author).map {
+      PassageReply(id: entry.id, action: $0, aside: asideAction(entry, author: author))
+    }
   }
 }
 
@@ -1043,19 +1054,14 @@ extension ConversationSelection.Source {
         }
       },
       reply: { id in
-        guard case .entry(let entry) = model.blocks.first(where: { $0.id == id }) else {
-          return nil
+        ConversationView.quotable(id, in: model).map { author, entry in
+          { model.reply(to: $0, author: author, date: entry.date, blockID: entry.id) }
         }
-        let author: ReplyQuote.Author
-        switch entry.content {
-        // Polyvibe's and a coordinator's words are not the user's to quote as theirs.
-        case .userPrompt(let text, let attachments):
-          guard RelayedMessage(text, attachments: attachments) == nil else { return nil }
-          author = .user
-        case .agentText: author = .agent
-        default: return nil
+      },
+      aside: { id in
+        ConversationView.quotable(id, in: model).flatMap { author, entry in
+          model.asideAction(author: author, date: entry.date)
         }
-        return { model.reply(to: $0, author: author, date: entry.date, blockID: entry.id) }
       })
   }
 }
@@ -1102,5 +1108,22 @@ extension ConversationView {
           dictation.cancel()
           return true
         }))
+  }
+}
+
+extension ConversationView {
+  /// The message of a block that can be quoted — replied to, asked about in the aside — and whose
+  /// it is.
+  static func quotable(_ id: String, in model: ConversationModel)
+    -> (author: ReplyQuote.Author, entry: ConversationEntry)?
+  {
+    guard case .entry(let entry) = model.blocks.first(where: { $0.id == id }) else { return nil }
+    switch entry.content {
+    // Polyvibe's and a coordinator's words are not the user's to quote as theirs.
+    case .userPrompt(let text, let attachments):
+      return RelayedMessage(text, attachments: attachments) == nil ? (.user, entry) : nil
+    case .agentText: return (.agent, entry)
+    default: return nil
+    }
   }
 }

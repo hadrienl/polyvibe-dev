@@ -16,6 +16,8 @@ struct UserPromptView: View {
   var showQuote: ((ReplyQuote) -> Void)?
   /// Replies to this message; `nil` where it cannot be replied to — a prompt on its way.
   var reply: ((String) -> Void)?
+  /// Asks about this message in the aside (#677), where there is one.
+  var aside: ((String) -> Void)?
   /// The replies to this message, and what brings one into view.
   var replies: [String] = []
   var showReply: ((String) -> Void)?
@@ -111,6 +113,7 @@ struct UserPromptView: View {
           Text("Reply", bundle: .module)
         }
       }
+      if let aside, !shown.isEmpty { AsideMenuItem { aside(shown) } }
     }
   }
 
@@ -133,12 +136,19 @@ struct UserPromptView: View {
     if let reply {
       let shown = ReplyLinks.shown(text, attachments: attachments).message
       if isHovered, !shown.isEmpty {
-        ReplyButton { reply(shown) }
+        HStack(spacing: 8) {
+          ReplyButton { reply(shown) }
+          if let aside { AsideButton { aside(shown) } }
+        }
       } else {
         // Its room only: a button on every message, hidden, cost as much to build as the rest of
         // the message, which a drag in the overview does for several at every frame (#567). Its
         // menu's « Reply » is VoiceOver's.
-        ReplyLabel().hidden().accessibilityHidden(true)
+        HStack(spacing: 8) {
+          ReplyLabel()
+          if aside != nil { AsideLabel() }
+        }
+        .hidden().accessibilityHidden(true)
       }
     }
   }
@@ -206,6 +216,8 @@ struct AgentTextView: View {
   var showReply: ((String) -> Void)?
   /// Replies to the whole answer, from its menu: the keyboard's and VoiceOver's way (#565).
   var reply: ((String) -> Void)?
+  /// Asks about the whole answer in the aside (#677), from its menu.
+  var aside: ((String) -> Void)?
   @Environment(\.openSettings) private var openSettings
 
   var body: some View {
@@ -224,6 +236,7 @@ struct AgentTextView: View {
               Text("Reply", bundle: .module)
             }
           }
+          if let aside { AsideMenuItem { aside(text) } }
           if let readAloud {
             let isReading = readAloud.isReading(id ?? text)
             Button {
@@ -245,6 +258,17 @@ struct AgentTextView: View {
           }
         }
       }
+    }
+  }
+}
+
+/// « Ask in an Aside », in a message's menu: the keyboard's and VoiceOver's way (#677).
+private struct AsideMenuItem: View {
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Text("Ask in an Aside", bundle: .module)
     }
   }
 }

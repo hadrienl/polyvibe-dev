@@ -362,7 +362,7 @@ public final class AppEnvironment {
         guard browserSettings.givesAgentsWebView, let launcher else { return [] }
         return await launcher.runningProcessIdentifiers().compactMap { id, pid in
           agentProcesses.process(id, pid)
-        }
+        } + agentProcesses.asides
       })
     do {
       try browserChannel.start()
@@ -536,8 +536,24 @@ public final class AppEnvironment {
       conversationHandover: ConversationHandoverExporter(
         directory: data.store.deletingLastPathComponent().appendingPathComponent("Handovers"),
         locations: transcriptLocations),
+      askAside: AskAside(
+        agents: registry,
+        directory: dataFolder.appendingPathComponent("Asides", isDirectory: true),
+        toolServers: { [browserSettings] in
+          guard browserSettings.givesAgentsWebView, let bridge else { return [] }
+          return [
+            AgentToolServer(
+              name: BrowserToolCatalog.serverName, executablePath: bridge,
+              arguments: BrowserBridge.arguments(socketPath: socketPath, server: .browser))
+          ]
+        }),
       beep: { NSSound.beep() }
     )
+    // An aside's process speaks for its session on the web view's channel while it answers (#677).
+    appModel.asides.processChanged = { [weak browser] id, pid in
+      agentProcesses.recordAside(id, pid)
+      if pid == nil { browser?.cancelAsideRequests(of: id) }
+    }
     // The coordination tools are answered on the web view's channel (#352), for the processes of
     // every session but a child; they refuse until the user turns coordination on.
     let coordinationTools = CoordinationToolRunner(model: appModel)
@@ -1053,6 +1069,22 @@ private final class AgentProcessRegistry {
       sessionID: id, processIdentifier: pid,
       startedAt: ProcessStartTime(
         seconds: entry.startSeconds, microseconds: entry.startMicroseconds))
+  }
+
+  /// The processes answering for an aside now, one at most by session.
+  private var asideProcesses: [SessionID: SessionProcess] = [:]
+  var asides: [SessionProcess] { Array(asideProcesses.values) }
+
+  func recordAside(_ id: SessionID, _ pid: Int32?) {
+    asideProcesses[id] = pid.flatMap { pid in
+      ProcessAncestry.entry(of: pid).map {
+        SessionProcess(
+          sessionID: id, processIdentifier: pid,
+          startedAt: ProcessStartTime(
+            seconds: $0.startSeconds, microseconds: $0.startMicroseconds),
+          caller: .aside)
+      }
+    }
   }
 
   /// The agent the launcher says is running, as it was when it started. A process never recorded

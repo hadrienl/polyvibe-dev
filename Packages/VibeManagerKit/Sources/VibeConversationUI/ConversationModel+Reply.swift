@@ -25,6 +25,15 @@ extension ConversationModel {
     requestComposerFocus()
   }
 
+  /// Asks about a passage in the session's aside (#677); `nil` where there is none.
+  func asideAction(author: ReplyQuote.Author, date: Date?) -> ((String) -> Void)? {
+    guard offersAside else { return nil }
+    return { [weak self] excerpt in
+      let quote = ReplyQuote(excerpt: excerpt, author: author, date: date)
+      self?.openAside?(quote.excerpt.isEmpty ? nil : quote, nil)
+    }
+  }
+
   /// The passage the next message replies to, while the field shows it: an answer to the agent's
   /// question takes none, and it waits for the next message.
   public var shownReplyTarget: ReplyTarget? {

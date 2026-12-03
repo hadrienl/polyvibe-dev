@@ -164,3 +164,8 @@ still chooses another agent, through the coordinator.
 
 It stays a rule the coordinator is told, not one the application enforces. Explicit requests have
 to keep working, and a field the coordinator filled in to say the user asked would prove nothing.
+
+## Note — an aside is not a child (#677)
+
+An aside (ADR 0051) is a conversation of the session, not a session: it has no record, no row and no
+role, and is never given the `vibe-sessions` server.

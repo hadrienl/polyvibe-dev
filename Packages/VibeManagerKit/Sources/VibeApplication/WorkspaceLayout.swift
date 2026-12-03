@@ -39,7 +39,9 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
   public var collapsedCoordinators: Set<SessionID>
   /// Where the session's notes open from the toolbar (#578): under the button, or in a panel that
   /// stays open.
-  public var notesPlacement: NotesPlacement
+  public var notesPlacement: SessionWidgetPlacement
+  /// Where the session's aside opens (#677), as the notes do.
+  public var asidePlacement: SessionWidgetPlacement
 
   public init(
     selectedSessionID: SessionID? = nil,
@@ -52,7 +54,8 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
     sessionPresentations: [String: SessionPresentation] = [:],
     isRequestPaletteCollapsed: Bool = false,
     collapsedCoordinators: Set<SessionID> = [],
-    notesPlacement: NotesPlacement = .popover
+    notesPlacement: SessionWidgetPlacement = .popover,
+    asidePlacement: SessionWidgetPlacement = .popover
   ) {
     self.selectedSessionID = selectedSessionID
     self.isSidebarVisible = isSidebarVisible
@@ -65,6 +68,7 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
     self.isRequestPaletteCollapsed = isRequestPaletteCollapsed
     self.collapsedCoordinators = collapsedCoordinators
     self.notesPlacement = notesPlacement
+    self.asidePlacement = asidePlacement
   }
 
   /// The right column's keys — `isInspectorVisible`, `inspectorWidth`, `inspectorSections` and,
@@ -74,7 +78,7 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
     case selectedSessionID, isSidebarVisible, sidebarWidth
     case sessionFilter, browserWidth
     case sidebarMode, collapsedFolders, sessionPresentations
-    case isRequestPaletteCollapsed, collapsedCoordinators, notesPlacement
+    case isRequestPaletteCollapsed, collapsedCoordinators, notesPlacement, asidePlacement
   }
 
   /// Decoding routes through the designated initializer, so a width written by a future build,
@@ -102,7 +106,9 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
       collapsedCoordinators: (try? container.decodeIfPresent(
         Set<SessionID>.self, forKey: .collapsedCoordinators)) ?? [],
       notesPlacement: (try? container.decodeIfPresent(
-        NotesPlacement.self, forKey: .notesPlacement)) ?? .popover
+        SessionWidgetPlacement.self, forKey: .notesPlacement)) ?? .popover,
+      asidePlacement: (try? container.decodeIfPresent(
+        SessionWidgetPlacement.self, forKey: .asidePlacement)) ?? .popover
     )
   }
 }
@@ -168,7 +174,7 @@ extension WorkspaceLayout {
 }
 
 /// Where the notes of the session open (#578).
-public enum NotesPlacement: String, Codable, Equatable, Sendable {
+public enum SessionWidgetPlacement: String, Codable, Equatable, Sendable {
   /// Under the toolbar's button, closed by a click elsewhere.
   case popover
   /// In a panel of its own, which stays open and follows the selection.

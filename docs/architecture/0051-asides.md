@@ -1,0 +1,69 @@
+# Asides: a throwaway fork of the conversation for each question
+
+Date: 2026-12-03 · Ticket: #677
+
+## Context
+
+A form the agent shows can ask for a choice the user has no context for. Asking in the conversation
+makes the form go away, and the agent has to be asked to show it again. The user needs to talk the
+question over beside the session: with everything the session knows, and nothing going back to it.
+
+## Decisions
+
+### One native fork per question
+
+Each question starts one process that forks the session's conversation, answers and leaves:
+`claude -p --resume <id> --fork-session --no-session-persistence`, `codex exec fork --ephemeral
+<id>`. The fork reads the conversation as it is at that moment, so each question sees what the
+session did since; it writes none, and the session's agent learns nothing of it. Checked with
+Claude Code 2.1.334 and Codex 0.173.0: the conversation's file keeps its digest, and no file is
+added.
+
+A second agent in a terminal, given a copy of the logs to read, was considered first. It knew the
+conversation only as far as it read the copy, had to be told apart from the session's agent by
+hooks and transcript discovery, and left its own transcript behind.
+
+What the fork does not hold is in the prompt (`AsidePrompt`): what the agent waits on the user for
+— a question not answered yet is left out of a resumed conversation —, the passage quoted, and the
+aside's own exchanges so far. So are the instructions: a fork keeps the system prompt of the
+conversation it comes from, and ignores an appended one.
+
+### What an aside may do is held by the CLI
+
+An aside explains; it changes nothing. Instructions alone would not hold it to that.
+
+- Claude Code: reading, searching, and writing in the aside's folder; no shell; anything else is
+  refused (`dontAsk`), and the user's settings, hooks and tool servers are not loaded.
+- Codex: its sandbox with the aside's folder as the only place to write, without the network; the
+  user's configuration, rules, hooks, apps and plugins are not loaded.
+
+The folder, `Asides/<session>` in the data folder, is kept after the aside is erased, since the web
+view still shows what it holds, and goes with the session once archived.
+
+Only an agent that can do both — fork without a trace, and be held to reading — implements
+`AsideProviding`: Claude Code and Codex, their other accounts included. With Antigravity and the
+endpoints the button is disabled and says why, rather than fall back on part of the context.
+
+### A tool of the session, shown as its notes are
+
+An aside is not a session: no row, no record, no coordination (ADR 0039). `AsideModel` holds one
+`AsideConversation` by session, in memory alone.
+
+It is shown as the notes are (#578): a popover under its toolbar button, or a floating window, where
+the user keeps it. Both share `SessionWidgetPresentation` and `SessionWidgetPanelController`. A
+popover closes at any click outside, so hiding never erases; the trash does, as do closing or
+archiving the session and quitting. What comes late for an erased question is dropped.
+
+The session's conversation stays mounted with its own model: its form, choices and draft are never
+touched.
+
+### The session's web view, under its own name
+
+The aside drives the session's web view, and is told apart from the agent: see the amendment of
+ADR 0023.
+
+## Consequences
+
+- Each question pays for reading the conversation again; the CLIs' prompt caches bear most of it.
+- An aside's tokens are not counted in the session's usage, which is read from transcripts.
+- A CLI that changes how it forks breaks asides alone: the failure is said in its own words.

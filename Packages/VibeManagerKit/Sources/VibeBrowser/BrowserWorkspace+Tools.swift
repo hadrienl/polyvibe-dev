@@ -380,6 +380,8 @@ extension BrowserWorkspace: BrowserToolRunning {
     // loads with their cookies. A preview on this Mac may still wait behind.
     let tab = open(
       url, in: browser.sessionID, openedBy: .agent, activate: asked || Self.isRemote(url))
+    tab.driver = BrowserCaller.current
+    if BrowserCaller.current == .aside { browser.gatherInAsideGroup(tab.id, name: asideGroupName) }
     tab.ensureWebView()
     noteAgentOpenedPage(in: browser.sessionID)
     willAct(on: tab)
@@ -654,7 +656,7 @@ extension BrowserWorkspace: BrowserToolRunning {
       BrowserActionRecord(
         date: Date(), tool: tool.name, origin: tab?.origin?.description ?? "",
         target: BrowserActionLog.shortened(target, to: 120), decision: decision,
-        succeeded: succeeded),
+        succeeded: succeeded, caller: BrowserCaller.current),
       isRead: tool.actionClass == .read)
   }
 

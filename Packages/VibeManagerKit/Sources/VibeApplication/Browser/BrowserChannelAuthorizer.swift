@@ -31,13 +31,27 @@ public struct ProcessStartTime: Hashable, Comparable, Sendable {
   }
 }
 
-/// A process the application started for a session: the agent in its terminal.
+/// Who drives a session's web view: its agent, or its aside (#677), whose actions and questions
+/// are told apart, and which is let in only while it answers.
+public enum BrowserCaller: String, Hashable, Codable, Sendable {
+  case agent, aside
+
+  /// Who the tool being run is run for.
+  @TaskLocal public static var current: BrowserCaller = .agent
+}
+
+/// A process the application started for a session: the agent in its terminal, its aside's.
 public struct SessionProcess: Hashable, Sendable {
   public let sessionID: SessionID
   public let processIdentifier: Int32
   public let startedAt: ProcessStartTime
+  public let caller: BrowserCaller
 
-  public init(sessionID: SessionID, processIdentifier: Int32, startedAt: ProcessStartTime) {
+  public init(
+    sessionID: SessionID, processIdentifier: Int32, startedAt: ProcessStartTime,
+    caller: BrowserCaller = .agent
+  ) {
+    self.caller = caller
     self.sessionID = sessionID
     self.processIdentifier = processIdentifier
     self.startedAt = startedAt
@@ -63,6 +77,14 @@ public enum BrowserChannelAuthorizer {
     of lineage: [ProcessLineageEntry],
     among sessions: [SessionProcess]
   ) -> SessionID? {
+    process(of: lineage, among: sessions)?.sessionID
+  }
+
+  /// The session's process the connecting one descends from: whom it speaks for, and as whom.
+  public static func process(
+    of lineage: [ProcessLineageEntry],
+    among sessions: [SessionProcess]
+  ) -> SessionProcess? {
     guard !lineage.isEmpty else { return nil }
     // Each link must hold: the parent named by the child is the next entry, and it started no
     // later than the child. A parent that started after its child is a number given again to
@@ -79,7 +101,7 @@ public enum BrowserChannelAuthorizer {
       if let session = sessions.first(where: {
         $0.processIdentifier == entry.processIdentifier && $0.startedAt == entry.startedAt
       }) {
-        return session.sessionID
+        return session
       }
     }
     return nil

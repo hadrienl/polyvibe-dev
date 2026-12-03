@@ -221,7 +221,7 @@ public final class BrowserChannelListener {
       if admission.current == nil || isHello {
         let name = isHello ? hello?["server"]?.stringValue : nil
         guard let server = AgentToolServerDefinition.named(name).flatMap({ self.servers[$0.name] }),
-          let session = BrowserChannelAuthorizer.session(
+          let process = BrowserChannelAuthorizer.process(
             of: lineage, among: await server.sessions())
         else {
           let refusal =
@@ -230,13 +230,20 @@ public final class BrowserChannelListener {
           connection?.refuse(refusal)
           return nil
         }
-        admission.current = (session, server)
+        admission.current = (process, server)
         if isHello { return BrowserChannelHandshake.welcome() }
       }
       guard let admitted = admission.current else { return nil }
-      return await BrowserMCPServer.respond(
-        to: line, session: admitted.session, runner: admitted.server.runner,
-        server: admitted.server.definition)
+      // An aside's process is let in while it is the aside's: one erased meanwhile, or answered,
+      // does nothing more (#677).
+      if admitted.process.caller == .aside {
+        guard await admitted.server.sessions().contains(admitted.process) else { return nil }
+      }
+      return await BrowserCaller.$current.withValue(admitted.process.caller) {
+        await BrowserMCPServer.respond(
+          to: line, session: admitted.process.sessionID, runner: admitted.server.runner,
+          server: admitted.server.definition)
+      }
     }
   }
 }
@@ -244,7 +251,7 @@ public final class BrowserChannelListener {
 /// Whom one connection speaks for, once its hello has said which server it wants.
 @MainActor
 private final class Admission {
-  var current: (session: SessionID, server: BrowserChannelListener.Server)?
+  var current: (process: SessionProcess, server: BrowserChannelListener.Server)?
 }
 
 /// One accepted connection: lines in on a thread of their own, each answered on the main actor,
