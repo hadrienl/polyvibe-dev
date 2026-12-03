@@ -54,7 +54,18 @@ struct QuotaResumeWorkspaceTests {
     usage.quotas.connect(accounts: [
       (QuotaModel.Account(id: "stub", name: "Stub", symbolName: "c"), reporter)
     ])
-    return Workspace(model: model, supervisor: supervisor, session: session, reporter: reporter)
+    let workspace = Workspace(
+      model: model, supervisor: supervisor, session: session, reporter: reporter)
+    converse(in: workspace, endingOn: .notice(.error("You've hit your limit")))
+    return workspace
+  }
+
+  /// What the session's conversation ends on.
+  private func converse(in workspace: Workspace, endingOn content: ConversationEntry.Content) {
+    let session = workspace.model.sessions.first { $0.id == workspace.session.id }
+    workspace.model.conversations.show(session ?? workspace.session).apply(
+      ConversationSnapshot(
+        entries: [ConversationEntry(id: "last", content: content)], availability: .available))
   }
 
   /// A wait whose time has come.
@@ -98,9 +109,50 @@ struct QuotaResumeWorkspaceTests {
     let text = await typed(in: workspace)
     #expect(text.contains("The account's usage limit has lifted."))
     #expect(model.quotaResume.waits.isEmpty)
-    #expect(model.quotaResume.attempts[id] == 1)
+    #expect(model.quotaResume.resumes[id]?.count == 1)
     await model.resumeDueSessions()
     #expect(await typed(in: workspace) == text)
+  }
+
+  @Test("A turn taken unseen — the application closed — leaves nothing to go on with")
+  func goneOnUnseen() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    workspace.reporter.reading = quota(spent: false)
+    converse(in: workspace, endingOn: .userPrompt("Something else", attachments: []))
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
+  @Test("A key typed since, in a prompt that cannot be read, gives the session to the user")
+  func unreadDraft() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    workspace.reporter.reading = quota(spent: false)
+    model.setQuotaWait(dueWait(), for: id)
+    try #require(model.pane(for: id)).noteKeyboardInput()
+    // Just typed: only put off.
+    await model.resumeDueSessions()
+    #expect(model.quotaResume.waits[id] != nil)
+    try await Task.sleep(for: .seconds(2.1))
+    model.quotaResume.retries[id] = nil
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
+  @Test("A turn taken while the quota is asked leaves nothing to wait for")
+  func turnDuringTheLookUp() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let turn = model.quotaResume.turns[id]
+    var working = AgentActivityState(source: .structured)
+    working.activity = .working
+    model.activityDidChange(id, from: AgentActivityState(source: .structured), to: working)
+    await model.waitForQuota(id, of: "stub", since: Date(), turn: turn)
+    #expect(model.quotaResume.waits.isEmpty)
   }
 
   @Test("Still spent at the reset, the session waits for the next one")
@@ -120,17 +172,20 @@ struct QuotaResumeWorkspaceTests {
     workspace.reporter.reading = .unavailable(.failed)
     model.setQuotaWait(dueWait(), for: id)
     await model.resumeDueSessions()
-    #expect(try #require(model.quotaResume.waits[id]).resumesAt > Date())
+    #expect(try #require(model.quotaResume.dueDate(of: id)) > Date())
+    // What the user is told does not move.
+    #expect(try #require(model.quotaResume.waits[id]).resumesAt < Date())
 
     workspace.reporter.reading = quota(spent: false)
     await model.usage?.quotas.signedIn("stub")
+    model.setQuotaWait(nil, for: id)
     model.setQuotaWait(dueWait(), for: id)
     // Something of the application's is being typed into it.
     model.coordination.typing.insert(id)
     await model.resumeDueSessions()
     #expect(await typed(in: workspace).isEmpty)
-    #expect(try #require(model.quotaResume.waits[id]).resumesAt > Date())
-    #expect(model.quotaResume.attempts[id] == 0)
+    #expect(try #require(model.quotaResume.dueDate(of: id)) > Date())
+    #expect(model.quotaResume.resumes[id] == nil)
   }
 
   @Test("A turn refused at the limit makes the session wait, then go on over the CLI's notice")
@@ -171,9 +226,16 @@ struct QuotaResumeWorkspaceTests {
   func attempts() async throws {
     let workspace = try await makeWorkspace()
     let (model, id) = (workspace.model, workspace.session.id)
-    model.quotaResume.attempts[id] = QuotaResumeRules.maximumAttempts
+    model.quotaResume.resumes[id] = (QuotaResumeRules.maximumAttempts, Date())
     await model.waitForQuota(id, of: "stub", since: Date())
     #expect(model.quotaResume.waits.isEmpty)
+    // Refused hours after the last one: it worked meanwhile.
+    model.quotaResume.resumes[id] = (
+      QuotaResumeRules.maximumAttempts, Date().addingTimeInterval(-3_600)
+    )
+    await model.waitForQuota(id, of: "stub", since: Date())
+    #expect(model.quotaResume.waits[id] != nil)
+    model.quotaResume.ticker?.cancel()
   }
 
   @Test("A turn that starts, a session closed and the switch turned off end the wait")

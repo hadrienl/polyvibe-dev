@@ -343,6 +343,12 @@ extension AppModel {
       {
         return .promptText
       }
+      // Typed with nobody there, hours later (#681): a prompt drawn otherwise is read too.
+      if overQuotaNotice, PromptInputRecognition.input(screen: screens.undimmed) == nil,
+        PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screens.undimmed)
+      {
+        return .promptText
+      }
     }
     return nil
   }
@@ -378,7 +384,8 @@ extension AppModel {
         .session, .notice, "coordination.messageLeftInInput",
         ["session": diagnostics.pseudonym(id)])
     case .notTaken:
-      coordination.leftInInput[id] = LeftMessage(text: text, since: .now)
+      coordination.leftInInput[id] = LeftMessage(
+        text: text, since: .now, overQuotaNotice: overQuotaNotice)
       diagnostics.record(
         .session, .notice, "coordination.messageNotTaken", ["session": diagnostics.pseudonym(id)])
     case .notTyped, .submitted, .queued: break
@@ -407,14 +414,16 @@ extension AppModel {
         ["session": diagnostics.pseudonym(id)])
       return true
     }
-    guard case .atRest = typingState(of: id) else { return false }
+    guard case .atRest = typingState(of: id, overQuotaNotice: left.overQuotaNotice) else {
+      return false
+    }
     if let typed = pane(for: id)?.lastKeyboardInputAt, ContinuousClock.now - typed < .seconds(2) {
       return false
     }
     switch await launcher.submitLeftMessage(
       left.text, into: id,
       state: { [weak self] in
-        self?.typingState(of: id) ?? .atRest
+        self?.typingState(of: id, overQuotaNotice: left.overQuotaNotice) ?? .atRest
       })
     {
     case .sent:

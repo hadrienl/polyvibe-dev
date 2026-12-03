@@ -22,7 +22,10 @@ extension AppModel {
     _ id: SessionID, from previous: AgentActivityState?, to state: AgentActivityState
   ) {
     // A turn under way: the session no longer waits for its quota (#681).
-    if state.promptActivity == .working { forgetQuotaWait(id) }
+    if state.promptActivity == .working {
+      if previous?.promptActivity != .working { quotaResume.turns[id, default: 0] += 1 }
+      forgetQuotaWait(id)
+    }
     guard case .working? = previous?.activity else { return }
     // Antigravity writes its refusal nowhere but the terminal: its request says it (#599).
     let quotaSpent = state.requests.contains { request in
@@ -33,7 +36,7 @@ extension AppModel {
     guard quotaSpent || state.activity == .idle else { return }
     guard let providerID = sessions.first(where: { $0.id == id })?.agent?.providerID else { return }
     let isChained = accountFallback.isActive && accountFallback.contains(providerID)
-    guard isChained || mayWaitForQuota(of: providerID),
+    guard isChained || canWaitForQuota(of: providerID),
       fallingBackSessionIDs.insert(id).inserted
     else { return }
     let endedAt = clock.now()
@@ -47,11 +50,10 @@ extension AppModel {
   func fallBackIfLimited(
     _ id: SessionID, from providerID: String, endedAt: Date, quotaSpent: Bool, isChained: Bool
   ) async {
+    let turn = quotaResume.turns[id]
     if !quotaSpent {
-      let endsOnLimit = await endsOnLimitError(id)
-      // A turn that ended otherwise: the resumes refused before it are behind (#681).
-      if endsOnLimit == false { quotaResume.attempts[id] = nil }
-      guard endsOnLimit == true else { return }
+      if !isChained { guard await mayBeLimited(providerID) else { return } }
+      guard await endsOnLimitError(id) else { return }
     }
     if isChained, let limit = await accountLimit(of: providerID, since: endedAt) {
       diagnostics.record(
@@ -63,28 +65,27 @@ extension AppModel {
       await fallBack(id, from: providerID, limit: limit)
     }
     // No account took it: it goes on once the quota is back (#681).
-    await waitForQuota(id, of: providerID, since: endedAt)
+    await waitForQuota(id, of: providerID, since: endedAt, turn: turn)
   }
 
   /// Whether the session's conversation ends on the provider's refusal at a limit. A conversation
   /// on screen is given a few moments to show the line, written as the turn stops; one that is
-  /// not is read from its transcripts once, whole. `nil` when it cannot be told: gone, written to
-  /// again meanwhile, or not read.
-  private func endsOnLimitError(_ id: SessionID) async -> Bool? {
-    var isRead = false
+  /// not is read from its transcripts once, whole.
+  private func endsOnLimitError(_ id: SessionID) async -> Bool {
     for _ in 0..<3 {
       try? await Task.sleep(for: Self.accountLimitSettling)
-      guard let session = sessions.first(where: { $0.id == id }) else { return nil }
+      guard let session = sessions.first(where: { $0.id == id }) else { return false }
       // Written to again meanwhile: the turn that failed is behind.
-      if activity(for: id)?.activity == .working { return nil }
-      let isFollowed = conversations.existingModel(for: id) != nil
-      if let entries = await conversations.entries(of: session) {
-        if AccountFallbackRules.endsOnLimitError(entries) { return true }
-        isRead = true
+      if activity(for: id)?.activity == .working { return false }
+      let isFollowed = conversations.existingModel(for: id)?.isUpToDate == true
+      if let entries = await conversations.entries(of: session),
+        AccountFallbackRules.endsOnLimitError(entries)
+      {
+        return true
       }
-      if !isFollowed { break }
+      if !isFollowed { return false }
     }
-    return isRead ? false : nil
+    return false
   }
 
   /// The limit the account is at, by what its CLI says after `date`; remembered either way. An

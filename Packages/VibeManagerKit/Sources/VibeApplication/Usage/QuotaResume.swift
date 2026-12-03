@@ -8,8 +8,8 @@ public struct QuotaWait: Hashable, Codable, Sendable {
   public let windowIDs: [String]
   /// When the windows waited for come back, by what the CLI said.
   public let resetsAt: Date
-  /// When the session is next tried: a while after the reset, or later when it could not be.
-  public var resumesAt: Date
+  /// When the session goes on, a while after the reset: what the user is told.
+  public let resumesAt: Date
 
   public init(providerID: String, windowIDs: [String], resetsAt: Date, resumesAt: Date) {
     self.providerID = providerID
@@ -39,8 +39,12 @@ public enum QuotaResumeRules {
   public static let busyDelay: TimeInterval = 60
   /// How long after the reset a session is still tried.
   public static let patience: TimeInterval = 24 * 60 * 60
-  /// A session resumed this many times in a row, each refused again, is left as it is.
+  /// A session resumed this many times in a row, each refused again at once, is left as it is.
   public static let maximumAttempts = 3
+  /// A turn refused later than this after a resume did work: the resume is no refused one.
+  public static let refusalDelay: TimeInterval = 10 * 60
+  /// A reading older than this says too little of an account now.
+  public static let readingAge: TimeInterval = 5 * 60
 
   /// What a session that stopped at `now` waits for, by what its CLI said of the quota: every
   /// window of the account's spent. None, the window of a model or of a group first to come back:
@@ -76,14 +80,10 @@ public enum QuotaResumeRules {
     }
   }
 
-  /// Whether a turn that just ended may have stopped at the account's limit, by its last reading:
+  /// Whether a turn that just ended may have stopped at the account's limit, by a recent reading:
   /// its conversation is only read then.
-  public static func mayBeLimited(
-    _ entry: AccountQuotaService.Entry?, at now: Date
-  ) -> Bool {
-    guard let entry, let quota = entry.reading.quota else { return true }
-    if now.timeIntervalSince(entry.readAt) > 15 * 60 { return true }
-    return (quota.mostUsed(at: now)?.usedFraction ?? 0) >= 0.7
+  public static func mayBeLimited(_ quota: AccountQuota?, at now: Date) -> Bool {
+    (quota?.mostUsed(at: now)?.usedFraction ?? 0) >= 0.7
   }
 
   /// What the session is told: in English, as every message of the application to an agent.

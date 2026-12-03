@@ -155,10 +155,13 @@ public final class ConversationWorkspace {
   }
 
   /// What a session's conversation holds now, read once — for a coordinator reading a child
-  /// (#352), never for a view. The model of a conversation already followed holds it; otherwise
-  /// its transcripts are read once, and let go. `nil` when it cannot be read in a few seconds.
+  /// (#352), never for a view. The model of a conversation on screen holds it; otherwise — hidden,
+  /// its model may be far behind (#681) — its transcripts are read once, and let go. `nil` when it
+  /// cannot be read in a few seconds.
   public func entries(of session: WorkSession) async -> [ConversationEntry]? {
-    if let model = models[session.id], model.snapshot.availability == .available {
+    if let model = models[session.id], model.snapshot.availability == .available,
+      model.isUpToDate || follow == nil
+    {
       return model.snapshot.entries
     }
     guard let follow else { return nil }

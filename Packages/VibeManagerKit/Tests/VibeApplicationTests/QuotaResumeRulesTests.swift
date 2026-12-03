@@ -72,6 +72,24 @@ struct QuotaResumeRulesTests {
         window("opus", .weeklyModel("Opus"), in: 90_000)))
   }
 
+  @Test("A conversation is read for a limit only near one")
+  func mayBeLimited() {
+    #expect(!QuotaResumeRules.mayBeLimited(nil, at: now))
+    #expect(
+      !QuotaResumeRules.mayBeLimited(quota(window("w", .weekly, used: 0.5, in: 60)), at: now))
+    #expect(QuotaResumeRules.mayBeLimited(quota(window("w", .weekly, used: 0.8, in: 60)), at: now))
+  }
+
+  @Test("A draft in Codex's prompt is seen, its greyed hint left out of the screen")
+  func unframedPrompt() {
+    func holds(_ screen: String) -> Bool {
+      PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screen)
+    }
+    #expect(!holds("› an old message\n\nanswer\n\n› \n  gpt-5 · 40% left"))
+    #expect(holds("› an old message\n\nanswer\n\n› and then\n  gpt-5"))
+    #expect(!holds("no prompt"))
+  }
+
   @Test("What the session is told is the application's message, not the user's")
   func message() throws {
     let relayed = try #require(RelayedMessage(QuotaResumeRules.message))

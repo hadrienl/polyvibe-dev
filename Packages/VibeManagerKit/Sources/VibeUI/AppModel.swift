@@ -2077,7 +2077,6 @@ public final class AppModel {
     defer { restartingSessionIDs.remove(id) }
     // Whatever restarts it, the next process runs the build installed now.
     forgetAgentUpdate(id)
-    forgetQuotaWait(id)
 
     if !inBatch { restartFailure = nil }
     var result = SessionBatchItemResult.done
@@ -2929,7 +2928,6 @@ public final class AppModel {
     // The wake-ups the coordinators asked for before the relaunch, once the agents left running
     // are adopted: a coordinator not running yet keeps its wake-up (#352).
     await startCoordination()
-    await startQuotaResume()
     // Once the sessions are read and the running agents adopted: a time missed while the
     // application was closed is caught up now, on what runs (#405).
     await startArchiveReports()
@@ -2948,6 +2946,8 @@ public final class AppModel {
     // by session, with a progress bar in front of the user.
     await refreshAgents()
     await resume(shutdown)
+    // Once the accounts can tell their quota, and what was running runs again (#681).
+    await startQuotaResume()
   }
 
   private func name(_ descriptors: [AgentDescriptor]) {

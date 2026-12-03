@@ -18,8 +18,15 @@ public final class QuotaResumeModel {
   }
 
   @ObservationIgnored private(set) var waits: [SessionID: QuotaWait] = [:]
-  /// How many times in a row each session was resumed, and refused again.
-  @ObservationIgnored var attempts: [SessionID: Int] = [:]
+  /// The sessions resumed: how many times in a row, each refused again at once, and when last.
+  @ObservationIgnored var resumes: [SessionID: (count: Int, date: Date)] = [:]
+  /// How many turns each session started in this run: one that starts while the quota is asked
+  /// leaves nothing to wait for.
+  @ObservationIgnored var turns: [SessionID: Int] = [:]
+  /// Since when each session waits, in this run: a key typed later is a draft it may hold.
+  @ObservationIgnored var since: [SessionID: ContinuousClock.Instant] = [:]
+  /// When a session that could not be resumed is tried again.
+  @ObservationIgnored var retries: [SessionID: Date] = [:]
   @ObservationIgnored var ticker: Task<Void, Never>?
   /// Called once the user turned it off: what waits is given up.
   @ObservationIgnored var disabled: (() -> Void)?
@@ -40,11 +47,19 @@ public final class QuotaResumeModel {
   func load() async {
     guard let store else { return }
     waits = await store.waits().merging(waits) { _, current in current }
+    for id in waits.keys where since[id] == nil { since[id] = .now }
+  }
+
+  /// When the session is next tried.
+  func dueDate(of id: SessionID) -> Date? {
+    waits[id].map { max($0.resumesAt, retries[id] ?? .distantPast) }
   }
 
   func setWait(_ wait: QuotaWait?, for id: SessionID) {
     guard waits[id] != wait else { return }
     waits[id] = wait
+    retries[id] = nil
+    since[id] = wait == nil ? nil : since[id] ?? .now
     guard let store else { return }
     let previous = writes
     writes = Task {
