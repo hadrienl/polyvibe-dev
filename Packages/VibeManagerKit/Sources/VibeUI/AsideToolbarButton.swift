@@ -72,11 +72,13 @@ struct AsidePopoverContent: View {
     let session = model.session(withID: session.id) ?? session
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
-        SessionWidgetTitle(heading: AsideToolbarButton.heading, session: session)
+        SessionWidgetTitle(
+          heading: AsideToolbarButton.heading, session: session,
+          presentation: model.asidePresentation)
         AsideEraseButton(model: model, session: session)
         SessionWidgetDetachButton(identifier: "aside-detach") { model.detachAside() }
       }
-      .sessionWidgetHeader(of: model.asidePresentation)
+      .sessionWidgetHeader()
       .padding(.bottom, 6)
       AsideContent(model: model, session: session)
     }

@@ -112,6 +112,7 @@ struct WidgetTearOffTests {
     "Pulled off its button, the widget floats under the pointer, is kept there, and the press does nothing more"
   )
   func floats() async throws {
+    _ = NSApplication.shared
     let session = WorkSession(name: "One", status: .closed)
     let model = AppModel(
       repository: WorkspaceRepository(sessions: [session]),
@@ -144,6 +145,45 @@ struct WidgetTearOffTests {
     while model.notesPresentation.ignoresPress { await Task.yield() }
     model.toggleNotes()
     #expect(!model.notesPresentation.isShown)
+  }
+
+  @Test("A popover closed since its header was pressed is not pulled off; Escape leaves the panel")
+  func closedMeanwhile() async throws {
+    _ = NSApplication.shared
+    let session = WorkSession(name: "One", status: .closed)
+    let model = AppModel(
+      repository: WorkspaceRepository(sessions: [session]),
+      notesStore: InMemorySessionNotesStore())
+    await model.load()
+    model.select(session.id)
+    let controller = NotesPanelController(model: model, frameName: "VibeNotesPanel-\(UUID())")
+    controller.showPanel = { _, _ in }
+    defer {
+      controller.panel?.close()
+      UserDefaults.standard.removeObject(forKey: "NSWindow Frame \(controller.frameName)")
+    }
+    #expect(!controller.tearOff.began(.header, .zero))
+    #expect(controller.panel == nil)
+
+    model.detachNotes()
+    let panel = try #require(controller.panel)
+    panel.cancelOperation(nil)
+    #expect(model.notesPresentation.isPanelShown)
+    #expect(model.notesPresentation.placement == .panel)
+  }
+
+  @Test("The simulators' floating window is the same one whichever the session")
+  func devicesStay() {
+    let layout = AppModel(repository: WorkspaceRepository(sessions: [])).layout
+    let presentation = DevicesPresentation(layout: layout)
+    let first = SessionID()
+    let second = SessionID()
+    presentation.show(for: first, placement: .panel)
+    let shown = presentation.active
+    presentation.selectionChanged(to: second)
+    #expect(presentation.active == shown)
+    presentation.toggle(for: second)
+    #expect(!presentation.isShown)
   }
 
   @Test("A widget the session does not offer is not pulled off")

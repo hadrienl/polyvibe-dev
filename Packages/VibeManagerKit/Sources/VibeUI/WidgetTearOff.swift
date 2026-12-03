@@ -51,7 +51,10 @@ final class WidgetTearOff {
       let modifiers = event.modifierFlags
       MainActor.assumeIsolated {
         // ⌘ moves a toolbar's item, ⌃ opens its menu.
-        guard modifiers.isDisjoint(with: [.command, .control]), let window else { return }
+        // Behind a sheet, the button does nothing.
+        guard modifiers.isDisjoint(with: [.command, .control]), let window,
+          NSApp.modalWindow == nil, NSApp.windows.allSatisfy({ $0.attachedSheet == nil })
+        else { return }
         self?.pressed(at: location, in: window)
       }
       return event

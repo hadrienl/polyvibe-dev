@@ -165,6 +165,8 @@ struct DeviceMirrorToolbarButton: View {
 }
 
 struct DeviceMirrorPicker: View {
+  /// How long between two looks.
+  var interval: Duration = .seconds(1)
   let open: (_ udid: String, _ name: String) -> Void
   @State private var listing: DeviceCatalog.Listing?
   @State private var simulators: [DeviceCatalog.Device] = []
@@ -196,17 +198,20 @@ struct DeviceMirrorPicker: View {
     .padding(6)
     .frame(minWidth: 200, maxWidth: 320, alignment: .leading)
     .task {
-      // Again each second while open: a phone shows up, or is authorized, as the user watches.
+      // Again while open: a phone shows up, or is authorized, as the user watches. The floating
+      // window is hidden while another application is in front.
       while !Task.isCancelled {
-        listing = await DeviceCatalog.listing(includeSimulators: false)
-        try? await Task.sleep(for: .seconds(1))
+        if NSApplication.shared.isActive {
+          listing = await DeviceCatalog.listing(includeSimulators: false)
+        }
+        try? await Task.sleep(for: interval)
       }
     }
     .task {
       // simctl can take tens of seconds; it must not delay adb or its next refresh.
       while !Task.isCancelled {
-        simulators = await DeviceCatalog.simulators()
-        try? await Task.sleep(for: .seconds(1))
+        if NSApplication.shared.isActive { simulators = await DeviceCatalog.simulators() }
+        try? await Task.sleep(for: interval)
       }
     }
   }

@@ -29,6 +29,7 @@ extension AppModel {
 
   /// The toolbar's button.
   public func toggleNotes() {
+    guard !notesPresentation.ignoresPress else { return }
     guard canShowNotes, let id = selectedSessionID else {
       notesPresentation.dismiss()
       return

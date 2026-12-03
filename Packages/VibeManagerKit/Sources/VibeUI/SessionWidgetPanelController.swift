@@ -23,6 +23,10 @@ final class SessionWidgetPanel: NSPanel {
 
   // The workspace window stays the main one: its menus and ⇧⌘W still talk to the session.
   override var canBecomeMain: Bool { false }
+
+  /// Escape leaves it on screen: only its button and ⌘W close it, and put the widget back under the
+  /// toolbar's.
+  override func cancelOperation(_ sender: Any?) {}
 }
 
 /// Puts on screen what `SessionWidgetPresentation.active` says, and nothing else: the popover under
@@ -124,9 +128,15 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
   /// The floating window, under the pointer: the popover's size where its header was held, the size
   /// it was left at otherwise.
   private func tear(from source: WidgetTearOff.Source, at pointer: NSPoint) -> Bool {
-    guard presentation.isShown || isOffered else { return false }
+    let canTear =
+      switch source {
+      case .button: presentation.isShown || isOffered
+      // It may have closed since the press.
+      case .header: presentation.isPopoverShown
+      }
+    guard canTear else { return false }
     // The press that pulls the widget off is not a click on its button, wherever it ends.
-    presentation.ignoresPress = true
+    presentation.tearing()
     var content: NSRect?
     if source == .header, let view = popover?.contentViewController?.view, let window = view.window
     {
@@ -175,7 +185,9 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
     guard request != displayed else { return }
     let wasKey = panel?.isKeyWindow == true
     // Put away, the popover fades as the simulators' does; replaced, it goes at once.
-    closeCurrent(animated: request == nil)
+    // At once too when its button left the toolbar.
+    let button = toolbarPopover.anchor
+    closeCurrent(animated: request == nil && (button == nil || button?.window != nil))
     guard let request,
       let session = model.sessions.first(where: { $0.id == request.sessionID })
     else { return }

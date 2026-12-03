@@ -108,6 +108,7 @@ extension AppModel {
 
   /// The toolbar's button.
   public func toggleAside() {
+    guard !asidePresentation.ignoresPress else { return }
     guard canShowAside, let id = selectedSessionID else {
       asidePresentation.dismiss()
       return

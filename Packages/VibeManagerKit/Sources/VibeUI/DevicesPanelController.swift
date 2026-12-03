@@ -10,6 +10,16 @@ public final class DevicesPresentation: SessionWidgetPresentation {
       placement: { layout.devicesPlacement }, keep: { layout.setDevicesPlacement($0) },
       size: { layout.devicesPopoverSize }, keepSize: { layout.setDevicesPopoverSize($0) })
   }
+
+  /// The same list whichever the session: the floating window stays as it is.
+  override func selectionChanged(to sessionID: SessionID?) {
+    if isPanelShown, sessionID != nil { return }
+    super.selectionChanged(to: sessionID)
+  }
+
+  override func toggle(for sessionID: SessionID) {
+    super.toggle(for: active?.sessionID ?? sessionID)
+  }
 }
 
 /// The simulators' popover and floating window.
@@ -28,7 +38,9 @@ public final class DevicesPanelController: SessionWidgetPanelController {
   override func panelContent(
     for session: WorkSession, retitle: @escaping (String) -> Void
   ) -> AnyView {
-    AnyView(DevicesList(model: model).padding(.top, 4).frame(minWidth: 220, minHeight: 120))
+    AnyView(
+      DevicesList(model: model, interval: .seconds(3)).padding(.top, 4).frame(
+        minWidth: 220, minHeight: 120))
   }
 
   override var reattachButton: AnyView {
@@ -52,11 +64,14 @@ private struct DevicesPopoverContent: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
-        Text("Simulators", bundle: .module).font(.headline)
-        Spacer(minLength: 8)
+        HStack(spacing: 8) {
+          Text("Simulators", bundle: .module).font(.headline)
+          Spacer(minLength: 8)
+        }
+        .sessionWidgetHandle(of: model.devicesPresentation)
         SessionWidgetDetachButton(identifier: "devices-detach") { model.detachDevices() }
       }
-      .sessionWidgetHeader(of: model.devicesPresentation)
+      .sessionWidgetHeader()
       DevicesList(model: model)
     }
   }
@@ -64,10 +79,11 @@ private struct DevicesPopoverContent: View {
 
 private struct DevicesList: View {
   let model: AppModel
+  var interval: Duration = .seconds(1)
 
   var body: some View {
     ScrollView {
-      DeviceMirrorPicker { [weak model] udid, name in
+      DeviceMirrorPicker(interval: interval) { [weak model] udid, name in
         guard let model else { return }
         // The floating window stays, for another one.
         model.devicesPresentation.popoverClosed()
@@ -83,6 +99,7 @@ private struct DevicesList: View {
 extension AppModel {
   /// The toolbar's Simulators button.
   public func toggleDevices() {
+    guard !devicesPresentation.ignoresPress else { return }
     guard isWebViewAvailable, let id = selectedSessionID else {
       devicesPresentation.dismiss()
       return
@@ -94,7 +111,7 @@ extension AppModel {
   public func attachDevices() { moveDevices(to: .popover) }
 
   private func moveDevices(to placement: SessionWidgetPlacement) {
-    guard let id = devicesPresentation.active?.sessionID ?? selectedSessionID else { return }
+    guard let id = selectedSessionID else { return }
     devicesPresentation.show(for: id, placement: placement)
   }
 }

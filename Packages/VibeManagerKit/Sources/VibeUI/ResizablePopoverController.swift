@@ -11,12 +11,15 @@ final class ResizablePopoverController: NSViewController {
   private let room: () -> CGSize
   private let host: NSHostingController<AnyView>
   private weak var popover: NSPopover?
+  /// The size the user wants, whatever the room here.
+  private var kept: CGSize
 
   init(
     _ content: some View, in popover: NSPopover, size: CGSize, room: @escaping () -> CGSize,
     didResize: @escaping (CGSize) -> Void
   ) {
     self.popover = popover
+    kept = size
     self.room = room
     self.didResize = didResize
     host = NSHostingController(
@@ -41,7 +44,7 @@ final class ResizablePopoverController: NSViewController {
       handle.frame = edge.frame(in: view.bounds)
       handle.autoresizingMask = edge.autoresizingMask
       handle.dragged = { [weak self] in self?.drag(edge, to: $0) }
-      handle.ended = { [weak self] in self?.endDrag() }
+      handle.ended = { [weak self] in self?.endDrag(edge) }
       view.addSubview(handle)
     }
     self.view = view
@@ -62,10 +65,13 @@ final class ResizablePopoverController: NSViewController {
       frame: { [unowned self] in self.screenFrame }, apply: { popover.contentSize = $0 })
   }
 
-  private func endDrag() {
+  /// Only what the edge drags is kept: the rest may be cut by the screen it is on.
+  func endDrag(_ edge: PopoverEdge) {
     guard let popover else { return }
     popover.animates = true
-    didResize(popover.contentSize)
+    if edge.side != nil { kept.width = popover.contentSize.width }
+    if edge.movesBottom { kept.height = popover.contentSize.height }
+    didResize(kept)
   }
 }
 
@@ -107,7 +113,8 @@ enum PopoverResize {
     guard abs(gained) >= 0.5 else { return }
     // This side is held by the screen: the popover would only grow on the other.
     guard abs(moved) >= 0.5 else { return apply(start) }
-    if abs(missing()) >= 1 { widen(wanted * gained / moved) }
+    // Between the two, reaching the edge of the screen or leaving it, what it moved says little.
+    if abs(missing()) >= 1 { widen(wanted * min(max(gained / moved, 1), 2)) }
   }
 }
 

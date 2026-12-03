@@ -53,6 +53,20 @@ struct PopoverResizeTests {
     #expect(popover.size.width == 500)
   }
 
+  @Test("Reaching the edge of the screen, or leaving it, it does not leap")
+  func crossing() {
+    let reaching = Popover(button: 1799)
+    reaching.drag(.right, to: NSPoint(x: 2013, y: 900))
+    #expect(reaching.frame.maxX == 2000)
+    #expect(reaching.size.width <= 430)
+
+    let leaving = Popover(button: 1800)
+    leaving.size.width = 420
+    for _ in 0..<3 { leaving.drag(.right, to: NSPoint(x: 1970, y: 900)) }
+    #expect(leaving.frame.maxX == 1970)
+    #expect(leaving.size.width == 340)
+  }
+
   @Test("A corner moves both, the top staying under the button")
   func corner() {
     let popover = Popover(button: 1000)
@@ -89,6 +103,12 @@ struct PopoverResizeTests {
       #expect(view.subviews.contains { $0.frame == frame })
     }
     #expect(kept.isEmpty)
+    // Cut to the room here: a side dragged keeps the height wanted.
+    popover.contentSize = CGSize(width: 560, height: 900)
+    controller.endDrag(.left)
+    #expect(kept == [CGSize(width: 560, height: 4000)])
+    controller.endDrag(.bottom)
+    #expect(kept.last == CGSize(width: 560, height: 900))
   }
 }
 

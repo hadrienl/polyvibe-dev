@@ -49,7 +49,8 @@ public class SessionWidgetPresentation {
   /// The popover's header, from which the widget is pulled off. `nil` out of a popover.
   @ObservationIgnored weak var header: NSView?
   /// The button is being held to pull its widget off: its press does nothing.
-  @ObservationIgnored var ignoresPress = false
+  @ObservationIgnored private(set) var ignoresPress = false
+  @ObservationIgnored private var release: Task<Void, Never>?
   /// Whether the panel holds the keyboard, as its window says: a second Edit Notes hands it
   /// back.
   @ObservationIgnored var isPanelKey = false
@@ -110,14 +111,21 @@ public class SessionWidgetPresentation {
   /// else.
   func toggle(for sessionID: SessionID) {
     // The click that closed the popover, now acting on the button: the widget stays away.
-    if ignoresPress || pressEndsClosingClick() { return }
+    if pressEndsClosingClick() { return }
     if active?.sessionID == sessionID { dismiss() } else { show(for: sessionID) }
+  }
+
+  /// The widget is being pulled off.
+  func tearing() {
+    release?.cancel()
+    ignoresPress = true
   }
 
   /// Let go: the press's own end, when it is over the button, comes just after.
   func tornOff() {
-    Task { [weak self] in
+    release = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(200))
+      guard !Task.isCancelled else { return }
       self?.ignoresPress = false
     }
   }

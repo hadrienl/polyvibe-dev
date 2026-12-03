@@ -86,6 +86,8 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
   /// beside its replacement. Its content goes with it — hidden but alive, an editor would still
   /// answer focus requests.
   func close(animated: Bool = true) {
+    // One still fading too, when another window takes its place.
+    if !animated { finishFading() }
     guard let popover else { return }
     finishFading()
     self.popover = nil
