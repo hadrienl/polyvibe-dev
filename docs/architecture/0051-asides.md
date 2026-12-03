@@ -56,7 +56,8 @@ archiving the session and quitting. What comes late for an erased question is dr
 
 The popover is resized from its edges and keeps its size. Dragged by its header, or by its toolbar
 button, it becomes the floating window, which follows the pointer until it is let go. The
-simulators' list is shown the same way.
+simulators' list is shown the same way. Closed by its own button or ⌘W, the window goes back to being
+the popover, for next time; the toolbar's button only hides it.
 
 The session's conversation stays mounted with its own model: its form, choices and draft are never
 touched.

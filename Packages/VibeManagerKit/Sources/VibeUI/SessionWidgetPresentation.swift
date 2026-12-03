@@ -133,9 +133,12 @@ public class SessionWidgetPresentation {
     if isPopoverShown { dismiss() }
   }
 
-  /// Closed by its own button or ⌘W.
-  func panelClosed() {
-    if isPanelShown { dismiss() }
+  /// Closed by its own button or ⌘W: the widget goes back under its toolbar button, where it opens
+  /// next. With `requestID`, only if that opening is still the one on screen.
+  func panelClosed(_ requestID: UUID? = nil) {
+    guard isPanelShown, requestID == nil || active?.id == requestID else { return }
+    keepPlacement(.popover)
+    dismiss()
   }
 
   /// Another session on screen: the popover closes over what it was showing; the floating

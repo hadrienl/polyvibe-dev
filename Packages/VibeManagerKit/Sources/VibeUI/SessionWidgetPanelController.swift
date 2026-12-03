@@ -282,7 +282,7 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
     closing.contentView = nil
     panel = nil
     displayed = nil
-    presentation.dismiss(request.id)
+    presentation.panelClosed(request.id)
   }
 
   public func windowDidBecomeKey(_ notification: Notification) {
