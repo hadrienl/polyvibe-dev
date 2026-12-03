@@ -5,14 +5,17 @@ import Foundation
 /// output: a bridge to a simulator or an emulator (#480), an aside's agent (#677).
 ///
 /// Launched as `BoundedProcess` launches: a process group of its own, no descriptor but its three,
-/// default signal dispositions, an explicit environment, standard error on `/dev/null` or with
-/// what it writes. It has no timeout: `stop()` ends it, as does the application's exit through
+/// default signal dispositions, an explicit environment, standard error on `/dev/null` unless
+/// `error` is asked for. It has no timeout: `stop()` ends it, as does the application's exit through
 /// `ChildProcessGroupGuard`, and a bridge leaves by itself once its input closes.
 public final class StreamingProcess: @unchecked Sendable {
   /// What the child reads. A write once it has left fails, and never raises `SIGPIPE`.
   public let input: FileHandle
   /// What the child writes, at its end once the child has left.
   public let output: FileHandle
+  /// What the child says of its failures, when asked for: a pipe of its own, never in the middle of
+  /// a line of `output`.
+  public let error: FileHandle?
   public let processIdentifier: pid_t
   private let grace: Double
   private let exit = ExitState()
@@ -22,18 +25,27 @@ public final class StreamingProcess: @unchecked Sendable {
     arguments: [String],
     environment: [String: String],
     workingDirectoryPath: String? = nil,
-    mergesError: Bool = false,
+    capturesError: Bool = false,
     terminationGrace: Duration = .seconds(1)
   ) throws {
     var input: [Int32] = [-1, -1]
     var output: [Int32] = [-1, -1]
+    var error: [Int32] = []
     guard pipe(&input) == 0 else { throw BoundedProcessError.launchFailed(code: errno) }
     guard pipe(&output) == 0 else {
       let code = errno
       for descriptor in input { close(descriptor) }
       throw BoundedProcessError.launchFailed(code: code)
     }
-    for descriptor in input + output {
+    if capturesError {
+      error = [-1, -1]
+      guard pipe(&error) == 0 else {
+        let code = errno
+        for descriptor in input + output { close(descriptor) }
+        throw BoundedProcessError.launchFailed(code: code)
+      }
+    }
+    for descriptor in input + output + error {
       _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
     }
     _ = fcntl(input[1], F_SETNOSIGPIPE, 1)
@@ -41,15 +53,17 @@ public final class StreamingProcess: @unchecked Sendable {
       processIdentifier = try BoundedProcess.spawn(
         path: executablePath, arguments: arguments, environment: environment,
         workingDirectoryPath: workingDirectoryPath, input: input[0], output: output[1],
-        error: mergesError ? output[1] : nil)
-    } catch {
-      for descriptor in input + output { close(descriptor) }
-      throw error
+        error: error.last)
+    } catch let failure {
+      for descriptor in input + output + error { close(descriptor) }
+      throw failure
     }
     close(input[0])
     close(output[1])
+    if let written = error.last { close(written) }
     self.input = FileHandle(fileDescriptor: input[1], closeOnDealloc: true)
     self.output = FileHandle(fileDescriptor: output[0], closeOnDealloc: true)
+    self.error = error.first.map { FileHandle(fileDescriptor: $0, closeOnDealloc: true) }
     grace =
       Double(terminationGrace.components.seconds)
       + Double(terminationGrace.components.attoseconds) / 1e18

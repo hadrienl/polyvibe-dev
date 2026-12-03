@@ -300,6 +300,7 @@ public final class BrowserWorkspace {
     // A tab the agent's page opens stays asked of whatever its opener scripts in it (#241).
     let tab = makeTab(
       url, openedBy: openedBy, isOpenedByAgentPage: openedBy == .agent && origin != nil, in: id)
+    if let origin, let opener = browser.tab(origin) { tab.driver = opener.driver }
     browser.append(tab, activate: activate, after: anchor(origin, in: browser), opener: origin)
     if activate || openedBy != .agent { tab.ensureWebView() }
     touch(tab)
@@ -320,6 +321,7 @@ public final class BrowserWorkspace {
     let browser = browser(for: id)
     let tab = makeTab(
       url, openedBy: byAgent ? .agent : .user, isOpenedByAgentPage: byAgent, in: id)
+    if let origin, let opener = browser.tab(origin) { tab.driver = opener.driver }
     tab.adopt(popup)
     browser.append(tab, activate: activate, after: anchor(origin, in: browser), opener: origin)
     touch(tab)
@@ -429,8 +431,10 @@ public final class BrowserWorkspace {
     }
     tab.confirmAgentEffect = { [weak self] effect, tab in
       guard let self else { return false }
-      let outcome = await self.ask(
-        .effect(effect), tab: tab, in: id, grantKey: nil)
+      // Asked from WebKit's callbacks, outside the tool's call: the tab says who drives it.
+      let outcome = await BrowserCaller.$current.withValue(tab.driver) {
+        await self.ask(.effect(effect), tab: tab, in: id, grantKey: nil)
+      }
       return outcome.isAllowed
     }
     return tab
@@ -549,10 +553,11 @@ public final class BrowserWorkspace {
     answers.removeValue(forKey: requestID)?.resume(returning: outcome)
   }
 
-  /// What an aside waited for the user on goes with it (#677).
+  /// What an aside waited for the user on goes with it (#677): unanswered, not refused — a refusal
+  /// to read a site would hold for the session's agent too.
   public func cancelAsideRequests(of id: SessionID) {
     for request in pendingRequests where request.sessionID == id && request.caller == .aside {
-      resolve(request.id, with: .denied)
+      resolve(request.id, with: .expired)
     }
   }
 
@@ -587,6 +592,7 @@ public final class BrowserWorkspace {
   func willAct(on tab: BrowserTabModel) {
     tab.isAgentActing = true
     tab.isAgentDriven = true
+    tab.driver = BrowserCaller.current
     touch(tab)
   }
 

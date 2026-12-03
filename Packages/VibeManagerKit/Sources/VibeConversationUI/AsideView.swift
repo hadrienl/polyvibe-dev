@@ -9,18 +9,21 @@ public struct AsideView: View {
   let agentName: String
   let theme: ConversationTheme
   let appearance: ConversationAppearance
+  /// Why nothing can be asked: shown in place of the field.
+  let unavailable: Text?
   /// Escape in the field.
   let leave: () -> Void
   @FocusState private var isFocused: Bool
 
   public init(
     conversation: AsideConversation, agentName: String, theme: ConversationTheme,
-    appearance: ConversationAppearance, leave: @escaping () -> Void
+    appearance: ConversationAppearance, unavailable: Text?, leave: @escaping () -> Void
   ) {
     self.conversation = conversation
     self.agentName = agentName
     self.theme = theme
     self.appearance = appearance
+    self.unavailable = unavailable
     self.leave = leave
   }
 
@@ -39,7 +42,16 @@ public struct AsideView: View {
       } else {
         messages
       }
-      composer
+      if let unavailable {
+        unavailable
+          .font(theme.interfaceFont(size: appearance.textSize.scaled(12.5)))
+          .foregroundStyle(theme.secondaryText.color)
+          .multilineTextAlignment(.center)
+          .padding(12)
+          .frame(maxWidth: .infinity)
+      } else {
+        composer
+      }
     }
     .background(theme.background.color)
     .environment(\.conversationTheme, theme)
@@ -88,6 +100,7 @@ public struct AsideView: View {
             } label: {
               Text("Try Again", bundle: .module)
             }
+            .disabled(unavailable != nil)
           }
           .font(theme.interfaceFont(size: appearance.textSize.scaled(12)))
         }
@@ -195,13 +208,14 @@ struct AsideButton: View {
 /// « Talk It Over in an Aside », under what the agent asks: the request stays as it is (#677).
 struct RequestAsideButton: View {
   let model: ConversationModel
+  let request: ConversationRequest
   @Environment(\.conversationTheme) private var theme
   @Environment(\.conversationAppearance) private var appearance
 
   var body: some View {
     if model.offersAside {
       Button {
-        model.openAside?(nil)
+        model.openAside?(nil, request.request.id)
       } label: {
         Label {
           Text("Talk It Over in an Aside", bundle: .module)

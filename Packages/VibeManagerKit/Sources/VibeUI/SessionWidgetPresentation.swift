@@ -52,6 +52,8 @@ public class SessionWidgetPresentation {
   /// Gives the keyboard back to the workspace window, for the panel's editor to let go of it. Set
   /// by the panel's controller, which knows the windows.
   @ObservationIgnored var returnFromPanel: (() -> Void)?
+  /// Gives the keyboard to the panel already open. Set by its controller.
+  @ObservationIgnored var focusPanel: (() -> Void)?
   /// Whether the button's press ends the click that just closed the popover: it then does
   /// nothing. Asked of the popover by `SessionWidgetPanelController`.
   @ObservationIgnored var pressEndsClosingClick: () -> Bool = { false }

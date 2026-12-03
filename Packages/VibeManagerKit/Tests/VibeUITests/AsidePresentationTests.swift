@@ -71,7 +71,7 @@ struct AsidePresentationTests {
   }
 
   @Test("It is offered by an agent that can fork its conversation, once there is one")
-  func availability() async {
+  func availability() async throws {
     let offered = Self.session("Offered")
     let unsupported = Self.session("Other", agent: "other")
     let new = Self.session("New", conversation: nil)
@@ -79,6 +79,9 @@ struct AsidePresentationTests {
     #expect(model.asides.availability(for: offered) == .offered)
     #expect(model.asides.availability(for: unsupported) == .unsupported)
     #expect(model.asides.availability(for: new) == .notStarted)
+    var archived = offered
+    try archived.archive(at: Date(), cause: .user)
+    #expect(model.asides.availability(for: archived) == .archived)
     #expect(model.canShowAside)
     model.select(unsupported.id)
     #expect(!model.canShowAside)
@@ -135,6 +138,20 @@ struct AsidePresentationTests {
     #expect(!model.asidePresentation.isShown)
     #expect(model.asides.existing(second.id)?.exists != true)
     #expect(model.asides.existing(first.id)?.exists == true)
+  }
+
+  @Test("The floating window on a session without asides asks nothing there")
+  func unavailableSession() async {
+    let first = Self.session("One")
+    let other = Self.session("Other", agent: "other")
+    let model = await model([first, other])
+    model.toggleAside()
+    model.detachAside()
+    model.select(other.id)
+    #expect(model.asidePresentation.active?.sessionID == other.id)
+    let aside = await ask(model, other.id)
+    #expect(aside.failure != nil)
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
   }
 
   @Test("Archiving the session erases its aside and what it wrote")

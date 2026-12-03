@@ -186,7 +186,9 @@ final class SegmentTextView: NSTextView {
     didSet { if replyAction == nil { hideReplyButton() } }
   }
   /// Asks about a passage of its message in the aside (#677): `nil` where there is none.
-  var asideAction: ((String) -> Void)?
+  var asideAction: ((String) -> Void)? {
+    didSet { if asideAction == nil { asideButton?.isHidden = true } }
+  }
   /// « Aside », right after « Reply ».
   var asideButton: ReplyAccessoryButton?
   /// Whether « Reply » shows at the end of the paragraph under the pointer: in the agent's prose,
@@ -227,9 +229,11 @@ final class SegmentTextView: NSTextView {
       // selection does.
       if !isLive {
         replyButton?.isHidden = true
+        asideButton?.isHidden = true
         repliedParagraph = nil
       } else if selectionReplyOffset != nil {
         replyButton?.isHidden = false
+        asideButton?.isHidden = asideAction == nil
       }
       window?.invalidateCursorRects(for: self)
       updateTrackingAreas()
@@ -451,9 +455,9 @@ final class SegmentTextView: NSTextView {
   override func resetCursorRects() {
     guard isLive else { return }
     super.resetCursorRects()
-    // « Reply » lies on the text: its pointing hand, not the I-beam under it.
-    if let replyButton, !replyButton.isHidden {
-      addCursorRect(replyButton.frame, cursor: .pointingHand)
+    // « Reply » and « Aside » lie on the text: their pointing hand, not the I-beam under it.
+    for button in [replyButton, asideButton].compactMap(\.self) where !button.isHidden {
+      addCursorRect(button.frame, cursor: .pointingHand)
     }
   }
 

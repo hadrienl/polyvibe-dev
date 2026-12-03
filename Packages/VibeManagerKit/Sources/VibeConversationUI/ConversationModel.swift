@@ -536,8 +536,8 @@ public final class ConversationModel {
   /// The images already there when the conversation was first read: only those produced after are
   /// shown on their own.
   @ObservationIgnored private var knownImages: Set<String>?
-  /// Opens the session's aside, about a passage or not (#677).
-  @ObservationIgnored public var openAside: ((ReplyQuote?) -> Void)?
+  /// Opens the session's aside, about a passage or what the agent asks (#677).
+  @ObservationIgnored public var openAside: ((ReplyQuote?, AgentRequestID?) -> Void)?
   /// Whether the session's agent offers one. Kept here rather than read from the application's
   /// state: every message asks.
   public var offersAside = false

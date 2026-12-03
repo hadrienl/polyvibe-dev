@@ -734,7 +734,7 @@ struct AnswerableQuestions: View {
         .tint(theme.accent.color)
         .disabled(!model.canSendChoices)
       }
-      RequestAsideButton(model: model)
+      RequestAsideButton(model: model, request: request)
     }
   }
 
@@ -851,7 +851,7 @@ struct RequestActions: View {
           .textSelection(.enabled)
       }
       buttons
-      RequestAsideButton(model: model)
+      RequestAsideButton(model: model, request: request)
     }
   }
 

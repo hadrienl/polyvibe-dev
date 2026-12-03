@@ -113,7 +113,9 @@ struct AsideCommandTests {
     var lines = AsideLines()
     #expect(lines.append(Data("on".utf8)).isEmpty)
     #expect(lines.append(Data("e\n\ntwo\nth".utf8)) == [Data("one".utf8), Data("two".utf8)])
-    #expect(lines.append(Data("ree\n".utf8)) == [Data("three".utf8)])
+    #expect(lines.append(Data("ree\nfour".utf8)) == [Data("three".utf8)])
+    #expect(lines.rest() == [Data("four".utf8)])
+    #expect(lines.rest().isEmpty)
   }
 }
 
@@ -183,6 +185,36 @@ struct CommandLineAsideAnswererTests {
   func lastWords() async throws {
     let script = try Script("cat > /dev/null; echo 'no rollout found' >&2; exit 1")
     await #expect(throws: AsideError.failed("no rollout found")) {
+      for try await _ in script.answer() {
+        // Only how it ends is read.
+      }
+    }
+  }
+
+  @Test("Its standard error never cuts its records, and a last line needs no newline")
+  func separateError() async throws {
+    let script = try Script(
+      """
+      cat > /dev/null
+      printf '{"type":"item.completed","item":'
+      printf 'a warning' >&2
+      printf '{"type":"agent_message","text":"Whole"}}\\n{"type":"turn.completed"}'
+      """)
+    var events: [AsideEvent] = []
+    for try await event in script.answer() { events.append(event) }
+    #expect(events.dropFirst() == [.answer("Whole"), .finished])
+  }
+
+  @Test("A problem Codex reported is the reason it failed, not what it always says")
+  func problem() async throws {
+    let script = try Script(
+      """
+      echo 'Reading prompt from stdin...' >&2
+      cat > /dev/null
+      echo '{"type":"error","message":"Not signed in"}'
+      exit 1
+      """)
+    await #expect(throws: AsideError.failed("Not signed in")) {
       for try await _ in script.answer() {
         // Only how it ends is read.
       }

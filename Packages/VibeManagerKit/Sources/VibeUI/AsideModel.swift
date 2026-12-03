@@ -16,14 +16,18 @@ public final class AsideModel {
     case unsupported
     /// Its conversation has not started: there is nothing to ask about.
     case notStarted
+    /// It is archived: what its asides write would outlive it.
+    case archived
   }
 
   private var conversations: [SessionID: AsideConversation] = [:]
   private var offeringProviderIDs: Set<String> = []
   @ObservationIgnored private let askAside: AskAside?
-  /// The session as it is now, and what its agent waits on the user for.
+  /// The session as it is now, and what its agent waits on the user for, the request given first.
   @ObservationIgnored var session: (SessionID) -> WorkSession? = { _ in nil }
-  @ObservationIgnored var pending: (SessionID) -> AgentRequestContent? = { _ in nil }
+  @ObservationIgnored var pending: (SessionID, AgentRequestID?) -> [AgentRequestContent] = {
+    _, _ in []
+  }
   @ObservationIgnored var isOnScreen: (SessionID) -> Bool = { _ in false }
   /// The process that answers for a session's aside, and then none: what the web view's channel
   /// lets in.
@@ -41,6 +45,7 @@ public final class AsideModel {
   }
 
   func availability(for session: WorkSession) -> Availability {
+    guard session.status != .archived else { return .archived }
     guard let agent = session.agent, offeringProviderIDs.contains(agent.providerID) else {
       return .unsupported
     }
@@ -53,11 +58,14 @@ public final class AsideModel {
   func conversation(for id: SessionID) -> AsideConversation {
     if let conversation = conversations[id] { return conversation }
     let conversation = AsideConversation()
-    conversation.ask = { [weak self] question in
-      guard let self, let askAside = self.askAside, let session = self.session(id) else {
+    conversation.ask = { [weak self, weak conversation] question in
+      guard let self, let askAside = self.askAside, let session = self.session(id),
+        self.availability(for: session) == .offered
+      else {
         throw AsideError.couldNotStart
       }
-      return try await askAside(question, about: session, pending: self.pending(id))
+      return try await askAside(
+        question, about: session, pending: self.pending(id, conversation?.requestID))
     }
     conversation.isOnScreen = { [weak self] in self?.isOnScreen(id) ?? false }
     conversation.processChanged = { [weak self] in self?.processChanged(id, $0) }
@@ -94,7 +102,7 @@ extension AppModel {
   }
 
   func offersAside(_ session: WorkSession) -> Bool {
-    session.status != .archived && asides.availability(for: session) == .offered
+    asides.availability(for: session) == .offered
   }
 
   /// The toolbar's button.
@@ -104,16 +112,26 @@ extension AppModel {
       return
     }
     asidePresentation.toggle(for: id)
-    if asidePresentation.isShown { asides.conversation(for: id).requestFocus() }
+    if asidePresentation.isShown { focusAside(of: id) }
   }
 
   /// From the conversation: about a passage, or about what the agent asks.
-  func openAside(for id: SessionID, quoting quote: ReplyQuote?) {
+  func openAside(
+    for id: SessionID, quoting quote: ReplyQuote?, about request: AgentRequestID? = nil
+  ) {
     guard let session = session(withID: id), offersAside(session) else { return }
     let conversation = asides.conversation(for: id)
     if let quote { conversation.quote = quote }
+    if let request { conversation.requestID = request }
     asidePresentation.show(for: id)
-    conversation.requestFocus()
+    focusAside(of: id)
+  }
+
+  /// The field takes the keyboard, its floating window too when it was already open: what is typed
+  /// next must not go to the session.
+  private func focusAside(of id: SessionID) {
+    if asidePresentation.isPanelShown { asidePresentation.focusPanel?() }
+    asides.conversation(for: id).requestFocus()
   }
 
   /// Escape in the field: the popover closes, the panel stays, the session takes the keyboard back.
@@ -128,7 +146,7 @@ extension AppModel {
   private func moveAside(to placement: SessionWidgetPlacement) {
     guard let id = asidePresentation.active?.sessionID ?? selectedSessionID else { return }
     asidePresentation.show(for: id, placement: placement)
-    asides.conversation(for: id).requestFocus()
+    focusAside(of: id)
   }
 
   /// The popover dismissed by ⌘W, as Escape does.
@@ -136,7 +154,11 @@ extension AppModel {
 
   func connectAsides() {
     asides.session = { [weak self] in self?.session(withID: $0) }
-    asides.pending = { [weak self] in self?.shownActivity(for: $0)?.requests.first?.content }
+    asides.pending = { [weak self] id, first in
+      let requests = self?.shownActivity(for: id)?.requests ?? []
+      return (requests.filter { $0.id == first } + requests.filter { $0.id != first })
+        .map(\.content)
+    }
     asides.isOnScreen = { [weak self] in self?.asidePresentation.active?.sessionID == $0 }
     browser?.asideGroupName = String(
       localized: "Aside", bundle: .module,

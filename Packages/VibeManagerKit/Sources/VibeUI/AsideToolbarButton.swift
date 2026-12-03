@@ -49,8 +49,14 @@ struct AsideToolbarButton: View {
 
   private var tooltip: Text {
     guard let session = model.selectedSession else { return Self.heading }
-    return switch model.asides.availability(for: session) {
-    case .offered: Self.heading
+    return Self.unavailable(model.asides.availability(for: session)) ?? Self.heading
+  }
+
+  /// Why a session offers no aside.
+  static func unavailable(_ availability: AsideModel.Availability) -> Text? {
+    switch availability {
+    case .offered: nil
+    case .archived: Text("An archived session has no asides.", bundle: .module)
     case .unsupported: Text("This session’s agent has no asides.", bundle: .module)
     case .notStarted: Text("An aside needs a conversation to ask about.", bundle: .module)
     }
@@ -132,6 +138,7 @@ private struct AsideContent: View {
       conversation: model.asides.conversation(for: session.id),
       agentName: model.conversations.existingModel(for: session.id)?.agentName ?? "",
       theme: theme, appearance: model.conversations.appearance,
+      unavailable: AsideToolbarButton.unavailable(model.asides.availability(for: session)),
       leave: { model.leaveAside() }
     )
     .conversationLinks(of: session.id, in: model)

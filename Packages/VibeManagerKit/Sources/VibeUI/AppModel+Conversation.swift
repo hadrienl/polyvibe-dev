@@ -184,7 +184,7 @@ extension AppModel {
           browser.openLink(url, in: id)
         }
       }
-      model.openAside = { [weak self] in self?.openAside(for: id, quoting: $0) }
+      model.openAside = { [weak self] in self?.openAside(for: id, quoting: $0, about: $1) }
       model.restart = { [weak self] in
         Task { await self?.restart(id) }
       }

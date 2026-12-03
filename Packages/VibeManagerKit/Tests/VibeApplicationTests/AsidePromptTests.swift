@@ -7,7 +7,7 @@ import VibeDomain
 @Suite("What an aside's agent is asked (#677)")
 struct AsidePromptTests {
   private func prompt(
-    quote: ReplyQuote? = nil, pending: AgentRequestContent? = nil,
+    quote: ReplyQuote? = nil, pending: [AgentRequestContent] = [],
     earlier: [AsidePrompt.Exchange] = [], hasWebView: Bool = false
   ) -> String {
     AsidePrompt.text(
@@ -38,8 +38,10 @@ struct AsidePromptTests {
   @Test("An unanswered plan is told, whatever the conversation's file holds")
   func pending() {
     #expect(
-      prompt(pending: .plan(excerpt: "1. Rename", isComplete: true)).contains(
-        "A plan to approve:\n1. Rename"))
+      prompt(pending: [
+        .plan(excerpt: "1. Rename", isComplete: true), .plan(excerpt: "Other", isComplete: true),
+      ]).contains(
+        "not answered yet:\n\nA plan to approve:\n1. Rename\n\n---\n\nAlso waiting for them"))
     #expect(!prompt().contains("has not answered yet"))
   }
 }

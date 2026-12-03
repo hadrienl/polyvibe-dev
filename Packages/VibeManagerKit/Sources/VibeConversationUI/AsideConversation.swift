@@ -26,6 +26,8 @@ public final class AsideConversation {
   public private(set) var failure: String?
   /// An answer that ended while the aside was out of sight.
   public private(set) var hasUnseenAnswer = false
+  /// What the agent asked where the aside was opened from, told first to it.
+  public var requestID: AgentRequestID?
   /// Bumped to give the field the keyboard.
   public private(set) var focusRequest = 0
 
@@ -90,6 +92,7 @@ public final class AsideConversation {
     messages = []
     draft = ""
     quote = nil
+    requestID = nil
     failure = nil
     hasUnseenAnswer = false
   }
@@ -140,7 +143,9 @@ public final class AsideConversation {
     guard generation == current else { return }
     answering = nil
     isAnswering = false
-    self.failure = failure
+    // Ended without a word: it can be asked again.
+    let isSilent = messages.last?.author == .user
+    self.failure = failure ?? (isSilent ? Self.message(for: AsideError.failed(nil)) : nil)
     processChanged(nil)
     if !isOnScreen() { hasUnseenAnswer = true }
   }

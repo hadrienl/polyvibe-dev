@@ -30,7 +30,7 @@ extension ConversationModel {
     guard offersAside else { return nil }
     return { [weak self] excerpt in
       let quote = ReplyQuote(excerpt: excerpt, author: author, date: date)
-      self?.openAside?(quote.excerpt.isEmpty ? nil : quote)
+      self?.openAside?(quote.excerpt.isEmpty ? nil : quote, nil)
     }
   }
 

@@ -44,7 +44,7 @@ public struct AskAside {
 
   /// - Parameter pending: what the session's agent waits on the user for.
   public func callAsFunction(
-    _ question: Question, about session: WorkSession, pending: AgentRequestContent?
+    _ question: Question, about session: WorkSession, pending: [AgentRequestContent]
   ) async throws -> AsyncThrowingStream<AsideEvent, any Error> {
     guard let agent = session.agent, let conversationID = agent.resumeIdentifier,
       !conversationID.isEmpty,

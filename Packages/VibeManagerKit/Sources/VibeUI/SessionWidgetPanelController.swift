@@ -67,6 +67,10 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
     self.frameName = frameName
     super.init()
     presentation.returnFromPanel = { [weak self] in self?.returnKeyboard() }
+    presentation.focusPanel = { [weak self] in
+      guard let panel = self?.panel, panel.isVisible, !panel.isKeyWindow else { return }
+      panel.makeKey()
+    }
     presentation.changed = { [weak self] in self?.update() }
     presentation.pressEndsClosingClick = { [weak self] in
       self?.toolbarPopover.pressEndsClosingClick() ?? false

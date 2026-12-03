@@ -33,6 +33,21 @@ struct BrowserAsideTests {
     #expect(browser.actionLog.records.map(\.caller).contains(.aside))
   }
 
+  @Test("What a page it drives asks for is asked in its name, until the user takes the page over")
+  func effects() async throws {
+    let workspace = BrowserWorkspace()
+    let session = SessionID()
+    let tab = workspace.open(
+      URL(string: "https://github.com/o/r")!, in: session, openedBy: .agent, activate: false)
+    BrowserCaller.$current.withValue(.aside) { workspace.willAct(on: tab) }
+    let confirm = try #require(tab.confirmAgentEffect)
+    let waiting = Task { @MainActor in await confirm(.download(filename: "a.zip"), tab) }
+    while workspace.pendingRequests.isEmpty { await Task.yield() }
+    #expect(workspace.pendingRequests.map(\.caller) == [.aside])
+    workspace.cancelAsideRequests(of: session)
+    #expect(await waiting.value == false)
+  }
+
   @Test("Erasing it refuses what it waits for, and leaves the agent's questions")
   func revocation() async throws {
     let workspace = BrowserWorkspace()
@@ -57,6 +72,7 @@ struct BrowserAsideTests {
     #expect(await aside.value.isAllowed == false)
     #expect(workspace.pendingRequests.map(\.caller) == [.agent])
     let left = try #require(workspace.pendingRequests.first)
+    #expect(workspace.browser(for: session).refusedSites.isEmpty)
     workspace.answer(left, with: .allowOnce)
     #expect(await agent.value.isAllowed)
   }

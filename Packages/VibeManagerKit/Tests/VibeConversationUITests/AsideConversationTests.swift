@@ -118,6 +118,16 @@ struct AsideConversationTests {
     #expect(agent.questions.last?.earlier == [])
   }
 
+  @Test("An answer without a word can be asked again")
+  func silent() async {
+    let agent = Agent()
+    await agent.ask("One?")
+    agent.answers.last?.yield(.finished)
+    agent.answers.last?.finish()
+    while agent.aside.isAnswering { await Task.yield() }
+    #expect(agent.aside.failure != nil)
+  }
+
   @Test("Stopping keeps the answer so far")
   func stop() async {
     let agent = Agent()

@@ -14,11 +14,11 @@ public enum AsidePrompt {
     }
   }
 
-  /// - Parameter request: what the session's agent waits on the user for, which the fork does not
-  ///   hold: a CLI leaves out a question not answered yet.
+  /// - Parameter requests: what the session's agent waits on the user for, the one the aside was
+  ///   opened from first. The fork does not hold it: a CLI leaves out a question not answered yet.
   /// - Parameter earlier: this aside's exchanges, which the next fork has not seen.
   public static func text(
-    question: String, quote: ReplyQuote?, pending request: AgentRequestContent?,
+    question: String, quote: ReplyQuote?, pending requests: [AgentRequestContent],
     earlier: [Exchange], workingDirectoryPath: String, artifactsDirectory: URL, hasWebView: Bool
   ) -> String {
     var parts = [
@@ -40,16 +40,20 @@ public enum AsidePrompt {
         the vibe-browser tool tab_open: the user sees it beside the session.
         """)
     }
-    if let request, let text = describe(request) {
-      parts.append("The user is being asked this, and has not answered yet:\n\n" + text)
+    let asked = requests.compactMap { describe($0) }
+    if let first = asked.first {
+      parts.append("The user is being asked this, and has not answered yet:\n\n" + first)
+    }
+    if asked.count > 1 {
+      parts.append("Also waiting for them:\n\n" + asked.dropFirst().joined(separator: "\n\n"))
     }
     if !earlier.isEmpty {
       parts.append(
         "What was already said in this aside:\n\n"
           + earlier.map { "User: \($0.question)\n\nYou: \($0.answer)" }.joined(separator: "\n\n"))
     }
-    let asked = quote.map { ReplyQuote.compose($0, message: question) } ?? question
-    parts.append("The user's question:\n\n" + asked)
+    let text = quote.map { ReplyQuote.compose($0, message: question) } ?? question
+    parts.append("The user's question:\n\n" + text)
     return parts.joined(separator: "\n\n---\n\n")
   }
 

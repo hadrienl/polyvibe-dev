@@ -37,6 +37,10 @@ struct CodexAsideCommand: AsideCommand {
   var additionalEnvironment: [String: String] { [:] }
 
   func makeReader() -> any AsideOutputReading { CodexAsideReader() }
+
+  var notices: [String] {
+    ["Reading prompt from stdin...", "Reading additional input from stdin..."]
+  }
 }
 
 /// Codex tells its messages whole, one after the other.
@@ -57,6 +61,8 @@ struct CodexAsideReader: AsideOutputReading {
       return .answer(said.joined(separator: "\n\n"))
     case "turn.completed":
       return .finished
+    case "error":
+      return (record["message"] as? String).map { .problem($0) }
     case "turn.failed":
       return .failed((record["error"] as? [String: Any])?["message"] as? String)
     default:

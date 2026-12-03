@@ -109,6 +109,8 @@ public final class BrowserTabModel: NSObject, Identifiable {
   @ObservationIgnored var isAgentDriven: Bool {
     didSet { if isAgentDriven != oldValue { didChange?() } }
   }
+  /// Who drives the page: the session's agent, or its aside (#677).
+  @ObservationIgnored var driver: BrowserCaller = .agent
   /// The tab is a window a page of the agent's opened: its opener can still script it, so what it
   /// downloads or opens is asked even once the user has clicked in it (#241).
   let isOpenedByAgentPage: Bool
@@ -205,6 +207,7 @@ public final class BrowserTabModel: NSObject, Identifiable {
   /// window a page of the agent's opened, which that page can still script.
   func userDidInteract() {
     isAgentDriven = false
+    driver = .agent
   }
 
   /// A download or another application's address the page causes is asked.
