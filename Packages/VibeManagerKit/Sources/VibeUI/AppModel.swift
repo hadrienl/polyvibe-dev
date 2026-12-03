@@ -201,6 +201,9 @@ public final class AppModel {
   /// Settings › Backup Accounts (#600): the accounts a session goes on with when its own reaches
   /// its limit. In memory unless the composition sets one kept in the defaults.
   public var accountFallback = AccountFallbackModel()
+  /// The sessions that go on once their account's quota is back (#681). In memory unless the
+  /// composition sets one kept beside the store.
+  public var quotaResume = QuotaResumeModel()
   /// The agent's answers read aloud (#357). Set by the composition from macOS 15, which the voice
   /// model needs; `nil` before, and no answer offers to be read.
   public var readAloud: ReadAloudController? {
@@ -2074,6 +2077,7 @@ public final class AppModel {
     defer { restartingSessionIDs.remove(id) }
     // Whatever restarts it, the next process runs the build installed now.
     forgetAgentUpdate(id)
+    forgetQuotaWait(id)
 
     if !inBatch { restartFailure = nil }
     var result = SessionBatchItemResult.done
@@ -2402,6 +2406,7 @@ public final class AppModel {
     guard restartingSessionIDs.insert(id).inserted else { return }
     defer { restartingSessionIDs.remove(id) }
     forgetAgentUpdate(id)
+    forgetQuotaWait(id)
     // A switch the user did not make leaves the failure they may be reading where it is.
     if cause == nil { switchFailure = nil }
     switchBackOffers[id] = nil
@@ -2924,6 +2929,7 @@ public final class AppModel {
     // The wake-ups the coordinators asked for before the relaunch, once the agents left running
     // are adopted: a coordinator not running yet keeps its wake-up (#352).
     await startCoordination()
+    await startQuotaResume()
     // Once the sessions are read and the running agents adopted: a time missed while the
     // application was closed is caught up now, on what runs (#405).
     await startArchiveReports()

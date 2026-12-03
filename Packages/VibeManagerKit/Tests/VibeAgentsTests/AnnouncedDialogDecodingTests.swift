@@ -36,7 +36,9 @@ struct AnnouncedDialogDecodingTests {
       #expect(
         decoder.signal(for: notification(type, "Claude needs your permission"))
           == .dialogAnnounced(
-            AgentTerminalPrompt(kind: kind, message: "Claude needs your permission")))
+            AgentTerminalPrompt(
+              kind: kind, message: "Claude needs your permission",
+              error: type == "quota_auto_resume_stale" ? type : nil)))
     }
     #expect(
       decoder.signal(for: notification("idle_prompt", "Claude is waiting for your input"))

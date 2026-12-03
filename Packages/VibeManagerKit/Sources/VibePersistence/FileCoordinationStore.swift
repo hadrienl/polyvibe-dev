@@ -8,14 +8,15 @@ import VibeDomain
 /// A document that cannot be read is an empty one: it held a wake-up the coordinator can ask
 /// again. It is replaced at the next write.
 public actor FileCoordinationStore: CoordinationStore {
-  private let directory: URL
+  private let document: JSONDocument<[String: CoordinationWake]>
 
   public init(directory: URL) {
-    self.directory = directory
+    document = JSONDocument(
+      url: directory.appendingPathComponent("wakes.json", isDirectory: false))
   }
 
   public func wakes() -> [SessionID: CoordinationWake] {
-    let stored = read([String: CoordinationWake].self, from: wakesURL) ?? [:]
+    let stored = document.read() ?? [:]
     var wakes: [SessionID: CoordinationWake] = [:]
     for (key, wake) in stored {
       guard let uuid = UUID(uuidString: key) else { continue }
@@ -25,29 +26,9 @@ public actor FileCoordinationStore: CoordinationStore {
   }
 
   public func setWake(_ wake: CoordinationWake?, for coordinator: SessionID) {
-    var stored = read([String: CoordinationWake].self, from: wakesURL) ?? [:]
+    var stored = document.read() ?? [:]
     stored[coordinator.rawValue.uuidString] = wake
-    write(stored, to: wakesURL)
-  }
-
-  private nonisolated var wakesURL: URL {
-    directory.appendingPathComponent("wakes.json", isDirectory: false)
-  }
-
-  private func read<Value: Decodable>(_ type: Value.Type, from url: URL) -> Value? {
-    guard let data = try? Data(contentsOf: url) else { return nil }
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    return try? decoder.decode(type, from: data)
-  }
-
-  private func write<Value: Encodable>(_ value: Value, to url: URL) {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    encoder.dateEncodingStrategy = .iso8601
-    guard let data = try? encoder.encode(value) else { return }
-    // A lost write costs a wake-up the coordinator can ask again.
-    try? AtomicFileWriter.write(data, to: url)
+    document.write(stored)
   }
 }
 

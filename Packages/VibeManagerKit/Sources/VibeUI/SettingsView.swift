@@ -429,7 +429,8 @@ struct SettingsPageView: View {
     case .backupAccounts:
       if let usage = model.usage {
         BackupAccountsSettingsView(
-          fallback: model.accountFallback, accounts: usage.quotas.accounts,
+          fallback: model.accountFallback, resume: model.quotaResume,
+          accounts: usage.quotas.accounts,
           isTrackingEnabled: usage.isTrackingEnabled)
       }
     case .worktrees:

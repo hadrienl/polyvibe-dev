@@ -418,6 +418,10 @@ public final class ConversationModel {
   @ObservationIgnored public var restartForUpdate: ((Bool) -> Void)?
   /// Drops the restart waiting for the agent to be done.
   @ObservationIgnored public var closeUpdateNotice: (() -> Void)?
+  /// When the session, stopped at its account's limit, goes on by itself (#681).
+  public var quotaResumesAt: Date?
+  /// Leaves the session stopped.
+  @ObservationIgnored public var cancelQuotaResume: (() -> Void)?
   /// The agent's sign-in expired, and where signing in again stands (#410).
   public var signIn: ConversationSignIn?
   @ObservationIgnored public var startSignIn: (() -> Void)?

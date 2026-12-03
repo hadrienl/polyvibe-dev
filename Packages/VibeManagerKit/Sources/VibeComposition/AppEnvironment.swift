@@ -570,6 +570,11 @@ public final class AppEnvironment {
     // The backup chain of #600, beside the other preferences.
     appModel.accountFallback = AccountFallbackModel(
       defaults: UserDefaults(suiteName: data.defaultsSuite))
+    // The sessions that wait for their account's quota (#681), kept beside the store.
+    appModel.quotaResume = QuotaResumeModel(
+      store: FileQuotaResumeStore(
+        directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true)),
+      defaults: UserDefaults(suiteName: data.defaultsSuite))
     // The composer's dictation (#340): Whisper on this Mac, its models beside this copy's data —
     // never in the bundle — and the choice of model and language in the user defaults.
     appModel.dictation = DictationController(

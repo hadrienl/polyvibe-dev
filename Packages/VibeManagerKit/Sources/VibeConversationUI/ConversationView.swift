@@ -487,6 +487,9 @@ public struct ConversationView: View {
       if let update = model.agentUpdate, model.composerState != .stopped {
         AgentUpdateNotice(model: model, update: update).modifier(StatusGlass())
       }
+      if let date = model.quotaResumesAt, model.composerState != .stopped {
+        QuotaResumeNotice(model: model, date: date).modifier(StatusGlass())
+      }
       if let signIn = model.signIn, model.composerState != .stopped {
         SignInNotice(model: model, signIn: signIn).modifier(StatusGlass())
       } else if let request = model.standaloneRequest {

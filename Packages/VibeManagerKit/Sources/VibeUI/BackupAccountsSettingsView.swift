@@ -6,6 +6,7 @@ import VibeApplication
 /// order, which the arrows change.
 struct BackupAccountsSettingsView: View {
   @Bindable var fallback: AccountFallbackModel
+  @Bindable var resume: QuotaResumeModel
   /// The accounts that can tell their quota, in the order of the agents.
   let accounts: [QuotaModel.Account]
   let isTrackingEnabled: Bool
@@ -53,6 +54,22 @@ struct BackupAccountsSettingsView: View {
             .foregroundStyle(.orange)
           }
         }
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      }
+      Section {
+        Toggle(isOn: $resume.isEnabled) {
+          Text(
+            "Resume sessions when the quota is back", bundle: .module,
+            comment: "A switch of Settings › Backup Accounts (#681).")
+        }
+        .accessibilityIdentifier("settings-quota-resume")
+      } footer: {
+        Text(
+          "A session stopped at its account's limit that no backup account took goes on by itself.",
+          bundle: .module,
+          comment: "Under the switch “Resume sessions when the quota is back”."
+        )
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
       }

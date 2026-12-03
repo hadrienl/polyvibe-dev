@@ -79,6 +79,7 @@ extension AppModel {
     }
     coordinationProcessEnded(id)
     forgetAgentUpdate(id)
+    forgetQuotaWait(id)
     sessionDidEnd(id, as: status, activity: nil, launchFailed: launchFailed)
   }
 
