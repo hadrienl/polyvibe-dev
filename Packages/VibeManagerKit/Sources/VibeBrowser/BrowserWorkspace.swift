@@ -34,6 +34,8 @@ public struct BrowserPermissionRequest: Identifiable, Hashable, Sendable {
   /// The key an "Always Allow" is kept under; `nil` where it cannot be offered.
   public let grantKey: String?
   public let expiresAt: Date
+  /// Who asks: the session's agent, or its aside (#677).
+  public var caller: BrowserCaller = .agent
 }
 
 /// Every session's web view, and what the agents do in them (#69).
@@ -87,6 +89,8 @@ public final class BrowserWorkspace {
   /// Names the sidebar's groups from their tabs, on this Mac (#666). `nil` — tests, a Mac without
   /// Apple Intelligence — leaves them « Group N ».
   @ObservationIgnored public var groupTitler: (any BrowserTabGroupTitler)?
+  /// What the group of the tabs an aside opens is named (#677), in the application's language.
+  @ObservationIgnored public var asideGroupName = "Aside"
 
   public init(
     stateStore: any BrowserStateStore = InMemoryBrowserStateStore(),
@@ -157,7 +161,8 @@ public final class BrowserWorkspace {
     let blank = await Self.blank(pages, probe)
     // A page closed, let go or given another web view meanwhile is not the one looked at.
     let leftWithKeyboard = pageLeftWithKeyboard
-    for (tab, webView) in blank where !tab.isClosed && tab.webView === webView && !tab.isAgentActing {
+    for (tab, webView) in blank where !tab.isClosed && tab.webView === webView && !tab.isAgentActing
+    {
       tab.replaceWebView()
     }
     pageLeftWithKeyboard = leftWithKeyboard
@@ -522,7 +527,8 @@ public final class BrowserWorkspace {
       id: UUID(), sessionID: id, tabID: tab.id, kind: kind,
       site: site ?? tab.origin?.description ?? tab.url.absoluteString, grantKey: grantKey,
       expiresAt: Date().addingTimeInterval(
-        TimeInterval(Self.permissionTimeout.components.seconds)))
+        TimeInterval(Self.permissionTimeout.components.seconds)),
+      caller: BrowserCaller.current)
     pendingRequests.append(request)
     // The session's web view comes forward with the question in it.
     if !(browsers[id]?.isVisible ?? false) { setVisible(true, for: id) }
@@ -541,6 +547,13 @@ public final class BrowserWorkspace {
   private func resolve(_ requestID: UUID, with outcome: AnswerOutcome) {
     pendingRequests.removeAll { $0.id == requestID }
     answers.removeValue(forKey: requestID)?.resume(returning: outcome)
+  }
+
+  /// What an aside waited for the user on goes with it (#677).
+  public func cancelAsideRequests(of id: SessionID) {
+    for request in pendingRequests where request.sessionID == id && request.caller == .aside {
+      resolve(request.id, with: .denied)
+    }
   }
 
   private func cancelRequests(of id: SessionID) {
