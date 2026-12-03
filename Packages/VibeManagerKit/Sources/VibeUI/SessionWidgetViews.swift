@@ -2,12 +2,6 @@ import SwiftUI
 import VibeConversationUI
 import VibeDomain
 
-/// A widget under its toolbar button: the same room for each.
-enum SessionWidgetSize {
-  static let width: CGFloat = 380
-  static let height: CGFloat = 440
-}
-
 /// What a widget is, and the session it is of, at the start of its popover's header.
 struct SessionWidgetTitle: View {
   let heading: Text

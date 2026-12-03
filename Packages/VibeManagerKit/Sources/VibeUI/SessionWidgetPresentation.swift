@@ -61,12 +61,29 @@ public class SessionWidgetPresentation {
   private let readPlacement: @MainActor () -> SessionWidgetPlacement
   private let keepPlacement: @MainActor (SessionWidgetPlacement) -> Void
 
+  private let readSize: @MainActor () -> SessionWidgetSize
+  private let keepSize: @MainActor (SessionWidgetSize) -> Void
+
   init(
     placement: @escaping @MainActor () -> SessionWidgetPlacement,
-    keep: @escaping @MainActor (SessionWidgetPlacement) -> Void
+    keep: @escaping @MainActor (SessionWidgetPlacement) -> Void,
+    size: @escaping @MainActor () -> SessionWidgetSize,
+    keepSize: @escaping @MainActor (SessionWidgetSize) -> Void
   ) {
     readPlacement = placement
     keepPlacement = keep
+    readSize = size
+    self.keepSize = keepSize
+  }
+
+  /// The size the user keeps the popover at.
+  var popoverSize: CGSize {
+    let size = readSize()
+    return CGSize(width: size.width, height: size.height)
+  }
+
+  func keepPopoverSize(_ size: CGSize) {
+    keepSize(SessionWidgetSize(width: size.width, height: size.height))
   }
 
   /// Where the user keeps the widget.

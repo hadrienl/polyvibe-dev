@@ -246,6 +246,18 @@ public final class WorkspaceLayoutController {
     updateIntent { $0.asidePlacement = placement }
   }
 
+  /// The sizes their popovers are kept at (#677).
+  public var notesPopoverSize: SessionWidgetSize { settings.notesPopoverSize }
+  public var asidePopoverSize: SessionWidgetSize { settings.asidePopoverSize }
+
+  public func setNotesPopoverSize(_ size: SessionWidgetSize) {
+    updateIntent { $0.notesPopoverSize = size }
+  }
+
+  public func setAsidePopoverSize(_ size: SessionWidgetSize) {
+    updateIntent { $0.asidePopoverSize = size }
+  }
+
   /// Folds the palette of pending requests into its count, or unfolds it (#40).
   public var isRequestPaletteCollapsed: Bool {
     settings.isRequestPaletteCollapsed

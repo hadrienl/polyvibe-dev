@@ -90,7 +90,8 @@ public final class AsideModel {
 public final class AsidePresentation: SessionWidgetPresentation {
   init(layout: WorkspaceLayoutController) {
     super.init(
-      placement: { layout.asidePlacement }, keep: { layout.setAsidePlacement($0) })
+      placement: { layout.asidePlacement }, keep: { layout.setAsidePlacement($0) },
+      size: { layout.asidePopoverSize }, keepSize: { layout.setAsidePopoverSize($0) })
   }
 }
 

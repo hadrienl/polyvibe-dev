@@ -70,7 +70,6 @@ struct NotesPopoverContent: View {
         session: session, document: document, notes: model.notes,
         ticketTitles: model.ticketTitles, leave: { model.leaveNotes() })
     }
-    .frame(width: SessionWidgetSize.width, height: SessionWidgetSize.height)
   }
 }
 

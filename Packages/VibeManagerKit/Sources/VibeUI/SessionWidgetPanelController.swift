@@ -110,7 +110,12 @@ public class SessionWidgetPanelController: NSObject, NSWindowDelegate {
     case .popover:
       toolbarPopover.anchor = presentation.anchor
       displayed = request
-      if !toolbarPopover.show(popoverContent(for: session)) {
+      if !toolbarPopover.show(
+        popoverContent(for: session),
+        sizing: ToolbarPopover.Sizing(size: presentation.popoverSize) { [weak presentation] in
+          presentation?.keepPopoverSize($0)
+        })
+      {
         displayed = nil
       }
     }

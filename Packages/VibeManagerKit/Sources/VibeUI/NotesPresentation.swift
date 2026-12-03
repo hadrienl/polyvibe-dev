@@ -8,7 +8,8 @@ import VibeDomain
 public final class NotesPresentation: SessionWidgetPresentation {
   init(layout: WorkspaceLayoutController, notes: NotesModel) {
     super.init(
-      placement: { layout.notesPlacement }, keep: { layout.setNotesPlacement($0) })
+      placement: { layout.notesPlacement }, keep: { layout.setNotesPlacement($0) },
+      size: { layout.notesPopoverSize }, keepSize: { layout.setNotesPopoverSize($0) })
     // Every keystroke is written already; what waits for its pause is written now, so that
     // nothing stays Edited once the notes are out of sight.
     putAway = { [notes] id in Task { await notes.flush(id) } }

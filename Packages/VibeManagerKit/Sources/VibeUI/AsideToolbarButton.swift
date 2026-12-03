@@ -80,7 +80,6 @@ struct AsidePopoverContent: View {
       .padding(.bottom, 6)
       AsideContent(model: model, session: session)
     }
-    .frame(width: SessionWidgetSize.width, height: SessionWidgetSize.height)
   }
 }
 

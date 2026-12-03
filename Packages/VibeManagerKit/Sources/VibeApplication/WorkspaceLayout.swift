@@ -42,6 +42,9 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
   public var notesPlacement: SessionWidgetPlacement
   /// Where the session's aside opens (#677), as the notes do.
   public var asidePlacement: SessionWidgetPlacement
+  /// The sizes the user keeps their popovers at.
+  public var notesPopoverSize: SessionWidgetSize
+  public var asidePopoverSize: SessionWidgetSize
 
   public init(
     selectedSessionID: SessionID? = nil,
@@ -55,7 +58,9 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
     isRequestPaletteCollapsed: Bool = false,
     collapsedCoordinators: Set<SessionID> = [],
     notesPlacement: SessionWidgetPlacement = .popover,
-    asidePlacement: SessionWidgetPlacement = .popover
+    asidePlacement: SessionWidgetPlacement = .popover,
+    notesPopoverSize: SessionWidgetSize = .standard,
+    asidePopoverSize: SessionWidgetSize = .standard
   ) {
     self.selectedSessionID = selectedSessionID
     self.isSidebarVisible = isSidebarVisible
@@ -69,6 +74,8 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
     self.collapsedCoordinators = collapsedCoordinators
     self.notesPlacement = notesPlacement
     self.asidePlacement = asidePlacement
+    self.notesPopoverSize = notesPopoverSize
+    self.asidePopoverSize = asidePopoverSize
   }
 
   /// The right column's keys — `isInspectorVisible`, `inspectorWidth`, `inspectorSections` and,
@@ -78,7 +85,8 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
     case selectedSessionID, isSidebarVisible, sidebarWidth
     case sessionFilter, browserWidth
     case sidebarMode, collapsedFolders, sessionPresentations
-    case isRequestPaletteCollapsed, collapsedCoordinators, notesPlacement, asidePlacement
+    case isRequestPaletteCollapsed, collapsedCoordinators, notesPlacement, asidePlacement,
+      notesPopoverSize, asidePopoverSize
   }
 
   /// Decoding routes through the designated initializer, so a width written by a future build,
@@ -108,7 +116,11 @@ public struct WorkspaceLayout: Equatable, Sendable, Codable {
       notesPlacement: (try? container.decodeIfPresent(
         SessionWidgetPlacement.self, forKey: .notesPlacement)) ?? .popover,
       asidePlacement: (try? container.decodeIfPresent(
-        SessionWidgetPlacement.self, forKey: .asidePlacement)) ?? .popover
+        SessionWidgetPlacement.self, forKey: .asidePlacement)) ?? .popover,
+      notesPopoverSize: (try? container.decodeIfPresent(
+        SessionWidgetSize.self, forKey: .notesPopoverSize)) ?? .standard,
+      asidePopoverSize: (try? container.decodeIfPresent(
+        SessionWidgetSize.self, forKey: .asidePopoverSize)) ?? .standard
     )
   }
 }
@@ -179,6 +191,19 @@ public enum SessionWidgetPlacement: String, Codable, Equatable, Sendable {
   case popover
   /// In a panel of its own, which stays open and follows the selection.
   case panel
+}
+
+/// The size of a widget's popover. The screen bounds it when it opens.
+public struct SessionWidgetSize: Codable, Equatable, Sendable {
+  public static let standard = SessionWidgetSize(width: 380, height: 440)
+
+  public let width: Double
+  public let height: Double
+
+  public init(width: Double, height: Double) {
+    self.width = width
+    self.height = height
+  }
 }
 
 /// Where the session's web view goes, once the window's width has had its say (#69).
