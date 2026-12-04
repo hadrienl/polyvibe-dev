@@ -88,6 +88,12 @@ struct SessionGroupHeader: View {
           .foregroundStyle(.secondary)
           .frame(minWidth: 20, minHeight: 20)
           .contentShape(Rectangle())
+          // Its tooltip's hover takes the click from the row's button behind: toggle here too,
+          // on the click that activates the window as well, as that button does.
+          .onTapGesture {
+            if !isRenaming, model.canFold { toggleGroup() }
+          }
+          .modifier(TakesActivatingClick())
           .instantTooltip(countHelp)
         HStack(spacing: 6) {
           if let folder = group.id, let usage = model.usage {
@@ -423,6 +429,17 @@ struct SessionGroupHeader: View {
     case .active: return .accentColor
     case .attention: return .orange
     case .error: return .red
+    }
+  }
+}
+
+/// A gesture that takes the click activating its window too (macOS 15 on), as a button does.
+private struct TakesActivatingClick: ViewModifier {
+  func body(content: Content) -> some View {
+    if #available(macOS 15, *) {
+      content.allowsWindowActivationEvents(true)
+    } else {
+      content
     }
   }
 }
