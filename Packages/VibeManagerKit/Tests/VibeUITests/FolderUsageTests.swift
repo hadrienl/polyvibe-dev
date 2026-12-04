@@ -209,37 +209,62 @@ struct FolderUsageTests {
   }
 
   @Test(
-    "The shared figures fit the folder popover without a context section", arguments: ["en", "fr"])
+    "The folder popover shows the essentials, its details folded, and fits its width",
+    arguments: ["en", "fr"])
   func layout(language: String) throws {
     _ = NSApplication.shared
     let figures = SessionUsageLayoutTests.figures()
-    let content = FolderUsageContent(
-      result: UsageOverview.Folder(figures: figures, missingUsage: [SessionID()]),
-      sessions: [], membership: ProjectUsageMembership(ids: [SessionID()]),
-      isTrackingEnabled: false, hasTrackingGaps: true,
-      pricesFetchedAt: .now, agentNames: ["claude": "Claude Code"]
-    )
-    .environment(\.locale, Locale(identifier: language))
-    let host = NSHostingView(rootView: FolderUsagePopoverLayout { content }.lineLimit(1))
-    let reference = NSHostingView(
-      rootView: content.padding(14)
-        .frame(width: SessionUsagePopover.width).fixedSize(horizontal: false, vertical: true))
-    #expect(host.fittingSize.width <= SessionUsagePopover.width + 1)
-    // Test the production popover root, not just its inner figures. An unconstrained
-    // ScrollView in that root previously fitted into a tiny height and hid the figures.
-    #expect(host.fittingSize.height > 300)
-    #expect(abs(host.fittingSize.height - reference.fittingSize.height) < 1)
-    if let folder = ProcessInfo.processInfo.environment["VIBE_FOLDER_USAGE_SNAPSHOTS"] {
-      host.frame = NSRect(origin: .zero, size: host.fittingSize)
-      host.layoutSubtreeIfNeeded()
-      let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-      host.cacheDisplay(in: host.bounds, to: image)
-      let data = try #require(image.representation(using: .png, properties: [:]))
-      try data.write(
-        to: URL(fileURLWithPath: folder).appendingPathComponent("folder-\(language).png"))
+    func content(_ expanded: Set<FolderUsageSection>) -> some View {
+      FolderUsageContent(
+        result: UsageOverview.Folder(figures: figures, missingUsage: [SessionID()]),
+        sessions: [], membership: ProjectUsageMembership(ids: [SessionID()]),
+        isTrackingEnabled: false, hasTrackingGaps: true,
+        pricesFetchedAt: .now, agentNames: ["claude": "Claude Code"],
+        expanded: .constant(expanded)
+      )
+      .environment(\.locale, Locale(identifier: language))
     }
-
+    for (name, expanded) in [
+      ("folded", Set<FolderUsageSection>()), ("unfolded", Set(FolderUsageSection.allCases)),
+    ] {
+      let host = NSHostingView(
+        rootView: FolderUsagePopoverLayout { content(expanded) }.lineLimit(1))
+      let reference = NSHostingView(
+        rootView: content(expanded).padding(14)
+          .frame(width: SessionUsagePopover.width).fixedSize(horizontal: false, vertical: true))
+      #expect(host.fittingSize.width <= SessionUsagePopover.width + 1)
+      // The production root, not just its figures: a scroll view alone fitted NSPopover to a
+      // sliver. Below the cap, the content supplies the height.
+      #expect(host.fittingSize.height > 150)
+      #expect(
+        abs(
+          host.fittingSize.height
+            - min(reference.fittingSize.height, FolderUsagePopoverLayout<EmptyView>.maximumHeight))
+          < 1)
+      if let folder = ProcessInfo.processInfo.environment["VIBE_FOLDER_USAGE_SNAPSHOTS"] {
+        let shown = NSHostingView(
+          rootView: FolderUsagePopoverLayout { content(expanded) }
+            .background(Color(nsColor: .windowBackgroundColor)))
+        shown.frame = NSRect(origin: .zero, size: shown.fittingSize)
+        shown.layoutSubtreeIfNeeded()
+        let image = try #require(shown.bitmapImageRepForCachingDisplay(in: shown.bounds))
+        shown.cacheDisplay(in: shown.bounds, to: image)
+        let data = try #require(image.representation(using: .png, properties: [:]))
+        try data.write(
+          to: URL(fileURLWithPath: folder).appendingPathComponent("folder-\(language)-\(name).png"))
+      }
+    }
   }
+
+  @Test("A folder taller than the screen scrolls instead of growing past it")
+  func capsItsHeight() {
+    _ = NSApplication.shared
+    let host = NSHostingView(
+      rootView: FolderUsagePopoverLayout { Color.clear.frame(height: 5_000) })
+    #expect(
+      abs(host.fittingSize.height - FolderUsagePopoverLayout<EmptyView>.maximumHeight) < 1)
+  }
+
   private func pixels<Content: View>(_ host: NSHostingView<Content>) throws -> Data {
     host.frame = NSRect(origin: .zero, size: host.fittingSize)
     host.layoutSubtreeIfNeeded()
