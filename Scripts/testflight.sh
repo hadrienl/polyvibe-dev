@@ -16,6 +16,12 @@
 #   ASC_API_KEY_ID, ASC_API_ISSUER_ID
 # By hand, without them, Xcode's signed-in account does the same.
 #
+# The archive itself is signed with an "Apple Development" identity, which a new runner does not
+# have: Xcode creates one on the account each time, and its private key goes with the runner. With
+# the API key, the development certificates are listed before archiving, and those that appeared
+# since are revoked on the way out, whatever the outcome (Scripts/development-certificates.py,
+# #685); left there, they fill the account until Xcode refuses to archive.
+#
 # The team is `VIBE_TEAM_ID`, or `DEVELOPMENT_TEAM` in Configuration/CompanionBase.xcconfig.
 
 set -euo pipefail
@@ -50,7 +56,22 @@ fi
 # 1. The API key, in a file removed on the way out.
 readonly work="$repository_root/build/testflight/$version"
 readonly secrets="$(mktemp -d)"
-trap 'rm -rf "$secrets"' EXIT
+readonly certificates_before="$secrets/certificates-before.txt"
+
+# Revokes the development certificates this run created, then removes the key. A failure here
+# leaves the upload as it was, but says so: the certificate stays on the account.
+clean_up() {
+  if [[ -f "$certificates_before" ]]; then
+    step "Revoking the development certificates created by this run"
+    ASC_API_KEY_PATH="$secrets/key.p8" ASC_API_KEY_ID="$ASC_API_KEY_ID" \
+      ASC_API_ISSUER_ID="$ASC_API_ISSUER_ID" \
+      python3 "$repository_root/Scripts/development-certificates.py" revoke-new \
+      "$certificates_before" \
+      || print -u2 "::warning::testflight: development certificates not revoked, see #685"
+  fi
+  rm -rf "$secrets"
+}
+trap clean_up EXIT
 authentication=()
 if [[ -n "${ASC_API_KEY_P8:-}" ]]; then
   [[ -n "${ASC_API_KEY_ID:-}" && -n "${ASC_API_ISSUER_ID:-}" ]] \
@@ -63,6 +84,13 @@ if [[ -n "${ASC_API_KEY_P8:-}" ]]; then
   )
 elif [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
   fail "ASC_API_KEY_P8 is not set"
+fi
+if (( ${#authentication} )); then
+  ASC_API_KEY_PATH="$secrets/key.p8" ASC_API_KEY_ID="$ASC_API_KEY_ID" \
+    ASC_API_ISSUER_ID="$ASC_API_ISSUER_ID" \
+    python3 Scripts/development-certificates.py list > "$secrets/certificates.txt" \
+    || fail "could not list the team's development certificates"
+  mv "$secrets/certificates.txt" "$certificates_before"
 fi
 
 # 2. The version is the Mac's, without a candidate's suffix: iOS takes three numbers only. The
