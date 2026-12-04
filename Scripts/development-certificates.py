@@ -8,7 +8,7 @@ Left there, those certificates fill the account until Xcode refuses to create on
 lists the certificates before archiving and revokes, on the way out, those that appeared since:
 
   Scripts/development-certificates.py list > before.txt
-  Scripts/development-certificates.py revoke-new before.txt
+  Scripts/development-certificates.py revoke-new < before.txt
 
 It reads the key the script decoded, `ASC_API_KEY_PATH`, with `ASC_API_KEY_ID` and
 `ASC_API_ISSUER_ID`. Standard library only, and `openssl` for the ES256 signature.
@@ -116,9 +116,8 @@ def main(arguments):
     if arguments[:1] == ["list"] and len(arguments) == 1:
         for identifier in sorted(certificates(token())):
             print(identifier)
-    elif arguments[:1] == ["revoke-new"] and len(arguments) == 2:
-        with open(arguments[1]) as snapshot:
-            before = {line.strip() for line in snapshot if line.strip()}
+    elif arguments == ["revoke-new"]:
+        before = {line.strip() for line in sys.stdin if line.strip()}
         bearer = token()
         for identifier, name in sorted(certificates(bearer).items()):
             if identifier in before:
@@ -129,7 +128,7 @@ def main(arguments):
             request("DELETE", f"{API}/certificates/{identifier}", bearer)
             print(f"revoked {identifier} ({name})")
     else:
-        fail("usage: development-certificates.py list | revoke-new <snapshot>")
+        fail("usage: development-certificates.py list | revoke-new < snapshot")
 
 
 if __name__ == "__main__":

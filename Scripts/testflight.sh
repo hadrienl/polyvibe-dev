@@ -66,7 +66,7 @@ clean_up() {
     ASC_API_KEY_PATH="$secrets/key.p8" ASC_API_KEY_ID="$ASC_API_KEY_ID" \
       ASC_API_ISSUER_ID="$ASC_API_ISSUER_ID" \
       python3 "$repository_root/Scripts/development-certificates.py" revoke-new \
-      "$certificates_before" \
+      < "$certificates_before" \
       || print -u2 "::warning::testflight: development certificates not revoked, see #685"
   fi
   rm -rf "$secrets"
