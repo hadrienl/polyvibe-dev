@@ -88,6 +88,10 @@ struct SessionGroupHeader: View {
           .foregroundStyle(.secondary)
           .frame(minWidth: 20, minHeight: 20)
           .contentShape(Rectangle())
+          // Its tooltip's hover takes the click from the row's button behind: toggle here too.
+          .onTapGesture {
+            if !isRenaming, model.canFold { toggleGroup() }
+          }
           .instantTooltip(countHelp)
         HStack(spacing: 6) {
           if let folder = group.id, let usage = model.usage {
