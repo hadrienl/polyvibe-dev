@@ -26,6 +26,9 @@ import urllib.request
 
 API = "https://api.appstoreconnect.apple.com/v1"
 TYPES = "DEVELOPMENT,IOS_DEVELOPMENT"
+# What Xcode names a certificate it creates with an API key. A teammate's Xcode creating their own
+# during the run names it after them, and keeps it.
+CREATED_BY_API = "Created via API"
 
 
 def fail(message):
@@ -92,7 +95,7 @@ def certificates(bearer):
     query = urllib.parse.urlencode(
         {
             "filter[certificateType]": TYPES,
-            "fields[certificates]": "name,certificateType",
+            "fields[certificates]": "name,displayName,certificateType",
             "limit": 200,
         }
     )
@@ -101,7 +104,10 @@ def certificates(bearer):
     while url:
         page = request("GET", url, bearer)
         for certificate in page.get("data", []):
-            found[certificate["id"]] = certificate.get("attributes", {}).get("name", "")
+            attributes = certificate.get("attributes", {})
+            found[certificate["id"]] = " / ".join(
+                filter(None, (attributes.get("name"), attributes.get("displayName")))
+            )
         url = page.get("links", {}).get("next")
     return found
 
@@ -116,6 +122,9 @@ def main(arguments):
         bearer = token()
         for identifier, name in sorted(certificates(bearer).items()):
             if identifier in before:
+                continue
+            if CREATED_BY_API not in name:
+                print(f"kept {identifier} ({name}): not created with an API key", file=sys.stderr)
                 continue
             request("DELETE", f"{API}/certificates/{identifier}", bearer)
             print(f"revoked {identifier} ({name})")

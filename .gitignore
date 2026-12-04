@@ -10,3 +10,4 @@ xcuserdata/
 *.xcscmblueprint
 Configuration/Local.xcconfig
 *.profraw
+__pycache__/

@@ -72,6 +72,9 @@ clean_up() {
   rm -rf "$secrets"
 }
 trap clean_up EXIT
+# A cancelled job, or one past its timeout, gets INT then TERM: revoke all the same.
+trap 'clean_up; exit 130' INT
+trap 'clean_up; exit 143' TERM
 authentication=()
 if [[ -n "${ASC_API_KEY_P8:-}" ]]; then
   [[ -n "${ASC_API_KEY_ID:-}" && -n "${ASC_API_ISSUER_ID:-}" ]] \
