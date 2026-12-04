@@ -114,7 +114,29 @@ struct FolderUsageContent: View {
   let pricesFetchedAt: Date?
   let agentNames: [String: String]
   /// The sections unfolded, all folded at first.
-  var expanded: Binding<Set<FolderUsageSection>> = .constant([])
+  var expanded: Binding<Set<FolderUsageSection>>
+  /// Worked out once: the popover draws its content twice, once only to measure it.
+  private let modelRows: [ModelRow]
+  private let archivedCount: Int
+
+  init(
+    result: UsageOverview.Folder, sessions: [WorkSession], membership: ProjectUsageMembership,
+    isTrackingEnabled: Bool, hasTrackingGaps: Bool, pricesFetchedAt: Date?,
+    agentNames: [String: String], expanded: Binding<Set<FolderUsageSection>> = .constant([])
+  ) {
+    self.result = result
+    self.sessions = sessions
+    self.membership = membership
+    self.isTrackingEnabled = isTrackingEnabled
+    self.hasTrackingGaps = hasTrackingGaps
+    self.pricesFetchedAt = pricesFetchedAt
+    self.agentNames = agentNames
+    self.expanded = expanded
+    modelRows = Self.modelRows(of: result.figures)
+    archivedCount =
+      sessions.lazy
+      .filter { membership.ids.contains($0.id) && $0.status == .archived }.count
+  }
 
   @Environment(\.locale) private var locale
 
@@ -125,9 +147,9 @@ struct FolderUsageContent: View {
       essentials
       Divider().padding(.vertical, 2)
       if figures.total.hasReportedTokens, !modelRows.isEmpty {
-        disclosure(.costByModel, summary: modelRows.count.formatted()) { costByModel }
+        disclosure(.costByModel, summary: number(modelRows.count)) { costByModel }
       }
-      disclosure(.runs, summary: figures.total.runs.total.formatted()) {
+      disclosure(.runs, summary: number(figures.total.runs.total)) {
         // The section names them: a part per line, without its label again.
         VStack(alignment: .leading, spacing: 2) {
           ForEach(
@@ -172,10 +194,31 @@ struct FolderUsageContent: View {
         value: UsagePresentation.unavailable(.noTranscript, locale: locale),
         help: UsagePresentation.costExplanation)
     }
+    // What makes the total incomplete stays beside it, never folded away.
     if !result.missingUsage.isEmpty {
       Text("Some sessions have no recorded usage. The total may be incomplete.", bundle: .module)
         .font(.caption).foregroundStyle(Color.usageWarning)
         .fixedSize(horizontal: false, vertical: true)
+    }
+    if figures.total.hasReportedTokens, figures.cost.hasPrice, !figures.cost.unpriced.isEmpty {
+      caption(UsagePresentation.unpricedModelsLeftOut(locale: locale))
+        .foregroundStyle(Color.usageWarning)
+    }
+    if hasTrackingGaps {
+      caption(
+        String(
+          localized: LocalizedStringResource(
+            "Usage tracking was interrupted. Only recorded usage is included.", locale: locale,
+            bundle: .module)))
+    }
+    if !membership.uncertain.isEmpty {
+      caption(
+        String(
+          localized: LocalizedStringResource(
+            "Some session links are missing or cyclic. Their own folders are used.",
+            locale: locale, bundle: .module))
+      )
+      .foregroundStyle(Color.usageWarning)
     }
     if !isTrackingEnabled {
       caption(UsagePresentation.unavailable(.trackingOff, locale: locale))
@@ -193,9 +236,8 @@ struct FolderUsageContent: View {
 
   /// “460 · 335 archived”, or the count alone when none is archived.
   private var sessionsValue: String {
-    let count = membership.ids.count.formatted()
-    let archived = sessions.filter { membership.ids.contains($0.id) && $0.status == .archived }
-      .count
+    let count = number(membership.ids.count)
+    let archived = archivedCount
     guard archived > 0 else { return count }
     return count + " · "
       + String(
@@ -207,8 +249,10 @@ struct FolderUsageContent: View {
   // MARK: Details
 
   /// The models that reported tokens, the dearest first and those without a price last.
-  private var modelRows: [(row: UsageRow, key: UsageModelKey, price: Decimal?)] {
-    figures.models.compactMap { row in
+  typealias ModelRow = (row: UsageRow, key: UsageModelKey, price: Decimal?)
+
+  private static func modelRows(of figures: SessionUsage) -> [ModelRow] {
+    figures.models.compactMap { row -> ModelRow? in
       guard case .model(let providerID, let model) = row.key, !row.tokens.isZero else {
         return nil
       }
@@ -228,10 +272,6 @@ struct FolderUsageContent: View {
           partPerLine: false, font: .caption
         )
         .foregroundStyle(entry.price == nil ? Color.usageWarning : Color.secondary)
-      }
-      if figures.cost.hasPrice, !figures.cost.unpriced.isEmpty {
-        caption(UsagePresentation.unpricedModelsLeftOut(locale: locale))
-          .foregroundStyle(Color.usageWarning)
       }
     }
   }
@@ -260,12 +300,12 @@ struct FolderUsageContent: View {
           LocalizedStringResource(
             "Responses", bundle: .module,
             comment: "A session's usage: how many answers the agent wrote.")),
-        value: figures.total.responses.formatted())
+        value: number(figures.total.responses))
       if let missing = figures.transcriptMissingSince {
         caption(
           String(
             localized: LocalizedStringResource(
-              "A transcript is no longer found; what it reported until \(missing.formatted(date: .abbreviated, time: .shortened)) is kept.",
+              "A transcript is no longer found; what it reported until \(missing.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))) is kept.",
               locale: locale, bundle: .module, comment: "A date and time.")))
       }
     }
@@ -275,15 +315,6 @@ struct FolderUsageContent: View {
     VStack(alignment: .leading, spacing: 4) {
       Text("All time", bundle: .module).font(.caption.weight(.semibold))
       Text("Includes subfolders, worktrees, delegated and archived sessions.", bundle: .module)
-      if !membership.uncertain.isEmpty {
-        Text(
-          "Some session links are missing or cyclic. Their own folders are used.", bundle: .module
-        )
-        .foregroundStyle(Color.usageWarning)
-      }
-      if hasTrackingGaps {
-        Text("Usage tracking was interrupted. Only recorded usage is included.", bundle: .module)
-      }
       Text(
         "Usage follows the sessions’ current project. Deleted sessions cannot be attributed to a folder.",
         bundle: .module)
@@ -322,6 +353,10 @@ struct FolderUsageContent: View {
           }
         }),
       content: content)
+  }
+
+  private func number(_ value: Int) -> String {
+    value.formatted(.number.locale(locale))
   }
 
   private func caption(_ text: String) -> some View {
@@ -422,9 +457,11 @@ struct FolderUsageDisclosure<Content: View>: View {
 struct FolderUsagePopoverLayout<Content: View>: View {
   @ViewBuilder var content: () -> Content
 
-  /// The tallest the popover grows before scrolling.
-  static var maximumHeight: CGFloat {
-    min(640, max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 160))
+  /// The tallest the popover grows before scrolling: on the screen of the window whose sidebar
+  /// was clicked, never taller than that screen.
+  @MainActor static var maximumHeight: CGFloat {
+    let screen = (NSApp?.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? 800
+    return min(640, max(min(320, screen), screen - 160))
   }
 
   var body: some View {
