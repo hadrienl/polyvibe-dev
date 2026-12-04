@@ -99,7 +99,8 @@ final class SmokeTests: XCTestCase {
   }
 
   /// The ring, shown while the header is hovered: the first of its three trailing buttons, 20
-  /// points each and 6 apart. No element of its own: its place in the header's.
+  /// points each and 6 apart. No element of its own: its place in the header's. Assumes no status
+  /// symbol after them, as for the test's sessions: one would move the ring 20 points left.
   private func clickFolderUsage(of header: XCUIElement) {
     header.hover()
     Thread.sleep(forTimeInterval: 0.5)
