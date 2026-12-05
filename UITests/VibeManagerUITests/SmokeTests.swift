@@ -161,23 +161,29 @@ final class SmokeTests: XCTestCase {
       }
       XCTAssertTrue(header.waitForExistence(timeout: 10))
       clickFolderUsage(of: header)
+      // The scope is folded away with the other details (#673): its section opens it.
+      let about = app.descendants(matching: .any)
+        .matching(NSPredicate(format: "label == %@", "About these figures")).firstMatch
+      XCTAssertTrue(about.waitForExistence(timeout: 10))
       let scope = app.staticTexts[
         "Includes subfolders, worktrees, delegated and archived sessions."]
-      XCTAssertTrue(scope.waitForExistence(timeout: 10))
+      XCTAssertFalse(scope.exists, "The details start folded")
+      about.click()
+      XCTAssertTrue(scope.waitForExistence(timeout: 5))
       XCTAssertTrue(app.staticTexts["All time"].exists)
       let screenshot = XCTAttachment(screenshot: app.screenshot())
       screenshot.name = "Folder usage — \(appearance)"
       screenshot.lifetime = .keepAlways
       add(screenshot)
       app.typeKey(.escape, modifierFlags: [])
-      XCTAssertTrue(scope.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(about.waitForNonExistence(timeout: 5))
       app.typeKey(.leftArrow, modifierFlags: [.command, .option, .control])
       XCTAssertTrue(sessionRows(in: app).firstMatch.waitForNonExistence(timeout: 5))
       XCTAssertTrue(header.exists, "Folding a folder must keep its header")
       clickFolderUsage(of: header)
-      XCTAssertTrue(scope.waitForExistence(timeout: 5))
+      XCTAssertTrue(about.waitForExistence(timeout: 5))
       app.typeKey(.escape, modifierFlags: [])
-      XCTAssertTrue(scope.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(about.waitForNonExistence(timeout: 5))
     }
   }
 
