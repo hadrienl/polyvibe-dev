@@ -13,7 +13,7 @@ public struct ConversationScrollState: Hashable, Sendable {
   public private(set) var unseenCount = 0
 
   /// How far from the end still counts as being there.
-  static let bottomTolerance = 24.0
+  public static let bottomTolerance = 24.0
 
   public init() {}
 
@@ -38,15 +38,6 @@ public struct ConversationScrollState: Hashable, Sendable {
     if isFollowing { return true }
     unseenCount += count
     return false
-  }
-
-  /// How many entries a new copy of the conversation adds after the end of the previous one, for
-  /// a view that receives it whole (#699). None when the previous copy was empty — the first one
-  /// read is not news — nor when its last entry is gone: the conversation was reloaded, not added
-  /// to. Entries loaded above leave its last one last, and count for nothing either.
-  public static func entriesAppended<ID: Equatable>(from old: [ID], to new: [ID]) -> Int {
-    guard let last = old.last, let index = new.lastIndex(of: last) else { return 0 }
-    return new.count - index - 1
   }
 
   /// The reader asked to go to the end.

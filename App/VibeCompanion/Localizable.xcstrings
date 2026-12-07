@@ -2224,6 +2224,7 @@
       }
     },
     "%lld new messages" : {
+      "comment" : "Over the conversation, once the reader has scrolled up and messages arrived (#699).",
       "localizations" : {
         "ar" : {
           "variations" : {

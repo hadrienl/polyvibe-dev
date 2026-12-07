@@ -6,10 +6,14 @@ import SwiftUI
 ///
 /// An arrow alone while nothing arrived; the same button grows into « 3 new messages » once
 /// something did, rather than a second one appearing elsewhere.
+///
+/// A view of its own so that only it reads what it shows: the messages are not drawn again each
+/// time the reader leaves the end or comes back to it.
 struct JumpToBottomButton: View {
-  let state: ConversationScrollState.JumpToBottom
-  let action: () -> Void
+  let following: ConversationFollowing
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private var state: ConversationScrollState.JumpToBottom { following.jumpToBottom }
 
   var body: some View {
     ZStack {
@@ -22,11 +26,13 @@ struct JumpToBottomButton: View {
   }
 
   private var button: some View {
-    Button(action: action) {
+    Button {
+      following.jumpToEnd()
+    } label: {
       HStack(spacing: 6) {
         Image(systemName: "arrow.down")
         if case .newMessages(let count) = state {
-          Text("\(count) new messages").lineLimit(1).fixedSize()
+          newMessages(count).lineLimit(1).fixedSize()
         }
       }
       .font(.footnote.weight(.semibold))
@@ -41,7 +47,7 @@ struct JumpToBottomButton: View {
   }
 
   private var name: Text {
-    if case .newMessages(let count) = state { return Text("\(count) new messages") }
+    if case .newMessages(let count) = state { return newMessages(count) }
     return Text(
       "Scroll to Bottom",
       comment:
@@ -49,24 +55,72 @@ struct JumpToBottomButton: View {
   }
 }
 
+private func newMessages(_ count: Int) -> Text {
+  Text(
+    "\(count) new messages",
+    comment: "Over the conversation, once the reader has scrolled up and messages arrived (#699).")
+}
+
 /// Where the end of the conversation is, as a jump to it aims: below the last entry's margin.
 enum ConversationEnd: Hashable {
   case id
 }
 
-/// What the conversation's scroll view says of its position, for following its end (#699).
-struct ScrollReading: Equatable {
-  /// How far the content is scrolled, from its top.
-  let offset: Double
-  /// How much content lies below what is visible over the composer.
-  let distanceToBottom: Double
+/// The following of the end of a conversation (#699), observed apart: the button reads what it
+/// shows, the conversation only when to go to the end.
+@MainActor @Observable
+final class ConversationFollowing {
+  /// What the button back to the end shows.
+  private(set) var jumpToBottom = ConversationScrollState.JumpToBottom.hidden
+  /// Bumped when the view should go to the end: a counter, so that twice in a row still moves.
+  private(set) var endRequest = EndRequest(count: 0, animated: false)
+  @ObservationIgnored private var follower = ConversationScrollFollower()
 
-  init(_ geometry: ScrollGeometry) {
-    offset = geometry.contentOffset.y
-    // The container is the size left between the insets (the bars, the composer): the content
-    // is at its end when its offset is its height less the top inset and that size.
-    distanceToBottom =
-      geometry.contentSize.height - geometry.contentInsets.top - geometry.containerSize.height
-      - geometry.contentOffset.y
+  struct EndRequest: Equatable {
+    var count: Int
+    /// Asked by the reader, rather than kept as the agent writes.
+    var animated: Bool
+  }
+
+  func read(_ geometry: ScrollGeometry) {
+    let reading = ConversationScrollFollower.Reading(
+      contentHeight: geometry.contentSize.height, topInset: geometry.contentInsets.top,
+      visibleHeight: geometry.containerSize.height, offset: geometry.contentOffset.y)
+    if follower.read(reading) { requestEnd(animated: false) }
+    publish()
+  }
+
+  func entriesChanged(previousLast: String?, entries: [String]) {
+    if follower.entriesChanged(previousLast: previousLast, entries: entries) {
+      requestEnd(animated: false)
+    }
+    publish()
+  }
+
+  /// The button, or a message sent: what the reader wrote is not counted as news.
+  func jumpToEnd() {
+    follower.jumpedToBottom()
+    requestEnd(animated: true)
+    publish()
+  }
+
+  func jumpedAway() {
+    follower.jumpedAway()
+    publish()
+  }
+
+  func jumpLanded() {
+    follower.jumpLanded()
+    publish()
+  }
+
+  private func requestEnd(animated: Bool) {
+    endRequest = EndRequest(count: endRequest.count + 1, animated: animated)
+  }
+
+  /// Read on every frame of a scroll: only a change should reach the button.
+  private func publish() {
+    let state = follower.state.jumpToBottom
+    if state != jumpToBottom { jumpToBottom = state }
   }
 }

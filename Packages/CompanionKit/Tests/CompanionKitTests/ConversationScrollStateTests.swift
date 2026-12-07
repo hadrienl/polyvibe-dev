@@ -63,20 +63,4 @@ struct ConversationScrollStateTests {
     #expect(state.jumpToBottom == .hidden)
   }
 
-  @Test("Entries added after the end are counted; a first copy, a reload or older ones are not")
-  func entriesAppended() {
-    #expect(
-      ConversationScrollState.entriesAppended(from: ["a", "b"], to: ["a", "b", "c", "d"]) == 2)
-    // The last entry updated in place, as a tool ends: nothing new.
-    #expect(ConversationScrollState.entriesAppended(from: ["a", "b"], to: ["a", "b"]) == 0)
-    // The first copy of the conversation is not news.
-    #expect(ConversationScrollState.entriesAppended(from: [String](), to: ["a", "b"]) == 0)
-    // Older entries loaded above.
-    #expect(ConversationScrollState.entriesAppended(from: ["b", "c"], to: ["a", "b", "c"]) == 0)
-    // The oldest ones dropped from a window that slides, one added at the end.
-    #expect(
-      ConversationScrollState.entriesAppended(from: ["a", "b", "c"], to: ["b", "c", "d"]) == 1)
-    // Reloaded: its last entry is gone.
-    #expect(ConversationScrollState.entriesAppended(from: ["a", "b"], to: ["x", "y", "z"]) == 0)
-  }
 }
