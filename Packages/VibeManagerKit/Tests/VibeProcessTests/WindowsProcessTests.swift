@@ -207,7 +207,7 @@
       await waitUntil("the grandchild is gone") { !isAlive(written.grandchild) }
     }
 
-    @Test("Killing the registered groups, as the application's exit does, kills each tree")
+    @Test("Closing a child's job, as the application's exit or crash does, kills its tree")
     func guardKillsTrees() async throws {
       let file = temporaryFile()
       defer { try? FileManager.default.removeItem(atPath: file) }
@@ -222,7 +222,9 @@
 
       await waitUntil("the command has written its pids") { writtenProcesses(file) != nil }
       let written = try #require(writtenProcesses(file))
-      ChildProcessGroupGuard.killRegisteredGroups()
+      // Not `killRegisteredGroups()`: it would kill the other tests' commands, which run alongside.
+      // Closing the only handle to the job is what the application's end does, however it ends.
+      ChildProcessGroupGuard.unregister(process.processIdentifier)
 
       await waitUntil("the command is gone") { !isAlive(written.parent) }
       await waitUntil("the grandchild is gone") { !isAlive(written.grandchild) }
