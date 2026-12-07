@@ -22,13 +22,19 @@ public struct AskAside {
   /// A folder per session, for what its asides write: kept while the session is, since the web
   /// view still shows it once the aside is erased.
   private let directory: URL
+  private let preferences: any AsidePreferences
+  private let prices: @Sendable () async -> ModelPriceList?
 
   public init(
     agents: any AgentProviderResolving, directory: URL,
+    preferences: any AsidePreferences = InMemoryAsidePreferences(),
+    prices: @escaping @Sendable () async -> ModelPriceList? = { nil },
     toolServers: @escaping @MainActor () -> [AgentToolServer] = { [] }
   ) {
     self.agents = agents
     self.directory = directory
+    self.preferences = preferences
+    self.prices = prices
     self.toolServers = toolServers
   }
 
@@ -61,15 +67,33 @@ public struct AskAside {
       throw AsideError.couldNotStart
     }
     let servers = toolServers()
+    let model = await model(for: agent, of: provider)
     return provider.asideAnswerer().answer(
       AsideRequest(
         conversationID: conversationID, workingDirectoryPath: workingDirectoryPath,
-        modelID: agent.modelID, effort: agent.effort,
+        modelID: model.id, effort: model.effort,
         prompt: AsidePrompt.text(
           question: question.text, quote: question.quote, pending: pending,
           earlier: question.earlier, workingDirectoryPath: workingDirectoryPath,
           artifactsDirectory: artifacts, hasWebView: !servers.isEmpty),
         artifactsDirectory: artifacts, toolServers: servers))
+  }
+
+  /// The model the user chose for this agent's asides. Only the session's own model keeps the
+  /// session's effort: a level of one model may mean nothing to another. Where nothing tells the
+  /// least expensive model, the session's answers.
+  private func model(
+    for agent: SessionAgentConfiguration, of provider: any AsideProviding
+  ) async -> (id: String?, effort: String?) {
+    switch preferences.model(for: AgentProviderID(agent.providerID)) {
+    case .session: return (agent.modelID, agent.effort)
+    case .model(let id): return (id, id == agent.modelID ? agent.effort : nil)
+    case .leastExpensive:
+      let id = await provider.leastExpensiveAsideModelID(
+        prices: await prices(), sessionModelID: agent.modelID)
+      guard let id else { return (agent.modelID, agent.effort) }
+      return (id, id == agent.modelID ? agent.effort : nil)
+    }
   }
 
   /// What the session's asides wrote goes with its web view.

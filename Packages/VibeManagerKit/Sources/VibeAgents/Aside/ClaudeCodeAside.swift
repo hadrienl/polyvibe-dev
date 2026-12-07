@@ -79,6 +79,11 @@ struct ClaudeCodeAsideReader: AsideOutputReading {
       current = ""
       return .answer(answer)
     case "result":
+      // A background task the session left unfinished is told first, in a turn of its own that
+      // says nothing: the answer follows it.
+      if (record["origin"] as? [String: Any])?["kind"] as? String == "task-notification" {
+        return nil
+      }
       let result = record["result"] as? String
       if record["is_error"] as? Bool == true || record["subtype"] as? String != "success" {
         let errors = (record["errors"] as? [String])?.joined(separator: "\n")
@@ -95,4 +100,10 @@ extension ClaudeCodeAgentProvider: AsideProviding {
   public func asideAnswerer() -> any AsideAnswering {
     CommandLineAsideAnswerer(provider: self, command: ClaudeCodeAsideCommand())
   }
+
+  /// The CLI's own name for its smallest model, which no price list has to know. It reads as much
+  /// as the larger ones: a fork of a long conversation fits.
+  public func leastExpensiveAsideModelID(
+    prices _: ModelPriceList?, sessionModelID _: String?
+  ) async -> String? { "haiku" }
 }

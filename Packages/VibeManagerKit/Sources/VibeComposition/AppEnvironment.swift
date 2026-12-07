@@ -246,6 +246,8 @@ public final class AppEnvironment {
         directory: data.store.deletingLastPathComponent()
           .appendingPathComponent("Prices", isDirectory: true)),
       bundled: FileModelPriceStore.bundled())
+    // The model each agent's asides are answered on: the least expensive unless chosen.
+    let asidePreferences = UserDefaultsAsidePreferences(suiteName: data.defaultsSuite)
     let usage = UsageService(
       recorder: usageRecorder,
       ledger: usageLedger,
@@ -539,6 +541,8 @@ public final class AppEnvironment {
       askAside: AskAside(
         agents: registry,
         directory: dataFolder.appendingPathComponent("Asides", isDirectory: true),
+        preferences: asidePreferences,
+        prices: { await modelPrices.current() },
         toolServers: { [browserSettings] in
           guard browserSettings.givesAgentsWebView, let bridge else { return [] }
           return [
@@ -547,6 +551,7 @@ public final class AppEnvironment {
               arguments: BrowserBridge.arguments(socketPath: socketPath, server: .browser))
           ]
         }),
+      asidePreferences: asidePreferences,
       beep: { NSSound.beep() }
     )
     // An aside's process speaks for its session on the web view's channel while it answers (#677).

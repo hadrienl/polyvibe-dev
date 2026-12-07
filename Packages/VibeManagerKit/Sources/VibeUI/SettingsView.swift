@@ -653,6 +653,13 @@ struct AgentSettingsPage: View {
             "Activity", bundle: .module, comment: "A section of an agent's page of the Settings.")
         }
       }
+      if model.asides.isOffered(by: agent.id) {
+        Section {
+          AsideModelRow(model: model, agent: agent)
+        } header: {
+          Text("Aside", bundle: .module, comment: "A section of an agent's page of the Settings.")
+        }
+      }
       // Only an agent whose conversation is resumed: a restart that starts another one is not
       // done behind the user's back (#409).
       if agent.capabilities.supportsResume {
@@ -1258,6 +1265,51 @@ private struct SetAsideCloseRow: View {
       Text("When a running session moves to To Do or Waiting", bundle: .module)
       Text("Moving a session to Done always closes it.", bundle: .module)
     }
+  }
+}
+
+/// The model an agent's asides are answered on: the least expensive, the session's, or one of
+/// its catalogue — and the one chosen, should the catalogue list it no longer.
+private struct AsideModelRow: View {
+  let model: AppModel
+  let agent: AgentDescriptor
+
+  private var models: [AgentModel] {
+    var models = model.agentChoices?.agents.first { $0.id == agent.id }?.models ?? []
+    if case .model(let id) = model.asides.modelChoice(for: agent.id),
+      !models.contains(where: { $0.id == id })
+    {
+      models.append(AgentModel(id: id, displayName: id))
+    }
+    return models
+  }
+
+  var body: some View {
+    Picker(
+      selection: Binding(
+        get: { model.asides.modelChoice(for: agent.id) },
+        set: { model.asides.setModelChoice($0, for: agent.id) })
+    ) {
+      Text("Least Expensive", bundle: .module, comment: "A choice of model for an agent's asides.")
+        .tag(AsideModelChoice.leastExpensive)
+      Text(
+        "Same as the Session", bundle: .module,
+        comment: "A choice of model for an agent's asides."
+      )
+      .tag(AsideModelChoice.session)
+      if !models.isEmpty {
+        Divider()
+        ForEach(models) { entry in
+          Text(verbatim: entry.displayName).tag(AsideModelChoice.model(entry.id))
+        }
+      }
+    } label: {
+      Text("Model", bundle: .module)
+      Text(
+        "Each question reads the whole conversation again, so a smaller model costs much less.",
+        bundle: .module, comment: "Under the choice of the model of an agent's asides.")
+    }
+    .accessibilityIdentifier("settings.aside.model")
   }
 }
 

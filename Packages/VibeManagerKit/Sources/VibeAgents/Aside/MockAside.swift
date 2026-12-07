@@ -14,4 +14,7 @@ public struct MockAsideAnswerer: AsideAnswering {
 
 extension MockAgentProvider: AsideProviding {
   public func asideAnswerer() -> any AsideAnswering { MockAsideAnswerer() }
+  public func leastExpensiveAsideModelID(
+    prices _: ModelPriceList?, sessionModelID _: String?
+  ) async -> String? { nil }
 }

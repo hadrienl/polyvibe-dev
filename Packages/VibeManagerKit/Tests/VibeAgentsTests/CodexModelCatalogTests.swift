@@ -36,6 +36,29 @@ struct CodexModelCatalogTests {
     #expect(models.allSatisfy { !$0.isDefault })
   }
 
+  @Test("An aside's models are listed ones that read as much as the session's (#692)")
+  func asideModels() async throws {
+    let (catalog, directory) = try catalog(
+      writing: """
+        {"models": [
+          {"slug": "big", "visibility": "list", "context_window": 500000},
+          {"slug": "wide", "visibility": "list", "context_window": 500000},
+          {"slug": "small", "visibility": "list", "context_window": 272000},
+          {"slug": "kept", "visibility": "hide", "context_window": 500000},
+          {"slug": "unknown", "visibility": "list"}
+        ]}
+        """
+    )
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    #expect(await catalog.asideModels(sessionModelID: "big").map(\.id) == ["big", "wide"])
+    #expect(
+      await catalog.asideModels(sessionModelID: "small").map(\.id) == ["big", "wide", "small"])
+    // The model of `config.toml`, or one the cache lost: as if it read the most.
+    #expect(await catalog.asideModels(sessionModelID: nil).map(\.id) == ["big", "wide"])
+    #expect(await catalog.asideModels(sessionModelID: "gone").map(\.id) == ["big", "wide"])
+  }
+
   @Test("A missing cache offers no model rather than a stale hard coded list")
   func missingCache() async throws {
     let (catalog, directory) = try catalog(writing: nil)
