@@ -102,6 +102,10 @@ jobs:
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
+      # The test product alone: `swift test` would also build every module declared, ported or not.
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --force-resolved-versions --build-system native --filter VibeProcessTests
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests
