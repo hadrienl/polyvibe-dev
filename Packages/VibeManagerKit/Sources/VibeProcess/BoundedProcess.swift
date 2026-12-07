@@ -1,5 +1,12 @@
-import Darwin
 import Foundation
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#elseif os(Windows)
+  import WinSDK
+#endif
 
 /// A short, non interactive command to run: a probe, `git`, `xcode-select`.
 ///
@@ -95,7 +102,7 @@ public struct BoundedProcessResult: Hashable, Sendable {
 
 public enum BoundedProcessError: Error, Hashable, Sendable {
   /// `posix_spawn` refused, with its error code: a missing or unrunnable executable, a missing
-  /// working directory, a process table full.
+  /// working directory, a process table full. On Windows, `CreateProcessW`'s `GetLastError()`.
   case launchFailed(code: Int32)
   case cancelled
 }
@@ -111,6 +118,10 @@ public enum BoundedProcessError: Error, Hashable, Sendable {
 ///
 /// `Process` is not used: it gives no control over the process group, leaks every descriptor the
 /// application has not marked close-on-exec, and only ever signals the one pid.
+///
+/// Linux launches the same way, with `posix_spawn`. Windows has no process group: each command is
+/// started suspended in a Job Object of its own, which kills every process in it once closed —
+/// the same guarantee (#485). See `BoundedProcess+Windows.swift`.
 public enum BoundedProcess {
   public static let defaultOutputByteLimit = 1 << 20
 
@@ -143,48 +154,38 @@ public enum BoundedProcess {
   ) throws -> BoundedProcessResult {
     guard !handle.isCancelled else { throw BoundedProcessError.cancelled }
 
-    var output: [Int32] = [-1, -1]
-    var errors: [Int32] = [-1, -1]
-    guard pipe(&output) == 0 else { throw BoundedProcessError.launchFailed(code: errno) }
-    guard pipe(&errors) == 0 else {
-      let code = errno
-      close(output[0])
-      close(output[1])
-      throw BoundedProcessError.launchFailed(code: code)
-    }
-    var input: [Int32] = [-1, -1]
-    if request.standardInput != nil, pipe(&input) != 0 {
-      let code = errno
-      for descriptor in output + errors { close(descriptor) }
-      throw BoundedProcessError.launchFailed(code: code)
-    }
-    for descriptor in output + errors + input where descriptor >= 0 {
-      _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
-    }
+    let pipes = try Pipes.make(request.standardInput == nil ? 2 : 3)
+    let output = pipes[0]
+    let errors = pipes[1]
+    let input = pipes.count > 2 ? pipes[2] : nil
 
-    let processIdentifier: pid_t
+    let child: SpawnedChild
     do {
-      processIdentifier = try spawn(
-        request, input: input[0] >= 0 ? input[0] : nil, output: output[1], error: errors[1])
+      child = try spawn(
+        path: request.executablePath, arguments: request.arguments,
+        environment: request.environment, workingDirectoryPath: request.workingDirectoryPath,
+        input: input?.read, output: output.write, error: errors.write)
     } catch {
-      for descriptor in output + errors + input where descriptor >= 0 { close(descriptor) }
+      Pipes.close(pipes)
       throw error
     }
-    close(output[1])
-    close(errors[1])
-    let writer = request.standardInput.map { InputWriter(descriptor: input[1], input: $0) }
-    if input[0] >= 0 { close(input[0]) }
+    Pipes.closeEnd(output.write)
+    Pipes.closeEnd(errors.write)
+    let writer = input.flatMap { input in
+      request.standardInput.map { InputWriter(end: input.write, input: $0) }
+    }
+    if let input { Pipes.closeEnd(input.read) }
 
-    // The child leads its group: the group identifier is its process identifier.
-    let group = processIdentifier
-    ChildProcessGroupGuard.register(group)
+    // The child leads its group: the group identifier is its process identifier. `spawn`
+    // registered it with `ChildProcessGroupGuard`.
+    let group = child.processIdentifier
     // A cancellation that arrived while spawning is applied here.
     handle.adopt(group)
     // Once this returns, a late cancellation must not signal a number another group may have.
     defer { handle.release() }
 
     let reader = OutputReader(
-      descriptors: [output[0], errors[0]], limit: max(0, request.outputByteLimit))
+      ends: [output.read, errors.read], limit: max(0, request.outputByteLimit))
     reader.watchStandardOutput = writer.map { writer in { writer.outputGrew(to: $0) } }
     reader.start()
     writer?.start()
@@ -192,7 +193,7 @@ public enum BoundedProcess {
     defer { writer?.close() }
 
     // The group stays registered until the child is reaped, whenever that is.
-    let exit = ExitWaiter(processIdentifier: processIdentifier) {
+    let exit = ExitWaiter(child: child) {
       ChildProcessGroupGuard.unregister(group)
     }
     exit.start()
@@ -215,7 +216,6 @@ public enum BoundedProcess {
     // A process that left the group — a daemon that called `setsid` — may still hold a pipe. It is
     // not waited for.
     let streams = reader.finish(within: handle.grace)
-    for descriptor in [output[0], errors[0]] { close(descriptor) }
 
     let termination: BoundedProcessResult.Termination
     if timedOut {
@@ -231,96 +231,130 @@ public enum BoundedProcess {
     )
   }
 
-  private static func spawn(
-    _ request: BoundedProcessRequest,
-    input: Int32?,
-    output: Int32,
-    error: Int32
-  ) throws -> pid_t {
-    try spawn(
-      path: request.executablePath, arguments: request.arguments,
-      environment: request.environment, workingDirectoryPath: request.workingDirectoryPath,
-      input: input, output: output, error: error)
-  }
-
-  /// The launch every child of `VibeProcess` shares: `BoundedProcess`'s commands and
-  /// `StreamingProcess`'s. A `nil` input or error is `/dev/null`.
-  static func spawn(
-    path: String,
-    arguments: [String],
-    environment: [String: String],
-    workingDirectoryPath: String?,
-    input: Int32?,
-    output: Int32,
-    error: Int32?
-  ) throws -> pid_t {
-    // The posix_spawn family returns its error code and leaves errno alone.
-    var fileActions: posix_spawn_file_actions_t?
-    var result = posix_spawn_file_actions_init(&fileActions)
-    guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
-    defer { posix_spawn_file_actions_destroy(&fileActions) }
-
-    if let input {
-      result = posix_spawn_file_actions_adddup2(&fileActions, input, 0)
-    } else {
-      result = posix_spawn_file_actions_addopen(&fileActions, 0, "/dev/null", O_RDONLY, 0)
-    }
-    guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
-    result = posix_spawn_file_actions_adddup2(&fileActions, output, 1)
-    guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
-    if let error {
-      result = posix_spawn_file_actions_adddup2(&fileActions, error, 2)
-    } else {
-      result = posix_spawn_file_actions_addopen(&fileActions, 2, "/dev/null", O_WRONLY, 0)
-    }
-    guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
-    if let directory = workingDirectoryPath {
-      result = posix_spawn_file_actions_addchdir_np(&fileActions, directory)
-      guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
-    }
-
-    var attributes: posix_spawnattr_t?
-    result = posix_spawnattr_init(&attributes)
-    guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
-    defer { posix_spawnattr_destroy(&attributes) }
-
-    var defaultedSignals = sigset_t()
-    sigfillset(&defaultedSignals)
-    posix_spawnattr_setsigdefault(&attributes, &defaultedSignals)
-    var unblockedSignals = sigset_t()
-    sigemptyset(&unblockedSignals)
-    posix_spawnattr_setsigmask(&attributes, &unblockedSignals)
-    // A group of its own, led by the child: 0 names the child's pid. Not a session — these
-    // commands have no terminal, and must not get one by opening a tty.
-    posix_spawnattr_setpgroup(&attributes, 0)
-    let flags =
-      POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
-      | POSIX_SPAWN_SETSIGMASK
-    posix_spawnattr_setflags(&attributes, Int16(flags))
-
-    let arguments = [path] + arguments
-    let environment = environment.map { "\($0.key)=\($0.value)" }.sorted()
-
-    var processIdentifier: pid_t = 0
-    result = withCStrings(arguments) { argv in
-      withCStrings(environment) { envp in
-        posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv, envp)
+  /// Waits for the child to leave, however long that takes, and reaps it.
+  static func waitForExit(_ child: SpawnedChild) -> BoundedProcessResult.Termination {
+    #if os(Windows)
+      _ = WaitForSingleObject(child.process, INFINITE)
+      var code: DWORD = 0
+      _ = GetExitCodeProcess(child.process, &code)
+      _ = CloseHandle(child.process)
+      return .exited(Int32(bitPattern: code))
+    #else
+      var status: Int32 = 0
+      while waitpid(child.processIdentifier, &status, 0) == -1, errno == EINTR {}
+      // WIFEXITED / WTERMSIG are macros Swift does not import.
+      let signal = status & 0x7f
+      if signal == 0 {
+        return .exited((status >> 8) & 0xff)
       }
-    }
-    guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
-    return processIdentifier
+      return .signalled(signal)
+    #endif
   }
 
-  /// `SIGTERM` to the group, then `SIGKILL` to whatever is left after `grace`.
+  #if !os(Windows)
+    /// The launch every child of `VibeProcess` shares: `BoundedProcess`'s commands and
+    /// `StreamingProcess`'s. A `nil` input or error is `/dev/null`. The child leads a process group of
+    /// its own, registered with `ChildProcessGroupGuard` before this returns.
+    static func spawn(
+      path: String,
+      arguments: [String],
+      environment: [String: String],
+      workingDirectoryPath: String?,
+      input: Int32?,
+      output: Int32,
+      error: Int32?
+    ) throws -> SpawnedChild {
+      // The posix_spawn family returns its error code and leaves errno alone.
+      #if canImport(Darwin)
+        var fileActions: posix_spawn_file_actions_t?
+      #else
+        var fileActions = posix_spawn_file_actions_t()
+      #endif
+      var result = posix_spawn_file_actions_init(&fileActions)
+      guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      defer { posix_spawn_file_actions_destroy(&fileActions) }
+
+      if let input {
+        result = posix_spawn_file_actions_adddup2(&fileActions, input, 0)
+      } else {
+        result = posix_spawn_file_actions_addopen(&fileActions, 0, "/dev/null", O_RDONLY, 0)
+      }
+      guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      result = posix_spawn_file_actions_adddup2(&fileActions, output, 1)
+      guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      if let error {
+        result = posix_spawn_file_actions_adddup2(&fileActions, error, 2)
+      } else {
+        result = posix_spawn_file_actions_addopen(&fileActions, 2, "/dev/null", O_WRONLY, 0)
+      }
+      guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      if let directory = workingDirectoryPath {
+        result = posix_spawn_file_actions_addchdir_np(&fileActions, directory)
+        guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      }
+      #if !canImport(Darwin)
+        // Linux has no `POSIX_SPAWN_CLOEXEC_DEFAULT`: every descriptor but the three is closed here.
+        result = posix_spawn_file_actions_addclosefrom_np(&fileActions, 3)
+        guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      #endif
+
+      #if canImport(Darwin)
+        var attributes: posix_spawnattr_t?
+      #else
+        var attributes = posix_spawnattr_t()
+      #endif
+      result = posix_spawnattr_init(&attributes)
+      guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      defer { posix_spawnattr_destroy(&attributes) }
+
+      var defaultedSignals = sigset_t()
+      sigfillset(&defaultedSignals)
+      posix_spawnattr_setsigdefault(&attributes, &defaultedSignals)
+      var unblockedSignals = sigset_t()
+      sigemptyset(&unblockedSignals)
+      posix_spawnattr_setsigmask(&attributes, &unblockedSignals)
+      // A group of its own, led by the child: 0 names the child's pid. Not a session — these
+      // commands have no terminal, and must not get one by opening a tty.
+      posix_spawnattr_setpgroup(&attributes, 0)
+      #if canImport(Darwin)
+        let flags =
+          POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
+          | POSIX_SPAWN_SETSIGMASK
+      #else
+        let flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+      #endif
+      posix_spawnattr_setflags(&attributes, Int16(flags))
+
+      let arguments = [path] + arguments
+      let environment = environment.map { "\($0.key)=\($0.value)" }.sorted()
+
+      var processIdentifier: pid_t = 0
+      result = withCStrings(arguments) { argv in
+        withCStrings(environment) { envp in
+          posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv, envp)
+        }
+      }
+      guard result == 0 else { throw BoundedProcessError.launchFailed(code: result) }
+      ChildProcessGroupGuard.register(processIdentifier)
+      return SpawnedChild(processIdentifier: processIdentifier)
+    }
+  #endif
+
+  /// `SIGTERM` to the group, then `SIGKILL` to whatever is left after `grace`. On Windows, which has
+  /// no `SIGTERM` for a process without a window, the group's Job Object is terminated at once.
   static func terminateGroup(_ group: pid_t, grace: Double) {
-    guard group > 0, kill(-group, SIGTERM) == 0 else { return }
-    let deadline = Date().addingTimeInterval(grace)
-    while kill(-group, 0) == 0, Date() < deadline {
-      usleep(10_000)
-    }
-    if kill(-group, 0) == 0 {
-      kill(-group, SIGKILL)
-    }
+    #if os(Windows)
+      ChildProcessGroupGuard.terminate(group)
+    #else
+      guard group > 0, kill(-group, SIGTERM) == 0 else { return }
+      let deadline = Date().addingTimeInterval(grace)
+      while kill(-group, 0) == 0, Date() < deadline {
+        usleep(10_000)
+      }
+      if kill(-group, 0) == 0 {
+        kill(-group, SIGKILL)
+      }
+    #endif
   }
 }
 
@@ -362,21 +396,20 @@ private final class ProcessGroupHandle: @unchecked Sendable {
 
 /// Reaps the child on a thread of its own, so the caller can wait with a deadline.
 private final class ExitWaiter: @unchecked Sendable {
-  private let processIdentifier: pid_t
+  private let child: SpawnedChild
   private let onExit: @Sendable () -> Void
   private let exited = DispatchSemaphore(value: 0)
   private let lock = NSLock()
-  private var status: Int32 = 0
+  private var status: BoundedProcessResult.Termination = .exited(0)
 
-  init(processIdentifier: pid_t, onExit: @escaping @Sendable () -> Void) {
-    self.processIdentifier = processIdentifier
+  init(child: SpawnedChild, onExit: @escaping @Sendable () -> Void) {
+    self.child = child
     self.onExit = onExit
   }
 
   func start() {
     DispatchQueue.global(qos: .userInitiated).async {
-      var status: Int32 = 0
-      while waitpid(self.processIdentifier, &status, 0) == -1, errno == EINTR {}
+      let status = BoundedProcess.waitForExit(self.child)
       self.lock.withLock { self.status = status }
       self.onExit()
       self.exited.signal()
@@ -391,25 +424,20 @@ private final class ExitWaiter: @unchecked Sendable {
   }
 
   var termination: BoundedProcessResult.Termination {
-    let status = lock.withLock { self.status }
-    // WIFEXITED / WTERMSIG are macros Swift does not import.
-    let signal = status & 0x7f
-    if signal == 0 {
-      return .exited((status >> 8) & 0xff)
-    }
-    return .signalled(signal)
+    lock.withLock { status }
   }
 }
 
 /// Drains both pipes from one thread, so a command that fills one never waits on a reader blocked
-/// on the other.
+/// on the other. Windows cannot poll a pipe: each is drained by a thread of its own. Either way the
+/// reader closes its ends once it is done with them.
 private final class OutputReader: @unchecked Sendable {
   struct Streams {
     var data: [Data]
     var truncated: Bool
   }
 
-  private let descriptors: [Int32]
+  private let descriptors: [PipeEnd]
   private let limit: Int
   private let lock = NSLock()
   private var streams: Streams
@@ -418,52 +446,89 @@ private final class OutputReader: @unchecked Sendable {
   private var abandoned = false
   private let finished = DispatchSemaphore(value: 0)
 
-  init(descriptors: [Int32], limit: Int) {
+  init(ends descriptors: [PipeEnd], limit: Int) {
     self.descriptors = descriptors
     self.limit = limit
     streams = Streams(data: descriptors.map { _ in Data() }, truncated: false)
   }
 
   func start() {
-    DispatchQueue.global(qos: .userInitiated).async {
-      self.drain()
-      self.finished.signal()
-    }
+    #if os(Windows)
+      let drained = DispatchGroup()
+      for index in descriptors.indices {
+        drained.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+          self.drain(index)
+          Pipes.closeEnd(self.descriptors[index])
+          drained.leave()
+        }
+      }
+      drained.notify(queue: .global(qos: .userInitiated)) { self.finished.signal() }
+    #else
+      DispatchQueue.global(qos: .userInitiated).async {
+        self.drain()
+        for descriptor in self.descriptors { Pipes.closeEnd(descriptor) }
+        self.finished.signal()
+      }
+    #endif
   }
 
   /// What was read, once both streams ended or `seconds` passed.
   func finish(within seconds: Double) -> Streams {
     if finished.wait(timeout: .now() + seconds) == .timedOut {
       lock.withLock { abandoned = true }
-      finished.wait()
+      #if !os(Windows)
+        finished.wait()
+      #endif
+      // On Windows a thread blocked in `ReadFile` cannot be told to stop: it closes its end once
+      // whatever holds the pipe leaves, and what it reads by then is dropped.
     }
     return lock.withLock { streams }
   }
 
-  private func drain() {
-    var open = descriptors.map { _ in true }
-    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-    while open.contains(true) {
-      if lock.withLock({ abandoned }) { return }
-      var polled = descriptors.enumerated().map { index, descriptor in
-        pollfd(fd: open[index] ? descriptor : -1, events: Int16(POLLIN), revents: 0)
+  #if os(Windows)
+    private func drain(_ index: Int) {
+      var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+      while !lock.withLock({ abandoned }) {
+        var count: DWORD = 0
+        let read = buffer.withUnsafeMutableBytes { bytes in
+          ReadFile(descriptors[index], bytes.baseAddress, DWORD(bytes.count), &count, nil)
+        }
+        // A broken pipe is the end of the stream: every process that held it has left.
+        guard read.boolValue, count > 0 else { return }
+        append(buffer[0..<Int(count)], to: index)
       }
-      let ready = poll(&polled, nfds_t(polled.count), 50)
-      if ready < 0, errno != EINTR { return }
-      guard ready > 0 else { continue }
-      for index in polled.indices where open[index] && polled[index].revents != 0 {
-        let count = read(descriptors[index], &buffer, buffer.count)
-        if count > 0 {
-          append(buffer[0..<count], to: index)
-        } else if count == 0 || (errno != EINTR && errno != EAGAIN) {
-          open[index] = false
+    }
+  #else
+    private func drain() {
+      var open = descriptors.map { _ in true }
+      var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+      while open.contains(true) {
+        if lock.withLock({ abandoned }) { return }
+        var polled = descriptors.enumerated().map { index, descriptor in
+          pollfd(fd: open[index] ? descriptor : -1, events: Int16(POLLIN), revents: 0)
+        }
+        let ready = poll(&polled, nfds_t(polled.count), 50)
+        if ready < 0, errno != EINTR { return }
+        guard ready > 0 else { continue }
+        for index in polled.indices where open[index] && polled[index].revents != 0 {
+          let count = read(descriptors[index], &buffer, buffer.count)
+          if count > 0 {
+            append(buffer[0..<count], to: index)
+          } else if count == 0 || (errno != EINTR && errno != EAGAIN) {
+            open[index] = false
+          }
         }
       }
     }
-  }
+  #endif
 
   private func append(_ bytes: ArraySlice<UInt8>, to index: Int) {
     let grown = lock.withLock { () -> Data? in
+      #if os(Windows)
+        // A thread still reading after `finish` gave up on it adds nothing to what was returned.
+        guard !abandoned else { return nil }
+      #endif
       let room = limit - streams.data[index].count
       if bytes.count > room {
         streams.truncated = true
@@ -481,7 +546,7 @@ private final class OutputReader: @unchecked Sendable {
 /// only once it has written would otherwise block the writer — and closes it when it is done, or
 /// once the output holds what it waits for.
 private final class InputWriter: @unchecked Sendable {
-  private let descriptor: Int32
+  private let descriptor: PipeEnd
   private let input: BoundedProcessInput
   private let lock = NSLock()
   /// Someone asked for the input to be closed: the command ended, or has what it waits for.
@@ -493,12 +558,12 @@ private final class InputWriter: @unchecked Sendable {
   private var isWritten = false
   private var outputHasMarker = false
 
-  init(descriptor: Int32, input: BoundedProcessInput) {
+  init(end descriptor: PipeEnd, input: BoundedProcessInput) {
     self.descriptor = descriptor
     self.input = input
     // A command that exits without reading its input must cost an `EPIPE`, not a `SIGPIPE` that
     // would end the application.
-    _ = fcntl(descriptor, F_SETNOSIGPIPE, 1)
+    Pipes.preventBrokenPipeSignal(descriptor)
   }
 
   func start() {
@@ -509,11 +574,10 @@ private final class InputWriter: @unchecked Sendable {
       self.input.data.withUnsafeBytes { bytes in
         var offset = 0
         while offset < bytes.count, !self.lock.withLock({ self.isCloseRequested }) {
-          let written = write(self.descriptor, bytes.baseAddress! + offset, bytes.count - offset)
-          if written < 0 {
-            if errno == EINTR { continue }
-            break
-          }
+          guard
+            let written = Pipes.writeSome(
+              self.descriptor, bytes.baseAddress! + offset, bytes.count - offset)
+          else { break }
           offset += written
         }
       }
@@ -546,7 +610,7 @@ private final class InputWriter: @unchecked Sendable {
       isClosed = true
       return true
     }
-    if shouldClose { Darwin.close(descriptor) }
+    if shouldClose { Pipes.closeEnd(descriptor) }
   }
 }
 

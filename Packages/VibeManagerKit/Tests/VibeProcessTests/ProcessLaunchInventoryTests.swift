@@ -11,6 +11,8 @@ struct ProcessLaunchInventoryTests {
   private static let launchers: Set<String> = [
     // Probes, `git`, `xcode-select`: everything that is not a terminal.
     "Packages/VibeManagerKit/Sources/VibeProcess/BoundedProcess.swift",
+    // The same on Windows: `CreateProcessW`, the child suspended until it is in its Job Object.
+    "Packages/VibeManagerKit/Sources/VibeProcess/BoundedProcess+Windows.swift",
     // A terminal: a session of its own, on a pseudo terminal.
     "Packages/VibeManagerKit/Sources/VibeTerminal/PseudoTerminal.swift",
     // The terminal host, the application's own binary in a session of its own.
