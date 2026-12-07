@@ -81,6 +81,9 @@ public struct ConversationAppearance: Codable, Hashable, Sendable {
   public var showsDiffLineNumbers: Bool
   /// The whole conversation drawn small beside it, in place of the scroll bar (#567).
   public var showsOverview: Bool
+  /// The overview gives its room to what was said last, less and less to what is further back:
+  /// a very long conversation stays within reach where it is read.
+  public var compressesOlderOverview: Bool
   /// The kinds of key moments hidden, by their raw value (#572): the same for every session. A
   /// kind a later build knows is kept as it is.
   public var hiddenMomentKinds: Set<String>
@@ -107,6 +110,7 @@ public struct ConversationAppearance: Codable, Hashable, Sendable {
     wrapsCode: Bool = false,
     showsDiffLineNumbers: Bool = true,
     showsOverview: Bool = true,
+    compressesOlderOverview: Bool = true,
     hiddenMomentKinds: Set<String> = []
   ) {
     self.defaultPresentation = defaultPresentation
@@ -127,6 +131,7 @@ public struct ConversationAppearance: Codable, Hashable, Sendable {
     self.wrapsCode = wrapsCode
     self.showsDiffLineNumbers = showsDiffLineNumbers
     self.showsOverview = showsOverview
+    self.compressesOlderOverview = compressesOlderOverview
     self.hiddenMomentKinds = hiddenMomentKinds
   }
 
@@ -155,6 +160,8 @@ public struct ConversationAppearance: Codable, Hashable, Sendable {
       wrapsCode: value(.wrapsCode, fallback.wrapsCode),
       showsDiffLineNumbers: value(.showsDiffLineNumbers, fallback.showsDiffLineNumbers),
       showsOverview: value(.showsOverview, fallback.showsOverview),
+      compressesOlderOverview: value(
+        .compressesOlderOverview, fallback.compressesOlderOverview),
       hiddenMomentKinds: value(.hiddenMomentKinds, fallback.hiddenMomentKinds)
     )
   }

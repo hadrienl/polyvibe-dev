@@ -516,6 +516,12 @@ struct ConversationPreferencesTests {
     let hidden = try JSONDecoder().decode(
       ConversationAppearance.self, from: Data(#"{"showsOverview":false}"#.utf8))
     #expect(!hidden.showsOverview)
+    // Written before the overview's logarithmic scale existed: on, as for a new installation.
+    #expect(appearance.compressesOlderOverview)
+    #expect(hidden.compressesOlderOverview)
+    let even = try JSONDecoder().decode(
+      ConversationAppearance.self, from: Data(#"{"compressesOlderOverview":false}"#.utf8))
+    #expect(!even.compressesOlderOverview)
   }
 
   @Test("Every kind of moment is shown by default, and one a later build knows is kept (#572)")

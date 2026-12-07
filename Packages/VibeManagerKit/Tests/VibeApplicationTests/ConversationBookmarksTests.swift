@@ -170,10 +170,57 @@ struct ConversationOverviewLayoutTests {
   @Test("The whole conversation fits the overview, never drawn larger than a fifth")
   func scale() {
     let blocks = [Self.text("a", "x")]
-    #expect(Self.layout(blocks, measured: ["a": 10_000]).scale(forHeight: 500) == 0.05)
+    #expect(Self.layout(blocks, measured: ["a": 10_000]).scale(forHeight: 500) == .linear(0.05))
     #expect(
       Self.layout(blocks, measured: ["a": 100]).scale(forHeight: 500)
-        == ConversationOverviewLayout.maximumScale)
+        == .linear(ConversationOverviewLayout.maximumScale))
+  }
+
+  @Test("Logarithmic, a long conversation fits the overview, its latest part given most of it")
+  func logarithmicScale() {
+    let layout = Self.layout([Self.text("a", "x")], measured: ["a": 100_000])
+    let scale = layout.scale(forHeight: 500, logarithmic: true)
+    #expect(scale.isLogarithmic)
+    // The whole of it, from the overview's top to its foot.
+    #expect(abs(scale.y(of: 0)) < 0.001)
+    #expect(abs(scale.y(of: 100_000) - 500) < 0.001)
+    // Its latest tenth takes more than half of the overview, its first tenth a few points.
+    #expect(500 - scale.y(of: 90_000) > 250)
+    #expect(scale.y(of: 10_000) < 15)
+    // What was said last is drawn as a short conversation is, and less and less going back.
+    #expect(abs(scale.length(1, at: 99_999) - ConversationOverviewLayout.maximumScale) < 0.001)
+    #expect(scale.length(100, at: 50_000) > scale.length(100, at: 20_000))
+    // A point of the overview is the point of the conversation drawn there, past its ends too.
+    for y in [-500.0, 0, 1234, 50_000, 99_990, 100_000, 100_200] {
+      #expect(abs(scale.documentY(at: scale.y(of: y)) - y) < 0.01)
+    }
+  }
+
+  @Test("Logarithmic, a conversation that fits at a fifth is drawn as it was, from the top")
+  func logarithmicScaleOfShortConversation() {
+    let short = Self.layout([Self.text("a", "x")], measured: ["a": 100])
+    #expect(
+      short.scale(forHeight: 500, logarithmic: true)
+        == .linear(ConversationOverviewLayout.maximumScale))
+    #expect(
+      ConversationOverviewLayout().scale(forHeight: 500, logarithmic: true)
+        == .linear(ConversationOverviewLayout.maximumScale))
+    // Just too long to fit: hardly drawn otherwise, no jump as the conversation grows.
+    let longer = Self.layout([Self.text("a", "x")], measured: ["a": 2_510]).scale(
+      forHeight: 500, logarithmic: true)
+    #expect(longer.isLogarithmic)
+    #expect(abs(longer.y(of: 0)) < 0.001)
+    #expect(abs(longer.y(of: 1_255) - 250) < 2)
+  }
+
+  @Test("Logarithmic, moments far back share an icon that the latest ones each have")
+  func logarithmicClusters() {
+    let scale = Self.layout([Self.text("a", "x")], measured: ["a": 100_000]).scale(
+      forHeight: 500, logarithmic: true)
+    // A thousand points apart: together far back, apart at the end.
+    #expect(
+      ConversationOverviewLayout.clusters([1_000, 2_000, 98_000, 99_000], scale: scale)
+        == [0..<2, 2..<3, 3..<4])
   }
 
   @Test("Wide, the overview is no wider than its maximum, and the text does not move (#596)")
@@ -328,9 +375,9 @@ struct ConversationOverviewLayoutTests {
     // At a tenth: 0, 5, 12.9 and 13 points down, then 40 and 41.
     let tops = [0.0, 50, 129, 130, 400, 410]
     #expect(
-      ConversationOverviewLayout.clusters(tops, scale: 0.1) == [0..<3, 3..<4, 4..<6])
-    #expect(ConversationOverviewLayout.clusters(tops, scale: 1) == [0..<1, 1..<2, 2..<4, 4..<6])
-    #expect(ConversationOverviewLayout.clusters([], scale: 0.1).isEmpty)
-    #expect(ConversationOverviewLayout.clusters([7], scale: 0.1) == [0..<1])
+      ConversationOverviewLayout.clusters(tops, scale: .linear(0.1)) == [0..<3, 3..<4, 4..<6])
+    #expect(ConversationOverviewLayout.clusters(tops, scale: .linear(1)) == [0..<1, 1..<2, 2..<4, 4..<6])
+    #expect(ConversationOverviewLayout.clusters([], scale: .linear(0.1)).isEmpty)
+    #expect(ConversationOverviewLayout.clusters([7], scale: .linear(0.1)) == [0..<1])
   }
 }

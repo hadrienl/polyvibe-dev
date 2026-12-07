@@ -369,17 +369,17 @@ struct BookmarkTests {
     model.loadBookmarks(["m2"])
     let layout = Self.evenLayout(model)
     // Block 2 starts at 240 points: its line at 240 × 0.1 + 1.5.
-    let line = ConversationOverview.iconY(top: 240, scale: 0.1)
+    let line = ConversationOverview.iconY(top: 240, scale: .linear(0.1))
     for pointer in [line - 4, line, line + 4] {
       let found = ConversationOverview.cluster(
-        near: CGPoint(x: 40, y: pointer), moments: model.shownMoments, layout: layout, scale: 0.1)
+        near: CGPoint(x: 40, y: pointer), moments: model.shownMoments, layout: layout, scale: .linear(0.1))
       #expect(found?.moments == 0..<1)
       #expect(found?.y == line)
     }
     #expect(
       ConversationOverview.cluster(
         near: CGPoint(x: 40, y: line + 6), moments: model.shownMoments, layout: layout,
-        scale: 0.1) == nil)
+        scale: .linear(0.1)) == nil)
   }
 
   @Test(
@@ -389,19 +389,21 @@ struct BookmarkTests {
     model.loadBookmarks(["m2"])
     let before = Self.evenLayout(model)
     let moment = model.shownMoments[0].moment
-    func y(_ layout: ConversationOverviewLayout, scale: Double) -> Double? {
+    func y(_ layout: ConversationOverviewLayout, scale: ConversationOverviewLayout.Scale)
+      -> Double?
+    {
       ConversationOverview.cluster(
         starting: moment, moments: model.shownMoments, layout: layout, scale: scale)?.y
     }
-    #expect(y(before, scale: 0.1) == ConversationOverview.iconY(top: 240, scale: 0.1))
+    #expect(y(before, scale: .linear(0.1)) == ConversationOverview.iconY(top: 240, scale: .linear(0.1)))
     // The first row measured 200 points taller, as the wheel builds it: the icon moves down.
     let after = before.remeasured(
       Dictionary(uniqueKeysWithValues: model.blocks.map { ($0.id, $0.id == "m0" ? 300.0 : 100.0) }))
-    #expect(y(after, scale: 0.1) == ConversationOverview.iconY(top: 440, scale: 0.1))
+    #expect(y(after, scale: .linear(0.1)) == ConversationOverview.iconY(top: 440, scale: .linear(0.1)))
     // A longer conversation drawn smaller.
-    #expect(y(after, scale: 0.05) == ConversationOverview.iconY(top: 440, scale: 0.05))
+    #expect(y(after, scale: .linear(0.05)) == ConversationOverview.iconY(top: 440, scale: .linear(0.05)))
     model.toggleBookmark(model.blocks[2])
-    #expect(y(after, scale: 0.1) == nil)
+    #expect(y(after, scale: .linear(0.1)) == nil)
   }
 
   // MARK: - Moments (#572)
@@ -476,23 +478,55 @@ struct BookmarkTests {
     #expect(asked.first?.1 == false)
   }
 
+  @Test("The frame is taken in the conversation's points: the point taken stays under the pointer")
+  func frameTakenInConversationPoints() {
+    let layout = Self.evenLayout(Self.model(1000))
+    let scale = layout.scale(forHeight: 500, logarithmic: true)
+    #expect(scale.isLogarithmic)
+    // What is read, 800 points tall, at the conversation's end.
+    let top = layout.height - 800
+    let thumb = (top: scale.y(of: top), height: scale.length(800, at: top))
+    // Taken 300 points into what is read.
+    let y = scale.y(of: top + 300)
+    let grab = ConversationOverview.grab(at: y, thumb: thumb, readableHeight: 800, scale: scale)
+    #expect(abs(grab - 300) < 0.01)
+    // Dragged far back, where the frame is a few points tall: still 300 points into it.
+    let dragged = scale.documentY(at: 40) - grab
+    #expect(abs(scale.y(of: dragged + 300) - 40) < 0.01)
+    // Clicked anywhere else: what is read centred there.
+    #expect(
+      ConversationOverview.grab(at: 40, thumb: thumb, readableHeight: 800, scale: scale) == 400)
+    #expect(ConversationOverview.grab(at: 40, thumb: nil, readableHeight: 800, scale: scale) == 400)
+  }
+
+  @Test("The pointer on an icon that stands for many moments tells the first of them, and how many more")
+  func previewOfManyMoments() {
+    let model = Self.momentsModel()
+    let all = MomentPreviewContent(placed: model.shownMoments, model: model)
+    #expect(all.items.count == model.shownMoments.count)
+    #expect(all.more == 0)
+    let capped = MomentPreviewContent(placed: model.shownMoments, model: model, limit: 2)
+    #expect(capped.items == Array(all.items.prefix(2)))
+    #expect(capped.more == model.shownMoments.count - 2)
+  }
+
   @Test("Moments drawn close share an icon; the pointer on it finds them all")
   func clusterUnderThePointer() {
     let model = Self.momentsModel()
     let layout = Self.evenLayout(model)
     // At a twentieth, blocks are 6 points apart: m3 within 13 points of m1, m4 not.
     let clusters = ConversationOverview.clusters(
-      of: model.shownMoments, layout: layout, scale: 0.05)
+      of: model.shownMoments, layout: layout, scale: .linear(0.05))
     #expect(clusters.map(\.moments) == [0..<2, 2..<3])
-    let icon = ConversationOverview.iconY(top: 120, scale: 0.05)
+    let icon = ConversationOverview.iconY(top: 120, scale: .linear(0.05))
     let found = ConversationOverview.cluster(
-      near: CGPoint(x: 8, y: icon + 2), moments: model.shownMoments, layout: layout, scale: 0.05)
+      near: CGPoint(x: 8, y: icon + 2), moments: model.shownMoments, layout: layout, scale: .linear(0.05))
     #expect(found?.moments == 0..<2)
     // Off the margin, an icon is not under the pointer: only a bookmark's line is.
     #expect(
       ConversationOverview.cluster(
         near: CGPoint(x: 40, y: icon), moments: model.shownMoments, layout: layout,
-        scale: 0.05) == nil)
+        scale: .linear(0.05)) == nil)
   }
 
   @Test("A bookmark's line is found where it is drawn, though another moment heads its group")
@@ -503,20 +537,20 @@ struct BookmarkTests {
     // At a twentieth: the commit of m1 at 6 points, the bookmark of m2 at 12, the error of m3 at
     // 18: one icon, the commit's.
     let clusters = ConversationOverview.clusters(
-      of: model.shownMoments, layout: layout, scale: 0.05)
+      of: model.shownMoments, layout: layout, scale: .linear(0.05))
     #expect(clusters.first?.moments == 0..<3)
-    let line = ConversationOverview.iconY(top: 240, scale: 0.05)
+    let line = ConversationOverview.iconY(top: 240, scale: .linear(0.05))
     let found = ConversationOverview.cluster(
-      near: CGPoint(x: 40, y: line), moments: model.shownMoments, layout: layout, scale: 0.05)
+      near: CGPoint(x: 40, y: line), moments: model.shownMoments, layout: layout, scale: .linear(0.05))
     #expect(found?.moments == 0..<3)
     // The line brings its own bookmark up; the icon, the group's first moment.
     #expect(
       ConversationOverview.blockID(
-        clickedAt: CGPoint(x: 40, y: line), model: model, layout: layout, scale: 0.05) == "m2")
+        clickedAt: CGPoint(x: 40, y: line), model: model, layout: layout, scale: .linear(0.05)) == "m2")
     let icon = clusters[0].y
     #expect(
       ConversationOverview.blockID(
-        clickedAt: CGPoint(x: 5, y: icon), model: model, layout: layout, scale: 0.05) == "m1")
+        clickedAt: CGPoint(x: 5, y: icon), model: model, layout: layout, scale: .linear(0.05)) == "m1")
   }
 
   @Test("An icon a message heads shows what came after it, and a click brings that up")
@@ -526,13 +560,13 @@ struct BookmarkTests {
     let layout = Self.evenLayout(model)
     // At a twentieth: the prompt of m0 at 0 points, the commit of m1 at 6: one icon, the commit's.
     let clusters = ConversationOverview.clusters(
-      of: model.shownMoments, layout: layout, scale: 0.05)
+      of: model.shownMoments, layout: layout, scale: .linear(0.05))
     #expect(clusters.first?.moments == 0..<2)
     #expect(model.shownMoments[0].moment.kind == .message)
     #expect(ConversationMoments.iconIndex(in: model.shownMoments, group: clusters[0].moments) == 1)
     #expect(
       ConversationOverview.blockID(
-        clickedAt: CGPoint(x: 5, y: clusters[0].y), model: model, layout: layout, scale: 0.05)
+        clickedAt: CGPoint(x: 5, y: clusters[0].y), model: model, layout: layout, scale: .linear(0.05))
         == "m1")
   }
 
@@ -545,10 +579,10 @@ struct BookmarkTests {
     }
     let layout = Self.evenLayout(of: behind)
     let icon = ConversationOverview.clusters(
-      of: model.shownMoments, layout: layout, scale: 0.1)[0].y
+      of: model.shownMoments, layout: layout, scale: .linear(0.1))[0].y
     #expect(
       ConversationOverview.blockID(
-        clickedAt: CGPoint(x: 5, y: icon), model: model, layout: layout, scale: 0.1) == "m1")
+        clickedAt: CGPoint(x: 5, y: icon), model: model, layout: layout, scale: .linear(0.1)) == "m1")
   }
 
   @Test("A conversation that grows reads the moments of its end as a whole reading would")

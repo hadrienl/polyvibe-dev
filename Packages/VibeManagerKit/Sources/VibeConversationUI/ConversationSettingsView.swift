@@ -188,6 +188,10 @@ public struct ConversationSettingsView: View {
           )
           .font(.caption)
           .foregroundStyle(.secondary)
+          Toggle(isOn: $appearance.compressesOlderOverview) {
+            Text("Give the latest messages more room in the overview", bundle: .module)
+          }
+          .disabled(!appearance.showsOverview)
         } header: {
           Text("Display", bundle: .module)
         }
