@@ -64,6 +64,20 @@ public struct CoordinationEvent: Hashable, Sendable {
   }
 }
 
+/// What Polyvibe adds to an event about a child when it tells it (#690), read when the message
+/// is written: what the child last said, and the pull requests it mentioned. It spares the
+/// coordinator a `session_read`, a whole turn of its own, to learn what an event is about.
+public struct CoordinationEventDetail: Equatable, Sendable {
+  /// The child's last message, already bounded and on one line (`CoordinationDigest`).
+  public var lastMessage: String?
+  public var pullRequests: [String]
+
+  public init(lastMessage: String? = nil, pullRequests: [String] = []) {
+    self.lastMessage = lastMessage
+    self.pullRequests = pullRequests
+  }
+}
+
 /// What waits to be told to each coordinator, gathered for a few seconds so that a burst — three
 /// children finishing together — reaches it as one message, and one turn (#352).
 ///
@@ -72,7 +86,12 @@ public struct CoordinationInbox: Sendable {
   /// How long after the last event a coordinator's events are delivered.
   public static let quietPeriod: TimeInterval = 3
   /// At most this many events in one message; the rest are counted.
-  static let shownLimit = 20
+  public static let shownLimit = 20
+  /// At most this many characters of children's last messages in one message: past it, an event
+  /// is told on its line alone, and `session_read` says the rest.
+  static let lastMessagesLimit = 3_000
+  /// At most this many pull requests named with one event.
+  static let pullRequestsLimit = 3
 
   private var pending: [SessionID: [CoordinationEvent]] = [:]
 
@@ -120,13 +139,35 @@ public struct CoordinationInbox: Sendable {
     pending[coordinator] = nil
   }
 
-  /// The message a coordinator is sent: marked as Polyvibe's, one line per event.
-  public static func message(for events: [CoordinationEvent]) -> String {
+  /// The message a coordinator is sent: marked as Polyvibe's, one line per event. The end of a
+  /// child's turn is followed by what `details` holds for that child: what it last said, and its
+  /// pull requests, each on a line of its own, set in. `compacted` says the application compacted
+  /// the coordinator's context since it was last told anything.
+  public static func message(
+    for events: [CoordinationEvent], details: [SessionID: CoordinationEventDetail] = [:],
+    compacted: Bool = false
+  ) -> String {
     let shown = events.prefix(shownLimit)
-    var lines = shown.map { "- " + $0.line }
+    var lines: [String] = []
+    var budget = lastMessagesLimit
+    for event in shown {
+      lines.append("- " + event.line)
+      guard event.kind == .turnEnded, let id = event.childID, let detail = details[id] else {
+        continue
+      }
+      if let message = detail.lastMessage, message.count <= budget {
+        budget -= message.count
+        lines.append("  Its last message: " + message)
+      }
+      if !detail.pullRequests.isEmpty {
+        lines.append(
+          "  Pull requests: " + detail.pullRequests.prefix(pullRequestsLimit).joined(separator: ", "))
+      }
+    }
     if events.count > shown.count {
       lines.append("- …and \(events.count - shown.count) more: see sessions_list.")
     }
+    if compacted { lines.append("- " + CoordinatorInstructions.compactedLine) }
     let title =
       events.count == 1
       ? CoordinatorInstructions.applicationMark + " 1 event:"

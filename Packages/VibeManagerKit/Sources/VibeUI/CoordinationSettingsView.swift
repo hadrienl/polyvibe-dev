@@ -1,7 +1,8 @@
 import SwiftUI
 import VibeApplication
 
-/// Settings › Coordination (#352): how many children of one coordinator may run at once.
+/// Settings › Coordination (#352): how many children of one coordinator may run at once, and
+/// whether a coordinator at rest is compacted (#690).
 struct CoordinationSettingsView: View {
   @Bindable var coordination: CoordinationModel
 
@@ -20,6 +21,15 @@ struct CoordinationSettingsView: View {
             bundle: .module)
         }
         .accessibilityIdentifier("settings-coordination-limit")
+        Toggle(isOn: $coordination.compactsCoordinators) {
+          Text(
+            "Compact a coordinator at rest", bundle: .module,
+            comment: "Settings › Coordination: the application compacts a coordinator’s context.")
+          Text(
+            "Polyvibe asks a coordinator to compact its conversation when its context has grown, before it is told about its children, so that each event costs fewer tokens. Needs usage tracking and Claude Code.",
+            bundle: .module)
+        }
+        .accessibilityIdentifier("settings-coordination-compaction")
       } header: {
         Text(
           "Coordinator Sessions", bundle: .module, comment: "A section of Settings › Coordination.")

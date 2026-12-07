@@ -115,3 +115,20 @@ struct FileCoordinationStoreTests {
     #expect(await FileCoordinationStore(directory: folder).wakes().isEmpty)
   }
 }
+
+@MainActor
+@Suite("Settings › Coordination, kept on this Mac")
+struct UserDefaultsCoordinationPreferencesTests {
+  @Test("A coordinator is compacted at rest until the user turns it off (#690)")
+  func compactsCoordinators() {
+    let suite = "vibe.manager.tests.\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let preferences = UserDefaultsCoordinationPreferences(suiteName: suite)
+    #expect(preferences.compactsCoordinators)
+    preferences.compactsCoordinators = false
+    #expect(!UserDefaultsCoordinationPreferences(suiteName: suite).compactsCoordinators)
+    #expect(
+      UserDefaultsCoordinationPreferences(suiteName: suite).maximumRunningChildren
+        == CoordinationLimits.defaultRunningChildren)
+  }
+}

@@ -1,7 +1,8 @@
 # 0039 — Coordinator sessions
 
 - Status: accepted; amended by [#523](https://github.com/hadrienl/vibe-manager/issues/523): a child
-  runs its coordinator's agent unless the user asks for another
+  runs its coordinator's agent unless the user asks for another; and by
+  [#690](https://github.com/hadrienl/polyvibe-dev/issues/690): what a wake-up costs
 - Date: 2026-10-10
 - Issue: [#352](https://github.com/hadrienl/vibe-manager/issues/352)
 
@@ -141,7 +142,8 @@ running asks whether they stop too.
 
 ## Consequences
 
-- A coordinator spends no token while it waits; the cost of a wake-up is one turn.
+- A coordinator spends no token while it waits; the cost of a wake-up is one turn — a turn that
+  reads the coordinator's whole context again (see the amendment of #690).
 - The coordinator relies on its agent's own forge tools; nothing in the application knows a forge.
 - A process of the same user that writes into a coordinator's activity log can make it be told a
   false event (ADR 0022). What it is told is never acted on by the application: only the
@@ -164,6 +166,55 @@ still chooses another agent, through the coordinator.
 
 It stays a rule the coordinator is told, not one the application enforces. Explicit requests have
 to keep working, and a field the coordinator filled in to say the user asked would prove nothing.
+
+## Amendment — what a wake-up costs (#690)
+
+Measured over seven coordinators and their children, a coordinator spent more than half of its
+tokens in the turns the application woke it for: about three model calls per wake-up, each reading
+a context of 212 000 tokens at the median, and written anew at twice the price when the wake-up came
+after the provider had let go of its cache. Three things change; none of the rules above does.
+
+**The end of a turn is told with what the child said.** `CoordinationInbox.message` follows the
+line of a `.turnEnded` event with the child's last message (`CoordinationDigest.lastAgentMessage`:
+one line, 600 characters, control characters named) and the pull requests it mentioned, read when
+the message is written (`CoordinationEventDetail`). The event itself stays without data, so the
+same news told twice is still told once. At most 3 000 characters of last messages go in one
+message; past that an event is told on its line alone. The coordinator no longer needs a
+`session_read` — a call of its own, and up to 12 000 characters kept in its context — to learn
+what an event is about. What a child wrote stays data, as the instructions already say.
+
+**The application compacts a coordinator** (`CoordinationCompaction`, Settings › Coordination, on
+by default). It types the command of the agent's CLI (`AgentCompacting`: Claude Code's
+`/compact`, with what a coordinator must keep) as it types any message of its own, so never into a
+dialog nor while the agent works. Two moments:
+
+- *before it is told anything*, when its context is 150 000 tokens or more: the events wait for
+  the compaction, which pays for itself in two or three wake-ups;
+- *at rest*, 45 minutes after its last answer, when its context is 60 000 tokens or more and a
+  child still runs or a wake-up is due: what is compacted is read from the cache, and the wake-up
+  that comes after the hour writes a short context.
+
+A compaction is done once the CLI wrote it in its transcript (`ContextWindowUsage.lastCompaction`),
+and waited for five minutes at most; the next events then say the context was compacted, and that
+`sessions_list` gives the children's state. Never twice within ten minutes, the CLI's own
+compactions counted. The context is the one the usage tracking reads (ADR 0019): with tracking
+off, nothing is compacted. Codex and the endpoints are left out: the hour is Claude Code's cache,
+and what theirs is was not measured.
+
+**The instructions ask for a small context.** A coordinator coordinates and its children work: it
+reads no source file, log or screenshot itself, reads a child only when its last message is not
+enough, gives routine work a cheaper model, and waits for a pull request with a background command
+of its agent that ends when the state changes, where there is one, rather than with wake-ups at a
+fixed pace.
+
+Considered and left out: a `wake_after` that runs a command in the application and wakes the
+coordinator only when its output changes. The application would run a command an agent chose
+outside the permissions of its CLI, while `vibe-sessions` is allowed without asking.
+
+Each message told is logged with the coordinator's context (`coordination.delivered`), and each
+compaction (`coordination.compactionAsked`, `coordination.compacted`), so that the cost of a
+wake-up can be followed. The coordinator's own share of what its family costs is what its Usage
+popover already shows (#606).
 
 ## Note — an aside is not a child (#677)
 

@@ -11,6 +11,8 @@ public enum CoordinationDigest {
   static let entryLimit = 1_500
   public static let readLimit = 12_000
   public static let defaultEntryCount = 20
+  /// The longest a child's last message is told with the event of its turn's end (#690).
+  public static let lastMessageLimit = 600
   public static let maximumEntryCount = 100
 
   /// What a child waits for, in a line.
@@ -52,6 +54,28 @@ public enum CoordinationDigest {
       paragraphs.append(text)
     }
     return paragraphs.reversed().joined(separator: "\n\n")
+  }
+
+  /// What the agent last said in its last turn, on one line (#690): told with the event of the
+  /// turn's end, so that its coordinator need not read the child to know what it concluded. `nil`
+  /// when the turn said nothing — a prompt met first, going back —, rather than an older turn's
+  /// words passed for this one's.
+  public static func lastAgentMessage(
+    _ entries: [ConversationEntry], limit: Int = lastMessageLimit
+  ) -> String? {
+    for entry in entries.reversed() {
+      switch entry.content {
+      case .agentText(let text):
+        let line = oneLine(text).trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { continue }
+        return cut(DisplaySafeText.visible(line), to: limit)
+      case .userPrompt:
+        return nil
+      default:
+        continue
+      }
+    }
+    return nil
   }
 
   static func line(for entry: ConversationEntry) -> String? {

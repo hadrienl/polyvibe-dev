@@ -293,6 +293,12 @@ public final class UsageModel {
     Task { await refreshContexts([session]) }
   }
 
+  /// The context of a session read now, on screen or not: for a coordinator the application may
+  /// compact (#690). `nil` while tracking is off.
+  func currentContext(of session: WorkSession) async -> ContextWindowUsage? {
+    await service.contextWindow(for: session)
+  }
+
   private func refreshContexts(_ shown: [WorkSession]) async {
     for session in shown {
       var usage = await service.contextWindow(for: session)

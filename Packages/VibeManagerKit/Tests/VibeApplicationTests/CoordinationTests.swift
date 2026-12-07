@@ -183,6 +183,53 @@ struct CoordinationInboxTests {
     #expect(message.contains("and 5 more"))
   }
 
+  @Test("The end of a turn is told with the child's last message and its pull requests (#690)")
+  func turnEndedDetails() {
+    let other = SessionID()
+    let events = [
+      event(.turnEnded, at: 0),
+      event(.stopped, at: 1),
+      CoordinationEvent(childID: other, childName: "#352", kind: .turnEnded, date: Date()),
+    ]
+    let message = CoordinationInbox.message(
+      for: events,
+      details: [
+        child: CoordinationEventDetail(
+          lastMessage: "The pull request is open.", pullRequests: ["https://forge/pull/12"])
+      ])
+    #expect(
+      message == """
+        [Polyvibe] 3 events:
+        - “#351” (\(child.rawValue.uuidString)) finished its turn.
+          Its last message: The pull request is open.
+          Pull requests: https://forge/pull/12
+        - “#351” (\(child.rawValue.uuidString)) stopped: its agent is no longer running.
+        - “#352” (\(other.rawValue.uuidString)) finished its turn.
+        """)
+  }
+
+  @Test("Last messages past the message's budget are left to session_read (#690)")
+  func lastMessagesBudget() {
+    let long = String(repeating: "a", count: 600)
+    let ids = (0..<7).map { _ in SessionID() }
+    let events = ids.map {
+      CoordinationEvent(childID: $0, childName: "c", kind: .turnEnded, date: Date())
+    }
+    let details = Dictionary(
+      uniqueKeysWithValues: ids.map { ($0, CoordinationEventDetail(lastMessage: long)) })
+    let message = CoordinationInbox.message(for: events, details: details)
+    #expect(message.components(separatedBy: "Its last message: ").count - 1 == 5)
+    #expect(message.components(separatedBy: "finished its turn.").count - 1 == 7)
+  }
+
+  @Test("A coordinator compacted by the application is told so with its next events (#690)")
+  func compactedLine() {
+    let message = CoordinationInbox.message(for: [event(.turnEnded, at: 0)], compacted: true)
+    #expect(message.hasPrefix("[Polyvibe] 1 event:"))
+    #expect(message.hasSuffix("- " + CoordinatorInstructions.compactedLine))
+    #expect(RelayedMessage(message)?.sender == .application)
+  }
+
   @Test("What arrives while a coordinator is being told stays, for the next message")
   func arrivesWhileTold() {
     var inbox = CoordinationInbox()
@@ -305,6 +352,97 @@ struct CoordinationDigestTests {
     let bounded = CoordinationDigest.transcript(entries, last: 100, limit: 40)
     #expect(bounded.count <= 40)
     #expect(bounded.hasSuffix("answer 29"))
+  }
+
+  @Test("A turn's last words are told on one line, bounded; a turn that said nothing has none")
+  func lastAgentMessage() {
+    func entry(_ content: ConversationEntry.Content) -> ConversationEntry {
+      ConversationEntry(id: UUID().uuidString, content: content)
+    }
+    let turn = [
+      entry(.agentText("An earlier turn.")),
+      entry(.userPrompt("Go on.", attachments: [])),
+      entry(.agentText("Working on it.")),
+      entry(.agentText("Done:\n- pushed\n- CI green\u{1B}[0m")),
+      entry(.agentText("  \n")),
+    ]
+    let last = CoordinationDigest.lastAgentMessage(turn)
+    #expect(last?.hasPrefix("Done: - pushed - CI green") == true)
+    #expect(last?.contains("\u{1B}") == false)
+    #expect(CoordinationDigest.lastAgentMessage(turn, limit: 10) == "Done: - p…")
+    let silent = [entry(.agentText("An earlier turn.")), entry(.userPrompt("Go on.", attachments: []))]
+    #expect(CoordinationDigest.lastAgentMessage(silent) == nil)
+    #expect(CoordinationDigest.lastAgentMessage([]) == nil)
+  }
+}
+
+@Suite("When the application compacts a coordinator (#690)")
+struct CoordinationCompactionTests {
+  let now = Date(timeIntervalSince1970: 100_000)
+
+  func context(_ tokens: Int, rest: TimeInterval, compactedBefore: TimeInterval? = nil)
+    -> ContextWindowUsage
+  {
+    ContextWindowUsage(
+      usedTokens: tokens, measuredAt: now.addingTimeInterval(-rest),
+      lastCompaction: compactedBefore.map { .init(date: now.addingTimeInterval(-$0)) })
+  }
+
+  func trigger(
+    _ context: ContextWindowUsage?, eventsDue: Bool = false, expectsEvents: Bool = true,
+    lastAttempt: TimeInterval? = nil
+  ) -> CoordinationCompaction.Trigger? {
+    CoordinationCompaction.trigger(
+      context: context, eventsDue: eventsDue, expectsEvents: expectsEvents,
+      lastAttempt: lastAttempt.map { now.addingTimeInterval(-$0) }, now: now)
+  }
+
+  @Test("A large context is compacted before it is told anything, a small one is told at once")
+  func beforeDelivery() {
+    #expect(trigger(context(150_000, rest: 30), eventsDue: true) == .delivery)
+    #expect(trigger(context(149_999, rest: 30), eventsDue: true) == nil)
+    // Its cache gone or not: what follows is read from a short context either way.
+    #expect(trigger(context(400_000, rest: 7_200), eventsDue: true) == .delivery)
+  }
+
+  @Test("At rest, a coordinator is compacted while its cache still holds, if it will be told more")
+  func atRest() {
+    #expect(trigger(context(60_000, rest: 45 * 60)) == .idle)
+    #expect(trigger(context(60_000, rest: 44 * 60)) == nil)
+    #expect(trigger(context(59_999, rest: 50 * 60)) == nil)
+    // Past the hour nothing is read from the cache: it waits for something to tell.
+    #expect(trigger(context(200_000, rest: 60 * 60)) == nil)
+    #expect(trigger(context(200_000, rest: 50 * 60), expectsEvents: false) == nil)
+  }
+
+  @Test("Never without its context, nor twice in a row")
+  func guards() {
+    #expect(trigger(nil, eventsDue: true) == nil)
+    #expect(trigger(context(300_000, rest: 30), eventsDue: true, lastAttempt: 599) == nil)
+    #expect(trigger(context(300_000, rest: 30), eventsDue: true, lastAttempt: 600) == .delivery)
+    // Compacted by its CLI a moment ago.
+    #expect(trigger(context(300_000, rest: 30, compactedBefore: 300), eventsDue: true) == nil)
+    #expect(
+      trigger(context(300_000, rest: 30, compactedBefore: 3_600), eventsDue: true) == .delivery)
+    // Compacted since its last answer: the figure is the context before, whatever its age.
+    #expect(trigger(context(300_000, rest: 50 * 60, compactedBefore: 40 * 60)) == nil)
+  }
+
+  @Test("A compaction asked for is done once the CLI wrote it, and waited for five minutes")
+  func outcome() {
+    let run = CoordinationCompaction.Run(
+      since: now.addingTimeInterval(-60), trigger: .delivery, tokensBefore: 200_000)
+    func outcome(_ context: ContextWindowUsage?, after seconds: TimeInterval = 0)
+      -> CoordinationCompaction.Outcome
+    {
+      CoordinationCompaction.outcome(
+        of: run, context: context, now: now.addingTimeInterval(seconds))
+    }
+    #expect(outcome(context(200_000, rest: 120)) == .running)
+    #expect(outcome(context(200_000, rest: 120, compactedBefore: 3_600)) == .running)
+    #expect(outcome(context(200_000, rest: 120, compactedBefore: 30)) == .done)
+    #expect(outcome(nil, after: 239) == .running)
+    #expect(outcome(nil, after: 240) == .timedOut)
   }
 }
 

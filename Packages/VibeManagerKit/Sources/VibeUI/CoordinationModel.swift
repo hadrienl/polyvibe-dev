@@ -27,6 +27,12 @@ public final class CoordinationModel {
     }
   }
 
+  /// Whether a coordinator's conversation is compacted by the application at rest (#690):
+  /// Settings › Coordination.
+  public var compactsCoordinators: Bool {
+    didSet { preferences.compactsCoordinators = compactsCoordinators }
+  }
+
   /// The coordinators that called the user, with what they said, until the user opens them.
   public internal(set) var calls: [SessionID: String] = [:]
   /// The agents that can coordinate: those handed tools and instructions at launch. Read once the
@@ -69,6 +75,18 @@ public final class CoordinationModel {
   /// older write that lands after it.
   @ObservationIgnored private var writes: Task<Void, Never>?
   @ObservationIgnored var wakes: [SessionID: CoordinationWake] = [:]
+  /// The compactions asked for and not yet seen done: nothing is told to their coordinator
+  /// meanwhile (#690).
+  @ObservationIgnored var compactions: [SessionID: CoordinationCompaction.Run] = [:]
+  /// When each coordinator was last asked to compact.
+  @ObservationIgnored var compactionAttempts: [SessionID: Date] = [:]
+  /// When each coordinator at rest was last looked at for a compaction: once a minute.
+  @ObservationIgnored var compactionChecks: [SessionID: Date] = [:]
+  /// The coordinators compacted since they were last told anything: the next message says so.
+  @ObservationIgnored var compacted: Set<SessionID> = []
+  /// A coordinator's context, in place of the usage's own reading: for the tests.
+  @ObservationIgnored var readContext: (@MainActor (WorkSession) async -> ContextWindowUsage?)?
+  @ObservationIgnored var compactionLimits = CoordinationCompaction.Limits()
   /// Runs while something waits to be told: an event, or a wake-up.
   @ObservationIgnored var ticker: Task<Void, Never>?
   /// Whether the ticker sleeps until a wake-up rather than for a second: something new to type
@@ -84,6 +102,7 @@ public final class CoordinationModel {
     self.preferences = preferences
     self.now = now
     maximumRunningChildren = preferences.maximumRunningChildren
+    compactsCoordinators = preferences.compactsCoordinators
   }
 
   /// Reads the wake-ups kept from the previous run: one past due is told at once.
@@ -95,6 +114,14 @@ public final class CoordinationModel {
   func setWake(_ wake: CoordinationWake?, for coordinator: SessionID) {
     wakes[coordinator] = wake
     write { await $0.setWake(wake, for: coordinator) }
+  }
+
+  /// Forgets what was kept of a coordinator's compactions: it stopped, or no longer coordinates.
+  func forgetCompaction(of coordinator: SessionID) {
+    compactions[coordinator] = nil
+    compactionAttempts[coordinator] = nil
+    compactionChecks[coordinator] = nil
+    compacted.remove(coordinator)
   }
 
   private func write(_ operation: @escaping @Sendable (any CoordinationStore) async -> Void) {
@@ -117,9 +144,14 @@ struct CoordinationServing: Equatable {
 @MainActor
 public final class InMemoryCoordinationPreferences: CoordinationPreferences {
   public var maximumRunningChildren: Int
+  public var compactsCoordinators: Bool
 
-  public init(maximumRunningChildren: Int = CoordinationLimits.defaultRunningChildren) {
+  public init(
+    maximumRunningChildren: Int = CoordinationLimits.defaultRunningChildren,
+    compactsCoordinators: Bool = true
+  ) {
     self.maximumRunningChildren = maximumRunningChildren
+    self.compactsCoordinators = compactsCoordinators
   }
 }
 

@@ -35,6 +35,20 @@ struct RelayedMessageTests {
     #expect(message.body.hasPrefix("- **V2** is waiting"))
   }
 
+  @Test("A child's last message is shown under its event, as written (#690)")
+  func lastMessageUnderItsEvent() throws {
+    let event = CoordinationEvent(childID: childID, childName: "V2", kind: .turnEnded, date: .now)
+    let text = CoordinationInbox.message(
+      for: [event], details: [childID: CoordinationEventDetail(lastMessage: "Done: *all* green.")])
+    let message = try #require(RelayedMessage(text))
+    #expect(message.children == ["V2"])
+    #expect(
+      message.body == """
+        - **V2** finished its turn\\.
+        Its last message\\: Done\\: \\*all\\* green\\.
+        """)
+  }
+
   @Test func oneEvent() throws {
     let wake = CoordinationEvent.wake("is #12 merged?", at: .now)
     let message = try #require(RelayedMessage(CoordinationInbox.message(for: [wake])))

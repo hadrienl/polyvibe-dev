@@ -83,6 +83,13 @@ extension ClaudeCodeAgentProvider: AgentInstructing {
   }
 }
 
+/// Claude Code compacts on `/compact`, which takes what the summary must keep (#690).
+extension ClaudeCodeAgentProvider: AgentCompacting {
+  public func compactCommand(keeping focus: String) -> String {
+    "/compact " + focus
+  }
+}
+
 /// Codex reads `developer_instructions` from its configuration, given for this launch with `-c`
 /// (#352). The option replaces those of the user's configuration for this launch: they are read
 /// and kept in front (#432), since every session is now given instructions.
