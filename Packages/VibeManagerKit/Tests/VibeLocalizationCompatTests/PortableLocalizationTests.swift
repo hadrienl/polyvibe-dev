@@ -84,11 +84,28 @@
       #expect(numbers.key == "%llu %d %lf")
     }
 
-    @Test("The application's language follows LANG", .enabled(if: Self.languageFromLANG != nil))
-    func systemLanguage() throws {
-      let expected = try #require(Self.languageFromLANG)
-      #expect(PortableLocalization.systemLanguage == expected.language)
+    @Test("The domain's own text reads in the language of the system")
+    func systemLanguageThroughModule() {
+      let language = PortableLocalization.systemLanguage
+      #expect(CatalogStore.shared.availableLanguages().contains(language))
       // Through the domain's own code, which names its module's catalog with `.module`.
+      #expect(
+        SessionDraftIssue.nameMissing.message
+          == PortableLocalization.string(Self.simple, language: language))
+      #expect(
+        SessionDraftIssue.agentUnknown("codex").message
+          == PortableLocalization.string(Self.interpolated("codex"), language: language))
+    }
+
+    /// CI says which language the system asks for: Linux runs the tests once with
+    /// `LANG=fr_FR.UTF-8`, once with `LANG=en_US.UTF-8`; Windows' runner is in English.
+    @Test(
+      "The application's language is the one the system asks for",
+      .enabled(if: ProcessInfo.processInfo.environment["VIBE_EXPECTED_LANGUAGE"] != nil))
+    func systemLanguage() throws {
+      let language = ProcessInfo.processInfo.environment["VIBE_EXPECTED_LANGUAGE"]
+      let expected = try #require([Self.english, Self.french].first { $0.language == language })
+      #expect(PortableLocalization.systemLanguage == expected.language)
       #expect(SessionDraftIssue.nameMissing.message == expected.simple)
       #expect(SessionDraftIssue.agentUnknown("codex").message == expected.interpolated)
       #expect(String(localized: Self.branches(1)) == expected.singular)
@@ -97,22 +114,6 @@
       #expect(
         String(localized: "No catalog has \(3) of these, at \("100%")", bundle: .module)
           == "No catalog has 3 of these, at 100%")
-    }
-
-    /// French or English, when the environment of the tests asks for one of them through `LANG`
-    /// alone — CI runs them once with `LANG=fr_FR.UTF-8`, once with `LANG=en_US.UTF-8`.
-    static var languageFromLANG: Expected? {
-      #if os(Windows)
-        return nil
-      #else
-        let environment = ProcessInfo.processInfo.environment
-        guard environment["LANGUAGE"] == nil, environment["LC_ALL"] == nil,
-          environment["LC_MESSAGES"] == nil, let lang = environment["LANG"]
-        else { return nil }
-        if lang.hasPrefix("fr") { return french }
-        if lang.hasPrefix("en") { return english }
-        return nil
-      #endif
     }
   }
 

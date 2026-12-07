@@ -76,4 +76,7 @@ jobs:
           python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources $binPath
       - name: Test
         working-directory: Packages/VibeManagerKit
+        # The runner's display language: GetUserPreferredUILanguages must find it.
+        env:
+          VIBE_EXPECTED_LANGUAGE: en
         run: swift test --skip-build --force-resolved-versions --build-system native

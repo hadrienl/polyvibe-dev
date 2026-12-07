@@ -82,9 +82,11 @@ jobs:
         working-directory: Packages/VibeManagerKit
         env:
           LANG: fr_FR.UTF-8
+          VIBE_EXPECTED_LANGUAGE: fr
         run: swift test --skip-build --force-resolved-versions --build-system native
       - name: Test in English
         working-directory: Packages/VibeManagerKit
         env:
           LANG: en_US.UTF-8
+          VIBE_EXPECTED_LANGUAGE: en
         run: swift test --skip-build --force-resolved-versions --build-system native
