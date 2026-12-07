@@ -12,7 +12,8 @@ name, `<Table>.xcstrings`, gives `<Target>.<Table>.<language>.json`). Each file 
 text, or to its plural variants (`{"one": "%lld file", "other": "%lld files"}`) when the language
 varies by plural. A language's file holds every string that has a value in it; a string absent from
 it falls back to English, then to the key, as on the Mac. The resources folder is the one next to
-the executable: the build's bin path for the tests. Standard library only.
+the executable: the build's bin path for the tests. Both folders must be inside the current one.
+Standard library only.
 """
 
 import json
@@ -52,11 +53,24 @@ def compile_catalog(catalog):
     return tables
 
 
+def confined(argument):
+    """The folder an argument names, resolved; None when it is outside the current folder, where
+    the script has nothing to read nor to write."""
+    base = os.path.realpath(os.getcwd())
+    path = os.path.realpath(os.path.join(base, argument))
+    if os.path.commonpath([base, path]) != base:
+        return None
+    return Path(path)
+
+
 def main(arguments):
     if len(arguments) != 2:
         print(f"usage: {Path(__file__).name} <Sources folder> <output folder>", file=sys.stderr)
         return 2
-    sources, output = Path(arguments[0]), Path(arguments[1])
+    sources, output = (confined(argument) for argument in arguments)
+    if sources is None or output is None:
+        print("Both folders must be inside the current folder.", file=sys.stderr)
+        return 2
     catalogs = sorted(sources.glob("*/*.xcstrings"))
     if not catalogs:
         print(f"No string catalog found in {sources}.", file=sys.stderr)
