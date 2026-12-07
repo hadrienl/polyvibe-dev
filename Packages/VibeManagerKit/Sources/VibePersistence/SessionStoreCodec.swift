@@ -648,6 +648,9 @@ private struct StoredAgentV2: Codable {
   /// The reasoning effort the application gave the agent (#411). Absent from every document
   /// written before, and while the agent's own default applies.
   let effort: String?
+  /// The conversation of another tool the session was made from (#693). Absent from every
+  /// document written before, and from every session that was not imported.
+  let copiedFromIdentifier: String?
 
   init(_ agent: SessionAgentConfiguration) {
     providerID = agent.providerID
@@ -655,6 +658,7 @@ private struct StoredAgentV2: Codable {
     resumeIdentifier = agent.resumeIdentifier
     harnessID = agent.harnessID
     effort = agent.effort
+    copiedFromIdentifier = agent.copiedFromIdentifier
   }
 
   var domainValue: SessionAgentConfiguration {
@@ -663,7 +667,8 @@ private struct StoredAgentV2: Codable {
       modelID: modelID,
       resumeIdentifier: resumeIdentifier,
       harnessID: harnessID,
-      effort: effort
+      effort: effort,
+      copiedFromIdentifier: copiedFromIdentifier
     )
   }
 }

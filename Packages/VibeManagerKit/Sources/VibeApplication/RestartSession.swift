@@ -310,7 +310,7 @@ public struct RestartSession: Sendable {
             modelID: configuration.modelID,
             effort: configuration.effort,
             initialPrompt: nil,
-            resume: .identifier(identifier),
+            resume: .resuming(identifier, of: configuration),
             harnessID: configuration.harnessID,
             readableDirectoryPaths: readable
           )

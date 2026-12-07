@@ -178,16 +178,32 @@ public struct SessionAgentConfiguration: Hashable, Codable, Sendable {
   /// The reasoning effort the application last gave the agent (#411), passed again at each launch.
   /// `nil` is the agent's own default, as for the model: nothing is passed.
   public var effort: String?
+  /// The conversation of the agent's own CLI this session was made from (#693), kept for good.
+  ///
+  /// That conversation belongs to the tool it was started in, and stays as it was there: it is
+  /// resumed on a copy, never in place. As long as `resumeIdentifier` still names it, the next
+  /// launch makes that copy; once the copy has an identifier of its own, it is resumed as any
+  /// other. Also what keeps the conversation from being offered for import a second time.
+  public var copiedFromIdentifier: String?
 
   public init(
     providerID: String, modelID: String? = nil, resumeIdentifier: String? = nil,
-    harnessID: String? = nil, effort: String? = nil
+    harnessID: String? = nil, effort: String? = nil, copiedFromIdentifier: String? = nil
   ) {
     self.providerID = providerID
     self.modelID = modelID
     self.resumeIdentifier = resumeIdentifier
     self.harnessID = harnessID
     self.effort = effort
+    self.copiedFromIdentifier = copiedFromIdentifier
+  }
+
+  /// Whether the conversation to resume is still another tool's, to be resumed on a copy (#693).
+  public var resumesOnCopy: Bool {
+    guard let source = copiedFromIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !source.isEmpty
+    else { return false }
+    return resumeIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) == source
   }
 
   /// The agent whose transcripts this conversation left: the harness of an endpoint, the agent

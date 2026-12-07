@@ -476,7 +476,7 @@ public struct PlanAgentSwitch: Sendable {
             modelID: target.modelID,
             effort: effort,
             initialPrompt: nil,
-            resume: .identifier(identifier),
+            resume: .resuming(identifier, of: current),
             harnessID: current.harnessID,
             readableDirectoryPaths: readable
           )
