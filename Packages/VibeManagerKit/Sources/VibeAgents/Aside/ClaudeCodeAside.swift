@@ -79,6 +79,11 @@ struct ClaudeCodeAsideReader: AsideOutputReading {
       current = ""
       return .answer(answer)
     case "result":
+      // A background task the session left unfinished is told first, in a turn of its own that
+      // says nothing: the answer follows it.
+      if (record["origin"] as? [String: Any])?["kind"] as? String == "task-notification" {
+        return nil
+      }
       let result = record["result"] as? String
       if record["is_error"] as? Bool == true || record["subtype"] as? String != "success" {
         let errors = (record["errors"] as? [String])?.joined(separator: "\n")

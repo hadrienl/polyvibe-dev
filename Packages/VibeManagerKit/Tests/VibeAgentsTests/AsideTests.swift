@@ -78,6 +78,18 @@ struct AsideCommandTests {
       ])
   }
 
+  @Test("Claude Code's answer follows the turn that tells a task the session left unfinished")
+  func claudeReadingAfterAnUnfinishedTask() {
+    let outputs = read(
+      [
+        #"{"type":"system","subtype":"task_notification","status":"stopped","reason":"unfinished_at_resume"}"#,
+        #"{"type":"result","subtype":"success","is_error":false,"result":"","num_turns":0,"origin":{"kind":"task-notification"}}"#,
+        #"{"type":"assistant","message":{"content":[{"type":"text","text":"Here."}]}}"#,
+        #"{"type":"result","subtype":"success","is_error":false,"result":"Here.","origin":null}"#,
+      ], with: ClaudeCodeAsideReader())
+    #expect(outputs == [.answer("Here."), .finished])
+  }
+
   @Test("Claude Code's failure is said in its own words")
   func claudeFailure() {
     #expect(
