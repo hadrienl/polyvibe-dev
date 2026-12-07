@@ -622,7 +622,7 @@ extension Duration {
 
 private func withCStrings<Result>(
   _ strings: [String],
-  _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Result
+  _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Result
 ) -> Result {
   var pointers: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
   pointers.append(nil)
@@ -632,6 +632,8 @@ private func withCStrings<Result>(
     }
   }
   return pointers.withUnsafeMutableBufferPointer { buffer in
-    body(buffer.baseAddress)
+    // Never empty: it ends with the nil that ends the list.
+    guard let base = buffer.baseAddress else { preconditionFailure("An empty argument list") }
+    return body(base)
   }
 }

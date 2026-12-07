@@ -61,7 +61,11 @@ public enum ProcessMetrics {
       return .nanoseconds(Int64(times.kernel + times.user) * 100)
     #else
       var usage = rusage()
-      getrusage(RUSAGE_SELF, &usage)
+      #if canImport(Darwin)
+        getrusage(RUSAGE_SELF, &usage)
+      #else
+        getrusage(__rusage_who_t(RUSAGE_SELF.rawValue), &usage)
+      #endif
       let microseconds =
         Int64(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1_000_000
         + Int64(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec)
