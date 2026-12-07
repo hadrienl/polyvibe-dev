@@ -13,8 +13,8 @@ public struct ReturnedCreation: Equatable, Sendable {
 
 /// A session asked of the Mac from the phone (#470), from the moment the form closes to the Mac's
 /// answer. The protocol does not say which request an answer is for, so one is in flight at a time:
-/// a request given up on still counts until the Mac answers it, the connection goes, or a request
-/// held behind it expires too.
+/// a request given up on still counts until the Mac answers it or the connection goes, however many
+/// requests held behind it expire meanwhile (#697).
 ///
 /// The Mac answers on the connection that asked. A request whose connection closed before the
 /// answer — the phone locked a second after Create — may still have been made: the Mac's first
@@ -84,10 +84,13 @@ public struct RemoteCreation: Sendable {
     return isWritten
   }
 
-  /// No answer in time: what was asked, for the form. Only a request written can still be answered.
+  /// No answer in time: what was asked, for the form. Only a request written can still be answered;
+  /// one held behind another never went out, and the one it was held behind is still the one the
+  /// Mac may answer (#697): forgotten, its late answer would be lost and the next request written,
+  /// to make a second session.
   public mutating func expire() -> RemoteNewSession? {
     guard let request = pending else { return nil }
-    givenUp = isWritten ? request : nil
+    if isWritten { givenUp = request }
     pending = nil
     isWritten = false
     return request

@@ -163,6 +163,9 @@ struct WorkspaceProvider: AgentProvider, AgentLaunchObserverProviding {
   /// The identifier the launch observer records for the session's conversation, as a real
   /// capture does once the agent has written it down; `nil` records none.
   var recordedIdentifier: String?
+  /// Holds every launch just before its process starts, until the test opens it, for a launcher
+  /// given `PrepareAgentLaunch`: a launch as long as the user takes to approve hooks.
+  var launchGate: ProbeGate?
 
   func launchObserver(
     for sessionID: SessionID,
@@ -228,6 +231,15 @@ struct WorkspaceProvider: AgentProvider, AgentLaunchObserverProviding {
       workingDirectoryPath: request.workingDirectoryPath,
       promptDelivery: request.initialPrompt == nil ? .none : .argument
     )
+  }
+}
+
+extension WorkspaceProvider: AgentLaunchPreparing {
+  func preparingLaunch(_ plan: AgentLaunchPlan, session _: SessionID) async throws
+    -> AgentLaunchPlan
+  {
+    await launchGate?.wait()
+    return plan
   }
 }
 

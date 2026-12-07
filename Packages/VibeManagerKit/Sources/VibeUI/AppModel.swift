@@ -3344,8 +3344,12 @@ public final class AppModel {
   ///
   /// - Parameter tracked: whether this is the session `sessionInCreation` stands for.
   /// - Parameter follows: for a session not tracked, whether it is brought on screen once made.
+  /// - Parameter stored: called once the session is in the list, before its launch: what a caller
+  ///   that cannot wait for the agent to start — the phone, which gives up after a while (#697) —
+  ///   answers on.
   func publish(
-    _ creation: SessionCreation, launching: Bool, tracked: Bool, follows: Bool = true
+    _ creation: SessionCreation, launching: Bool, tracked: Bool, follows: Bool = true,
+    stored: (() -> Void)? = nil
   ) async {
     let id = creation.session.id
     // Before the insertion, which the tour then sees the session in To Do with (#338).
@@ -3353,6 +3357,7 @@ public final class AppModel {
     insert(creation.session)
     // Stored, so its folder is one sessions were created in: offered again from now on.
     noteFolder(of: creation.session)
+    stored?()
     if tracked {
       sessionInCreation?.sessionID = id
       sessionInCreation?.phase = .starting

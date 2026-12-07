@@ -239,6 +239,11 @@ final class CompanionRemoteServer {
     } onChange: { [weak self] in
       Task { @MainActor in self?.readSessions() }
     }
+    sendSessions(sessions)
+  }
+
+  /// Sends the sessions to every phone, unless they are what was sent last.
+  private func sendSessions(_ sessions: [RemoteSession]) {
     guard sessions != lastSessions else { return }
     lastSessions = sessions
     for peer in peers.keys { send(peer, .sessions(sessions)) }
@@ -671,6 +676,9 @@ final class CompanionRemoteServer {
         appearance: request.appearance.map {
           SessionAppearance(symbolName: $0.symbol, colorHex: $0.color)
         })
+      // The list with the session first, without waiting for the observation's next turn: the
+      // phone opens what it is told was created, and must find it there (#697).
+      sendSessions(Self.remoteSessions(of: appModel))
       send(peer, .created(sessionID: id.rawValue.uuidString))
     } catch CompanionCreationError.noAgent {
       send(peer, .failure(.noAgent))

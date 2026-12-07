@@ -224,13 +224,42 @@ func creationHeldBehindLost() {
   #expect(creation.created("T") == .created("T"))
 }
 
-@Test("A Mac that never answers does not hold requests back for ever")
+@Test("A request held back that expires too still waits for the one given up on (#697)")
+func creationHeldExpires() {
+  var creation = RemoteCreation()
+  #expect(creation.submit(request) == true)
+  #expect(creation.expire() == request)
+  #expect(creation.submit(request) == false)
+  #expect(creation.expire() == request)
+  // Written now, it would make a second session if the first is only slow.
+  #expect(creation.submit(request) == false)
+  #expect(creation.expire() == request)
+  // The late answer is still the creation's: the session asked twice is opened, once.
+  #expect(creation.created("S") == .created("S"))
+  #expect(creation.pending == nil)
+  #expect(creation.created("S") == nil)
+}
+
+@Test("After two expiries, the late answer opens the session even with nothing asked again")
+func creationLateAfterTwoExpiries() {
+  var creation = RemoteCreation()
+  #expect(creation.submit(request) == true)
+  _ = creation.expire()
+  #expect(creation.submit(request) == false)
+  _ = creation.expire()
+  #expect(creation.created("S") == .created("S"))
+  // Settled: the next request goes out.
+  #expect(creation.submit(request) == true)
+}
+
+@Test("A Mac that never answers holds requests back only until the connection goes")
 func creationHoldEnds() {
   var creation = RemoteCreation()
   #expect(creation.submit(request) == true)
   _ = creation.expire()
   #expect(creation.submit(request) == false)
-  #expect(creation.expire() == request)
+  _ = creation.expire()
+  creation.connectionLost()
   #expect(creation.submit(request) == true)
 }
 
