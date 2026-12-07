@@ -6,6 +6,8 @@ import VibeDomain
 public protocol CoordinationPreferences: AnyObject {
   /// How many children of one coordinator may run at once.
   var maximumRunningChildren: Int { get set }
+  /// Whether the application compacts a coordinator's conversation at rest (#690).
+  var compactsCoordinators: Bool { get set }
 }
 
 public enum CoordinationLimits {

@@ -464,6 +464,65 @@ struct CoordinationToolsTests {
     model.coordination.ticker?.cancel()
   }
 
+  @Test("A compaction asked for is seen done, and said with the next events; or given up (#690)")
+  func compactionSettled() async {
+    let model = await makeModel()
+    let start = Date(timeIntervalSince1970: 1_000)
+    let run = CoordinationCompaction.Run(since: start, trigger: .delivery, tokensBefore: 200_000)
+    func context(compactedAt date: Date?) -> ContextWindowUsage {
+      ContextWindowUsage(
+        usedTokens: 200_000, measuredAt: start.addingTimeInterval(-60),
+        lastCompaction: date.map { .init(date: $0) })
+    }
+
+    model.coordination.compactions[parent.id] = run
+    let waiting = model.settleCompaction(
+      of: parent, context: context(compactedAt: nil), now: start.addingTimeInterval(30))
+    #expect(waiting == .running)
+    #expect(model.coordination.compactions[parent.id] == run)
+
+    let done = model.settleCompaction(
+      of: parent, context: context(compactedAt: start.addingTimeInterval(20)),
+      now: start.addingTimeInterval(30))
+    #expect(done == .done)
+    #expect(model.coordination.compactions[parent.id] == nil)
+    #expect(model.coordination.compacted.contains(parent.id))
+
+    model.coordination.compacted = []
+    model.coordination.compactions[parent.id] = run
+    let late = model.settleCompaction(
+      of: parent, context: nil, now: start.addingTimeInterval(300))
+    #expect(late == .timedOut)
+    #expect(model.coordination.compactions[parent.id] == nil)
+    #expect(!model.coordination.compacted.contains(parent.id))
+  }
+
+  @Test("A coordinator whose agent does not run is never asked to compact (#690)")
+  func compactionNeedsARunningAgent() async {
+    let model = await makeModel([child("#351", of: parent, rank: 1)])
+    let large = ContextWindowUsage(
+      usedTokens: 400_000, measuredAt: Date(timeIntervalSince1970: 0))
+    model.coordination.readContext = { _ in large }
+    let now = Date(timeIntervalSince1970: 50 * 60)
+    #expect(!model.watchesCoordinationCompaction())
+    await model.compactIdleCoordinators(now: now)
+    let asked = await model.compactIfDue(parent, context: large, eventsDue: true, now: now)
+    #expect(!asked)
+    #expect(model.coordination.compactions.isEmpty)
+    #expect(model.coordination.compactionAttempts.isEmpty)
+  }
+
+  @Test("Turned off, a coordinator's compaction is forgotten (#690)")
+  func turnedOffForgetsCompaction() async {
+    let model = await makeModel()
+    model.coordination.compactions[parent.id] = CoordinationCompaction.Run(
+      since: Date(), trigger: .idle, tokensBefore: 80_000)
+    model.coordination.compacted.insert(parent.id)
+    await model.setCoordinating(false, for: parent.id)
+    #expect(model.coordination.compactions[parent.id] == nil)
+    #expect(!model.coordination.compacted.contains(parent.id))
+  }
+
   @Test("A folder a child is being started in is refused to another, until it runs")
   func folderHeldWhileStarting() async throws {
     let folder = FileManager.default.temporaryDirectory

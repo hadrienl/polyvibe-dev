@@ -2293,6 +2293,107 @@
         }
       }
     },
+    "Compact a coordinator at rest" : {
+      "comment" : "Settings › Coordination: the application compacts a coordinator’s context.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ضغط سياق جلسة التنسيق وهي متوقفة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koordinationssitzung im Ruhezustand kompaktieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compactar una coordinadora en reposo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compacter une coordinatrice au repos"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "निष्क्रिय कोऑर्डिनेटर को कॉम्पैक्ट करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatta una coordinatrice a riposo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待機中のコーディネーターを圧縮"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기 중인 코디네이터 압축"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprimeer een coördinator in rust"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kompaktuj koordynatora w spoczynku"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compactar uma coordenadora em repouso"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сжимать координирующую сессию в простое"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beklemedeki koordinatörü sıkıştır"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стискати координаційний сеанс у простої"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩空闲的协调会话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮閒置的協調工作階段"
+          }
+        }
+      }
+    },
     "Contains notes" : {
       "comment" : "Said of the toolbar's Notes button.",
       "localizations" : {
@@ -4309,6 +4410,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打開「用量」視窗"
+          }
+        }
+      }
+    },
+    "Polyvibe asks a coordinator to compact its conversation when its context has grown, before it is told about its children, so that each event costs fewer tokens. Needs usage tracking and Claude Code." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يطلب Polyvibe من جلسة التنسيق ضغط محادثتها عندما يكبر سياقها، قبل إبلاغها بما فعلته جلساتها الفرعية، حتى يكلّف كل حدث رموزًا أقل. يتطلب تتبّع الاستخدام و Claude Code."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe bittet eine Koordinationssitzung, ihre Konversation zu kompaktieren, wenn ihr Kontext gewachsen ist, bevor sie von ihren Untersitzungen erfährt. So kostet jedes Ereignis weniger Tokens. Erfordert die Nutzungserfassung und Claude Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe pide a una coordinadora que compacte su conversación cuando su contexto ha crecido, antes de informarla de sus sesiones secundarias, para que cada evento cueste menos tokens. Requiere el registro del uso y Claude Code."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe demande à une coordinatrice de compacter sa conversation quand son contexte a grossi, avant de lui parler de ses enfants : chaque événement coûte alors moins de jetons. Nécessite le suivi de l’utilisation et Claude Code."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब कोऑर्डिनेटर का संदर्भ बड़ा हो जाता है, तो Polyvibe उसे उसके चाइल्ड सेशन की जानकारी देने से पहले अपनी बातचीत कॉम्पैक्ट करने को कहता है, ताकि हर इवेंट में कम टोकन लगें। इसके लिए उपयोग ट्रैकिंग और Claude Code ज़रूरी हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe chiede a una coordinatrice di compattare la conversazione quando il contesto è cresciuto, prima di informarla sulle sessioni figlie, così ogni evento costa meno token. Richiede il monitoraggio dell’utilizzo e Claude Code."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コーディネーターのコンテキストが大きくなると、Polyvibe は子セッションについて知らせる前に会話の圧縮を依頼します。これにより、イベントごとのトークン消費が減ります。使用状況の記録と Claude Code が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코디네이터의 컨텍스트가 커지면 Polyvibe가 하위 세션 소식을 알리기 전에 대화를 압축하도록 요청하여, 이벤트마다 드는 토큰을 줄입니다. 사용량 추적과 Claude Code가 필요합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe vraagt een coördinator het gesprek te comprimeren wanneer de context is gegroeid, voordat die over de subsessies hoort. Zo kost elke gebeurtenis minder tokens. Vereist het volgen van gebruik en Claude Code."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe prosi koordynatora o skompaktowanie rozmowy, gdy jego kontekst urósł, zanim powiadomi go o sesjach podrzędnych, dzięki czemu każde zdarzenie kosztuje mniej tokenów. Wymaga śledzenia użycia i Claude Code."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Polyvibe pede a uma coordenadora que compacte a conversa quando o contexto cresceu, antes de informá-la sobre as sessões filhas, para que cada evento custe menos tokens. Requer o acompanhamento de uso e o Claude Code."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe просит координирующую сессию сжать разговор, когда её контекст вырос, прежде чем сообщать ей о дочерних сессиях: так каждое событие стоит меньше токенов. Требуются учёт использования и Claude Code."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe, bağlamı büyüdüğünde koordinatörden, alt oturumlarıyla ilgili bilgi vermeden önce konuşmasını sıkıştırmasını ister; böylece her olay daha az token harcar. Kullanım izleme ve Claude Code gerekir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe просить координаційний сеанс стиснути розмову, коли його контекст виріс, перш ніж повідомляти про дочірні сеанси: так кожна подія коштує менше токенів. Потрібні відстеження використання та Claude Code."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当协调会话的上下文变大时，Polyvibe 会在向其通报子会话情况之前请它压缩对话，让每个事件消耗更少的令牌。需要用量跟踪和 Claude Code。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當協調工作階段的情境變大時，Polyvibe 會在通知其子工作階段的狀況之前，請它壓縮對話，讓每個事件消耗較少的權杖。需要用量追蹤和 Claude Code。"
           }
         }
       }

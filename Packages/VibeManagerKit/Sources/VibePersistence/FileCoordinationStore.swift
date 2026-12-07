@@ -53,4 +53,12 @@ public final class UserDefaultsCoordinationPreferences: CoordinationPreferences 
     }
     set { defaults.set(newValue, forKey: limitKey) }
   }
+
+  private let compactsKey = "coordination.compactsCoordinators.v1"
+
+  /// On until the user turns it off.
+  public var compactsCoordinators: Bool {
+    get { defaults.object(forKey: compactsKey) as? Bool ?? true }
+    set { defaults.set(newValue, forKey: compactsKey) }
+  }
 }

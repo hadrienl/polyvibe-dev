@@ -209,6 +209,7 @@ extension AppModel {
     coordination.notices[id] = nil
     coordination.owedRules.remove(id)
     coordination.serving[id] = nil
+    coordination.forgetCompaction(of: id)
     guard let child = sessions.first(where: { $0.id == id }),
       let coordinatorID = child.coordination?.coordinatorID
     else { return }
@@ -240,8 +241,10 @@ extension AppModel {
   /// Reads the wake-ups kept, and starts telling them; reads which agents can coordinate.
   func startCoordination() async {
     await coordination.load()
-    if !coordination.wakes.isEmpty { startCoordinationTicker() }
     await loadCoordinatingAgents()
+    if !coordination.wakes.isEmpty || watchesCoordinationCompaction() {
+      startCoordinationTicker()
+    }
   }
 
   /// The agents handed tools and instructions at launch: those a session can coordinate with.
@@ -275,7 +278,10 @@ extension AppModel {
         let hasMessages =
           !coordination.inbox.isEmpty || !coordination.outbox.isEmpty
           || !coordination.leftInInput.isEmpty
-        guard hasMessages || !coordination.wakes.isEmpty else {
+        // A coordinator at rest that will be told something is looked at once a minute, to be
+        // compacted before its cache goes (#690).
+        guard hasMessages || !coordination.wakes.isEmpty || self.watchesCoordinationCompaction()
+        else {
           coordination.ticker = nil
           return
         }
@@ -477,6 +483,7 @@ extension AppModel {
       coordination.inbox.add(
         .wake(wake.reason, at: now.addingTimeInterval(-CoordinationInbox.quietPeriod)), for: id)
     }
+    await compactIdleCoordinators(now: now)
     for id in coordination.inbox.due(at: now) {
       guard let coordinator = sessions.first(where: { $0.id == id }),
         coordinator.status != .archived, coordinator.coordination?.isCoordinator == true,
@@ -486,10 +493,34 @@ extension AppModel {
         continue
       }
       let events = coordination.inbox.events(for: id)
-      guard !events.isEmpty,
-        await typeCoordinationMessage(CoordinationInbox.message(for: events), into: id)
+      guard !events.isEmpty else { continue }
+      // A compaction under way is waited for (#690); its agent may not look at rest meanwhile.
+      if coordination.compactions[id] != nil {
+        let context = await coordinationContext(of: coordinator)
+        if settleCompaction(of: coordinator, context: context, now: now) == .running { continue }
+      }
+      // Nothing is read for a coordinator that cannot be told now: it is looked at every second.
+      guard await canTypeCoordinationMessage(into: id) else { continue }
+      // A large context is compacted first, and told once that is done.
+      let context = await coordinationContext(of: coordinator)
+      if await compactIfDue(coordinator, context: context, eventsDue: true, now: now) { continue }
+      let details = await coordinationEventDetails(for: events)
+      let compacted = coordination.compacted.contains(id)
+      guard
+        await typeCoordinationMessage(
+          CoordinationInbox.message(for: events, details: details, compacted: compacted), into: id)
       else { continue }
+      coordination.compacted.remove(id)
       coordination.inbox.remove(events, for: id)
+      // What a wake-up costs follows the context it is read with: kept, to be measured (#690).
+      diagnostics.record(
+        .session, .info, "coordination.delivered",
+        [
+          "session": diagnostics.pseudonym(id), "events": .count(events.count),
+          "lastMessages": .count(details.values.count { $0.lastMessage != nil }),
+          "afterCompaction": .flag(compacted), "contextKnown": .flag(context != nil),
+          "contextTokens": .count(context?.usedTokens ?? 0),
+        ])
     }
     for (id, messages) in coordination.outbox {
       guard let text = messages.first else {
@@ -526,6 +557,27 @@ extension AppModel {
       // Typed: the next one waits from now.
       coordination.outboxWaits[id] = rest.isEmpty ? nil : OutboxWait(since: coordination.now())
     }
+  }
+
+  /// What is told with the end of each child's turn (#690): its last message, read as
+  /// `session_read` reads a conversation, and the pull requests it mentioned. A child whose
+  /// conversation cannot be read is told on its line alone.
+  func coordinationEventDetails(for events: [CoordinationEvent]) async
+    -> [SessionID: CoordinationEventDetail]
+  {
+    var details: [SessionID: CoordinationEventDetail] = [:]
+    for event in events.prefix(CoordinationInbox.shownLimit) where event.kind == .turnEnded {
+      guard let id = event.childID, details[id] == nil,
+        let child = sessions.first(where: { $0.id == id })
+      else { continue }
+      let read = await conversations.entries(of: child)
+      let entries = read ?? conversations.lastEntries(of: id)
+      let detail = CoordinationEventDetail(
+        lastMessage: entries.flatMap { CoordinationDigest.lastAgentMessage($0) },
+        pullRequests: pullRequests(of: id))
+      if detail != CoordinationEventDetail() { details[id] = detail }
+    }
+    return details
   }
 
   /// Keeps why a child's outbox waits. The two minutes count from when it came to rest kept from
@@ -593,6 +645,7 @@ extension AppModel {
     if !isOn {
       coordination.setWake(nil, for: id)
       coordination.inbox.forget(id)
+      coordination.forgetCompaction(of: id)
     }
     // An agent started without the tools is told nothing: they come with its next launch, which
     // the composer offers.
@@ -1038,6 +1091,113 @@ extension AppModel {
     return journal.resources.filter { $0.kind == .pullRequest }.map { resource in
       if case .web(let url) = resource.target { return url.absoluteString }
       return resource.label
+    }
+  }
+}
+
+// MARK: - Compacting a coordinator (#690)
+
+extension AppModel {
+  /// A coordinator's context as its last answer measured it. `nil` when it is not known: the
+  /// tracking of usage is off, or the session has not answered yet.
+  func coordinationContext(of session: WorkSession) async -> ContextWindowUsage? {
+    if let read = coordination.readContext { return await read(session) }
+    return await usage?.currentContext(of: session)
+  }
+
+  /// What compacts this session's conversation, typed into its prompt: `nil` when the user turned
+  /// compaction off, or its agent has no such command.
+  func compactCommand(for session: WorkSession) async -> String? {
+    guard coordination.compactsCoordinators, let agents, let agent = session.agent?.providerID
+    else { return nil }
+    let provider = await agents.provider(id: AgentProviderID(agent)) as? any AgentCompacting
+    return provider?.compactCommand(keeping: CoordinatorInstructions.compactFocus)
+  }
+
+  /// Whether a coordinator will be told something: a child of its runs, or it asked to be woken.
+  func expectsCoordinationEvents(_ id: SessionID) -> Bool {
+    coordination.wakes[id] != nil || runningChildren(of: id) > 0
+  }
+
+  /// Whether the ticker has a coordinator to look at for a compaction, or one to see done.
+  func watchesCoordinationCompaction() -> Bool {
+    if !coordination.compactions.isEmpty { return true }
+    guard coordination.compactsCoordinators else { return false }
+    return sessions.contains {
+      $0.coordination?.isCoordinator == true && $0.status != .archived
+        && launcher?.isRunning($0.id) == true && expectsCoordinationEvents($0.id)
+    }
+  }
+
+  /// Sees a compaction asked for done, or gives up waiting for it.
+  @discardableResult
+  func settleCompaction(of coordinator: WorkSession, context: ContextWindowUsage?, now: Date)
+    -> CoordinationCompaction.Outcome?
+  {
+    let id = coordinator.id
+    guard let run = coordination.compactions[id] else { return nil }
+    let outcome = CoordinationCompaction.outcome(
+      of: run, context: context, now: now, limits: coordination.compactionLimits)
+    guard outcome != .running else { return outcome }
+    coordination.compactions[id] = nil
+    if outcome == .done { coordination.compacted.insert(id) }
+    diagnostics.record(
+      .session, outcome == .done ? .info : .notice,
+      outcome == .done ? "coordination.compacted" : "coordination.compactionTimedOut",
+      [
+        "session": diagnostics.pseudonym(id), "trigger": .token(DiagnosticToken(run.trigger)),
+        "tokensBefore": .count(run.tokensBefore),
+        "waited": .duration(.seconds(now.timeIntervalSince(run.since))),
+      ])
+    return outcome
+  }
+
+  /// Asks a coordinator to compact its conversation when the rules say so, typed as any message
+  /// of the application's: never into a dialog, never while it works. Whether it was asked.
+  func compactIfDue(
+    _ coordinator: WorkSession, context: ContextWindowUsage?, eventsDue: Bool, now: Date
+  ) async -> Bool {
+    let id = coordinator.id
+    guard let context,
+      let trigger = CoordinationCompaction.trigger(
+        context: context, eventsDue: eventsDue, expectsEvents: expectsCoordinationEvents(id),
+        lastAttempt: coordination.compactionAttempts[id], now: now,
+        limits: coordination.compactionLimits),
+      let command = await compactCommand(for: coordinator),
+      await typeCoordinationMessage(command, into: id)
+    else { return false }
+    coordination.compactionAttempts[id] = now
+    coordination.compactions[id] = CoordinationCompaction.Run(
+      since: now, trigger: trigger, tokensBefore: context.usedTokens)
+    diagnostics.record(
+      .session, .info, "coordination.compactionAsked",
+      [
+        "session": diagnostics.pseudonym(id), "trigger": .token(DiagnosticToken(trigger)),
+        "contextTokens": .count(context.usedTokens),
+      ])
+    return true
+  }
+
+  /// Compacts the coordinators at rest whose cache is about to go, and sees done the compactions
+  /// nothing waits behind. Each is looked at once a minute: its transcript is read for it.
+  func compactIdleCoordinators(now: Date) async {
+    let coordinators = sessions.filter {
+      $0.coordination?.isCoordinator == true && $0.status != .archived
+    }
+    for coordinator in coordinators {
+      let id = coordinator.id
+      guard launcher?.isRunning(id) == true, coordination.inbox.events(for: id).isEmpty,
+        coordination.compactions[id] != nil
+          || (coordination.compactsCoordinators && expectsCoordinationEvents(id)),
+        now.timeIntervalSince(coordination.compactionChecks[id] ?? .distantPast) >= 60
+      else { continue }
+      coordination.compactionChecks[id] = now
+      let context = await coordinationContext(of: coordinator)
+      if coordination.compactions[id] != nil {
+        settleCompaction(of: coordinator, context: context, now: now)
+      } else {
+        _ = await compactIfDue(coordinator, context: context, eventsDue: false, now: now)
+      }
     }
   }
 }
