@@ -608,6 +608,9 @@ public final class AppEnvironment {
     // The first launch's tour (#338), before the window loads and resumes it.
     appModel.onboarding = OnboardingModel(
       preferences: UserDefaultsOnboardingPreferences(suiteName: data.defaultsSuite))
+    // The conversations of Claude Code and Codex a session can take up (#693), every account's.
+    appModel.conversationImportScanner = ConversationImportScanner(
+      locator: AgentTranscriptLocator(homes: agentHomes))
     // The requests above the other applications, and the avatar that presents them (#41).
     appModel.floatingPanel = FloatingRequestPanelModel(
       preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
