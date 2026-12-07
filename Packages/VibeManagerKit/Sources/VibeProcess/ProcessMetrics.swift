@@ -49,7 +49,7 @@ public enum ProcessMetrics {
           K32GetProcessMemoryInfo(GetCurrentProcess(), $0, size)
         }
       }
-      guard read.boolValue else { return nil }
+      guard read else { return nil }
       return Int(counters.PrivateUsage)
     #endif
   }

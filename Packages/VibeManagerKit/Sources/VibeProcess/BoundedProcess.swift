@@ -495,7 +495,7 @@ private final class OutputReader: @unchecked Sendable {
           ReadFile(descriptors[index], bytes.baseAddress, DWORD(bytes.count), &count, nil)
         }
         // A broken pipe is the end of the stream: every process that held it has left.
-        guard read.boolValue, count > 0 else { return }
+        guard read, count > 0 else { return }
         append(buffer[0..<Int(count)], to: index)
       }
     }

@@ -11,12 +11,12 @@
       defer { _ = CloseHandle(snapshot) }
       var entry = PROCESSENTRY32W()
       entry.dwSize = DWORD(MemoryLayout<PROCESSENTRY32W>.size)
-      guard Process32FirstW(snapshot, &entry).boolValue else { return nil }
+      guard Process32FirstW(snapshot, &entry) else { return nil }
       repeat {
         if entry.th32ProcessID == DWORD(bitPattern: processIdentifier) {
           return pid_t(bitPattern: entry.th32ParentProcessID)
         }
-      } while Process32NextW(snapshot, &entry).boolValue
+      } while Process32NextW(snapshot, &entry)
       return nil
     }
 
@@ -26,7 +26,7 @@
       var exit = FILETIME()
       var kernel = FILETIME()
       var user = FILETIME()
-      guard GetProcessTimes(process, &creation, &exit, &kernel, &user).boolValue else {
+      guard GetProcessTimes(process, &creation, &exit, &kernel, &user) else {
         return nil
       }
       return (creation.value, kernel.value, user.value)

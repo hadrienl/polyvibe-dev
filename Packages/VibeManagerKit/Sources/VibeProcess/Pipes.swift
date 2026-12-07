@@ -35,7 +35,7 @@ enum Pipes {
     #if os(Windows)
       var read: HANDLE?
       var write: HANDLE?
-      guard CreatePipe(&read, &write, nil, 0).boolValue, let read, let write else {
+      guard CreatePipe(&read, &write, nil, 0), let read, let write else {
         throw BoundedProcessError.launchFailed(code: Int32(bitPattern: GetLastError()))
       }
       return (read, write)
@@ -85,7 +85,7 @@ enum Pipes {
   static func writeSome(_ end: PipeEnd, _ bytes: UnsafeRawPointer, _ count: Int) -> Int? {
     #if os(Windows)
       var written: DWORD = 0
-      guard WriteFile(end, bytes, DWORD(min(count, Int(Int32.max))), &written, nil).boolValue else {
+      guard WriteFile(end, bytes, DWORD(min(count, Int(Int32.max))), &written, nil) else {
         return nil
       }
       return Int(written)
@@ -123,7 +123,8 @@ enum Pipes {
   /// A `FileHandle` that owns `end` and closes it.
   static func fileHandle(_ end: PipeEnd) -> FileHandle {
     #if os(Windows)
-      FileHandle(handle: end, closeOnDealloc: true)
+      // Foundation takes a C runtime descriptor there, which owns the handle from now on.
+      FileHandle(fileDescriptor: _open_osfhandle(Int(bitPattern: end), 0), closeOnDealloc: true)
     #else
       FileHandle(fileDescriptor: end, closeOnDealloc: true)
     #endif

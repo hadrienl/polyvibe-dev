@@ -56,19 +56,19 @@
         byteCount: Int(attributeSize), alignment: MemoryLayout<UInt64>.alignment)
       defer { attributeStorage.deallocate() }
       let attributeList: LPPROC_THREAD_ATTRIBUTE_LIST = OpaquePointer(attributeStorage)
-      guard InitializeProcThreadAttributeList(attributeList, 1, 0, &attributeSize).boolValue else {
+      guard InitializeProcThreadAttributeList(attributeList, 1, 0, &attributeSize) else {
         throw lastError()
       }
       defer { DeleteProcThreadAttributeList(attributeList) }
       // Read when the process is created, not when the attribute is set: it outlives this call.
       let handleList = UnsafeMutablePointer<HANDLE?>.allocate(capacity: inherited.count)
-      handleList.initialize(from: inherited, count: inherited.count)
+      handleList.initialize(from: inherited.map { Optional($0) }, count: inherited.count)
       defer { handleList.deallocate() }
       guard
         UpdateProcThreadAttribute(
           attributeList, 0, procThreadAttributeHandleList, handleList,
           SIZE_T(MemoryLayout<HANDLE?>.stride * inherited.count), nil, nil
-        ).boolValue
+        )
       else { throw lastError() }
 
       var startup = STARTUPINFOEXW()
@@ -96,14 +96,14 @@
           }
         }
       }
-      guard created.boolValue else { throw lastError() }
+      guard created else { throw lastError() }
       defer { _ = CloseHandle(information.hThread) }
 
       let processIdentifier = pid_t(bitPattern: information.dwProcessId)
       guard let job = ChildProcessGroupGuard.makeKillOnCloseJob() else {
         throw abandon(information.hProcess)
       }
-      guard AssignProcessToJobObject(job, information.hProcess).boolValue else {
+      guard AssignProcessToJobObject(job, information.hProcess) else {
         let failure = abandon(information.hProcess)
         _ = CloseHandle(job)
         throw failure

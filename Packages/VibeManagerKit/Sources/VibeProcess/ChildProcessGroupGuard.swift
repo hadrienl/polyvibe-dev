@@ -42,7 +42,7 @@ public enum ChildProcessGroupGuard {
         return
       }
       defer { _ = CloseHandle(process) }
-      guard AssignProcessToJobObject(job, process).boolValue else {
+      guard AssignProcessToJobObject(job, process) else {
         _ = CloseHandle(job)
         return
       }
@@ -138,7 +138,7 @@ public enum ChildProcessGroupGuard {
       let set = SetInformationJobObject(
         job, JobObjectExtendedLimitInformation, &limits,
         DWORD(MemoryLayout<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>.size))
-      guard set.boolValue else {
+      guard set else {
         _ = CloseHandle(job)
         return nil
       }
