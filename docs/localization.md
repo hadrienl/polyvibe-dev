@@ -76,6 +76,16 @@ the bundle: build a second time before testing a translation.
 - Dates, durations and numbers are formatted in the user's locale (`formatted()`), which is already
   what the application does.
 
+## On Windows and Linux
+
+Foundation has no string catalogs there. The same code builds against `VibeLocalizationCompat`,
+which each module's `Localization.swift` re-exports, and its `.module` names the module's catalog.
+`Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources <folder>` compiles the catalogs into
+`<Target>.<language>.json` files, read from the executable's folder; the language is the system's
+(`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` on Linux), English otherwise. Nothing changes in how a
+string is written: a key, its arguments and its plural variants are those of the Mac. See
+`docs/architecture/0047-windows-linux-port.md`.
+
 ## What is not translated
 
 - The diagnostics log and its export: stable tokens, never sentences (ADR 0020). The plain-text

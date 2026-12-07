@@ -27,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: VibeDomain, required: false }
+          - { target: VibeDomain, required: true }
           - { target: VibeApplication, required: false }
           - { target: VibeProcess, required: false }
           - { target: VibePersistence, required: false }
@@ -54,3 +54,39 @@ jobs:
         if: steps.build.outcome == 'failure'
         shell: bash
         run: echo "::warning title=${{ matrix.target }}::Does not build on Linux yet; expected until the ticket that ports it (#481)."
+
+  # The package's text, translated outside the Mac from its catalogs (#483): the catalogs are
+  # compiled next to the test executable, then the tests run once in French, once in English.
+  localization:
+    name: Localization
+    runs-on: ubuntu-24.04
+    container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Compile the string catalogs
+        run: |
+          bin_path="$(swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
+          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
+      - name: Test in French
+        working-directory: Packages/VibeManagerKit
+        env:
+          LANG: fr_FR.UTF-8
+          VIBE_EXPECTED_LANGUAGE: fr
+        run: swift test --skip-build --force-resolved-versions --build-system native
+      - name: Test in English
+        working-directory: Packages/VibeManagerKit
+        env:
+          LANG: en_US.UTF-8
+          VIBE_EXPECTED_LANGUAGE: en
+        run: swift test --skip-build --force-resolved-versions --build-system native

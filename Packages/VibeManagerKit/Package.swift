@@ -278,15 +278,29 @@ let package = Package(
 
 // Windows and Linux (#481): only what has been ported is declared there, so that resolving the
 // package never fetches a dependency that is Apple's alone. Everything above stays as it is for the
-// Mac. A ticket that ports a module adds it to this list.
+// Mac. A ticket that ports a module adds it to this list, and its tests once they build there:
+// `swift test` builds every test target declared.
 #if !os(macOS)
   let portedOutsideMac: Set<String> = [
     "VibeDomain", "VibeApplication", "VibeProcess", "VibePersistence", "VibeGit", "VibeAgents",
     "VibeEndpoints", "vibe-gateway", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
-    "VibeDomainTests", "VibeProcessTests", "VibeApplicationTests", "VibePersistenceTests",
-    "VibeEndpointsTests", "VibeGitTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
   package.dependencies.removeAll()
+
+  // Foundation has no string catalogs outside Apple's platforms (#483): the modules whose text is
+  // translated take the same API from VibeLocalizationCompat, which reads the catalogs that
+  // Scripts/compile-xcstrings.py compiles next to the executable.
+  let translatedOutsideMac: Set<String> = [
+    "VibeDomain", "VibeApplication", "VibePersistence", "VibeGit", "VibeAgents",
+  ]
+  for target in package.targets where translatedOutsideMac.contains(target.name) {
+    target.dependencies.append("VibeLocalizationCompat")
+  }
+  package.targets += [
+    .target(name: "VibeLocalizationCompat"),
+    .testTarget(
+      name: "VibeLocalizationCompatTests", dependencies: ["VibeLocalizationCompat", "VibeDomain"]),
+  ]
 #endif
