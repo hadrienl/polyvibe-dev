@@ -513,13 +513,14 @@ extension AppModel {
       coordination.compacted.remove(id)
       coordination.inbox.remove(events, for: id)
       // What a wake-up costs follows the context it is read with: kept, to be measured (#690).
+      let tokens = CoordinationCompaction.knownTokens(of: context)
       diagnostics.record(
         .session, .info, "coordination.delivered",
         [
           "session": diagnostics.pseudonym(id), "events": .count(events.count),
           "lastMessages": .count(details.values.count { $0.lastMessage != nil }),
-          "afterCompaction": .flag(compacted), "contextKnown": .flag(context != nil),
-          "contextTokens": .count(context?.usedTokens ?? 0),
+          "afterCompaction": .flag(compacted), "contextKnown": .flag(tokens != nil),
+          "contextTokens": .count(tokens ?? 0),
         ])
     }
     for (id, messages) in coordination.outbox {
@@ -566,14 +567,18 @@ extension AppModel {
     -> [SessionID: CoordinationEventDetail]
   {
     var details: [SessionID: CoordinationEventDetail] = [:]
+    // One detail a child: of the last of its turns that ended, when several are told at once.
+    var ends: [SessionID: Date] = [:]
     for event in events.prefix(CoordinationInbox.shownLimit) where event.kind == .turnEnded {
-      guard let id = event.childID, details[id] == nil,
-        let child = sessions.first(where: { $0.id == id })
-      else { continue }
+      guard let id = event.childID else { continue }
+      ends[id] = max(ends[id] ?? event.date, event.date)
+    }
+    for (id, endedAt) in ends {
+      guard let child = sessions.first(where: { $0.id == id }) else { continue }
       let read = await conversations.entries(of: child)
       let entries = read ?? conversations.lastEntries(of: id)
       let detail = CoordinationEventDetail(
-        lastMessage: entries.flatMap { CoordinationDigest.lastAgentMessage($0) },
+        lastMessage: entries.flatMap { CoordinationDigest.lastAgentMessage($0, endedAt: endedAt) },
         pullRequests: pullRequests(of: id))
       if detail != CoordinationEventDetail() { details[id] = detail }
     }

@@ -374,6 +374,29 @@ struct CoordinationDigestTests {
     #expect(CoordinationDigest.lastAgentMessage(silent) == nil)
     #expect(CoordinationDigest.lastAgentMessage([]) == nil)
   }
+
+  @Test("A child asked something as soon as it rested is told by the turn that ended")
+  func lastAgentMessageOfTheTurnThatEnded() {
+    let ended = Date(timeIntervalSince1970: 1_000)
+    func entry(_ content: ConversationEntry.Content, at offset: TimeInterval) -> ConversationEntry {
+      ConversationEntry(
+        id: UUID().uuidString, date: ended.addingTimeInterval(offset), content: content)
+    }
+    let report = entry(.agentText("Pushed, CI green."), at: -1)
+    let asked = entry(.userPrompt("Now rebase.", attachments: []), at: 1)
+    let gone = [entry(.userPrompt("Go on.", attachments: []), at: -60), report, asked]
+    // Read as it stands, the child is in a turn that said nothing yet.
+    #expect(CoordinationDigest.lastAgentMessage(gone) == nil)
+    #expect(CoordinationDigest.lastAgentMessage(gone, endedAt: ended) == "Pushed, CI green.")
+    // What the new turn already said is not the ended turn's.
+    let further = gone + [entry(.agentText("Rebasing."), at: 2)]
+    #expect(CoordinationDigest.lastAgentMessage(further, endedAt: ended) == "Pushed, CI green.")
+    // A turn that said nothing stays without words, whatever came after it.
+    let silent = [entry(.agentText("Earlier."), at: -90), entry(.userPrompt("Go.", attachments: []), at: -60), asked]
+    #expect(CoordinationDigest.lastAgentMessage(silent, endedAt: ended) == nil)
+    // Nothing was asked since: the same as without the date.
+    #expect(CoordinationDigest.lastAgentMessage([report], endedAt: ended) == "Pushed, CI green.")
+  }
 }
 
 @Suite("When the application compacts a coordinator (#690)")
@@ -395,6 +418,17 @@ struct CoordinationCompactionTests {
     CoordinationCompaction.trigger(
       context: context, eventsDue: eventsDue, expectsEvents: expectsEvents,
       lastAttempt: lastAttempt.map { now.addingTimeInterval(-$0) }, now: now)
+  }
+
+  @Test("A context compacted since the last answer is not known: its figure is the one before")
+  func knownTokens() {
+    #expect(CoordinationCompaction.knownTokens(of: nil) == nil)
+    #expect(CoordinationCompaction.knownTokens(of: context(80_000, rest: 30)) == 80_000)
+    #expect(
+      CoordinationCompaction.knownTokens(of: context(80_000, rest: 30, compactedBefore: 600))
+        == 80_000)
+    #expect(
+      CoordinationCompaction.knownTokens(of: context(300_000, rest: 30, compactedBefore: 5)) == nil)
   }
 
   @Test("A large context is compacted before it is told anything, a small one is told at once")

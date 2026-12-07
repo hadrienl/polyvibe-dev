@@ -54,6 +54,14 @@ public enum CoordinationCompaction {
     }
   }
 
+  /// The context a coordinator holds now, `nil` when nothing tells it: unread, or compacted since
+  /// its last answer — the figure is then the context before, until it answers again.
+  public static func knownTokens(of context: ContextWindowUsage?) -> Int? {
+    guard let context else { return nil }
+    if let compaction = context.lastCompaction?.date, compaction >= context.measuredAt { return nil }
+    return context.usedTokens
+  }
+
   /// Whether to compact a coordinator now, and why. Never without its context — the tracking of
   /// usage is off, or it has not answered yet —, nor twice in a row.
   ///

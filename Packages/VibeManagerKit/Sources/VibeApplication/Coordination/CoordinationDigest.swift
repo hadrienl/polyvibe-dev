@@ -60,10 +60,23 @@ public enum CoordinationDigest {
   /// turn's end, so that its coordinator need not read the child to know what it concluded. `nil`
   /// when the turn said nothing — a prompt met first, going back —, rather than an older turn's
   /// words passed for this one's.
+  ///
+  /// A child often goes on at once: the message kept for it is typed as soon as it rests, before
+  /// its coordinator is told. What it was asked after `endedAt` is then left out, so that the turn
+  /// read is the one that ended, not the one under way.
   public static func lastAgentMessage(
-    _ entries: [ConversationEntry], limit: Int = lastMessageLimit
+    _ entries: [ConversationEntry], endedAt: Date? = nil, limit: Int = lastMessageLimit
   ) -> String? {
-    for entry in entries.reversed() {
+    var turn = entries[...]
+    if let endedAt,
+      let next = entries.firstIndex(where: { entry in
+        guard case .userPrompt = entry.content, let date = entry.date else { return false }
+        return date > endedAt
+      })
+    {
+      turn = entries[..<next]
+    }
+    for entry in turn.reversed() {
       switch entry.content {
       case .agentText(let text):
         let line = oneLine(text).trimmingCharacters(in: .whitespaces)
