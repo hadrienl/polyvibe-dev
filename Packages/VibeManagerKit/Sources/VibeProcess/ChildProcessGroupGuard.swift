@@ -29,7 +29,9 @@ public enum ChildProcessGroupGuard {
   nonisolated(unsafe) private static var isInstalled = false
 
   /// On Windows, puts a process that already runs in a job of its own: what it started before is
-  /// not in it. A child of `VibeProcess` is put in its job before it runs.
+  /// not in it. A child of `VibeProcess` is put in its job before it runs. There, `unregister`
+  /// closes the job, which kills whatever is still in it: unregister only once the process has
+  /// been waited for, and while its handle is still open, so that its number is not another's.
   public static func register(_ processGroup: pid_t) {
     guard processGroup > 0 else { return }
     #if os(Windows)
@@ -139,7 +141,10 @@ public enum ChildProcessGroupGuard {
         job, JobObjectExtendedLimitInformation, &limits,
         DWORD(MemoryLayout<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>.size))
       guard set else {
+        // Kept for the caller: closing the job would overwrite it.
+        let failure = GetLastError()
         _ = CloseHandle(job)
+        SetLastError(failure)
         return nil
       }
       return job

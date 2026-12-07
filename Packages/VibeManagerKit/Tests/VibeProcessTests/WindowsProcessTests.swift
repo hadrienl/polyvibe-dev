@@ -270,6 +270,8 @@
       #expect(BoundedProcess.quoted(#"C:\dir\"#) == #"C:\dir\"#)
       #expect(BoundedProcess.quoted(#"C:\my dir\"#) == #""C:\my dir\\""#)
       #expect(BoundedProcess.quoted(#"a\\"b"#) == #""a\\\\\"b""#)
+      // A quote that a combining mark joins into one character is still a quote.
+      #expect(BoundedProcess.quoted("a\"\u{301}b") == "\"a\\\"\u{301}b\"")
       #expect(
         BoundedProcess.commandLine(path: #"C:\a b\c.exe"#, arguments: ["-x", ""])
           == #""C:\a b\c.exe" -x """#)

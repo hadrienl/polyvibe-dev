@@ -126,24 +126,27 @@
     }
 
     static func quoted(_ argument: String) -> String {
-      let special: Set<Character> = [" ", "\t", "\n", "\u{0B}", "\""]
-      if !argument.isEmpty, !argument.contains(where: special.contains) {
+      // By Unicode scalar, not by character: a quote followed by a combining mark is one
+      // `Character`, and would otherwise slip through unescaped.
+      let special: Set<Unicode.Scalar> = [" ", "\t", "\n", "\u{0B}", "\""]
+      let scalars = argument.unicodeScalars
+      if !scalars.isEmpty, !scalars.contains(where: special.contains) {
         return argument
       }
       var result = "\""
       var backslashes = 0
-      for character in argument {
-        if character == "\\" {
+      for scalar in scalars {
+        if scalar == "\\" {
           backslashes += 1
           continue
         }
-        if character == "\"" {
+        if scalar == "\"" {
           // Each backslash before a quote is doubled, and the quote escaped.
           result += String(repeating: "\\", count: backslashes * 2 + 1)
         } else {
           result += String(repeating: "\\", count: backslashes)
         }
-        result.append(character)
+        result.unicodeScalars.append(scalar)
         backslashes = 0
       }
       // Backslashes before the closing quote are doubled, so that it stays a quote.

@@ -68,6 +68,7 @@ public final class StreamingProcess: @unchecked Sendable {
       _ = BoundedProcess.waitForExit(child)
       exit.markReaped()
       ChildProcessGroupGuard.unregister(group)
+      BoundedProcess.release(child)
     }
   }
 

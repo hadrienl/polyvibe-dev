@@ -209,9 +209,12 @@ public enum BoundedProcess {
       reaped = exit.wait(seconds: handle.grace * 2)
     }
     // Whatever the command left in its group goes with it: nothing else will ever collect it.
-    if reaped {
-      terminateGroup(group, grace: handle.grace)
-    }
+    // On Windows, unregistering closed its job, which already did: its number may be another's.
+    #if !os(Windows)
+      if reaped {
+        terminateGroup(group, grace: handle.grace)
+      }
+    #endif
 
     // A process that left the group — a daemon that called `setsid` — may still hold a pipe. It is
     // not waited for.
@@ -234,10 +237,11 @@ public enum BoundedProcess {
   /// Waits for the child to leave, however long that takes, and reaps it.
   static func waitForExit(_ child: SpawnedChild) -> BoundedProcessResult.Termination {
     #if os(Windows)
+      // The handle stays open, and the number reserved, until `release`: the caller unregisters
+      // the child first, and must not close another child's job that got the same number.
       _ = WaitForSingleObject(child.process, INFINITE)
       var code: DWORD = 0
       _ = GetExitCodeProcess(child.process, &code)
-      _ = CloseHandle(child.process)
       return .exited(Int32(bitPattern: code))
     #else
       var status: Int32 = 0
@@ -248,6 +252,14 @@ public enum BoundedProcess {
         return .exited((status >> 8) & 0xff)
       }
       return .signalled(signal)
+    #endif
+  }
+
+  /// Lets go of a child that was waited for and unregistered. On Windows, its number may then go
+  /// to another process; elsewhere, `waitForExit` already let go of it.
+  static func release(_ child: SpawnedChild) {
+    #if os(Windows)
+      _ = CloseHandle(child.process)
     #endif
   }
 
@@ -412,6 +424,7 @@ private final class ExitWaiter: @unchecked Sendable {
       let status = BoundedProcess.waitForExit(self.child)
       self.lock.withLock { self.status = status }
       self.onExit()
+      BoundedProcess.release(self.child)
       self.exited.signal()
     }
   }
@@ -494,9 +507,10 @@ private final class OutputReader: @unchecked Sendable {
         let read = buffer.withUnsafeMutableBytes { bytes in
           ReadFile(descriptors[index], bytes.baseAddress, DWORD(bytes.count), &count, nil)
         }
-        // A broken pipe is the end of the stream: every process that held it has left.
-        guard read, count > 0 else { return }
-        append(buffer[0..<Int(count)], to: index)
+        // A broken pipe is the end of the stream: every process that held it has left. A write
+        // of nothing reads as nothing, and the stream goes on.
+        guard read else { return }
+        if count > 0 { append(buffer[0..<Int(count)], to: index) }
       }
     }
   #else
