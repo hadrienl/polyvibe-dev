@@ -49,7 +49,9 @@ public struct ConversationImportScanner: ConversationImportScanning {
   }
 
   /// The agents' own folders, then their extra accounts'.
-  public init(locator: AgentTranscriptLocator, processes: any RunningAgentListing = DarwinRunningAgents()) {
+  public init(
+    locator: AgentTranscriptLocator, processes: any RunningAgentListing = DarwinRunningAgents()
+  ) {
     self.init(
       sources: {
         let claude = ClaudeCodeAgentProvider.id.rawValue
@@ -58,11 +60,15 @@ public struct ConversationImportScanner: ConversationImportScanning {
           Source(format: .claudeCode, folder: locator.claudeProjects, providerID: claude),
           Source(format: .codex, folder: locator.codexSessions, providerID: codex),
         ]
-        for (provider, folder) in (locator.homes?.claudeProjects ?? [:]).sorted(by: { $0.key < $1.key }) {
+        for (provider, folder) in (locator.homes?.claudeProjects ?? [:]).sorted(by: {
+          $0.key < $1.key
+        }) {
           result.append(
             Source(format: .claudeCode, folder: folder, providerID: provider, harnessID: claude))
         }
-        for (provider, folder) in (locator.homes?.codexSessions ?? [:]).sorted(by: { $0.key < $1.key }) {
+        for (provider, folder) in (locator.homes?.codexSessions ?? [:]).sorted(by: {
+          $0.key < $1.key
+        }) {
           result.append(
             Source(format: .codex, folder: folder, providerID: provider, harnessID: codex))
         }
@@ -142,7 +148,8 @@ public struct ConversationImportScanner: ConversationImportScanning {
       // Only the conversations themselves: a sub-agent's transcript is under `<id>/subagents/`.
       guard
         let files = try? manager.contentsOfDirectory(
-          at: project, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+          at: project,
+          includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
           options: [.skipsHiddenFiles])
       else { continue }
       for file in files where file.pathExtension == "jsonl" {
@@ -212,7 +219,9 @@ public struct ConversationImportScanner: ConversationImportScanning {
       providerID: source.providerID, harnessID: source.harnessID, identifier: identifier,
       folderPath: folder,
       title: oneLine(customTitle ?? title ?? firstPrompt ?? "", limit: titleLength),
-      lastMessage: last.map { .init(author: $0.author, text: oneLine($0.text, limit: messageLength)) },
+      lastMessage: last.map {
+        .init(author: $0.author, text: oneLine($0.text, limit: messageLength))
+      },
       lastActivity: max(lastDate ?? modified, modified))
   }
 
@@ -249,8 +258,9 @@ public struct ConversationImportScanner: ConversationImportScanning {
         at: source.folder, includingPropertiesForKeys: [.contentModificationDateKey],
         options: [.skipsHiddenFiles])
     else { return [] }
-    let titles = codexTitles(index: source.folder.deletingLastPathComponent()
-      .appendingPathComponent("session_index.jsonl"))
+    let titles = codexTitles(
+      index: source.folder.deletingLastPathComponent()
+        .appendingPathComponent("session_index.jsonl"))
     var result: [ImportableConversation] = []
     for case let file as URL in enumerator
     where file.pathExtension == "jsonl" && file.lastPathComponent.hasPrefix("rollout-") {
@@ -274,7 +284,9 @@ public struct ConversationImportScanner: ConversationImportScanning {
     else { return nil }
     // `codex exec`, a sub-agent, a review: none is a conversation the user had.
     if let originator = payload["originator"] as? String, originator.contains("exec") { return nil }
-    if let origin = payload["source"], !(origin is String) || !["cli", "vscode"].contains(origin as? String ?? "") {
+    if let origin = payload["source"],
+      !(origin is String) || !["cli", "vscode"].contains(origin as? String ?? "")
+    {
       return nil
     }
     var firstPrompt: String?
@@ -303,7 +315,9 @@ public struct ConversationImportScanner: ConversationImportScanning {
       providerID: source.providerID, harnessID: source.harnessID, identifier: identifier,
       folderPath: folder,
       title: oneLine(titles[identifier] ?? firstPrompt, limit: titleLength),
-      lastMessage: last.map { .init(author: $0.author, text: oneLine($0.text, limit: messageLength)) },
+      lastMessage: last.map {
+        .init(author: $0.author, text: oneLine($0.text, limit: messageLength))
+      },
       lastActivity: max(lastDate ?? modified, modified))
   }
 
@@ -352,7 +366,10 @@ enum TranscriptSample {
     try? handle.seek(toOffset: size - UInt64(tail))
     guard let end = try? handle.readToEnd() else { return nil }
     // A line cut by either edge is left out: it would not decode.
-    return (lines(start, dropsFirst: false, dropsLast: true), lines(end, dropsFirst: true, dropsLast: false))
+    return (
+      lines(start, dropsFirst: false, dropsLast: true),
+      lines(end, dropsFirst: true, dropsLast: false)
+    )
   }
 
   static func lines(_ data: Data, dropsFirst: Bool, dropsLast: Bool) -> [[String: Any]] {

@@ -19,44 +19,95 @@ struct ConversationImportSheet: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
     }
-    .frame(width: 640, height: 560)
+    .frame(width: 660, height: 680)
     .accessibilityIdentifier("conversation-import")
   }
 
   // MARK: - Header
 
   private var header: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(
-        "Pick Up Where You Left Off", bundle: .module,
-        comment: "Title of the screen offering to import the conversations of Claude Code and Codex."
-      )
-      .font(.title2.weight(.semibold))
-      .accessibilityAddTraits(.isHeader)
-      Text(
-        """
-        Each conversation ticked becomes a session in its folder. Its first message picks the \
-        conversation up where you left it, with all its context.
-        """,
-        bundle: .module,
-        comment: "Under the title of the screen importing conversations: what a ticked one becomes."
-      )
-      .foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true)
-      Label {
+    VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: .leading, spacing: 6) {
+        Group {
+          if model.isFirstLaunch {
+            Text(
+              "Welcome to Polyvibe", bundle: .module,
+              comment: "Title of the import of conversations, at a first launch.")
+          } else {
+            Text(
+              "Import Conversations", bundle: .module,
+              comment: "Title of the import of conversations, opened from the File menu.")
+          }
+        }
+        .font(.title2.weight(.semibold))
+        .accessibilityAddTraits(.isHeader)
         Text(
           """
-          Your conversations stay as they are in Claude Code and Codex: Polyvibe works on a copy.
+          You have conversations under way in Claude Code and Codex. Bring them into Polyvibe to \
+          keep working on them as sessions, without starting over.
           """,
           bundle: .module,
-          comment:
-            "Reassurance on the screen importing conversations: the originals are never changed.")
-      } icon: {
-        Image(systemName: "checkmark.shield")
+          comment: "Under the title of the import of conversations: what it is for."
+        )
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
       }
-      .font(.callout)
-      .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 10) {
+        point(
+          "rectangle.stack.badge.plus",
+          title: Text(
+            "Each one becomes a session", bundle: .module,
+            comment: "Import of conversations, first point: what a conversation becomes."),
+          text: Text(
+            """
+            In its project's folder, in Waiting. Nothing runs until you write to it: its agent \
+            then picks the conversation up where you left it, with all its context.
+            """,
+            bundle: .module,
+            comment: "Import of conversations, first point: what a conversation becomes."))
+        point(
+          "checkmark.shield",
+          title: Text(
+            "Your originals stay untouched", bundle: .module,
+            comment: "Import of conversations, second point: the originals are never changed."),
+          text: Text(
+            """
+            Polyvibe goes on with a copy. Go back to Claude Code or Codex at any time and you \
+            find each conversation exactly as you left it; what you say in Polyvibe stays here.
+            """,
+            bundle: .module,
+            comment: "Import of conversations, second point: the originals are never changed."))
+        point(
+          "checklist",
+          title: Text(
+            "You choose", bundle: .module,
+            comment: "Import of conversations, third point: what to bring is the user's choice."),
+          text: Text(
+            """
+            Untick those you would rather leave behind. One still open in a terminal is left \
+            unticked: close it there before bringing it here.
+            """,
+            bundle: .module,
+            comment: "Import of conversations, third point: what to bring is the user's choice."))
+      }
     }
+  }
+
+  private func point(_ symbol: String, title: Text, text: Text) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Image(systemName: symbol)
+        .foregroundStyle(.tint)
+        .frame(width: 20)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        title.fontWeight(.semibold)
+        text
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .font(.callout)
+    .accessibilityElement(children: .combine)
   }
 
   // MARK: - List
@@ -69,19 +120,21 @@ struct ConversationImportSheet: View {
         ProgressView()
         Text(
           "Looking for your conversations…", bundle: .module,
-          comment: "While the conversations of Claude Code and Codex are looked for.")
-          .foregroundStyle(.secondary)
+          comment: "While the conversations of Claude Code and Codex are looked for."
+        )
+        .foregroundStyle(.secondary)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .ready, .converting, .failed:
       if model.conversations.isEmpty {
         Text(
           "No conversation of the last 14 days was found in Claude Code or Codex.",
-          bundle: .module, comment: "Import of conversations, when none was found.")
-          .foregroundStyle(.secondary)
-          .multilineTextAlignment(.center)
-          .padding(30)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          bundle: .module, comment: "Import of conversations, when none was found."
+        )
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         list
       }
@@ -99,9 +152,10 @@ struct ConversationImportSheet: View {
         .toggleStyle(.checkbox)
         Text(
           "\(model.selectedCount) of \(model.conversations.count)", bundle: .module,
-          comment: "How many conversations are ticked, out of how many were found.")
-          .foregroundStyle(.secondary)
-          .monospacedDigit()
+          comment: "How many conversations are ticked, out of how many were found."
+        )
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
         Spacer()
       }
       .padding(.horizontal, 20)
@@ -223,23 +277,28 @@ struct ConversationImportSheet: View {
       } else {
         Text(
           "Find this screen again in File › Import Conversations….", bundle: .module,
-          comment: "Footer of the screen importing conversations: where to find it later.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
+          comment: "Footer of the screen importing conversations: where to find it later."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
       }
       Spacer()
       Button(action: dismiss) {
         if model.isFirstLaunch {
-          Text("Skip", bundle: .module, comment: "Closes the import of conversations, importing none.")
+          Text(
+            "Skip", bundle: .module, comment: "Closes the import of conversations, importing none.")
         } else {
-          Text("Cancel", bundle: .module, comment: "Closes the import of conversations, importing none.")
+          Text(
+            "Cancel", bundle: .module,
+            comment: "Closes the import of conversations, importing none.")
         }
       }
       .keyboardShortcut(.cancelAction)
       .disabled(model.phase == .converting)
       Button(action: convert) {
         if model.selectedCount == 0 {
-          Text("Import", bundle: .module, comment: "Imports the conversations ticked, when none is.")
+          Text(
+            "Import", bundle: .module, comment: "Imports the conversations ticked, when none is.")
         } else {
           Text(
             "Import \(model.selectedCount) Sessions", bundle: .module,

@@ -151,7 +151,8 @@ struct ConversationImportScannerTests {
   @Test("A Codex conversation is offered under the name Codex gave it, its context left out")
   func codexConversation() async throws {
     let id = "019e3ae2-b583-79a2-b3ed-b9324c3eee44"
-    let file = codexSessions.appendingPathComponent("2026/12/01/rollout-2026-12-01T10-00-00-\(id).jsonl")
+    let file = codexSessions.appendingPathComponent(
+      "2026/12/01/rollout-2026-12-01T10-00-00-\(id).jsonl")
     try write(
       [
         [
@@ -180,7 +181,9 @@ struct ConversationImportScannerTests {
       [
         [
           "type": "session_meta",
-          "payload": ["id": exec, "cwd": project.path, "originator": "codex_exec", "source": "exec"],
+          "payload": [
+            "id": exec, "cwd": project.path, "originator": "codex_exec", "source": "exec",
+          ],
         ],
         [
           "type": "response_item",
@@ -231,7 +234,8 @@ struct ConversationImportScannerTests {
     let file = claudeFile(id)
     try write([claudeLine("user", "Keep me")], to: file)
     let before = try Data(contentsOf: file)
-    let date = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate]
+    let date =
+      try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate]
       as? Date
 
     _ = await scanner().conversations(since: .distantPast, excluding: [])

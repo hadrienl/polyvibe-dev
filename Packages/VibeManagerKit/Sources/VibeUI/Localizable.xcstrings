@@ -207588,309 +207588,6 @@
         }
       }
     },
-    "Pick Up Where You Left Off" : {
-      "comment" : "Title of the screen offering to import the conversations of Claude Code and Codex.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تابع من حيث توقفت"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dort weitermachen, wo Sie aufgehört haben"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Continúa donde lo dejaste"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reprendre votre travail"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "जहाँ छोड़ा था वहीं से जारी रखें"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Riprendi da dove avevi lasciato"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "中断したところから再開"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "하던 작업 이어서 하기"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ga verder waar je gebleven was"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wróć do przerwanej pracy"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Continue de onde parou"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Продолжите с того места, где остановились"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kaldığınız yerden devam edin"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Продовжте з того місця, де зупинилися"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从上次中断的地方继续"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從上次中斷的地方繼續"
-          }
-        }
-      }
-    },
-    "Each conversation ticked becomes a session in its folder. Its first message picks the conversation up where you left it, with all its context." : {
-      "comment" : "Under the title of the screen importing conversations: what a ticked one becomes.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تصبح كل محادثة محددة جلسة في مجلدها. أول رسالة فيها تستأنف المحادثة من حيث توقفت، بكامل سياقها."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jede markierte Unterhaltung wird zu einer Sitzung in ihrem Ordner. Ihre erste Nachricht setzt die Unterhaltung dort fort, wo Sie aufgehört haben, mit ihrem ganzen Kontext."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada conversación marcada se convierte en una sesión en su carpeta. Su primer mensaje retoma la conversación donde la dejaste, con todo su contexto."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chaque conversation cochée devient une session de son dossier. Son premier message reprend la conversation là où vous l’aviez laissée, avec tout son contexte."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "हर चुनी गई बातचीत अपने फ़ोल्डर में एक सत्र बन जाती है। उसका पहला संदेश बातचीत को उसके पूरे संदर्भ के साथ वहीं से आगे बढ़ाता है जहाँ आपने छोड़ा था।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ogni conversazione selezionata diventa una sessione nella sua cartella. Il primo messaggio riprende la conversazione da dove l’avevi lasciata, con tutto il suo contesto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チェックした会話はそれぞれ、そのフォルダのセッションになります。最初のメッセージで、すべてのコンテキストを保ったまま中断したところから会話を再開します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "체크한 대화는 각각 해당 폴더의 세션이 됩니다. 첫 메시지를 보내면 모든 맥락을 유지한 채 중단한 지점부터 대화를 이어갑니다."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elk aangevinkt gesprek wordt een sessie in zijn map. Het eerste bericht zet het gesprek voort waar je gebleven was, met alle context."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Każda zaznaczona rozmowa staje się sesją w swoim folderze. Jej pierwsza wiadomość wznawia rozmowę tam, gdzie ją przerwano, z całym kontekstem."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada conversa marcada vira uma sessão na sua pasta. A primeira mensagem retoma a conversa de onde você parou, com todo o contexto."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Каждый отмеченный разговор становится сеансом в своей папке. Первое сообщение продолжит разговор с того места, где вы остановились, со всем контекстом."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İşaretlenen her konuşma kendi klasöründe bir oturum olur. İlk mesajı, konuşmayı tüm bağlamıyla kaldığınız yerden sürdürür."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Кожна позначена розмова стає сеансом у своїй теці. Перше повідомлення продовжить розмову з того місця, де ви зупинилися, з усім контекстом."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每个勾选的对话都会成为其文件夹中的一个会话。它的第一条消息会带着全部上下文，从你中断的地方继续对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每個勾選的對話都會成為其資料夾中的一個工作階段。它的第一則訊息會帶著完整脈絡，從你中斷的地方繼續對話。"
-          }
-        }
-      }
-    },
-    "Your conversations stay as they are in Claude Code and Codex: Polyvibe works on a copy." : {
-      "comment" : "Reassurance on the screen importing conversations: the originals are never changed.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تبقى محادثاتك كما هي في Claude Code وCodex: يعمل Polyvibe على نسخة منها."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ihre Unterhaltungen bleiben in Claude Code und Codex unverändert: Polyvibe arbeitet mit einer Kopie."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus conversaciones quedan intactas en Claude Code y Codex: Polyvibe trabaja sobre una copia."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vos conversations restent intactes dans Claude Code et Codex : Polyvibe travaille sur une copie."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपकी बातचीत Claude Code और Codex में जैसी है वैसी ही रहती है: Polyvibe एक प्रति पर काम करता है।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le tue conversazioni restano intatte in Claude Code e Codex: Polyvibe lavora su una copia."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会話は Claude Code と Codex にそのまま残ります。Polyvibe はコピーで作業します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대화는 Claude Code와 Codex에 그대로 남습니다. Polyvibe는 사본으로 작업합니다."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Je gesprekken blijven ongewijzigd in Claude Code en Codex: Polyvibe werkt met een kopie."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twoje rozmowy pozostają nietknięte w Claude Code i Codex: Polyvibe pracuje na kopii."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suas conversas continuam intactas no Claude Code e no Codex: o Polyvibe trabalha em uma cópia."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ваши разговоры остаются нетронутыми в Claude Code и Codex: Polyvibe работает с копией."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konuşmalarınız Claude Code ve Codex’te olduğu gibi kalır: Polyvibe bir kopya üzerinde çalışır."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ваші розмови залишаються незмінними в Claude Code і Codex: Polyvibe працює з копією."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的对话在 Claude Code 和 Codex 中保持原样：Polyvibe 在副本上工作。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的對話在 Claude Code 和 Codex 中維持原樣：Polyvibe 在副本上工作。"
-          }
-        }
-      }
-    },
     "Looking for your conversations…" : {
       "comment" : "While the conversations of Claude Code and Codex are looked for.",
       "localizations" : {
@@ -209066,6 +208763,915 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Welcome to Polyvibe" : {
+      "comment" : "Title of the import of conversations, at a first launch.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مرحبًا بك في Polyvibe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Willkommen bei Polyvibe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te damos la bienvenida a Polyvibe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bienvenue dans Polyvibe"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe में आपका स्वागत है"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benvenuto in Polyvibe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe へようこそ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe에 오신 것을 환영합니다"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welkom bij Polyvibe"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Witaj w Polyvibe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boas-vindas ao Polyvibe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добро пожаловать в Polyvibe"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe’a hoş geldiniz"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вітаємо в Polyvibe"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎使用 Polyvibe"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歡迎使用 Polyvibe"
+          }
+        }
+      }
+    },
+    "Import Conversations" : {
+      "comment" : "Title of the import of conversations, opened from the File menu.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استيراد المحادثات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterhaltungen importieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar conversaciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer des conversations"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बातचीत आयात करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa conversazioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話を読み込む"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화 가져오기"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesprekken importeren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importuj rozmowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar Conversas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Импорт разговоров"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşmaları İçe Aktar"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Імпорт розмов"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入對話"
+          }
+        }
+      }
+    },
+    "You have conversations under way in Claude Code and Codex. Bring them into Polyvibe to keep working on them as sessions, without starting over." : {
+      "comment" : "Under the title of the import of conversations: what it is for.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لديك محادثات جارية في Claude Code وCodex. انقلها إلى Polyvibe لمواصلة العمل عليها كجلسات، دون البدء من جديد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie haben laufende Unterhaltungen in Claude Code und Codex. Holen Sie sie in Polyvibe, um als Sitzungen daran weiterzuarbeiten, ohne von vorn zu beginnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tienes conversaciones en curso en Claude Code y Codex. Tráelas a Polyvibe para seguir trabajando en ellas como sesiones, sin empezar de cero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez des conversations en cours dans Claude Code et Codex. Reprenez-les dans Polyvibe pour continuer à y travailler sous forme de sessions, sans repartir de zéro."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code और Codex में आपकी बातचीत चल रही है। उन्हें Polyvibe में लाएँ और शुरू से शुरू किए बिना सत्रों के रूप में उन पर काम जारी रखें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai conversazioni in corso in Claude Code e Codex. Portale in Polyvibe per continuare a lavorarci come sessioni, senza ricominciare da capo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code と Codex に進行中の会話があります。Polyvibe に取り込めば、最初からやり直さずにセッションとして作業を続けられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code와 Codex에 진행 중인 대화가 있습니다. Polyvibe로 가져오면 처음부터 다시 시작하지 않고 세션으로 작업을 이어갈 수 있습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt lopende gesprekken in Claude Code en Codex. Haal ze naar Polyvibe om er als sessies aan verder te werken, zonder opnieuw te beginnen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masz trwające rozmowy w Claude Code i Codex. Przenieś je do Polyvibe, aby dalej nad nimi pracować jako sesje, bez zaczynania od nowa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você tem conversas em andamento no Claude Code e no Codex. Traga-as para o Polyvibe para continuar trabalhando nelas como sessões, sem recomeçar do zero."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У вас есть текущие разговоры в Claude Code и Codex. Перенесите их в Polyvibe, чтобы продолжить работу в виде сеансов, не начиная заново."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code ve Codex’te süren konuşmalarınız var. Baştan başlamadan oturum olarak üzerlerinde çalışmaya devam etmek için onları Polyvibe’a getirin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У вас є поточні розмови в Claude Code і Codex. Перенесіть їх у Polyvibe, щоб і далі працювати з ними як із сеансами, не починаючи з нуля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 Claude Code 和 Codex 中有进行中的对话。把它们带到 Polyvibe，作为会话继续工作，无需从头开始。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 Claude Code 和 Codex 中有進行中的對話。把它們帶到 Polyvibe，以工作階段的形式繼續工作，不必從頭開始。"
+          }
+        }
+      }
+    },
+    "Each one becomes a session" : {
+      "comment" : "Import of conversations, first point: what a conversation becomes.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصبح كل واحدة جلسة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede wird zu einer Sitzung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada una se convierte en una sesión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chacune devient une session"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हर बातचीत एक सत्र बनती है"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ognuna diventa una sessione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それぞれがセッションになります"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 대화는 세션이 됩니다"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elk gesprek wordt een sessie"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Każda staje się sesją"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada uma vira uma sessão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый становится сеансом"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her biri bir oturum olur"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кожна стає сеансом"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个对话都会成为一个会话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個對話都會成為一個工作階段"
+          }
+        }
+      }
+    },
+    "In its project's folder, in Waiting. Nothing runs until you write to it: its agent then picks the conversation up where you left it, with all its context." : {
+      "comment" : "Import of conversations, first point: what a conversation becomes.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في مجلد مشروعها، ضمن «في الانتظار». لا يعمل شيء حتى تكتب إليها: عندها يستأنف وكيلها المحادثة من حيث توقفت، بكامل سياقها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Ordner ihres Projekts, unter „Wartet“. Nichts läuft, bevor Sie ihr schreiben: Dann setzt ihr Agent die Unterhaltung dort fort, wo Sie aufgehört haben, mit ihrem ganzen Kontext."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En la carpeta de su proyecto, en En espera. Nada se ejecuta hasta que le escribas: entonces su agente retoma la conversación donde la dejaste, con todo su contexto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le dossier de son projet, en attente. Rien ne tourne tant que vous ne lui écrivez pas : son agent reprend alors la conversation là où vous l’aviez laissée, avec tout son contexte."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अपने प्रोजेक्ट के फ़ोल्डर में, प्रतीक्षा में। जब तक आप उसे लिखते नहीं, कुछ नहीं चलता: तब उसका एजेंट बातचीत को उसके पूरे संदर्भ के साथ वहीं से आगे बढ़ाता है जहाँ आपने छोड़ा था।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nella cartella del suo progetto, in Attesa. Non parte nulla finché non le scrivi: allora il suo agente riprende la conversazione da dove l’avevi lasciata, con tutto il suo contesto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロジェクトのフォルダの「待機中」に入ります。メッセージを送るまでは何も動きません。送ると、エージェントがすべてのコンテキストを保ったまま中断したところから会話を再開します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더의 대기 중에 들어갑니다. 메시지를 보내기 전까지는 아무것도 실행되지 않으며, 보내면 에이전트가 모든 맥락을 유지한 채 중단한 지점부터 대화를 이어갑니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In de map van het project, bij Wachtend. Er draait niets tot je het een bericht stuurt: dan zet de agent het gesprek voort waar je gebleven was, met alle context."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W folderze projektu, w kolumnie Oczekuje. Nic nie działa, dopóki do niej nie napiszesz: wtedy agent wznawia rozmowę tam, gdzie ją przerwano, z całym kontekstem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na pasta do projeto, em Aguardando. Nada é executado até você escrever: então o agente retoma a conversa de onde você parou, com todo o contexto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В папке своего проекта, в столбце «Ожидание». Ничего не запускается, пока вы не напишете: тогда агент продолжит разговор с того места, где вы остановились, со всем контекстом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projesinin klasöründe, Bekliyor sütununda. Siz yazana kadar hiçbir şey çalışmaz: sonra ajanı konuşmayı tüm bağlamıyla kaldığınız yerden sürdürür."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У теці свого проєкту, у стовпці «Очікує». Нічого не запускається, доки ви не напишете: тоді агент продовжить розмову з того місця, де ви зупинилися, з усім контекстом."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放在其项目文件夹中，位于“等待中”。在你给它发消息之前什么都不会运行；发消息后，它的代理会带着全部上下文从你中断的地方继续对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放在其專案資料夾中，位於「等待中」。在你傳訊息之前什麼都不會執行；傳訊息後，它的代理會帶著完整脈絡從你中斷的地方繼續對話。"
+          }
+        }
+      }
+    },
+    "Your originals stay untouched" : {
+      "comment" : "Import of conversations, second point: the originals are never changed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبقى النسخ الأصلية كما هي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Originale bleiben unberührt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus originales quedan intactos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos originaux restent intacts"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपकी मूल बातचीत अछूती रहती है"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi originali restano intatti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元の会話はそのまま残ります"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원본은 그대로 유지됩니다"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je originelen blijven onaangeroerd"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oryginały pozostają nietknięte"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus originais ficam intactos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оригиналы остаются нетронутыми"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orijinalleriniz olduğu gibi kalır"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оригінали залишаються недоторканими"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始对话保持不变"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始對話保持不變"
+          }
+        }
+      }
+    },
+    "Polyvibe goes on with a copy. Go back to Claude Code or Codex at any time and you find each conversation exactly as you left it; what you say in Polyvibe stays here." : {
+      "comment" : "Import of conversations, second point: the originals are never changed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يواصل Polyvibe العمل على نسخة. عد إلى Claude Code أو Codex في أي وقت لتجد كل محادثة كما تركتها تمامًا؛ وما تقوله في Polyvibe يبقى هنا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe arbeitet mit einer Kopie weiter. Kehren Sie jederzeit zu Claude Code oder Codex zurück, und Sie finden jede Unterhaltung genau so vor, wie Sie sie verlassen haben; was Sie in Polyvibe sagen, bleibt hier."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe continúa con una copia. Vuelve a Claude Code o Codex cuando quieras y encontrarás cada conversación tal como la dejaste; lo que digas en Polyvibe se queda aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe continue sur une copie. Revenez à Claude Code ou Codex quand vous voulez : chaque conversation y est exactement telle que vous l’aviez laissée ; ce que vous dites dans Polyvibe reste ici."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe एक प्रति पर आगे बढ़ता है। किसी भी समय Claude Code या Codex पर लौटें, हर बातचीत ठीक वैसी ही मिलेगी जैसी आपने छोड़ी थी; Polyvibe में कही गई बातें यहीं रहती हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe prosegue su una copia. Torna a Claude Code o Codex quando vuoi e trovi ogni conversazione esattamente come l’avevi lasciata; ciò che dici in Polyvibe resta qui."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe はコピーで続けます。いつでも Claude Code や Codex に戻れば、各会話は中断したときのままです。Polyvibe でのやり取りはここに残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe는 사본으로 이어갑니다. 언제든 Claude Code나 Codex로 돌아가면 각 대화가 두고 온 그대로 있습니다. Polyvibe에서 나눈 내용은 여기에 남습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe gaat verder met een kopie. Ga wanneer je wilt terug naar Claude Code of Codex en je vindt elk gesprek precies zoals je het achterliet; wat je in Polyvibe zegt, blijft hier."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe kontynuuje na kopii. W każdej chwili możesz wrócić do Claude Code lub Codex i znaleźć każdą rozmowę dokładnie taką, jaką ją zostawiono; to, co napiszesz w Polyvibe, zostaje tutaj."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Polyvibe continua em uma cópia. Volte ao Claude Code ou ao Codex quando quiser e encontre cada conversa exatamente como a deixou; o que você diz no Polyvibe fica aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe продолжает работу с копией. Вернитесь в Claude Code или Codex в любой момент — каждый разговор будет в точности таким, каким вы его оставили; сказанное в Polyvibe остаётся здесь."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe bir kopyayla devam eder. İstediğiniz zaman Claude Code veya Codex’e dönün, her konuşmayı tam bıraktığınız gibi bulursunuz; Polyvibe’da söyledikleriniz burada kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe продовжує роботу з копією. Поверніться до Claude Code чи Codex будь-коли — кожна розмова буде саме такою, якою ви її залишили; сказане в Polyvibe залишається тут."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe 在副本上继续。你随时可以回到 Claude Code 或 Codex，每个对话都与你离开时完全一样；你在 Polyvibe 中说的内容只留在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe 在副本上繼續。你隨時可以回到 Claude Code 或 Codex，每個對話都和你離開時完全一樣；你在 Polyvibe 中說的內容只留在這裡。"
+          }
+        }
+      }
+    },
+    "You choose" : {
+      "comment" : "Import of conversations, third point: what to bring is the user's choice.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القرار لك"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie entscheiden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tú eliges"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous choisissez"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चुनाव आपका है"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli tu"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選ぶのはあなたです"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 선택하세요"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jij kiest"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ty wybierasz"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você escolhe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбор за вами"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçim sizin"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вибір за вами"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由你选择"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由你選擇"
+          }
+        }
+      }
+    },
+    "Untick those you would rather leave behind. One still open in a terminal is left unticked: close it there before bringing it here." : {
+      "comment" : "Import of conversations, third point: what to bring is the user's choice.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ألغِ تحديد ما تفضّل تركه. تبقى المحادثة المفتوحة في طرفية غير محددة: أغلقها هناك قبل نقلها إلى هنا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen Sie das Häkchen bei denen, die Sie zurücklassen möchten. Eine noch in einem Terminal geöffnete bleibt unmarkiert: Schließen Sie sie dort, bevor Sie sie hierher holen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desmarca las que prefieras dejar atrás. Una que siga abierta en un terminal queda desmarcada: ciérrala allí antes de traerla aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Décochez celles que vous préférez laisser de côté. Une conversation encore ouverte dans un terminal reste décochée : fermez-la là-bas avant de la reprendre ici."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जिन्हें आप छोड़ना चाहते हैं उन्हें अनचेक करें। जो अभी भी किसी टर्मिनल में खुली है वह अनचेक रहती है: यहाँ लाने से पहले उसे वहाँ बंद करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deseleziona quelle che preferisci lasciare. Una ancora aperta in un terminale resta deselezionata: chiudila lì prima di portarla qui."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "持ってこない会話はチェックを外してください。ターミナルでまだ開いている会話はチェックなしになっています。ここに取り込む前に、そちらで閉じてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져오지 않을 대화는 체크를 해제하세요. 아직 터미널에서 열려 있는 대화는 체크되지 않은 상태로 둡니다. 가져오기 전에 그곳에서 닫으세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vink uit wat je liever achterlaat. Een gesprek dat nog open is in een terminal blijft uitgevinkt: sluit het daar voordat je het hierheen haalt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odznacz te, które wolisz zostawić. Rozmowa wciąż otwarta w terminalu pozostaje odznaczona: zamknij ją tam, zanim ją tu przeniesiesz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desmarque as que prefere deixar para trás. Uma que ainda esteja aberta em um terminal fica desmarcada: feche-a lá antes de trazê-la para cá."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Снимите отметку с тех, которые хотите оставить. Разговор, всё ещё открытый в терминале, не отмечен: закройте его там, прежде чем переносить сюда."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geride bırakmak istediklerinizin işaretini kaldırın. Hâlâ bir terminalde açık olan işaretsiz kalır: buraya getirmeden önce orada kapatın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зніміть позначку з тих, які хочете залишити. Розмова, досі відкрита в терміналі, не позначена: закрийте її там, перш ніж переносити сюди."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消勾选你想留下的对话。仍在终端中打开的对话不会被勾选：请先在那里关闭，再带到这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消勾選你想留下的對話。仍在終端機中開啟的對話不會被勾選：請先在那裡關閉，再帶到這裡。"
           }
         }
       }
