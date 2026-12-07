@@ -27,6 +27,8 @@ struct ConversationView: View {
   /// The screen's height: what a request's card may take of it.
   @State private var height: CGFloat = 800
   @FocusState private var fieldFocused: Bool
+  /// The field's cursor: where a dictation writes (#701).
+  @State private var selection: TextSelection?
   /// The files joined to the next message.
   @State private var files: [RemoteFile] = []
   @State private var photoItems: [PhotosPickerItem] = []
@@ -446,13 +448,14 @@ struct ConversationView: View {
         .accessibilityLabel("Attach a Photo or a File")
         TextField(
           "Message \(session?.agentName ?? String(localized: "the agent"))…", text: $draft,
-          axis: .vertical
+          selection: $selection, axis: .vertical
         )
         .lineLimit(1...6)
         .focused($fieldFocused)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+        DictationButton(draft: $draft, selection: $selection)
         Button {
           let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
           guard canSend else { return }

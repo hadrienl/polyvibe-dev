@@ -200,6 +200,17 @@ is agy's own: it writes to agy's `settings.json`, as in the terminal; Polyvibe w
   the same user can read or rewrite them. A typed value is kept cut short, and never for a password,
   card or one-time-code field.
 
+## Dictation in the iPhone companion (#701)
+
+The companion's composer has a microphone. The microphone is opened only between the user's tap
+and the second tap, the conversation being left or the application going to the background, and
+iOS asks for it the first time (`NSMicrophoneUsageDescription`). What it hears goes to iOS's own
+speech recognition, `SpeechAnalyzer` with `SpeechTranscriber`, which runs on the phone: the
+application records nothing to disk and sends no audio, to the Mac or anywhere else. The language's
+model is installed by iOS (`AssetInventory`), not by the application. Only the text recognized
+reaches the draft, where the user reads it and sends it, or not, with the send button: a dictation
+never sends anything by itself.
+
 ## Conversation handover snapshots (#539)
 
 Choosing **New conversation with history** copies the session's available native Claude Code and
