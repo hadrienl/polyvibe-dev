@@ -100,4 +100,8 @@ extension ClaudeCodeAgentProvider: AsideProviding {
   public func asideAnswerer() -> any AsideAnswering {
     CommandLineAsideAnswerer(provider: self, command: ClaudeCodeAsideCommand())
   }
+
+  /// The CLI's own name for its smallest model, whatever it is configured to stand for: it holds
+  /// on a cloud provider too, whose identifiers no list prices.
+  public func leastExpensiveAsideModelID(prices _: ModelPriceList?) async -> String? { "haiku" }
 }

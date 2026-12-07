@@ -57,6 +57,26 @@ public protocol AsideAnswering: Sendable {
 
 /// Implemented by the providers whose CLI can fork a conversation without writing it, and be held
 /// to reading: the only agents whose sessions offer an aside.
-public protocol AsideProviding {
+public protocol AsideProviding: Sendable {
   func asideAnswerer() -> any AsideAnswering
+  /// The least expensive model the agent answers an aside on, as its CLI names it; `nil` when
+  /// nothing tells, and the session's own model is kept.
+  func leastExpensiveAsideModelID(prices: ModelPriceList?) async -> String?
+}
+
+extension AsideProviding {
+  /// The model of `models` whose input costs the least — an aside is mostly read —, among those
+  /// the list prices under the agent's name for them.
+  public static func leastExpensive(
+    of models: [AgentModel], prices: ModelPriceList?, providerID: String
+  ) -> String? {
+    guard let prices else { return nil }
+    let priced = models.compactMap { model in
+      prices.price(for: model.id, providerID: providerID).map { (id: model.id, price: $0) }
+    }
+    // The catalogue's order breaks a tie: the first listed.
+    return priced.enumerated().min {
+      ($0.element.price.input, $0.offset) < ($1.element.price.input, $1.offset)
+    }?.element.id
+  }
 }

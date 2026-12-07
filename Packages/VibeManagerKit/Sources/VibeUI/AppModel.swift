@@ -904,6 +904,7 @@ public final class AppModel {
     conversationHandover: (any ConversationHandoverExporting)? = nil,
     /// Asks the asides' questions (#677). A workspace assembled without one offers none.
     askAside: AskAside? = nil,
+    asidePreferences: any AsidePreferences = InMemoryAsidePreferences(),
     /// Says that a gesture did nothing. Silent in a workspace assembled without it: the tests run
     /// while the user works, and are not to be heard.
     beep: @escaping @MainActor () -> Void = {}
@@ -961,7 +962,7 @@ public final class AppModel {
     self.recentFolderStore = recentFolderStore
     self.layout = layout
     notesPresentation = NotesPresentation(layout: layout, notes: notes)
-    asides = AsideModel(askAside: askAside)
+    asides = AsideModel(askAside: askAside, preferences: asidePreferences)
     asidePresentation = AsidePresentation(layout: layout)
     devicesPresentation = DevicesPresentation(layout: layout)
 

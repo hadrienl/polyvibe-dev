@@ -28,6 +28,24 @@ What the fork does not hold is in the prompt (`AsidePrompt`): what the agent wai
 aside's own exchanges so far. So are the instructions: a fork keeps the system prompt of the
 conversation it comes from, and ignores an appended one.
 
+### Answered on the least expensive model
+
+A fork shares nothing of the session's prompt cache: each question reads the whole conversation
+anew, at the full price of whatever model answers. On a long session with a large model one short
+question cost several dollars. An aside is therefore answered on the agent's least expensive model
+unless the user chose otherwise, agent by agent, in the agent's page of the Settings
+(`AsidePreferences`): the least expensive, the session's own, or one of its catalogue.
+
+The least expensive is the provider's to tell (`AsideProviding.leastExpensiveAsideModelID`): Claude
+Code's `haiku` alias, which holds on a cloud provider too; for Codex, the model of its catalogue
+whose input the price list (#574) prices lowest. Where nothing tells, the session's model answers.
+Only the session's own model keeps the session's effort: a level of one model may mean nothing to
+another.
+
+Claude Code tells a background task the session left unfinished in a turn of its own, before the
+answer, ended by a `result` that says nothing (`origin.kind` `task-notification`): the reader
+skips it rather than take it for the end.
+
 ### What an aside may do is held by the CLI
 
 An aside explains; it changes nothing. Instructions alone would not hold it to that.

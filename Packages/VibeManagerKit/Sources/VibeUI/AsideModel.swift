@@ -33,8 +33,32 @@ public final class AsideModel {
   /// lets in.
   @ObservationIgnored public var processChanged: (SessionID, Int32?) -> Void = { _, _ in }
 
-  public init(askAside: AskAside? = nil) {
+  @ObservationIgnored private let preferences: any AsidePreferences
+  /// What the user chose in this run, for the Settings to show at once.
+  private var modelChoices: [AgentProviderID: AsideModelChoice] = [:]
+
+  /// - Parameter preferences: the ones `askAside` reads.
+  public init(
+    askAside: AskAside? = nil, preferences: any AsidePreferences = InMemoryAsidePreferences()
+  ) {
     self.askAside = askAside
+    self.preferences = preferences
+  }
+
+  /// Whether the agent's sessions offer an aside: what its page of the Settings shows a model for.
+  public func isOffered(by provider: AgentProviderID) -> Bool {
+    offeringProviderIDs.contains(provider.rawValue)
+  }
+
+  /// The model the agent's asides are answered on.
+  public func modelChoice(for provider: AgentProviderID) -> AsideModelChoice {
+    modelChoices[provider] ?? preferences.model(for: provider)
+  }
+
+  /// Holds from the next question on.
+  public func setModelChoice(_ choice: AsideModelChoice, for provider: AgentProviderID) {
+    preferences.setModel(choice, for: provider)
+    modelChoices[provider] = choice
   }
 
   /// Learns again which agents offer asides.
