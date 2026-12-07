@@ -70,6 +70,10 @@ differ.
   is not used: the Mac does not stop its children when the application crashes either, only at
   `atexit`. Parents and start times come from `/proc/<pid>/stat`, CPU time from its `utime` and
   `stime`, memory from `Private_Clean` and `Private_Dirty` of `/proc/self/smaps_rollup`.
+- **Threads:** outside Apple's platforms, libdispatch keeps a global queue to about one thread per
+  core and adds one only slowly when they block. A command blocks three — its wait, its reader, its
+  writer — which held one another up for seconds in CI. On Linux and Windows each blocking piece of
+  work gets a `Thread` of its own; the Mac keeps its global queues.
 - **Windows:** `CreateProcessW` rather than `Foundation.Process`, which can neither keep a child from
   running before it is in a job nor restrict the handles it inherits. A child is created suspended,
   put in a Job Object of its own with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, registered with
@@ -85,4 +89,6 @@ differ.
 - **Tests:** `BoundedProcessTests` and `StreamingProcessTests` run on the Mac and Linux;
   `WindowsProcessTests` checks the same behaviour with `cmd`, `find`, `ping` and PowerShell, which
   stands for `sh` there; `SIGKILL` and inherited descriptors have no equivalent test on Windows.
-  The CI runs `swift test --filter VibeProcessTests` on both.
+  The CI runs `swift test --filter VibeProcessTests` on both, the Linux container with `--init`:
+  without an init that reaps them, the killed grandchildren stay zombies, which `kill(-group, 0)`
+  still counts.

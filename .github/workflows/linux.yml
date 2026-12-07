@@ -95,7 +95,11 @@ jobs:
   process-tests:
     name: VibeProcessTests
     runs-on: ubuntu-24.04
-    container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      # An init as pid 1, as on a desktop: it reaps the grandchildren the tests orphan and kill.
+      # Without it they stay zombies, which a process group still counts.
+      options: --init
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
