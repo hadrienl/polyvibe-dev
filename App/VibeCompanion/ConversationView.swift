@@ -529,7 +529,7 @@ struct ConversationView: View {
         case .movie(let url):
           let pathExtension = url.pathExtension.isEmpty ? "mov" : url.pathExtension
           let name = "video-\(Self.stamp()).\(pathExtension)"
-          if let file = try? OutgoingFiles.keep(url, named: name) { join(file) }
+          if let file = try? OutgoingFiles.keep(url, named: name, moving: true) { join(file) }
         }
       }
       .ignoresSafeArea()
@@ -581,20 +581,24 @@ struct ConversationView: View {
         sendingReply = false
         sendingFiles = false
       }
-      guard let prepared = await channel.prepare(sentFiles, for: sessionID) else { return }
-      guard let reply else {
-        channel.send(text, files: prepared, to: sessionID)
-        clearSent(text, files: sentFiles)
+      // `nil`: the files never went, and the channel said why, or the user cancelled them.
+      guard
+        let outcome = await channel.send(text, files: sentFiles, reply: reply, to: sessionID)
+      else { return }
+      // Not sent: everything stays for another try, the files with their copies.
+      guard outcome.sent else {
+        channel.failure =
+          outcome.failure
+          ?? .other(
+            reply != nil
+              ? String(
+                localized: "Reply not confirmed. Check the conversation before sending again.")
+              : String(
+                localized: "Message not confirmed. Check the conversation before sending again."))
         return
       }
-      let result = await channel.sendReply(text, files: prepared, reply: reply, to: sessionID)
-      if result.sent {
-        clearSent(text, files: sentFiles)
-        if result.quoted, replyTarget == reply { replyTarget = nil }
-      } else {
-        channel.failure = .other(
-          String(localized: "Reply not confirmed. Check the conversation before sending again."))
-      }
+      clearSent(text, files: sentFiles)
+      if outcome.quoted, replyTarget == reply { replyTarget = nil }
     }
   }
 

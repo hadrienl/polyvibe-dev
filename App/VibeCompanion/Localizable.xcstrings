@@ -32023,107 +32023,6 @@
         }
       }
     },
-    "These files are too large: a message carries 500 MB at most." : {
-      "comment" : "The Mac refused a message's files, too large together.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هذه الملفات كبيرة جدًا: لا تتجاوز الرسالة الواحدة 500 ميغابايت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Dateien sind zu groß: Eine Nachricht umfasst höchstens 500 MB."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estos archivos son demasiado grandes: un mensaje admite 500 MB como máximo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ces fichiers sont trop gros : un message porte 500 Mo au plus."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ये फ़ाइलें बहुत बड़ी हैं: एक संदेश में ज़्यादा से ज़्यादा 500 MB हो सकते हैं।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questi file sono troppo grandi: un messaggio può contenere al massimo 500 MB."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファイルが大きすぎます。1件のメッセージは最大500 MBです。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "파일이 너무 커요. 메시지 하나는 최대 500MB까지예요."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deze bestanden zijn te groot: een bericht bevat maximaal 500 MB."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Te pliki są za duże: wiadomość może mieć najwyżej 500 MB."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estes arquivos são grandes demais: uma mensagem leva no máximo 500 MB."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Эти файлы слишком большие: сообщение вмещает не более 500 МБ."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu dosyalar çok büyük: bir ileti en fazla 500 MB taşır."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ці файли завеликі: повідомлення вміщує щонайбільше 500 МБ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这些文件太大：一条消息最多 500 MB。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這些檔案太大：一則訊息最多 500 MB。"
-          }
-        }
-      }
-    },
     "The Mac couldn’t receive a file. Send the message again." : {
       "comment" : "The Mac could not write a file the phone sent, or its pieces came in disorder.",
       "localizations" : {
@@ -32221,6 +32120,410 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac 無法接收檔案。請重新傳送訊息。"
+          }
+        }
+      }
+    },
+    "Message not confirmed. Check the conversation before sending again." : {
+      "comment" : "The Mac did not say whether a message with files went.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يتم تأكيد الرسالة. تحقّق من المحادثة قبل الإرسال مجددًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachricht nicht bestätigt. Prüfe die Unterhaltung, bevor du erneut sendest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensaje no confirmado. Revisa la conversación antes de enviarlo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message non confirmé. Vérifie la conversation avant de renvoyer."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "संदेश की पुष्टि नहीं हुई। दोबारा भेजने से पहले बातचीत जाँचें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggio non confermato. Controlla la conversazione prima di inviarlo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを確認できませんでした。再送する前に会話をご確認ください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지를 확인하지 못했습니다. 다시 보내기 전에 대화를 확인하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bericht niet bevestigd. Controleer het gesprek voordat je opnieuw verstuurt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiadomość nie została potwierdzona. Sprawdź rozmowę przed ponownym wysłaniem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagem não confirmada. Confira a conversa antes de enviar novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сообщение не подтверждено. Проверьте разговор перед повторной отправкой."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İleti onaylanmadı. Yeniden göndermeden önce konuşmayı kontrol edin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повідомлення не підтверджено. Перевірте розмову перед повторним надсиланням."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息未确认。再次发送前请检查对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訊息尚未確認。再次傳送前請先檢查對話。"
+          }
+        }
+      }
+    },
+    "The Mac takes 500 MB of files from this iPhone at a time, all conversations together. Wait for the others to be sent, or send less." : {
+      "comment" : "The Mac refused files: this phone's files on their way, in every conversation, would pass 500 MB.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يقبل Mac من هذا الـ iPhone ما يصل إلى 500 ميغابايت من الملفات في المرة الواحدة، لكل المحادثات معًا. انتظر حتى تُرسل الملفات الأخرى، أو أرسل أقل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Mac nimmt von diesem iPhone höchstens 500 MB an Dateien gleichzeitig an, alle Unterhaltungen zusammen. Warte, bis die anderen gesendet sind, oder sende weniger."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Mac admite 500 MB de archivos de este iPhone a la vez, sumando todas las conversaciones. Espera a que se envíen los demás o envía menos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le Mac accepte 500 Mo de fichiers de cet iPhone à la fois, toutes conversations confondues. Attends que les autres soient envoyés, ou envoie-en moins."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac इस iPhone से एक बार में 500 MB तक फ़ाइलें लेता है, सभी बातचीत मिलाकर। बाकी फ़ाइलें भेजे जाने तक रुकें, या कम भेजें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il Mac accetta 500 MB di file da questo iPhone alla volta, tutte le conversazioni insieme. Attendi che gli altri vengano inviati, o inviane meno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Macがこの iPhone から一度に受け取れるファイルは、すべての会話を合わせて500 MBまでです。ほかのファイルの送信が終わるまで待つか、送る量を減らしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac은 이 iPhone에서 모든 대화를 합쳐 한 번에 500MB까지 파일을 받습니다. 다른 파일이 전송될 때까지 기다리거나 더 적게 보내세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De Mac neemt van deze iPhone maximaal 500 MB aan bestanden tegelijk aan, alle gesprekken samen. Wacht tot de andere verstuurd zijn, of verstuur minder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac przyjmuje z tego iPhone’a naraz najwyżej 500 MB plików, łącznie ze wszystkich rozmów. Poczekaj, aż pozostałe zostaną wysłane, albo wyślij mniej."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Mac aceita 500 MB de arquivos deste iPhone por vez, somando todas as conversas. Espere os outros serem enviados ou envie menos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac принимает с этого iPhone не более 500 МБ файлов одновременно во всех разговорах вместе. Дождитесь отправки остальных или отправьте меньше."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac bu iPhone’dan tüm konuşmalar birlikte bir seferde en fazla 500 MB dosya alır. Diğerlerinin gönderilmesini bekleyin veya daha az gönderin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac приймає з цього iPhone щонайбільше 500 МБ файлів одночасно в усіх розмовах разом. Дочекайтеся надсилання інших або надішліть менше."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 一次最多接收此 iPhone 的 500 MB 文件（所有对话合计）。请等待其他文件发送完毕，或少发一些。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 一次最多接收這部 iPhone 的 500 MB 檔案（所有對話合計）。請等其他檔案傳送完畢，或少傳一些。"
+          }
+        }
+      }
+    },
+    "Too many files from this iPhone are on their way to the Mac. Wait for them to be sent, or send fewer." : {
+      "comment" : "The Mac refused a file: this phone already has many files on their way.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هناك ملفات كثيرة جدًا من هذا الـ iPhone في طريقها إلى Mac. انتظر حتى تُرسل، أو أرسل عددًا أقل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Dateien von diesem iPhone sind auf dem Weg zum Mac. Warte, bis sie gesendet sind, oder sende weniger."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiados archivos de este iPhone de camino al Mac. Espera a que se envíen o envía menos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de fichiers de cet iPhone sont en route vers le Mac. Attends qu’ils soient envoyés, ou envoie-en moins."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस iPhone से बहुत सारी फ़ाइलें Mac पर भेजी जा रही हैं। उनके भेजे जाने तक रुकें, या कम भेजें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troppi file di questo iPhone sono in viaggio verso il Mac. Attendi che vengano inviati, o inviane meno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone からMacへ送信中のファイルが多すぎます。送信が終わるまで待つか、数を減らしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iPhone에서 Mac으로 전송 중인 파일이 너무 많습니다. 전송될 때까지 기다리거나 더 적게 보내세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er zijn te veel bestanden van deze iPhone onderweg naar de Mac. Wacht tot ze verstuurd zijn, of verstuur er minder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zbyt wiele plików z tego iPhone’a jest w drodze na Maca. Poczekaj, aż zostaną wysłane, albo wyślij mniej."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há arquivos demais deste iPhone a caminho do Mac. Espere que sejam enviados ou envie menos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком много файлов с этого iPhone уже отправляется на Mac. Дождитесь их отправки или отправьте меньше."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone’dan Mac’e giden çok fazla dosya var. Gönderilmelerini bekleyin veya daha az gönderin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Забагато файлів із цього iPhone вже надсилається на Mac. Дочекайтеся їх надсилання або надішліть менше."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone 正在发送到 Mac 的文件太多。请等待它们发送完毕，或少发一些。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這部 iPhone 正在傳送到 Mac 的檔案太多。請等它們傳送完畢，或少傳一些。"
+          }
+        }
+      }
+    },
+    "The Mac has no room for these files now. Free space on it, or try again later." : {
+      "comment" : "The Mac refused files: its disk is nearly full, or it is receiving too much from all phones.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد مساحة على Mac لهذه الملفات الآن. حرّر مساحة عليه، أو حاول لاحقًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dem Mac ist gerade kein Platz für diese Dateien. Gib dort Speicher frei oder versuche es später erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Mac no tiene espacio para estos archivos ahora. Libera espacio en él o inténtalo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le Mac n’a pas la place pour ces fichiers pour l’instant. Libère de l’espace dessus, ou réessaie plus tard."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अभी Mac पर इन फ़ाइलों के लिए जगह नहीं है। उस पर जगह खाली करें, या बाद में फिर कोशिश करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il Mac non ha spazio per questi file ora. Libera spazio sul Mac o riprova più tardi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Macに今このファイルを保存する空きがありません。Macの空き容量を増やすか、あとでもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 Mac에 이 파일을 저장할 공간이 없습니다. Mac의 공간을 확보하거나 나중에 다시 시도하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De Mac heeft nu geen ruimte voor deze bestanden. Maak er ruimte vrij of probeer het later opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac nie ma teraz miejsca na te pliki. Zwolnij na nim miejsce lub spróbuj później."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Mac não tem espaço para estes arquivos agora. Libere espaço nele ou tente mais tarde."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сейчас на Mac нет места для этих файлов. Освободите на нём место или повторите попытку позже."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’te şu anda bu dosyalar için yer yok. Mac’te yer açın veya daha sonra yeniden deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зараз на Mac немає місця для цих файлів. Звільніть на ньому місце або спробуйте пізніше."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 现在没有空间存放这些文件。请在 Mac 上释放空间，或稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 目前沒有空間存放這些檔案。請在 Mac 上釋放空間，或稍後再試。"
           }
         }
       }

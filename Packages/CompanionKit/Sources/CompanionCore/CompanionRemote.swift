@@ -76,8 +76,14 @@ public enum RemoteFailure: Codable, Hashable, Sendable {
   /// A message named files the Mac does not hold, whole, from this phone (#698): never sent, gone
   /// with a lost connection, or abandoned.
   case filesMissing
-  /// A file, or the files a phone sends at once, past `RemoteTransfer.maximumLength`.
+  /// A phone's files on their way to the Mac, all its conversations together, past
+  /// `RemoteTransfer.maximumLength`.
   case fileTooLarge
+  /// More than `RemoteTransfer.maximumTransfers` files of a phone on their way at once.
+  case tooManyFiles
+  /// The Mac has no room for them now: its disk nearly full, or every phone's files together past
+  /// `RemoteTransfer.maximumInboxLength`.
+  case macCannotStore
   /// A file the Mac could not write, or whose chunks did not follow each other: sent again whole.
   case fileNotReceived
   /// The Mac's own words, already in its language: a draft it refused, a request that failed.
@@ -781,8 +787,10 @@ public enum RemoteMessage: Codable, Equatable, Sendable {
   /// A file the phone no longer sends, nor names: the Mac deletes what it received of it.
   case cancelTransfer(transferID: String)
   /// A message whose files were sent ahead, named by their transfer: the Mac answers
-  /// `failure(.filesMissing)` when one of them is not whole on its disk, and sends nothing.
-  case sendTransferred(sessionID: String, text: String, transferIDs: [String])
+  /// `transferredSent`, with `filesMissing` when one of them is not whole on its disk, and then
+  /// sends nothing.
+  case sendTransferred(
+    sessionID: String, requestID: String, text: String, transferIDs: [String])
   case sendReplyTransferred(
     sessionID: String, requestID: String, text: String, transferIDs: [String], reply: RemoteReply)
   /// Protocol 1's answer: a permission's choice, or a single question's.
@@ -829,6 +837,10 @@ public enum RemoteMessage: Codable, Equatable, Sendable {
   case transferReceived(transferID: String, chunks: Int)
   /// A file the Mac will not take, and has deleted what it had of.
   case transferRefused(transferID: String, RemoteFailure)
+  /// The answer to `sendTransferred` and `sendReplyTransferred`: whether the message went, the
+  /// quote with it, and why not.
+  case transferredSent(
+    sessionID: String, requestID: String, sent: Bool, quoted: Bool, failure: RemoteFailure?)
 
   case searchResults(token: Int, [RemoteSearchResult])
   case newSessionOffer(RemoteNewSessionOptions)

@@ -18,12 +18,19 @@ enum OutgoingFiles {
   }
 
   /// A copy of `url` under `name`, its extension kept: the picker's own file goes when it returns.
-  static func keep(_ url: URL, named name: String) throws -> RemoteOutgoingFile {
+  /// Moved instead when it is the application's own to take — the camera's recording.
+  static func keep(_ url: URL, named name: String, moving: Bool = false) throws
+    -> RemoteOutgoingFile
+  {
     let directory = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let target = directory.appendingPathComponent(RemoteTransfer.safeName(name))
     do {
-      try FileManager.default.copyItem(at: url, to: target)
+      if moving {
+        try FileManager.default.moveItem(at: url, to: target)
+      } else {
+        try FileManager.default.copyItem(at: url, to: target)
+      }
       let length = try target.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
       return RemoteOutgoingFile(name: target.lastPathComponent, file: target, length: length)
     } catch {

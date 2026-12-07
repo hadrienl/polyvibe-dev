@@ -201,12 +201,14 @@ struct RootView: View {
       .onChange(of: scenePhase) { _, phase in
         switch phase {
         case .active:
+          remote.returnedToForeground()
           Task { await model.refresh() }
           if remote.phase != .connecting && remote.phase != .connected {
             remote.open(to: model.selectedMac)
           }
         case .background:
-          remote.close()
+          // Files on their way to the Mac are given the time iOS allows to arrive (#698).
+          remote.closeInBackground()
         default:
           break
         }
@@ -238,7 +240,19 @@ extension RemoteFailure {
     case .filesMissing:
       String(localized: "The Mac no longer has the files of this message. Send it again.")
     case .fileTooLarge:
-      String(localized: "These files are too large: a message carries 500 MB at most.")
+      String(
+        localized:
+          "The Mac takes 500 MB of files from this iPhone at a time, all conversations together. Wait for the others to be sent, or send less."
+      )
+    case .tooManyFiles:
+      String(
+        localized:
+          "Too many files from this iPhone are on their way to the Mac. Wait for them to be sent, or send fewer."
+      )
+    case .macCannotStore:
+      String(
+        localized: "The Mac has no room for these files now. Free space on it, or try again later."
+      )
     case .fileNotReceived:
       String(localized: "The Mac couldn’t receive a file. Send the message again.")
     case .other(let words): words

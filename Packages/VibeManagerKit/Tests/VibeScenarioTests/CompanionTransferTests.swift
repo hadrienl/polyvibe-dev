@@ -71,11 +71,18 @@ struct CompanionTransferTests {
       await eventually {
         phone.received.contains(.transferReceived(transferID: "A", chunks: 2))
       })
+    let session = UUID().uuidString
     server.receive(
       .sendTransferred(
-        sessionID: UUID().uuidString, text: "Look", transferIDs: ["A", "never-sent"]),
+        sessionID: session, requestID: "R", text: "Look", transferIDs: ["A", "never-sent"]),
       from: "p")
-    #expect(await eventually { phone.received.contains(.failure(.filesMissing)) })
+    #expect(
+      await eventually {
+        phone.received.contains(
+          .transferredSent(
+            sessionID: session, requestID: "R", sent: false, quoted: false,
+            failure: .filesMissing))
+      })
     #expect(await server.heldTransfers == 0)
     #expect(files(in: "Incoming").isEmpty)
     #expect(files(in: "Attachments").isEmpty)
@@ -95,10 +102,54 @@ struct CompanionTransferTests {
       await eventually {
         phone.received.contains(.transferReceived(transferID: "A", chunks: 2))
       })
-    _ = await server.type(
+    let result = await server.type(
       "Look", into: UUID().uuidString, files: .transferred(["A"]), for: "p")
-    #expect(!phone.received.contains(.failure(.filesMissing)))
+    #expect(!result.sent)
+    #expect(result.failure == .sessionGone)
     #expect(await server.heldTransfers == 0)
     #expect(files(in: "Attachments").isEmpty)
+  }
+
+  @Test("A reply whose files were sent ahead is answered, with why it did not go")
+  func replyTransferred() async {
+    server.receive(.fileChunk(chunk(0, of: "A")), from: "p")
+    let session = UUID().uuidString
+    server.receive(
+      .sendReplyTransferred(
+        sessionID: session, requestID: "R", text: "This", transferIDs: ["A"],
+        reply: RemoteReply(excerpt: "x", author: .agent, date: nil, sourceID: "s")),
+      from: "p")
+    // Half received: refused, and what came of it deleted.
+    #expect(
+      await eventually {
+        phone.received.contains(
+          .transferredSent(
+            sessionID: session, requestID: "R", sent: false, quoted: false,
+            failure: .filesMissing))
+      })
+    #expect(await server.heldTransfers == 0)
+  }
+
+  @Test("A phone sending far ahead of its acknowledgements has its extra chunks refused")
+  func flood() async {
+    // Received in one go, before any is written: twice the window waits, the next is refused.
+    for index in 0..<(2 * RemoteTransfer.window + 1) {
+      server.receive(.fileChunk(chunk(0, of: "T\(index)")), from: "p")
+    }
+    let last = "T\(2 * RemoteTransfer.window)"
+    #expect(phone.received.contains(.transferRefused(transferID: last, .fileNotReceived)))
+    #expect(
+      await eventually {
+        phone.received.contains(.transferReceived(transferID: "T0", chunks: 1))
+      })
+    #expect(await server.heldTransfers == 2 * RemoteTransfer.window)
+  }
+
+  @Test("The link to the companion's agent lost, every phone's files go")
+  func linkLost() async {
+    server.receive(.fileChunk(chunk(0, of: "T")), from: "p")
+    server.linkLost()
+    #expect(await server.heldTransfers == 0)
+    #expect(files(in: "Incoming").isEmpty)
   }
 }
