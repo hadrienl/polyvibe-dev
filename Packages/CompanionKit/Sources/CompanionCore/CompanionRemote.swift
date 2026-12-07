@@ -14,8 +14,13 @@ public enum CompanionRemote {
   /// `watchQuotas`: the phone shows no Quotas button there.
   /// 5: the Mac sends the shown conversation’s usage (#631).
   /// 6: replies to passages, prepared and composed by the Mac (#633).
-  public static let protocolVersion = 6
+  /// 7: a message's files go ahead of it, in chunks, and the message names them (#698). A Mac older
+  /// than that would skip the chunks without a word: the phone sends it files as before, inline,
+  /// 12 MB at most.
+  public static let protocolVersion = 7
   public static func takesReplies(_ version: Int?) -> Bool { (version ?? 1) >= 6 }
+  /// Whether a Mac speaking `version` reads `fileChunk` and `sendTransferred`.
+  public static func takesFileTransfers(_ version: Int?) -> Bool { (version ?? 1) >= 7 }
   /// Whether a Mac speaking `version` reads `answers`.
   public static func takesAnswers(_ version: Int?) -> Bool { (version ?? 1) >= 2 }
   /// Whether a Mac speaking `version` reads `createFolder`.
@@ -68,6 +73,13 @@ public enum RemoteFailure: Codable, Hashable, Sendable {
   case folderNameInvalid
   case folderExists
   case folderNotAllowed
+  /// A message named files the Mac does not hold, whole, from this phone (#698): never sent, gone
+  /// with a lost connection, or abandoned.
+  case filesMissing
+  /// A file, or the files a phone sends at once, past `RemoteTransfer.maximumLength`.
+  case fileTooLarge
+  /// A file the Mac could not write, or whose chunks did not follow each other: sent again whole.
+  case fileNotReceived
   /// The Mac's own words, already in its language: a draft it refused, a request that failed.
   case other(String)
 }
@@ -559,7 +571,8 @@ public struct RemoteFolderListing: Codable, Hashable, Sendable {
   }
 }
 
-/// A file the phone joins to a message: a photo, a document.
+/// A file the phone joins to a message, inline: how a Mac older than protocol 7 takes them. A
+/// recent one takes them ahead of the message, in chunks (`RemoteTransfer`).
 public struct RemoteFile: Codable, Hashable, Sendable {
   public var name: String
   public var data: Data
@@ -760,7 +773,18 @@ public enum RemoteMessage: Codable, Equatable, Sendable {
     sessionID: String, requestID: String, text: String, files: [RemoteFile], reply: RemoteReply)
 
   /// A message with files: they join the conversation's composer on the Mac, as dropped there.
+  /// What a phone sends a Mac older than protocol 7: its files inline, 12 MB at most.
   case sendFiles(sessionID: String, text: String, files: [RemoteFile])
+  /// A piece of a file sent ahead of its message (#698): the Mac writes it to disk and answers
+  /// `transferReceived`, or `transferRefused`.
+  case fileChunk(RemoteFileChunk)
+  /// A file the phone no longer sends, nor names: the Mac deletes what it received of it.
+  case cancelTransfer(transferID: String)
+  /// A message whose files were sent ahead, named by their transfer: the Mac answers
+  /// `failure(.filesMissing)` when one of them is not whole on its disk, and sends nothing.
+  case sendTransferred(sessionID: String, text: String, transferIDs: [String])
+  case sendReplyTransferred(
+    sessionID: String, requestID: String, text: String, transferIDs: [String], reply: RemoteReply)
   /// Protocol 1's answer: a permission's choice, or a single question's.
   case answer(sessionID: String, requestID: String, choiceIDs: [String], text: String?)
   /// One answer per question, in order, for a Mac of protocol 2 (#428).
@@ -801,6 +825,10 @@ public enum RemoteMessage: Codable, Equatable, Sendable {
   case conversation(RemoteConversation)
   case replyPrepared(sessionID: String, requestID: String, reply: RemoteReply?)
   case replySent(sessionID: String, requestID: String, sent: Bool, quoted: Bool)
+  /// How many chunks of a file the Mac has written: all of them once it is whole on its disk.
+  case transferReceived(transferID: String, chunks: Int)
+  /// A file the Mac will not take, and has deleted what it had of.
+  case transferRefused(transferID: String, RemoteFailure)
 
   case searchResults(token: Int, [RemoteSearchResult])
   case newSessionOffer(RemoteNewSessionOptions)

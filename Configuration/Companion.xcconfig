@@ -25,4 +25,6 @@ LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 // The same icon as Polyvibe, its background to the edge: iOS rounds the corners itself, and an
 // iOS icon has no transparency (Design/AppIcon-iOS.svg).
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
-INFOPLIST_KEY_NSCameraUsageDescription = Pour photographier ce que tu joins à un message de l’agent.
+INFOPLIST_KEY_NSCameraUsageDescription = Polyvibe Companion takes the photo or the video you attach to a message for the agent.
+// A video filmed with the camera records its sound (#698): without it, iOS ends the application.
+INFOPLIST_KEY_NSMicrophoneUsageDescription = Polyvibe Companion records the sound of a video you film to attach to a message.

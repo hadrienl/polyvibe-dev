@@ -65,6 +65,7 @@ final class CompanionComposition {
       appModel: appModel, macName: Host.current().localizedName ?? "Mac",
       attachmentsFolder: dataFolder.appendingPathComponent(
         "Companion/Attachments", isDirectory: true),
+      incomingFolder: dataFolder.appendingPathComponent("Companion/Incoming", isDirectory: true),
       send: { peer, message in Task { await link.sendRemote(message, to: peer) } })
     composition.remote = remote
     composition.model = model

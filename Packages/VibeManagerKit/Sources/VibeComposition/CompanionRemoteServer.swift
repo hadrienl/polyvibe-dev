@@ -37,6 +37,10 @@ final class CompanionRemoteServer {
   private let send: @MainActor (String, RemoteMessage) -> Void
   private let macName: String
   private let attachmentsFolder: URL
+  /// The files phones send ahead of their messages (#698), until a message claims them.
+  private let inbox: RemoteTransferInbox
+  /// The last of the phones' chunks, which the next one waits for: written in the order sent.
+  private var transferWork: Task<Void, Never>?
   private var peers: [String: Peer] = [:]
   private var sessionsObserved = false
   private var lastSessions: [RemoteSession] = []
@@ -65,13 +69,16 @@ final class CompanionRemoteServer {
     }
   }
 
+  /// `incomingFolder` holds the files still on their way, apart from `attachmentsFolder`'s: what
+  /// it holds at launch is a previous run's leftovers, and is deleted.
   init(
-    appModel: AppModel, macName: String, attachmentsFolder: URL,
+    appModel: AppModel, macName: String, attachmentsFolder: URL, incomingFolder: URL,
     send: @escaping @MainActor (String, RemoteMessage) -> Void
   ) {
     self.appModel = appModel
     self.macName = macName
     self.attachmentsFolder = attachmentsFolder
+    inbox = RemoteTransferInbox(folder: incomingFolder)
     self.send = send
   }
 
@@ -84,6 +91,7 @@ final class CompanionRemoteServer {
       release(peer)
       peers[peer]?.web?.stop()
       quotaFeed?.stop(peer)
+      dropTransfers(of: peer)
       peers[peer] = Peer(protocolVersion: version)
       send(peer, .welcome(protocolVersion: CompanionRemote.protocolVersion, macName: macName))
       observeSessions()
@@ -98,7 +106,27 @@ final class CompanionRemoteServer {
     case .send(let id, let text):
       Task { await self.type(text, into: id, for: peer) }
     case .sendFiles(let id, let text, let files):
-      Task { await self.type(text, into: id, files: files, for: peer) }
+      Task { await self.type(text, into: id, files: .inline(files), for: peer) }
+    case .fileChunk(let chunk):
+      guard peers[peer] != nil else { return }
+      let inbox = inbox
+      inOrder { [weak self] in
+        let answer = await inbox.receive(chunk, from: peer)
+        self?.send(peer, answer)
+      }
+    case .cancelTransfer(let transferID):
+      let inbox = inbox
+      inOrder { await inbox.cancel(transferID, from: peer) }
+    case .sendTransferred(let id, let text, let transferIDs):
+      Task { await self.type(text, into: id, files: .transferred(transferIDs), for: peer) }
+    case .sendReplyTransferred(let id, let requestID, let text, let transferIDs, let reply):
+      Task {
+        let result = await self.type(
+          text, into: id, files: .transferred(transferIDs), for: peer, reply: reply)
+        self.send(
+          peer,
+          .replySent(sessionID: id, requestID: requestID, sent: result.sent, quoted: result.quoted))
+      }
     case .prepareReply(let id, let requestID, let sourceID, let excerpt):
       let entries = peers[peer]?.viewed?.snapshot.entries ?? []
       let reply =
@@ -107,7 +135,8 @@ final class CompanionRemoteServer {
       send(peer, .replyPrepared(sessionID: id, requestID: requestID, reply: reply))
     case .sendReply(let id, let requestID, let text, let files, let reply):
       Task {
-        let result = await self.type(text, into: id, files: files, for: peer, reply: reply)
+        let result = await self.type(
+          text, into: id, files: .inline(files), for: peer, reply: reply)
         self.send(
           peer,
           .replySent(sessionID: id, requestID: requestID, sent: result.sent, quoted: result.quoted))
@@ -202,17 +231,42 @@ final class CompanionRemoteServer {
       quotaFeed?.watch(watch, for: peer)
     case .welcome, .sessions, .conversation, .searchResults, .failure, .newSessionOffer, .created,
       .folderListing, .folderNotCreated, .iconData, .webState, .attachmentData, .httpResponse,
-      .folderIconData, .quotas, .sessionUsage, .replyPrepared, .replySent:
+      .folderIconData, .quotas, .sessionUsage, .replyPrepared, .replySent, .transferReceived,
+      .transferRefused:
       break
     }
   }
 
   func closed(_ peer: String) {
     release(peer)
+    // What it was sending will never be named: deleted.
+    dropTransfers(of: peer)
     peers[peer]?.web?.stop()
     quotaFeed?.stop(peer)
     peers[peer] = nil
     Self.logger.notice("\(peer, privacy: .public): gone")
+  }
+
+  /// Chunks and cancellations, one after the other in the order they came, off the main actor.
+  private func inOrder(_ work: @escaping @MainActor () async -> Void) {
+    let previous = transferWork
+    transferWork = Task {
+      await previous?.value
+      await work()
+    }
+  }
+
+  private func dropTransfers(of peer: String) {
+    let inbox = inbox
+    inOrder { await inbox.drop(peer) }
+  }
+
+  /// The files the inbox still holds once what was asked before is done, for the tests.
+  var heldTransfers: Int {
+    get async {
+      await transferWork?.value
+      return await inbox.heldCount
+    }
   }
 
   /// The phone no longer shows its conversation: one viewer less.
@@ -488,16 +542,49 @@ final class CompanionRemoteServer {
 
   /// Through the conversation's composer, as if typed in the window: a working agent gets it
   /// queued, an answer to a question goes as one. What the user left in the composer stays.
+  /// A message's files: inline from a phone of protocol 6 and before, sent ahead from a later one.
+  enum MessageFiles {
+    case inline([RemoteFile])
+    case transferred([String])
+  }
+
   @discardableResult
-  private func type(
-    _ text: String, into id: String, files: [RemoteFile] = [], for peer: String,
+  func type(
+    _ text: String, into id: String, files: MessageFiles = .inline([]), for peer: String,
     reply: RemoteReply? = nil
   ) async -> (sent: Bool, quoted: Bool) {
+    // The files named first, whatever becomes of the message: they were sent for it alone, and
+    // are deleted if it does not go.
+    let urls: [URL]
+    switch files {
+    case .inline(let files):
+      urls = saved(files)
+    case .transferred(let transferIDs):
+      await transferWork?.value
+      guard
+        let claimed = await inbox.claim(
+          transferIDs, from: peer, into: newAttachmentFolder())
+      else {
+        send(peer, .failure(.filesMissing))
+        return (false, false)
+      }
+      urls = claimed
+    }
+    let isTransferred = if case .transferred = files { true } else { false }
+    func abandon() {
+      // Files sent ahead are sent again with the next try; inline ones stay as they always did.
+      guard isTransferred, let folder = urls.first?.deletingLastPathComponent() else { return }
+      try? FileManager.default.removeItem(at: folder)
+    }
     guard let appModel, let sessionID = Self.sessionID(id),
       let session = appModel.sessions.first(where: { $0.id == sessionID })
-    else { return (false, false) }
+    else {
+      abandon()
+      return (false, false)
+    }
     // Remote sends on one conversation cannot borrow each other's temporary composer state.
     guard sendingMessages.insert(id).inserted else {
+      abandon()
       if reply == nil { send(peer, .failure(.messageNotSent)) }
       return (false, false)
     }
@@ -509,7 +596,10 @@ final class CompanionRemoteServer {
         let checked = CompanionRemoteReply.prepare(
           sourceID: sourceID, excerpt: reply.excerpt, entries: model.snapshot.entries),
         checked == reply
-      else { return (false, false) }
+      else {
+        abandon()
+        return (false, false)
+      }
       prepared = checked
     } else {
       prepared = nil
@@ -523,8 +613,11 @@ final class CompanionRemoteServer {
           blockID: sourceID)
       }
     }
-    let result = await model.sendFromCompanion(text, files: saved(files), reply: target)
-    if !result.sent, reply == nil { send(peer, .failure(.messageNotSent)) }
+    let result = await model.sendFromCompanion(text, files: urls, reply: target)
+    if !result.sent {
+      abandon()
+      if reply == nil { send(peer, .failure(.messageNotSent)) }
+    }
     return result
   }
 
@@ -768,7 +861,7 @@ final class CompanionRemoteServer {
   /// companion's own folder of the data folder.
   private func saved(_ files: [RemoteFile]) -> [URL] {
     guard !files.isEmpty else { return [] }
-    let folder = attachmentsFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let folder = newAttachmentFolder()
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     } catch {
@@ -776,10 +869,13 @@ final class CompanionRemoteServer {
     }
     return files.compactMap { file in
       // The name alone: never a path the phone could point elsewhere with.
-      let name = (file.name as NSString).lastPathComponent
-      let url = folder.appendingPathComponent(name.isEmpty ? "fichier" : name)
+      let url = folder.appendingPathComponent(RemoteTransfer.safeName(file.name))
       return (try? file.data.write(to: url)) == nil ? nil : url
     }
+  }
+
+  private func newAttachmentFolder() -> URL {
+    attachmentsFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
   }
 
   /// A project icon at the size the phone draws it, 96 pixels: the stored one can be 1024.

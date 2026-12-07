@@ -235,6 +235,12 @@ extension RemoteFailure {
     case .folderNameInvalid: String(localized: "This name can’t be used for a folder.")
     case .folderExists: String(localized: "A folder with this name already exists.")
     case .folderNotAllowed: String(localized: "The Mac doesn’t allow creating a folder here.")
+    case .filesMissing:
+      String(localized: "The Mac no longer has the files of this message. Send it again.")
+    case .fileTooLarge:
+      String(localized: "These files are too large: a message carries 500 MB at most.")
+    case .fileNotReceived:
+      String(localized: "The Mac couldn’t receive a file. Send the message again.")
     case .other(let words): words
     }
   }

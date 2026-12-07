@@ -177,3 +177,38 @@ title. Narrow headers drop the family total, then the cost, keeping the ring and
 time when the context window is unknown). The title stays a label. “Usage” in the “More” menu
 opens the detail sheet, with a row per child and no navigation into the children. Runs, responses
 and price-source details remain on the Mac, as agreed in the validated design of #631.
+
+## Amendment — a message's files sent ahead of it (#698)
+
+A message carried its files inline, in base64 in its JSON: one frame, so 12 MB at most
+(`RemoteFrame.maximumBinaryLength`), and a few seconds of 1080p video already weigh more. Protocol 7
+sends them ahead of the message instead, and the message names them.
+
+- **Chunks, acknowledged.** The phone cuts each file into chunks of 4 MB (`RemoteTransfer`), each
+  carrying a transfer identifier of the phone's, its index, the count and the file's name and
+  length, and sends them as `fileChunk`. A chunk in base64, at worst for JSON, takes under 11 MB of
+  a 32 MiB frame, wrapped for the link too. The Mac writes each chunk to disk as it comes and
+  answers `transferReceived` with the chunks it holds; the phone keeps two chunks on their way at
+  most, so neither end holds more than that in memory, and its composer shows the share
+  acknowledged. A video is read from a copy on the phone's disk a chunk at a time, never whole.
+- **The message names the transfers.** Once every file is whole on the Mac, the phone sends
+  `sendTransferred` (or `sendReplyTransferred`) with the transfer identifiers. The Mac moves the
+  files into the message's own attachments folder and hands them to the conversation's composer as
+  before. A message naming a transfer it does not hold whole — unknown, incomplete, another phone's
+  — is refused with `failure(.filesMissing)`; nothing is sent, and the files it named are deleted:
+  the phone sends them again with the next try.
+- **Nothing left behind.** Files on their way live under `Companion/Incoming`, apart from the
+  attachments, in a folder per transfer whose name the Mac chooses; the phone's name is sanitized to
+  one name of that folder (`RemoteTransfer.safeName`). They are deleted when the phone cancels the
+  transfer (`cancelTransfer`), when its connection closes or it says hello again, when no message
+  names them within 10 minutes, when the message that names them is not sent, and at launch.
+  `transferRefused` tells the phone of a chunk out of order, a file the Mac could not write, or a
+  phone's files past 500 MB together (`RemoteTransfer.maximumLength`): the Mac's disk is bounded
+  per phone, whole and partial files counted together.
+- **An older Mac.** A Mac before protocol 7 would skip `fileChunk` without a word. The phone checks
+  `CompanionRemote.takesFileTransfers` on the Mac's welcome and sends such a Mac its files inline,
+  as before, 12 MB at most; its composer says so when a file would take a message past it.
+
+On the phone, Photos offers videos beside the photos — a video is handed over as a file by
+`Transferable`, under its own extension, never decoded — and the camera films as well as it
+photographs. Files keep their size: no re-encoding, the limit being 500 MB.

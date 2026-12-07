@@ -82,6 +82,39 @@ final class RemoteChannel {
 
   var conversationDrafts: [String: RemoteConversationDraft] = [:]
 
+  /// How much of a message's files the Mac has received, by session, while they are sent ahead of
+  /// it (#698): from 0 to 1.
+  private(set) var uploadProgress: [String: Double] = [:]
+  @ObservationIgnored private var uploads: [String: UploadRun] = [:]
+
+  /// A message's files on their way, the chunks sent as the Mac acknowledges the previous ones.
+  private final class UploadRun {
+    var upload: RemoteTransferUpload
+    var failure: RemoteFailure?
+    var isCancelled = false
+    var wake: CheckedContinuation<Void, Never>?
+    var waits = 0
+
+    init(_ upload: RemoteTransferUpload) { self.upload = upload }
+
+    var isOver: Bool { failure != nil || isCancelled || upload.isComplete }
+
+    func resume() {
+      let wake = wake
+      self.wake = nil
+      wake?.resume()
+    }
+  }
+
+  /// What a message carries of its files, once they are ready to go.
+  enum PreparedFiles {
+    case none
+    /// Whole on a Mac of protocol 7, named by their transfers.
+    case transferred([String])
+    /// Inline, for an older Mac.
+    case inline([RemoteFile])
+  }
+
   private var replyPreparations: [String: CheckedContinuation<RemoteReply?, Never>] = [:]
   private var replySubmissions: [String: CheckedContinuation<(sent: Bool, quoted: Bool), Never>] =
     [:]
@@ -101,6 +134,8 @@ final class RemoteChannel {
 
   init(deviceName: String) {
     self.deviceName = deviceName
+    // No draft outlives the application: what it joined is left over.
+    OutgoingFiles.clearAll()
   }
 
   // MARK: - Connection
@@ -131,6 +166,12 @@ final class RemoteChannel {
           failure: String(localized: "Connection lost")))
     }
     fetches = [:]
+    // What the Mac received of them goes with the connection: sent again whole on the next one.
+    for run in uploads.values where run.failure == nil {
+      run.failure = .other(
+        String(localized: "The files weren’t sent: the connection to the Mac was lost."))
+      run.resume()
+    }
     creation.connectionLost()
     attempt += 1
     tasks.forEach { $0.cancel() }
@@ -297,10 +338,22 @@ final class RemoteChannel {
       if let answer = creation.created(id) { settle(answer) }
     case .failure(let reason):
       if let answer = creation.failed(reason) { settle(answer) } else { failure = reason }
+    case .transferReceived(let transferID, let chunks):
+      for (sessionID, run) in uploads where run.upload.holds(transferID) {
+        run.upload.received(transferID, chunks: chunks)
+        uploadProgress[sessionID] = run.upload.fractionReceived
+        run.resume()
+      }
+    case .transferRefused(let transferID, let reason):
+      for run in uploads.values where run.upload.holds(transferID) && run.failure == nil {
+        run.failure = reason
+        run.resume()
+      }
     case .hello, .show, .send, .sendFiles, .prepareReply, .sendReply, .answer, .answers, .setStatus,
       .search,
       .newSessionOptions, .createSession, .listFolder, .createFolder, .icon, .interrupt, .showWeb,
-      .web, .attachmentImage, .restart, .httpRequest, .folderIcon, .close, .watchQuotas:
+      .web, .attachmentImage, .restart, .httpRequest, .folderIcon, .close, .watchQuotas,
+      .fileChunk, .cancelTransfer, .sendTransferred, .sendReplyTransferred:
       break
     }
   }
@@ -341,11 +394,105 @@ final class RemoteChannel {
     write(stop)
   }
 
-  func send(_ text: String, files: [RemoteFile] = [], to sessionID: String) {
-    write(
-      files.isEmpty
-        ? .send(sessionID: sessionID, text: text)
-        : .sendFiles(sessionID: sessionID, text: text, files: files))
+  func send(_ text: String, files: PreparedFiles = .none, to sessionID: String) {
+    switch files {
+    case .none: write(.send(sessionID: sessionID, text: text))
+    case .inline(let files): write(.sendFiles(sessionID: sessionID, text: text, files: files))
+    case .transferred(let transferIDs):
+      write(.sendTransferred(sessionID: sessionID, text: text, transferIDs: transferIDs))
+    }
+  }
+
+  /// Makes a message's files ready to go (#698): sent ahead, in chunks, to a Mac of protocol 7;
+  /// read whole for an older one, which takes 12 MB at most. `nil` when they can't go — `failure`
+  /// says why — or the user cancelled.
+  func prepare(_ files: [RemoteOutgoingFile], for sessionID: String) async -> PreparedFiles? {
+    guard !files.isEmpty else { return PreparedFiles.none }
+    guard phase == .connected else {
+      failure = .other(String(localized: "Not connected to the Mac"))
+      return nil
+    }
+    if CompanionRemote.takesFileTransfers(macProtocolVersion) {
+      return await upload(files, for: sessionID).map { .transferred($0) }
+    }
+    guard RemoteOutgoingFile.fits(0, joining: files, forMac: macProtocolVersion) else {
+      failure = .other(
+        String(
+          localized:
+            "The Polyvibe on this Mac takes 12 MB of files per message at most. Update it to send up to 500 MB."
+        ))
+      return nil
+    }
+    do {
+      let inline = try await Task.detached { try files.map { try $0.inline() } }.value
+      return .inline(inline)
+    } catch {
+      failure = .other(String(localized: "A file couldn’t be read. Attach it again."))
+      return nil
+    }
+  }
+
+  /// Stops sending a message's files: the Mac deletes what it received of them.
+  func cancelUpload(for sessionID: String) {
+    guard let run = uploads[sessionID] else { return }
+    run.isCancelled = true
+    run.resume()
+  }
+
+  /// Sends the files' chunks, `RemoteTransfer.window` at a time, each acknowledgement letting the
+  /// next go; their transfers once the Mac holds every file whole.
+  private func upload(_ files: [RemoteOutgoingFile], for sessionID: String) async -> [String]? {
+    let run = UploadRun(RemoteTransferUpload(files: files))
+    uploads[sessionID]?.isCancelled = true
+    uploads[sessionID]?.resume()
+    uploads[sessionID] = run
+    uploadProgress[sessionID] = 0
+    let attempt = self.attempt
+    defer {
+      if uploads[sessionID] === run {
+        uploads[sessionID] = nil
+        uploadProgress[sessionID] = nil
+      }
+    }
+    while !run.isOver {
+      if let piece = run.upload.next() {
+        // Read and encoded away from the main actor: 4 MB of base64 at a time.
+        let frame = await Task.detached { () -> Data? in
+          (try? piece.load()).map { RemoteFrame.encode(.fileChunk($0)) }
+        }.value
+        guard self.attempt == attempt, !run.isOver else { break }
+        guard let frame else {
+          run.failure = .other(
+            String(localized: "“\(piece.file.name)” couldn’t be read. Attach it again."))
+          break
+        }
+        sending?.enqueue(frame)
+        continue
+      }
+      // Nothing more until the Mac answers: past a minute without a word, it is not coming.
+      run.waits += 1
+      let wait = run.waits
+      Task { [weak run] in
+        try? await Task.sleep(for: .seconds(60))
+        guard let run, run.waits == wait, run.wake != nil else { return }
+        run.failure = .other(String(localized: "The Mac stopped receiving the files. Try again."))
+        run.resume()
+      }
+      await withCheckedContinuation { run.wake = $0 }
+    }
+    if run.upload.isComplete, run.failure == nil, !run.isCancelled {
+      return run.upload.transferIDs
+    }
+    cancelTransfers(of: run, attempt: attempt)
+    // Cancelled by the user: nothing to say.
+    if !run.isCancelled, let failure = run.failure { self.failure = failure }
+    return nil
+  }
+
+  /// What the Mac holds of a run that stops: deleted.
+  private func cancelTransfers(of run: UploadRun, attempt: Int) {
+    guard self.attempt == attempt else { return }
+    for id in run.upload.startedTransferIDs { write(.cancelTransfer(transferID: id)) }
   }
 
   func prepareReply(to entry: RemoteEntry, excerpt: String, in sessionID: String) async
@@ -365,18 +512,27 @@ final class RemoteChannel {
     }
   }
 
-  func sendReply(_ text: String, files: [RemoteFile], reply: RemoteReply, to sessionID: String)
-    async -> (sent: Bool, quoted: Bool)
-  {
+  func sendReply(
+    _ text: String, files: PreparedFiles, reply: RemoteReply, to sessionID: String
+  ) async -> (sent: Bool, quoted: Bool) {
     guard phase == .connected, CompanionRemote.takesReplies(macProtocolVersion) else {
       return (false, false)
     }
     let requestID = UUID().uuidString
     return await withCheckedContinuation { continuation in
       replySubmissions[requestID] = continuation
-      write(
-        .sendReply(
-          sessionID: sessionID, requestID: requestID, text: text, files: files, reply: reply))
+      switch files {
+      case .none, .inline:
+        let inline = if case .inline(let files) = files { files } else { [RemoteFile]() }
+        write(
+          .sendReply(
+            sessionID: sessionID, requestID: requestID, text: text, files: inline, reply: reply))
+      case .transferred(let transferIDs):
+        write(
+          .sendReplyTransferred(
+            sessionID: sessionID, requestID: requestID, text: text, transferIDs: transferIDs,
+            reply: reply))
+      }
       // Past the Mac's own waits for the session's input, its prompt and a relayed answer: a
       // reply said unconfirmed while still on its way would be sent twice.
       Task { [weak self] in
