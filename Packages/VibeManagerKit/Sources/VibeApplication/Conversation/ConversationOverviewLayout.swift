@@ -230,11 +230,84 @@ public struct ConversationOverviewLayout: Equatable, Sendable {
     return Position(index: low, offset: min(max(y - tops[low], 0), heights[low]))
   }
 
+  /// How the overview draws the conversation smaller: where each of its points falls in the
+  /// overview, and back.
+  ///
+  /// Even, every point of the conversation takes as much. Logarithmic, what was said last is
+  /// drawn at `maximumScale`, as a short conversation is, and each point takes less the further
+  /// it is from the end: the latest tenth of a very long conversation takes most of the overview,
+  /// its first tenth a few points. The frame is taken and the moments are told apart where the
+  /// conversation is read, however long it has grown.
+  public struct Scale: Equatable, Sendable {
+    /// What a point of the conversation takes: everywhere, even; at its end, logarithmic.
+    public let factor: Double
+    /// The conversation's height, which a logarithmic scale counts back from.
+    let height: Double
+    /// Where the conversation ends in the overview.
+    let end: Double
+    /// How far from the end a point takes half of `factor`; `nil`, even.
+    let halving: Double?
+
+    /// Every point of the conversation takes `factor`.
+    public static func linear(_ factor: Double) -> Scale {
+      Scale(factor: factor, height: 0, end: 0, halving: nil)
+    }
+
+    /// A conversation `height` tall in an overview `overviewHeight` tall, its end drawn at
+    /// `factor`: the halving distance that makes the whole fit. Even when it fits at `factor`.
+    static func logarithmic(height: Double, overviewHeight: Double, factor: Double) -> Scale {
+      // What the overview holds at `factor`.
+      let held = overviewHeight / factor
+      guard held > 0, height > held * 1.000_001 else {
+        return .linear(height > 0 ? min(overviewHeight / height, factor) : factor)
+      }
+      // `log1p(r) / r`, for `r` the height in halving distances, falls from 1 to 0 as `r` grows:
+      // the `r` at which it is `held / height`, found by halves of its logarithm.
+      let target = held / height
+      var low = -30.0
+      var high = 60.0
+      for _ in 0..<60 {
+        let middle = (low + high) / 2
+        let ratio = exp(middle)
+        if log1p(ratio) / ratio > target { low = middle } else { high = middle }
+      }
+      return Scale(
+        factor: factor, height: height, end: overviewHeight,
+        halving: height / exp((low + high) / 2))
+    }
+
+    public var isLogarithmic: Bool { halving != nil }
+
+    /// Where a point of the conversation is drawn.
+    public func y(of documentY: Double) -> Double {
+      guard let halving else { return documentY * factor }
+      let fromEnd = height - documentY
+      // Past the end, as at the end.
+      guard fromEnd > 0 else { return end - fromEnd * factor }
+      return end - factor * halving * log1p(fromEnd / halving)
+    }
+
+    /// The point of the conversation drawn there.
+    public func documentY(at y: Double) -> Double {
+      guard let halving else { return factor > 0 ? y / factor : 0 }
+      guard y < end else { return height + (y - end) / factor }
+      return height - halving * expm1((end - y) / (factor * halving))
+    }
+
+    /// What `length` points of the conversation take, from `documentY` down.
+    public func length(_ length: Double, at documentY: Double) -> Double {
+      guard halving != nil else { return length * factor }
+      return y(of: documentY + length) - y(of: documentY)
+    }
+  }
+
   /// How much smaller the overview draws the conversation: all of it in `overviewHeight`, never
-  /// larger than a fifth, so that a short conversation is not blown up.
-  public func scale(forHeight overviewHeight: Double) -> Double {
-    guard height > 0 else { return Self.maximumScale }
-    return min(overviewHeight / height, Self.maximumScale)
+  /// larger than a fifth, so that a short conversation is not blown up. `logarithmic`, a
+  /// conversation too long for a fifth gives its room to what was said last (`Scale`).
+  public func scale(forHeight overviewHeight: Double, logarithmic: Bool = false) -> Scale {
+    guard height > 0 else { return .linear(Self.maximumScale) }
+    guard logarithmic else { return .linear(min(overviewHeight / height, Self.maximumScale)) }
+    return .logarithmic(height: height, overviewHeight: overviewHeight, factor: Self.maximumScale)
   }
 
   public static let maximumScale = 0.2
@@ -310,12 +383,12 @@ public struct ConversationOverviewLayout: Equatable, Sendable {
   ///
   /// - Parameter tops: where each moment's block starts in the conversation, in order.
   public static func clusters(
-    _ tops: [Double], scale: Double, minimumGap: Double = clusterGap
+    _ tops: [Double], scale: Scale, minimumGap: Double = clusterGap
   ) -> [Range<Int>] {
     var clusters: [Range<Int>] = []
     var start = 0
     for index in tops.indices.dropFirst()
-    where (tops[index] - tops[start]) * scale >= minimumGap {
+    where scale.y(of: tops[index]) - scale.y(of: tops[start]) >= minimumGap {
       clusters.append(start..<index)
       start = index
     }

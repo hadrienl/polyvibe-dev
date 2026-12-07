@@ -122,7 +122,7 @@ struct MarkdownUnitsTests {
     #expect(ConversationOverview.momentTop(model.shownMoments[0], layout: layout) == 100)
     #expect(estimated != 100)
     // Same cluster, separate lines: clicking the lower line finds the second anchor.
-    let scale = 0.1
+    let scale = ConversationOverviewLayout.Scale.linear(0.1)
     let y = ConversationOverview.iconY(top: 200, scale: scale)
     let found = try #require(
       ConversationOverview.cluster(

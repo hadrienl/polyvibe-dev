@@ -62,12 +62,13 @@ struct SettingsControlsTests {
     let model = Self.workspace()
     let page = SettingsPageWindow(model: model, page: .conversation)
     defer { page.close() }
-    await page.settle("the switches") { page.switches().count >= 8 }
+    await page.settle("the switches") { page.switches().count >= 9 }
 
     let appearance = { model.conversations.appearance }
     let settings: [(String, () -> Bool)] = [
       ("light and dark", { appearance().followsSystemAppearance }),
       ("the overview", { appearance().showsOverview }),
+      ("the overview's scale", { appearance().compressesOlderOverview }),
       ("grouped calls", { appearance().groupsToolCalls }),
       ("failures", { appearance().expandsFailures }),
       ("edits", { appearance().expandsEdits }),
@@ -75,7 +76,9 @@ struct SettingsControlsTests {
       ("wrapped code", { appearance().wrapsCode }),
       ("line numbers", { appearance().showsDiffLineNumbers }),
     ]
-    for (index, (name, value)) in settings.enumerated() {
+    // The overview's scale before the overview: hidden, it disables its scale.
+    for index in [0, 2, 1] + Array(3..<settings.count) {
+      let (name, value) = settings[index]
       let before = value()
       page.click(page.switches()[index])
       await page.settle("\(name) changed") { value() != before }
