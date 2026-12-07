@@ -29,3 +29,31 @@ implements an existing port of `VibeApplication`. `.github/workflows/windows.yml
 `.github/workflows/linux.yml` report each module, and a module becomes required with the ticket
 that ports it. Later tickets of #481 record their own choices here, including any test skipped on
 one platform and why.
+
+## Localization (#483)
+
+Foundation has no `LocalizedStringResource`, no `String.LocalizationValue` and no
+`String(localized:)` outside Apple's platforms, and no string catalogs either. The code keeps
+writing them as on the Mac.
+
+- **The API:** `VibeLocalizationCompat`, declared outside macOS only, provides the same types and
+  initialisers behind `#if !canImport(Darwin)`. Each module's `Localization.swift` re-exports it
+  (`@_exported import`) for its files and its clients, and names its own catalog with `.module`,
+  which is `.target("<module>")` there. A text keeps its arguments apart, and its key is built as
+  Foundation builds it: `%@`, `%lld`, `%llu`, `%d`, `%lf`…, and `%%` for a `%` once it has any
+  argument.
+- **The catalogs:** `Scripts/compile-xcstrings.py` compiles each `Localizable.xcstrings` into one
+  JSON file per language, `<Target>.<language>.json`, a key mapped to its text or to its plural
+  variants. They are read on first use from the executable's resources folder, which is the
+  executable's own folder outside any bundle: the build's bin path for the tests, the installed
+  application's folder later (#513).
+- **What it reads:** the language of the system — `GetUserPreferredUILanguages` on Windows;
+  `LANGUAGE`, then `LC_ALL`, `LC_MESSAGES`, `LANG` on Linux — matched to the languages compiled,
+  English otherwise, chosen once at launch as on the Mac. A key absent from that language reads in
+  English, then as its default value or key. A plural variant is chosen by the first integer
+  argument, with the CLDR rules of the 17 languages; numbers are grouped in the locale.
+- **Tests:** a test target is declared outside macOS only once it builds there, since `swift test`
+  builds every one declared. The CI builds `VibeManagerKitPackageTests` alone, compiles the
+  catalogs next to it, and runs `VibeLocalizationCompatTests`, on Linux once with
+  `LANG=fr_FR.UTF-8` and once with `LANG=en_US.UTF-8`.
+
