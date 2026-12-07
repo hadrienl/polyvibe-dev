@@ -129,7 +129,7 @@ public enum BoundedProcess {
     let handle = ProcessGroupHandle(grace: request.terminationGrace.secondsValue)
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
-        DispatchQueue.global(qos: .userInitiated).async {
+        BlockingWork.start(.userInitiated) {
           do {
             let result = try execute(request, handle: handle)
             if handle.isCancelled {
@@ -381,7 +381,7 @@ private final class ProcessGroupHandle: @unchecked Sendable {
 
   func cancel() {
     lock.withLock { cancelled = true }
-    DispatchQueue.global(qos: .userInitiated).async { self.stop() }
+    BlockingWork.start(.userInitiated) { self.stop() }
   }
 
   func stop() {
@@ -408,7 +408,7 @@ private final class ExitWaiter: @unchecked Sendable {
   }
 
   func start() {
-    DispatchQueue.global(qos: .userInitiated).async {
+    BlockingWork.start(.userInitiated) {
       let status = BoundedProcess.waitForExit(self.child)
       self.lock.withLock { self.status = status }
       self.onExit()
@@ -457,7 +457,7 @@ private final class OutputReader: @unchecked Sendable {
       let drained = DispatchGroup()
       for index in descriptors.indices {
         drained.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
+        BlockingWork.start(.userInitiated) {
           self.drain(index)
           Pipes.closeEnd(self.descriptors[index])
           drained.leave()
@@ -465,7 +465,7 @@ private final class OutputReader: @unchecked Sendable {
       }
       drained.notify(queue: .global(qos: .userInitiated)) { self.finished.signal() }
     #else
-      DispatchQueue.global(qos: .userInitiated).async {
+      BlockingWork.start(.userInitiated) {
         self.drain()
         for descriptor in self.descriptors { Pipes.closeEnd(descriptor) }
         self.finished.signal()
@@ -570,7 +570,7 @@ private final class InputWriter: @unchecked Sendable {
     // Taken before the thread runs: a command that ends before it does must not see its input
     // closed under the write.
     lock.withLock { isWriting = true }
-    DispatchQueue.global(qos: .userInitiated).async {
+    BlockingWork.start(.userInitiated) {
       self.input.data.withUnsafeBytes { bytes in
         var offset = 0
         while offset < bytes.count, !self.lock.withLock({ self.isCloseRequested }) {

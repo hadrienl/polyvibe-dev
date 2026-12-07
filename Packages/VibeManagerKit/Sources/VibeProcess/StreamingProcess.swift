@@ -64,7 +64,7 @@ public final class StreamingProcess: @unchecked Sendable {
     // The child leads its group.
     let group = processIdentifier
     let exit = exit
-    DispatchQueue.global(qos: .utility).async {
+    BlockingWork.start(.utility) {
       _ = BoundedProcess.waitForExit(child)
       exit.markReaped()
       ChildProcessGroupGuard.unregister(group)
@@ -85,7 +85,7 @@ public final class StreamingProcess: @unchecked Sendable {
     let group = processIdentifier
     let grace = grace
     let exit = exit
-    DispatchQueue.global(qos: .utility).async {
+    BlockingWork.start(.utility) {
       // Once reaped, the number may already be another group's.
       guard !exit.isReaped else { return }
       BoundedProcess.terminateGroup(group, grace: grace)

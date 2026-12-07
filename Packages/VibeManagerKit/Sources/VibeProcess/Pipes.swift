@@ -130,3 +130,23 @@ enum Pipes {
     #endif
   }
 }
+
+/// Where the work that blocks runs: a wait for a child, a read or a write on a pipe, a group given
+/// its grace period.
+enum BlockingWork {
+  static func start(
+    _ qos: DispatchQoS.QoSClass, _ body: @escaping @Sendable () -> Void
+  ) {
+    #if canImport(Darwin)
+      DispatchQueue.global(qos: qos).async(execute: body)
+    #else
+      // Outside Apple's platforms, libdispatch keeps a global queue to about one thread per core
+      // and adds one only slowly when they block (#485): a command's wait, its reader and its
+      // writer would hold one another up, and several commands at once would starve. Each gets a
+      // thread of its own.
+      let thread = Thread(block: body)
+      thread.qualityOfService = qos == .utility ? .utility : .userInitiated
+      thread.start()
+    #endif
+  }
+}
