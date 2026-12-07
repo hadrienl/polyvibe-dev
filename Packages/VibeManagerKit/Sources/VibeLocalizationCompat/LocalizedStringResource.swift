@@ -22,7 +22,7 @@
 
     public init(
       _ keyAndValue: String.LocalizationValue, table: String? = nil, locale: Locale = .current,
-      bundle: BundleDescription = .main, comment: StaticString? = nil
+      bundle: BundleDescription = .main, comment _: StaticString? = nil
     ) {
       self.init(
         key: keyAndValue.key, defaultValue: keyAndValue, table: table, locale: locale,
@@ -31,7 +31,7 @@
 
     public init(
       _ key: StaticString, defaultValue: String.LocalizationValue, table: String? = nil,
-      locale: Locale = .current, bundle: BundleDescription = .main, comment: StaticString? = nil
+      locale: Locale = .current, bundle: BundleDescription = .main, comment _: StaticString? = nil
     ) {
       self.init(
         key: key.description, defaultValue: defaultValue, table: table, locale: locale,
@@ -64,7 +64,7 @@
     public init(
       localized keyAndValue: String.LocalizationValue, table: String? = nil,
       bundle: LocalizedStringResource.BundleDescription? = nil, locale: Locale = .current,
-      comment: StaticString? = nil
+      comment _: StaticString? = nil
     ) {
       self = PortableLocalization.string(
         LocalizedStringResource(
@@ -76,7 +76,7 @@
     public init(
       localized key: StaticString, defaultValue: String.LocalizationValue, table: String? = nil,
       bundle: LocalizedStringResource.BundleDescription? = nil, locale: Locale = .current,
-      comment: StaticString? = nil
+      comment _: StaticString? = nil
     ) {
       self = PortableLocalization.string(
         LocalizedStringResource(
