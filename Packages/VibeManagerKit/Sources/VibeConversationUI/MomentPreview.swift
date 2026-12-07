@@ -42,13 +42,23 @@ struct MomentPreviewContent: Equatable {
   }
 
   var items: [Item]
+  /// Moments of the icon left out, past `overviewLimit`.
+  var more = 0
+
+  /// An icon of the overview tells no more moments than that: far back in a very long
+  /// conversation drawn on a logarithmic scale, one icon stands for hundreds.
+  static let overviewLimit = 8
 
   init(moments: [(moment: ConversationMoment, block: ConversationBlock?)], agentName: String) {
     items = moments.map { Self.item(of: $0.moment, block: $0.block, agentName: agentName) }
   }
 
   /// An icon of the overview: the moments drawn with it, each with its own block.
-  init(placed: some Collection<ConversationMoments.Placed>, model: ConversationModel) {
+  init(
+    placed all: some Collection<ConversationMoments.Placed>, model: ConversationModel,
+    limit: Int = .max
+  ) {
+    let placed = all.prefix(limit)
     let blocks = model.blocks
     self.init(
       moments: placed.map {
@@ -64,6 +74,7 @@ struct MomentPreviewContent: Equatable {
         items[index].label = unit.text
       }
     }
+    more = all.count - placed.count
   }
 
   /// An icon of the margin (#608): the block's moments, as its icon draws them, or its bookmark.
@@ -169,6 +180,11 @@ struct MomentPreview: View {
               .lineLimit(2)
           }
         }
+      }
+      if content.more > 0 {
+        Text(verbatim: "+\(content.more.formatted())")
+          .font(style.headingFont)
+          .foregroundStyle(theme.secondaryText.color)
       }
     }
     .padding(.horizontal, 10)

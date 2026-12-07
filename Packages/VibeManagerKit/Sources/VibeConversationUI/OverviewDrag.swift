@@ -6,7 +6,8 @@
 /// keyboard while it is held —, which SwiftUI tells only by resetting the gesture's state: missed,
 /// the heights stayed held, and the frame lit, until the next drag.
 struct OverviewDrag: Equatable {
-  /// Where the frame was taken, from its top; infinite once a moment was clicked. `nil` out of a
+  /// Where the frame was taken, from the top of what is read, in the conversation's points;
+  /// infinite once a moment was clicked. `nil` out of a
   /// drag.
   var grab: Double?
   /// Heights measured during the drag, not laid out yet.

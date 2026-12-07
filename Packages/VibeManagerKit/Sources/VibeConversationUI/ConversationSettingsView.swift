@@ -181,10 +181,6 @@ public struct ConversationSettingsView: View {
           Toggle(isOn: $appearance.showsOverview) {
             Text("Show the overview beside the conversation", bundle: .module)
           }
-          Toggle(isOn: $appearance.compressesOlderOverview) {
-            Text("Give the latest messages more room in the overview", bundle: .module)
-          }
-          .disabled(!appearance.showsOverview)
           // Bookmarks and moments are the overview's (#572).
           Text(
             "Bookmarks and key moments come with the overview. Hidden with it, they are kept, and come back with it.",
@@ -192,6 +188,10 @@ public struct ConversationSettingsView: View {
           )
           .font(.caption)
           .foregroundStyle(.secondary)
+          Toggle(isOn: $appearance.compressesOlderOverview) {
+            Text("Give the latest messages more room in the overview", bundle: .module)
+          }
+          .disabled(!appearance.showsOverview)
         } header: {
           Text("Display", bundle: .module)
         }

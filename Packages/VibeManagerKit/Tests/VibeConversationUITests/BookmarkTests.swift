@@ -478,6 +478,38 @@ struct BookmarkTests {
     #expect(asked.first?.1 == false)
   }
 
+  @Test("The frame is taken in the conversation's points: the point taken stays under the pointer")
+  func frameTakenInConversationPoints() {
+    let layout = Self.evenLayout(Self.model(1000))
+    let scale = layout.scale(forHeight: 500, logarithmic: true)
+    #expect(scale.isLogarithmic)
+    // What is read, 800 points tall, at the conversation's end.
+    let top = layout.height - 800
+    let thumb = (top: scale.y(of: top), height: scale.length(800, at: top))
+    // Taken 300 points into what is read.
+    let y = scale.y(of: top + 300)
+    let grab = ConversationOverview.grab(at: y, thumb: thumb, readableHeight: 800, scale: scale)
+    #expect(abs(grab - 300) < 0.01)
+    // Dragged far back, where the frame is a few points tall: still 300 points into it.
+    let dragged = scale.documentY(at: 40) - grab
+    #expect(abs(scale.y(of: dragged + 300) - 40) < 0.01)
+    // Clicked anywhere else: what is read centred there.
+    #expect(
+      ConversationOverview.grab(at: 40, thumb: thumb, readableHeight: 800, scale: scale) == 400)
+    #expect(ConversationOverview.grab(at: 40, thumb: nil, readableHeight: 800, scale: scale) == 400)
+  }
+
+  @Test("The pointer on an icon that stands for many moments tells the first of them, and how many more")
+  func previewOfManyMoments() {
+    let model = Self.momentsModel()
+    let all = MomentPreviewContent(placed: model.shownMoments, model: model)
+    #expect(all.items.count == model.shownMoments.count)
+    #expect(all.more == 0)
+    let capped = MomentPreviewContent(placed: model.shownMoments, model: model, limit: 2)
+    #expect(capped.items == Array(all.items.prefix(2)))
+    #expect(capped.more == model.shownMoments.count - 2)
+  }
+
   @Test("Moments drawn close share an icon; the pointer on it finds them all")
   func clusterUnderThePointer() {
     let model = Self.momentsModel()

@@ -233,7 +233,8 @@ struct ConversationOverview: View {
           ) {
             MomentPreview(
               content: MomentPreviewContent(
-                placed: model.shownMoments[cluster.moments], model: model),
+                placed: model.shownMoments[cluster.moments], model: model,
+                limit: MomentPreviewContent.overviewLimit),
               theme: theme)
           }
           .allowsHitTesting(false)
@@ -383,6 +384,22 @@ struct ConversationOverview: View {
       layout.remeasured(model.overview.measured), blocksRevision: box.blocksRevision)
   }
 
+  /// How far into what is read the frame is taken, in the conversation's points: where it was
+  /// taken; anywhere else, its middle, so that what is read is centred on the click. Not in the
+  /// overview's points: the frame is not as tall everywhere on a logarithmic scale, and the point
+  /// taken would leave the pointer as it is dragged.
+  static func grab(
+    at y: Double, thumb: (top: Double, height: Double)?, readableHeight: Double,
+    scale: ConversationOverviewLayout.Scale
+  ) -> Double {
+    guard let thumb, y >= thumb.top, y <= thumb.top + thumb.height else {
+      return readableHeight / 2
+    }
+    // A frame drawn taller than what is read, at its least height: never past its foot.
+    let taken = scale.documentY(at: y) - scale.documentY(at: thumb.top)
+    return min(max(taken, 0), readableHeight)
+  }
+
   private func drag(scale: ConversationOverviewLayout.Scale) -> some Gesture {
     DragGesture(minimumDistance: 0)
       .updating($isPressed) { _, pressed, _ in pressed = true }
@@ -405,17 +422,11 @@ struct ConversationOverview: View {
           let thumb = OverviewViewport.thumb(
             tracker: model.overview, layout: layout, scale: scale)
           let y = value.startLocation.y
-          // Held where it was taken; anywhere else, what is read centred on the click — as far
-          // into the frame as it is tall there, not where it was.
-          if let thumb, y >= thumb.top, y <= thumb.top + thumb.height {
-            frameDrag.grab = y - thumb.top
-          } else {
-            let top = scale.documentY(at: y) - model.overview.readableHeight / 2
-            frameDrag.grab = y - scale.y(of: top)
-          }
+          frameDrag.grab = Self.grab(
+            at: y, thumb: thumb, readableHeight: model.overview.readableHeight, scale: scale)
         }
         guard let grab = frameDrag.grab, grab.isFinite, scale.factor > 0,
-          let position = layout.position(atY: scale.documentY(at: value.location.y - grab))
+          let position = layout.position(atY: scale.documentY(at: value.location.y) - grab)
         else { return }
         let tracker = model.overview
         model.scrollOverview(
@@ -616,7 +627,8 @@ private struct OverviewBlocks: View, Equatable {
   }
 
   /// The lines of a text at `width` characters, one every point and a half at most: a long block
-  /// drawn small reads as a mass anyway.
+  /// drawn small reads as a mass anyway. Spread evenly over the block, on a logarithmic scale
+  /// too: only its ends are placed by the scale.
   private func addLines(
     _ shape: ConversationOverviewLayout.Shape, width: Int, in rect: CGRect, to path: inout Path
   ) {
