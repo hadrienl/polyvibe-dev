@@ -110,6 +110,16 @@
           append("%f", .double(Double(value)))
         }
 
+        public mutating func appendInterpolation(_ value: CGFloat) {
+          append("%lf", .double(Double(value)))
+        }
+
+        /// Any other value — a `Bool`, a `URL`, a `Date` — as its description, as on the Mac.
+        @_disfavoredOverload
+        public mutating func appendInterpolation(_ value: some CustomStringConvertible) {
+          append("%@", .string(value.description))
+        }
+
         private mutating func append(_ placeholder: String, _ argument: Argument) {
           key += placeholder
           arguments.append(argument)

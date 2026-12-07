@@ -62,9 +62,9 @@
       case .string(let string): string
       case .signedInteger(let value): value.formatted(.number.locale(locale))
       case .unsignedInteger(let value): value.formatted(.number.locale(locale))
-      // `%f` and `%lf`: six decimals, as Foundation prints them; no catalog asks for another
-      // precision.
-      case .double(let value): String(format: "%f", locale: locale, value)
+      // `%f` and `%lf`: six decimals, grouped, as Foundation prints them; no catalog asks for
+      // another precision.
+      case .double(let value): value.formatted(.number.precision(.fractionLength(6)).locale(locale))
       case .resource(let resource): string(resource, language: language)
       }
     }
