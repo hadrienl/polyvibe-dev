@@ -207814,7 +207814,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vos conversations restent intactes dans Claude Code et Codex : Polyvibe travaille sur une copie."
+            "value" : "Vos conversations restent intactes dans Claude Code et Codex : Polyvibe travaille sur une copie."
           }
         },
         "hi" : {
@@ -208319,7 +208319,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encore ouverte dans un terminal : fermez-la là-bas avant de la reprendre ici."
+            "value" : "Encore ouverte dans un terminal : fermez-la là-bas avant de la reprendre ici."
           }
         },
         "hi" : {
@@ -208420,7 +208420,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous : %@"
+            "value" : "Vous : %@"
           }
         },
         "hi" : {
@@ -208622,7 +208622,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les sessions n’ont pas pu être enregistrées : %@"
+            "value" : "Les sessions n’ont pas pu être enregistrées : %@"
           }
         },
         "hi" : {
