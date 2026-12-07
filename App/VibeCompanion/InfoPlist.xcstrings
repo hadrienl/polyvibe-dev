@@ -1,6 +1,114 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "Why the companion asks for the camera: a photo taken to attach to a message for the agent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم Polyvibe Companion الكاميرا لالتقاط صورة ترفقها برسالة إلى الوكيل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion verwendet die Kamera, um ein Foto aufzunehmen, das du einer Nachricht an den Agenten anhängst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Polyvibe Companion uses the camera to take a photo you attach to a message for the agent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion usa la cámara para tomar una foto que adjuntas a un mensaje para el agente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion utilise l’appareil photo pour prendre une photo que vous joignez à un message pour l’agent."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion कैमरे का इस्तेमाल वह फ़ोटो लेने के लिए करता है जिसे आप एजेंट को भेजे जाने वाले संदेश में जोड़ते हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion usa la fotocamera per scattare una foto da allegare a un messaggio per l’agente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion は、エージェントへのメッセージに添付する写真を撮るためにカメラを使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion은 에이전트에게 보내는 메시지에 첨부할 사진을 찍기 위해 카메라를 사용합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion gebruikt de camera om een foto te maken die je bij een bericht voor de agent voegt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion używa aparatu, aby zrobić zdjęcie, które dołączasz do wiadomości dla agenta."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Polyvibe Companion usa a câmera para tirar uma foto que você anexa a uma mensagem para o agente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion использует камеру, чтобы сделать фото, которое вы прикрепляете к сообщению для агента."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion, aracıya gönderdiğiniz bir mesaja eklediğiniz fotoğrafı çekmek için kamerayı kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion використовує камеру, щоб зробити фото, яке ви додаєте до повідомлення для агента."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion 使用相机拍摄你附加到发给智能体的消息中的照片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe Companion 使用相機拍攝你附加到傳給代理的訊息中的照片。"
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription" : {
       "comment" : "Why the companion asks for the microphone: the composer's dictation, transcribed by iOS on the phone (#701).",
       "extractionState" : "extracted_with_value",

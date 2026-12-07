@@ -14,16 +14,32 @@ final class DictationController {
   private(set) var state = CompanionDictation()
   var phase: CompanionDictation.Phase { state.phase }
   var problem: CompanionDictation.Problem? { state.problem }
+  /// How far the language's model is downloaded, while the dictation waits for it.
+  var download: Double? { state.download }
 
   @ObservationIgnored private var recognition: SpeechRecognition?
-  /// Writes an edit in the composer's draft, for the dictation under way.
+  /// The dictation being prepared: cancelled, a download under way stops with it.
+  @ObservationIgnored private var preparation: Task<Void, Never>?
+  /// The composer's draft as it is now, and how an edit is written in it.
+  @ObservationIgnored private var draft: (() -> String)?
   @ObservationIgnored private var write: ((DictationEdit) -> Void)?
   /// How long the last words may take to be recognized once the user stopped.
   @ObservationIgnored private let finishingLimit = Duration.seconds(5)
 
   /// The composer's button: starts a dictation at the cursor, or stops the one under way.
-  func toggle(draft: String, cursor: Int?, write: @escaping (DictationEdit) -> Void) {
-    perform(state.toggle(draft: draft, cursor: cursor), write: write)
+  /// - Parameters:
+  ///   - read: the draft as it is when a result arrives.
+  ///   - write: writes an edit in the draft.
+  func toggle(
+    draft: String, cursor: Int?, read: @escaping () -> String,
+    write: @escaping (DictationEdit) -> Void
+  ) {
+    let command = state.toggle(draft: draft, cursor: cursor)
+    if case .start = command {
+      self.draft = read
+      self.write = write
+    }
+    perform(command)
   }
 
   /// The draft changed: typed by the user, it stops the dictation.
@@ -41,15 +57,12 @@ final class DictationController {
     state.dismissProblem()
   }
 
-  private func perform(
-    _ command: CompanionDictation.Command, write: ((DictationEdit) -> Void)? = nil
-  ) {
+  private func perform(_ command: CompanionDictation.Command) {
     switch command {
     case .none:
       break
     case .start(let attempt):
-      self.write = write
-      Task { await start(attempt) }
+      preparation = Task { await start(attempt) }
     case .finish:
       let attempt = state.attempt
       recognition?.finish()
@@ -61,6 +74,8 @@ final class DictationController {
         }
       }
     case .cancel:
+      preparation?.cancel()
+      preparation = nil
       stopRecognition()
     }
   }
@@ -69,17 +84,22 @@ final class DictationController {
     do {
       try await SpeechRecognition.requestMicrophone()
       guard isCurrent(attempt) else { return }
-      let recognition = try await SpeechRecognition.prepare()
-      guard isCurrent(attempt) else { return }
+      let recognition = try await SpeechRecognition.prepare { [weak self] fraction in
+        self?.state.downloading(fraction, attempt: attempt)
+      }
+      // Given up on while it was prepared: its analyzer is let go of.
+      guard isCurrent(attempt) else { return recognition.cancel() }
+      self.recognition = recognition
       // VoiceOver says the dictation starts before the microphone opens: it does not dictate its
       // own voice.
       await Self.announceListening()
       guard isCurrent(attempt) else { return }
       try recognition.listen(
-        hearing: { [weak self] text, isFinal in self?.hear(text, isFinal: isFinal, attempt: attempt)
+        hearing: { [weak self] text, isFinal in
+          self?.hear(text, isFinal: isFinal, attempt: attempt)
         },
+        interrupted: { [weak self] in self?.interrupted(attempt) },
         ended: { [weak self] error in self?.ended(attempt, error: error) })
-      self.recognition = recognition
       guard state.didStartListening(attempt: attempt) else { return stopRecognition() }
     } catch {
       guard state.fail(Self.problem(error), attempt: attempt) else { return }
@@ -88,12 +108,20 @@ final class DictationController {
   }
 
   private func isCurrent(_ attempt: Int) -> Bool {
-    state.attempt == attempt && state.phase == .preparing
+    state.attempt == attempt && state.phase == .preparing && !Task.isCancelled
   }
 
   private func hear(_ text: String, isFinal: Bool, attempt: Int) {
-    guard let edit = state.hear(text, isFinal: isFinal, attempt: attempt) else { return }
-    write?(edit)
+    guard let draft else { return }
+    switch state.hear(text, isFinal: isFinal, attempt: attempt, draft: draft()) {
+    case .unchanged: break
+    case .edit(let edit): write?(edit)
+    case .stopped: stopRecognition()
+    }
+  }
+
+  private func interrupted(_ attempt: Int) {
+    perform(state.interrupt(attempt: attempt))
   }
 
   private func ended(_ attempt: Int, error: (any Error)?) {
@@ -108,6 +136,7 @@ final class DictationController {
   private func stopRecognition() {
     recognition?.cancel()
     recognition = nil
+    draft = nil
     write = nil
   }
 
@@ -147,6 +176,16 @@ private final class SpeechRecognition {
   private var input: AsyncStream<AnalyzerInput>.Continuation?
   private var results: Task<Void, Never>?
   private var isListening = false
+  /// The audio session as the application had it, given back once the microphone closes: the
+  /// web view's sound is not left silenced by a recording category.
+  private var previousSession:
+    (
+      AVAudioSession.Category, AVAudioSession.Mode,
+      AVAudioSession.CategoryOptions
+    )?
+  /// What tells that the microphone was taken away: an interruption, a lost input, the audio
+  /// reconfigured.
+  private var observers: [any NSObjectProtocol] = []
 
   private init(transcriber: SpeechTranscriber, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
     self.transcriber = transcriber
@@ -171,52 +210,100 @@ private final class SpeechRecognition {
   }
 
   /// The recognition in the user's language, its model installed if the device does not have it
-  /// yet.
-  static func prepare() async throws -> SpeechRecognition {
+  /// yet. Cancelled, a download under way stops.
+  /// - Parameter downloading: how far the model is downloaded, while it is.
+  static func prepare(downloading: @escaping @MainActor (Double) -> Void) async throws
+    -> SpeechRecognition
+  {
     guard SpeechTranscriber.isAvailable else {
-      throw CompanionDictation.Problem.unsupportedLanguage
+      throw CompanionDictation.Problem.deviceUnsupported
     }
     let preferred = Locale.preferredLanguages.map(Locale.init(identifier:))
     guard
       let locale = DictationLanguage.choose(
         preferred: preferred, supported: await SpeechTranscriber.supportedLocales)
     else { throw CompanionDictation.Problem.unsupportedLanguage }
+    try await reserve(locale)
     let transcriber = SpeechTranscriber(
       locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults],
       attributeOptions: [])
-    do {
-      if !(await AssetInventory.reservedLocales).contains(locale) {
-        // Beyond the locales an application may hold, the installation below says so.
-        _ = try? await AssetInventory.reserve(locale: locale)
-      }
-      if let installation = try await AssetInventory.assetInstallationRequest(
-        supporting: [transcriber])
-      {
-        try await installation.downloadAndInstall()
-      }
-    } catch {
-      throw CompanionDictation.Problem.modelUnavailable
-    }
+    try await install(transcriber, downloading: downloading)
     guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
     else { throw CompanionDictation.Problem.failed }
     let analyzer = SpeechAnalyzer(modules: [transcriber])
-    try await analyzer.prepareToAnalyze(in: format)
+    do {
+      try await analyzer.prepareToAnalyze(in: format)
+    } catch {
+      await analyzer.cancelAndFinishNow()
+      throw error
+    }
     return SpeechRecognition(transcriber: transcriber, analyzer: analyzer, format: format)
+  }
+
+  /// Holds `locale` for the application, which iOS allows for a few locales only: the others the
+  /// application reserved for earlier dictations are let go of.
+  private static func reserve(_ locale: Locale) async throws {
+    let reserved = await AssetInventory.reservedLocales
+    for other in reserved where other != locale {
+      await AssetInventory.release(reservedLocale: other)
+    }
+    guard !reserved.contains(locale) else { return }
+    do {
+      try await AssetInventory.reserve(locale: locale)
+    } catch {
+      throw CompanionDictation.Problem.languageNotReserved
+    }
+  }
+
+  /// Installs the transcriber's model when the device does not have it, its progress said.
+  private static func install(
+    _ transcriber: SpeechTranscriber, downloading: @escaping @MainActor (Double) -> Void
+  ) async throws {
+    let installation: AssetInstallationRequest?
+    do {
+      installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber])
+    } catch {
+      throw CompanionDictation.Problem.modelUnavailable
+    }
+    guard let installation else { return }
+    let progress = installation.progress
+    let watch = Task { @MainActor in
+      while !Task.isCancelled {
+        downloading(progress.fractionCompleted)
+        try? await Task.sleep(for: .milliseconds(200))
+      }
+    }
+    defer { watch.cancel() }
+    do {
+      try await withTaskCancellationHandler {
+        try await installation.downloadAndInstall()
+      } onCancel: {
+        installation.progress.cancel()
+      }
+    } catch {
+      try Task.checkCancellation()
+      throw CompanionDictation.Problem.modelUnavailable
+    }
   }
 
   /// Opens the microphone and recognizes what it hears.
   /// - Parameters:
   ///   - hearing: each result, volatile or final.
+  ///   - interrupted: the microphone taken away — a call, a headset gone, the audio reconfigured.
   ///   - ended: once the recognition is over, with the error that ended it, if any.
   func listen(
     hearing: @escaping @MainActor (String, Bool) -> Void,
+    interrupted: @escaping @MainActor () -> Void,
     ended: @escaping @MainActor ((any Error)?) -> Void
   ) throws {
     let session = AVAudioSession.sharedInstance()
+    previousSession = (session.category, session.mode, session.categoryOptions)
     do {
-      try session.setCategory(.record, mode: .measurement)
+      // A Bluetooth headset's microphone, when one is worn.
+      try session.setCategory(.record, mode: .measurement, options: [.allowBluetoothHFP])
       try session.setActive(true, options: .notifyOthersOnDeactivation)
     } catch {
+      deactivate()
       throw CompanionDictation.Problem.microphoneUnavailable
     }
     let microphone = audio.inputNode.outputFormat(forBus: 0)
@@ -241,6 +328,12 @@ private final class SpeechRecognition {
       throw CompanionDictation.Problem.microphoneUnavailable
     }
     isListening = true
+    // A change of configuration stops the engine, its tap made for the microphone it had: what
+    // was heard is recognized to its end, as for an interruption or a lost input.
+    observers = Self.observe(session: session, engine: audio) { [weak self] _ in
+      guard let self, self.isListening else { return }
+      interrupted()
+    }
     let analyzer = analyzer
     let transcriber = transcriber
     results = Task {
@@ -275,6 +368,8 @@ private final class SpeechRecognition {
   }
 
   private func closeMicrophone() {
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    observers = []
     guard isListening else { return }
     isListening = false
     audio.stop()
@@ -285,7 +380,59 @@ private final class SpeechRecognition {
   }
 
   private func deactivate() {
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    let session = AVAudioSession.sharedInstance()
+    try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    if let (category, mode, options) = previousSession {
+      try? session.setCategory(category, mode: mode, options: options)
+    }
+    previousSession = nil
+  }
+
+  /// What may have taken the microphone away.
+  private enum Change: Equatable, Sendable {
+    /// A call, Siri, another application's recording.
+    case interruption
+    /// The input recorded from is gone: a headset unplugged or out of range.
+    case inputLost
+    /// The engine's audio reconfigured, perhaps to another microphone.
+    case configuration
+  }
+
+  /// The notifications that say the microphone was taken away, made outside the main actor: they
+  /// are posted on the main queue, where they are handed to `changed`.
+  private nonisolated static func observe(
+    session: AVAudioSession, engine: AVAudioEngine,
+    changed: @escaping @MainActor @Sendable (Change) -> Void
+  ) -> [any NSObjectProtocol] {
+    let center = NotificationCenter.default
+    let report: @Sendable (Change) -> Void = { change in
+      MainActor.assumeIsolated { changed(change) }
+    }
+    return [
+      center.addObserver(
+        forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+      ) { notification in
+        let type = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+          .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+        if type == .began { report(.interruption) }
+      },
+      center.addObserver(
+        forName: AVAudioSession.routeChangeNotification, object: session, queue: .main
+      ) { notification in
+        let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+          .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+        let previous =
+          notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+          as? AVAudioSessionRouteDescription
+        // The input it recorded from is gone: a headset unplugged or out of range.
+        let inputs = Set(AVAudioSession.sharedInstance().currentRoute.inputs.map(\.uid))
+        let lost = previous?.inputs.contains { !inputs.contains($0.uid) } ?? false
+        if reason == .oldDeviceUnavailable, lost { report(.inputLost) }
+      },
+      center.addObserver(
+        forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+      ) { _ in report(.configuration) },
+    ]
   }
 
   /// The microphone's tap, made outside the main actor: it is called on the audio thread.

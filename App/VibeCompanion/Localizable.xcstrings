@@ -2324,103 +2324,103 @@
         }
       }
     },
-    "A call or another app may be using it. Try again in a moment." : {
-      "comment" : "Message of the alert when the microphone could not be opened; “it” is the microphone.",
+    "A call, another app or a disconnected headset may have taken it. Try again in a moment." : {
+      "comment" : "Message of the alert when the microphone could not be opened, or was taken away before anything was heard; “it” is the microphone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ربما تستخدمه مكالمة أو تطبيق آخر. حاول مجددًا بعد لحظات."
+            "value" : "ربما أخذته مكالمة أو تطبيق آخر أو سماعة انقطع اتصالها. حاول مجددًا بعد لحظات."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein Anruf oder eine andere App verwendet es vielleicht. Versuche es gleich noch einmal."
+            "value" : "Ein Anruf, eine andere App oder ein getrenntes Headset hat es vielleicht übernommen. Versuche es gleich noch einmal."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puede que lo esté usando una llamada u otra app. Inténtalo de nuevo en un momento."
+            "value" : "Puede que lo haya tomado una llamada, otra app o unos auriculares desconectados. Inténtalo de nuevo en un momento."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un appel ou une autre app l’utilise peut-être. Réessayez dans un instant."
+            "value" : "Un appel, une autre app ou un casque déconnecté l’a peut-être pris. Réessayez dans un instant."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "शायद कोई कॉल या दूसरा ऐप इसका इस्तेमाल कर रहा है। थोड़ी देर में फिर से कोशिश करें।"
+            "value" : "शायद किसी कॉल, दूसरे ऐप या डिस्कनेक्ट हुए हेडसेट ने इसे ले लिया है। थोड़ी देर में फिर से कोशिश करें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Potrebbe essere in uso da una chiamata o da un’altra app. Riprova tra un momento."
+            "value" : "Potrebbe averlo preso una chiamata, un’altra app o delle cuffie scollegate. Riprova tra un momento."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通話または別のアプリが使用中の可能性があります。しばらくしてからもう一度お試しください。"
+            "value" : "通話、別のアプリ、または接続が切れたヘッドセットが使用している可能性があります。しばらくしてからもう一度お試しください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "통화 또는 다른 앱에서 사용 중일 수 있습니다. 잠시 후 다시 시도하세요."
+            "value" : "통화, 다른 앱 또는 연결이 끊긴 헤드셋이 사용 중일 수 있습니다. 잠시 후 다시 시도하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Een gesprek of een andere app gebruikt hem misschien. Probeer het zo opnieuw."
+            "value" : "Een gesprek, een andere app of een losgekoppelde headset heeft hem misschien overgenomen. Probeer het zo opnieuw."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Może go używać połączenie lub inna aplikacja. Spróbuj ponownie za chwilę."
+            "value" : "Mogło go przejąć połączenie, inna aplikacja lub odłączony zestaw słuchawkowy. Spróbuj ponownie za chwilę."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma ligação ou outro app pode estar usando o microfone. Tente novamente em instantes."
+            "value" : "Uma ligação, outro app ou um fone desconectado pode ter tomado o microfone. Tente novamente em instantes."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Возможно, он занят звонком или другим приложением. Повторите попытку через минуту."
+            "value" : "Возможно, его занял звонок, другое приложение или отключённая гарнитура. Повторите попытку через минуту."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir arama veya başka bir uygulama onu kullanıyor olabilir. Birazdan yeniden deneyin."
+            "value" : "Bir arama, başka bir uygulama veya bağlantısı kesilen bir kulaklık onu almış olabilir. Birazdan yeniden deneyin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Можливо, його використовує дзвінок або інша програма. Спробуйте ще раз за мить."
+            "value" : "Можливо, його зайняв дзвінок, інша програма або від’єднана гарнітура. Спробуйте ще раз за мить."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通话或其他 App 可能正在使用麦克风。请稍后再试。"
+            "value" : "通话、其他 App 或已断开的耳机可能占用了麦克风。请稍后再试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通話或其他 App 可能正在使用麥克風。請稍後再試。"
+            "value" : "通話、其他 App 或已中斷連線的耳機可能佔用了麥克風。請稍後再試。"
           }
         }
       }
@@ -4643,6 +4643,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上一頁"
+          }
+        }
+      }
+    },
+    "Cancels the dictation." : {
+      "comment" : "VoiceOver hint of the composer's microphone button while the dictation is being prepared.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يلغي الإملاء."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bricht das Diktat ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancela el dictado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annule la dictée."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "डिक्टेशन रद्द करता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulla la dettatura."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声入力をキャンセルします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받아쓰기를 취소합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuleert het dicteren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anuluje dyktowanie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancela o ditado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отменяет диктовку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikteyi iptal eder."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скасовує диктування."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消听写。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消聽寫。"
           }
         }
       }
@@ -7892,6 +7993,107 @@
         }
       }
     },
+    "Dictation isn’t available on this device." : {
+      "comment" : "Title of the alert when the device has no speech recognition of its own for dictation.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإملاء غير متاح على هذا الجهاز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diktieren ist auf diesem Gerät nicht verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado no está disponible en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La dictée n’est pas disponible sur cet appareil."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस डिवाइस पर डिक्टेशन उपलब्ध नहीं है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La dettatura non è disponibile su questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスでは音声入力を利用できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서는 받아쓰기를 사용할 수 없습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dicteren is niet beschikbaar op dit apparaat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowanie nie jest dostępne na tym urządzeniu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ditado não está disponível neste dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Диктовка недоступна на этом устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte bu aygıtta kullanılamıyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Диктування недоступне на цьому пристрої."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备不支持听写。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置不支援聽寫。"
+          }
+        }
+      }
+    },
     "Direct Channel · iroh" : {
       "comment" : "Diagnostic: section header.",
       "localizations" : {
@@ -10113,6 +10315,107 @@
         }
       }
     },
+    "iOS allows each app only a few dictation languages. Try again later." : {
+      "comment" : "Message of the alert when iOS refused to keep one more language's speech model for the app.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يسمح iOS لكل تطبيق بعدد قليل فقط من لغات الإملاء. حاول مجددًا لاحقًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS erlaubt jeder App nur wenige Diktiersprachen. Versuche es später erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS solo permite unos pocos idiomas de dictado por app. Inténtalo de nuevo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS n’autorise que quelques langues de dictée par app. Réessayez plus tard."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS हर ऐप को केवल कुछ ही डिक्टेशन भाषाएँ देता है। बाद में फिर से कोशिश करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS consente a ogni app solo poche lingue di dettatura. Riprova più tardi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS では、各アプリが使える音声入力の言語は少数に限られています。後でもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS는 앱마다 몇 개의 받아쓰기 언어만 허용합니다. 나중에 다시 시도하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS staat per app maar een paar dicteertalen toe. Probeer het later opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS pozwala każdej aplikacji na tylko kilka języków dyktowania. Spróbuj ponownie później."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iOS permite apenas alguns idiomas de ditado por app. Tente novamente mais tarde."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS разрешает каждому приложению лишь несколько языков диктовки. Повторите попытку позже."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS her uygulamaya yalnızca birkaç dikte dili tanır. Daha sonra yeniden deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS дозволяє кожній програмі лише кілька мов диктування. Спробуйте пізніше."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 只允许每个 App 使用少数几种听写语言。请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 只允許每個 App 使用少數幾種聽寫語言。請稍後再試。"
+          }
+        }
+      }
+    },
     "iOS can’t transcribe any of your languages on this device yet." : {
       "comment" : "Message of the alert when dictation isn't available in the user's language.",
       "localizations" : {
@@ -10210,6 +10513,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iOS 暫時無法在此裝置上轉寫你的任何語言。"
+          }
+        }
+      }
+    },
+    "iOS’s speech recognition needs a more recent iPhone or iPad." : {
+      "comment" : "Message of the alert when the device has no speech recognition of its own for dictation.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتطلب التعرف على الكلام في iOS جهاز iPhone أو iPad أحدث."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Spracherkennung von iOS erfordert ein neueres iPhone oder iPad."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz de iOS requiere un iPhone o iPad más reciente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La reconnaissance vocale d’iOS demande un iPhone ou un iPad plus récent."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS की स्पीच पहचान के लिए नया iPhone या iPad चाहिए।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il riconoscimento vocale di iOS richiede un iPhone o un iPad più recente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS の音声認識には、より新しい iPhone または iPad が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 음성 인식을 사용하려면 최신 iPhone 또는 iPad가 필요합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De spraakherkenning van iOS vereist een nieuwere iPhone of iPad."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozpoznawanie mowy w iOS wymaga nowszego iPhone’a lub iPada."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O reconhecimento de fala do iOS exige um iPhone ou iPad mais recente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для распознавания речи iOS нужен более новый iPhone или iPad."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS’un konuşma tanıması daha yeni bir iPhone veya iPad gerektirir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для розпізнавання мовлення iOS потрібен новіший iPhone або iPad."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 语音识别需要更新款的 iPhone 或 iPad。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 語音辨識需要較新款的 iPhone 或 iPad。"
           }
         }
       }
@@ -20314,6 +20718,107 @@
         }
       }
     },
+    "Stops now, keeping what was transcribed." : {
+      "comment" : "VoiceOver hint of the composer's microphone button while the last words of a dictation are being transcribed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتوقف الآن مع الاحتفاظ بما نُسخ."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stoppt sofort und behält, was transkribiert wurde."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se detiene ahora y conserva lo transcrito."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrête tout de suite, en gardant ce qui a été transcrit."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अभी रोकता है और जो लिप्यंतरित हुआ है उसे रखता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si ferma subito, conservando ciò che è stato trascritto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字起こし済みの内容を残して、すぐに停止します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변환된 내용은 유지하고 지금 중지합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopt nu en houdt wat al is uitgeschreven."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatrzymuje teraz, zachowując to, co przepisano."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para agora, mantendo o que foi transcrito."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Останавливает сейчас, сохраняя распознанный текст."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazıya dökülenleri koruyarak hemen durdurur."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зупиняє зараз, зберігаючи розпізнаний текст."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即停止，保留已转写的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即停止，保留已轉寫的內容。"
+          }
+        }
+      }
+    },
     "Switches" : {
       "comment" : "Diagnostic: how many times the path changed.",
       "localizations" : {
@@ -22835,6 +23340,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法下載語音模型。"
+          }
+        }
+      }
+    },
+    "The speech model of your language couldn’t be reserved." : {
+      "comment" : "Title of the alert when iOS refused to keep one more language's speech model for the app.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر حجز نموذج الكلام للغتك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Sprachmodell deiner Sprache konnte nicht reserviert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido reservar el modelo de voz de tu idioma."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le modèle vocal de votre langue n’a pas pu être réservé."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपकी भाषा का स्पीच मॉडल आरक्षित नहीं किया जा सका।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile riservare il modello vocale della tua lingua."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お使いの言語の音声モデルを確保できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 중인 언어의 음성 모델을 예약할 수 없습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het spraakmodel van je taal kon niet worden gereserveerd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się zarezerwować modelu mowy dla Twojego języka."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível reservar o modelo de fala do seu idioma."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось зарезервировать речевую модель вашего языка."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dilinizin konuşma modeli ayrılamadı."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося зарезервувати мовленнєву модель вашої мови."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法预留你的语言的语音模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法預留你的語言的語音模型。"
           }
         }
       }

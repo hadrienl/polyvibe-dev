@@ -15,6 +15,8 @@ struct DictationButton: View {
     button
       .buttonBorderShape(.circle)
       .accessibilityLabel(label)
+      .accessibilityValue(downloadValue)
+      .accessibilityHint(hint)
       .onChange(of: draft) { _, draft in dictation.draftChanged(draft) }
       // The microphone is never left open behind the user: what was recognized stays.
       .onChange(of: scenePhase) { _, phase in if phase == .background { dictation.release() } }
@@ -31,7 +33,14 @@ struct DictationButton: View {
         switch dictation.phase {
         case .idle: Image(systemName: "mic")
         case .listening: Image(systemName: "stop.fill")
-        case .preparing, .finishing: ProgressView()
+        case .preparing:
+          // The language's model being downloaded shows how far it is.
+          if let download = dictation.download {
+            ProgressView(value: download).progressViewStyle(.circular)
+          } else {
+            ProgressView()
+          }
+        case .finishing: ProgressView()
         }
       }
       .font(.body.weight(.semibold))
@@ -52,8 +61,22 @@ struct DictationButton: View {
     }
   }
 
+  /// How far the language's model is downloaded, for VoiceOver.
+  private var downloadValue: Text {
+    guard let download = dictation.download else { return Text(verbatim: "") }
+    return Text(verbatim: download.formatted(.percent.precision(.fractionLength(0))))
+  }
+
+  private var hint: Text {
+    switch dictation.phase {
+    case .idle, .listening: Text(verbatim: "")
+    case .preparing: Text("Cancels the dictation.")
+    case .finishing: Text("Stops now, keeping what was transcribed.")
+    }
+  }
+
   private func toggle() {
-    dictation.toggle(draft: draft, cursor: cursor) { edit in
+    dictation.toggle(draft: draft, cursor: cursor, read: { draft }) { edit in
       draft = edit.draft
       let index = edit.draft.utf16.index(edit.draft.startIndex, offsetBy: edit.cursor)
       selection = TextSelection(insertionPoint: index)
@@ -82,6 +105,8 @@ struct DictationButton: View {
   private var title: Text {
     switch dictation.problem {
     case .microphoneDenied: Text("Polyvibe Companion may not use the microphone.")
+    case .deviceUnsupported: Text("Dictation isn’t available on this device.")
+    case .languageNotReserved: Text("The speech model of your language couldn’t be reserved.")
     case .unsupportedLanguage: Text("Dictation isn’t available in your language.")
     case .modelUnavailable: Text("The speech model could not be downloaded.")
     case .microphoneUnavailable: Text("The microphone can’t be used right now.")
@@ -106,12 +131,17 @@ struct DictationButton: View {
     switch problem {
     case .microphoneDenied:
       Text("Allow it in Settings › Polyvibe Companion › Microphone, then dictate again.")
+    case .deviceUnsupported:
+      Text("iOS’s speech recognition needs a more recent iPhone or iPad.")
     case .unsupportedLanguage:
       Text("iOS can’t transcribe any of your languages on this device yet.")
+    case .languageNotReserved:
+      Text("iOS allows each app only a few dictation languages. Try again later.")
     case .modelUnavailable:
       Text("Check the connection, then dictate again.")
     case .microphoneUnavailable:
-      Text("A call or another app may be using it. Try again in a moment.")
+      Text(
+        "A call, another app or a disconnected headset may have taken it. Try again in a moment.")
     case .failed:
       Text("Dictate again: what was already transcribed stays in the message.")
     }
