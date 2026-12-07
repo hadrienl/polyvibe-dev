@@ -19,7 +19,9 @@ private struct AsideProvider: AgentProvider, AsideProviding, AsideAnswering {
     try await base.launchPlan(for: request)
   }
   func asideAnswerer() -> any AsideAnswering { self }
-  func leastExpensiveAsideModelID(prices _: ModelPriceList?) async -> String? { nil }
+  func leastExpensiveAsideModelID(
+    prices _: ModelPriceList?, sessionModelID _: String?
+  ) async -> String? { nil }
   func answer(_ request: AsideRequest) -> AsyncThrowingStream<AsideEvent, any Error> {
     AsyncThrowingStream {
       $0.yield(.answer("About \(request.conversationID)"))

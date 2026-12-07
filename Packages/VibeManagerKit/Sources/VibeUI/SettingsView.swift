@@ -1268,8 +1268,6 @@ private struct SetAsideCloseRow: View {
   }
 }
 
-/// The question asked when quitting with agents running, and the way back to it once
-/// "Don't ask again" was ticked.
 /// The model an agent's asides are answered on: the least expensive, the session's, or one of
 /// its catalogue — and the one chosen, should the catalogue list it no longer.
 private struct AsideModelRow: View {
@@ -1315,6 +1313,8 @@ private struct AsideModelRow: View {
   }
 }
 
+/// The question asked when quitting with agents running, and the way back to it once
+/// "Don't ask again" was ticked.
 private struct QuitBehaviorRow: View {
   @Bindable var model: AppModel
 

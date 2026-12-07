@@ -87,12 +87,12 @@ public struct AskAside {
   ) async -> (id: String?, effort: String?) {
     switch preferences.model(for: AgentProviderID(agent.providerID)) {
     case .session: return (agent.modelID, agent.effort)
-    case .model(let id): return (id, nil)
+    case .model(let id): return (id, id == agent.modelID ? agent.effort : nil)
     case .leastExpensive:
-      guard let id = await provider.leastExpensiveAsideModelID(prices: await prices()) else {
-        return (agent.modelID, agent.effort)
-      }
-      return (id, nil)
+      let id = await provider.leastExpensiveAsideModelID(
+        prices: await prices(), sessionModelID: agent.modelID)
+      guard let id else { return (agent.modelID, agent.effort) }
+      return (id, id == agent.modelID ? agent.effort : nil)
     }
   }
 

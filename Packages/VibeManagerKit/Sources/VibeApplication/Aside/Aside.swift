@@ -59,9 +59,11 @@ public protocol AsideAnswering: Sendable {
 /// to reading: the only agents whose sessions offer an aside.
 public protocol AsideProviding: Sendable {
   func asideAnswerer() -> any AsideAnswering
-  /// The least expensive model the agent answers an aside on, as its CLI names it; `nil` when
-  /// nothing tells, and the session's own model is kept.
-  func leastExpensiveAsideModelID(prices: ModelPriceList?) async -> String?
+  /// The least expensive model that can answer an aside of a session on `sessionModelID` — one
+  /// that reads as long a conversation —, as the agent's CLI names it; `nil` when nothing tells,
+  /// and the session's own model is kept.
+  func leastExpensiveAsideModelID(prices: ModelPriceList?, sessionModelID: String?) async
+    -> String?
 }
 
 extension AsideProviding {

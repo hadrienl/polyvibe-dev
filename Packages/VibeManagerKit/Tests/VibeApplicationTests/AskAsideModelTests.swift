@@ -21,7 +21,9 @@ private struct ModelTellingProvider: AgentProvider, AsideProviding, AsideAnsweri
     throw AgentLaunchError.unavailable(.notFound)
   }
   func asideAnswerer() -> any AsideAnswering { self }
-  func leastExpensiveAsideModelID(prices _: ModelPriceList?) async -> String? { leastExpensive }
+  func leastExpensiveAsideModelID(
+    prices _: ModelPriceList?, sessionModelID _: String?
+  ) async -> String? { leastExpensive }
   func answer(_ request: AsideRequest) -> AsyncThrowingStream<AsideEvent, any Error> {
     AsyncThrowingStream {
       $0.yield(.answer("\(request.modelID ?? "-") \(request.effort ?? "-")"))
@@ -84,6 +86,9 @@ struct AskAsideModelTests {
   func chosen() async throws {
     #expect(try await asked(.session) == "large high")
     #expect(try await asked(.model("medium")) == "medium -")
+    // The session's model, named: it is the session's still.
+    #expect(try await asked(.model("large")) == "large high")
+    #expect(try await asked(nil, leastExpensive: "large") == "large high")
   }
 
   @Test("The least expensive of a catalogue is the cheapest to read, among the models priced")

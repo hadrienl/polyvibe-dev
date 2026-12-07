@@ -36,11 +36,18 @@ question cost several dollars. An aside is therefore answered on the agent's lea
 unless the user chose otherwise, agent by agent, in the agent's page of the Settings
 (`AsidePreferences`): the least expensive, the session's own, or one of its catalogue.
 
-The least expensive is the provider's to tell (`AsideProviding.leastExpensiveAsideModelID`): Claude
-Code's `haiku` alias, which holds on a cloud provider too; for Codex, the model of its catalogue
-whose input the price list (#574) prices lowest. Where nothing tells, the session's model answers.
-Only the session's own model keeps the session's effort: a level of one model may mean nothing to
-another.
+The least expensive is the provider's to tell (`AsideProviding.leastExpensiveAsideModelID`), among
+the models that read as long a conversation as the session's: a fork is the whole of it.
+
+- Claude Code: the `haiku` alias, which reads as much as the larger models. The aside loads no
+  settings, so an alias set in their `env` is not followed; where the account has no such model —
+  a cloud provider, a restricted organisation — the aside says so in the CLI's words, and the
+  Settings choose another.
+- Codex: of the models its cache lists to the user, with a context window at least the session
+  model's, the one whose input the price list (#574) prices lowest.
+
+Where nothing tells, the session's model answers. Only the session's own model keeps the session's
+effort: a level of one model may mean nothing to another.
 
 Claude Code tells a background task the session left unfinished in a turn of its own, before the
 answer, ended by a `result` that says nothing (`origin.kind` `task-notification`): the reader

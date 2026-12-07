@@ -76,7 +76,12 @@ extension CodexAgentProvider: AsideProviding {
     CommandLineAsideAnswerer(provider: self, command: CodexAsideCommand())
   }
 
-  public func leastExpensiveAsideModelID(prices: ModelPriceList?) async -> String? {
-    Self.leastExpensive(of: await models(), prices: prices, providerID: "codex")
+  /// Among the models that can read what the session's reads.
+  public func leastExpensiveAsideModelID(
+    prices: ModelPriceList?, sessionModelID: String?
+  ) async -> String? {
+    Self.leastExpensive(
+      of: await catalog.asideModels(sessionModelID: sessionModelID), prices: prices,
+      providerID: "codex")
   }
 }

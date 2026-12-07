@@ -101,7 +101,9 @@ extension ClaudeCodeAgentProvider: AsideProviding {
     CommandLineAsideAnswerer(provider: self, command: ClaudeCodeAsideCommand())
   }
 
-  /// The CLI's own name for its smallest model, whatever it is configured to stand for: it holds
-  /// on a cloud provider too, whose identifiers no list prices.
-  public func leastExpensiveAsideModelID(prices _: ModelPriceList?) async -> String? { "haiku" }
+  /// The CLI's own name for its smallest model, which no price list has to know. It reads as much
+  /// as the larger ones: a fork of a long conversation fits.
+  public func leastExpensiveAsideModelID(
+    prices _: ModelPriceList?, sessionModelID _: String?
+  ) async -> String? { "haiku" }
 }
