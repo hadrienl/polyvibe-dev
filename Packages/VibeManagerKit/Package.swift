@@ -292,7 +292,9 @@ let package = Package(
   // Foundation has no string catalogs outside Apple's platforms (#483): the modules whose text is
   // translated take the same API from VibeLocalizationCompat, which reads the catalogs that
   // Scripts/compile-xcstrings.py compiles next to the executable.
-  let translatedOutsideMac: Set<String> = ["VibeDomain", "VibeApplication", "VibePersistence"]
+  let translatedOutsideMac: Set<String> = [
+    "VibeDomain", "VibeApplication", "VibePersistence", "VibeGit", "VibeAgents",
+  ]
   for target in package.targets where translatedOutsideMac.contains(target.name) {
     target.dependencies.append("VibeLocalizationCompat")
   }
