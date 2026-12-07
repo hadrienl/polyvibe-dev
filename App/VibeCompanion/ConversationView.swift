@@ -15,6 +15,8 @@ struct ConversationView: View {
   @State private var replyRequest = UUID()
   @State private var sendingReply = false
   @State private var scrollTarget: String?
+  /// Whether the end is followed, and what arrived while the reader was above (#699).
+  @State private var scroll = ConversationScrollState()
   @State private var highlightedID: String?
   @State private var highlightRequest = UUID()
   @State private var returnToID: String?
@@ -169,13 +171,39 @@ struct ConversationView: View {
   private var conversationScroll: some View {
     ScrollViewReader { proxy in
       conversationRows
+        // Holds the view at the end as the agent writes, while it is there; once the reader went
+        // up, what they read stays in place, and what arrives is counted instead (#699).
         .defaultScrollAnchor(.bottom)
+        .onScrollGeometryChange(for: ScrollReading.self, of: ScrollReading.init) { old, new in
+          var next = scroll
+          next.scrolled(
+            distanceToBottom: new.distanceToBottom, contentMovedDown: old.offset - new.offset)
+          // Read on every frame of a scroll: only a change should draw the conversation again.
+          if next != scroll { scroll = next }
+        }
+        .onChange(of: conversation?.entries.map(\.id) ?? []) { old, new in
+          let appended = ConversationScrollState.entriesAppended(from: old, to: new)
+          // The anchor holds only a view right at the end: one left a few points above it, still
+          // taken for the end, is brought back to it.
+          if scroll.blocksAppended(appended) { proxy.scrollTo(ConversationEnd.id, anchor: .bottom) }
+        }
         // A jump, once: a position bound both ways would hold a row in place as the agent writes,
         // instead of following the end.
         .onChange(of: scrollTarget) { _, target in
           guard let target else { return }
+          scroll.jumpedAway()
           withAnimation { proxy.scrollTo(target, anchor: .center) }
           scrollTarget = nil
+        }
+        // Over the messages, just above the composer: the overlay keeps to the safe area, which
+        // the composer's inset reduces.
+        .overlay(alignment: .bottom) {
+          JumpToBottomButton(state: scroll.jumpToBottom) {
+            scroll.jumpedToBottom()
+            // Below the last entry's margin: right at the end, where the anchor follows it again.
+            withAnimation { proxy.scrollTo(ConversationEnd.id, anchor: .bottom) }
+          }
+          .padding(.bottom, 8)
         }
     }
   }
@@ -213,6 +241,8 @@ struct ConversationView: View {
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
+      // What a jump to the end aims at: the last entry would leave its margin below (#699).
+      .overlay(alignment: .bottom) { Color.clear.frame(height: 0).id(ConversationEnd.id) }
     }
   }
 
