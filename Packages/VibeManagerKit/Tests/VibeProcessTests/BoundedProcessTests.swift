@@ -113,7 +113,9 @@
       let result = try await BoundedProcess.run(
         shell(
           "(trap '' TERM; sleep 30) & echo $!; trap '' TERM; sleep 30",
-          timeout: .milliseconds(300)
+          // Long enough for the shell to start its grandchild and say so on a busy runner: a
+          // Linux container running the suite in parallel can take longer than 300 ms.
+          timeout: .seconds(2)
         )
       )
 
