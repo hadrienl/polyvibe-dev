@@ -2823,7 +2823,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chaque question relit toute la conversation : un modèle plus petit coûte donc beaucoup moins cher."
+            "value" : "Chaque question relit toute la conversation, un modèle plus petit coûte donc beaucoup moins cher."
           }
         },
         "hi" : {
@@ -3452,7 +3452,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "가장 저렴한 모델"
+            "value" : "가장 저렴한 것"
           }
         },
         "nl" : {
@@ -5632,7 +5632,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "نفس نموذج الجلسة"
+            "value" : "مثل الجلسة"
           }
         },
         "de" : {
