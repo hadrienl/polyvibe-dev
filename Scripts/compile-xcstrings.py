@@ -62,6 +62,10 @@ def main(arguments):
         print(f"No string catalog found in {sources}.", file=sys.stderr)
         return 1
     output.mkdir(parents=True, exist_ok=True)
+    # A language or a catalog removed since the last run leaves no file behind to be offered.
+    for target in {catalog.parent.name for catalog in catalogs}:
+        for stale in output.glob(f"{target}.*.json"):
+            stale.unlink()
     written = 0
     for catalog in catalogs:
         target = catalog.parent.name
