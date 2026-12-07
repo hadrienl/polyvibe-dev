@@ -62,6 +62,9 @@ final class RemoteChannel {
   @ObservationIgnored private var askedIcons: Set<String> = []
   /// The session just created from the phone, for the list to show it.
   var createdSessionID: String?
+  /// The request that session was made of, set before `createdSessionID`: a form brought back
+  /// for another request is the user's, and stays (#697).
+  private(set) var createdRequest: RemoteNewSession?
   /// What is being created, from the form's closing to the Mac's answer (#470).
   var pendingCreation: RemoteNewSession? { creation.pending }
   /// A creation that failed, for its form to come back.
@@ -553,15 +556,26 @@ final class RemoteChannel {
       try? await Task.sleep(for: .seconds(30))
       guard !Task.isCancelled, let self else { return }
       let mayExist = self.creation.isUnanswered
-      guard let request = self.creation.expire() else { return }
-      self.returnedCreation = ReturnedCreation(
-        request: request,
-        error: mayExist
-          ? String(
-            localized:
-              "The connection to the Mac was lost before it answered. The session may already exist: check the list before trying again."
-          )
-          : Self.noAnswer)
+      guard let expired = self.creation.expire() else { return }
+      let error: String
+      if mayExist {
+        error = String(
+          localized:
+            "The connection to the Mac was lost before it answered. The session may already exist: check the list before trying again."
+        )
+      } else if expired.wasWritten {
+        error = Self.noAnswer
+      } else {
+        // Held behind a request the Mac has not answered yet, it never went out (#697): the Mac
+        // is not silent, and trying again holds it again.
+        error = String(
+          localized:
+            "The Mac is still creating your previous session. Check the list before trying again.",
+          comment:
+            "New session form: the request was not sent, because the Mac has not answered the previous one yet."
+        )
+      }
+      self.returnedCreation = ReturnedCreation(request: expired.request, error: error)
     }
   }
 
@@ -573,7 +587,8 @@ final class RemoteChannel {
   private func settle(_ answer: RemoteCreation.Answer) {
     if creation.pending == nil { creationTimeout?.cancel() }
     switch answer {
-    case .created(let id):
+    case .created(let id, let request):
+      createdRequest = request
       createdSessionID = id
     case .failed(let request, let reason):
       returnedCreation = ReturnedCreation(request: request, error: reason.text)

@@ -47,6 +47,12 @@ extension AppModel {
       .rawValue
   }
 
+  /// Whether the session's agent runs, or is being launched: stored closed until its process
+  /// exists, a session the phone just created is not one to start again (#697).
+  public func companionAgentRuns(_ id: SessionID) -> Bool {
+    launcher?.isRunning(id) == true
+  }
+
   /// A project icon's PNG, as the sessions wear it.
   public func companionIconPNG(_ sha256: String) async -> Data? {
     guard let id = SessionIconID(sha256: sha256) else { return nil }
@@ -122,12 +128,9 @@ extension AppModel {
     // wait on the user's consent to hooks, a gateway, a terminal, and the phone gives up long
     // before. The launch goes on without the phone, and fails as it does for the Mac's sheet: on
     // the session itself, which the phone shows starting until then.
-    await withCheckedContinuation { (isStored: CheckedContinuation<Void, Never>) in
-      Task {
-        await publish(
-          creation, launching: start, tracked: false, follows: false,
-          stored: { isStored.resume() })
-      }
+    let isFollowed = showCreated(creation, launching: start, tracked: false, follows: false)
+    Task {
+      await launchCreated(creation, launching: start, tracked: false, isFollowed: isFollowed)
     }
     return creation.session.id
   }

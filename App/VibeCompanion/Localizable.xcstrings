@@ -20314,6 +20314,107 @@
         }
       }
     },
+    "The Mac is still creating your previous session. Check the list before trying again." : {
+      "comment" : "New session form: the request was not sent, because the Mac has not answered the previous one yet.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يزال جهاز Mac ينشئ جلستك السابقة. تحقق من القائمة قبل المحاولة مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Mac erstellt noch deine vorherige Sitzung. Sieh in der Liste nach, bevor du es erneut versuchst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Mac todavía está creando tu sesión anterior. Revisa la lista antes de volver a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le Mac crée encore votre session précédente. Regardez la liste avant de réessayer."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac अभी भी आपका पिछला सत्र बना रहा है। दोबारा कोशिश करने से पहले सूची देखें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il Mac sta ancora creando la sessione precedente. Controlla l’elenco prima di riprovare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac はまだ前のセッションを作成しています。もう一度試す前に一覧を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac이 아직 이전 세션을 만들고 있습니다. 다시 시도하기 전에 목록을 확인하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De Mac maakt je vorige sessie nog aan. Bekijk de lijst voordat je het opnieuw probeert."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac nadal tworzy poprzednią sesję. Sprawdź listę, zanim spróbujesz ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Mac ainda está criando sua sessão anterior. Confira a lista antes de tentar novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac ещё создаёт предыдущий сеанс. Проверьте список, прежде чем повторить попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac önceki oturumunuzu hâlâ oluşturuyor. Yeniden denemeden önce listeyi kontrol edin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac ще створює попередній сеанс. Перевірте список, перш ніж спробувати ще раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 仍在创建你的上一个会话。请先查看列表，再重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 仍在建立你的上一個工作階段。請先查看列表，再重試。"
+          }
+        }
+      }
+    },
     "The Mac knows no agent." : {
       "comment" : "Failure when creating a session.",
       "localizations" : {

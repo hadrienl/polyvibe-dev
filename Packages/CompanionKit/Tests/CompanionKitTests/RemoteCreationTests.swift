@@ -10,7 +10,7 @@ private let request = RemoteNewSession(
 func creationAnswered() {
   var creation = RemoteCreation()
   #expect(creation.submit(request) == true)
-  #expect(creation.created("S") == .created("S"))
+  #expect(creation.created("S") == .created("S", request))
   #expect(creation.pending == nil)
   #expect(creation.created("S") == nil)
 }
@@ -30,15 +30,15 @@ func creationFailed() {
 func creationLate() {
   var creation = RemoteCreation()
   #expect(creation.submit(request) == true)
-  #expect(creation.expire() == request)
+  #expect(creation.expire()?.request == request)
   #expect(creation.expire() == nil)
-  #expect(creation.created("S") == .created("S"))
+  #expect(creation.created("S") == .created("S", request))
 
   #expect(creation.submit(request) == true)
-  #expect(creation.expire() == request)
+  #expect(creation.expire()?.request == request)
   // Held back, never written: the late answer settles it.
   #expect(creation.submit(request) == false)
-  #expect(creation.created("S") == .created("S"))
+  #expect(creation.created("S") == .created("S", request))
   #expect(creation.pending == nil)
 }
 
@@ -50,7 +50,7 @@ func creationLateFailure() {
   #expect(creation.submit(request) == false)
   #expect(creation.failed(.noAgent) == .send(request))
   #expect(creation.pending == request)
-  #expect(creation.created("S") == .created("S"))
+  #expect(creation.created("S") == .created("S", request))
 
   #expect(creation.submit(request) == true)
   _ = creation.expire()
@@ -72,7 +72,7 @@ func creationExpiredAfterConnectionLost() {
   var creation = RemoteCreation()
   #expect(creation.submit(request) == true)
   creation.connectionLost()
-  #expect(creation.expire() == request)
+  #expect(creation.expire()?.request == request)
   #expect(creation.submit(request) == true)
 }
 
@@ -96,7 +96,7 @@ func creationHeldDifferent() {
   #expect(creation.submit(other) == false)
   #expect(creation.created("S") == .send(other))
   #expect(creation.pending == other)
-  #expect(creation.created("T") == .created("T"))
+  #expect(creation.created("T") == .created("T", other))
 }
 
 private let noAnswer = "Pas de réponse"
@@ -121,7 +121,8 @@ func creationFoundInList() {
   #expect(creation.isUnanswered)
   #expect(creation.pending == request)
   #expect(
-    creation.listed([old, session("S", named: "Bonjour")], noAnswer: noAnswer) == .created("S"))
+    creation.listed([old, session("S", named: "Bonjour")], noAnswer: noAnswer)
+      == .created("S", request))
   #expect(creation.pending == nil)
 }
 
@@ -142,7 +143,7 @@ func creationNotInFirstList() {
   #expect(creation.pending == request)
   // One of that name made later is not taken for the answer.
   #expect(creation.listed([old, session("S", named: "Bonjour")], noAnswer: noAnswer) == nil)
-  #expect(creation.expire() == request)
+  #expect(creation.expire()?.request == request)
   #expect(creation.submit(request) == true)
 }
 
@@ -153,11 +154,11 @@ func creationUnansweredExpires() {
   #expect(!creation.isUnanswered)
   creation.connectionLost()
   #expect(creation.isUnanswered)
-  #expect(creation.expire() == request)
+  #expect(creation.expire()?.request == request)
   #expect(!creation.isUnanswered)
   #expect(
     creation.listed([session("A", named: "x"), session("S", named: "Bonjour")], noAnswer: noAnswer)
-      == .created("S"))
+      == .created("S", request))
   #expect(creation.submit(request) == true)
 }
 
@@ -221,21 +222,22 @@ func creationHeldBehindLost() {
     creation.listed([session("A", named: "x"), session("S", named: "Bonjour")], noAnswer: noAnswer)
       == .send(other))
   #expect(creation.pending == other)
-  #expect(creation.created("T") == .created("T"))
+  #expect(creation.created("T") == .created("T", other))
 }
 
 @Test("A request held back that expires too still waits for the one given up on (#697)")
 func creationHeldExpires() {
   var creation = RemoteCreation()
   #expect(creation.submit(request) == true)
-  #expect(creation.expire() == request)
+  #expect(creation.expire()?.wasWritten == true)
   #expect(creation.submit(request) == false)
-  #expect(creation.expire() == request)
+  // Never written: the form says the Mac is still on the previous one, not that it is silent.
+  #expect(creation.expire() == RemoteCreation.Expired(request: request, wasWritten: false))
   // Written now, it would make a second session if the first is only slow.
   #expect(creation.submit(request) == false)
-  #expect(creation.expire() == request)
+  #expect(creation.expire()?.wasWritten == false)
   // The late answer is still the creation's: the session asked twice is opened, once.
-  #expect(creation.created("S") == .created("S"))
+  #expect(creation.created("S") == .created("S", request))
   #expect(creation.pending == nil)
   #expect(creation.created("S") == nil)
 }
@@ -247,9 +249,24 @@ func creationLateAfterTwoExpiries() {
   _ = creation.expire()
   #expect(creation.submit(request) == false)
   _ = creation.expire()
-  #expect(creation.created("S") == .created("S"))
+  #expect(creation.created("S") == .created("S", request))
   // Settled: the next request goes out.
   #expect(creation.submit(request) == true)
+}
+
+@Test("A late answer names the request given up on, not a different one held and expired since")
+func creationLateNamesItsRequest() {
+  var creation = RemoteCreation()
+  let other = RemoteNewSession(
+    name: "Autre", folder: "/g", agentID: "a", modelID: nil, prompt: "", start: true,
+    coordinates: false)
+  #expect(creation.submit(request) == true)
+  _ = creation.expire()
+  #expect(creation.submit(other) == false)
+  #expect(creation.expire() == RemoteCreation.Expired(request: other, wasWritten: false))
+  // The form brought back with `other` is not the one this session answers.
+  #expect(creation.created("S") == .created("S", request))
+  #expect(creation.submit(other) == true)
 }
 
 @Test("A Mac that never answers holds requests back only until the connection goes")
@@ -282,13 +299,13 @@ func creationKeptForgotten() {
   #expect(creation.submit(request) == true)
   #expect(creation.takeKept() == nil)
 
-  #expect(creation.created("S") == .created("S"))
+  #expect(creation.created("S") == .created("S", request))
   #expect(creation.submit(request, listed: [session("A", named: "x")]) == true)
   creation.connectionLost()
   _ = creation.expire()
   _ = creation.returned(returned, isWaiting: false)
   #expect(
     creation.listed([session("A", named: "x"), session("S", named: "Bonjour")], noAnswer: noAnswer)
-      == .created("S"))
+      == .created("S", request))
   #expect(creation.takeKept() == nil)
 }

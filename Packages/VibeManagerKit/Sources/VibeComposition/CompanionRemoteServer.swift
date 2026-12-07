@@ -272,7 +272,8 @@ final class CompanionRemoteServer {
         id: session.id.rawValue.uuidString, name: session.name, folderPath: path,
         folderName: label, agentName: names[providerID] ?? providerID,
         status: RemoteTaskStatus(rawValue: session.taskStatus.rawValue) ?? .doing,
-        activity: activity(of: session, state: state),
+        activity: activity(
+          of: session, state: state, isLaunching: appModel.companionAgentRuns(session.id)),
         appearance: RemoteAppearance(
           symbol: session.appearance.symbolName, color: session.appearance.colorHex,
           iconID: session.appearance.iconID?.sha256),
@@ -283,10 +284,14 @@ final class CompanionRemoteServer {
     }
   }
 
-  private static func activity(of session: WorkSession, state: AgentActivityState?)
-    -> RemoteActivity
-  {
-    guard session.status == .active else { return .stopped }
+  /// - Parameter isLaunching: whether its agent runs or is being launched, which a session stored
+  ///   closed until its process exists can be (#697). Told stopped, the phone would offer to
+  ///   start it; told working, its field waits as for any agent at work, and no older phone needs
+  ///   to learn a new state.
+  private static func activity(
+    of session: WorkSession, state: AgentActivityState?, isLaunching: Bool
+  ) -> RemoteActivity {
+    guard session.status == .active else { return isLaunching ? .working : .stopped }
     switch state?.activity {
     case .working: return .working
     case .awaitingUser: return .needsAttention
