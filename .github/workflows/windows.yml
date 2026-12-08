@@ -161,8 +161,14 @@ jobs:
         run: |
           $file = "$env:RUNNER_TEMP\agents-events.jsonl"
           if (-not (Test-Path $file)) { "No event stream."; exit 0 }
+          # A test stuck when the step timed out still runs, and holds the stream open.
+          Get-Process -Name 'VibeManagerKitPackageTests*' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $stream = [System.IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+          $reader = New-Object System.IO.StreamReader($stream)
+          $lines = $reader.ReadToEnd() -split "`n" | Where-Object { $_.Trim() }
+          $reader.Close()
           $running = [ordered]@{}
-          foreach ($line in Get-Content $file) {
+          foreach ($line in $lines) {
             $record = $line | ConvertFrom-Json
             if ($record.kind -ne 'event') { continue }
             $event = $record.payload

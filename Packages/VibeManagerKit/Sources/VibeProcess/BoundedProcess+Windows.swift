@@ -87,6 +87,9 @@
         application = systemCommandShell()
         do {
           line = try BatchFileCommandLine.make(script: path, arguments: arguments)
+        } catch BatchFileCommandLine.Failure.tooLong {
+          // What `CreateProcessW` says of a command line longer than it takes.
+          throw BoundedProcessError.launchFailed(code: Int32(ERROR_FILENAME_EXCED_RANGE))
         } catch {
           throw BoundedProcessError.launchFailed(code: Int32(ERROR_INVALID_PARAMETER))
         }

@@ -73,6 +73,41 @@ struct BatchFileCommandLineTests {
     }
   }
 
+  @Test(
+    "A relative script, which cmd.exe would look for in the child's folder, is refused",
+    arguments: [
+      "claude.cmd", #".\claude.cmd"#, #"npm\claude.cmd"#, #"\npm\claude.cmd"#, "C:claude.cmd",
+      #"\\?\C:\npm\claude.cmd"#,
+    ])
+  func relativeScript(script: String) {
+    #expect(throws: BatchFileCommandLine.Failure.invalidScriptPath) {
+      try BatchFileCommandLine.make(script: script, arguments: [])
+    }
+  }
+
+  @Test("A share and a drive with either separator are absolute")
+  func absoluteScript() throws {
+    for script in [#"\\server\share\claude.cmd"#, #"D:/npm/claude.cmd"#, #"c:\npm\claude.cmd"#] {
+      _ = try BatchFileCommandLine.make(script: script, arguments: [])
+    }
+  }
+
+  @Test("A line longer than cmd.exe reads is refused, not cut")
+  func tooLong() throws {
+    let script = #"C:\npm\claude.cmd"#
+    let frame = try BatchFileCommandLine.make(script: script, arguments: [""]).utf16.count - 2
+    let fits = String(repeating: "a", count: BatchFileCommandLine.maximumLength - frame)
+    #expect(try BatchFileCommandLine.make(script: script, arguments: [fits]).utf16.count == 8191)
+    #expect(throws: BatchFileCommandLine.Failure.tooLong) {
+      try BatchFileCommandLine.make(script: script, arguments: [fits + "a"])
+    }
+    // A `%` grows by seven: counted after the quoting.
+    #expect(throws: BatchFileCommandLine.Failure.tooLong) {
+      try BatchFileCommandLine.make(
+        script: script, arguments: [String(repeating: "%", count: 1100)])
+    }
+  }
+
   #if os(Windows)
     /// The hostile arguments that must reach node exactly as given.
     static let hostile = [

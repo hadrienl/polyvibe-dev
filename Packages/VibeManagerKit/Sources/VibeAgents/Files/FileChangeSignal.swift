@@ -136,9 +136,15 @@ final class WakeSignal: @unchecked Sendable {
     private let instance: Int32
     private let source: DispatchSourceRead
     private var waiting: [Int32: [UUID: WakeSignal]] = [:]
-    private static let mask =
+    /// A file: written, cut, moved or removed.
+    private static let fileMask =
       UInt32(IN_MODIFY) | UInt32(IN_ATTRIB) | UInt32(IN_MOVE_SELF) | UInt32(IN_DELETE_SELF)
-      | UInt32(IN_CREATE) | UInt32(IN_DELETE) | UInt32(IN_MOVED_FROM) | UInt32(IN_MOVED_TO)
+    /// A folder: an entry added, removed or renamed, as a `vnode` source on a folder says — not a
+    /// write to a file in it, which would wake a reader waiting for its file at every line another
+    /// file of the folder gets.
+    private static let folderMask =
+      UInt32(IN_MOVE_SELF) | UInt32(IN_DELETE_SELF) | UInt32(IN_CREATE) | UInt32(IN_DELETE)
+      | UInt32(IN_MOVED_FROM) | UInt32(IN_MOVED_TO)
 
     private init?() {
       instance = inotify_init1(Int32(IN_CLOEXEC | IN_NONBLOCK))
@@ -151,7 +157,10 @@ final class WakeSignal: @unchecked Sendable {
 
     func add(path: String, wake: WakeSignal) -> Watch? {
       lock.withLock {
-        let descriptor = inotify_add_watch(instance, path, Self.mask)
+        var status = stat()
+        let isFolder = stat(path, &status) == 0 && status.st_mode & S_IFMT == S_IFDIR
+        let descriptor = inotify_add_watch(
+          instance, path, isFolder ? Self.folderMask : Self.fileMask)
         guard descriptor >= 0 else { return nil }
         let watch = Watch(descriptor: descriptor, token: UUID())
         waiting[descriptor, default: [:]][watch.token] = wake
@@ -170,7 +179,8 @@ final class WakeSignal: @unchecked Sendable {
     }
 
     /// Reads every pending event and wakes who waits on its watch. A watch the kernel dropped —
-    /// its file deleted — is forgotten; its watchers are woken one last time.
+    /// its file deleted — is forgotten; its watchers are woken one last time. Events lost to a
+    /// full queue (`IN_Q_OVERFLOW`, on no watch) wake everyone, who look again.
     private func drain() {
       let size = 64 * 1024
       let buffer = UnsafeMutableRawPointer.allocate(
@@ -184,7 +194,11 @@ final class WakeSignal: @unchecked Sendable {
         lock.withLock {
           while offset + MemoryLayout<inotify_event>.size <= count {
             let event = buffer.load(fromByteOffset: offset, as: inotify_event.self)
-            woken += waiting[event.wd]?.values.map { $0 } ?? []
+            if event.mask & UInt32(IN_Q_OVERFLOW) != 0 {
+              woken += waiting.values.flatMap { $0.values }
+            } else {
+              woken += waiting[event.wd]?.values.map { $0 } ?? []
+            }
             if event.mask & UInt32(IN_IGNORED) != 0 { waiting[event.wd] = nil }
             offset += MemoryLayout<inotify_event>.size + Int(event.len)
           }
