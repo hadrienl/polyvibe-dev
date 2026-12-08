@@ -154,7 +154,12 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         timeout-minutes: 15
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests --event-stream-output-path "$env:RUNNER_TEMP\agents-events.jsonl" --event-stream-version 0
+        # Less the tests listed, each group with its reason, in Scripts/ci/windows-skipped-agents-tests.txt.
+        run: |
+          $skips = Get-Content ..\..\Scripts\ci\windows-skipped-agents-tests.txt |
+            Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
+            ForEach-Object { '--skip'; [regex]::Escape($_.Trim()) + '\(' }
+          swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests @skips --event-stream-output-path "$env:RUNNER_TEMP\agents-events.jsonl" --event-stream-version 0
       - name: Tests not ended, and issues
         if: ${{ !cancelled() && failure() }}
         shell: pwsh

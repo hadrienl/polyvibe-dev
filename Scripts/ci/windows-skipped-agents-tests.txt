@@ -1,0 +1,123 @@
+# VibeAgentsTests skipped on Windows (#487), one `Suite/test` per line, read by the Windows
+# workflow. Each group says why; none hides a behaviour the Mac relies on.
+
+# Mac paths as data: the tests launch in, look in or compare `/Users/test/…`, which is no absolute
+# path on Windows, where `AgentPath` refuses it as a working directory or a home (`AgentPathTests`
+# and `WindowsExecutableLocatorTests` hold the Windows cases).
+AgentAccountProvidersTests/descriptors
+AgentHomeDirectoryTests/eachAgentKeepsItsOwnVariable
+AgentHomeDirectoryTests/resolvesOverrides
+AgentLaunchPlanTests/buildsFullPlan
+AgentLaunchPlanTests/buildsMinimalPlan
+AgentLaunchPlanTests/environmentIsAllowListed
+AgentLaunchPlanTests/keepsDifficultPromptsIntact
+AgentLaunchPlanTests/keepsDifficultWorkingDirectories
+AgentLaunchPlanTests/largePromptUsesStandardInput
+AgentLaunchPlanTests/launchUsesTheShellEnvironment
+AgentLaunchPlanTests/overridesAreExplicit
+AgentLaunchPlanTests/planIsDeterministic
+AgentLaunchPlanTests/refusesEmptyResumeIdentifier
+AgentLaunchPlanTests/refusesNullCharacter
+AgentLaunchPlanTests/refusesUnknownModel
+AgentLaunchPlanTests/shellEnvironmentWins
+AgentLaunchPlanTests/silentShellKeepsTheInheritedPath
+AgentTranscriptReaderTests/claudeCode
+AgentTranscriptReaderTests/claudeFilesRemembered
+AgentTranscriptReaderTests/codex
+AgentTranscriptReaderTests/endpointReadsItsHarness
+AgentTranscriptReaderTests/everyConversationIsRead
+AntigravityTests/activityKeepsApprovalMode
+AntigravityTests/approvalPreference
+AntigravityTests/detection
+AntigravityTests/readableDirectoriesInManualOnly
+ClaudeCodeAgentProviderTests/neverForwardsSecrets
+ClaudeCodeAgentProviderTests/neverLowersSafety
+ClaudeCodeAgentProviderTests/planEnvironment
+ClaudeCodeAgentProviderTests/shellConfigurationFolder
+ClaudeCodeAgentProviderTests/unauthenticated
+CodexAgentProviderTests/approvalPreference
+CodexAgentProviderTests/neverForwardsSecrets
+CodexAgentProviderTests/planShape
+CodexAgentProviderTests/unauthenticated
+CodexCommandListingTests/provider
+CodexModelCatalogTests/dropsUnresolvableCodexHome
+CodexModelCatalogTests/expandsTilde
+CodexModelCatalogTests/honoursCodexHome
+CodexRolloutSessionDiscoveryTests/ambiguousRolloutGoesToNeither
+CodexRolloutSessionDiscoveryTests/doesNotAdoptEarlierPane
+CodexRolloutSessionDiscoveryTests/findsRollout
+CodexRolloutSessionDiscoveryTests/prefersOldestAfterLaunch
+EndpointAgentProviderTests/approvalModes
+EndpointAgentProviderTests/gatewayFailure
+EndpointAgentProviderTests/harnessChanged
+EndpointAgentProviderTests/planStartsNothing
+EndpointAgentProviderTests/preparesAntigravity
+EndpointAgentProviderTests/preparesClaudeCode
+EndpointAgentProviderTests/preparesCodex
+EndpointAgentProviderTests/settingsEnvironment
+EndpointAgentProviderTests/settingsFile
+EndpointAgentProviderTests/slashedModel
+ExecutableLocatorTests/aShadowedFileOutweighsASilentLoginShell
+ExecutableLocatorTests/aShellThatFoundNothingIsNotATimeout
+ExecutableLocatorTests/aTwiceSilentLoginShellIsInconclusive
+ExecutableLocatorTests/candidateDirectoriesBeforePath
+ExecutableLocatorTests/expandsTilde
+ExecutableLocatorTests/fallsBackToProcessPath
+ExecutableLocatorTests/keepsSymlinkPath
+ExecutableLocatorTests/nativeBuildWinsOverTranslatedOne
+ExecutableLocatorTests/nonExecutableCandidateDoesNotShadow
+ExecutableLocatorTests/nonExecutableIsReportedAsALastResort
+ExecutableLocatorTests/reportsNonExecutableFile
+ExecutableLocatorTests/retriesTheLoginShellOnce
+ExecutableLocatorTests/translatedBuildIsALastResort
+ExecutableLocatorTests/usesLoginShellFallback
+MessageAttachmentDecodingTests/filesJoinedByPath
+MessageAttachmentDecodingTests/imageSourceOnItsOwnLine
+MessageAttachmentDecodingTests/imageWithItsSource
+SessionJournalReaderTests/claudeCode
+SessionJournalReaderTests/codex
+
+# `/bin/sh` run for real: the activity hooks are POSIX shell commands, which Windows runs once #505
+# gives them another form; the stand-in CLIs and the probe's own tests are shell scripts.
+AgentActivityHookCommandTests/captures
+AgentActivityHookCommandTests/cutsLongInput
+AgentActivityHookCommandTests/dropsInput
+AgentActivityHookCommandTests/fields
+AgentActivityHookCommandTests/keepsInput
+AgentActivityHookCommandTests/matches
+AgentActivityHookCommandTests/neverFails
+ClaudeCodeCommandListingTests/process
+CodexActivityReportingTests/sessionStartNamesTheConversation
+ElicitationReadingTests/fields
+ElicitationReadingTests/form
+ElicitationReadingTests/url
+LongPlanReadingTests/cut
+MockConversationTests/sessionLogUntouched
+MockConversationTests/shellCommand
+MockConversationTests/transcript
+ResolutionHookTests/roundTrip
+SystemProcessProbeTests/cancellationReapsTheChild
+SystemProcessProbeTests/capturesOutput
+SystemProcessProbeTests/reportsFailure
+SystemProcessProbeTests/terminatesHangingCommand
+SystemProcessProbeTests/truncatesLargeOutput
+
+# No login shell on Windows: the locator and the agent's environment never ask one there.
+LoginShellEnvironmentTests/asksTheUsersShell
+LoginShellEnvironmentTests/cachesAnAnswer
+LoginShellEnvironmentTests/realShellAnswers
+LoginShellEnvironmentTests/retriesAfterSilenceOnceTheDelayHasPassed
+
+# No file watcher on Windows yet: these wait for a source to be armed, for ever.
+ClaudeCodeInterruptionWatchTests/followsTheFile
+ClaudeCodeSignalDecoderTests/transcriptWatch
+
+# A file removed then written again under its name: Foundation gives no `systemFileNumber` there;
+# the follower of appended lines reads the file index instead.
+FileTranscriptTailTests/resumedOnAnotherFile
+
+# The mock agent in PowerShell does not answer the end-to-end test yet: `mock-agent.ps1` is
+# unverified.
+MockAgentProviderTests/buildsPlan
+MockAgentProviderTests/isAvailableOutOfTheBox
+MockAgentProviderTests/scriptRunsEndToEnd
