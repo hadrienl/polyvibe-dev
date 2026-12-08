@@ -40,7 +40,7 @@ public struct AgentAccount: Identifiable, Hashable, Codable, Sendable {
   /// The absolute path of a folder as typed; `nil` when it means nothing outside a shell.
   public static func resolvedDirectory(_ typed: String, home: String) -> String? {
     var path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-    if path == "~" || path.hasPrefix("~/") {
+    if LocalPath.isHomeRelative(path) {
       path = home + path.dropFirst(1)
     }
     guard LocalPath.isAbsolute(path) else { return nil }

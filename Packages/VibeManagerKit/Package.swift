@@ -208,8 +208,7 @@ let package = Package(
       ]
     ),
     // What VibeApplication must answer alike on the Mac, Windows and Linux (#484): its hashes, and
-    // the file types the other two read from a table. Apart from VibeApplicationTests, which does
-    // not build outside the Mac yet.
+    // the file types the other two read from a table, against UTType's answers on the Mac.
     .testTarget(
       name: "VibeApplicationPortableTests", dependencies: ["VibeApplication", "VibeDomain"]),
     .testTarget(

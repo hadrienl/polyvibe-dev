@@ -277,8 +277,8 @@ behaviour does not change.
   (`/Users/test/…`, no absolute path there), the others run `/bin/sh` (the hooks, #505), ask a
   login shell or wait for a file watcher. Outside the Mac, less the two tests that run a launch
   through `VibeTerminal`'s supervisor, back with #501; agy's SQLite and status-command tests, which
-  need the Mac's `SQLite3` and `plutil`; and on Linux seven Codex rollout tests that set a file's
-  birth time, which Linux does not let a program set. `InstalledAgentDiscoveryTests` finds the
+  need the Mac's `SQLite3` and `plutil`; and on Linux, then on Windows too (#490), seven Codex rollout
+  tests that set a file's birth time, which neither lets a program set. `InstalledAgentDiscoveryTests` finds the
   `claude` and `codex` the CI installed — in nvm's node on Linux, from the environment a desktop's
   menu hands an application; by `npm install -g` on Windows, `%APPDATA%\npm` taken out of `Path` —
   and reads their version through their `.cmd`. `BatchFileCommandLineTests` sends hostile arguments
@@ -624,7 +624,9 @@ dropped into a session is typed for it as for sh.
   - `FollowConversation` listed the folders, then asked whether a file was still awaited. A
     transcript the CLI wrote between the two was neither listed nor awaited any more, and was left
     to the safety pass, 60 s later. It asks first now; a test makes the file appear right after
-    the listing (Mac included: this was the time limit exceeded once in `FollowConversationTests`).
+    the listing. The test whose time limit was exceeded once on the Mac,
+    `announcedFileLookedForOften`, adds its file while the follow looks, and the safety pass is the
+    only wait that long in it: the same race, as far as its log tells.
   - `FileChangeObserverTests` bounded the observer's delay to 2 s, the criterion of #486, but
     counted the write itself, which an antivirus can hold, and the runner's freezes. The bound is
     now measured from the end of the write, by a wait that does not count a stall (`waited(until:)`).
@@ -639,9 +641,13 @@ dropped into a session is typed for it as for sh.
   Windows, `~\` from the home there too. A session's folder, a template's and an account's, Open
   Quickly, the files of a patch and a worktree's `gitdir` go through it; `AgentPath` and
   `ConversationEntry` call it. On the Mac it is `hasPrefix("/")`, as before. The journal's
-  recognition of paths in commands (`ResourceRecognizer`), the typing of dropped paths
+  recognition of paths in commands (`ResourceRecognizer`) and of a remote's address
+  (`ResourceResolution`, which would read `C:\repo` as a host), the typing of dropped paths
   (`ShellPath`, POSIX shells) and slash commands are left as they are: they read what a shell
-  writes, and the Windows terminal comes with #501.
+  writes, and the Windows terminal comes with #501. `WorktreeLocation.isInsideRepository` reads
+  the template's own syntax, `{repo}/…`, the same everywhere. An endpoint session's settings file
+  is replaced through `FileReplacement` (VibeApplication), the gateway's replacement moved there:
+  `replaceItemAt` is a fatal error on Windows.
 - **Ten green runs:** the ticket asked for ten consecutive green runs on `main`. `epic/winlinux`
   reaches `main` only when the user decides it, so the ten runs are of the Windows and Linux
   workflows on the head of the pull request (#716), each a re-run of the whole workflow, listed in
@@ -666,7 +672,7 @@ dropped into a session is typed for it as for sh.
       on Windows lets a program set.
   - Windows only:
     - `VibeAgentsTests`, the list `Scripts/ci/windows-skipped-agents-tests.txt` with its reasons:
-      89 tests, from 100. Mac paths as data (54, from 68: eleven of the launch plan's tests write
+      89 tests, from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
       their folders as Windows does, through `hostPath`, and run; three others ask a login shell and
       are counted there), `/bin/sh` run for real (22, until the hooks take another form in #505), a
       login shell (7), a file watcher not armed yet (2), a file's index after it is written
