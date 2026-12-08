@@ -240,18 +240,33 @@ public struct ArchiveRuleExplanation: Sendable {
   }
 
   public func duration(_ duration: ArchiveDuration) -> String {
-    var components = DateComponents()
-    switch duration.unit {
-    case .minutes: components.minute = duration.count
-    case .hours: components.hour = duration.count
-    case .days: components.day = duration.count
-    case .weeks: components.weekOfMonth = duration.count
-    }
-    let formatter = DateComponentsFormatter()
-    formatter.unitsStyle = .full
-    formatter.allowedUnits = [.minute, .hour, .day, .weekOfMonth]
-    formatter.calendar = calendar
-    return formatter.string(from: components) ?? "\(duration.count)\(duration.unit.rawValue)"
+    #if canImport(Darwin)
+      var components = DateComponents()
+      switch duration.unit {
+      case .minutes: components.minute = duration.count
+      case .hours: components.hour = duration.count
+      case .days: components.day = duration.count
+      case .weeks: components.weekOfMonth = duration.count
+      }
+      let formatter = DateComponentsFormatter()
+      formatter.unitsStyle = .full
+      formatter.allowedUnits = [.minute, .hour, .day, .weekOfMonth]
+      formatter.calendar = calendar
+      return formatter.string(from: components) ?? "\(duration.count)\(duration.unit.rawValue)"
+    #else
+      // No DateComponentsFormatter outside Apple's platforms (#484): Foundation's own units
+      // style, spelled out and translated by ICU.
+      let seconds: Int
+      let unit: Duration.UnitsFormatStyle.Unit
+      switch duration.unit {
+      case .minutes: (seconds, unit) = (60, .minutes)
+      case .hours: (seconds, unit) = (3600, .hours)
+      case .days: (seconds, unit) = (86_400, .days)
+      case .weeks: (seconds, unit) = (604_800, .weeks)
+      }
+      return Duration.seconds(duration.count * seconds).formatted(
+        .units(allowed: [unit], width: .wide).locale(locale))
+    #endif
   }
 
   func day(_ day: ArchiveDay) -> String {

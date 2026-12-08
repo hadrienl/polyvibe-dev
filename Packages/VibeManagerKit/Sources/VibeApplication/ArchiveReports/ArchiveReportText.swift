@@ -51,12 +51,21 @@ public struct ArchiveReportText: Sendable {
 
   /// “7 h 20 min”.
   public func duration(_ interval: TimeInterval) -> String {
-    let formatter = DateComponentsFormatter()
-    formatter.calendar = calendar
-    formatter.unitsStyle = .abbreviated
-    formatter.allowedUnits = interval >= 3600 ? [.hour, .minute] : [.minute]
-    formatter.zeroFormattingBehavior = .dropAll
-    return formatter.string(from: max(interval, 60)) ?? ""
+    #if canImport(Darwin)
+      let formatter = DateComponentsFormatter()
+      formatter.calendar = calendar
+      formatter.unitsStyle = .abbreviated
+      formatter.allowedUnits = interval >= 3600 ? [.hour, .minute] : [.minute]
+      formatter.zeroFormattingBehavior = .dropAll
+      return formatter.string(from: max(interval, 60)) ?? ""
+    #else
+      // No DateComponentsFormatter outside Apple's platforms (#484): Foundation's own units
+      // style, in the same units, translated by ICU.
+      let units: Set<Duration.UnitsFormatStyle.Unit> =
+        interval >= 3600 ? [.hours, .minutes] : [.minutes]
+      return Duration.seconds(max(interval, 60)).formatted(
+        .units(allowed: units, width: .abbreviated, zeroValueUnits: .hide).locale(locale))
+    #endif
   }
 
   /// “Started Mon 09:12 · finished Tue 17:40”.

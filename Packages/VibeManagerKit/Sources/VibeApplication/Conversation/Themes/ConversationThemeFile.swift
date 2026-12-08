@@ -434,6 +434,6 @@ public enum ConversationThemeFile {
   }
 
   private static func isBoolean(_ number: NSNumber) -> Bool {
-    CFGetTypeID(number) == CFBooleanGetTypeID()
+    number.isJSONBoolean
   }
 }

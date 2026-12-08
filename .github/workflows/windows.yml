@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - { target: VibeDomain, required: true }
-          - { target: VibeApplication, required: false }
+          - { target: VibeApplication, required: true }
           - { target: VibeProcess, required: true }
           - { target: VibePersistence, required: false }
           - { target: VibeGit, required: false }
@@ -42,11 +42,13 @@ jobs:
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
+      # The C++ of swift-crypto's BoringSSL (#484): Swift 6.4.2's Clang 21 against the Visual Studio
+      # 18 STL of the runner, which asks for Clang 22 (STL1000) and is told the mismatch is known.
       - name: Build ${{ matrix.target }}
         id: build
         continue-on-error: ${{ !matrix.required }}
         working-directory: Packages/VibeManagerKit
-        run: swift build --force-resolved-versions --build-system native --target ${{ matrix.target }}
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --target ${{ matrix.target }}
       - name: Not ported yet
         if: steps.build.outcome == 'failure'
         shell: bash
@@ -67,9 +69,10 @@ jobs:
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
-        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
       - name: Compile the string catalogs
         run: |
           $binPath = swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path
@@ -96,9 +99,11 @@ jobs:
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
       # The test product alone: `swift test` would also build every module declared, ported or not.
+      # It holds VibeApplication's tests too, hence swift-crypto and the same known mismatch of
+      # Clang and the STL as above (#484).
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
-        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests

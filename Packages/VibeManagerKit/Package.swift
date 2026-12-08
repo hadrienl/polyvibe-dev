@@ -203,6 +203,11 @@ let package = Package(
         "VibeApplication", "VibeDomain", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
       ]
     ),
+    // What VibeApplication must answer alike on the Mac, Windows and Linux (#484): its hashes, and
+    // the file types the other two read from a table. Apart from VibeApplicationTests, which does
+    // not build outside the Mac yet.
+    .testTarget(
+      name: "VibeApplicationPortableTests", dependencies: ["VibeApplication", "VibeDomain"]),
     .testTarget(
       name: "VibePersistenceTests",
       // VibeProcess reads the diagnostics archive back with the system's `unzip`.
@@ -284,11 +289,18 @@ let package = Package(
   let portedOutsideMac: Set<String> = [
     "VibeDomain", "VibeApplication", "VibeProcess", "VibePersistence", "VibeGit", "VibeAgents",
     "VibeEndpoints", "vibe-gateway", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
-    "VibeProcessTests",
+    "VibeProcessTests", "VibeApplicationPortableTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
   package.dependencies.removeAll()
+  // Hashes outside Apple's platforms, where CryptoKit does not exist (#484). Pinned exactly, as
+  // every dependency of this package; the Mac keeps CryptoKit and never resolves it.
+  package.dependencies.append(
+    .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.1.2"))
+  for target in package.targets where target.name == "VibeApplication" {
+    target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
+  }
 
   // Foundation has no string catalogs outside Apple's platforms (#483): the modules whose text is
   // translated take the same API from VibeLocalizationCompat, which reads the catalogs that

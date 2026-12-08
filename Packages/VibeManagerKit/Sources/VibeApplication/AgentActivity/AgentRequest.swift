@@ -1,4 +1,3 @@
-import CoreFoundation
 import Foundation
 import VibeDomain
 
@@ -267,7 +266,7 @@ public struct AgentToolPermission: Hashable, Codable, Sendable {
     guard tool == .terminalInput, let details,
       let object = try? JSONSerialization.jsonObject(with: Data(details.utf8)) as? [String: Any],
       let number = object["session_id"] as? NSNumber,
-      CFGetTypeID(number) != CFBooleanGetTypeID()
+      !number.isJSONBoolean
     else { return nil }
     return number.stringValue
   }

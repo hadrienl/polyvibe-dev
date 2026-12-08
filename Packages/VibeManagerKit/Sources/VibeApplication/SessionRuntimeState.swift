@@ -1,6 +1,9 @@
-import Darwin
 import Foundation
 import VibeDomain
+
+#if canImport(Darwin)
+  import Darwin
+#endif
 
 /// One running session, as the instance that started it knows it.
 ///
@@ -269,106 +272,109 @@ extension ProcessLivenessProbe {
   }
 }
 
-public struct SystemProcessLivenessProbe: ProcessLivenessProbe {
-  public init() {
-    // The system is the state: this probe holds nothing of its own.
-  }
-
-  public func isAlive(processIdentifier: Int32) -> Bool {
-    guard processIdentifier > 0 else { return false }
-    // `EPERM` is an answer too: a process we are not allowed to signal is still a process.
-    if kill(processIdentifier, 0) == 0 { return true }
-    return errno == EPERM
-  }
-
-  public func startTime(of processIdentifier: Int32) -> Date? {
-    guard processIdentifier > 0 else { return nil }
-    var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, processIdentifier]
-    var info = kinfo_proc()
-    var size = MemoryLayout<kinfo_proc>.stride
-    let result = sysctl(&name, UInt32(name.count), &info, &size, nil, 0)
-    // A zero-sized answer is a pid the kernel does not know, reported without an error.
-    guard result == 0, size > 0, info.kp_proc.p_pid == processIdentifier else { return nil }
-    let started = info.kp_proc.p_starttime
-    return Date(
-      timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000
-    )
-  }
-
-  /// The file a process runs, as the kernel loaded it: links resolved, and the build it was
-  /// started from even when the file its command named has since been replaced (#409).
-  ///
-  /// An updater may delete the build a process still runs — Claude Code keeps a few versions —
-  /// and `proc_pidpath` then answers nothing. The mapping of the image keeps its path: the first
-  /// region backed by a file is the executable's own text, which is what `lsof` reads as `txt`.
-  public func imagePath(of processIdentifier: Int32) -> String? {
-    guard processIdentifier > 0 else { return nil }
-    // PROC_PIDPATHINFO_MAXSIZE, which Swift does not import: four times MAXPATHLEN.
-    var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-    let length = proc_pidpath(processIdentifier, &buffer, UInt32(buffer.count))
-    if length > 0 {
-      return String(
-        decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+#if canImport(Darwin)
+  public struct SystemProcessLivenessProbe: ProcessLivenessProbe {
+    public init() {
+      // The system is the state: this probe holds nothing of its own.
     }
-    return mappedImagePath(of: processIdentifier)
-  }
 
-  private func mappedImagePath(of processIdentifier: Int32) -> String? {
-    var info = proc_regionwithpathinfo()
-    let size = Int32(MemoryLayout<proc_regionwithpathinfo>.size)
-    var address: UInt64 = 0
-    // The regions before the image are few: the page at zero, and nothing else.
-    for _ in 0..<8 {
-      guard proc_pidinfo(processIdentifier, PROC_PIDREGIONPATHINFO, address, &info, size) == size
-      else { return nil }
-      let path = withUnsafeBytes(of: &info.prp_vip.vip_path) { bytes in
-        String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    public func isAlive(processIdentifier: Int32) -> Bool {
+      guard processIdentifier > 0 else { return false }
+      // `EPERM` is an answer too: a process we are not allowed to signal is still a process.
+      if kill(processIdentifier, 0) == 0 { return true }
+      return errno == EPERM
+    }
+
+    public func startTime(of processIdentifier: Int32) -> Date? {
+      guard processIdentifier > 0 else { return nil }
+      var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, processIdentifier]
+      var info = kinfo_proc()
+      var size = MemoryLayout<kinfo_proc>.stride
+      let result = sysctl(&name, UInt32(name.count), &info, &size, nil, 0)
+      // A zero-sized answer is a pid the kernel does not know, reported without an error.
+      guard result == 0, size > 0, info.kp_proc.p_pid == processIdentifier else { return nil }
+      let started = info.kp_proc.p_starttime
+      return Date(
+        timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000
+      )
+    }
+
+    /// The file a process runs, as the kernel loaded it: links resolved, and the build it was
+    /// started from even when the file its command named has since been replaced (#409).
+    ///
+    /// An updater may delete the build a process still runs — Claude Code keeps a few versions —
+    /// and `proc_pidpath` then answers nothing. The mapping of the image keeps its path: the first
+    /// region backed by a file is the executable's own text, which is what `lsof` reads as `txt`.
+    public func imagePath(of processIdentifier: Int32) -> String? {
+      guard processIdentifier > 0 else { return nil }
+      // PROC_PIDPATHINFO_MAXSIZE, which Swift does not import: four times MAXPATHLEN.
+      var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+      let length = proc_pidpath(processIdentifier, &buffer, UInt32(buffer.count))
+      if length > 0 {
+        return String(
+          decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
       }
-      if !path.isEmpty { return path }
-      address = info.prp_prinfo.pri_address + info.prp_prinfo.pri_size
+      return mappedImagePath(of: processIdentifier)
     }
-    return nil
-  }
 
-  @discardableResult
-  public func terminate(processGroup: Int32) -> Bool {
-    guard processGroup > 0 else { return false }
-    return kill(-processGroup, SIGKILL) == 0
-  }
-
-  public func jobGroups(inSessionOf leader: Int32, startedSince date: Date) -> Set<Int32> {
-    guard leader > 0 else { return [] }
-    var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
-    var size = 0
-    guard sysctl(&name, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
-    // Room for a few more, started between the two calls.
-    var processes = [kinfo_proc](
-      repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 16)
-    size = processes.count * MemoryLayout<kinfo_proc>.stride
-    guard sysctl(&name, 3, &processes, &size, nil, 0) == 0 else { return [] }
-    // A second's tolerance, as for a group's identity: the two clocks are not the same one.
-    let earliest = date.timeIntervalSince1970 - 1
-    var groups = Set<Int32>()
-    var foreign = Set<Int32>()
-    for process in processes.prefix(size / MemoryLayout<kinfo_proc>.stride) {
-      let pid = process.kp_proc.p_pid
-      let group = process.kp_eproc.e_pgid
-      guard pid > 0, group > 0, group != leader, getsid(pid) == leader else { continue }
-      let started = process.kp_proc.p_starttime
-      let startedAt = Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000
-      if startedAt >= earliest { groups.insert(group) } else { foreign.insert(group) }
-    }
-    // A group with one member older than the shell is not one of its jobs.
-    return groups.subtracting(foreign)
-  }
-
-  public func bootTime() -> Date? {
-    var name: [Int32] = [CTL_KERN, KERN_BOOTTIME]
-    var value = timeval()
-    var size = MemoryLayout<timeval>.stride
-    guard sysctl(&name, UInt32(name.count), &value, &size, nil, 0) == 0, value.tv_sec > 0 else {
+    private func mappedImagePath(of processIdentifier: Int32) -> String? {
+      var info = proc_regionwithpathinfo()
+      let size = Int32(MemoryLayout<proc_regionwithpathinfo>.size)
+      var address: UInt64 = 0
+      // The regions before the image are few: the page at zero, and nothing else.
+      for _ in 0..<8 {
+        guard proc_pidinfo(processIdentifier, PROC_PIDREGIONPATHINFO, address, &info, size) == size
+        else { return nil }
+        let path = withUnsafeBytes(of: &info.prp_vip.vip_path) { bytes in
+          String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        if !path.isEmpty { return path }
+        address = info.prp_prinfo.pri_address + info.prp_prinfo.pri_size
+      }
       return nil
     }
-    return Date(timeIntervalSince1970: Double(value.tv_sec) + Double(value.tv_usec) / 1_000_000)
+
+    @discardableResult
+    public func terminate(processGroup: Int32) -> Bool {
+      guard processGroup > 0 else { return false }
+      return kill(-processGroup, SIGKILL) == 0
+    }
+
+    public func jobGroups(inSessionOf leader: Int32, startedSince date: Date) -> Set<Int32> {
+      guard leader > 0 else { return [] }
+      var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+      var size = 0
+      guard sysctl(&name, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+      // Room for a few more, started between the two calls.
+      var processes = [kinfo_proc](
+        repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 16)
+      size = processes.count * MemoryLayout<kinfo_proc>.stride
+      guard sysctl(&name, 3, &processes, &size, nil, 0) == 0 else { return [] }
+      // A second's tolerance, as for a group's identity: the two clocks are not the same one.
+      let earliest = date.timeIntervalSince1970 - 1
+      var groups = Set<Int32>()
+      var foreign = Set<Int32>()
+      for process in processes.prefix(size / MemoryLayout<kinfo_proc>.stride) {
+        let pid = process.kp_proc.p_pid
+        let group = process.kp_eproc.e_pgid
+        guard pid > 0, group > 0, group != leader, getsid(pid) == leader else { continue }
+        let started = process.kp_proc.p_starttime
+        let startedAt = Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000
+        if startedAt >= earliest { groups.insert(group) } else { foreign.insert(group) }
+      }
+      // A group with one member older than the shell is not one of its jobs.
+      return groups.subtracting(foreign)
+    }
+
+    public func bootTime() -> Date? {
+      var name: [Int32] = [CTL_KERN, KERN_BOOTTIME]
+      var value = timeval()
+      var size = MemoryLayout<timeval>.stride
+      guard sysctl(&name, UInt32(name.count), &value, &size, nil, 0) == 0, value.tv_sec > 0 else {
+        return nil
+      }
+      return Date(timeIntervalSince1970: Double(value.tv_sec) + Double(value.tv_usec) / 1_000_000)
+    }
   }
-}
+#endif
+// Windows and Linux: SystemProcessLivenessProbe+Portable.swift (#484).

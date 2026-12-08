@@ -194,11 +194,23 @@ struct FoldedText: Sendable {
   func contains(_ needle: [UInt8]) -> Bool {
     guard !needle.isEmpty else { return true }
     guard needle.count <= bytes.count else { return false }
-    return bytes.withUnsafeBytes { haystack in
-      needle.withUnsafeBytes { needle in
-        memmem(haystack.baseAddress, haystack.count, needle.baseAddress, needle.count) != nil
+    #if os(Windows)
+      // No `memmem` in Windows' C library (#484).
+      return bytes.withUnsafeBufferPointer { haystack in
+        (0...(haystack.count - needle.count)).contains { start in
+          haystack[start..<start + needle.count].elementsEqual(needle)
+        }
       }
-    }
+    #else
+      return bytes.withUnsafeBytes { haystack in
+        needle.withUnsafeBytes { needle in
+          // Never empty here, so never without an address; Glibc asks for one.
+          guard let haystackStart = haystack.baseAddress, let needleStart = needle.baseAddress
+          else { return false }
+          return memmem(haystackStart, haystack.count, needleStart, needle.count) != nil
+        }
+      }
+    #endif
   }
 
   func containsAll(_ needles: [[UInt8]]) -> Bool {

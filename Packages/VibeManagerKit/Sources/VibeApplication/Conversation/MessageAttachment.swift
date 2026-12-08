@@ -1,6 +1,9 @@
 import Foundation
-import UniformTypeIdentifiers
 import VibeDomain
+
+#if canImport(UniformTypeIdentifiers)
+  import UniformTypeIdentifiers
+#endif
 
 /// A file that came with a prompt, as the conversation shows it (#209).
 ///
@@ -64,28 +67,40 @@ public struct MessageAttachment: Hashable, Sendable, Identifiable {
       name: url.lastPathComponent, isWrittenInText: isWrittenInText)
   }
 
-  /// What a file is, from its extension.
-  public static func kind(forExtension pathExtension: String) -> Kind {
-    guard !pathExtension.isEmpty, let type = UTType(filenameExtension: pathExtension) else {
+  #if canImport(UniformTypeIdentifiers)
+    /// What a file is, from its extension.
+    public static func kind(forExtension pathExtension: String) -> Kind {
+      guard !pathExtension.isEmpty, let type = UTType(filenameExtension: pathExtension) else {
+        return .other
+      }
+      return kind(for: type)
+    }
+
+    /// What a block of a transcript holds, from its media type: `image/png`.
+    public static func kind(forMediaType mediaType: String) -> Kind {
+      guard let type = UTType(mimeType: mediaType) else { return .other }
+      return kind(for: type)
+    }
+
+    public static func kind(for type: UTType) -> Kind {
+      if type.conforms(to: .pdf) { return .pdf }
+      if type.conforms(to: .image) { return .image }
+      if type.conforms(to: .audio) { return .audio }
+      if type.conforms(to: .movie) || type.conforms(to: .video) { return .video }
+      if type.conforms(to: .text) || type.conforms(to: .sourceCode) { return .text }
       return .other
     }
-    return kind(for: type)
-  }
+  #else
+    /// What a file is, from its extension, as the Mac's types say (#484).
+    public static func kind(forExtension pathExtension: String) -> Kind {
+      FileTypeTable.entry(forExtension: pathExtension)?.kind ?? .other
+    }
 
-  /// What a block of a transcript holds, from its media type: `image/png`.
-  public static func kind(forMediaType mediaType: String) -> Kind {
-    guard let type = UTType(mimeType: mediaType) else { return .other }
-    return kind(for: type)
-  }
-
-  public static func kind(for type: UTType) -> Kind {
-    if type.conforms(to: .pdf) { return .pdf }
-    if type.conforms(to: .image) { return .image }
-    if type.conforms(to: .audio) { return .audio }
-    if type.conforms(to: .movie) || type.conforms(to: .video) { return .video }
-    if type.conforms(to: .text) || type.conforms(to: .sourceCode) { return .text }
-    return .other
-  }
+    /// What a block of a transcript holds, from its media type: `image/png`.
+    public static func kind(forMediaType mediaType: String) -> Kind {
+      FileTypeTable.kind(forMediaType: mediaType) ?? .other
+    }
+  #endif
 }
 
 /// Where an image held by a transcript can be read again (#209): never its bytes. A conversation
@@ -201,62 +216,119 @@ public enum AttachedPaths {
 /// revealed — never run. Opening an application, a script or a `.command` with its default
 /// application would run it.
 public enum AttachmentOpening {
-  /// Whether the file can be handed to its default application: a document of a kind known to
-  /// be read, never anything that launches — a program, a script, a `.fileloc` or `.webloc`, an
-  /// installer, a profile. Links and aliases are followed; a folder or a package is never opened.
-  public static func canOpen(_ url: URL) -> Bool {
-    guard let type = harmlessType(of: url) else { return false }
-    return documentTypes.contains { type.conforms(to: $0) }
-  }
-
-  /// Whether Quick Look may show it: anything that does not launch — Quick Look offers to open
-  /// what it shows.
-  public static func canPreview(_ url: URL) -> Bool {
-    harmlessType(of: url) != nil
-  }
-
-  /// The type of the file a link or an alias leads to, unless it is a folder, a package or
-  /// something that launches.
-  private static func harmlessType(of url: URL) -> UTType? {
-    guard url.isFileURL else { return nil }
-    let resolved = (try? URL(resolvingAliasFileAt: url)) ?? url.resolvingSymlinksInPath()
-    guard
-      let values = try? resolved.resourceValues(forKeys: [
-        .contentTypeKey, .isDirectoryKey, .isPackageKey,
-      ]),
-      values.isDirectory != true, values.isPackage != true, let type = values.contentType
-    else { return nil }
-    let refused: [UTType] = [.executable, .script, .package, .directory, .internetLocation]
-    let refusedIdentifiers = [
-      "com.apple.installer-package-archive", "com.apple.mobileconfig",
-      "com.apple.shortcut", "com.sun.java-web-start", "com.microsoft.internet-shortcut",
-    ]
-    if refused.contains(where: { type.conforms(to: $0) })
-      || refusedIdentifiers.contains(where: { identifier in
-        UTType(identifier).map { type.conforms(to: $0) } ?? false
-      })
-    {
-      return nil
+  #if canImport(UniformTypeIdentifiers)
+    /// Whether the file can be handed to its default application: a document of a kind known to
+    /// be read, never anything that launches — a program, a script, a `.fileloc` or `.webloc`, an
+    /// installer, a profile. Links and aliases are followed; a folder or a package is never opened.
+    public static func canOpen(_ url: URL) -> Bool {
+      guard let type = harmlessType(of: url) else { return false }
+      return documentTypes.contains { type.conforms(to: $0) }
     }
-    return type
-  }
 
-  /// What is opened: read by its application, never run.
-  private static let documentTypes: [UTType] = [
-    .image, .pdf, .audiovisualContent, .plainText, .sourceCode, .json, .xml, .yaml, .rtf,
-    .commaSeparatedText, .spreadsheet, .presentation,
-    UTType("org.openxmlformats.wordprocessingml.document"), UTType("com.microsoft.word.doc"),
-    UTType("org.oasis-open.opendocument.text"), UTType("com.apple.iwork.pages.sffpages"),
-  ].compactMap { $0 }
+    /// Whether Quick Look may show it: anything that does not launch — Quick Look offers to open
+    /// what it shows.
+    public static func canPreview(_ url: URL) -> Bool {
+      harmlessType(of: url) != nil
+    }
 
-  /// Whether the session's web view can show it: a page `LinkRouting` would open, or an image.
-  public static func canShowInWebView(_ url: URL) -> Bool {
-    if LinkRouting.isPage(url) { return true }
-    guard url.isFileURL,
-      ToolCall.imageExtensions.contains(url.pathExtension.lowercased()),
-      let type = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.contentTypeKey])
-        .contentType
-    else { return false }
-    return type.conforms(to: .image)
-  }
+    /// The type of the file a link or an alias leads to, unless it is a folder, a package or
+    /// something that launches.
+    private static func harmlessType(of url: URL) -> UTType? {
+      guard url.isFileURL else { return nil }
+      let resolved = (try? URL(resolvingAliasFileAt: url)) ?? url.resolvingSymlinksInPath()
+      guard
+        let values = try? resolved.resourceValues(forKeys: [
+          .contentTypeKey, .isDirectoryKey, .isPackageKey,
+        ]),
+        values.isDirectory != true, values.isPackage != true, let type = values.contentType
+      else { return nil }
+      let refused: [UTType] = [.executable, .script, .package, .directory, .internetLocation]
+      let refusedIdentifiers = [
+        "com.apple.installer-package-archive", "com.apple.mobileconfig",
+        "com.apple.shortcut", "com.sun.java-web-start", "com.microsoft.internet-shortcut",
+      ]
+      if refused.contains(where: { type.conforms(to: $0) })
+        || refusedIdentifiers.contains(where: { identifier in
+          UTType(identifier).map { type.conforms(to: $0) } ?? false
+        })
+      {
+        return nil
+      }
+      return type
+    }
+
+    /// What is opened: read by its application, never run.
+    private static let documentTypes: [UTType] = [
+      .image, .pdf, .audiovisualContent, .plainText, .sourceCode, .json, .xml, .yaml, .rtf,
+      .commaSeparatedText, .spreadsheet, .presentation,
+      UTType("org.openxmlformats.wordprocessingml.document"), UTType("com.microsoft.word.doc"),
+      UTType("org.oasis-open.opendocument.text"), UTType("com.apple.iwork.pages.sffpages"),
+    ].compactMap { $0 }
+
+    /// Whether the session's web view can show it: a page `LinkRouting` would open, or an image.
+    public static func canShowInWebView(_ url: URL) -> Bool {
+      if LinkRouting.isPage(url) { return true }
+      guard url.isFileURL,
+        ToolCall.imageExtensions.contains(url.pathExtension.lowercased()),
+        let type = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.contentTypeKey])
+          .contentType
+      else { return false }
+      return type.conforms(to: .image)
+    }
+  #else
+    // Windows and Linux (#484): no aliases, no packages and no type system. The file a link leads
+    // to is judged by its extension, as `FileTypeTable` writes down what the Mac's types say.
+
+    /// Whether the file can be handed to its default application: a document of a kind known to
+    /// be read, never anything that launches.
+    public static func canOpen(_ url: URL) -> Bool {
+      guard let file = harmlessFile(url) else { return false }
+      return FileTypeTable.entry(forExtension: file.pathExtension)?.isDocument == true
+    }
+
+    /// Whether a preview may show it: anything that does not launch.
+    public static func canPreview(_ url: URL) -> Bool {
+      harmlessFile(url) != nil
+    }
+
+    /// The file a link leads to, unless it is a folder or something that launches.
+    ///
+    /// Windows runs by extension, and has more of them than any table: there, only what the table
+    /// lists as harmless is let through, and never a name ending in a dot or a space, which
+    /// Windows drops — `run.exe.` opens `run.exe`. Linux runs by permission: an executable file is
+    /// refused whatever its name says, as the Mac reads one without an extension.
+    private static func harmlessFile(_ url: URL) -> URL? {
+      guard url.isFileURL else { return nil }
+      let resolved = url.resolvingSymlinksInPath()
+      var isDirectory: ObjCBool = false
+      guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory),
+        !isDirectory.boolValue
+      else { return nil }
+      let entry = FileTypeTable.entry(forExtension: resolved.pathExtension)
+      #if os(Windows)
+        let name = url.lastPathComponent
+        guard let entry, !entry.launches, name.last != ".", name.last != " ",
+          resolved.lastPathComponent.last != ".", resolved.lastPathComponent.last != " "
+        else { return nil }
+      #else
+        guard entry?.launches != true,
+          !FileManager.default.isExecutableFile(atPath: resolved.path)
+        else { return nil }
+      #endif
+      return resolved
+    }
+
+    /// Whether the session's web view can show it: a page `LinkRouting` would open, or an image.
+    public static func canShowInWebView(_ url: URL) -> Bool {
+      if LinkRouting.isPage(url) { return true }
+      guard url.isFileURL,
+        ToolCall.imageExtensions.contains(url.pathExtension.lowercased())
+      else { return false }
+      let resolved = url.resolvingSymlinksInPath()
+      var isDirectory: ObjCBool = false
+      return FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory)
+        && !isDirectory.boolValue
+        && FileTypeTable.entry(forExtension: resolved.pathExtension)?.kind == .image
+    }
+  #endif
 }

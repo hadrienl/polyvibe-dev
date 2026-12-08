@@ -95,3 +95,58 @@ differ.
   The CI runs `swift test --filter VibeProcessTests` on both, the Linux container with `--init`:
   without an init that reaps them, the killed grandchildren stay zombies, which `kill(-group, 0)`
   still counts.
+
+## VibeApplication (#484)
+
+What `VibeApplication` asked of Apple's frameworks, it asks elsewhere outside the Mac; its logic
+stays shared.
+
+- **Hashes:** swift-crypto's `Crypto` (5.1.2, pinned exactly) where `CryptoKit` is missing: the
+  same API, the same SHA-256 and HMAC. The manifest declares it outside macOS only, and its pins sit
+  in `Package.resolved` beside the Mac's. The Mac keeps a pin it does not need only while the file's
+  `originHash`, the SHA-256 of `Package.swift`, matches; otherwise it resolves again and drops it.
+  A change to `Package.swift` therefore updates that hash and keeps the pins of Windows and Linux,
+  whose CI resolves with `--force-resolved-versions` and fails without them.
+  `VibeApplicationPortableTests` holds a session's pseudonym, a path's hashed component and the
+  hooks' fingerprint to literal values, and runs on the three platforms.
+- **File types:** neither Windows nor Linux has UniformTypeIdentifiers. `FileTypeTable` writes down
+  what the Mac's types answer for the extensions and media types the application meets: the kind a
+  conversation shows, a page, a document, something that launches. An extension it does not list is
+  data, as on the Mac. It also refuses what only Windows or Linux would run (`.bat`, `.ps1`, `.lnk`,
+  `.hta`, `.scr`, `.reg`, `.desktop`, `.AppImage`, `.deb`…). Windows runs by extension and has more
+  of them than any list, so there a file is previewed only when the table lists it as harmless, and
+  never when its name ends in a dot or a space, which Windows drops (`run.exe.` opens `run.exe`).
+  Linux runs by permission: an executable file is refused whatever its name. It is compiled on
+  the Mac too, where the same test holds each row to what `LinkRouting`, `AttachmentOpening` and
+  `MessageAttachment` answer through UTType.
+- **Processes:** `SystemProcessLivenessProbe` reads `/proc` on Linux where the Mac asks `sysctl`:
+  a start time is the boot time (`btime`) plus the clock ticks of `/proc/<pid>/stat`, the image
+  `/proc/<pid>/exe`, a shell's job groups those of its session. On Windows, `OpenProcess` with
+  `GetExitCodeProcess`, `GetProcessTimes` and `QueryFullProcessImageNameW`; Windows has neither
+  signals nor process groups, so a group is stopped through the process that leads it, and has no
+  job groups. Two answers are less firm than the Mac's, and both err on the side that leaves a
+  process alone or asks before resuming: on Linux `btime` moves when the clock is stepped, so a
+  start time recorded before a step of more than a second reads as another process's; on Windows,
+  Fast Startup hibernates rather than restarts, so the boot time may not change across a shutdown.
+  `ProcessArguments` reads `/proc/<pid>/cmdline` on Linux; on Windows only the process's
+  own, from `GetCommandLineW`: another's lives in that process's memory, which the Mac's callers
+  (the terminal's inspector, coordination) will need read when they are ported.
+- **Opening outside:** on Windows and Linux `ExternalOpening.open` hands the plan it already allowed
+  to an `ExternalOpener` port, installed by the application as it starts, which opens a page in the
+  default browser named explicitly, as the Mac does: `ShellExecuteW` on
+  Windows, `xdg-open` on Linux through `BoundedProcess`, one argument, never a shell. Neither
+  implementation is here: the Linux one needs `VibeProcess` (#485), which `VibeApplication` does not
+  depend on, and both are installed by the composition outside the Mac, which comes with the
+  interface. Until one is installed, nothing opens.
+- **Without effect:** signposts run their body and record nothing; a chosen file needs no
+  security scope.
+- **What swift-corelibs-foundation lacks:** durations through `Duration.UnitsFormatStyle` where the
+  Mac has `DateComponentsFormatter` (same units, translated by ICU; the wording may differ slightly,
+  « 7 h et 20 min » for « 7 h 20 min »), lists through `.list(type: .and)` for `ListFormatter`,
+  `XMLParser` from `FoundationXML`, `abbreviatingWithTildeInPath` written for `NSString`, a JSON
+  boolean told by its `char` type rather than `CFBooleanGetTypeID`, and a byte search in Swift where
+  Windows has no `memmem`.
+- **Windows' compiler:** the runner's Visual Studio 18 STL asks for Clang 22, and Swift 6.4.2 has
+  Clang 21: BoringSSL's C++ in swift-crypto stops on `STL1000`. The CI builds with
+  `-Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`, which the STL offers for this; a build on a
+  Windows machine needs the same flag until a Swift with Clang 22.

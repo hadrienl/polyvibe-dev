@@ -1,5 +1,10 @@
 import Foundation
 
+#if canImport(FoundationXML)
+  // XMLParser has a module of its own outside Apple's platforms (#484).
+  import FoundationXML
+#endif
+
 /// The euro reference rates of the European Central Bank, to show costs in the currency chosen
 /// (#599): prices are in US dollars, converted through the euro at the day's rate.
 public struct ExchangeRates: Codable, Hashable, Sendable {

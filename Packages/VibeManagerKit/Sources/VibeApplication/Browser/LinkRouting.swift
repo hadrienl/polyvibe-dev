@@ -1,5 +1,8 @@
 import Foundation
-import UniformTypeIdentifiers
+
+#if canImport(UniformTypeIdentifiers)
+  import UniformTypeIdentifiers
+#endif
 
 /// Where a clicked link goes, as Settings › Web View say (#69, #186).
 public enum LinkDestination: String, Codable, CaseIterable, Sendable {
@@ -52,40 +55,57 @@ public enum LinkRouting {
   }
 
   private static let pageExtensions: Set<String> = ["html", "htm", "svg", "pdf"]
-  private static let pageTypes: [UTType] = [.html, .svg, .pdf, .webArchive]
+  #if canImport(UniformTypeIdentifiers)
+    private static let pageTypes: [UTType] = [.html, .svg, .pdf, .webArchive]
 
-  /// Whether the file at `url`, once its links and aliases are followed, is a page.
-  static func isPageFile(_ url: URL) -> Bool {
-    var target = url
-    // A link to a link, or an alias to a link, is followed a few steps, and refused beyond.
-    for step in 0..<8 {
-      let resolved = target.resolvingSymlinksInPath()
-      guard let values = try? resolved.resourceValues(forKeys: [.isAliasFileKey]) else {
-        // Nothing at all at the address has nothing to run. A link or an alias that leads nowhere
-        // may lead anywhere later, and is refused.
-        return step == 0
-          && (try? FileManager.default.attributesOfItem(atPath: resolved.path)) == nil
+    /// Whether the file at `url`, once its links and aliases are followed, is a page.
+    static func isPageFile(_ url: URL) -> Bool {
+      var target = url
+      // A link to a link, or an alias to a link, is followed a few steps, and refused beyond.
+      for step in 0..<8 {
+        let resolved = target.resolvingSymlinksInPath()
+        guard let values = try? resolved.resourceValues(forKeys: [.isAliasFileKey]) else {
+          // Nothing at all at the address has nothing to run. A link or an alias that leads nowhere
+          // may lead anywhere later, and is refused.
+          return step == 0
+            && (try? FileManager.default.attributesOfItem(atPath: resolved.path)) == nil
+        }
+        guard values.isAliasFile == true else { return isPageType(resolved) }
+        guard
+          let aliased = try? URL(
+            resolvingAliasFileAt: resolved, options: [.withoutUI, .withoutMounting])
+        else { return false }
+        target = aliased
       }
-      guard values.isAliasFile == true else { return isPageType(resolved) }
-      guard
-        let aliased = try? URL(
-          resolvingAliasFileAt: resolved, options: [.withoutUI, .withoutMounting])
-      else { return false }
-      target = aliased
+      return false
     }
-    return false
-  }
 
-  private static func isPageType(_ url: URL) -> Bool {
-    let keys: Set<URLResourceKey> = [
-      .contentTypeKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey,
-    ]
-    guard let values = try? url.resourceValues(forKeys: keys),
-      values.isDirectory != true, values.isPackage != true, values.isSymbolicLink != true,
-      values.isAliasFile != true, let type = values.contentType
-    else { return false }
-    return pageTypes.contains { type.conforms(to: $0) }
-  }
+    private static func isPageType(_ url: URL) -> Bool {
+      let keys: Set<URLResourceKey> = [
+        .contentTypeKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey,
+      ]
+      guard let values = try? url.resourceValues(forKeys: keys),
+        values.isDirectory != true, values.isPackage != true, values.isSymbolicLink != true,
+        values.isAliasFile != true, let type = values.contentType
+      else { return false }
+      return pageTypes.contains { type.conforms(to: $0) }
+    }
+  #else
+    /// Whether the file at `url`, once its links are followed, is a page (#484). Neither Windows
+    /// nor Linux has aliases, and neither has a type system: the file's extension says what it is,
+    /// as `FileTypeTable` writes down what the Mac's types say.
+    static func isPageFile(_ url: URL) -> Bool {
+      let resolved = url.resolvingSymlinksInPath()
+      var isDirectory: ObjCBool = false
+      guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) else {
+        // Nothing at all at the address has nothing to run. A link that leads nowhere may lead
+        // anywhere later, and is refused.
+        return (try? FileManager.default.attributesOfItem(atPath: url.path)) == nil
+      }
+      return !isDirectory.boolValue
+        && FileTypeTable.entry(forExtension: resolved.pathExtension)?.isPage == true
+    }
+  #endif
 
   public static func isMail(_ url: URL) -> Bool {
     url.scheme?.lowercased() == "mailto"
