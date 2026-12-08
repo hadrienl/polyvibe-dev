@@ -12,6 +12,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 New-Item -ItemType Directory -Force $Output | Out-Null
 
+# The window is started with Windows' own folders only on its PATH, as on a machine without Swift:
+# every DLL it loads comes from its own folder, the package published for people to try.
+$env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 "Screen: $($screen.Width) x $($screen.Height)"
 $script:failed = $false
