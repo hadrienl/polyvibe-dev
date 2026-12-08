@@ -23,6 +23,8 @@ final class CompanionModel {
   private(set) var notificationTestSentAt: Date?
   /// The Mac shown, when several — or several copies of the application — publish.
   var selectedMacID: String?
+  /// The Macs this phone removed, until the zone no longer lists them: their folds are not kept.
+  private(set) var removedMacIDs: Set<String> = []
   /// When the screen last looked at the clock: what "connected" and "seen … ago" are read against.
   private(set) var now = Date()
   private var isStarted = false
@@ -38,6 +40,12 @@ final class CompanionModel {
 
   var selectedMac: CompanionMac? {
     macs.first { $0.installationID == selectedMacID } ?? macs.max { $0.lastSeen < $1.lastSeen }
+  }
+
+  /// Whether what the list folds on this Mac is kept (#709): not once it left the list, or while
+  /// it is being removed, for its folds not to be written back after they were forgotten.
+  func keepsFolds(ofMac macID: String) -> Bool {
+    !removedMacIDs.contains(macID) && macs.contains { $0.installationID == macID }
   }
 
   var isConnected: Bool {
@@ -86,6 +94,7 @@ final class CompanionModel {
   /// What the list folded on it goes too (#709), whether it was the one shown or not.
   func remove(_ mac: CompanionMac) async {
     if selectedMacID == mac.installationID { selectedMacID = nil }
+    removedMacIDs.insert(mac.installationID)
     RemoteSessionFolds.forget(macID: mac.installationID, in: .standard)
     await sync.delete(CompanionMacRemoval.recordNames(macID: mac.installationID, among: records))
     await sync.sendChanges()
@@ -139,6 +148,12 @@ final class CompanionModel {
     }
     self.devices = devices
     latestRequest = requests.max { $0.createdAt < $1.createdAt }
+    // A Mac gone from the zone, removed from this phone or from another, takes its folds along.
+    let listedIDs = Set(macs.map(\.installationID))
+    for gone in Set(self.macs.map(\.installationID)).subtracting(listedIDs) {
+      RemoteSessionFolds.forget(macID: gone, in: .standard)
+    }
+    removedMacIDs.formIntersection(listedIDs)
     self.macs = macs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     self.sessions = sessions
     if var run = testRun {

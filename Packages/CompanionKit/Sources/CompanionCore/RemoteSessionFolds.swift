@@ -23,8 +23,9 @@ public struct RemoteSessionFolds: Codable, Equatable, Sendable {
   public var isEmpty: Bool { folders.isEmpty && coordinators.isEmpty && shownDone.isEmpty }
 
   /// Without the folders and sessions `sessions` no longer lists, for the sets not to grow without
-  /// end. `sessions` is a whole list the Mac sent: an empty one drops nothing, since a list still
-  /// to come looks the same as a Mac without sessions, which has nothing to fold anyway.
+  /// end. `sessions` must be the whole list this Mac sent, as `RemoteListOwner` tells. An empty one
+  /// drops nothing all the same: a Mac still starting may send one before it read its sessions,
+  /// and one without sessions has nothing folded to keep small.
   public func pruned(to sessions: [RemoteSession]) -> RemoteSessionFolds {
     guard !sessions.isEmpty else { return self }
     let paths = Set(sessions.map(\.folderPath))

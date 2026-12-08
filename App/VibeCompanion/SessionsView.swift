@@ -75,13 +75,14 @@ struct SessionsView: View {
       }
       .listStyle(.insetGrouped)
       .sensoryFeedback(.impact, trigger: foldTicks)
-      .onChange(of: model.selectedMac?.installationID, initial: true) { _, macID in
+      .onChange(of: foldedMacID, initial: true) { _, macID in
         foldsMacID = macID
         folds = macID.map { RemoteSessionFolds.load(macID: $0, from: .standard) } ?? .init()
         pruneFolds()
       }
       .onChange(of: folds) { _, folds in
-        if let foldsMacID { folds.save(macID: foldsMacID, to: .standard) }
+        guard let foldsMacID, model.keepsFolds(ofMac: foldsMacID) else { return }
+        folds.save(macID: foldsMacID, to: .standard)
       }
       .onChange(of: channel.sessions) { pruneFolds() }
       .navigationTitle("Polyvibe")
@@ -189,10 +190,15 @@ struct SessionsView: View {
       })
   }
 
+  /// The shown Mac, whose folds are kept: none once it is removed, and the folds held go with it.
+  private var foldedMacID: String? {
+    model.selectedMac.map(\.installationID).flatMap { model.keepsFolds(ofMac: $0) ? $0 : nil }
+  }
+
   /// Only against a list the shown Mac sent whole: one kept across a reconnection may be another
   /// Mac's.
   private func pruneFolds() {
-    guard let foldsMacID, channel.listedMacID == foldsMacID else { return }
+    guard channel.listOwner.canPrune(for: foldsMacID) else { return }
     folds = folds.pruned(to: channel.sessions)
   }
 
