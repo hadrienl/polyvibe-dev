@@ -600,3 +600,43 @@ directly for Windows; the latter shares the Narrator crash, whose cause is in sw
   #787's single-threaded-apartment fix; if not, no-go, and the swift-winui path needs that same fix.
 
 This is a recommendation; the decision, for each platform, is the user's.
+
+## Core tests required (#490)
+
+Every test target of the core — `VibeDomain`, `VibeApplication`, `VibeProcess`, `VibePersistence`,
+`VibeGit`, `VibeAgents`, `VibeEndpoints` — builds and runs on Windows and Linux, and each workflow
+has a required job for it; none is `continue-on-error`. `VibeDomainTests` and
+`VibeApplicationTests` are declared outside the Mac from now on, and run, with
+`VibeApplicationPortableTests`, in the job « VibeDomainTests, VibeApplicationTests », their text
+read from the catalogs `Scripts/compile-xcstrings.py` compiles. The Linux job installs zsh: a path
+dropped into a session is typed for it as for sh.
+
+- **Stability, at the cause:** three tests that failed now and then were fixed where the fault
+  was, never by a retry.
+  - Codex's rollout discovery took only a file created at or after the launch. Linux dates a file
+    with the kernel's coarse clock, up to a tick behind the one `Date()` reads, and Windows with
+    the system time, updated every 15.6 ms: a rollout written right after the launch could read as
+    older, and was never taken. Outside the Mac the floor is 50 ms earlier
+    (`CodexRolloutSessionDiscovery.fileClockLag`); on the Mac it is unchanged. The Codex rollout
+    tests skipped on Windows for « depending on timing » run again there.
+  - `FollowConversation` listed the folders, then asked whether a file was still awaited. A
+    transcript the CLI wrote between the two was neither listed nor awaited any more, and was left
+    to the safety pass, 60 s later. It asks first now; a test makes the file appear right after
+    the listing (Mac included: this was the time limit exceeded once in `FollowConversationTests`).
+  - `FileChangeObserverTests` bounded the observer's delay to 2 s, the criterion of #486, but
+    counted the write itself, which an antivirus can hold, and the runner's freezes. The bound is
+    now measured from the end of the write, by a wait that does not count a stall (`waited(until:)`).
+- **Paths:** `LocalPath` (VibeDomain) says what an absolute path is where the application runs,
+  as `AgentPath` did for the agents: `/…` on the Mac and Linux, a drive's root or a share on
+  Windows, `~\` from the home there too. A session's folder, a template's and an account's, Open
+  Quickly, the files of a patch and a worktree's `gitdir` go through it; `AgentPath` and
+  `ConversationEntry` call it. On the Mac it is `hasPrefix("/")`, as before. The journal's
+  recognition of paths in commands (`ResourceRecognizer`), the typing of dropped paths
+  (`ShellPath`, POSIX shells) and slash commands are left as they are: they read what a shell
+  writes, and the Windows terminal comes with #501.
+- **Ten green runs:** the ticket asked for ten consecutive green runs on `main`. `epic/winlinux`
+  reaches `main` only when the user decides it, so the ten runs are of the Windows and Linux
+  workflows on the head of the pull request (#716), each a re-run of the whole workflow, listed in
+  the pull request.
+- **Duration:** every job of both workflows ends in less than 20 minutes without a cache of
+  `.build`; none was added.

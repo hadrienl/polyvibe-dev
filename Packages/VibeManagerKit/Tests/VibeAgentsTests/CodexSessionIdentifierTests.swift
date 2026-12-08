@@ -53,13 +53,15 @@ struct CodexResumeIdentifierExtractorTests {
 
 @Suite("Codex rollout discovery")
 struct CodexRolloutSessionDiscoveryTests {
-  /// Linux keeps the birth time it reads (statx) out of reach of `setAttributes`: the tests that
-  /// order rollouts by a creation date they set run on the Mac and Windows only (#487).
+  /// Linux keeps the birth time it reads (statx) out of reach of `setAttributes`, and on Windows
+  /// swift-corelibs-foundation does not set it either: a rollout dated an hour before the launch
+  /// reads as written now (#490). The tests that order rollouts by a creation date they set run on
+  /// the Mac only.
   static let birthTimeCanBeSet: Bool = {
-    #if os(Linux)
-      false
-    #else
+    #if canImport(Darwin)
       true
+    #else
+      false
     #endif
   }()
 

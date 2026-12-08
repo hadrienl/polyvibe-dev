@@ -80,9 +80,17 @@ struct PathInsertionTests {
     #expect(typed([file("/a"), .text("see"), file("/b")]) == "/a see /b ")
   }
 
-  @Test(
-    "A shell reads back exactly the path that was typed",
-    arguments: ["/bin/sh", "/bin/zsh"])
+  /// POSIX shells: Windows has none to type into until its terminal (#501), whose shells quote
+  /// otherwise.
+  static let posixShells: [String] = {
+    #if os(Windows)
+      []
+    #else
+      ["/bin/sh", "/bin/zsh"]
+    #endif
+  }()
+
+  @Test("A shell reads back exactly the path that was typed", arguments: posixShells)
   func shellRoundTrip(shell: String) throws {
     let names = [
       "plain", "with space", "l'apostrophe", #"say "hi""#, "$HOME", "wow!", "*.png",
