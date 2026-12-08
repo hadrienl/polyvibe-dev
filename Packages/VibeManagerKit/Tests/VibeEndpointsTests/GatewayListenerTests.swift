@@ -35,6 +35,63 @@ private actor StreamingHandler: GatewayRequestHandling {
   }
 }
 
+/// Opened once, by the test.
+private actor Gate {
+  private var opened = false
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+
+  func open() {
+    opened = true
+    for waiter in waiters { waiter.resume() }
+    waiters = []
+  }
+
+  func wait() async {
+    if opened { return }
+    await withCheckedContinuation { waiters.append($0) }
+  }
+}
+
+/// Writes a first piece, waits for the gate, then a second.
+private struct GatedHandler: GatewayRequestHandling {
+  let gate: Gate
+
+  func handle(_ request: GatewayHTTPRequest, writer: any GatewayResponseWriter) async {
+    await writer.start(status: 200, headers: ["content-type": "text/event-stream"])
+    await writer.write(Data("data: first\n\n".utf8))
+    await gate.wait()
+    await writer.write(Data("data: second\n\n".utf8))
+  }
+}
+
+/// What a data task received so far, piece by piece.
+private final class ChunkReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+  private let lock = NSLock()
+  private var received = Data()
+
+  var text: String {
+    lock.lock()
+    defer { lock.unlock() }
+    return String(decoding: received, as: UTF8.self)
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    lock.lock()
+    received.append(data)
+    lock.unlock()
+  }
+
+  func wait(until condition: (String) -> Bool, seconds: Int) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(seconds)
+    while clock.now < deadline {
+      if condition(text) { return true }
+      try? await Task.sleep(for: .milliseconds(20))
+    }
+    return condition(text)
+  }
+}
+
 /// The listener under the gateway's HTTP, on every platform (#489): `Network.framework` on the Mac,
 /// sockets on Windows and Linux.
 @Suite("The gateway's listener", .serialized)
@@ -69,6 +126,27 @@ struct GatewayListenerTests {
     #expect(request.path == "/s/token/v1/messages")
     #expect(request.query == "beta=true")
     #expect(request.body == Data(#"{"stream":true}"#.utf8))
+  }
+
+  @Test("Each piece of an answer reaches the harness before the next is written")
+  func streamsPieceByPiece() async throws {
+    let gate = Gate()
+    let server = try GatewayHTTPServer(port: 0, handler: GatedHandler(gate: gate))
+    let port = try await server.start()
+    defer { server.stop() }
+    let url = try #require(URL(string: "http://127.0.0.1:\(port)/"))
+    let receiver = ChunkReceiver()
+    let session = URLSession(
+      configuration: .ephemeral, delegate: receiver, delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    session.dataTask(with: post(url, body: "{}")).resume()
+    // The second piece is written only once the first has arrived: an answer held back until the
+    // end would never get here.
+    let first = await receiver.wait(until: { $0.contains("data: first") }, seconds: 10)
+    #expect(first, "the first piece did not arrive before the answer ended")
+    #expect(!receiver.text.contains("data: second"))
+    await gate.open()
+    #expect(await receiver.wait(until: { $0.contains("data: second") }, seconds: 10))
   }
 
   @Test("Listening on 127.0.0.1 only: the machine's other addresses and ::1 are refused")
@@ -111,9 +189,14 @@ struct GatewayListenerTests {
         #endif
       }
     }
-    // Nor on IPv6's loopback, which the listener never binds.
+    // Nor on IPv6's loopback, which the listener never binds: refused there too, or absent.
     let ipv6 = try #require(URL(string: "http://[::1]:\(port)/"))
-    await #expect(throws: (any Error).self) { _ = try await session.data(for: post(ipv6, body: "{}")) }
+    do {
+      _ = try await session.data(for: post(ipv6, body: "{}"))
+      Issue.record("the gateway answered on ::1")
+    } catch let error as URLError {
+      #expect(error.code == .cannotConnectToHost, "::1: \(error.code)")
+    }
   }
 
   @Test("Stopped after serving, its port can be listened on again at once")
@@ -188,7 +271,7 @@ struct GatewayListenerTests {
     private let done = DispatchSemaphore(value: 0)
 
     init() throws {
-      socket = try GatewaySocket.listen(address: GatewaySocket.anyAddress, port: 0)
+      socket = try GatewaySocket.listenOnEveryInterfaceForTests(port: 0)
       port = try GatewaySocket.localPort(socket)
       let thread = Thread { [self] in
         defer { done.signal() }

@@ -18,10 +18,14 @@ protocol GatewayListener: Sendable {
 /// One accepted connection.
 protocol GatewayChannel: Sendable {
   /// Called once, when the connection fails or the peer resets it: the turn it carries is
-  /// cancelled. Set before `start()`.
+  /// cancelled. A failure before the action is set runs it as soon as it is.
   var failed: GatewayFailureSignal { get }
 
   func start()
+
+  /// How long the whole request may take to arrive, from `start()`; `nil` for no limit, as on the
+  /// Mac, where no thread is held per connection.
+  var requestDeadline: Duration? { get }
 
   /// The next bytes, at most `maximumLength`; `nil` once the peer closed or the connection failed.
   func receive(maximumLength: Int) async -> Data?
@@ -77,10 +81,19 @@ enum GatewayConnection {
     GatewayHTTPServer.maximumRequestBytes + 8 * 1_024 * 1_024
 
   static func serve(_ channel: any GatewayChannel, handler: any GatewayRequestHandling) {
+    // Started first: its reads are asked for once the connection runs, as before #489.
+    channel.start()
+    let clock = ContinuousClock()
+    let deadline = channel.requestDeadline.map { clock.now + $0 }
     let handling = Task {
       var buffer = Data()
       while true {
         guard let data = await channel.receive(maximumLength: 256 * 1_024) else {
+          channel.cancel()
+          return
+        }
+        // A client that trickles its request does not keep its thread past the deadline.
+        if let deadline, clock.now > deadline {
           channel.cancel()
           return
         }
@@ -109,7 +122,6 @@ enum GatewayConnection {
     // A harness that goes away — Escape in Claude Code, its own timeout — cancels the turn it
     // asked for: the gateway stops reading the endpoint, and stops paying for its tokens.
     channel.failed.set { handling.cancel() }
-    channel.start()
   }
 
   private static func reject(_ channel: any GatewayChannel, status: Int) async {

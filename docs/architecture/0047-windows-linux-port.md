@@ -311,7 +311,9 @@ not change: it keeps `Network.framework`.
   block, as in « Processes »); a harness that reads slowly holds that thread, which slows the
   reading of the endpoint, as on the Mac.
 - **Bounds, beyond the Mac's:** at most 256 connections at once, a further one closed as soon as
-  accepted; a request that stops arriving for 120 s is dropped (`SO_RCVTIMEO`); writes have no time
+  accepted; a request is dropped once it has taken 120 s to arrive, or a read
+  waited that long (`SO_RCVTIMEO`), so a client that trickles bytes does not keep its thread; an
+  `accept` that fails — descriptors run out — waits a tick before the next, rather than spin; writes have no time
   limit, as on the Mac. On every platform, the Mac included, the bytes buffered before a request
   parses are capped at 72 MiB (64 MiB of body and its framing) and answered 413: chunk extensions
   without end grew the buffer without bound before.
@@ -323,13 +325,17 @@ not change: it keeps `Network.framework`.
   Mac as elsewhere. `TCP_NODELAY` is set on accepted sockets: a stream is made of small writes.
 - **The service:** `gateway.lock` is held with `flock` on the Mac and Linux and `LockFileEx` on
   Windows (`GatewayLock`), the process number comes from `ProcessInfo`, and `routes.json` replaces
-  its previous version by `MoveFileExW` on Windows, where swift-corelibs-foundation does not
+  its previous version by `MoveFileExW` on Windows (tried again a few times when a reader or an
+  antivirus holds a file a moment), where swift-corelibs-foundation does not
   implement `replaceItemAt` at all, and by `rename` on Linux, where it replaces only a file that
   exists (#487 had seen only the latter).
   On Windows the gateway's folder keeps the ACL it inherits from the user's profile; the
   owner-only ACL of the data folder is #488's.
 - **Tests:** `VibeEndpointsTests` runs on the three platforms, none skipped. `GatewayListenerTests`
-  checks on each one, through the real listener: a stream answered whole; a connection by every
+  checks on each one, through the real listener: a stream answered whole; each piece of an answer
+  received before the next is written; JSON booleans read as booleans and small integers as
+  numbers, which outside Apple's platforms is told by `NSNumber.objCType`, there being no
+  `CFBoolean`; a connection by every
   other IPv4 address of the machine refused with a reset (`cannotConnectToHost`, not a timeout a
   firewall could explain), and one to `::1`. On Windows, whose firewall drops what reaches a closed
   port rather than reset it, such a connection times out on the runner; there a timeout counts only

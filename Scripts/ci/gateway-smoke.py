@@ -6,12 +6,15 @@ the system's own `curl` in front of it.
 Behind the gateway, `stub-model-api.py` stands for a Responses endpoint on 127.0.0.1: no account,
 no secret. It checks, and fails on the first that does not hold:
 
-1. `curl` receives a Messages stream, translated from the stub's Responses stream, as Claude Code
-   would, with `--no-buffer`, its events as they arrive;
+1. `curl` receives the Messages stream the gateway translates from the stub's Responses stream,
+   as Claude Code would ask for it. The stub writes its stream at once: that each piece reaches
+   the harness before the next is written is proven by `GatewayListenerTests`, not here;
 2. a connection to the gateway's port by another address of this machine — the one another machine
-   would reach it by — does not open: refused (curl exit code 7) on Linux; on Windows, whose
+   would reach it by — does not open: refused (curl exit code 7) on Linux. On Windows, whose
    firewall drops it, refused or timed out (28) while a listener on every interface answers by
-   that same address; one to `::1` is refused;
+   that same address; that listener is Python, and the firewall's rules go by program, so on
+   Windows the proof is `GatewayListenerTests`, whose control runs in the same process. One to
+   `::1` is refused;
 3. the gateway killed, a new one listens on the same port at once, and serves.
 """
 

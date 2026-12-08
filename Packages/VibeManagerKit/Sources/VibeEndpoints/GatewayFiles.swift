@@ -261,13 +261,22 @@ enum GatewayFiles {
         throw CocoaError(.fileWriteInvalidFileName, userInfo: [NSFilePathErrorKey: destination.path])
       }
       #if os(Windows)
-        // Replacing the destination, and returning once the move is on disk.
-        let moved = source.withCString(encodedAs: UTF16.self) { from in
-          target.withCString(encodedAs: UTF16.self) { to in
-            MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        // Replacing the destination, and returning once the move is on disk. A reader or an
+        // antivirus holding either file a moment refuses it: tried again a few times.
+        var moved = false
+        var error = 0
+        for attempt in 0..<5 {
+          moved = source.withCString(encodedAs: UTF16.self) { from in
+            target.withCString(encodedAs: UTF16.self) { to in
+              MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            }
           }
+          error = Int(GetLastError())
+          guard !moved, error == Int(ERROR_ACCESS_DENIED) || error == Int(ERROR_SHARING_VIOLATION),
+            attempt < 4
+          else { break }
+          Thread.sleep(forTimeInterval: 0.02)
         }
-        let error = Int(GetLastError())
       #else
         let moved = rename(source, target) == 0
         let error = Int(errno)

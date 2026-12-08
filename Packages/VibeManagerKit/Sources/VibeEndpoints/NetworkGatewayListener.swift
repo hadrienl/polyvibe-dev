@@ -79,6 +79,7 @@
     private let connection: NWConnection
     private let queue: DispatchQueue
     let failed = GatewayFailureSignal()
+    let requestDeadline: Duration? = nil
 
     init(connection: NWConnection, queue: DispatchQueue) {
       self.connection = connection

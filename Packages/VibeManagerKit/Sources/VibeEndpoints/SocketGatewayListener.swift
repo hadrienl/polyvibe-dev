@@ -48,7 +48,7 @@
       }
       guard let done = register(listening) else {
         GatewaySocket.close(listening)
-        throw GatewayHTTPServer.ServerError.couldNotListen("already started")
+        throw GatewayHTTPServer.ServerError.couldNotListen("already started or stopped")
       }
       let connections = self.connections
       let thread = Thread { [weak self] in
@@ -60,7 +60,12 @@
           guard GatewaySocket.waitReadable(listening, milliseconds: Self.acceptTick) else {
             continue
           }
-          guard let accepted = GatewaySocket.accept(listening) else { continue }
+          guard let accepted = GatewaySocket.accept(listening) else {
+            // Out of descriptors, say: the connection stays queued and the socket readable, so
+            // wait a tick rather than spin.
+            Thread.sleep(forTimeInterval: Double(Self.acceptTick) / 1_000)
+            continue
+          }
           guard connections.enter(limit: Self.maximumConnections) else {
             GatewaySocket.close(accepted)
             continue
@@ -95,14 +100,12 @@
     /// once.
     func stop() {
       lock.lock()
-      guard !stopping else {
-        lock.unlock()
-        return
-      }
       stopping = true
       let done = acceptorDone
       lock.unlock()
+      // Every caller waits, a second one too; the semaphore is signalled again for the next.
       done?.wait()
+      done?.signal()
     }
   }
 
@@ -133,6 +136,8 @@
     static let requestIdleSeconds = 120
 
     let failed = GatewayFailureSignal()
+    /// Each read waits at most `requestIdleSeconds`; the whole request, at most as long.
+    let requestDeadline: Duration? = .seconds(requestIdleSeconds)
     private let socket: GatewaySocket.Handle
     private let connections: ConnectionCount
     private let condition = NSCondition()
@@ -264,12 +269,16 @@
       try listen(address: loopback, port: port)
     }
 
-    /// Every interface, in host order: for the test that tells a refused connection from a
-    /// firewall, never for the gateway.
-    static let anyAddress: UInt32 = 0
+    #if DEBUG
+      /// Every interface, for the test that tells a refused connection from a firewall (#489).
+      /// Debug builds only: the gateway never listens there.
+      static func listenOnEveryInterfaceForTests(port: UInt16) throws -> Handle {
+        try listen(address: 0, port: port)
+      }
+    #endif
 
     /// A listening socket on `address:port`, `address` in host order.
-    static func listen(address host: UInt32, port: UInt16) throws -> Handle {
+    private static func listen(address host: UInt32, port: UInt16) throws -> Handle {
       func failure(_ step: String) -> GatewayHTTPServer.ServerError {
         .couldNotListen("\(step): \(lastError())")
       }
