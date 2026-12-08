@@ -148,14 +148,16 @@
   extension View {
     /// Adwaita's `card`: the raised, rounded box GNOME draws a message in.
     func proofCard() -> some View {
-      inspect { widget in gtk_widget_add_css_class(widget.widgetPointer, "card") }
+      inspect(.afterUpdate) { widget in gtk_widget_add_css_class(widget.widgetPointer, "card") }
     }
   }
 
   extension SwiftCrossUI.Button {
     /// Adwaita's `suggested-action`: the accent-coloured button of the main action.
     func proofSuggestedAction() -> some View {
-      inspect { button in gtk_widget_add_css_class(button.widgetPointer, "suggested-action") }
+      inspect(.afterUpdate) { button in
+        gtk_widget_add_css_class(button.widgetPointer, "suggested-action")
+      }
     }
   }
 #endif

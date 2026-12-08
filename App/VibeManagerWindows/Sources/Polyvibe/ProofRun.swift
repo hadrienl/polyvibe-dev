@@ -274,7 +274,10 @@ private final class ProofDriver: @unchecked Sendable {
       while !reached && Date() < deadline {
         let poll = onMain { self.run.windowSize }
         latencies.append(poll.latency)
-        reached = poll.value == WindowSize(width: size.width, height: size.height)
+        // Within a frame's border: GTK counts its client-side frame in a window's default size
+        // but not in its width, which is a few pixels less.
+        reached =
+          abs(poll.value.width - size.width) <= 16 && abs(poll.value.height - size.height) <= 16
         if !reached { Thread.sleep(forTimeInterval: 0.005) }
       }
       let applied = onMain { self.run.now }.value
