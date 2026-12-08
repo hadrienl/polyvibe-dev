@@ -2,6 +2,10 @@ import Foundation
 import VibeApplication
 import VibeProcess
 
+#if os(Windows)
+  import WinSDK
+#endif
+
 /// Runs the system's `git`, with an array of arguments and never through a shell.
 ///
 /// Every command it is asked for is plumbing — `rev-parse`, `reflog`, `status --porcelain -z` —
@@ -34,9 +38,52 @@ public struct ProcessGitCommandRunner: GitCommandRunner {
     self.inherited = inherited
   }
 
-  public static let defaultCandidates = [
-    "/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git",
-  ]
+  #if os(macOS)
+    public static let defaultCandidates = [
+      "/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git",
+    ]
+  #else
+    /// Windows and Linux (#486): the `git` of the `PATH`, as a shell would find it, then where
+    /// Git for Windows or the distribution installs it. Only absolute folders of the `PATH` are
+    /// read: a relative one would find a `git` planted in whatever folder Git is run from.
+    public static var defaultCandidates: [String] {
+      candidates(path: pathVariable(in: ProcessInfo.processInfo.environment))
+    }
+
+    static func candidates(path: String?) -> [String] {
+      #if os(Windows)
+        let (separator, name) = (";", "git.exe")
+        let fallbacks = [#"C:\Program Files\Git\cmd\git.exe"#]
+        func isAbsolute(_ folder: String) -> Bool {
+          let scalars = Array(folder.unicodeScalars)
+          return folder.hasPrefix(#"\\"#)
+            || (scalars.count >= 3 && scalars[1] == ":" && (scalars[2] == "\\" || scalars[2] == "/"))
+        }
+      #else
+        let (separator, name) = (":", "git")
+        let fallbacks = ["/usr/bin/git", "/usr/local/bin/git"]
+        func isAbsolute(_ folder: String) -> Bool { folder.hasPrefix("/") }
+      #endif
+      var found: [String] = []
+      for folder in (path ?? "").components(separatedBy: separator) {
+        // `PATH` entries may be quoted on Windows, around a folder with a `;`.
+        let folder = folder.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        guard !folder.isEmpty, isAbsolute(folder) else { continue }
+        let candidate = DirectorySnapshot.joined(folder, name)
+        if !found.contains(candidate) { found.append(candidate) }
+      }
+      return found + fallbacks.filter { !found.contains($0) }
+    }
+  #endif
+
+  /// `PATH`, which Windows spells `Path` and reads without regard to case.
+  static func pathVariable(in environment: [String: String]) -> String? {
+    #if os(Windows)
+      environment.first { $0.key.uppercased() == "PATH" }?.value
+    #else
+      environment["PATH"]
+    #endif
+  }
 
   /// Passed before every command. `core.fsmonitor` names a program Git runs to learn what changed,
   /// and `core.hooksPath` a folder of programs it runs around some commands: both are read from a
@@ -106,7 +153,7 @@ public struct ProcessGitCommandRunner: GitCommandRunner {
       diagnostics.record(
         .git, .error, "git.launchFailed",
         ["verb": .token(Self.verb(of: arguments)), "errno": .code(code)])
-      throw GitUnavailable.failedToStart(String(cString: strerror(code)))
+      throw GitUnavailable.failedToStart(Self.launchFailure(code))
     }
     note(result, arguments: arguments, directory: directory, duration: .now - startedAt)
 
@@ -196,14 +243,41 @@ public struct ProcessGitCommandRunner: GitCommandRunner {
       ])
   }
 
+  /// Why `git` could not be started: `errno` on the Mac and Linux, `GetLastError` on Windows.
+  static func launchFailure(_ code: Int32) -> String {
+    #if os(Windows)
+      var buffer = [UInt16](repeating: 0, count: 512)
+      let length = FormatMessageW(
+        DWORD(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS), nil,
+        DWORD(bitPattern: code), 0, &buffer, DWORD(buffer.count), nil)
+      let message = String(decoding: buffer[0..<Int(length)], as: UTF16.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      return message.isEmpty ? "\(code)" : message
+    #else
+      return String(cString: strerror(code))
+    #endif
+  }
+
   static func environment(
     inheriting inherited: [String: String] = ProcessInfo.processInfo.environment
   ) -> [String: String] {
-    let kept: Set<String> = ["HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK"]
-    var environment = inherited.filter { kept.contains($0.key) }
-    if environment["PATH"]?.isEmpty ?? true {
-      environment["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    }
+    #if os(Windows)
+      // Windows reads its variables without regard to case, and Git for Windows needs more of
+      // them than a Mac: where the system is (`SystemRoot`), and where the user's home and
+      // temporary folders are, which `HOME` alone does not say there.
+      let kept: Set<String> = [
+        "HOME", "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "USERPROFILE",
+        "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "TEMP", "TMP",
+        "USERNAME", "SSH_AUTH_SOCK",
+      ]
+      var environment = inherited.filter { kept.contains($0.key.uppercased()) }
+    #else
+      let kept: Set<String> = ["HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK"]
+      var environment = inherited.filter { kept.contains($0.key) }
+      if environment["PATH"]?.isEmpty ?? true {
+        environment["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+      }
+    #endif
     // English, whatever the user's language: `RepositoryStatusIssue.classify` recognises a problem
     // by Git's own words, which it would not find translated.
     environment["LANG"] = "en_US.UTF-8"
@@ -243,30 +317,44 @@ actor GitExecutable {
   }
 
   private static func locate(_ candidates: [String]) async -> Result<String, GitUnavailable> {
-    let manager = FileManager.default
     var sawStub = false
-    for candidate in candidates where manager.isExecutableFile(atPath: candidate) {
-      if candidate == "/usr/bin/git", await !developerToolsInstalled() {
-        sawStub = true
-        continue
-      }
+    for candidate in candidates where isExecutable(candidate) {
+      #if os(macOS)
+        if candidate == "/usr/bin/git", await !developerToolsInstalled() {
+          sawStub = true
+          continue
+        }
+      #endif
       return .success(candidate)
     }
     return .failure(sawStub ? .commandLineToolsMissing : .notInstalled)
   }
 
-  /// `xcode-select -p` answers at once, from a file; five seconds is for a Mac under load. One
-  /// that does not answer counts as no tools, and is asked again on the next look.
-  private static func developerToolsInstalled() async -> Bool {
-    let result = try? await BoundedProcess.run(
-      BoundedProcessRequest(
-        executablePath: "/usr/bin/xcode-select",
-        arguments: ["-p"],
-        environment: ProcessGitCommandRunner.environment(),
-        timeout: .seconds(5),
-        outputByteLimit: 4096
-      )
-    )
-    return result?.termination == .exited(0)
+  /// Windows has no execute permission: a file there runs by its extension.
+  private static func isExecutable(_ path: String) -> Bool {
+    #if os(Windows)
+      var isDirectory: ObjCBool = false
+      return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+        && !isDirectory.boolValue
+    #else
+      return FileManager.default.isExecutableFile(atPath: path)
+    #endif
   }
+
+  #if os(macOS)
+    /// `xcode-select -p` answers at once, from a file; five seconds is for a Mac under load. One
+    /// that does not answer counts as no tools, and is asked again on the next look.
+    private static func developerToolsInstalled() async -> Bool {
+      let result = try? await BoundedProcess.run(
+        BoundedProcessRequest(
+          executablePath: "/usr/bin/xcode-select",
+          arguments: ["-p"],
+          environment: ProcessGitCommandRunner.environment(),
+          timeout: .seconds(5),
+          outputByteLimit: 4096
+        )
+      )
+      return result?.termination == .exited(0)
+    }
+  #endif
 }
