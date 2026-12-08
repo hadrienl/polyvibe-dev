@@ -39,9 +39,7 @@ jobs:
       # GTK 4, WebKitGTK 6.0 and libsecret: the interface (#491), the web view (#506) and the
       # secrets (#488) link against them.
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -66,9 +64,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends python3 libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -104,9 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends python3 zsh git libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh python3 zsh git libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -135,9 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -166,9 +158,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Claude Code and Codex in nvm
         shell: bash
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends curl ca-certificates git xz-utils libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh curl ca-certificates git xz-utils libsecret-1-dev pkg-config
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
           curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
@@ -225,9 +215,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
       - name: A user who is not root
         run: |
           useradd --create-home tester
@@ -255,9 +243,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends curl python3 libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh curl python3 libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -289,9 +275,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config gnome-keyring dbus-daemon procps unzip python3
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config gnome-keyring dbus-daemon procps unzip python3
       - name: A user who is not root
         run: |
           useradd --create-home tester

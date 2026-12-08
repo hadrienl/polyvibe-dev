@@ -651,7 +651,11 @@ dropped into a session is typed for it as for sh.
 - **Ten green runs:** the ticket asked for ten consecutive green runs on `main`. `epic/winlinux`
   reaches `main` only when the user decides it, so the ten runs are of the Windows and Linux
   workflows on the head of the pull request (#716), each a re-run of the whole workflow, listed in
-  the pull request.
+  the pull request. The first count stopped on no test: an Ubuntu mirror listed a package whose
+  file it no longer served (« 404 Not Found »). Every Linux job now installs its packages through
+  `Scripts/ci/apt-install.sh`, which fetches the index again and tries again, three times at most,
+  when a package is missing, and stops at once on any other failure. `interface-proof.yml` (#491)
+  still calls apt directly.
 - **Duration:** every job of both workflows ends in less than 20 minutes without a cache of
   `.build`; none was added.
 - **Tests skipped, and why.** Counted in `@Test` functions, a parameterised test once; a test that
