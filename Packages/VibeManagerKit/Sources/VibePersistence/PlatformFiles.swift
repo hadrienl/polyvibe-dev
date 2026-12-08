@@ -10,11 +10,13 @@ import Foundation
 
 /// The few file operations whose system call differs between the Mac, Linux and Windows (#488).
 ///
-/// The Mac and Linux keep the calls the stores always made; Windows gets the ones that do the same
-/// there. swift-corelibs-foundation does not implement `replaceItemAt` on Windows, and the C
-/// runtime's `rename` refuses to replace a file that exists.
+/// The Mac keeps the calls the stores always made; Linux and Windows get the ones that do the same
+/// there. swift-corelibs-foundation does not implement `replaceItemAt` on Windows, and only
+/// replaces a file that exists on Linux; the C runtime's `rename` refuses to replace a file that
+/// exists on Windows.
 enum PlatformFiles {
-  /// Puts `temporary` in the place of `destination`, which exists: a crash leaves one or the other.
+  /// Puts `temporary` in the place of `destination`, whether it exists yet or not: a crash leaves
+  /// one or the other.
   static func replace(_ destination: URL, with temporary: URL) throws {
     #if os(Windows)
       // `ReplaceFileW` keeps the destination's security descriptor, as the Mac keeps its mode. It
@@ -33,8 +35,19 @@ enum PlatformFiles {
             NSUnderlyingErrorKey: NSError(domain: "Win32", code: Int(GetLastError())),
           ])
       }
-    #else
+    #elseif canImport(Darwin)
       _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
+    #else
+      // swift-corelibs-foundation's `replaceItemAt` only replaces a file that exists (#487):
+      // `rename` does both, atomically, as the Mac's call does.
+      guard rename(temporary.path, to: destination.path) else {
+        throw CocoaError(
+          .fileWriteUnknown,
+          userInfo: [
+            NSFilePathErrorKey: destination.path,
+            NSUnderlyingErrorKey: POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO),
+          ])
+      }
     #endif
   }
 

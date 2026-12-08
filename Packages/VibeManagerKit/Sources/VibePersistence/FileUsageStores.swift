@@ -112,21 +112,24 @@ public actor FileUsageLedger: UsageLedger {
     var line = try UsageStorage.encoder().encode(LedgerLine(event))
     line.append(UInt8(ascii: "\n"))
     let url = journalURL(for: event.date)
-    let descriptor = open(url.path, O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
-    guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-    defer { close(descriptor) }
+    guard let file = AppendOnlyFile.open(url) else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+    defer { file.close() }
     // A last line a crash cut short is ended first: written after it, this one would be lost
     // with it.
-    var info = stat()
-    var last: UInt8 = 0
-    if fstat(descriptor, &info) == 0, info.st_size > 0,
-      pread(descriptor, &last, 1, info.st_size - 1) == 1, last != UInt8(ascii: "\n")
-    {
-      line.insert(UInt8(ascii: "\n"), at: line.startIndex)
+    if let size = file.sizeAndBirth()?.size, size > 0, let reader = FollowedFile.open(url) {
+      defer { reader.close() }
+      var last: UInt8 = 0
+      let read = withUnsafeMutableBytes(of: &last) { reader.read(into: $0, at: UInt64(size - 1)) }
+      if read == 1, last != UInt8(ascii: "\n") {
+        line.insert(UInt8(ascii: "\n"), at: line.startIndex)
+      }
     }
-    let written = line.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
-    guard written == line.count else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-    fsync(descriptor)
+    guard file.append(line) == line.count else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+    file.synchronize()
   }
 
   public func events() throws -> [UsageLedgerEvent] {
@@ -154,18 +157,25 @@ public actor FileUsageLedger: UsageLedger {
   private func follow(_ url: URL, from known: ReadFile?, decoder: JSONDecoder)
     -> (ReadFile, tail: UsageLedgerEvent?)?
   {
-    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-    defer { try? handle.close() }
-    var info = stat()
-    guard fstat(handle.fileDescriptor, &info) == 0 else { return nil }
-    let inode = UInt64(info.st_ino)
-    let size = UInt64(max(info.st_size, 0))
+    guard let handle = FollowedFile.open(url) else { return nil }
+    defer { handle.close() }
+    guard let (inode, size) = handle.identityAndSize() else { return nil }
     var file = ReadFile(inode: inode, offset: 0, events: [])
     if let known, known.inode == inode, known.offset <= size { file = known }
     guard file.offset < size else { return (file, nil) }
-    guard (try? handle.seek(toOffset: file.offset)) != nil,
-      let data = try? handle.readToEnd()
-    else { return nil }
+    var data = Data(count: Int(size - file.offset))
+    let count = data.withUnsafeMutableBytes { buffer in
+      var filled = 0
+      while filled < buffer.count {
+        let read = handle.read(
+          into: UnsafeMutableRawBufferPointer(rebasing: buffer[filled...]),
+          at: file.offset + UInt64(filled))
+        guard read > 0 else { break }
+        filled += read
+      }
+      return filled
+    }
+    data.count = count
     let newline = UInt8(ascii: "\n")
     let complete = data.lastIndex(of: newline).map { data.index(after: $0) } ?? data.startIndex
     for line in data[data.startIndex..<complete].split(separator: newline) {

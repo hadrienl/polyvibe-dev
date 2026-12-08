@@ -147,7 +147,7 @@ public actor FileArchiveRuleStore: ArchiveRuleStore {
 
   /// A rule, its state spelled out: a state written by a later version reads as paused.
   private struct Rule: Codable {
-    let id: UUID
+    let id: Foundation.UUID
     let text: String
     let state: String
     let sentence: String

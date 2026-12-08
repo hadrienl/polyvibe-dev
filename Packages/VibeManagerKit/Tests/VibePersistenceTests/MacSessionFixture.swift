@@ -25,6 +25,7 @@ enum MacSessionFixture {
       startedAt: created,
       repositories: [
         RepositoryContext(
+          id: RepositoryID(rawValue: uuid("DF664E6F-00BB-4A3A-B590-8A19729E64EB")),
           path: "/Users/someone/Projects/polyvibe",
           git: GitSnapshot(
             repositoryRootPath: "/Users/someone/Projects/polyvibe",

@@ -36352,7 +36352,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun service de secrets ne répond sur cet ordinateur : les secrets ne sont gardés que jusqu’à ce que Polyvibe quitte, et jamais écrits sur le disque."
+            "value" : "Aucun service de secrets ne répond sur cet ordinateur : les secrets ne sont gardés que jusqu’à ce que Polyvibe quitte, et jamais écrits sur le disque."
           }
         },
         "hi" : {

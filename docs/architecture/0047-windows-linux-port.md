@@ -363,14 +363,16 @@ system calls under them, and where the secrets go, differ.
   diagnostics go to `Logs` in the data folder on Windows, and to the same name in
   `$XDG_STATE_HOME`, `~/.local/state` by default, on Linux; the Mac keeps
   `~/Library/Logs/Vibe Manager`. Nothing in `VibePersistence` writes a cache.
-- **Format:** the files are the Mac's, byte for byte. `Tests/VibePersistenceTests/Fixtures/mac-sessions.json`
-  was written on a Mac by `FileSessionRepository`, and is read back on Windows and Linux.
+- **Format:** the files are the Mac's, byte for byte.
+  `Tests/VibePersistenceTests/Fixtures/mac-sessions.json` was written on a Mac by `FileSessionRepository`, and is read back on Windows and Linux.
 - **Writing:** a store still writes a temporary file and puts it in place. swift-corelibs-foundation
   does not implement `replaceItemAt` on Windows (it stops the process), and the C runtime's
   `rename` refuses an existing destination: `PlatformFiles` uses `ReplaceFileW` there, which keeps
   the destination's access list, then `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` and
   `MOVEFILE_WRITE_THROUGH` if a reader holds the file without sharing its deletion. The session
-  store's backup is a copy on Windows, which has no `link`. Linux keeps the Mac's calls.
+  store's backup is a copy on Windows, which has no `link`. On Linux, where
+  swift-corelibs-foundation's `replaceItemAt` only replaces a file that exists (found by #487), it
+  is `rename`, atomic there too.
 - **Locks and appends:** the archive rules' lock is `LockFileEx` on Windows, `flock` elsewhere. The
   diagnostics log is one file per process: on Windows a handle opened for appending alone
   (`FILE_APPEND_DATA`), which writes at the end whatever its position, so no lock is needed. A log

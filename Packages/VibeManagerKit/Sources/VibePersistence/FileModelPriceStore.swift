@@ -93,30 +93,108 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
     configuration.timeoutIntervalForRequest = requestTimeout
     configuration.timeoutIntervalForResource = resourceTimeout
     if let protocolClasses { configuration.protocolClasses = protocolClasses }
-    let session = URLSession(configuration: configuration)
-    defer { session.invalidateAndCancel() }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     request.httpMethod = "GET"
     request.setValue("VibeManager", forHTTPHeaderField: "User-Agent")
     // Left out, it would be filled with the user's languages.
     request.setValue("en", forHTTPHeaderField: "Accept-Language")
-    let (bytes, response) = try await session.bytes(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200,
-      response.expectedContentLength <= Int64(maximumSize)
-    else { throw ModelPriceListError.unexpectedResponse }
-    // Read as it comes, and given up past the limit rather than held whole in memory.
-    var data = Data()
-    var chunk = [UInt8]()
-    chunk.reserveCapacity(64 * 1024)
-    for try await byte in bytes {
-      chunk.append(byte)
-      guard chunk.count == chunk.capacity else { continue }
+    #if canImport(Darwin)
+      let session = URLSession(configuration: configuration)
+      defer { session.invalidateAndCancel() }
+      let (bytes, response) = try await session.bytes(for: request)
+      guard (response as? HTTPURLResponse)?.statusCode == 200,
+        response.expectedContentLength <= Int64(maximumSize)
+      else { throw ModelPriceListError.unexpectedResponse }
+      // Read as it comes, and given up past the limit rather than held whole in memory.
+      var data = Data()
+      var chunk = [UInt8]()
+      chunk.reserveCapacity(64 * 1024)
+      for try await byte in bytes {
+        chunk.append(byte)
+        guard chunk.count == chunk.capacity else { continue }
+        data.append(contentsOf: chunk)
+        chunk.removeAll(keepingCapacity: true)
+        if data.count > maximumSize { throw ModelPriceListError.unexpectedResponse }
+      }
       data.append(contentsOf: chunk)
-      chunk.removeAll(keepingCapacity: true)
-      if data.count > maximumSize { throw ModelPriceListError.unexpectedResponse }
-    }
-    data.append(contentsOf: chunk)
+    #else
+      // FoundationNetworking has no `bytes(for:)` (#488): a delegate gathers the body and cancels
+      // the transfer as soon as it passes the limit.
+      guard
+        let (data, response) = try await BoundedDownload.fetch(
+          request, configuration: configuration, limit: maximumSize),
+        response.statusCode == 200
+      else { throw ModelPriceListError.unexpectedResponse }
+    #endif
     guard data.count <= maximumSize else { throw ModelPriceListError.unexpectedResponse }
     return data
   }
 }
+
+#if !canImport(Darwin)
+  /// A body gathered by a delegate, the transfer cancelled once it passes `limit` bytes: `nil` then,
+  /// or when the response announces more, or is not HTTP.
+  final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let limit: Int
+    private let lock = NSLock()
+    private var data = Data()
+    private var exceeded = false
+    private var continuation: CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?
+
+    private init(limit: Int) {
+      self.limit = limit
+    }
+
+    static func fetch(
+      _ request: URLRequest, configuration: URLSessionConfiguration, limit: Int
+    ) async throws -> (Data, HTTPURLResponse)? {
+      let download = BoundedDownload(limit: limit)
+      let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
+      defer { session.invalidateAndCancel() }
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          download.lock.withLock { download.continuation = continuation }
+          session.dataTask(with: request).resume()
+        }
+      } onCancel: {
+        session.invalidateAndCancel()
+      }
+    }
+
+    func urlSession(
+      _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+      completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+      let tooLarge = response.expectedContentLength > Int64(limit)
+      if tooLarge { lock.withLock { exceeded = true } }
+      completionHandler(tooLarge ? .cancel : .allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+      let over = lock.withLock {
+        guard !exceeded else { return true }
+        self.data.append(data)
+        exceeded = self.data.count > limit
+        if exceeded { self.data = Data() }
+        return exceeded
+      }
+      if over { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+      let (continuation, data, exceeded) = lock.withLock {
+        defer { self.continuation = nil }
+        return (self.continuation, self.data, self.exceeded)
+      }
+      if exceeded {
+        continuation?.resume(returning: nil)
+      } else if let error {
+        continuation?.resume(throwing: error)
+      } else if let response = task.response as? HTTPURLResponse {
+        continuation?.resume(returning: (data, response))
+      } else {
+        continuation?.resume(returning: nil)
+      }
+    }
+  }
+#endif
