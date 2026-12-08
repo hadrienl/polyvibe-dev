@@ -62,7 +62,7 @@ def start_gateway(binary, endpoint, port):
     if not line.startswith("ANTHROPIC_BASE_URL="):
         process.kill()
         fail(f"the gateway did not start on port {port}: {line!r} {process.stderr.read()!r}")
-    fields = dict(part.split("=", 1) for part in line.split())
+    fields = {key: value for key, value in (part.split("=", 1) for part in line.split())}
     return process, fields["ANTHROPIC_BASE_URL"], fields["ANTHROPIC_AUTH_TOKEN"]
 
 
@@ -126,7 +126,8 @@ def main():
     stub_port = free_port()
     server = ThreadingHTTPServer(("127.0.0.1", stub_port), stub.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    endpoint = f"http://127.0.0.1:{stub_port}/v1"
+    # Plain HTTP on the loopback, as the gateway speaks to the agents: nothing leaves the machine.
+    endpoint = f"http://127.0.0.1:{stub_port}/v1"  # NOSONAR
 
     port = free_port()
     process, base, token = start_gateway(binary, endpoint, port)
