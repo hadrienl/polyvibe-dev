@@ -67,6 +67,58 @@ public final class AccessibleTerminalView: TerminalView {
     super.removeFromSuperview()
   }
 
+  // MARK: - Editing keys
+
+  public override init(frame: NSRect) {
+    super.init(frame: frame)
+    // Option writes the layout's characters, as in Terminal and iTerm2: see `TerminalEditingKeys`.
+    optionAsMetaKey = false
+  }
+
+  public convenience init() {
+    self.init(frame: .zero)
+  }
+
+  public required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    optionAsMetaKey = false
+  }
+
+  private var editingKeyMonitor: Any?
+
+  /// Sees the keys before SwiftTerm, whose handling of them cannot be overridden, while the view
+  /// is in a window.
+  private func installEditingKeyMonitor() {
+    if window == nil {
+      editingKeyMonitor.map(NSEvent.removeMonitor)
+      editingKeyMonitor = nil
+    } else if editingKeyMonitor == nil {
+      editingKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+        [weak self] event in
+        let window = event.window.map(ObjectIdentifier.init)
+        let sent = MainActor.assumeIsolated {
+          guard let self, window == self.window.map(ObjectIdentifier.init),
+            self.window?.firstResponder === self
+          else { return false }
+          return self.sendEditingKey(event)
+        }
+        return sent ? nil : event
+      }
+    }
+  }
+
+  /// Sends what an editing key of the Mac means to the program, and says whether it did: a key
+  /// that is not one of them is left to SwiftTerm, and so is every key while a dead key waits for
+  /// its letter.
+  func sendEditingKey(_ event: NSEvent) -> Bool {
+    guard !hasMarkedText(),
+      let bytes = TerminalEditingKeys.bytes(
+        keyCode: event.keyCode, modifiers: event.modifierFlags)
+    else { return false }
+    send(bytes)
+    return true
+  }
+
   /// Told when the view joins a window, or leaves one: what follows the keyboard is installed on
   /// the window, and SwiftUI may update the view before it has one.
   var onWindowChange: (() -> Void)?
@@ -141,6 +193,7 @@ public final class AccessibleTerminalView: TerminalView {
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     installLinkPointer()
+    installEditingKeyMonitor()
     onWindowChange?()
   }
 
