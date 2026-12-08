@@ -212,7 +212,8 @@ jobs:
           name: agent-transcripts-linux
           path: ${{ runner.temp }}/transcripts
 
-  # VibeGit's tests (#486): Git run on real repositories, and inotify watching their folders.
+  # VibeGit's tests (#486): Git run on real repositories, and inotify watching their folders; by a
+  # user who is not root, whom a closed folder refuses (#490).
   git-tests:
     name: VibeGitTests
     runs-on: ubuntu-24.04
@@ -227,15 +228,19 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
+      - name: A user who is not root
+        run: |
+          useradd --create-home tester
+          chown -R tester "$GITHUB_WORKSPACE"
       - name: Resolve
         working-directory: Packages/VibeManagerKit
-        run: swift package resolve --force-resolved-versions
+        run: runuser -u tester -- swift package resolve --force-resolved-versions
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
-        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+        run: runuser -u tester -- swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeGitTests
+        run: runuser -u tester -- swift test --skip-build --force-resolved-versions --build-system native --filter VibeGitTests
 
   # VibeEndpoints' tests (#489), then the gateway as a user meets it: `vibe-gateway` built as an
   # executable and started for real, the system's curl receiving its stream, a connection by the

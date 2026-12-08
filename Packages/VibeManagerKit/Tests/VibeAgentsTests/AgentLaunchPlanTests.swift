@@ -16,7 +16,7 @@ struct AgentLaunchPlanTests {
   )
 
   private func plan(
-    workingDirectoryPath: String = "/Users/test/Projects/app",
+    workingDirectoryPath: String = hostPath("/Users/test/Projects/app"),
     modelID: String? = nil,
     initialPrompt: String? = nil,
     resume: AgentResumeRequest = .none,
@@ -40,7 +40,7 @@ struct AgentLaunchPlanTests {
 
     #expect(plan.executablePath == "/opt/homebrew/bin/stub-agent")
     #expect(plan.arguments.isEmpty)
-    #expect(plan.workingDirectoryPath == "/Users/test/Projects/app")
+    #expect(plan.workingDirectoryPath == hostPath("/Users/test/Projects/app"))
     #expect(plan.promptDelivery == .none)
     #expect(plan.version == AgentVersion(major: 2, minor: 1, patch: 0))
   }
@@ -76,7 +76,7 @@ struct AgentLaunchPlanTests {
 
   @Test("Working directories with spaces and non ASCII characters are preserved")
   func keepsDifficultWorkingDirectories() throws {
-    let path = "/Users/test/Mes Projets/été 2026"
+    let path = hostPath("/Users/test/Mes Projets/été 2026")
     #expect(try plan(workingDirectoryPath: path).workingDirectoryPath == path)
   }
 
@@ -156,7 +156,7 @@ struct AgentLaunchPlanTests {
     )
 
     let plan = try provider.plan(
-      for: AgentLaunchRequest(workingDirectoryPath: "/Users/test/app"),
+      for: AgentLaunchRequest(workingDirectoryPath: hostPath("/Users/test/app")),
       installation: TestFixtures.installation
     )
 
@@ -169,7 +169,8 @@ struct AgentLaunchPlanTests {
   func shellEnvironmentWins() throws {
     let plan = try provider.plan(
       for: AgentLaunchRequest(
-        workingDirectoryPath: "/Users/test/app", additionalEnvironment: ["NVM_DIR": "/request"]),
+        workingDirectoryPath: hostPath("/Users/test/app"),
+        additionalEnvironment: ["NVM_DIR": "/request"]),
       installation: TestFixtures.installation,
       shellEnvironment: ["PATH": "/Users/test/.local/bin:/usr/bin", "NVM_DIR": "/Users/test/.nvm"]
     )
@@ -198,7 +199,7 @@ struct AgentLaunchPlanTests {
     )
 
     let plan = try await provider.launchPlan(
-      for: AgentLaunchRequest(workingDirectoryPath: "/Users/test/app"))
+      for: AgentLaunchRequest(workingDirectoryPath: hostPath("/Users/test/app")))
 
     #expect(plan.environment["PATH"] == "/Users/test/.local/bin")
   }
@@ -217,7 +218,7 @@ struct AgentLaunchPlanTests {
     )
 
     let plan = try await provider.launchPlan(
-      for: AgentLaunchRequest(workingDirectoryPath: "/Users/test/app"))
+      for: AgentLaunchRequest(workingDirectoryPath: hostPath("/Users/test/app")))
 
     #expect(plan.environment["PATH"] == "/usr/bin")
   }
@@ -246,7 +247,7 @@ struct AgentLaunchPlanTests {
 
     await #expect(throws: AgentLaunchError.unavailable(.notFound)) {
       try await provider.launchPlan(
-        for: AgentLaunchRequest(workingDirectoryPath: "/Users/test/app")
+        for: AgentLaunchRequest(workingDirectoryPath: hostPath("/Users/test/app"))
       )
     }
   }
