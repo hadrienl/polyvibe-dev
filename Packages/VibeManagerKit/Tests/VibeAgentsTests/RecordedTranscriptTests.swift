@@ -5,16 +5,18 @@ import VibeDomain
 
 @testable import VibeAgents
 
-/// Transcripts the real Claude Code 2.1.337 and Codex 0.174.0 wrote on the CI's Windows and Linux
-/// runners (#487), in `Fixtures/Transcripts/<platform>`, with the `provenance.json` that says
-/// where, when and from which run. The tools were installed by npm and pointed at
-/// `Scripts/ci/stub-model-api.py`: what they wrote is theirs, the model's answers are the stub's,
-/// and no account was signed in. Claude Code was asked to write `hello.txt`, Codex to say hi.
+/// Stub-model recordings (#487): transcripts the published Claude Code 2.1.337 and Codex 0.174.0,
+/// installed by npm on GitHub's Windows and Linux runners, wrote against
+/// `Scripts/ci/stub-model-api.py`, with no account signed in. What they wrote around the answers is
+/// theirs; the answers, and the one tool call, are the stub's. Not real sessions: none has been
+/// recorded outside the Mac. In `Fixtures/Transcripts/<platform>`, each with a `provenance.json`
+/// that says where, when and from which run. Claude Code was asked to write `hello.txt`, Codex to
+/// say hi.
 ///
 /// The conversation reads the same everywhere. What the application takes for a path — the
 /// working directory, the file a tool wrote — is read as absolute only where the platform writes
 /// it so: the Windows transcripts on Windows, the Linux ones on the Mac and Linux.
-@Suite("Transcripts recorded on Windows and Linux")
+@Suite("Stub-model recordings from Windows and Linux")
 struct RecordedTranscriptTests {
   struct Recording: Sendable, CustomTestStringConvertible {
     let platform: String

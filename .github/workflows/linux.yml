@@ -151,8 +151,8 @@ jobs:
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests
 
-  # What the real Claude Code and Codex write on Linux (#487), against a stub of their model API on
-  # 127.0.0.1: no account, no secret. The transcripts are kept as an artifact; the fixtures of
+  # What the published Claude Code and Codex write on Linux (#487), against a stub of their model
+  # API on 127.0.0.1: no account, no secret. The transcripts are kept as an artifact; the fixtures of
   # VibeAgentsTests were taken from it (Tests/VibeAgentsTests/Fixtures/Transcripts).
   agent-transcripts:
     name: Agent transcripts

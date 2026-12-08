@@ -4,8 +4,8 @@ import VibeApplication
 
 @testable import VibeAgents
 
-/// Claude Code and Codex installed for real on the CI's machine, found from the environment an
-/// application started from the desktop's menu gets (#487). Only where the CI installed them, which
+/// Claude Code and Codex installed by npm on the CI's machine, not signed in, found from the
+/// environment an application started from the desktop's menu gets (#487). Only where the CI installed them, which
 /// it says with `VIBE_AGENT_DISCOVERY`:
 ///
 /// - Linux: installed by npm in nvm's node, nvm loaded from `~/.bashrc` as its installer writes it.

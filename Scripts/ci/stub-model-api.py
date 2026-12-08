@@ -1,9 +1,9 @@
-#!/usr/bin/env python3
 """A stand-in for the model APIs of Claude Code and Codex, on 127.0.0.1 (#487).
 
-The CI runs the real `claude` and `codex` that npm installs, on real Windows and Linux runners,
-against this server instead of Anthropic's and OpenAI's: no account and no secret, and the
-transcripts the tools write are real, only the model's answer is not. It answers:
+The CI runs the published `claude` and `codex` that npm installs, on GitHub's Windows and Linux
+runners, against this server instead of Anthropic's and OpenAI's: no account, no secret, no signed
+in session. What the tools write around the answers is theirs; the answers are this stub's, so a
+transcript recorded this way is a stub-model recording, not a real session. It answers:
 
 - Anthropic's Messages API, `POST /v1/messages`, streamed (SSE) or not, with one text block. With
   `STUB_WRITE_FILE` set to an absolute path, a request that offers the `Write` tool and holds no
@@ -12,18 +12,19 @@ transcripts the tools write are real, only the model's answer is not. It answers
 - OpenAI's Responses API, `POST /v1/responses`, streamed, with one assistant message;
 - anything else with an empty JSON object, so that an optional call does not stop the tool.
 
-Every request is logged on the standard error, its path and size only.
+Nothing of a request is sent back in an answer, not even the model's name. Every request is logged
+on the standard error, its path and size only.
 
-    python3 Scripts/ci/stub-model-api.py <port> [answer]
+It is a module: `record-agent-transcripts.py` serves its `Handler` on 127.0.0.1, on a free port.
 """
 
 import json
 import os
 import sys
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
-ANSWER = sys.argv[2] if len(sys.argv) > 2 else "Hello from the stub model."
+ANSWER = "Hello from the stub model."
 
 
 def sse(events):
@@ -211,7 +212,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             request = {}
         path = self.path.split("?")[0]
-        model = request.get("model", "stub-model") if isinstance(request, dict) else "stub-model"
+        # Nothing of the request is sent back: the model is named by the stub, never echoed.
+        model = "stub-model"
         streamed = isinstance(request, dict) and request.get("stream")
         sys.stderr.write(f"stub: POST {path} stream={bool(streamed)} bytes={len(raw)}\n")
         if path.endswith("/messages/count_tokens"):
@@ -228,7 +230,3 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, responses_stream(model), "text/event-stream")
         self.reply(200, b"{}", "application/json")
 
-
-if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

@@ -230,6 +230,16 @@ behaviour does not change.
   `PATHEXT` — and on Linux the session's display and bus (`DISPLAY`, `WAYLAND_DISPLAY`,
   `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`). On Windows a key is matched without regard to
   case, so `Path` is kept and an override of `PATH` replaces it.
+- **Following a file:** a transcript, a log of appended lines or agy's database is followed on
+  the Mac by a `vnode` source on the file or its folder. On Linux the same `FileWatcher` uses
+  inotify, every watcher sharing one instance (`InotifyHub`): Linux allows a user 128 instances by
+  default, and VibeGit's tree observer (#486) needs one of its own. It is not VibeGit's
+  `InotifyFileChangeObserver`: that one watches a whole tree, folder by folder, from a thread of its
+  own, with a fallback when watches run out; this one wakes a reader for one inode and lets it read.
+  They share only `inotify_init1` and `inotify_add_watch`; a module both could depend on would be
+  VibeProcess, which holds processes and nothing else, so each module keeps its own. On Windows no
+  source is armed yet: the readers look again every second, or from every half second for appended
+  lines, as on the Mac when a source cannot be armed.
 - **Without effect elsewhere:** the mock avatar, drawn with Core Graphics, exists on the Mac only
   until the avatars are ported (#510); agy's failure details, read from its SQLite database, read
   as unavailable outside the Mac, where Swift has no `SQLite3` module. A handover snapshot is a

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Records what the real Claude Code and Codex write on this machine, against a stub model (#487).
+"""Records what the published Claude Code and Codex write on this machine, against a stub model
+(#487). No session is signed in: these are stub-model recordings, not real sessions.
 
 Runs the `claude` and `codex` that npm installed, each in a project folder whose name holds a space,
 a dot and an accent, with their state folders (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) in a temporary
