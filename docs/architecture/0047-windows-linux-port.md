@@ -679,7 +679,10 @@ dropped into a session is typed for it as for sh.
       `Scripts/ci/windows-skipped-application-tests.txt` with its reasons: how Windows writes a
       folder (16: an account's folder, the sessions' grouping by folder, recent folders, Open
       Quickly's paths, a worktree's main repository), which the windows that show them decide
-      (#493 and after); a patch's files as Codex's dialog prints them on the Mac (1, #505). Outside
+      (#493 and after); a patch's files as Codex's dialog prints them on the Mac (1, #505); the
+      bound of one second on the archive rules' bench, which costs 2.4 s of processor time on
+      Windows, Foundation's calendar being several times slower there (1, to be brought down
+      where the rules are shown). Outside
       the list, the round trip of a dropped path through `/bin/sh` and `/bin/zsh`, which Windows
       has not (1). Tests whose paths are only data write them as Windows does, through `hostPath`.
     - `VibeApplicationPortableTests`: a symbolic link, which only an administrator or a developer
