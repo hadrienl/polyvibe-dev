@@ -447,9 +447,10 @@ be, and a recommendation for each.
   class properties, which Swift 6 refuses to read; Linux keeps Swift 6.
 - **Measuring itself:** launched with `--measure <file>` (or `POLYVIBE_PROOF_MEASURE`), the window
   times its start from the process's creation (`/proc/self/stat`, `GetProcessTimes`) to its first
-  frame (GTK's frame clock, WinUI's `CompositionTarget.Rendered`); scrolls its messages by program
-  top to bottom and back, a step every 1/60 s, while every frame is timed; asks for four sizes in
-  turn; writes JSON and quits. Each step is handed to the main thread from another thread, at the
+  frame drawn (the GTK frame clock's `after-paint`, WinUI's `CompositionTarget.Rendered`); scrolls
+  its messages by program top to bottom and back, a step every 1/60 s held to its time, while every
+  frame drawn is timed and any over 25 ms (one and a half periods at 60 Hz) counted as late; asks
+  for four sizes in turn and times until the window has each; writes JSON and quits. Each step is handed to the main thread from another thread, at the
   lowest priority (GLib idle, `DispatcherQueue` low), so the wait before it runs is how long the
   main thread was busy laying out and drawing. `.github/workflows/interface-proof.yml` builds it in
   release, publishes it, launches it and screenshots it; a failed launch is a warning, not a red
@@ -483,57 +484,64 @@ be, and a recommendation for each.
 ### Linux (GTK 4)
 
 GitHub's `ubuntu-24.04` runner (x86_64), in the `swift:6.4.2-noble` container: GTK 4.14.5, GL
-drawn in software (llvmpipe, no GPU), 100 % scale. Three runs, [48075115843](https://github.com/hadrienl/polyvibe-dev/actions/runs/48075115843),
-[48081244471](https://github.com/hadrienl/polyvibe-dev/actions/runs/48081244471) and [48086113998](https://github.com/hadrienl/polyvibe-dev/actions/runs/48086113998), artifact `proof-linux` (measures, logs, screenshots); the
-ranges below go from the fastest run to the slowest, the same code on runners of uneven speed.
+drawn in software (llvmpipe, no GPU), 100 % scale. Run [48093962431](https://github.com/hadrienl/polyvibe-dev/actions/runs/48093962431), two attempts of the same
+code (artifact `proof-linux`: measures, logs, screenshots); each figure gives both, or their range.
 
 | 500 sessions, 1,000 messages | X11 (Xvfb), light | X11, dark | Wayland (Weston headless) |
 |---|---|---|---|
-| Process start to first frame | 3.72 – 7.88 s | 3.42 – 7.41 s | 3.29 – 7.27 s |
-| Scrolling: frames per second | 57.6 – 58.6 | 59.4 – 59.7 | 39.2 – 41.5 |
-| Frame interval, median / 95th percentile | 17 / 18 ms | 17 / 18 ms | 25 – 26 / 26 ms |
-| Frames over 33 ms while scrolling (of ~250) | 2 | 1 or 0 | 0 |
-| Main thread held while scrolling, max | 56 – 86 ms | 29 – 49 ms | 3 ms |
-| Resizing (four sizes), main thread held | 1.8 – 5.9 s each | 2.0 – 5.9 s each | 1.7 – 5.2 s each |
+| Process start to first frame drawn | 9.72 / 7.24 s | 8.84 / 6.40 s | 8.70 / 6.14 s |
+| Scrolling: frames per second | 58.0 / 58.0 | 59.3 / 59.3 | 38.9 / 38.9 |
+| Frame interval, median / 95th percentile | 16.7 / 19.5 – 23.1 ms | 16.7 / 18.0 – 18.5 ms | 25.7 – 25.8 / 26.1 – 26.5 ms |
+| Frames over 25 ms while scrolling | 5 / 4 of 233 | 3 / 2 of 238 | (Weston's pace) |
+| Main thread held while scrolling, max | 57 / 54 ms | 23 / 22 ms | 5 / 6 ms |
+| Time until a resize is reached | 2.1 – 4.3 s | 2.1 – 4.4 s | 1.9 – 4.1 s |
 
-The same window with **100 messages** (and the same 500 sessions), X11, third run: first frame
-1.32 s after the process's start, 59.8 frames per second while scrolling, none over 33 ms, each
-resize 0.4 – 0.8 s. Start and resize scale with the number of rows; scrolling does not.
+The same window with **100 messages** (and the same 500 sessions), X11: first frame 2.06 / 1.63 s
+after the process's start, 59.5 frames per second while scrolling, 4 / 1 of 239 frames over 25 ms,
+each resize 0.3 – 0.8 s. Start and resize grow with the number of rows; scrolling does not.
 
 Weston's headless output repaints at its own pace, about 40 Hz, which caps the Wayland figure; it
-is not a measure of the window. Under X11 the window kept to the frame clock while scrolling. In
-each run a fourth launch had its accessible tree walked over AT-SPI, as Orca does: 14,086
-elements (500 list items, 3,008 labels, 8 buttons, one text field), the messages' text readable,
-and the window still alive afterwards. No run crashed. The published executable carries the Swift
-runtime statically (`--static-swift-stdlib`; `ldd` lists no Swift library): it needs GTK 4 only.
+is not a measure of the window. Under X11 the window kept to the frame clock while scrolling. A
+fifth launch had its accessible tree walked over AT-SPI, as Orca does: 12,586 elements (500 list
+items, 3,008 labels, 8 buttons, one text field), the messages' text readable; the window then
+quit by itself at the end of its hold. No launch crashed. The published executable carries the
+Swift runtime statically (`--static-swift-stdlib`; `ldd` lists no Swift library): it needs GTK 4
+only.
+
+Earlier runs ([48075115843](https://github.com/hadrienl/polyvibe-dev/actions/runs/48075115843), [48081244471](https://github.com/hadrienl/polyvibe-dev/actions/runs/48081244471), [48086113998](https://github.com/hadrienl/polyvibe-dev/actions/runs/48086113998)) used a first method that took
+GTK's « first frame » before its layout and paint, paced steps with `Thread.sleep` and counted only
+frames over 33 ms; an independent review found it optimistic, and these figures replace them.
 
 ### Windows (WinUI 3)
 
 GitHub's `windows-latest` runner (Windows Server 2025, build 26100, x64; it reports itself as
-« Windows Server 2019 » to Foundation), in its desktop session, screen 1,024 × 768 at 100 %, no GPU.
-Windows App Runtime 1.5 (5001.373.1736.0) installed by the installer the package carries. Two
-runs, A [48081244471](https://github.com/hadrienl/polyvibe-dev/actions/runs/48081244471) and B [48086113998](https://github.com/hadrienl/polyvibe-dev/actions/runs/48086113998), artifact `proof-windows`. In run B the window
-was launched with a `PATH` holding only Windows's own folders, so every DLL it loaded came from
-the published package.
+« Windows Server 2019 » to Foundation), in its desktop session, screen 1,024 × 768 at 100 %, no GPU
+(WinUI draws through WARP, in software). Windows App Runtime 1.5 (5001.373.1736.0) installed by the
+installer the package carries. Run [48093962431](https://github.com/hadrienl/polyvibe-dev/actions/runs/48093962431), two attempts, artifact `proof-windows`. The
+window is launched with a `PATH` holding only Windows's own folders, so every DLL it loads comes
+from the published package.
 
-| 500 sessions, 1,000 messages | Light (A / B) | Dark (A / B) |
+| 500 sessions, 1,000 messages | Light | Dark |
 |---|---|---|
-| Process start to first frame | 6.45 / 4.61 s | 6.06 / 4.17 s |
-| `main` to first frame | 4.57 / 3.15 s | 4.22 / 2.78 s |
-| Scrolling: frames per second | 53.5 / 53.4 | 59.7 / 60.8 |
-| Frame interval, median / 95th percentile / max | 16 / 32 / 33 ms | 16 / 17 – 18 / 33 ms |
-| Frames over 33 ms while scrolling | 0 | 0 |
-| Resizing to 900 × 600 or 760 × 520: main thread held | 2.8 / 1.8 s | 2.8 / 1.8 s |
+| Process start to first frame | 6.23 / 3.33 s | 5.72 / 3.06 s |
+| `main` to first frame | 4.36 / 2.19 s | 3.96 / 1.94 s |
+| Scrolling: frames per second | 58.3 / 48.3 | 61.2 / 46.1 |
+| Frame interval, median / 95th percentile | 15.9 – 16.0 / 30.5 – 31.7 ms | 15.8 – 16.2 / 16.9 – 31.7 ms |
+| Frames over 25 ms while scrolling | 17 of 234 / 60 of 194 | 7 of 246 / 68 of 185 |
+| Time until 900 × 600 or 760 × 520 is reached | 2.6 / 1.2 s | 2.6 / 1.2 s |
 
-With **100 messages** (run B): first frame 2.63 s after the process's start, 60.7 frames per
-second while scrolling, each resize 0.57 s.
+With **100 messages**: first frame 3.57 / 1.99 s after the process's start, 62.5 / 52.1 frames
+per second while scrolling, 1 of 251 / 45 of 209 frames over 25 ms, each resize 0.9 / 0.4 s.
 
-About 1.9 s pass between the process's creation and `main`: loading the 145 MiB executable, the
-Swift runtime and the Windows App Runtime's bootstrap. The rest of the start, and every resize, is
-SwiftCrossUI laying the 1,500 rows out: `AppWindow.ResizeClient` returns only once it has. The two
-sizes larger than the runner's screen were held to 1,028 × 749 by Windows. Colours follow the
-system's light or dark setting; WinUI's `AccentButtonStyle` was found in the application's
-resources and applied to the main buttons.
+The two attempts disagree: the second started faster and scrolled worse, a late frame being one
+drawn at the second vsync (about 32 ms). Without a GPU, on a shared runner, this cannot tell the
+toolkit's cost from the machine's. Between the process's creation and `main` pass 1.1 – 1.9 s:
+loading the 145 MiB executable, the Swift runtime and the Windows App Runtime's bootstrap. The
+rest of the start, and every resize, is SwiftCrossUI laying the 1,500 rows out:
+`AppWindow.ResizeClient` returns only once it has. The two sizes larger than the runner's screen
+were held to 1,028 × 749 by Windows and are left out. Colours follow the system's light or dark
+setting; WinUI's `AccentButtonStyle` was found in the application's resources and applied to the
+main buttons.
 
 **UI Automation, Narrator's first request, kills the window.** Walking the window's tree with a UI
 Automation client (`FindAll` of its descendants, from PowerShell) failed with `E_UNEXPECTED`, and
@@ -560,53 +568,35 @@ blocks #500. No run crashed without an automation client.
   distribution is the first thing to try.
 - **GTK's dark mode through the portal**, as a GNOME or KDE desktop sets it.
 
-### Corrected method (run 48093962431, two attempts)
-
-A review found three flaws in the method behind the tables above, now fixed: GTK's « first frame »
-was taken before its layout and paint (now `after-paint`), the driver's steps on Windows came every
-~24 ms rather than 1/60 s (now held to 16.7 ms), and a frame two vsyncs long was not counted as late
-(now any frame over 25 ms). The tables above are therefore optimistic; these replace them
-(500 sessions, 1,000 messages unless said):
-
-| | Linux X11 | Linux Wayland | Windows |
-|---|---|---|---|
-| Process start to first frame | 6.4 – 9.7 s | 6.1 – 8.7 s | 3.1 – 6.2 s |
-| Same, 100 messages | 1.6 – 2.1 s | — | 2.0 – 3.6 s |
-| Frames over 25 ms while scrolling | 1 – 5 of ~235 | (Weston at 40 Hz) | 7 – 17 of ~240, then 49 – 68 of ~195 |
-| Same, 100 messages | 1 – 4 of 239 | — | 1, then 45 of 209 |
-| Time until a resize is reached | 2.1 – 4.5 s | 1.9 – 4.1 s | 1.2 – 2.6 s |
-
-Windows varies widely between two attempts of the same code; its scrolling now misses frames, which
-the earlier method hid. UI Automation again killed the window (0xC0000005). The recommendation below
-was written on the earlier figures and is to be revisited with these.
-
 ### Recommendation
 
 The ticket sets the same three thresholds for both platforms: a start under 3 s, smooth scrolling
 over 1,000 messages, no crash without a screen reader. It does not say how much the window holds
-at its start. Measured with everything loaded (500 sessions and 1,000 messages), **the start fails
-on both platforms**: the first frame comes 3.3 – 7.9 s after the process's start on Linux and
-4.2 – 6.5 s on Windows, and each resize holds the main thread for seconds. The two other
-thresholds pass, as far as CI can tell: scrolling keeps to the frame clock (under X11 and on
-Windows; no frame over 33 ms on Windows, one or two on Linux), and nothing crashed without an
-automation client. Light and dark both draw, and the packages run without Swift on the `PATH`.
+at its start.
 
-The start's cost is not the toolkit's drawing but the rows it lays out, all of them, in Swift: with
-100 messages the start drops to 1.3 s on Linux and 2.6 s on Windows, and a resize to under a
-second. Polyvibe's conversation could show its last messages and load older ones as one scrolls
-up (a bounded window of rows, not the whole transcript), which SwiftCrossUI allows today. The
-ticket's no-go paths are WinUI through swift-winui directly for Windows, and adwaita-swift or GTK
-directly for Linux; on Windows, swift-winui directly shares the Narrator crash described above, since its
-cause is in swift-winui.
+- **Start:** with everything loaded (500 sessions, 1,000 messages) it **fails on both platforms**:
+  6.1 – 9.7 s on Linux, 3.1 – 6.2 s on Windows. The cost is SwiftCrossUI laying every row out, in
+  Swift, with no virtualisation: with 100 messages it drops to 1.6 – 2.1 s on Linux and 2.0 – 3.6 s
+  on Windows. Polyvibe's conversation could show its last messages and load older ones as one
+  scrolls up (a bounded window of rows), which SwiftCrossUI allows today.
+- **Scrolling:** on Linux under X11 the window keeps to the frame clock (at most 2 % of frames
+  late). On Windows from 3 % to 35 % of frames were late, depending on the attempt, even with 100
+  messages: not shown smooth, and not shown janky either on a runner without a GPU.
+- **No crash without a screen reader:** passes on both. With one, Windows crashes (#787 above).
+
+The ticket's no-go paths are adwaita-swift or GTK directly for Linux, and WinUI through swift-winui
+directly for Windows; the latter shares the Narrator crash, whose cause is in swift-winui.
 
 - **Linux — recommended: go, on condition** that the conversation is paged (a bounded number of
   rows in the window) and that #492 – #499 keep to what the section above lists: header bar and
   its buttons wired natively, no Adwaita class on SwiftCrossUI's controls, dark mode from the
-  portal. AT-SPI exposes the window fully and it survives the walk.
-- **Windows — recommended: go for the work up to #499, on the same paging condition, with #500
-  blocked** until moreSwift/swift-cross-ui#787 is fixed: today the first UI Automation request
-  kills the window, so Narrator cannot be used. The fix described upstream (a single-threaded
-  apartment in swift-winui) should be tried on this window first; if it does not hold, Windows
-  needs another toolkit before #500, and the earlier tickets' cost should be weighed against that.
+  portal. With 100 messages the start is under 3 s on both attempts and scrolling is at the frame
+  clock; AT-SPI exposes the window fully.
+- **Windows — recommended: no decision on the runner's figures alone.** Paged, the start passes in
+  one attempt of two and the scrolling is unproven, and Narrator crashes. Before #492 – #499 are
+  built for Windows on SwiftCrossUI, launch the published executable on a real Windows 11 machine
+  with a GPU (a few minutes, steps in PR #715) with `POLYVIBE_PROOF_MESSAGES=100 --measure`: if it
+  starts under 3 s and scrolls without late frames, go on the paging condition with #500 blocked on
+  #787's single-threaded-apartment fix; if not, no-go, and the swift-winui path needs that same fix.
 
 This is a recommendation; the decision, for each platform, is the user's.
