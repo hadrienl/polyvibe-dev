@@ -96,6 +96,36 @@ struct ConversationImportTests {
     #expect(session.conversationIdentifiers.contains(Self.source))
   }
 
+  @Test("A model switch that goes on with an imported conversation still resumes it on a copy")
+  func switchKeepsTheCopy() async throws {
+    let session = try #require(try await subject(SpyRepository())([conversation()]).first)
+    let switched = AgentSwitchPlan(
+      session: session, target: AgentTarget(providerID: "stub", modelID: "other"),
+      targetName: "Stub",
+      plan: AgentLaunchPlan(
+        providerID: AgentProviderID("stub"), executablePath: "/bin/stub", arguments: [],
+        environment: [:], workingDirectoryPath: "/work/app", promptDelivery: .none),
+      mode: .resumeWithModel(identifier: Self.source))
+
+    #expect(switched.nextConfiguration.copiedFromIdentifier == Self.source)
+    #expect(switched.nextConfiguration.resumesOnCopy)
+  }
+
+  @Test("A conversation a session left behind is still its own, never offered for import")
+  func formerConversationsKnown() async throws {
+    let session = try #require(try await subject(SpyRepository())([conversation()]).first)
+    let repository = SpyRepository(sessions: [session])
+    let record = RecordAgentResumeIdentifier(repository: repository)
+
+    try await record(sessionID: session.id, identifier: "copy-1")
+    try await record(sessionID: session.id, identifier: "fresh-2")
+
+    let updated = try #require(try await repository.session(id: session.id))
+    #expect(updated.agent?.resumeIdentifier == "fresh-2")
+    #expect(updated.agent?.formerResumeIdentifiers == [Self.source, "copy-1"])
+    #expect(updated.conversationIdentifiers == [Self.source, "copy-1", "fresh-2"])
+  }
+
   @Test("A resume request is a copy only while the conversation is still the other tool's")
   func resumeRequest() {
     var agent = SessionAgentConfiguration(

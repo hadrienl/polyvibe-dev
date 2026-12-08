@@ -105,7 +105,8 @@ public struct ConversationImportScanner: ConversationImportScanning {
   // MARK: - Processes
 
   /// A conversation named on a running CLI's command line is open there. A CLI started without
-  /// one works on the conversation of its kind written to last in its folder.
+  /// one works on the conversation of its kind written to last in its folder; one that names a
+  /// conversation not listed has none of those.
   static func markOpenElsewhere(
     _ conversations: inout [ImportableConversation], running: [RunningAgent]
   ) {
@@ -114,12 +115,13 @@ public struct ConversationImportScanner: ConversationImportScanning {
         conversations[$0].transcriptProviderID == agent.providerID
       }
       if let named = candidates.first(where: {
-        agent.arguments.contains(conversations[$0].identifier)
+        names(conversations[$0].identifier, in: agent.arguments)
       }) {
         conversations[named].isOpenElsewhere = true
         continue
       }
-      guard let folder = agent.workingDirectory.map(Self.standardized) else { continue }
+      guard !namesAConversation(agent.arguments),
+        let folder = agent.workingDirectory.map(Self.standardized) else { continue }
       let inFolder = candidates.filter {
         Self.standardized(conversations[$0].folderPath) == folder
       }
@@ -129,6 +131,28 @@ public struct ConversationImportScanner: ConversationImportScanning {
         conversations[latest].isOpenElsewhere = true
       }
     }
+  }
+
+  /// Whether a command line names this conversation, as an argument or a flag's `=` value.
+  static func names(_ identifier: String, in arguments: [String]) -> Bool {
+    arguments.contains { $0 == identifier || $0.hasSuffix("=" + identifier) }
+  }
+
+  /// Whether a command line names a conversation of its own: `claude --resume <id>`,
+  /// `claude --session-id <id>`, `codex resume <id>`, `codex fork <id>`.
+  static func namesAConversation(_ arguments: [String]) -> Bool {
+    let flags: Set<String> = ["--resume", "-r", "--session-id"]
+    let subcommands: Set<String> = ["resume", "fork"]
+    for (index, argument) in arguments.enumerated() {
+      if flags.contains(where: { argument.hasPrefix($0 + "=") }) { return true }
+      guard flags.contains(argument) || subcommands.contains(argument),
+        index + 1 < arguments.count
+      else { continue }
+      let next = arguments[index + 1]
+      // `codex resume --last` picks one by itself, as `claude --resume` alone opens a picker.
+      if !next.hasPrefix("-") { return true }
+    }
+    return false
   }
 
   static func standardized(_ path: String) -> String {
@@ -176,8 +200,9 @@ public struct ConversationImportScanner: ConversationImportScanning {
     var last: ImportableConversationMessage?
     var lastDate: Date?
     var hasPrompt = false
+    var startedHeadless: Bool?
 
-    func read(_ object: [String: Any]) -> Bool {
+    func read(_ object: [String: Any]) {
       switch object["type"] as? String {
       case "ai-title":
         if let text = object["aiTitle"] as? String, !text.isEmpty { title = text }
@@ -186,8 +211,11 @@ public struct ConversationImportScanner: ConversationImportScanning {
       case "summary":
         if title == nil, let text = object["summary"] as? String, !text.isEmpty { title = text }
       case "user", "assistant":
-        // A headless run (`claude -p`) is no conversation to take up.
-        if let entry = object["entrypoint"] as? String, entry.hasPrefix("sdk") { return false }
+        // A conversation started headless (`claude -p`) is none to take up; one started in the
+        // terminal still is, even if a script went on with it since.
+        if startedHeadless == nil, let entry = object["entrypoint"] as? String {
+          startedHeadless = entry.hasPrefix("sdk")
+        }
         if object["isSidechain"] as? Bool == true || object["isMeta"] as? Bool == true
           || object["isCompactSummary"] as? Bool == true
         {
@@ -209,12 +237,11 @@ public struct ConversationImportScanner: ConversationImportScanning {
       default:
         break
       }
-      return true
     }
 
-    for object in head { guard read(object) else { return nil } }
-    for object in tail { guard read(object) else { return nil } }
-    guard hasPrompt, let folder, FileManager.default.fileExists(atPath: folder) else { return nil }
+    head.forEach(read)
+    tail.forEach(read)
+    guard startedHeadless != true, hasPrompt, let folder, FileManager.default.fileExists(atPath: folder) else { return nil }
     return ImportableConversation(
       providerID: source.providerID, harnessID: source.harnessID, identifier: identifier,
       folderPath: folder,
@@ -353,6 +380,9 @@ public struct ConversationImportScanner: ConversationImportScanning {
 
 /// The first and last lines of a transcript, decoded, without reading what is between.
 enum TranscriptSample {
+  /// How far the first line is followed before the file is given up.
+  static let maxFirstLine = 8 * 1024 * 1024
+
   static func read(_ file: URL, head: Int, tail: Int) -> ([[String: Any]], [[String: Any]])? {
     guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
     defer { try? handle.close() }
@@ -362,7 +392,14 @@ enum TranscriptSample {
       guard let data = try? handle.readToEnd() else { return nil }
       return (lines(data, dropsFirst: false, dropsLast: false), [])
     }
-    guard let start = try? handle.read(upToCount: head) else { return nil }
+    guard var start = try? handle.read(upToCount: head) else { return nil }
+    // The first line is read whole, however long: it may be what says what the file is (a Codex
+    // rollout's `session_meta`, which can carry long instructions).
+    while !start.contains(UInt8(ascii: "\n")), start.count < maxFirstLine,
+      let more = try? handle.read(upToCount: head), !more.isEmpty
+    {
+      start.append(more)
+    }
     try? handle.seek(toOffset: size - UInt64(tail))
     guard let end = try? handle.readToEnd() else { return nil }
     // A line cut by either edge is left out: it would not decode.

@@ -75,6 +75,7 @@ extension WorkSession {
     for agent in agentHistory.flatMap({ [$0.previous, $0.next] }) + [agent].compactMap({ $0 }) {
       if let identifier = agent.resumeIdentifier { result.insert(identifier) }
       if let identifier = agent.copiedFromIdentifier { result.insert(identifier) }
+      result.formUnion(agent.formerResumeIdentifiers)
     }
     return result
   }

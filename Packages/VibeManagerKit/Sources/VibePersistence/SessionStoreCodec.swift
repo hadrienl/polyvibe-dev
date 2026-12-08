@@ -651,6 +651,9 @@ private struct StoredAgentV2: Codable {
   /// The conversation of another tool the session was made from (#693). Absent from every
   /// document written before, and from every session that was not imported.
   let copiedFromIdentifier: String?
+  /// The conversations the agent ran before its current one (#693). Absent from every document
+  /// written before, and while there is none.
+  let formerResumeIdentifiers: [String]?
 
   init(_ agent: SessionAgentConfiguration) {
     providerID = agent.providerID
@@ -659,6 +662,8 @@ private struct StoredAgentV2: Codable {
     harnessID = agent.harnessID
     effort = agent.effort
     copiedFromIdentifier = agent.copiedFromIdentifier
+    formerResumeIdentifiers =
+      agent.formerResumeIdentifiers.isEmpty ? nil : agent.formerResumeIdentifiers
   }
 
   var domainValue: SessionAgentConfiguration {
@@ -668,7 +673,8 @@ private struct StoredAgentV2: Codable {
       resumeIdentifier: resumeIdentifier,
       harnessID: harnessID,
       effort: effort,
-      copiedFromIdentifier: copiedFromIdentifier
+      copiedFromIdentifier: copiedFromIdentifier,
+      formerResumeIdentifiers: formerResumeIdentifiers ?? []
     )
   }
 }

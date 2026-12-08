@@ -52,6 +52,21 @@ public final class ConversationImportModel: Identifiable {
   }
 
   func failed(_ message: String) { phase = .failed(message) }
+
+  /// Takes out the conversations sessions now hold: those an import stopped halfway already made.
+  func remove(_ identifiers: Set<String>) {
+    conversations.removeAll { identifiers.contains($0.identifier) }
+    selection.formIntersection(conversations.map(\.id))
+  }
+
+  /// Whether the ticked conversations can be made into sessions: once found, and again after a
+  /// failure, to try once more.
+  public var canConvert: Bool {
+    switch phase {
+    case .ready, .failed: return true
+    case .scanning, .converting: return false
+    }
+  }
   func converting() { phase = .converting }
 
   /// By folder, the one worked in last first; in each, the conversation written to last first.
@@ -127,9 +142,13 @@ extension AppModel {
         await scanner.conversations(since: since, excluding: excluded)
       }.value
       isLookingForConversationsToImport = false
-      guard !found.isEmpty, conversationImport == nil else { return }
+      // The user may have started working meanwhile: then it is no longer a first launch.
+      guard conversationImport == nil, allSessions.isEmpty else { return }
+      let known = knownConversationIdentifiers
+      let offered = found.filter { !known.contains($0.identifier) }
+      guard !offered.isEmpty else { return }
       let model = makeConversationImport(isFirstLaunch: true)
-      model.found(found)
+      model.found(offered)
       conversationImport = model
     }
   }
@@ -154,7 +173,7 @@ extension AppModel {
 
   /// Makes a session of each conversation ticked, then closes the screen.
   public func convertConversations() async {
-    guard let model = conversationImport, model.phase == .ready else { return }
+    guard let model = conversationImport, model.canConvert else { return }
     let chosen = model.selected
     guard !chosen.isEmpty else { return dismissConversationImport() }
     model.converting()
@@ -163,6 +182,9 @@ extension AppModel {
       await reload()
       conversationImport = nil
     } catch {
+      // Those stored before the failure are sessions already: shown, and no longer offered.
+      await reload()
+      model.remove(knownConversationIdentifiers)
       model.failed(
         String(
           localized: "The sessions could not be saved: \(error.localizedDescription)",
@@ -178,9 +200,13 @@ extension AppModel {
 
   /// Every conversation a session holds or came from, archived sessions included.
   var knownConversationIdentifiers: Set<String> {
-    let all: [WorkSession]
-    if case .loaded(let loaded) = state { all = loaded } else { all = sessions }
-    return all.reduce(into: Set<String>()) { $0.formUnion($1.conversationIdentifiers) }
+    allSessions.reduce(into: Set<String>()) { $0.formUnion($1.conversationIdentifiers) }
+  }
+
+  /// Every session, archived ones included.
+  private var allSessions: [WorkSession] {
+    if case .loaded(let loaded) = state { return loaded }
+    return sessions
   }
 
   private func makeConversationImport(isFirstLaunch: Bool) -> ConversationImportModel {

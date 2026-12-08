@@ -306,7 +306,7 @@ struct ConversationImportSheet: View {
         }
       }
       .keyboardShortcut(.defaultAction)
-      .disabled(model.selectedCount == 0 || model.phase == .converting || model.phase == .scanning)
+      .disabled(model.selectedCount == 0 || !model.canConvert)
     }
   }
 

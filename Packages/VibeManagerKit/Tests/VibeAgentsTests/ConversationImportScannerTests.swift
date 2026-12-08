@@ -228,6 +228,90 @@ struct ConversationImportScannerTests {
     #expect(otherAgent.allSatisfy { !$0.isOpenElsewhere })
   }
 
+  @Test("A CLI that names a conversation not listed marks none, rather than its folder's latest")
+  func namedButNotListed() async throws {
+    let listed = UUID().uuidString.lowercased()
+    try write([claudeLine("user", "Listed")], to: claudeFile(listed))
+    let unlisted = UUID().uuidString.lowercased()
+
+    for arguments in [
+      ["claude", "--resume", unlisted], ["claude", "--resume=\(unlisted)"],
+      ["codex", "resume", unlisted],
+    ] {
+      let found = await scanner(running: [
+        RunningAgent(
+          providerID: arguments[0] == "claude" ? "claude-code" : "codex", arguments: arguments,
+          workingDirectory: project.path)
+      ]).conversations(since: .distantPast, excluding: [])
+      #expect(found.allSatisfy { !$0.isOpenElsewhere }, "\(arguments)")
+    }
+
+    let byFlagValue = await scanner(running: [
+      RunningAgent(
+        providerID: "claude-code", arguments: ["claude", "--resume=\(listed)"],
+        workingDirectory: "/elsewhere")
+    ]).conversations(since: .distantPast, excluding: [])
+    #expect(byFlagValue.filter(\.isOpenElsewhere).map(\.identifier) == [listed])
+  }
+
+  @Test("A conversation started in the terminal stays offered once a script went on with it")
+  func continuedHeadless() async throws {
+    let id = UUID().uuidString.lowercased()
+    try write(
+      [
+        claudeLine("user", "Started by hand"),
+        claudeLine("user", "Then from a script", entrypoint: "sdk-cli"),
+      ], to: claudeFile(id))
+
+    let found = await scanner().conversations(since: .distantPast, excluding: [])
+
+    #expect(found.map(\.identifier) == [id])
+  }
+
+  @Test("A Codex rollout whose first line is very long is still read")
+  func longSessionMeta() async throws {
+    let id = "019e3ae2-b583-79a2-b3ed-b9324c3eee45"
+    let file = codexSessions.appendingPathComponent(
+      "2026/12/01/rollout-2026-12-01T10-00-00-\(id).jsonl")
+    let filler = String(repeating: "x", count: 300 * 1024)
+    var lines: [[String: Any]] = [
+      [
+        "type": "session_meta", "timestamp": "2026-12-01T10:00:00.000Z",
+        "payload": [
+          "id": id, "cwd": project.path, "originator": "codex-tui", "source": "cli",
+          "instructions": filler,
+        ],
+      ]
+    ]
+    // Past the head and the tail together, so that the file is sampled, not read whole.
+    for index in 0..<12 {
+      lines.append([
+        "type": "response_item", "timestamp": "2026-12-01T10:00:00.000Z",
+        "payload": [
+          "type": "message", "role": index == 0 ? "user" : "assistant",
+          "content": [["type": "input_text", "text": "Step \(index) " + filler.prefix(10_000)]],
+        ],
+      ])
+    }
+    try write(lines, to: file)
+
+    let found = await scanner().conversations(since: .distantPast, excluding: [])
+
+    #expect(found.map(\.identifier) == [id])
+  }
+
+  @Test("Servers an editor runs and scripted runs are not conversations open in a terminal")
+  func interactive() {
+    #expect(DarwinRunningAgents.isInteractive(["claude"]))
+    #expect(DarwinRunningAgents.isInteractive(["claude", "--resume", "x"]))
+    #expect(DarwinRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "resume"]))
+    #expect(!DarwinRunningAgents.isInteractive(["codex", "app-server"]))
+    #expect(!DarwinRunningAgents.isInteractive(["claude", "mcp", "serve"]))
+    #expect(!DarwinRunningAgents.isInteractive(["claude", "-p", "hello"]))
+    #expect(!DarwinRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "exec"]))
+    #expect(DarwinRunningAgents.isInteractive(["claude", "fix the exec path"]))
+  }
+
   @Test("Reading a conversation leaves its file exactly as it was")
   func readOnly() async throws {
     let id = UUID().uuidString.lowercased()

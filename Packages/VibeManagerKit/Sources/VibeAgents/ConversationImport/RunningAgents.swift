@@ -34,13 +34,19 @@ public struct DarwinRunningAgents: RunningAgentListing {
     var result: [RunningAgent] = []
     for pid in Self.allProcessIdentifiers() where pid != own {
       guard let arguments = ProcessArguments.of(pid),
-        let provider = Self.agent(of: arguments)
+        let provider = Self.agent(of: arguments), Self.isInteractive(arguments)
       else { continue }
-      let isOwn = ProcessAncestry.lineage(of: pid).dropFirst().contains { ancestor in
+      let ancestors = ProcessAncestry.lineage(of: pid).dropFirst()
+      let isOwn = ancestors.contains { ancestor in
         ancestor.processIdentifier == own
           || (ProcessArguments.of(ancestor.processIdentifier)?.first?.hasPrefix(bundle) ?? false)
       }
       guard !isOwn else { continue }
+      // The native CLI a Node wrapper started is the same conversation: counted once.
+      let isChildOfAgent = ancestors.contains { ancestor in
+        ProcessArguments.of(ancestor.processIdentifier).flatMap(Self.agent(of:)) == provider
+      }
+      guard !isChildOfAgent else { continue }
       result.append(
         RunningAgent(
           providerID: provider, arguments: arguments,
@@ -61,6 +67,20 @@ public struct DarwinRunningAgents: RunningAgentListing {
       }
     }
     return nil
+  }
+
+  /// Whether a command line is a conversation someone types in: not a server an editor runs
+  /// (`codex app-server`, `codex mcp-server`, `claude mcp serve`), not a script (`claude -p`,
+  /// `codex exec`).
+  static func isInteractive(_ arguments: [String]) -> Bool {
+    if arguments.contains(where: { $0 == "-p" || $0 == "--print" }) { return false }
+    // The subcommand follows the CLI itself: the executable, or the script Node was given.
+    guard
+      let cli = arguments.prefix(2).lastIndex(where: { agent(of: [$0]) != nil }),
+      cli + 1 < arguments.count
+    else { return true }
+    let headless: Set<String> = ["app-server", "mcp-server", "mcp", "exec", "e", "proto"]
+    return !headless.contains(arguments[cli + 1])
   }
 
   static func allProcessIdentifiers() -> [pid_t] {
