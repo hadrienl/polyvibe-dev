@@ -103,8 +103,8 @@ struct RecordedTranscriptTests {
     let codex = try #require(recording.files(under: "codex/sessions").first)
     let claudeIdentifier = claude.deletingPathExtension().lastPathComponent
     let codexIdentifier = String(codex.deletingPathExtension().lastPathComponent.suffix(36))
-    let recordedAt = try #require(
-      ISO8601DateFormatter().date(from: try #require(provenance["recordedAt"] as? String)))
+    let stamp = try #require(provenance["recordedAt"] as? String)
+    let recordedAt = try #require(ISO8601DateFormatter().date(from: stamp))
 
     let locator = AgentTranscriptLocator(
       claudeProjects: recording.root.appendingPathComponent("claude/projects"),
