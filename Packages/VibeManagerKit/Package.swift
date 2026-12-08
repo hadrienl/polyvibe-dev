@@ -289,6 +289,13 @@ let package = Package(
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
   package.dependencies.removeAll()
+  // Hashes outside Apple's platforms, where CryptoKit does not exist (#484). Pinned exactly, as
+  // every dependency of this package; the Mac keeps CryptoKit and never resolves it.
+  package.dependencies.append(
+    .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.1.2"))
+  for target in package.targets where target.name == "VibeApplication" {
+    target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
+  }
 
   // Foundation has no string catalogs outside Apple's platforms (#483): the modules whose text is
   // translated take the same API from VibeLocalizationCompat, which reads the catalogs that

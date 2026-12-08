@@ -1,6 +1,12 @@
-import CryptoKit
 import Foundation
 import VibeDomain
+
+#if canImport(CryptoKit)
+  import CryptoKit
+#else
+  // The same API outside Apple's platforms (#484): swift-crypto's `Crypto` is CryptoKit's.
+  import Crypto
+#endif
 
 /// What the user decided about the hooks of a CLI that asks before running them, kept across
 /// launches.
