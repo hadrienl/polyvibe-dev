@@ -1,0 +1,40 @@
+# Gathers what the proof window of #491 needs to run on a Windows machine without Swift: the
+# executable and its resource folders, the Swift runtime's DLLs, the Visual C++ runtime's DLLs
+# (app-local, as Microsoft allows), and the installer of the Windows App Runtime 1.5 that WinUI 3
+# needs, to run once (`WindowsAppRuntimeInstaller.exe --quiet`) where that runtime is missing.
+#
+# Usage: package-polyvibe-windows.ps1 -BinPath <swift build --show-bin-path> -Output <folder>
+param(
+  [Parameter(Mandatory)] [string] $BinPath,
+  [Parameter(Mandatory)] [string] $Output
+)
+
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force $Output | Out-Null
+
+Copy-Item (Join-Path $BinPath 'Polyvibe.exe') $Output
+Get-ChildItem $BinPath -Filter '*.dll' | Copy-Item -Destination $Output
+Get-ChildItem $BinPath -Directory -Filter '*.resources' | Copy-Item -Destination $Output -Recurse
+
+# The Swift runtime: the folder of swiftCore.dll on the PATH the toolchain set.
+$runtime = Split-Path (Get-Command swiftCore.dll).Source
+Write-Host "Swift runtime: $runtime"
+Get-ChildItem $runtime -Filter '*.dll' | Copy-Item -Destination $Output
+
+# The Visual C++ runtime, from Visual Studio's redistributable folder.
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+$crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+Write-Host "Visual C++ runtime: $($crt.FullName)"
+Get-ChildItem $crt.FullName -Filter '*.dll' | Copy-Item -Destination $Output
+
+# The Windows App Runtime 1.5, the version the WinUI bindings were generated against, checked
+# against the hash of the file Microsoft published.
+$installer = Join-Path $Output 'WindowsAppRuntimeInstaller.exe'
+Invoke-WebRequest -UseBasicParsing -OutFile $installer `
+  'https://download.microsoft.com/download/4f5a8b87-f017-485d-8cf7-c16e82671dbe/WindowsAppRuntimeInstall-x64.exe'
+$hash = (Get-FileHash -Algorithm SHA256 $installer).Hash
+if ($hash -ne '7418DC8DC18CFEE1CDC1B087A326EA6FD66E2E3A5E1C76D49FA948737A83A45E') {
+  throw "Unexpected Windows App Runtime installer: $hash"
+}
+
+Get-ChildItem $Output | Select-Object Name, Length | Format-Table | Out-Host
