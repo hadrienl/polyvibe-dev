@@ -4,6 +4,10 @@ import VibeApplication
 
 @testable import VibePersistence
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 /// Answers in place of the network, by the URL's path: one answer per test, tests side by side.
 private final class PriceServer: URLProtocol, @unchecked Sendable {
   enum Answer {

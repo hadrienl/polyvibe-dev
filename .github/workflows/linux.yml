@@ -139,7 +139,7 @@ jobs:
         shell: bash
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends curl ca-certificates git xz-utils
+          apt-get install -y --no-install-recommends curl ca-certificates git xz-utils libsecret-1-dev pkg-config
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
           curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
