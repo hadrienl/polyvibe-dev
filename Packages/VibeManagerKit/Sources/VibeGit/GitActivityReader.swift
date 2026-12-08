@@ -71,7 +71,8 @@ public struct GitActivityReader: RepositoryActivityReading {
           attributes[.type] as? FileAttributeType == .typeRegular,
           let modified = attributes[.modificationDate] as? Date, modified > date
         else { continue }
-        branches.append(relative)
+        // A branch is named with slashes, which Windows' enumerator writes as backslashes.
+        branches.append(relative.replacingOccurrences(of: "\\", with: "/"))
       }
     }
 

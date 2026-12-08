@@ -21,7 +21,7 @@ struct FileChangeObserverTests {
     let root = sandbox.path("dépôt à tester")
     let folder = root + "/sous dossier"
     try manager.createDirectory(atPath: folder, withIntermediateDirectories: true)
-    let log = SignalLog(FileChangeObservers.system().signals(for: [root]))
+    let log = SignalLog(FileChangeObservers.native().signals(for: [root]))
     defer { log.stop() }
     await log.waitUntilWatching(root)
 
@@ -48,7 +48,7 @@ struct FileChangeObserverTests {
     defer { sandbox.remove() }
     let root = sandbox.path("watched")
     try manager.createDirectory(atPath: root, withIntermediateDirectories: true)
-    let log = SignalLog(FileChangeObservers.system().signals(for: [root]))
+    let log = SignalLog(FileChangeObservers.native().signals(for: [root]))
     defer { log.stop() }
     await log.waitUntilWatching(root)
 
@@ -80,7 +80,7 @@ struct FileChangeObserverTests {
     defer { sandbox.remove() }
     let root = sandbox.path("going")
     try manager.createDirectory(atPath: root + "/inside", withIntermediateDirectories: true)
-    let log = SignalLog(FileChangeObservers.system().signals(for: [root]))
+    let log = SignalLog(FileChangeObservers.native().signals(for: [root]))
     defer { log.stop() }
     await log.waitUntilWatching(root)
 
@@ -96,7 +96,7 @@ struct FileChangeObserverTests {
       defer { sandbox.remove() }
       let root = sandbox.path("coming back")
       try manager.createDirectory(atPath: root, withIntermediateDirectories: true)
-      let log = SignalLog(FileChangeObservers.system().signals(for: [root]))
+      let log = SignalLog(FileChangeObservers.native().signals(for: [root]))
       defer { log.stop() }
       await log.waitUntilWatching(root)
 
@@ -346,9 +346,10 @@ final class SignalLog: @unchecked Sendable {
     }
   }
 
-  /// Windows reports backslashes where the sandbox writes slashes.
+  /// The same place however it is spelled: FSEvents reports `/private/var/…` where the sandbox
+  /// says `/var/…`, and Windows backslashes where the sandbox writes slashes.
   static func normalized(_ path: String) -> String {
-    path.replacingOccurrences(of: "\\", with: "/")
+    CanonicalPath.of(path).replacingOccurrences(of: "\\", with: "/")
   }
 
   /// An observer starts watching a little after it is asked to: files are made in `root` until one

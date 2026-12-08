@@ -156,7 +156,7 @@ stays shared.
 Only the observer of the file system was Apple's; Git itself runs as on the Mac, through
 `BoundedProcess`, an array of arguments and never a shell.
 
-- **Watching:** `FileChangeObservers.system` gives FSEvents on the Mac, `WindowsFileChangeObserver`
+- **Watching:** `FileChangeObservers.native` gives FSEvents on the Mac, `WindowsFileChangeObserver`
   on Windows and `InotifyFileChangeObserver` on Linux, which the composition outside the Mac will
   install (#491 onwards). Both read their events on a `Thread` of their own and gather them in
   `FileChangeBatch`, which says them as FSEvents does: within the same 0.3 s, the first event after

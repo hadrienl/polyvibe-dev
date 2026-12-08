@@ -4,7 +4,7 @@ import VibeApplication
 /// `ReadDirectoryChangesW` on Windows, inotify on Linux (#486).
 public enum FileChangeObservers {
   /// `diagnostics` hears when inotify's watches run out and Linux looks instead.
-  public static func system(diagnostics: any DiagnosticLog = NullDiagnosticLog())
+  public static func native(diagnostics: any DiagnosticLog = NullDiagnosticLog())
     -> any FileChangeObserving
   {
     #if os(macOS)

@@ -1,5 +1,5 @@
 // FSEvents is the Mac's alone. Windows and Linux have their own observers (#486), and
-// `FileChangeObservers.system` picks the one of the platform.
+// `FileChangeObservers.native` picks the one of the platform.
 #if os(macOS)
   import CoreServices
   import Foundation
