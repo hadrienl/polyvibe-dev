@@ -410,7 +410,7 @@ public final class CodexConversationDecoder: ConversationDecoding {
   }
 
   private func absolute(_ path: String) -> String? {
-    if path.hasPrefix("/") { return path }
+    if AgentPath.isAbsolute(path) { return path }
     guard !path.isEmpty, let workingDirectory else { return nil }
     return URL(fileURLWithPath: workingDirectory).appendingPathComponent(path).standardizedFileURL
       .path

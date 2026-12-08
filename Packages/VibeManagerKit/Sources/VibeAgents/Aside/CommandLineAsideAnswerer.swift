@@ -1,7 +1,14 @@
-import Darwin
 import Foundation
 import VibeApplication
 import VibeProcess
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#elseif os(Windows)
+  import ucrt
+#endif
 
 /// How a CLI forks a conversation for one question, and how it tells its answer (#677).
 protocol AsideCommand: Sendable {
@@ -132,12 +139,23 @@ extension CommandLineAsideAnswerer {
   /// What the CLI wrote since, as soon as it wrote some: a handle's own read waits for a full
   /// buffer. `nil` at the end.
   fileprivate static func nextChunk(of handle: FileHandle) -> Data? {
-    var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-    while true {
-      let count = Darwin.read(handle.fileDescriptor, &chunk, chunk.count)
-      if count > 0 { return Data(chunk[..<count]) }
-      guard count < 0, errno == EINTR else { return nil }
-    }
+    #if os(Windows)
+      // A handle there reads a pipe with one `ReadFile`, which returns as soon as some bytes came:
+      // what is available is what was written. Empty at the end.
+      let data = handle.availableData
+      return data.isEmpty ? nil : data
+    #else
+      var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+      while true {
+        #if canImport(Darwin)
+          let count = Darwin.read(handle.fileDescriptor, &chunk, chunk.count)
+        #else
+          let count = Glibc.read(handle.fileDescriptor, &chunk, chunk.count)
+        #endif
+        if count > 0 { return Data(chunk[..<count]) }
+        guard count < 0, errno == EINTR else { return nil }
+      }
+    #endif
   }
 }
 

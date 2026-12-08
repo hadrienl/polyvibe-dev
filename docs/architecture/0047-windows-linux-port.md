@@ -194,3 +194,92 @@ Only the observer of the file system was Apple's; Git itself runs as on the Mac,
   by its permissions is skipped there and when the tests run as root, as in the Linux container.
   The sandbox writes its paths with forward slashes on Windows, so that the hostile repositories'
   hooks and filters are reached by the shell Git for Windows runs them with.
+
+## Agents (#487)
+
+`VibeAgents` finds, probes and reads Claude Code and Codex on all three platforms; the Mac's
+behaviour does not change.
+
+- **Paths:** `AgentPath` says what an absolute path is where the application runs: `/…` on the
+  Mac and Linux; on Windows a drive's root (`C:\`, `C:/`) or a share (`\\server\share`), never
+  `C:folder` or `\folder`. Every check that used to be `hasPrefix("/")` — a transcript's `cwd`, a
+  file a tool wrote, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, a working directory — goes through it,
+  so a Windows transcript is read on Windows. The home is `HOME` on the Mac and Linux, and
+  `USERPROFILE` on Windows, which node's `os.homedir()` reads; `~\` is expanded there as `~/`.
+- **Finding the CLI:** on Windows, `PATH` (written `Path`) is split on `;`, a variable's name is
+  read without regard to case, and a binary is looked for under each extension of `PATHEXT` this
+  application can start (`.com`, `.exe`, `.bat`, `.cmd`), in `PATHEXT`'s order: npm's
+  extensionless and PowerShell shims beside `claude.cmd` are never run. The candidate folders are
+  npm's global folder `%APPDATA%\npm`, the native installer's `~\.local\bin`, nvm-windows'
+  `%NVM_SYMLINK%`, node's folder, Scoop, Volta and WinGet; a folder naming a missing variable is
+  skipped rather than read as relative. Windows has no login shell to ask: Explorer gives every
+  application the user's environment. Linux takes the Mac's folders, Homebrew's prefix there, and
+  the Mac's login shell; without `SHELL`, which a session started by a display manager may not
+  set, the account's shell from the user database. As on the Mac, the CLI is looked for with
+  `-l -c`, and the agent's environment taken with `-l -i`: an nvm loaded from `~/.bashrc` only,
+  which a non-interactive bash leaves at its first line, is not found — no more than, on the Mac,
+  one loaded from `~/.zshrc` only. Searching with `-i` would change the Mac; it is left to a ticket
+  of its own. Likewise, a `codex` found there is a node script whose version
+  cannot be read from an environment without nvm's node; the launch, given the login shell's
+  `PATH`, runs it.
+- **Batch files:** `CreateProcessW` runs a `.cmd` through `cmd.exe` with the C runtime's quoting,
+  which `cmd.exe` does not read (CVE-2024-24576). `BoundedProcess` never hands it one: it starts
+  the system's `cmd.exe` (`GetSystemDirectoryW`) with `/e:ON /v:OFF /d /c "…"`, the script quoted,
+  each argument quoted unless it is plainly safe, `"` doubled, `%` followed by `%cd:~,%` so that
+  nothing expands, which is what Rust's standard library writes since. A carriage return, a line
+  feed or a nul cannot cross `cmd.exe`: such an argument fails the launch with
+  `ERROR_INVALID_PARAMETER` rather than being cut. A line longer than the 8191 characters
+  `cmd.exe` reads fails it with `ERROR_FILENAME_EXCED_RANGE`, and a script whose path is not
+  absolute, which `cmd.exe` would look for in the child's folder, the project, with
+  `ERROR_INVALID_PARAMETER`. The terminal's launch (#501) must go through
+  `BatchFileCommandLine` too, and a long or multi-line prompt to a `.cmd` must be typed or piped,
+  never passed as an argument.
+- **Environment:** the agents' allow list adds what a Windows program needs to start — node fails
+  without `SystemRoot`, npm looks for its folder in `APPDATA`, a batch file needs `ComSpec` and
+  `PATHEXT` — and on Linux the session's display and bus (`DISPLAY`, `WAYLAND_DISPLAY`,
+  `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`). On Windows a key is matched without regard to
+  case, so `Path` is kept and an override of `PATH` replaces it.
+- **Following a file:** a transcript, a log of appended lines or agy's database is followed on
+  the Mac by a `vnode` source on the file or its folder. On Linux the same `FileWatcher` uses
+  inotify, every watcher sharing one instance (`InotifyHub`): Linux allows a user 128 instances by
+  default, and VibeGit's tree observer (#486) needs one of its own. It is not VibeGit's
+  `InotifyFileChangeObserver`: that one watches a whole tree, folder by folder, from a thread of its
+  own, with a fallback when watches run out; this one wakes a reader for one inode and lets it read.
+  They share only `inotify_init1` and `inotify_add_watch`; a module both could depend on would be
+  VibeProcess, which holds processes and nothing else, so each module keeps its own. Linux gives a freed inode
+  to the next file at once: a transcript removed, then written again with the same first bytes,
+  reads as an append; one replaced while it exists is read again. On Windows no
+  source is armed yet; appended lines are opened by their UTF-16 name, shared for deletion, and a
+  file is known replaced by its index on the volume (`GetFileInformationByHandle`), `st_ino` being
+  0 there. A conversation's reader (`TranscriptLineReader`) has no such index from Foundation, and
+  knows a replaced file by its size and last bytes only: the readers look again every second, or from every half second for appended
+  lines, as on the Mac when a source cannot be armed.
+- **Without effect elsewhere:** the mock avatar, drawn with Core Graphics, exists on the Mac only
+  until the avatars are ported (#510); agy's failure details, read from its SQLite database, read
+  as unavailable outside the Mac, where Swift has no `SQLite3` module. A handover snapshot is a
+  copy (no `fclonefileat`); on Windows, which has no `O_NOFOLLOW`, a link or anything but a file
+  is refused before it is opened. The mock agent is `mock-agent.ps1`, run by Windows PowerShell,
+  on Windows. agy's status command reads its JSON with the Mac's `/usr/bin/plutil`: outside the Mac,
+  where there is none or swift-corelibs-foundation's, it logs no fields, so agy's activity and quota stay unknown there until it is rewritten. The diagnostics
+  still say « on this Mac » everywhere: their words are for the window's tickets.
+- **Transcripts:** Claude Code and Codex write the same JSON lines everywhere; only the paths
+  inside differ. Claude Code names a project's folder by replacing every character but an ASCII
+  letter or digit with `-` (`C:\Users\me\vibe project.é` → `C--Users-me-vibe-project--`); the
+  application never builds that name, it looks for `<session>.jsonl` in every folder. The fixtures
+  are stub-model recordings: the published `claude` 2.1.337 and `codex` 0.174.0, installed by npm
+  on GitHub's `windows-latest` (Windows Server 2025) and `ubuntu-24.04` runners, not signed in, run against
+  `Scripts/ci/stub-model-api.py`, a stub of their model APIs on 127.0.0.1, with no account and no
+  secret. What the model answered is the stub's; the files, their folders and the lines the tools
+  wrote around it are theirs. No authenticated session, and no real model, has been recorded:
+  what a real model's turns add (reasoning, other tools) is checked by the Mac's fixtures only.
+- **Tests:** `VibeAgentsTests` runs on the three platforms; on Windows less the tests listed, with
+  their reasons, in `Scripts/ci/windows-skipped-agents-tests.txt`: most write Mac paths as data
+  (`/Users/test/…`, no absolute path there), the others run `/bin/sh` (the hooks, #505), ask a
+  login shell or wait for a file watcher. Outside the Mac, less the two tests that run a launch
+  through `VibeTerminal`'s supervisor, back with #501; agy's SQLite and status-command tests, which
+  need the Mac's `SQLite3` and `plutil`; and on Linux seven Codex rollout tests that set a file's
+  birth time, which Linux does not let a program set. `InstalledAgentDiscoveryTests` finds the
+  `claude` and `codex` the CI installed — in nvm's node on Linux, from the environment a desktop's
+  menu hands an application; by `npm install -g` on Windows, `%APPDATA%\npm` taken out of `Path` —
+  and reads their version through their `.cmd`. `BatchFileCommandLineTests` sends hostile arguments
+  through a shim npm itself wrote, to node.

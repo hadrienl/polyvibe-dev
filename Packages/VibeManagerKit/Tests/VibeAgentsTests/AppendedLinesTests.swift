@@ -3,6 +3,16 @@ import Testing
 
 @testable import VibeAgents
 
+/// Windows arms no source yet: a follower there looks again on a clock, and a test waiting for a
+/// source would wait for ever (#487).
+let watchersArm: Bool = {
+  #if os(Windows)
+    false
+  #else
+    true
+  #endif
+}()
+
 /// Records the `vnode` sources a follower arms, so that a test writes only once one is armed.
 final class WatchLog: @unchecked Sendable {
   private let lock = NSLock()
@@ -201,7 +211,9 @@ struct AppendedLinesTests {
     }
   }
 
-  @Test("Lines written after the start are handed out, those already there are not")
+  @Test(
+    "Lines written after the start are handed out, those already there are not",
+    .enabled(if: watchersArm))
   func fromTheEnd() async throws {
     let url = try folder().appendingPathComponent("t.jsonl")
     try Data("old\n".utf8).write(to: url)
@@ -217,7 +229,7 @@ struct AppendedLinesTests {
     #expect(await received.first(2) == ["new", "half and done"])
   }
 
-  @Test("A file created after the start is followed from its first line")
+  @Test("A file created after the start is followed from its first line", .enabled(if: watchersArm))
   func fileCreatedLater() async throws {
     let url = try folder().appendingPathComponent("t.jsonl")
     let log = WatchLog()
@@ -233,7 +245,9 @@ struct AppendedLinesTests {
     #expect(await received.first(2) == ["first", "second"])
   }
 
-  @Test("A file whose folders do not exist yet is seen as soon as they and it appear")
+  @Test(
+    "A file whose folders do not exist yet is seen as soon as they and it appear",
+    .enabled(if: watchersArm))
   func foldersCreatedLater() async throws {
     let root = try folder()
     let outer = root.appendingPathComponent("project")
@@ -254,7 +268,9 @@ struct AppendedLinesTests {
     #expect(await received.first(1) == ["first"])
   }
 
-  @Test("A file created empty in a watched folder, then written, hands its line out at once")
+  @Test(
+    "A file created empty in a watched folder, then written, hands its line out at once",
+    .enabled(if: watchersArm))
   func createdThenWritten() async throws {
     // `Data.write` creates the file, then writes it: the folder's event may wake the follower in
     // between, when the file is still empty. Its line must not wait for the safety net — about one
@@ -275,7 +291,7 @@ struct AppendedLinesTests {
     }
   }
 
-  @Test("A folder removed and made again is watched again")
+  @Test("A folder removed and made again is watched again", .enabled(if: watchersArm))
   func folderMadeAgain() async throws {
     let directory = try folder().appendingPathComponent("session")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -304,7 +320,7 @@ struct AppendedLinesTests {
     #expect(above?.path == root.path)
   }
 
-  @Test("A file replaced by another is read again from its beginning")
+  @Test("A file replaced by another is read again from its beginning", .enabled(if: watchersArm))
   func replacedFile() async throws {
     let directory = try folder()
     let url = directory.appendingPathComponent("t.jsonl")
@@ -322,7 +338,7 @@ struct AppendedLinesTests {
     #expect(await received.first(2) == ["one", "fresh"])
   }
 
-  @Test("A file cut short is read again from its beginning")
+  @Test("A file cut short is read again from its beginning", .enabled(if: watchersArm))
   func truncatedFile() async throws {
     let url = try folder().appendingPathComponent("t.jsonl")
     try Data("a long first line\n".utf8).write(to: url)
@@ -339,7 +355,7 @@ struct AppendedLinesTests {
     #expect(await received.first(1) == ["short"])
   }
 
-  @Test("With needles, only the lines that hold one are handed out")
+  @Test("With needles, only the lines that hold one are handed out", .enabled(if: watchersArm))
   func needles() async throws {
     let url = try folder().appendingPathComponent("t.jsonl")
     try Data().write(to: url)

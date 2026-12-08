@@ -1,4 +1,8 @@
-import Darwin
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 import Foundation
 import VibeApplication
 import VibeDomain
@@ -170,7 +174,7 @@ public actor ConversationHandoverExporter: ConversationHandoverExporting {
         && conversation.resumeIdentifier == session.agent?.resumeIdentifier
       guard let transcripts = locations.transcripts(of: conversation, in: session),
         !transcripts.files.isEmpty,
-        !transcripts.identifier.contains("/"), !transcripts.identifier.contains("..")
+        AgentPath.isPlainName(transcripts.identifier)
       else {
         if !isLatest { found.missing.append(conversation.providerID) }
         continue
@@ -202,7 +206,7 @@ public actor ConversationHandoverExporter: ConversationHandoverExporting {
         for line in reading.lines where line.range(of: marker) != nil {
           guard let record = TranscriptRecord(line: line),
             let identifier = CodexConversationDecoder.subagentThread(inRecord: record.object),
-            !identifier.isEmpty, !identifier.contains("/"), !identifier.contains("..")
+            !identifier.isEmpty, AgentPath.isPlainName(identifier)
           else { continue }
           identifiers.insert(identifier)
         }
@@ -215,21 +219,34 @@ public actor ConversationHandoverExporter: ConversationHandoverExporting {
   /// A clone where the volume makes them, else a copy bounded to the size at open. Never loads a
   /// conversation into memory, and never follows a symbolic link supplied as a transcript.
   private func snapshot(_ source: URL, to destination: URL) throws -> Int {
-    let descriptor = source.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_CLOEXEC) }
-    guard descriptor >= 0 else { throw ConversationHandoverError.cannotCopy }
-    let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-    defer { try? input.close() }
-    var attributes = stat()
-    guard fstat(descriptor, &attributes) == 0,
-      (attributes.st_mode & S_IFMT) == S_IFREG
-    else { throw ConversationHandoverError.cannotCopy }
-    if destination.path.withCString({ fclonefileat(descriptor, AT_FDCWD, $0, 0) }) == 0 {
-      var cloned = stat()
-      guard chmod(destination.path, 0o600) == 0, stat(destination.path, &cloned) == 0 else {
-        throw ConversationHandoverError.cannotCopy
+    #if canImport(Darwin) || canImport(Glibc)
+      let descriptor = source.path.withCString { open($0, O_RDONLY | O_NOFOLLOW | O_CLOEXEC) }
+      guard descriptor >= 0 else { throw ConversationHandoverError.cannotCopy }
+      let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+      defer { try? input.close() }
+      var attributes = stat()
+      guard fstat(descriptor, &attributes) == 0,
+        (attributes.st_mode & S_IFMT) == S_IFREG
+      else { throw ConversationHandoverError.cannotCopy }
+    #else
+      // Windows has no `O_NOFOLLOW` (#487): a link or anything but a file is refused before it is
+      // opened.
+      guard
+        let attributes = try? FileManager.default.attributesOfItem(atPath: source.path),
+        attributes[.type] as? FileAttributeType == .typeRegular,
+        let input = FileHandle(forReadingAtPath: source.path)
+      else { throw ConversationHandoverError.cannotCopy }
+      defer { try? input.close() }
+    #endif
+    #if canImport(Darwin)
+      if destination.path.withCString({ fclonefileat(descriptor, AT_FDCWD, $0, 0) }) == 0 {
+        var cloned = stat()
+        guard chmod(destination.path, 0o600) == 0, stat(destination.path, &cloned) == 0 else {
+          throw ConversationHandoverError.cannotCopy
+        }
+        return Int(cloned.st_size)
       }
-      return Int(cloned.st_size)
-    }
+    #endif
     let size = try input.seekToEnd()
     try input.seek(toOffset: 0)
     guard

@@ -1,6 +1,10 @@
 import Foundation
 import VibeApplication
 
+#if os(Windows)
+  import WinSDK
+#endif
+
 /// Follows the lines appended to one file, woken by the file's own `vnode` events: an idle file
 /// costs a descriptor and nothing else, and a line is handed out as soon as it is written.
 ///
@@ -74,7 +78,7 @@ struct AppendedLines: Sendable {
     var folder: String?
 
     while !Task.isCancelled {
-      let descriptor = open(file.path, O_RDONLY | O_CLOEXEC)
+      let descriptor = Self.openForReading(file.path)
       guard descriptor >= 0 else {
         // Watches the nearest folder that exists: the file's own, or an ancestor until the missing
         // folders appear. Armed again whenever that folder changes or is replaced, then `open` is
@@ -101,13 +105,12 @@ struct AppendedLines: Sendable {
         continue
       }
       absentSince = nil
-      var status = stat()
-      guard fstat(descriptor, &status) == 0 else {
+      guard let found = Self.identity(of: descriptor) else {
         close(descriptor)
         continue
       }
-      let identifier = UInt64(status.st_ino)
-      let size = UInt64(max(status.st_size, 0))
+      let identifier = found.identifier
+      let size = found.size
       if let inode, inode != identifier || size < offset {
         offset = 0
         splitter.reset()
@@ -135,7 +138,7 @@ struct AppendedLines: Sendable {
       while offset < size, !Task.isCancelled {
         var block = Data(count: Int(min(UInt64(Self.blockSize), size - offset)))
         let count = block.withUnsafeMutableBytes {
-          pread(descriptor, $0.baseAddress, $0.count, off_t(offset))
+          Self.read(descriptor, into: $0, at: offset)
         }
         guard count > 0 else { break }
         if count < block.count { block.removeSubrange(count...) }
@@ -148,7 +151,11 @@ struct AppendedLines: Sendable {
         }
       }
       close(descriptor)
-      Signposts.signposter.emitEvent("agents.appendedLines", "\(read) bytes, \(handed) lines")
+      #if canImport(os)
+        Signposts.signposter.emitEvent("agents.appendedLines", "\(read) bytes, \(handed) lines")
+      #else
+        Signposts.event("agents.appendedLines")
+      #endif
 
       if watching == .file {
         await wake.wait(timeout: safetyNet)
@@ -170,19 +177,88 @@ struct AppendedLines: Sendable {
   static func nearestFolder(above file: URL) -> (path: String, inode: UInt64)? {
     var folder = file.deletingLastPathComponent()
     while true {
-      var status = stat()
-      if stat(folder.path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR {
-        return (folder.path, UInt64(status.st_ino))
-      }
+      #if os(Windows)
+        // No source is armed on a folder there: its identity is never asked.
+        var isFolder: ObjCBool = false
+        if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder),
+          isFolder.boolValue
+        {
+          return (folder.path, 0)
+        }
+      #else
+        var status = stat()
+        if stat(folder.path, &status) == 0, Int(status.st_mode) & Int(S_IFMT) == Int(S_IFDIR) {
+          return (folder.path, UInt64(status.st_ino))
+        }
+      #endif
       let parent = folder.deletingLastPathComponent()
       guard parent.path != folder.path, !folder.path.isEmpty, folder.path != "/" else { return nil }
       folder = parent
     }
   }
 
+  /// A descriptor that a launched agent does not inherit, read as bytes.
+  static func openForReading(_ path: String) -> Int32 {
+    #if os(Windows)
+      // Opened by its UTF-16 name, a home such as `C:\Users\Hélène` being no narrow path; shared
+      // for deletion and renaming, so that the agent may replace its file while it is read; not
+      // inherited. Then a C runtime descriptor in binary, or CRLF would turn into LF and offsets
+      // would drift (#487).
+      let handle = path.withCString(encodedAs: UTF16.self) {
+        CreateFileW(
+          $0, GENERIC_READ, DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+          DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+      }
+      guard let handle, handle != INVALID_HANDLE_VALUE else { return -1 }
+      let descriptor = _open_osfhandle(Int(bitPattern: handle), _O_RDONLY | _O_BINARY)
+      if descriptor < 0 { CloseHandle(handle) }
+      return descriptor
+    #else
+      return open(path, O_RDONLY | O_CLOEXEC)
+    #endif
+  }
+
+  /// Up to `buffer.count` bytes at `offset`; 0 at the end, negative on failure.
+  static func read(
+    _ descriptor: Int32, into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64
+  )
+    -> Int
+  {
+    #if os(Windows)
+      // No `pread` in the C runtime: the descriptor is this follower's own, so seeking it is safe.
+      guard _lseeki64(descriptor, Int64(offset), SEEK_SET) >= 0 else { return -1 }
+      return Int(_read(descriptor, buffer.baseAddress, UInt32(buffer.count)))
+    #else
+      return pread(descriptor, buffer.baseAddress, buffer.count, off_t(offset))
+    #endif
+  }
+
+  /// What tells the open file from another under its name, and its size.
+  static func identity(of descriptor: Int32) -> (identifier: UInt64, size: UInt64)? {
+    #if os(Windows)
+      // `st_ino` is 0 there: the file's index on its volume, and its size on 64 bits.
+      guard let handle = HANDLE(bitPattern: _get_osfhandle(descriptor)) else { return nil }
+      var information = BY_HANDLE_FILE_INFORMATION()
+      guard GetFileInformationByHandle(handle, &information) else { return nil }
+      return (
+        UInt64(information.nFileIndexHigh) << 32 | UInt64(information.nFileIndexLow),
+        UInt64(information.nFileSizeHigh) << 32 | UInt64(information.nFileSizeLow)
+      )
+    #else
+      var status = stat()
+      guard fstat(descriptor, &status) == 0 else { return nil }
+      return (UInt64(status.st_ino), UInt64(max(status.st_size, 0)))
+    #endif
+  }
+
   static func size(of url: URL) -> UInt64? {
-    var status = stat()
-    guard stat(url.path, &status) == 0 else { return nil }
-    return UInt64(max(status.st_size, 0))
+    #if os(Windows)
+      let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+      return (attributes?[.size] as? NSNumber)?.uint64Value
+    #else
+      var status = stat()
+      guard stat(url.path, &status) == 0 else { return nil }
+      return UInt64(max(status.st_size, 0))
+    #endif
   }
 }

@@ -1,5 +1,7 @@
 import Foundation
-import SQLite3
+#if canImport(SQLite3)
+  import SQLite3
+#endif
 import VibeApplication
 
 /// An error step of an agy conversation, as its database keeps it (#615).
@@ -71,6 +73,17 @@ struct AntigravityErrorStep: Hashable, Sendable {
   /// read-only, and closed at once: agy writes it in WAL mode, which a reader never holds back.
   /// Nothing is written beside it, but the index SQLite recreates beside a log agy left by crashing.
   static func read(database: URL, after index: Int) -> [AntigravityErrorStep]? {
+    #if canImport(SQLite3)
+      readWithSQLite(database: database, after: index)
+    #else
+      // Neither Windows nor Linux exposes SQLite to Swift without a library of its own (#487): the
+      // database reads as unreadable, and a failure is told without agy's own words.
+      nil
+    #endif
+  }
+
+  #if canImport(SQLite3)
+  private static func readWithSQLite(database: URL, after index: Int) -> [AntigravityErrorStep]? {
     switch query(database.path, flags: 0, after: index) {
     case .read(let steps): return steps
     case .failed: return nil
@@ -141,6 +154,7 @@ struct AntigravityErrorStep: Hashable, Sendable {
       steps.append(step)
     }
   }
+  #endif
 
   /// Where agy keeps the steps of a conversation.
   static func database(conversation identifier: String, home: URL) -> URL? {

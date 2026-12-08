@@ -1,4 +1,9 @@
-import CryptoKit
+#if canImport(CryptoKit)
+  import CryptoKit
+#else
+  // swift-crypto outside Apple's platforms (#487), the same API.
+  import Crypto
+#endif
 import Foundation
 import VibeApplication
 import VibeDomain

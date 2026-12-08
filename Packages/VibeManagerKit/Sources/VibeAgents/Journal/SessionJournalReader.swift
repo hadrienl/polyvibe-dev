@@ -145,7 +145,7 @@ public actor SessionJournalReader: SessionJournalReading {
     _ object: [String: Any], awaited: inout [String: (command: String, directory: String?)]
   ) -> [TranscriptEvent] {
     let at = date(object["timestamp"])
-    let directory = (object["cwd"] as? String).flatMap { $0.hasPrefix("/") ? $0 : nil }
+    let directory = (object["cwd"] as? String).flatMap { AgentPath.isAbsolute($0) ? $0 : nil }
     let branch = (object["gitBranch"] as? String).flatMap {
       $0.isEmpty || $0 == "HEAD" ? nil : $0
     }
@@ -262,7 +262,7 @@ public actor SessionJournalReader: SessionJournalReading {
     guard let payload = object["payload"] as? [String: Any] else { return [] }
     switch object["type"] as? String {
     case "session_meta", "turn_context":
-      if let cwd = payload["cwd"] as? String, cwd.hasPrefix("/") { directory = cwd }
+      if let cwd = payload["cwd"] as? String, AgentPath.isAbsolute(cwd) { directory = cwd }
       return []
     case "response_item":
       break

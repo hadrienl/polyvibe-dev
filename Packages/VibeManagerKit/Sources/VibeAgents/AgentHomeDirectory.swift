@@ -13,9 +13,12 @@ public enum AgentHomeDirectory {
   /// application's working directory has no relationship with the one the user meant.
   public static func resolvedOverride(_ value: String?, home: String) -> String? {
     guard let value, !value.isEmpty else { return nil }
-    if value.hasPrefix("/") { return value }
+    if AgentPath.isAbsolute(value) { return value }
     if value == "~" { return home }
     if value.hasPrefix("~/") { return home + value.dropFirst(1) }
+    #if os(Windows)
+      if value.hasPrefix("~\\") { return home + value.dropFirst(1) }
+    #endif
     return nil
   }
 
@@ -26,7 +29,14 @@ public enum AgentHomeDirectory {
   }
 
   public static func home(in environment: [String: String]) -> String {
-    environment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? NSHomeDirectory()
+    #if os(Windows)
+      // Node's `os.homedir()`, which Claude Code and Codex's launcher read, is `USERPROFILE` there;
+      // `HOME` is set only by the shells that bring Unix along (#487).
+      environment["USERPROFILE"].flatMap { AgentPath.isAbsolute($0) ? $0 : nil }
+        ?? FileManager.default.homeDirectoryForCurrentUser.path
+    #else
+      environment["HOME"].flatMap { AgentPath.isAbsolute($0) ? $0 : nil } ?? NSHomeDirectory()
+    #endif
   }
 
   public static func directory(

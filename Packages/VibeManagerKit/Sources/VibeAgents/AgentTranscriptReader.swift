@@ -97,7 +97,7 @@ public actor AgentTranscriptReader: SessionTranscriptReading {
     guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
       return
     }
-    if let cwd = object["cwd"] as? String, cwd.hasPrefix("/") {
+    if let cwd = object["cwd"] as? String, AgentPath.isAbsolute(cwd) {
       activity.workingDirectories.insert(cwd)
     }
     guard let message = object["message"] as? [String: Any],
@@ -108,7 +108,7 @@ public actor AgentTranscriptReader: SessionTranscriptReading {
         let input = item["input"] as? [String: Any]
       else { continue }
       for key in ["file_path", "notebook_path"] {
-        if let path = input[key] as? String, path.hasPrefix("/") {
+        if let path = input[key] as? String, AgentPath.isAbsolute(path) {
           activity.editedPaths.insert(path)
         }
       }
@@ -118,8 +118,15 @@ public actor AgentTranscriptReader: SessionTranscriptReading {
   /// Codex has changed the shape of its tool calls more than once, and a command's arguments are
   /// often JSON inside a string. The line is searched for what does not change: the `cwd`, the
   /// `workdir`, and the headers of a patch.
-  private static let directoryPattern = try? NSRegularExpression(
-    pattern: #"\\?"(?:cwd|workdir)\\?"\s*:\s*\\?"(/[^"\\]*)"#)
+  #if os(Windows)
+    /// A drive's path there, its backslashes escaped once in a line of JSON, twice in JSON inside
+    /// a string (#487).
+    private static let directoryPattern = try? NSRegularExpression(
+      pattern: #"\\?"(?:cwd|workdir)\\?"\s*:\s*\\?"([A-Za-z]:\\[^"]*?)\\?""#)
+  #else
+    private static let directoryPattern = try? NSRegularExpression(
+      pattern: #"\\?"(?:cwd|workdir)\\?"\s*:\s*\\?"(/[^"\\]*)"#)
+  #endif
   private static let patchPattern = try? NSRegularExpression(
     pattern: #"\*\*\* (?:Update|Add|Delete) File: (.+?)(?:\\n|\n|\\"|"|$)"#)
 
@@ -128,19 +135,35 @@ public actor AgentTranscriptReader: SessionTranscriptReading {
     let range = NSRange(text.startIndex..., in: text)
     for match in directoryPattern?.matches(in: text, range: range) ?? [] {
       guard let captured = Range(match.range(at: 1), in: text) else { continue }
-      let directory = String(text[captured])
+      let directory = unescaped(String(text[captured]))
       state.activity.workingDirectories.insert(directory)
       state.lastDirectory = directory
     }
     for match in patchPattern?.matches(in: text, range: range) ?? [] {
       guard let captured = Range(match.range(at: 1), in: text) else { continue }
-      let path = String(text[captured]).trimmingCharacters(in: .whitespaces)
+      let path = unescaped(String(text[captured])).trimmingCharacters(in: .whitespaces)
       guard !path.isEmpty else { continue }
-      if path.hasPrefix("/") {
+      if AgentPath.isAbsolute(path) {
         state.activity.editedPaths.insert(path)
       } else if let base = state.lastDirectory {
         state.activity.editedPaths.insert((base as NSString).appendingPathComponent(path))
       }
     }
+  }
+
+  /// A path as written, out of the JSON escapes around it. On Windows its separators are
+  /// backslashes, escaped once in a line or twice in JSON inside a string: a run of them is one
+  /// separator, which a drive's path never doubles. Elsewhere the patterns only take what needs no
+  /// unescaping.
+  static func unescaped(_ path: String) -> String {
+    #if os(Windows)
+      var result = ""
+      for character in path where !(character == "\\" && result.last == "\\") {
+        result.append(character)
+      }
+      return result
+    #else
+      path
+    #endif
   }
 }

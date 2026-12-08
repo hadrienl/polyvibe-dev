@@ -465,7 +465,7 @@ struct CodexConversationDecoderTests {
     try Data([0x89, 0x50, 0x4E, 0x47]).write(to: png)
     let entries = decode([
       item(
-        #"{"type":"Extension","kind":"image_gen.generation","id":"x","status":"completed","revisedPrompt":"a plane","result":"iVBORw0KGgoAAAANSUhEUg","savedPath":"\#(png.path)"}"#
+        #"{"type":"Extension","kind":"image_gen.generation","id":"x","status":"completed","revisedPrompt":"a plane","result":"iVBORw0KGgoAAAANSUhEUg","savedPath":"\#(png.path.replacingOccurrences(of: "\\", with: "\\\\"))"}"#
       )
     ])
     let call = try #require(entries.first?.toolCall)
@@ -628,8 +628,17 @@ struct FileTranscriptTailTests {
     #expect(reading.lines.map { String(decoding: $0, as: UTF8.self) } == ["x"])
 
     // Replaced under its name.
-    try FileManager.default.removeItem(at: file)
-    try append("one\ntwo\nnew\n", to: file)
+    #if os(Linux)
+      // Linux hands a freed inode to the next file at once: a file removed, then written again
+      // with the same first bytes, is an append there. Replaced while it still exists, it is
+      // another inode (#487).
+      let other = root.appendingPathComponent("t.jsonl.new")
+      try append("one\ntwo\nnew\n", to: other)
+      _ = try FileManager.default.replaceItemAt(file, withItemAt: other)
+    #else
+      try FileManager.default.removeItem(at: file)
+      try append("one\ntwo\nnew\n", to: file)
+    #endif
     var replaced = TranscriptLineReader(file: file, from: position)
     reading = replaced.readAvailable()
     #expect(reading.wasReset)

@@ -74,7 +74,25 @@ public struct MockAgentProvider: AgentProvider {
   }
 
   public static func defaultScriptURL() -> URL? {
-    Bundle.module.url(forResource: "mock-agent", withExtension: "sh")
+    #if os(Windows)
+      // PowerShell stands for `sh` there (#487), as in VibeProcess's tests.
+      Bundle.module.url(forResource: "mock-agent", withExtension: "ps1")
+    #else
+      Bundle.module.url(forResource: "mock-agent", withExtension: "sh")
+    #endif
+  }
+
+  /// What runs the script, and the arguments that come before it.
+  static func interpreter(environment: [String: String]) -> (path: String, arguments: [String]) {
+    #if os(Windows)
+      let root = environment["SystemRoot"] ?? environment["SYSTEMROOT"] ?? #"C:\Windows"#
+      return (
+        root + #"\System32\WindowsPowerShell\v1.0\powershell.exe"#,
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
+      )
+    #else
+      return ("/bin/sh", [])
+    #endif
   }
 
   /// Registered only when it is asked for, in any configuration.
@@ -122,7 +140,7 @@ public struct MockAgentProvider: AgentProvider {
   /// conversation view, like any agent that writes nothing readable.
   var transcriptDirectory: URL? {
     environment["VIBE_MOCK_TRANSCRIPT_DIRECTORY"].flatMap {
-      $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil
+      AgentPath.isAbsolute($0) ? URL(fileURLWithPath: $0, isDirectory: true) : nil
     }
   }
 
@@ -148,7 +166,8 @@ public struct MockAgentProvider: AgentProvider {
       descriptor: descriptor
     )
 
-    var arguments = [installation.executablePath] + behaviour
+    let interpreter = Self.interpreter(environment: environment)
+    var arguments = interpreter.arguments + [installation.executablePath] + behaviour
     if let transcripts = transcriptDirectory {
       arguments.append(contentsOf: ["--transcript-dir", transcripts.path])
     }
@@ -167,7 +186,7 @@ public struct MockAgentProvider: AgentProvider {
 
     return AgentLaunchPlan(
       providerID: descriptor.id,
-      executablePath: "/bin/sh",
+      executablePath: interpreter.path,
       arguments: arguments,
       environment: AgentEnvironmentPolicy.environment(
         base: environment,

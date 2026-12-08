@@ -142,7 +142,10 @@ struct AvatarGeneratorOptionsTests {
     let claude = options.first { $0.id == ClaudeCodeAgentProvider.id }
     #expect(claude?.unavailability == .notCapable)
     #expect(claude?.generator == nil)
-    #expect(options.first?.id == MockAgentProvider.id)
+    #if canImport(CoreGraphics) && canImport(ImageIO)
+      // The mock draws with Core Graphics: elsewhere, avatars wait for #510.
+      #expect(options.first?.id == MockAgentProvider.id)
+    #endif
     let codex: any AgentProvider = CodexAgentProvider.make(environment: [:])
     #expect(codex is any AvatarGeneratingProviding)
   }

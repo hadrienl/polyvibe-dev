@@ -31,7 +31,7 @@ jobs:
           - { target: VibeProcess, required: true }
           - { target: VibePersistence, required: false }
           - { target: VibeGit, required: true }
-          - { target: VibeAgents, required: false }
+          - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: false }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,6 +98,18 @@ jobs:
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
+      # A batch file npm itself wrote, for the test of what crosses cmd.exe (#487): a package whose
+      # bin prints its arguments, installed globally as `claude` and `codex` are.
+      - name: A shim npm writes
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "vibe-echo-args"
+          New-Item -ItemType Directory -Force $package | Out-Null
+          Set-Content -Encoding ascii "$package\package.json" '{"name":"vibe-echo-args","version":"1.0.0","bin":{"vibe-echo-args":"echo-args.js"}}'
+          Set-Content -Encoding ascii "$package\echo-args.js" "#!/usr/bin/env node`nprocess.stdout.write(JSON.stringify(process.argv.slice(2)))"
+          # npm's default prefix for a user, named: the runner sets its own.
+          npm install -g --ignore-scripts --prefix "$env:APPDATA\npm" $package
+          "VIBE_NPM_ECHO_SHIM=$env:APPDATA\npm\vibe-echo-args.cmd" >> $env:GITHUB_ENV
       # The test product alone: `swift test` would also build every module declared, ported or not.
       # It holds VibeApplication's tests too, hence swift-crypto and the same known mismatch of
       # Clang and the STL as above (#484).
@@ -107,6 +119,96 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests
+
+  # VibeAgents' tests (#487). Claude Code and Codex are installed by `npm install -g` into
+  # %APPDATA%\npm, npm's default for a user, so that a test finds their `.cmd` and runs it.
+  agents-tests:
+    name: VibeAgentsTests
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VIBE_AGENT_DISCOVERY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Claude Code and Codex from npm
+        shell: pwsh
+        run: |
+          # Lifecycle scripts off, then the one Claude Code needs, which puts its native binary in
+          # place; Codex has none. npm's default prefix for a user, named: the runner sets its own.
+          npm install -g --ignore-scripts --prefix "$env:APPDATA\npm" @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
+          Push-Location "$env:APPDATA\npm\node_modules\@anthropic-ai\claude-code"; node install.cjs; Pop-Location
+          Get-ChildItem "$env:APPDATA\npm" -Filter *.cmd | ForEach-Object { $_.FullName }
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      # Its output reaches the log only at the end, a pipe being buffered there: the event stream,
+      # written event by event, says which test is still running when the step times out.
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        timeout-minutes: 15
+        # Less the tests listed, each group with its reason, in Scripts/ci/windows-skipped-agents-tests.txt.
+        run: |
+          $skips = Get-Content ..\..\Scripts\ci\windows-skipped-agents-tests.txt |
+            Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
+            ForEach-Object { '--skip'; [regex]::Escape($_.Trim()) + '\(' }
+          swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests @skips --event-stream-output-path "$env:RUNNER_TEMP\agents-events.jsonl" --event-stream-version 0
+      - name: Tests not ended, and issues
+        if: ${{ !cancelled() && failure() }}
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\agents-events.jsonl"
+          if (-not (Test-Path $file)) { "No event stream."; exit 0 }
+          # A test stuck when the step timed out still runs, and holds the stream open.
+          Get-Process -Name 'VibeManagerKitPackageTests*' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $stream = [System.IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+          $reader = New-Object System.IO.StreamReader($stream)
+          $lines = $reader.ReadToEnd() -split "`n" | Where-Object { $_.Trim() }
+          $reader.Close()
+          $running = [ordered]@{}
+          foreach ($line in $lines) {
+            $record = $line | ConvertFrom-Json
+            if ($record.kind -ne 'event') { continue }
+            $event = $record.payload
+            switch ($event.kind) {
+              'testStarted' { $running[$event.testID] = $true }
+              'testEnded' { $running.Remove($event.testID) }
+              'issueRecorded' { "ISSUE $($event.testID): $(($event.messages | ForEach-Object { $_.text }) -join ' | ')" }
+            }
+          }
+          "STILL RUNNING:"
+          $running.Keys
+
+  # What the published Claude Code and Codex write on Windows (#487), against a stub of their model
+  # API on 127.0.0.1: no account, no secret. The transcripts are kept as an artifact; the fixtures of
+  # VibeAgentsTests were taken from it (Tests/VibeAgentsTests/Fixtures/Transcripts).
+  agent-transcripts:
+    name: Agent transcripts
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      # Lifecycle scripts off, then the one Claude Code needs, which puts its native binary in place.
+      - name: Claude Code and Codex
+        run: |
+          npm install -g --ignore-scripts @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
+          Push-Location (Join-Path (npm root -g) "@anthropic-ai\claude-code"); node install.cjs; Pop-Location
+      - name: Record
+        run: python Scripts/ci/record-agent-transcripts.py "$env:RUNNER_TEMP\transcripts"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: agent-transcripts-windows
+          path: ${{ runner.temp }}/transcripts
 
   # VibeGit's tests (#486): Git for Windows run on real repositories, and ReadDirectoryChangesW
   # watching their folders.

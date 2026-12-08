@@ -69,7 +69,11 @@ let package = Package(
     .target(
       name: "VibeAgents",
       dependencies: ["VibeApplication", "VibeDomain", "VibeProcess"],
-      resources: [.copy("Resources/mock-agent.sh"), .process("Localizable.xcstrings")]
+      // The mock agent, in PowerShell for Windows (#487).
+      resources: [
+        .copy("Resources/mock-agent.sh"), .copy("Resources/mock-agent.ps1"),
+        .process("Localizable.xcstrings"),
+      ]
     ),
     .target(
       name: "VibeTerminal",
@@ -221,7 +225,9 @@ let package = Package(
       // VibeTerminal is a test only dependency: the Codex integration test runs the launch
       // plan through the real supervisor, which is the only way to prove that no escaping
       // happens between a provider and a process.
-      dependencies: ["VibeAgents", "VibeApplication", "VibeDomain", "VibeTerminal"]
+      dependencies: ["VibeAgents", "VibeApplication", "VibeDomain", "VibeTerminal"],
+      // Transcripts recorded on Windows and Linux (#487), read from the source tree.
+      exclude: ["Fixtures"]
     ),
     .testTarget(
       name: "VibeEndpointsTests", dependencies: ["VibeEndpoints", "VibeApplication", "VibeDomain"]),
@@ -289,7 +295,7 @@ let package = Package(
   let portedOutsideMac: Set<String> = [
     "VibeDomain", "VibeApplication", "VibeProcess", "VibePersistence", "VibeGit", "VibeAgents",
     "VibeEndpoints", "vibe-gateway", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
-    "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests",
+    "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests", "VibeAgentsTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -298,8 +304,16 @@ let package = Package(
   // every dependency of this package; the Mac keeps CryptoKit and never resolves it.
   package.dependencies.append(
     .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.1.2"))
-  for target in package.targets where target.name == "VibeApplication" {
+  for target in package.targets where ["VibeApplication", "VibeAgents"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
+  }
+  // VibeAgents' tests without the two that run a launch through VibeTerminal's supervisor, which
+  // is not ported yet (#501): they come back with it (#487).
+  for target in package.targets where target.name == "VibeAgentsTests" {
+    target.dependencies = ["VibeAgents", "VibeApplication", "VibeDomain"]
+    target.exclude += [
+      "ClaudeCodeTerminalIntegrationTests.swift", "CodexTerminalIntegrationTests.swift",
+    ]
   }
 
   // Foundation has no string catalogs outside Apple's platforms (#483): the modules whose text is

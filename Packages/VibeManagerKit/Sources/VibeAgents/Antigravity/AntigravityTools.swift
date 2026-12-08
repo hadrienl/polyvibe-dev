@@ -155,7 +155,7 @@ enum AntigravityTools {
     switch value {
     case let text as String: return shorteningTasks(text)
     case let number as NSNumber:
-      return CFGetTypeID(number) == CFBooleanGetTypeID()
+      return number.isJSONBoolean
         ? (number.boolValue ? "true" : "false") : number.stringValue
     default: return ClaudeCodeConversationDecoder.compactJSON(value)
     }

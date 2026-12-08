@@ -1,5 +1,7 @@
 import Foundation
-import SQLite3
+#if canImport(SQLite3)
+  import SQLite3
+#endif
 import Testing
 import VibeApplication
 
@@ -60,6 +62,9 @@ struct AntigravityFailureTests {
     #expect(AntigravityErrorStep(index: 1, payload: Self.message([(1, .varint(17))])) == nil)
   }
 
+  // agy keeps its steps in SQLite, which Swift reaches only on the Mac (#487): outside it the
+  // database reads as unavailable, and the tests below, which write one, are the Mac's.
+  #if canImport(SQLite3)
   @Test("The database gives its error steps after the one asked, and nothing it cannot read")
   func readDatabase() throws {
     let file = try Self.database()
@@ -244,6 +249,8 @@ struct AntigravityFailureTests {
 
   // MARK: - Fixtures
 
+  #endif
+
   static let networkDetail =
     "agent executor error: generating and executing: request failed: Forbidden"
   static let networkText = "Agent execution terminated due to error.\n" + networkDetail
@@ -323,6 +330,7 @@ struct AntigravityFailureTests {
     return data
   }
 
+  #if canImport(SQLite3)
   /// A database shaped like agy's, in WAL mode as agy keeps it, in a folder of its own.
   static func database() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -374,4 +382,5 @@ struct AntigravityFailureTests {
     }
     try body(handle)
   }
+  #endif
 }
