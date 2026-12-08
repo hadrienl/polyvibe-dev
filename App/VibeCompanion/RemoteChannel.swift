@@ -27,6 +27,11 @@ final class RemoteChannel {
   /// The protocol the Mac said it speaks, at its welcome.
   private(set) var macProtocolVersion: Int?
   private(set) var sessions: [RemoteSession] = []
+  /// The Mac `sessions` is the whole list of, once it sent one (#709): `nil` before, and while the
+  /// list kept across a reconnection may still be another Mac's.
+  private(set) var listedMacID: String?
+  /// The Mac the channel was last opened to.
+  @ObservationIgnored private var openedMacID: String?
   private(set) var conversation: RemoteConversation?
   private(set) var searchResults: [RemoteSearchResult] = []
   /// What a new session can be, once the Mac said.
@@ -107,6 +112,8 @@ final class RemoteChannel {
 
   func open(to mac: CompanionMac?) {
     close()
+    openedMacID = mac?.installationID
+    if listedMacID != openedMacID { listedMacID = nil }
     guard let mac, let endpointID = mac.irohEndpointID else {
       phase = .noMac
       return
@@ -158,6 +165,7 @@ final class RemoteChannel {
   func forgetMac() {
     macName = nil
     sessions = []
+    listedMacID = nil
     conversation = nil
     conversationFollow = RemoteConversationFollow()
     macTellsQuotas = false
@@ -248,6 +256,7 @@ final class RemoteChannel {
       macTellsQuotas = CompanionRemote.takesQuotas(version)
     case .sessions(let sessions):
       self.sessions = sessions
+      listedMacID = openedMacID
       if let answer = creation.listed(sessions, noAnswer: Self.noAnswer) { settle(answer) }
     case .conversation(let conversation):
       guard conversation.sessionID == shownSessionID else { return }

@@ -83,8 +83,10 @@ final class CompanionModel {
 
   /// Takes a Mac off the list, with what it left in iCloud (#521). A copy launched again writes
   /// itself back: this is no unregistering, there is no registering to undo.
+  /// What the list folded on it goes too (#709), whether it was the one shown or not.
   func remove(_ mac: CompanionMac) async {
     if selectedMacID == mac.installationID { selectedMacID = nil }
+    RemoteSessionFolds.forget(macID: mac.installationID, in: .standard)
     await sync.delete(CompanionMacRemoval.recordNames(macID: mac.installationID, among: records))
     await sync.sendChanges()
   }
