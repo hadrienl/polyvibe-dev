@@ -10,7 +10,9 @@ import VibeApplication
 
 /// The system's observer of each platform, held to what FSEvents does on the Mac (#486): FSEvents
 /// on the Mac, `ReadDirectoryChangesW` on Windows, inotify on Linux, through the same tests.
-@Suite("Watching folders for changes")
+/// One at a time: the bound of two seconds is the observer's, not that of a runner busy with
+/// other suites' watches.
+@Suite("Watching folders for changes", .serialized)
 struct FileChangeObserverTests {
   private let manager = FileManager.default
 
@@ -223,10 +225,11 @@ struct FileChangeObserverTests {
     try Data("outside\n".utf8).write(to: URL(fileURLWithPath: sandbox.path("elsewhere", "x")))
     let after = try #require(DirectorySnapshot.take(of: root))
 
-    let changes = before.changes(to: after).map(SignalLog.normalized)
+    // `kept` itself may or may not be said: its date moves only if the clock ticked meanwhile.
+    let kept = SignalLog.normalized(root + "/kept")
+    let changes = before.changes(to: after).map(SignalLog.normalized).filter { $0 != kept }
     let expected = [
-      root + "/kept", root + "/kept/created.txt", root + "/kept/deep/changed.txt",
-      root + "/removed.txt",
+      root + "/kept/created.txt", root + "/kept/deep/changed.txt", root + "/removed.txt",
     ]
     #expect(changes == expected.map(SignalLog.normalized))
     #expect(DirectorySnapshot.take(of: sandbox.path("missing")) == nil)

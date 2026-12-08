@@ -66,7 +66,7 @@ public struct ProcessGitCommandRunner: GitCommandRunner {
       #endif
       var found: [String] = []
       for folder in (path ?? "").components(separatedBy: separator) {
-        // `PATH` entries may be quoted on Windows, around a folder with a `;`.
+        // A `Path` entry may be quoted on Windows: the quotes are not part of the folder.
         let folder = folder.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
         guard !folder.isEmpty, isAbsolute(folder) else { continue }
         let candidate = DirectorySnapshot.joined(folder, name)

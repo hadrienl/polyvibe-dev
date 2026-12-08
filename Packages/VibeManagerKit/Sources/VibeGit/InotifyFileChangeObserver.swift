@@ -192,6 +192,11 @@
         missing.insert(root)
         return
       }
+      guard descriptors[root] != nil || watch(root, followingLink: true) else {
+        // Closed to us, or gone since: looked for again, unless the watches ran out.
+        if snapshots == nil { missing.insert(root) }
+        return
+      }
       missing.remove(root)
       watchTree(root, reporting: false)
       if announce { batch.rootChanged(root, at: clock.now) }
@@ -229,7 +234,10 @@
         if code == ENOSPC || code == ENOMEM { fallBack(code) }
         return false
       }
-      if let previous = folders[descriptor], previous != folder { descriptors[previous] = nil }
+      if let previous = folders[descriptor], previous != folder, descriptors[previous] == descriptor
+      {
+        descriptors[previous] = nil
+      }
       folders[descriptor] = folder
       descriptors[folder] = descriptor
       return true

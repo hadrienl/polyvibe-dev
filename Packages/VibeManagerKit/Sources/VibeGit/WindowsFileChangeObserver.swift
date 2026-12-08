@@ -177,10 +177,14 @@
         }
         // `WAIT_OBJECT_0` is 0 and `WAIT_FAILED` all ones; Swift imports neither macro.
         if result == 0 || result == DWORD.max { return }
-        let index = Int(result) - 1
-        if index >= 0, index < open.count { completed(open[index]) }
+        // Every folder whose read completed, not only the first: `WaitForMultipleObjects` names the
+        // lowest, and a busy folder would otherwise keep the others waiting until they overflow.
+        for folder in open where WaitForSingleObject(folder.event, 0) == 0 { completed(folder) }
         let now = clock.now
-        if !missing.isEmpty, now >= nextLook {
+        if now >= nextLook {
+          // A watched folder renamed says nothing through its own handle, which follows it: its
+          // path is looked at, as FSEvents' `WatchRoot` would say it moved.
+          for folder in open where !Self.isFolder(folder.root) { lost(folder, at: now) }
           for root in missing { watch(root, announce: true) }
           nextLook = now + lookInterval
         }
@@ -194,7 +198,7 @@
     private func timeout() -> DWORD {
       var deadlines: [ContinuousClock.Instant] = []
       if let due = batch.deadline(latency: latency) { deadlines.append(due) }
-      if !missing.isEmpty { deadlines.append(nextLook) }
+      if !open.isEmpty || !missing.isEmpty { deadlines.append(nextLook) }
       guard let first = deadlines.min() else { return INFINITE }
       let left = (first - clock.now).components
       let milliseconds = left.seconds * 1000 + left.attoseconds / 1_000_000_000_000_000
@@ -202,7 +206,11 @@
     }
 
     private func watch(_ root: String, announce: Bool) {
-      guard Self.isFolder(root), let folder = OpenFolder(root: root), folder.read() else {
+      let opened = Self.isFolder(root) ? OpenFolder(root: root) : nil
+      guard let folder = opened, folder.read() else {
+        // A folder Windows cannot watch, on a share without change notifications, is closed and
+        // looked for again: nothing stays open from one attempt to the next.
+        opened?.close()
         if !missing.contains(root) { missing.append(root) }
         return
       }
@@ -224,15 +232,19 @@
         // The system's buffer overflowed: what changed is not known.
         batch.mustRescan(at: now)
       }
-      // FSEvents' `RootChanged`: the folder itself was moved or deleted.
       guard Self.isFolder(folder.root), folder.read() else {
-        open.removeAll { $0 === folder }
-        folder.close()
-        batch.rootChanged(folder.root, at: now)
-        missing.append(folder.root)
-        nextLook = now + lookInterval
+        lost(folder, at: now)
         return
       }
+    }
+
+    /// FSEvents' `RootChanged`: the folder itself was moved or deleted. It is looked for again.
+    private func lost(_ folder: OpenFolder, at now: ContinuousClock.Instant) {
+      open.removeAll { $0 === folder }
+      folder.close()
+      batch.rootChanged(folder.root, at: now)
+      if !missing.contains(folder.root) { missing.append(folder.root) }
+      nextLook = now + lookInterval
     }
 
     /// The relative names of a `FILE_NOTIFY_INFORMATION` chain.

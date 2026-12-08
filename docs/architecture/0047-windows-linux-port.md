@@ -165,7 +165,8 @@ Only the observer of the file system was Apple's; Git itself runs as on the Mac,
 - **Windows:** one `ReadDirectoryChangesW` per folder asked for, recursive, overlapped, a thread
   waiting on up to 63 of them and on the event that stops it. A full buffer
   (`ERROR_NOTIFY_ENUM_DIR`, or nothing returned) is a rescan. Paths are reported with backslashes.
-  The open folder cannot be renamed while watched, nor its parents: Windows' own rule.
+  A folder renamed while watched is found gone at the next look, every 2 s: its handle follows
+  it and says nothing. Its parents cannot be renamed while it is open, as Windows rules.
 - **Linux:** inotify is not recursive: a watch per folder, added on `IN_CREATE` or `IN_MOVED_TO` of
   a folder, with what that folder already holds reported as changed, and dropped with it.
   `IN_Q_OVERFLOW` is a rescan, and the watches are brought back in line with the folders. When the
