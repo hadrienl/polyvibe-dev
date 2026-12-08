@@ -228,7 +228,10 @@ behaviour does not change.
   each argument quoted unless it is plainly safe, `"` doubled, `%` followed by `%cd:~,%` so that
   nothing expands, which is what Rust's standard library writes since. A carriage return, a line
   feed or a nul cannot cross `cmd.exe`: such an argument fails the launch with
-  `ERROR_INVALID_PARAMETER` rather than being cut. The terminal's launch (#501) must go through
+  `ERROR_INVALID_PARAMETER` rather than being cut. A line longer than the 8191 characters
+  `cmd.exe` reads fails it with `ERROR_FILENAME_EXCED_RANGE`, and a script whose path is not
+  absolute, which `cmd.exe` would look for in the child's folder, the project, with
+  `ERROR_INVALID_PARAMETER`. The terminal's launch (#501) must go through
   `BatchFileCommandLine` too, and a long or multi-line prompt to a `.cmd` must be typed or piped,
   never passed as an argument.
 - **Environment:** the agents' allow list adds what a Windows program needs to start — node fails
@@ -246,8 +249,10 @@ behaviour does not change.
   VibeProcess, which holds processes and nothing else, so each module keeps its own. Linux gives a freed inode
   to the next file at once: a transcript removed, then written again with the same first bytes,
   reads as an append; one replaced while it exists is read again. On Windows no
-  source is armed yet, and `st_ino` is 0, so a file is known replaced by its size and its last
-  bytes only: the readers look again every second, or from every half second for appended
+  source is armed yet; appended lines are opened by their UTF-16 name, shared for deletion, and a
+  file is known replaced by its index on the volume (`GetFileInformationByHandle`), `st_ino` being
+  0 there. A conversation's reader (`TranscriptLineReader`) has no such index from Foundation, and
+  knows a replaced file by its size and last bytes only: the readers look again every second, or from every half second for appended
   lines, as on the Mac when a source cannot be armed.
 - **Without effect elsewhere:** the mock avatar, drawn with Core Graphics, exists on the Mac only
   until the avatars are ported (#510); agy's failure details, read from its SQLite database, read
@@ -267,7 +272,10 @@ behaviour does not change.
   secret. What the model answered is the stub's; the files, their folders and the lines the tools
   wrote around it are theirs. No authenticated session, and no real model, has been recorded:
   what a real model's turns add (reasoning, other tools) is checked by the Mac's fixtures only.
-- **Tests:** `VibeAgentsTests` runs on the three platforms, less the two tests that run a launch
+- **Tests:** `VibeAgentsTests` runs on the three platforms; on Windows less the tests listed, with
+  their reasons, in `Scripts/ci/windows-skipped-agents-tests.txt`: most write Mac paths as data
+  (`/Users/test/…`, no absolute path there), the others run `/bin/sh` (the hooks, #505), ask a
+  login shell or wait for a file watcher. Outside the Mac, less the two tests that run a launch
   through `VibeTerminal`'s supervisor, back with #501; agy's SQLite and status-command tests, which
   need the Mac's `SQLite3` and `plutil`; and on Linux seven Codex rollout tests that set a file's
   birth time, which Linux does not let a program set. `InstalledAgentDiscoveryTests` finds the
