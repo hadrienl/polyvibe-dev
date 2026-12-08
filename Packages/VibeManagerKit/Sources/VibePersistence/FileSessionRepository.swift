@@ -332,28 +332,36 @@ public actor FileSessionRepository: SessionRepository, SessionStoreRecovery {
   }
 
   private func linkCurrentAsBackup() -> Bool {
-    // A write that failed after the backup was linked leaves both names on the store's file: the
-    // backup already holds the current document, and linking it again would ask `rename` to move
-    // a name onto another name of the same file, which does nothing and leaves the link behind.
-    if let store = fileIdentity(storeURL), store == fileIdentity(backupURL) { return true }
-    let temporaryURL = backupURL.deletingLastPathComponent()
-      .appendingPathComponent(".\(backupURL.lastPathComponent).\(UUID().uuidString).tmp")
-    guard link(storeURL.path, temporaryURL.path) == 0 else { return false }
-    // Removed whatever `rename` did: gone when it moved it, still there when it had nothing to do.
-    defer { unlink(temporaryURL.path) }
-    guard rename(temporaryURL.path, backupURL.path) == 0 else { return false }
-    // The backup shares the store's file, and so its mode: a store someone else wrote more
-    // openly is kept owner only, as a copy would have been.
-    try? FileManager.default.setAttributes(
-      [.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
-    return true
+    #if os(Windows)
+      // No `link` in Windows' C runtime, nor a file's identity in its `stat`: the backup is a copy,
+      // as on a volume without hard links (#488).
+      return false
+    #else
+      // A write that failed after the backup was linked leaves both names on the store's file: the
+      // backup already holds the current document, and linking it again would ask `rename` to move
+      // a name onto another name of the same file, which does nothing and leaves the link behind.
+      if let store = fileIdentity(storeURL), store == fileIdentity(backupURL) { return true }
+      let temporaryURL = backupURL.deletingLastPathComponent()
+        .appendingPathComponent(".\(backupURL.lastPathComponent).\(UUID().uuidString).tmp")
+      guard link(storeURL.path, temporaryURL.path) == 0 else { return false }
+      // Removed whatever `rename` did: gone when it moved it, still there when it had nothing to do.
+      defer { unlink(temporaryURL.path) }
+      guard rename(temporaryURL.path, backupURL.path) == 0 else { return false }
+      // The backup shares the store's file, and so its mode: a store someone else wrote more
+      // openly is kept owner only, as a copy would have been.
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
+      return true
+    #endif
   }
 
-  private func fileIdentity(_ url: URL) -> [Int]? {
-    var status = stat()
-    guard stat(url.path, &status) == 0 else { return nil }
-    return [Int(status.st_dev), Int(status.st_ino)]
-  }
+  #if !os(Windows)
+    private func fileIdentity(_ url: URL) -> [Int]? {
+      var status = stat()
+      guard stat(url.path, &status) == 0 else { return nil }
+      return [Int(status.st_dev), Int(status.st_ino)]
+    }
+  #endif
 
   /// Removes the temporary files a crash left beside the store, between a write and its rename:
   /// once, at the first write, and only those old enough not to belong to a write in progress.
@@ -403,7 +411,7 @@ public actor FileSessionRepository: SessionRepository, SessionStoreRecovery {
       try beforeReplace?()
     }
     if manager.fileExists(atPath: destination.path) {
-      _ = try manager.replaceItemAt(destination, withItemAt: temporaryURL)
+      try PlatformFiles.replace(destination, with: temporaryURL)
     } else {
       try manager.moveItem(at: temporaryURL, to: destination)
     }

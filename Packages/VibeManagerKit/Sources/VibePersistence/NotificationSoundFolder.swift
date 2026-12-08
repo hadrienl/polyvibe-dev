@@ -47,7 +47,7 @@ public struct NotificationSoundFolder: NotificationSoundInstalling {
     defer { try? fileManager.removeItem(at: temporary) }
     try fileManager.copyItem(at: source, to: temporary)
     if fileManager.fileExists(atPath: destination.path) {
-      _ = try fileManager.replaceItemAt(destination, withItemAt: temporary)
+      try PlatformFiles.replace(destination, with: temporary)
     } else {
       try fileManager.moveItem(at: temporary, to: destination)
     }

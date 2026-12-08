@@ -1,7 +1,10 @@
 import Foundation
-import Security
 import VibeApplication
 import VibeDomain
+
+#if canImport(Security)
+  import Security
+#endif
 
 /// The endpoints (#107), in `endpoints.json` next to `sessions.json`.
 ///
@@ -68,71 +71,73 @@ public actor FileEndpointRepository: EndpointRepository {
   }
 }
 
-/// The secrets of the endpoints, in the login keychain.
-///
-/// One generic password per endpoint, under the service below and the endpoint's identifier:
-/// readable after the first unlock of the session, never synchronised to other Macs. The
-/// application writes them; the gateway, the same binary in another process, reads them.
-public struct KeychainEndpointSecretStore: EndpointSecretStore {
-  public static let defaultService = "com.hadrienl.VibeManager.endpoint"
+#if canImport(Security)
+  /// The secrets of the endpoints, in the login keychain.
+  ///
+  /// One generic password per endpoint, under the service below and the endpoint's identifier:
+  /// readable after the first unlock of the session, never synchronised to other Macs. The
+  /// application writes them; the gateway, the same binary in another process, reads them.
+  public struct KeychainEndpointSecretStore: EndpointSecretStore {
+    public static let defaultService = "com.hadrienl.VibeManager.endpoint"
 
-  private let service: String
+    private let service: String
 
-  /// `service` apart for tests and for isolated copies of the application, which must not see
-  /// the secrets of the one the user works in.
-  public init(service: String = KeychainEndpointSecretStore.defaultService) {
-    self.service = service
-  }
+    /// `service` apart for tests and for isolated copies of the application, which must not see
+    /// the secrets of the one the user works in.
+    public init(service: String = KeychainEndpointSecretStore.defaultService) {
+      self.service = service
+    }
 
-  private func query(for endpoint: EndpointID) -> [String: Any] {
-    [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
-      kSecAttrAccount as String: endpoint.rawValue.uuidString,
-      kSecUseDataProtectionKeychain as String: false,
-    ]
-  }
+    private func query(for endpoint: EndpointID) -> [String: Any] {
+      [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: endpoint.rawValue.uuidString,
+        kSecUseDataProtectionKeychain as String: false,
+      ]
+    }
 
-  public func secret(for endpoint: EndpointID) throws -> String? {
-    var query = query(for: endpoint)
-    query[kSecReturnData as String] = true
-    query[kSecMatchLimit as String] = kSecMatchLimitOne
-    var result: AnyObject?
-    let status = SecItemCopyMatching(query as CFDictionary, &result)
-    switch status {
-    case errSecSuccess:
-      guard let data = result as? Data else { return nil }
-      return String(data: data, encoding: .utf8)
-    case errSecItemNotFound:
-      return nil
-    default:
-      throw EndpointSecretError.keychain(status: status)
+    public func secret(for endpoint: EndpointID) throws -> String? {
+      var query = query(for: endpoint)
+      query[kSecReturnData as String] = true
+      query[kSecMatchLimit as String] = kSecMatchLimitOne
+      var result: AnyObject?
+      let status = SecItemCopyMatching(query as CFDictionary, &result)
+      switch status {
+      case errSecSuccess:
+        guard let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+      case errSecItemNotFound:
+        return nil
+      default:
+        throw EndpointSecretError.keychain(status: status)
+      }
+    }
+
+    public func setSecret(_ secret: String, for endpoint: EndpointID) throws {
+      let data = Data(secret.utf8)
+      let update: [String: Any] = [kSecValueData as String: data]
+      let status = SecItemUpdate(query(for: endpoint) as CFDictionary, update as CFDictionary)
+      switch status {
+      case errSecSuccess:
+        return
+      case errSecItemNotFound:
+        var item = query(for: endpoint)
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        item[kSecAttrLabel as String] = "Vibe Manager endpoint"
+        let added = SecItemAdd(item as CFDictionary, nil)
+        guard added == errSecSuccess else { throw EndpointSecretError.keychain(status: added) }
+      default:
+        throw EndpointSecretError.keychain(status: status)
+      }
+    }
+
+    public func removeSecret(for endpoint: EndpointID) throws {
+      let status = SecItemDelete(query(for: endpoint) as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw EndpointSecretError.keychain(status: status)
+      }
     }
   }
-
-  public func setSecret(_ secret: String, for endpoint: EndpointID) throws {
-    let data = Data(secret.utf8)
-    let update: [String: Any] = [kSecValueData as String: data]
-    let status = SecItemUpdate(query(for: endpoint) as CFDictionary, update as CFDictionary)
-    switch status {
-    case errSecSuccess:
-      return
-    case errSecItemNotFound:
-      var item = query(for: endpoint)
-      item[kSecValueData as String] = data
-      item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-      item[kSecAttrLabel as String] = "Vibe Manager endpoint"
-      let added = SecItemAdd(item as CFDictionary, nil)
-      guard added == errSecSuccess else { throw EndpointSecretError.keychain(status: added) }
-    default:
-      throw EndpointSecretError.keychain(status: status)
-    }
-  }
-
-  public func removeSecret(for endpoint: EndpointID) throws {
-    let status = SecItemDelete(query(for: endpoint) as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw EndpointSecretError.keychain(status: status)
-    }
-  }
-}
+#endif

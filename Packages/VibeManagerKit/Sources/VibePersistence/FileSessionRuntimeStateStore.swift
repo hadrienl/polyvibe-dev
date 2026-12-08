@@ -91,7 +91,7 @@ public actor FileSessionRuntimeStateStore: SessionRuntimeStateStore {
     try handle.close()
 
     if manager.fileExists(atPath: url.path) {
-      _ = try manager.replaceItemAt(url, withItemAt: temporaryURL)
+      try PlatformFiles.replace(url, with: temporaryURL)
     } else {
       try manager.moveItem(at: temporaryURL, to: url)
     }

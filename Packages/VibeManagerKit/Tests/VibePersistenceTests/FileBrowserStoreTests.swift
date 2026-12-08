@@ -24,9 +24,13 @@ struct FileBrowserStoreTests {
     await store.save(state, for: id)
     #expect(await store.load(id) == state)
     let attributes = try FileManager.default.attributesOfItem(atPath: store.stateURL(id).path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    if TestPlatform.hasModes {
+      #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    }
     let folder = try FileManager.default.attributesOfItem(atPath: directory.path)
-    #expect((folder[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+    if TestPlatform.hasModes {
+      #expect((folder[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+    }
   }
 
   @Test("A document that cannot be read is an empty view, not an error")

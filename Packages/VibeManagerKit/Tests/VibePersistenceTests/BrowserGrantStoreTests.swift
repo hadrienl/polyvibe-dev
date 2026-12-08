@@ -44,7 +44,8 @@ struct BrowserGrantStoreTests {
   func unreadableVault() async {
     let log = RecordingDiagnosticLog()
     let store = VaultBrowserPermissionStore(
-      vault: InMemoryBrowserGrantVault(failure: KeychainError(status: errSecAuthFailed)), log: log)
+      // `errSecAuthFailed`, which only the Mac's Security declares.
+      vault: InMemoryBrowserGrantVault(failure: KeychainError(status: -25_293)), log: log)
     await store.loaded()
     #expect(store.grants.isEmpty)
     #expect(log.names == ["browser.grants.unreadable"])
@@ -88,113 +89,117 @@ struct BrowserGrantStoreTests {
 /// The keychain itself, in a keychain file of the test's own: the user's login keychain is never
 /// touched, and nothing is ever read from an item the test process does not own, so that macOS
 /// never asks anything.
-@Suite("The keychain trusts an item only when the application made it (#239)", .serialized)
-@MainActor
-struct KeychainBrowserGrantVaultTests {
-  private static let service = "eu.hadrien.VibeManager.tests.browser-grants"
+#if canImport(Security)
+  @Suite("The keychain trusts an item only when the application made it (#239)", .serialized)
+  @MainActor
+  struct KeychainBrowserGrantVaultTests {
+    private static let service = "eu.hadrien.VibeManager.tests.browser-grants"
 
-  private func withKeychain(_ body: (String) async throws -> Void) async throws {
-    let folder = FileManager.default.temporaryDirectory
-      .appendingPathComponent("grant-keychain-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let path = folder.appendingPathComponent("test.keychain-db").path
-    defer {
-      _ = try? Self.security(["delete-keychain", path])
-      try? FileManager.default.removeItem(at: folder)
+    private func withKeychain(_ body: (String) async throws -> Void) async throws {
+      let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("grant-keychain-\(UUID().uuidString)", isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let path = folder.appendingPathComponent("test.keychain-db").path
+      defer {
+        _ = try? Self.security(["delete-keychain", path])
+        try? FileManager.default.removeItem(at: folder)
+      }
+      try Self.security(["create-keychain", "-p", "test", path])
+      try Self.security(["unlock-keychain", "-p", "test", path])
+      try await body(path)
     }
-    try Self.security(["create-keychain", "-p", "test", path])
-    try Self.security(["unlock-keychain", "-p", "test", path])
-    try await body(path)
-  }
 
-  @discardableResult
-  private static func security(_ arguments: [String]) throws -> Int32 {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-    process.arguments = arguments
-    process.standardOutput = FileHandle.nullDevice
-    process.standardError = FileHandle.nullDevice
-    try process.run()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0 else {
-      throw KeychainError(status: OSStatus(process.terminationStatus))
+    @discardableResult
+    private static func security(_ arguments: [String]) throws -> Int32 {
+      let process = Process()
+      process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+      process.arguments = arguments
+      process.standardOutput = FileHandle.nullDevice
+      process.standardError = FileHandle.nullDevice
+      try process.run()
+      process.waitUntilExit()
+      guard process.terminationStatus == 0 else {
+        throw KeychainError(status: OSStatus(process.terminationStatus))
+      }
+      return process.terminationStatus
     }
-    return process.terminationStatus
-  }
 
-  @Test("The application's own item is made at the first launch, then kept")
-  func madeAtFirstLaunch() async throws {
-    try await withKeychain { path in
-      let vault = try #require(
-        KeychainBrowserGrantVault(service: Self.service, account: "own", keychainPath: path))
-      #expect(try vault.open() == .sites(Data("[]".utf8)))
-      try vault.save(Data(#"["https://github.com"]"#.utf8))
-      #expect(try vault.open() == .sites(Data(#"["https://github.com"]"#.utf8)))
+    @Test("The application's own item is made at the first launch, then kept")
+    func madeAtFirstLaunch() async throws {
+      try await withKeychain { path in
+        let vault = try #require(
+          KeychainBrowserGrantVault(service: Self.service, account: "own", keychainPath: path))
+        #expect(try vault.open() == .sites(Data("[]".utf8)))
+        try vault.save(Data(#"["https://github.com"]"#.utf8))
+        #expect(try vault.open() == .sites(Data(#"["https://github.com"]"#.utf8)))
+      }
+    }
+
+    @Test(
+      "An item a script made first — open to every program, or naming another — allows nothing",
+      arguments: [["-A"], ["-T", "/usr/bin/true"]])
+    func scriptMadeItem(access: [String]) async throws {
+      try await withKeychain { path in
+        try Self.security(
+          ["add-generic-password", "-s", Self.service, "-a", "forged"] + access
+            + ["-w", #"["https://github.com"]"#, path])
+        let vault = try #require(
+          KeychainBrowserGrantVault(service: Self.service, account: "forged", keychainPath: path))
+        let log = RecordingDiagnosticLog()
+        let store = VaultBrowserPermissionStore(vault: vault, log: log)
+        await store.loaded()
+        #expect(store.grants.isEmpty)
+        #expect(log.names == ["browser.grants.foreignItem"])
+        // Replaced by the application's own, empty: the next launch reads it without a question.
+        #expect(try vault.open() == .sites(Data("[]".utf8)))
+      }
+    }
+
+    @Test(
+      "A copy signed otherwise at the same path is refused the read: no question, the item is replaced (#662)"
+    )
+    func copySignedOtherwise() async throws {
+      try await withKeychain { path in
+        let own = try #require(
+          KeychainBrowserGrantVault(service: Self.service, account: "resigned", keychainPath: path))
+        _ = try own.open()
+        try own.save(Data(#"["https://github.com"]"#.utf8))
+        let access = ResignedCopyAccess()
+        let resigned = try #require(
+          KeychainBrowserGrantVault(
+            service: Self.service, account: "resigned", keychainPath: path, access: access))
+        #expect(try resigned.open() == .replacedForeignItem)
+        // Read once, while every keychain dialog of the process was refused.
+        #expect(access.reads == [false])
+        #expect(try own.open() == .sites(Data("[]".utf8)))
+      }
     }
   }
 
-  @Test(
-    "An item a script made first — open to every program, or naming another — allows nothing",
-    arguments: [["-A"], ["-T", "/usr/bin/true"]])
-  func scriptMadeItem(access: [String]) async throws {
-    try await withKeychain { path in
-      try Self.security(
-        ["add-generic-password", "-s", Self.service, "-a", "forged"] + access
-          + ["-w", #"["https://github.com"]"#, path])
-      let vault = try #require(
-        KeychainBrowserGrantVault(service: Self.service, account: "forged", keychainPath: path))
-      let log = RecordingDiagnosticLog()
-      let store = VaultBrowserPermissionStore(vault: vault, log: log)
-      await store.loaded()
-      #expect(store.grants.isEmpty)
-      #expect(log.names == ["browser.grants.foreignItem"])
-      // Replaced by the application's own, empty: the next launch reads it without a question.
-      #expect(try vault.open() == .sites(Data("[]".utf8)))
+  /// The keychain as a copy signed otherwise at the same path sees it (#662): the item's access list
+  /// names the application's path, and macOS refuses the read for the signature recorded with it.
+  private final class ResignedCopyAccess: KeychainAccessReading {
+    private let keychain = LegacyKeychainAccess.current
+    private var interactionAllowed = true
+    /// Whether a dialog could have been shown, at each read.
+    private(set) var reads: [Bool] = []
+
+    func keychain(at path: String) -> SecKeychain? { keychain.keychain(at: path) }
+    func item(_ reference: CFTypeRef) -> SecKeychainItem? { keychain.item(reference) }
+    func trustsThisApplicationAlone(_ item: SecKeychainItem) -> Bool {
+      keychain.trustsThisApplicationAlone(item)
+    }
+    func delete(_ item: SecKeychainItem) -> OSStatus { keychain.delete(item) }
+
+    func withoutUserInteraction<T>(_ body: () throws -> T) rethrows -> T {
+      interactionAllowed = false
+      defer { interactionAllowed = true }
+      return try keychain.withoutUserInteraction(body)
+    }
+
+    func copyMatching(_ query: [String: Any]) -> (OSStatus, CFTypeRef?) {
+      reads.append(interactionAllowed)
+      return (errSecAuthFailed, nil)
     }
   }
-
-  @Test("A copy signed otherwise at the same path is refused the read: no question, the item is replaced (#662)")
-  func copySignedOtherwise() async throws {
-    try await withKeychain { path in
-      let own = try #require(
-        KeychainBrowserGrantVault(service: Self.service, account: "resigned", keychainPath: path))
-      _ = try own.open()
-      try own.save(Data(#"["https://github.com"]"#.utf8))
-      let access = ResignedCopyAccess()
-      let resigned = try #require(
-        KeychainBrowserGrantVault(
-          service: Self.service, account: "resigned", keychainPath: path, access: access))
-      #expect(try resigned.open() == .replacedForeignItem)
-      // Read once, while every keychain dialog of the process was refused.
-      #expect(access.reads == [false])
-      #expect(try own.open() == .sites(Data("[]".utf8)))
-    }
-  }
-}
-
-/// The keychain as a copy signed otherwise at the same path sees it (#662): the item's access list
-/// names the application's path, and macOS refuses the read for the signature recorded with it.
-private final class ResignedCopyAccess: KeychainAccessReading {
-  private let keychain = LegacyKeychainAccess.current
-  private var interactionAllowed = true
-  /// Whether a dialog could have been shown, at each read.
-  private(set) var reads: [Bool] = []
-
-  func keychain(at path: String) -> SecKeychain? { keychain.keychain(at: path) }
-  func item(_ reference: CFTypeRef) -> SecKeychainItem? { keychain.item(reference) }
-  func trustsThisApplicationAlone(_ item: SecKeychainItem) -> Bool {
-    keychain.trustsThisApplicationAlone(item)
-  }
-  func delete(_ item: SecKeychainItem) -> OSStatus { keychain.delete(item) }
-
-  func withoutUserInteraction<T>(_ body: () throws -> T) rethrows -> T {
-    interactionAllowed = false
-    defer { interactionAllowed = true }
-    return try keychain.withoutUserInteraction(body)
-  }
-
-  func copyMatching(_ query: [String: Any]) -> (OSStatus, CFTypeRef?) {
-    reads.append(interactionAllowed)
-    return (errSecAuthFailed, nil)
-  }
-}
+#endif

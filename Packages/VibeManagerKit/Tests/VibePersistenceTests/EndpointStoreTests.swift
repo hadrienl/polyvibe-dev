@@ -1,10 +1,13 @@
 import Foundation
-import Security
 import Testing
 import VibeApplication
 import VibeDomain
 
 @testable import VibePersistence
+
+#if canImport(Security)
+  import Security
+#endif
 
 @Suite("Where the endpoints are kept")
 struct EndpointStoreTests {
@@ -51,24 +54,26 @@ struct EndpointStoreTests {
     #expect(!text.contains("VIBE-CANARY"))
   }
 
-  @Test("The keychain keeps, replaces and forgets a secret")
-  func keychain() throws {
-    let store = KeychainEndpointSecretStore(
-      service: "com.hadrienl.VibeManager.tests.\(UUID().uuidString)")
-    let endpoint = EndpointID()
-    do {
-      try store.setSecret("first", for: endpoint)
-    } catch EndpointSecretError.keychain(let status) where status == errSecInteractionNotAllowed {
-      // A locked keychain, as on some CI runners: nothing to test here.
-      return
+  #if canImport(Security)
+    @Test("The keychain keeps, replaces and forgets a secret")
+    func keychain() throws {
+      let store = KeychainEndpointSecretStore(
+        service: "com.hadrienl.VibeManager.tests.\(UUID().uuidString)")
+      let endpoint = EndpointID()
+      do {
+        try store.setSecret("first", for: endpoint)
+      } catch EndpointSecretError.keychain(let status) where status == errSecInteractionNotAllowed {
+        // A locked keychain, as on some CI runners: nothing to test here.
+        return
+      }
+      defer { try? store.removeSecret(for: endpoint) }
+      #expect(try store.secret(for: endpoint) == "first")
+      try store.setSecret("second", for: endpoint)
+      #expect(try store.secret(for: endpoint) == "second")
+      #expect(store.hasSecret(for: endpoint))
+      try store.removeSecret(for: endpoint)
+      #expect(try store.secret(for: endpoint) == nil)
+      try store.removeSecret(for: endpoint)
     }
-    defer { try? store.removeSecret(for: endpoint) }
-    #expect(try store.secret(for: endpoint) == "first")
-    try store.setSecret("second", for: endpoint)
-    #expect(try store.secret(for: endpoint) == "second")
-    #expect(store.hasSecret(for: endpoint))
-    try store.removeSecret(for: endpoint)
-    #expect(try store.secret(for: endpoint) == nil)
-    try store.removeSecret(for: endpoint)
-  }
+  #endif
 }

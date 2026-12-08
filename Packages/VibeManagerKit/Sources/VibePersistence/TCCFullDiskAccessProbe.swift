@@ -1,6 +1,9 @@
-import Darwin
 import Foundation
 import VibeApplication
+
+#if canImport(Darwin)
+  import Darwin
+#endif
 
 /// Asks the file system what no API will answer: does this process have Full Disk Access?
 ///
@@ -37,20 +40,27 @@ public struct TCCFullDiskAccessProbe: FullDiskAccessProbe {
   }
 
   public func status() async -> FullDiskAccessStatus {
-    for path in witnessPaths {
-      if let answer = Self.answer(of: path) { return answer }
-    }
-    // No witness answered: "granted" is never said without proof.
-    return .notGranted
+    #if !canImport(Darwin)
+      // Windows and Linux have no TCC: what the user may read, the application may (#488).
+      return .granted
+    #else
+      for path in witnessPaths {
+        if let answer = Self.answer(of: path) { return answer }
+      }
+      // No witness answered: "granted" is never said without proof.
+      return .notGranted
+    #endif
   }
 
-  /// `nil` when the witness is not there to answer.
-  private static func answer(of path: String) -> FullDiskAccessStatus? {
-    let descriptor = open(path, O_RDONLY | O_CLOEXEC)
-    guard descriptor < 0 else {
-      close(descriptor)
-      return .granted
+  #if canImport(Darwin)
+    /// `nil` when the witness is not there to answer.
+    private static func answer(of path: String) -> FullDiskAccessStatus? {
+      let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+      guard descriptor < 0 else {
+        close(descriptor)
+        return .granted
+      }
+      return errno == ENOENT || errno == ENOTDIR ? nil : .notGranted
     }
-    return errno == ENOENT || errno == ENOTDIR ? nil : .notGranted
-  }
+  #endif
 }

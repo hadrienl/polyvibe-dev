@@ -3,74 +3,86 @@ import Testing
 import VibeApplication
 import VibePersistence
 
-@Suite("Reading the file access the system granted")
-struct TCCFullDiskAccessProbeTests {
-  @Test("A witness it can open means the access is there")
-  func readableWitnessMeansGranted() async throws {
-    let witness = FileManager.default.temporaryDirectory
-      .appendingPathComponent("witness-\(UUID().uuidString).db")
-    try Data("x".utf8).write(to: witness)
-    defer { try? FileManager.default.removeItem(at: witness) }
+#if canImport(Darwin)
+  @Suite("Reading the file access the system granted")
+  struct TCCFullDiskAccessProbeTests {
+    @Test("A witness it can open means the access is there")
+    func readableWitnessMeansGranted() async throws {
+      let witness = FileManager.default.temporaryDirectory
+        .appendingPathComponent("witness-\(UUID().uuidString).db")
+      try Data("x".utf8).write(to: witness)
+      defer { try? FileManager.default.removeItem(at: witness) }
 
-    let probe = TCCFullDiskAccessProbe(witnessPath: witness.path)
+      let probe = TCCFullDiskAccessProbe(witnessPath: witness.path)
 
-    #expect(await probe.status() == .granted)
+      #expect(await probe.status() == .granted)
+    }
+
+    @Test("No witness there to answer means the access is not proven")
+    func missingWitnessMeansNotGranted() async {
+      let probe = TCCFullDiskAccessProbe(
+        witnessPath: "/nonexistent-\(UUID().uuidString)/TCC.db"
+      )
+
+      #expect(await probe.status() == .notGranted)
+    }
+
+    @Test("A witness that refuses to open means the access is missing")
+    func refusingWitnessMeansNotGranted() async throws {
+      // What the system's database does without Full Disk Access: `EPERM`, and no alert.
+      let witness = try makeWitness()
+      defer { removeWitness(witness) }
+      try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: witness.path)
+      let readable = try makeWitness()
+      defer { removeWitness(readable) }
+
+      let probe = TCCFullDiskAccessProbe(witnessPaths: [witness.path, readable.path])
+
+      #expect(await probe.status() == .notGranted)
+    }
+
+    @Test("A missing witness gives way to the next one (#225)")
+    func missingWitnessGivesWay() async throws {
+      // macOS 27 no longer shows the user's database, with the access or without it.
+      let readable = try makeWitness()
+      defer { removeWitness(readable) }
+
+      let probe = TCCFullDiskAccessProbe(
+        witnessPaths: ["/nonexistent-\(UUID().uuidString)/TCC.db", readable.path])
+
+      #expect(await probe.status() == .granted)
+    }
+
+    @Test("The system's database is asked first")
+    func systemDatabaseFirst() {
+      #expect(
+        TCCFullDiskAccessProbe.defaultWitnessPaths.first
+          == "/Library/Application Support/com.apple.TCC/TCC.db")
+    }
+
+    private func makeWitness() throws -> URL {
+      let witness = FileManager.default.temporaryDirectory
+        .appendingPathComponent("witness-\(UUID().uuidString).db")
+      try Data("x".utf8).write(to: witness)
+      return witness
+    }
+
+    private func removeWitness(_ witness: URL) {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: witness.path)
+      try? FileManager.default.removeItem(at: witness)
+    }
   }
+#else
+  @Suite("Full Disk Access outside the Mac")
+  struct NoFullDiskAccessTests {
+    @Test("Windows and Linux have no TCC: the access is there, whatever the witnesses (#488)")
+    func alwaysGranted() async {
+      let probe = TCCFullDiskAccessProbe(witnessPath: "/nonexistent-\(UUID().uuidString)/TCC.db")
 
-  @Test("No witness there to answer means the access is not proven")
-  func missingWitnessMeansNotGranted() async {
-    let probe = TCCFullDiskAccessProbe(
-      witnessPath: "/nonexistent-\(UUID().uuidString)/TCC.db"
-    )
-
-    #expect(await probe.status() == .notGranted)
+      #expect(await probe.status() == .granted)
+    }
   }
-
-  @Test("A witness that refuses to open means the access is missing")
-  func refusingWitnessMeansNotGranted() async throws {
-    // What the system's database does without Full Disk Access: `EPERM`, and no alert.
-    let witness = try makeWitness()
-    defer { removeWitness(witness) }
-    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: witness.path)
-    let readable = try makeWitness()
-    defer { removeWitness(readable) }
-
-    let probe = TCCFullDiskAccessProbe(witnessPaths: [witness.path, readable.path])
-
-    #expect(await probe.status() == .notGranted)
-  }
-
-  @Test("A missing witness gives way to the next one (#225)")
-  func missingWitnessGivesWay() async throws {
-    // macOS 27 no longer shows the user's database, with the access or without it.
-    let readable = try makeWitness()
-    defer { removeWitness(readable) }
-
-    let probe = TCCFullDiskAccessProbe(
-      witnessPaths: ["/nonexistent-\(UUID().uuidString)/TCC.db", readable.path])
-
-    #expect(await probe.status() == .granted)
-  }
-
-  @Test("The system's database is asked first")
-  func systemDatabaseFirst() {
-    #expect(
-      TCCFullDiskAccessProbe.defaultWitnessPaths.first
-        == "/Library/Application Support/com.apple.TCC/TCC.db")
-  }
-
-  private func makeWitness() throws -> URL {
-    let witness = FileManager.default.temporaryDirectory
-      .appendingPathComponent("witness-\(UUID().uuidString).db")
-    try Data("x".utf8).write(to: witness)
-    return witness
-  }
-
-  private func removeWitness(_ witness: URL) {
-    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: witness.path)
-    try? FileManager.default.removeItem(at: witness)
-  }
-}
+#endif
 
 @Suite("Remembering the permission steps already answered")
 struct UserDefaultsPermissionPreferencesTests {
@@ -121,6 +133,10 @@ struct SecCodeIdentityReaderTests {
 
     #expect(first == reader.current())
     #expect(first.rawValue.hasPrefix("adhoc|") || first == .unidentified)
+    #if !canImport(Darwin)
+      // Neither Windows nor Linux keeps grants against a code signature (#488).
+      #expect(first == .unidentified)
+    #endif
   }
 }
 

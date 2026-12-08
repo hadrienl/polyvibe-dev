@@ -1,6 +1,10 @@
 import Foundation
 import VibeApplication
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 /// The public prices of the models, kept beside the session store (#574):
 ///
 /// ```
@@ -89,30 +93,162 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
     configuration.timeoutIntervalForRequest = requestTimeout
     configuration.timeoutIntervalForResource = resourceTimeout
     if let protocolClasses { configuration.protocolClasses = protocolClasses }
-    let session = URLSession(configuration: configuration)
-    defer { session.invalidateAndCancel() }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     request.httpMethod = "GET"
     request.setValue("VibeManager", forHTTPHeaderField: "User-Agent")
     // Left out, it would be filled with the user's languages.
     request.setValue("en", forHTTPHeaderField: "Accept-Language")
-    let (bytes, response) = try await session.bytes(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200,
-      response.expectedContentLength <= Int64(maximumSize)
-    else { throw ModelPriceListError.unexpectedResponse }
-    // Read as it comes, and given up past the limit rather than held whole in memory.
-    var data = Data()
-    var chunk = [UInt8]()
-    chunk.reserveCapacity(64 * 1024)
-    for try await byte in bytes {
-      chunk.append(byte)
-      guard chunk.count == chunk.capacity else { continue }
+    #if canImport(Darwin)
+      let session = URLSession(configuration: configuration)
+      defer { session.invalidateAndCancel() }
+      let (bytes, response) = try await session.bytes(for: request)
+      guard (response as? HTTPURLResponse)?.statusCode == 200,
+        response.expectedContentLength <= Int64(maximumSize)
+      else { throw ModelPriceListError.unexpectedResponse }
+      // Read as it comes, and given up past the limit rather than held whole in memory.
+      var data = Data()
+      var chunk = [UInt8]()
+      chunk.reserveCapacity(64 * 1024)
+      for try await byte in bytes {
+        chunk.append(byte)
+        guard chunk.count == chunk.capacity else { continue }
+        data.append(contentsOf: chunk)
+        chunk.removeAll(keepingCapacity: true)
+        if data.count > maximumSize { throw ModelPriceListError.unexpectedResponse }
+      }
       data.append(contentsOf: chunk)
-      chunk.removeAll(keepingCapacity: true)
-      if data.count > maximumSize { throw ModelPriceListError.unexpectedResponse }
-    }
-    data.append(contentsOf: chunk)
+    #else
+      // FoundationNetworking has no `bytes(for:)` (#488): a delegate gathers the body and cancels
+      // the transfer as soon as it passes the limit.
+      guard
+        let (data, response) = try await BoundedDownload.fetch(
+          request, configuration: configuration, limit: maximumSize),
+        response.statusCode == 200
+      else { throw ModelPriceListError.unexpectedResponse }
+    #endif
     guard data.count <= maximumSize else { throw ModelPriceListError.unexpectedResponse }
     return data
   }
 }
+
+#if !canImport(Darwin)
+  /// A body gathered by a delegate, the transfer cancelled once it passes `limit` bytes: `nil` then,
+  /// or when the response announces more, or is not HTTP. The configuration's timeouts are kept
+  /// here too: FoundationNetworking applies them to its own HTTP transfers, not to a protocol
+  /// class the configuration names.
+  final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let limit: Int
+    private let idle: TimeInterval
+    private let lock = NSLock()
+    private var data = Data()
+    private var exceeded = false
+    /// Counts what arrives: a deadline set before the last arrival is past.
+    private var arrivals = 0
+    private var task: URLSessionTask?
+    /// Ended before it was waited for, or since: by the caller's cancellation or a timeout.
+    private var cancelled = false
+    private var continuation: CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?
+
+    private init(limit: Int, idle: TimeInterval) {
+      self.limit = limit
+      self.idle = idle
+    }
+
+    static func fetch(
+      _ request: URLRequest, configuration: URLSessionConfiguration, limit: Int
+    ) async throws -> (Data, HTTPURLResponse)? {
+      let download = BoundedDownload(limit: limit, idle: configuration.timeoutIntervalForRequest)
+      let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
+      defer { session.invalidateAndCancel() }
+      // Made before anything can cancel: FoundationNetworking stops the process when a task is
+      // asked of a session already invalidated.
+      let task = session.dataTask(with: request)
+      download.lock.withLock { download.task = task }
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          let cancelled = download.lock.withLock {
+            download.continuation = continuation
+            return download.cancelled
+          }
+          if cancelled {
+            download.end(throwing: CancellationError())
+            return
+          }
+          download.giveUp(after: configuration.timeoutIntervalForResource, whatever: true)
+          download.giveUp(after: download.idle, whatever: false)
+          task.resume()
+        }
+      } onCancel: {
+        download.end(throwing: CancellationError())
+      }
+    }
+
+    /// Resumes the caller with `error`, once, and cancels the transfer; remembered when the caller
+    /// is not waiting yet.
+    private func end(throwing error: any Error) {
+      let (continuation, task) = lock.withLock {
+        () -> (CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?, URLSessionTask?) in
+        cancelled = true
+        defer { self.continuation = nil }
+        return (self.continuation, self.task)
+      }
+      task?.cancel()
+      continuation?.resume(throwing: error)
+    }
+
+    /// Ends the transfer with `URLError.timedOut` after `delay`: whatever arrived meanwhile when
+    /// `whatever`, otherwise only if nothing did.
+    private func giveUp(after delay: TimeInterval, whatever: Bool) {
+      guard delay > 0, delay.isFinite else { return }
+      let seen = lock.withLock { arrivals }
+      DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+        guard let self, whatever || self.lock.withLock({ self.arrivals == seen }) else { return }
+        self.end(throwing: URLError(.timedOut))
+      }
+    }
+
+    private func arrived() {
+      lock.withLock { arrivals += 1 }
+      giveUp(after: idle, whatever: false)
+    }
+
+    func urlSession(
+      _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+      completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+      arrived()
+      let tooLarge = response.expectedContentLength > Int64(limit)
+      if tooLarge { lock.withLock { exceeded = true } }
+      completionHandler(tooLarge ? .cancel : .allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+      arrived()
+      let over = lock.withLock {
+        guard !exceeded else { return true }
+        self.data.append(data)
+        exceeded = self.data.count > limit
+        if exceeded { self.data = Data() }
+        return exceeded
+      }
+      if over { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?)
+    {
+      let (continuation, data, exceeded) = lock.withLock {
+        defer { self.continuation = nil }
+        return (self.continuation, self.data, self.exceeded)
+      }
+      if exceeded {
+        continuation?.resume(returning: nil)
+      } else if let error {
+        continuation?.resume(throwing: error)
+      } else if let response = task.response as? HTTPURLResponse {
+        continuation?.resume(returning: (data, response))
+      } else {
+        continuation?.resume(returning: nil)
+      }
+    }
+  }
+#endif

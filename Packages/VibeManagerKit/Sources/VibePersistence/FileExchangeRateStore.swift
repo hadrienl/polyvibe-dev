@@ -1,6 +1,10 @@
 import Foundation
 import VibeApplication
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 /// The euro reference rates, kept beside the prices (#599):
 ///
 /// ```

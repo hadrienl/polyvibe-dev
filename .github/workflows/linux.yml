@@ -30,7 +30,7 @@ jobs:
           - { target: VibeDomain, required: true }
           - { target: VibeApplication, required: true }
           - { target: VibeProcess, required: true }
-          - { target: VibePersistence, required: false }
+          - { target: VibePersistence, required: true }
           - { target: VibeGit, required: true }
           - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: true }
@@ -41,7 +41,7 @@ jobs:
       - name: System packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev
+          apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -64,10 +64,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3
+          apt-get install -y --no-install-recommends python3 libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -103,6 +104,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -133,7 +139,7 @@ jobs:
         shell: bash
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends curl ca-certificates git xz-utils
+          apt-get install -y --no-install-recommends curl ca-certificates git xz-utils libsecret-1-dev pkg-config
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
           curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
@@ -187,6 +193,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -212,7 +223,7 @@ jobs:
       - name: System packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends curl python3
+          apt-get install -y --no-install-recommends curl python3 libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -229,3 +240,64 @@ jobs:
         run: |
           bin_path="$(swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
           python3 Scripts/ci/gateway-smoke.py "$bin_path/vibe-gateway"
+
+  # VibePersistence's tests (#488): the stores, their files and their modes, run by a user who is not
+  # root, whom no mode refuses; the secrets in a real Secret Service — GNOME Keyring, unlocked in a
+  # D-Bus session of its own —, then where none answers; and a secret written by one process, read
+  # by another once the Secret Service was stopped and started again.
+  persistence-tests:
+    name: VibePersistenceTests
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config gnome-keyring dbus-daemon procps unzip python3
+      - name: A user who is not root
+        run: |
+          useradd --create-home tester
+          chown -R tester "$GITHUB_WORKSPACE"
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: runuser -u tester -- swift package resolve --force-resolved-versions
+      # The test product alone: `swift test` would also build every module declared, ported or not.
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: runuser -u tester -- swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Compile the string catalogs
+        run: |
+          bin_path="$(runuser -u tester -- swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
+          runuser -u tester -- python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
+      - name: Test, with a Secret Service
+        working-directory: Packages/VibeManagerKit
+        run: |
+          runuser -u tester -- env VIBE_SECRET_SERVICE=1 dbus-run-session -- sh -c '
+            printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            swift test --skip-build --force-resolved-versions --build-system native --filter VibePersistenceTests'
+      - name: Test without a Secret Service
+        working-directory: Packages/VibeManagerKit
+        run: runuser -u tester -- env VIBE_SECRET_SERVICE=0 swift test --skip-build --force-resolved-versions --build-system native --filter SystemSecretStoreTests
+      - name: A secret read back by another process, after the Secret Service restarted
+        working-directory: Packages/VibeManagerKit
+        run: |
+          canary="sk-VIBE-CANARY-$(cat /proc/sys/kernel/random/uuid)"
+          echo "::add-mask::$canary"
+          data=/home/tester/.local/share/com.hadrienl.VibeManager-ci
+          set -- VIBE_SECRET_ID="$(cat /proc/sys/kernel/random/uuid)" VIBE_SECRET_CANARY="$canary" VIBE_SECRET_DATA_FOLDER="$data"
+          session='printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            swift test --skip-build --force-resolved-versions --build-system native --filter acrossProcesses'
+          runuser -u tester -- env "$@" VIBE_SECRET_PHASE=write dbus-run-session -- sh -c "$session"
+          # Its D-Bus session over, the daemon is stopped whatever it does when its bus goes away.
+          pkill -u tester -x gnome-keyring-d || true
+          # The keyring as the disk keeps it, and the data folder: the secret is in neither in clear.
+          test -s /home/tester/.local/share/keyrings/login.keyring
+          if grep -rqF "$canary" /home/tester/.local/share/keyrings "$data"; then
+            echo "::error::The secret was found in clear on disk"
+            exit 1
+          fi
+          runuser -u tester -- env "$@" VIBE_SECRET_PHASE=read dbus-run-session -- sh -c "$session"

@@ -34,8 +34,8 @@ struct FileSessionJournalStoreTests {
       try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
     let folderMode =
       try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int
-    #expect(fileMode == 0o600)
-    #expect(folderMode == 0o700)
+    if TestPlatform.hasModes { #expect(fileMode == 0o600) }
+    if TestPlatform.hasModes { #expect(folderMode == 0o700) }
     // A second store, as after a relaunch.
     #expect(try await FileSessionJournalStore(directory: directory).journal(for: id) == journal)
   }

@@ -215,6 +215,6 @@ struct FileSessionRuntimeStateStoreTests {
     await FileSessionRuntimeStateStore(url: location).write(state(sessions: []))
 
     let attributes = try FileManager.default.attributesOfItem(atPath: location.path)
-    #expect(attributes[.posixPermissions] as? Int == 0o600)
+    if TestPlatform.hasModes { #expect(attributes[.posixPermissions] as? Int == 0o600) }
   }
 }

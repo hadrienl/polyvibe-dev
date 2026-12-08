@@ -33,7 +33,7 @@ struct FileTicketResolverRepositoryTests {
     let document = try await FileTicketResolverRepository(storeURL: url).document()
     #expect(document.current.map(\.name) == ["Redmine", "GitHub"])
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-    #expect((attributes[.posixPermissions] as? Int) == 0o600)
+    if TestPlatform.hasModes { #expect((attributes[.posixPermissions] as? Int) == 0o600) }
   }
 
   @Test("A file that cannot be read is never written over")

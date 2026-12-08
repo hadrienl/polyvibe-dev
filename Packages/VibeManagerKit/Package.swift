@@ -218,7 +218,9 @@ let package = Package(
       dependencies: [
         "VibePersistence", "VibeApplication", "VibeDomain", "VibeProcess",
         "VibeLocalizationTesting",
-      ]
+      ],
+      // A session store written on a Mac, read from its source path on every platform (#488).
+      exclude: ["Fixtures"]
     ),
     .testTarget(
       name: "VibeAgentsTests",
@@ -296,7 +298,7 @@ let package = Package(
     "VibeDomain", "VibeApplication", "VibeProcess", "VibePersistence", "VibeGit", "VibeAgents",
     "VibeEndpoints", "vibe-gateway", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
     "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests", "VibeAgentsTests",
-    "VibeEndpointsTests",
+    "VibeEndpointsTests", "VibePersistenceTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -316,6 +318,33 @@ let package = Package(
       "ClaudeCodeTerminalIntegrationTests.swift", "CodexTerminalIntegrationTests.swift",
     ]
   }
+  // VibePersistence (#488): sounds, pictures and fonts are read by Apple's frameworks, behind ports
+  // whose Windows and Linux implementations come with #509 and #510. Their tests go with them.
+  for target in package.targets where target.name == "VibePersistence" {
+    target.exclude += [
+      "AudioFileAlertSoundDecoder.swift", "FileSystemProjectIconFinder.swift",
+      "FileThemeImageStore.swift", "GoogleThemeFonts.swift",
+    ]
+  }
+  // Its tests read the catalogs as the application does outside the Mac.
+  for target in package.targets where target.name == "VibeLocalizationTesting" {
+    target.dependencies.append("VibeLocalizationCompat")
+  }
+  for target in package.targets where target.name == "VibePersistenceTests" {
+    target.exclude += [
+      "FileThemeImageStoreTests.swift", "GoogleThemeFontsTests.swift", "ProjectIconTests.swift",
+      "ThemeImportTests.swift",
+    ]
+  }
+  #if os(Linux)
+    // The Secret Service's client, a library of the system: `libsecret-1-dev` to build.
+    package.targets.append(
+      .systemLibrary(
+        name: "CLibsecret", pkgConfig: "libsecret-1", providers: [.apt(["libsecret-1-dev"])]))
+    for target in package.targets where target.name == "VibePersistence" {
+      target.dependencies.append("CLibsecret")
+    }
+  #endif
 
   // Foundation has no string catalogs outside Apple's platforms (#483): the modules whose text is
   // translated take the same API from VibeLocalizationCompat, which reads the catalogs that

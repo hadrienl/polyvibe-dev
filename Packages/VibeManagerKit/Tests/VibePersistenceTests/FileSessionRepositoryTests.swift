@@ -104,8 +104,12 @@ func filePermissionsAndAllowlist() async throws {
 
   let fileAttributes = try FileManager.default.attributesOfItem(atPath: containedStoreURL.path)
   let directoryAttributes = try FileManager.default.attributesOfItem(atPath: containerURL.path)
-  #expect((fileAttributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
-  #expect((directoryAttributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+  if TestPlatform.hasModes {
+    #expect((fileAttributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+  }
+  if TestPlatform.hasModes {
+    #expect((directoryAttributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+  }
 
   let contents = try String(contentsOf: containedStoreURL, encoding: .utf8)
   #expect(!contents.contains("terminalOutput"))
@@ -208,7 +212,7 @@ func quarantinedStoreIsPrivate() async throws {
   for name in quarantined {
     let attributes = try FileManager.default.attributesOfItem(
       atPath: directory.appendingPathComponent(name).path)
-    #expect(attributes[.posixPermissions] as? Int == 0o600)
+    if TestPlatform.hasModes { #expect(attributes[.posixPermissions] as? Int == 0o600) }
   }
 }
 
@@ -348,7 +352,11 @@ func futureSchemaIsNotRecoverable() async throws {
   #expect(try Data(contentsOf: storeURL) == future)
 }
 
-@Test("An unreadable store is never restored over")
+@Test(
+  "An unreadable store is never restored over",
+  .enabled(
+    if: TestPlatform.modesRefuseThisProcess,
+    "A mode refuses neither root nor anyone on Windows: nothing makes the store unreadable"))
 func unreadableStoreIsNotRestorable() async throws {
   let storeURL = try makeStoreURL()
   defer {
@@ -415,7 +423,9 @@ func existingDirectoryPermissionsAreLeftAlone() async throws {
   try await FileSessionRepository(storeURL: storeURL).save(makeCompleteSession())
 
   let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
-  #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o755)
+  if TestPlatform.hasModes {
+    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o755)
+  }
 }
 
 @Test("Sub-millisecond timestamps survive a round trip")
@@ -604,7 +614,7 @@ func backupHoldsThePreviousDocument(backsUpByLink: Bool) async throws {
   #expect(try await FileSessionRepository(storeURL: storeURL).sessions().map(\.name) == ["Third"])
   #expect(try inode(of: storeURL) != inode(of: backupURL))
   let attributes = try FileManager.default.attributesOfItem(atPath: backupURL.path)
-  #expect(attributes[.posixPermissions] as? Int == 0o600)
+  if TestPlatform.hasModes { #expect(attributes[.posixPermissions] as? Int == 0o600) }
   let leftovers = try FileManager.default.contentsOfDirectory(
     atPath: storeURL.deletingLastPathComponent().path
   ).filter { $0.hasSuffix(".tmp") }
@@ -670,7 +680,7 @@ func linkedBackupIsPrivate() async throws {
   }
 
   let attributes = try FileManager.default.attributesOfItem(atPath: backupURL.path)
-  #expect(attributes[.posixPermissions] as? Int == 0o600)
+  if TestPlatform.hasModes { #expect(attributes[.posixPermissions] as? Int == 0o600) }
 }
 
 @Test("The CLI that ran an endpoint's conversation is kept in the store")

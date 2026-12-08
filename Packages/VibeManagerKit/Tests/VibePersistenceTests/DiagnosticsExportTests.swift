@@ -81,16 +81,10 @@ struct DiagnosticsExportTests {
     try archive.write(to: url)
 
     #expect(archive.count < big.utf8.count)
-    let test = try await BoundedProcess.run(
-      BoundedProcessRequest(
-        executablePath: "/usr/bin/unzip", arguments: ["-t", url.path], environment: [:],
-        timeout: .seconds(20)))
+    let test = try await BoundedProcess.run(SystemZip.test(url))
     #expect(test.termination == .exited(0))
     for file in files {
-      let read = try await BoundedProcess.run(
-        BoundedProcessRequest(
-          executablePath: "/usr/bin/unzip", arguments: ["-p", url.path, file.name],
-          environment: [:], timeout: .seconds(20)))
+      let read = try await BoundedProcess.run(SystemZip.extract(file.name, from: url))
       #expect(read.standardOutput == file.contents, "\(file.name)")
     }
   }

@@ -27,8 +27,8 @@ struct FileConversationBookmarkStoreTests {
     #expect(try await store.bookmarks(for: id) == ["a", "b"])
     let url = store.fileURL(for: id)
     #expect(url.lastPathComponent == "\(id.rawValue.uuidString).json")
-    #expect(try mode(of: url) == 0o600)
-    #expect(try mode(of: root) == 0o700)
+    if TestPlatform.hasModes { #expect(try mode(of: url) == 0o600) }
+    if TestPlatform.hasModes { #expect(try mode(of: root) == 0o700) }
     let text = try String(contentsOf: url, encoding: .utf8)
     #expect(text == #"{"entries":["a","b"],"version":1}"#)
   }

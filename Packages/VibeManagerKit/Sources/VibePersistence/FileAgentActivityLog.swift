@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import VibeApplication
 import VibeDomain
@@ -45,11 +44,25 @@ public actor FileAgentActivityLog: AgentActivityLogStore {
         attributes: [.posixPermissions: 0o700])
     }
     // What a previous process reported is over: its reader was stopped with it.
-    try? manager.removeItem(at: url)
     try? manager.removeItem(at: Self.rotatedURL(of: url))
-    guard
-      manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
-    else { throw CocoaError(.fileWriteNoPermission) }
+    #if os(Linux)
+      // Created beside the old log and renamed over it (#488): a file created once the old one is
+      // deleted often gets its inode back on Linux, and a reader would resume in it as in the old.
+      let fresh = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+      guard
+        manager.createFile(
+          atPath: fresh.path, contents: nil, attributes: [.posixPermissions: 0o600])
+      else { throw CocoaError(.fileWriteNoPermission) }
+      guard PlatformFiles.rename(fresh.path, to: url.path) else {
+        try? manager.removeItem(at: fresh)
+        throw CocoaError(.fileWriteNoPermission)
+      }
+    #else
+      try? manager.removeItem(at: url)
+      guard
+        manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+      else { throw CocoaError(.fileWriteNoPermission) }
+    #endif
     return url
   }
 
@@ -77,10 +90,8 @@ public actor FileAgentActivityLog: AgentActivityLogStore {
   public func end(for id: SessionID) -> AgentActivityLogPosition? {
     let url = logURL(for: id)
     for candidate in [url, Self.rotatedURL(of: url)] {
-      var status = stat()
-      if stat(candidate.path, &status) == 0 {
-        return AgentActivityLogPosition(
-          fileIdentifier: UInt64(status.st_ino), offset: UInt64(status.st_size))
+      if let (identity, size) = FollowedFile.identityAndSize(of: candidate) {
+        return AgentActivityLogPosition(fileIdentifier: identity, offset: size)
       }
     }
     return nil
@@ -107,6 +118,9 @@ final class AgentActivityLogFollower: @unchecked Sendable {
   static let maximumLineLength = 64 * 1024
   /// How often a log that is not there yet — or not there any more — is looked for again.
   static let retryInterval: DispatchTimeInterval = .milliseconds(250)
+  /// How often the log is looked at where the system reports nothing of a file's changes: outside
+  /// the Mac, libdispatch has no file system sources (#488).
+  static let pollInterval: DispatchTimeInterval = .milliseconds(100)
 
   private let url: URL
   private let rotationThreshold: UInt64
@@ -114,11 +128,17 @@ final class AgentActivityLogFollower: @unchecked Sendable {
   private let continuation: AsyncStream<(AgentActivityEvent, AgentActivityLogPosition)>.Continuation
   private let queue = DispatchQueue(label: "com.hadrienl.VibeManager.agent-activity-log")
 
-  private var descriptor: Int32 = -1
+  private var file: FollowedFile?
   private var fileIdentifier: UInt64 = 0
   private var offset: UInt64 = 0
   private var pending = Data()
-  private var source: (any DispatchSourceFileSystemObject)?
+  #if canImport(Darwin)
+    private var source: (any DispatchSourceFileSystemObject)?
+  #else
+    private var source: (any DispatchSourceTimer)?
+    /// Which timer is the current one: the timer is no class outside the Mac, to compare by identity.
+    private var generation = 0
+  #endif
   private var isStopped = false
 
   init(
@@ -146,48 +166,61 @@ final class AgentActivityLogFollower: @unchecked Sendable {
 
   private func open(resumingAt position: AgentActivityLogPosition?) {
     guard !isStopped else { return }
-    let descriptor = Darwin.open(url.path, O_RDONLY | O_CLOEXEC)
-    guard descriptor >= 0 else {
+    guard let file = FollowedFile.open(url) else {
       queue.asyncAfter(deadline: .now() + Self.retryInterval) { self.open(resumingAt: nil) }
       return
     }
-    var status = stat()
-    guard fstat(descriptor, &status) == 0 else {
-      Darwin.close(descriptor)
+    guard let (identity, size) = file.identityAndSize() else {
+      file.close()
       queue.asyncAfter(deadline: .now() + Self.retryInterval) { self.open(resumingAt: nil) }
       return
     }
-    self.descriptor = descriptor
-    fileIdentifier = UInt64(status.st_ino)
-    // Created again by a hook's `>>` after a rotation, it has the umask's mode: brought back to the
-    // owner's alone.
-    _ = fchmod(descriptor, 0o600)
+    self.file = file
+    fileIdentifier = identity
+    file.restrictToOwner()
     pending = Data()
     // A position is only good for the file it was taken in, and only if the file still reaches it.
-    if let position, position.fileIdentifier == fileIdentifier,
-      position.offset <= UInt64(status.st_size)
-    {
+    if let position, position.fileIdentifier == fileIdentifier, position.offset <= size {
       offset = position.offset
     } else {
       offset = 0
     }
 
-    let source = DispatchSource.makeFileSystemObjectSource(
-      fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename, .revoke],
-      queue: queue)
-    // The descriptor is closed once the source lets go of it, never under it.
-    source.setCancelHandler { Darwin.close(descriptor) }
-    source.setEventHandler { [weak self, weak source] in
-      // An event still queued for a source already let go of says nothing about the current file.
-      guard let self, let source, source === self.source else { return }
-      self.drain()
-      let event = source.data
-      if !event.intersection([.delete, .rename, .revoke]).isEmpty {
-        self.reopen()
-      } else {
-        self.rotateIfNeeded()
+    #if canImport(Darwin)
+      let source = DispatchSource.makeFileSystemObjectSource(
+        fileDescriptor: file.descriptor, eventMask: [.write, .extend, .delete, .rename, .revoke],
+        queue: queue)
+      // The descriptor is closed once the source lets go of it, never under it.
+      source.setCancelHandler { file.close() }
+      source.setEventHandler { [weak self, weak source] in
+        // An event still queued for a source already let go of says nothing about the current file.
+        guard let self, let source, source === self.source else { return }
+        self.drain()
+        let event = source.data
+        if !event.intersection([.delete, .rename, .revoke]).isEmpty {
+          self.reopen()
+        } else {
+          self.rotateIfNeeded()
+        }
       }
-    }
+    #else
+      let source = DispatchSource.makeTimerSource(queue: queue)
+      source.schedule(deadline: .now() + Self.pollInterval, repeating: Self.pollInterval)
+      source.setCancelHandler { file.close() }
+      generation += 1
+      let current = generation
+      source.setEventHandler { [weak self] in
+        // A tick still queued for a timer already let go of says nothing about the current file.
+        guard let self, current == self.generation, self.source != nil else { return }
+        self.drain()
+        // The name no longer leading to this file is its rename or its removal.
+        if FollowedFile.identityAndSize(of: self.url)?.identity != self.fileIdentifier {
+          self.reopen()
+        } else {
+          self.rotateIfNeeded()
+        }
+      }
+    #endif
     self.source = source
     source.resume()
     drain()
@@ -200,15 +233,15 @@ final class AgentActivityLogFollower: @unchecked Sendable {
     let rotated = AgentActivityLogFollower.rotatedURL(of: url)
     // No more events from this file, but it stays readable: a hook that opened it before the
     // rename may still be writing to it, and its line is read once it has had a moment to land.
-    let kept = dup(descriptor)
+    let kept = file?.duplicate()
     close()
     let (seconds, attoseconds) = rotationGrace.components
     let grace = DispatchTimeInterval.milliseconds(
       Int(seconds) * 1000 + Int(attoseconds / 1_000_000_000_000_000))
     queue.asyncAfter(deadline: .now() + grace) {
-      if kept >= 0 {
+      if let kept {
         self.drain(kept)
-        Darwin.close(kept)
+        kept.close()
       }
       try? FileManager.default.removeItem(at: rotated)
       self.open(resumingAt: nil)
@@ -216,7 +249,7 @@ final class AgentActivityLogFollower: @unchecked Sendable {
   }
 
   private func rotateIfNeeded() {
-    guard descriptor >= 0, offset >= rotationThreshold, pending.isEmpty else { return }
+    guard file != nil, offset >= rotationThreshold, pending.isEmpty else { return }
     // Taken from there at once, rather than when the rename is reported: the follower moved the
     // file itself, and the event is not reported everywhere.
     guard
@@ -231,22 +264,21 @@ final class AgentActivityLogFollower: @unchecked Sendable {
       // Its cancel handler closes the descriptor.
       source.cancel()
       self.source = nil
-    } else if descriptor >= 0 {
-      Darwin.close(descriptor)
+    } else {
+      file?.close()
     }
-    descriptor = -1
+    file = nil
   }
 
   private func drain() {
-    drain(descriptor)
+    if let file { drain(file) }
   }
 
-  private func drain(_ descriptor: Int32) {
-    guard descriptor >= 0 else { return }
+  private func drain(_ file: FollowedFile) {
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
     while true {
       let count = buffer.withUnsafeMutableBytes { bytes in
-        pread(descriptor, bytes.baseAddress, bytes.count, off_t(offset + UInt64(pending.count)))
+        file.read(into: bytes, at: offset + UInt64(pending.count))
       }
       guard count > 0 else { break }
       pending.append(contentsOf: buffer[0..<count])
