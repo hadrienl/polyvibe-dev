@@ -170,7 +170,7 @@ public actor FileAlertSoundLibrary: AlertSoundLibrary {
       try data.write(to: temporary)
       try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
       if fileManager.fileExists(atPath: url.path) {
-        _ = try fileManager.replaceItemAt(url, withItemAt: temporary)
+        try PlatformFiles.replace(url, with: temporary)
       } else {
         try fileManager.moveItem(at: temporary, to: url)
       }

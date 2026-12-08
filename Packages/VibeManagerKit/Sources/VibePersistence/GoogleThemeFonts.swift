@@ -15,7 +15,7 @@ import VibeApplication
 /// family's files, and `fonts.gstatic.com` for the files. A file that is not a font is not kept.
 /// Google Fonts families are under the SIL Open Font License, which lets an exported theme carry
 /// them.
-public actor GoogleThemeFonts: ThemeFontResolving {
+public actor GoogleThemeFonts: ThemeFontLibrary {
   /// Fetches an address: its body and its HTTP status. `URLSession` in the application.
   public typealias Fetch = @Sendable (URL) async throws -> (Data, Int)
   /// The families the faces of a file belong to. CoreText in the application.
@@ -286,7 +286,9 @@ public actor GoogleThemeFonts: ThemeFontResolving {
   public static func families(in data: Data) -> Set<String> {
     let faces = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor]
     return Set(
-      (faces ?? []).compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String })
+      (faces ?? []).compactMap {
+        CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String
+      })
   }
 
   /// Whether `data` holds at least one face CoreText can read.

@@ -1,6 +1,9 @@
 import Foundation
-import Security
 import VibeApplication
+
+#if canImport(Security)
+  import Security
+#endif
 
 /// What a diagnostic says about the application itself: nothing about the user.
 public struct ApplicationFacts: Hashable, Sendable {
@@ -63,7 +66,16 @@ public struct ApplicationFacts: Hashable, Sendable {
     ]
     if let value = DiagnosticVersion(version) { fields.append(("version", .version(value))) }
     if let value = DiagnosticVersion(build) { fields.append(("build", .version(value))) }
-    if let value = DiagnosticVersion(operatingSystem) { fields.append(("macOS", .version(value))) }
+    if let value = DiagnosticVersion(operatingSystem) {
+      #if os(Windows)
+        fields.append(("windows", .version(value)))
+      #elseif os(Linux)
+        // The kernel's version: what `uname -r` gives.
+        fields.append(("linux", .version(value)))
+      #else
+        fields.append(("macOS", .version(value)))
+      #endif
+    }
     return fields
   }
 
@@ -78,27 +90,40 @@ public struct ApplicationFacts: Hashable, Sendable {
   private static func signingInformation() -> (
     signature: Signature, team: String?, hardened: Bool
   ) {
-    var code: SecCode?
-    guard SecCodeCopySelf([], &code) == errSecSuccess, let code else {
+    #if canImport(Security)
+      return codeSigningInformation()
+    #else
+      // Nothing outside the Mac reads a signature yet (#488): the signing of #514 will say.
       return (.unsigned, nil, false)
-    }
-    var staticCode: SecStaticCode?
-    guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
-      return (.unsigned, nil, false)
-    }
-    var information: CFDictionary?
-    let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
-    guard SecCodeCopySigningInformation(staticCode, flags, &information) == errSecSuccess,
-      let dictionary = information as? [String: Any]
-    else { return (.unsigned, nil, false) }
-
-    let team = dictionary[kSecCodeInfoTeamIdentifier as String] as? String
-    // `kSecCodeSignatureRuntime`: the hardened runtime.
-    let codeFlags = (dictionary[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
-    let hardened = codeFlags & 0x10000 != 0
-    if dictionary[kSecCodeInfoIdentifier as String] == nil {
-      return (.unsigned, nil, false)
-    }
-    return (team == nil ? .adhoc : .team, team, hardened)
+    #endif
   }
+
+  #if canImport(Security)
+    private static func codeSigningInformation() -> (
+      signature: Signature, team: String?, hardened: Bool
+    ) {
+      var code: SecCode?
+      guard SecCodeCopySelf([], &code) == errSecSuccess, let code else {
+        return (.unsigned, nil, false)
+      }
+      var staticCode: SecStaticCode?
+      guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+        return (.unsigned, nil, false)
+      }
+      var information: CFDictionary?
+      let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+      guard SecCodeCopySigningInformation(staticCode, flags, &information) == errSecSuccess,
+        let dictionary = information as? [String: Any]
+      else { return (.unsigned, nil, false) }
+
+      let team = dictionary[kSecCodeInfoTeamIdentifier as String] as? String
+      // `kSecCodeSignatureRuntime`: the hardened runtime.
+      let codeFlags = (dictionary[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
+      let hardened = codeFlags & 0x10000 != 0
+      if dictionary[kSecCodeInfoIdentifier as String] == nil {
+        return (.unsigned, nil, false)
+      }
+      return (team == nil ? .adhoc : .team, team, hardened)
+    }
+  #endif
 }

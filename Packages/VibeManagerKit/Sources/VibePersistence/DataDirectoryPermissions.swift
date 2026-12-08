@@ -1,5 +1,12 @@
-import Darwin
 import Foundation
+
+#if canImport(Darwin)
+  import Darwin
+#elseif os(Windows)
+  import WinSDK
+#else
+  import Glibc
+#endif
 
 /// Brings the application's own folders back to owner only.
 ///
@@ -12,40 +19,56 @@ import Foundation
 /// Only folders the composition names are touched, never a parent: a store URL can point inside a
 /// folder the application does not own, which is why the stores themselves leave existing folders
 /// alone.
+///
+/// Linux keeps the Mac's code. Windows has no mode bits: there the folders and the files directly
+/// in them get a protected access list with one entry, the current user's full control, inherited
+/// by what is created inside later (#488).
 public enum DataDirectoryPermissions {
   /// Tightens `directories` and the regular files directly inside them. A missing folder is
   /// skipped, and so is a symbolic link, which is never followed. Returns what was changed.
   @discardableResult
   public static func repair(_ directories: [URL]) -> [URL] {
-    var repaired: [URL] = []
-    let folders = directories.filter { isOfType($0.path, S_IFDIR) }
-    for directory in folders where tighten(directory.path, expecting: S_IFDIR) {
-      repaired.append(directory)
-    }
-    for directory in folders {
-      let entries =
-        (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-      for name in entries {
-        let path = (directory.path as NSString).appendingPathComponent(name)
-        if tighten(path, expecting: S_IFREG) {
-          repaired.append(URL(fileURLWithPath: path))
-        }
-      }
-    }
-    return repaired
-  }
-
-  /// Whether `path` was of `type` and open to the group or the others, now removed. The owner's
-  /// own bits are left as they are.
-  private static func isOfType(_ path: String, _ type: mode_t) -> Bool {
-    var status = stat()
-    return lstat(path, &status) == 0 && status.st_mode & S_IFMT == type
-  }
-
-  private static func tighten(_ path: String, expecting type: mode_t) -> Bool {
-    var status = stat()
-    guard lstat(path, &status) == 0, status.st_mode & S_IFMT == type else { return false }
-    guard status.st_mode & 0o077 != 0 else { return false }
-    return chmod(path, status.st_mode & 0o700) == 0
+    #if os(Windows)
+      return WindowsOwnerOnlyAccess.repair(directories)
+    #else
+      return repairModes(directories)
+    #endif
   }
 }
+
+#if !os(Windows)
+  extension DataDirectoryPermissions {
+    fileprivate static func repairModes(_ directories: [URL]) -> [URL] {
+      var repaired: [URL] = []
+      let folders = directories.filter { isOfType($0.path, S_IFDIR) }
+      for directory in folders where tighten(directory.path, expecting: S_IFDIR) {
+        repaired.append(directory)
+      }
+      for directory in folders {
+        let entries =
+          (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in entries {
+          let path = (directory.path as NSString).appendingPathComponent(name)
+          if tighten(path, expecting: S_IFREG) {
+            repaired.append(URL(fileURLWithPath: path))
+          }
+        }
+      }
+      return repaired
+    }
+
+    /// Whether `path` was of `type` and open to the group or the others, now removed. The owner's
+    /// own bits are left as they are.
+    private static func isOfType(_ path: String, _ type: mode_t) -> Bool {
+      var status = stat()
+      return lstat(path, &status) == 0 && status.st_mode & S_IFMT == type
+    }
+
+    private static func tighten(_ path: String, expecting type: mode_t) -> Bool {
+      var status = stat()
+      guard lstat(path, &status) == 0, status.st_mode & S_IFMT == type else { return false }
+      guard status.st_mode & 0o077 != 0 else { return false }
+      return chmod(path, status.st_mode & 0o700) == 0
+    }
+  }
+#endif

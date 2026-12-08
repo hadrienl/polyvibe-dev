@@ -80,7 +80,7 @@ public actor FileSessionJournalStore: SessionJournalStore {
       }
       try handle.close()
       if manager.fileExists(atPath: destination.path) {
-        _ = try manager.replaceItemAt(destination, withItemAt: temporary)
+        try PlatformFiles.replace(destination, with: temporary)
       } else {
         try manager.moveItem(at: temporary, to: destination)
       }

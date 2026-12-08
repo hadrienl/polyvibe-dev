@@ -36327,6 +36327,107 @@
           }
         }
       }
+    },
+    "No secret service answers on this computer: secrets are kept only until Polyvibe quits, and never written to disk." : {
+      "comment" : "Shown on Windows and Linux when no system keychain (Secret Service) is running: the secrets the user enters live in memory only.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا تستجيب أي خدمة أسرار على هذا الكمبيوتر: تُحفظ الأسرار فقط حتى إغلاق Polyvibe، ولا تُكتب أبدًا على القرص."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Computer antwortet kein Geheimnisdienst: Geheimnisse werden nur aufbewahrt, bis Polyvibe beendet wird, und nie auf die Festplatte geschrieben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún servicio de secretos responde en este ordenador: los secretos solo se guardan hasta que Polyvibe se cierra y nunca se escriben en el disco."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun service de secrets ne répond sur cet ordinateur : les secrets ne sont gardés que jusqu’à ce que Polyvibe quitte, et jamais écrits sur le disque."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस कंप्यूटर पर कोई सीक्रेट सेवा जवाब नहीं दे रही है: सीक्रेट केवल Polyvibe बंद होने तक रखे जाते हैं, और कभी डिस्क पर नहीं लिखे जाते।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun servizio di segreti risponde su questo computer: i segreti sono conservati solo fino alla chiusura di Polyvibe e mai scritti su disco."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコンピュータではシークレットサービスが応答しません。シークレットはPolyvibeを終了するまでしか保持されず、ディスクには書き込まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 컴퓨터에서 응답하는 시크릿 서비스가 없습니다. 암호는 Polyvibe를 종료할 때까지만 보관되며 디스크에는 기록되지 않습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Op deze computer reageert geen geheimendienst: geheimen worden alleen bewaard tot Polyvibe stopt, en nooit naar de schijf geschreven."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tym komputerze nie odpowiada żadna usługa sekretów: sekrety są przechowywane tylko do zamknięcia Polyvibe i nigdy nie są zapisywane na dysku."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum serviço de segredos responde neste computador: os segredos são guardados só até o Polyvibe ser encerrado e nunca são gravados no disco."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом компьютере не отвечает ни одна служба секретов: секреты хранятся только до закрытия Polyvibe и никогда не записываются на диск."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bilgisayarda yanıt veren bir gizli bilgi hizmeti yok: gizli bilgiler yalnızca Polyvibe kapanana kadar tutulur ve asla diske yazılmaz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На цьому комп’ютері не відповідає жодна служба секретів: секрети зберігаються лише до закриття Polyvibe і ніколи не записуються на диск."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此电脑上没有可响应的密钥服务：密钥只保留到 Polyvibe 退出，且绝不会写入磁盘。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這部電腦上沒有可回應的密鑰服務：密鑰只會保留到 Polyvibe 結束，且絕不會寫入磁碟。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

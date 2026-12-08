@@ -52,6 +52,32 @@ public enum EndpointSecretError: Error, Equatable, Sendable, LocalizedError {
   }
 }
 
+/// How long a secret saved now is kept (#488).
+public enum SecretKeeping: Equatable, Sendable {
+  /// By the system's keychain, across launches: the Mac's keychain, Windows' Credential Manager,
+  /// the Secret Service on Linux.
+  case durable
+  /// In memory, until the application quits: no Secret Service answers on this Linux session.
+  /// Never written to a file instead.
+  case thisSessionOnly
+
+  /// What the interface says where secrets are entered; `nil` when there is nothing to say.
+  public var notice: String? {
+    switch self {
+    case .durable:
+      return nil
+    case .thisSessionOnly:
+      return String(
+        localized:
+          "No secret service answers on this computer: secrets are kept only until Polyvibe quits, and never written to disk.",
+        bundle: .module,
+        comment:
+          "Shown on Windows and Linux when no system keychain (Secret Service) is running: the secrets the user enters live in memory only."
+      )
+    }
+  }
+}
+
 /// The secrets of the endpoints: the keychain in the application, memory in tests.
 ///
 /// A secret is written and deleted, never shown again: a form only learns whether there is one.
@@ -59,12 +85,16 @@ public protocol EndpointSecretStore: Sendable {
   func secret(for endpoint: EndpointID) throws -> String?
   func setSecret(_ secret: String, for endpoint: EndpointID) throws
   func removeSecret(for endpoint: EndpointID) throws
+  /// Whether a secret saved now outlives the application.
+  var keeping: SecretKeeping { get }
 }
 
 extension EndpointSecretStore {
   public func hasSecret(for endpoint: EndpointID) -> Bool {
     ((try? secret(for: endpoint)) ?? nil)?.isEmpty == false
   }
+
+  public var keeping: SecretKeeping { .durable }
 }
 
 public final class InMemoryEndpointSecretStore: EndpointSecretStore, @unchecked Sendable {

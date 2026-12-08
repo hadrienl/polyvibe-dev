@@ -1,8 +1,12 @@
-import Darwin
 import Foundation
-import Security
 import VibeApplication
-import os
+
+#if canImport(Security)
+  import Security
+#endif
+#if canImport(os)
+  import os
+#endif
 
 /// Where the diagnostics of one copy of the application are written.
 public struct DiagnosticsLocation: Hashable, Sendable {
@@ -12,14 +16,35 @@ public struct DiagnosticsLocation: Hashable, Sendable {
     self.directory = directory
   }
 
-  /// `~/Library/Logs/Vibe Manager`, where Console.app looks for an application's logs.
+  /// `~/Library/Logs/Vibe Manager`, where Console.app looks for an application's logs. Outside
+  /// the Mac (#488), `Logs` in the data folder on Windows, and the application's folder of
+  /// `$XDG_STATE_HOME` on Linux, `~/.local/state` by default, which is where logs go there.
   public static func standard() -> DiagnosticsLocation {
-    let library =
-      FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
-      ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-      .appendingPathComponent("Library", isDirectory: true)
-    return DiagnosticsLocation(
-      directory: library.appendingPathComponent("Logs/Vibe Manager", isDirectory: true))
+    #if os(Windows)
+      return DiagnosticsLocation(
+        directory: FileSessionRepository.defaultStoreURL().deletingLastPathComponent()
+          .appendingPathComponent("Logs", isDirectory: true))
+    #elseif !canImport(Darwin)
+      let environment = ProcessInfo.processInfo.environment["XDG_STATE_HOME"] ?? ""
+      // The specification ignores a value that is not an absolute path.
+      let state =
+        environment.hasPrefix("/")
+        ? URL(fileURLWithPath: environment, isDirectory: true)
+        : URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+          .appendingPathComponent(".local/state", isDirectory: true)
+      let folder = FileSessionRepository.defaultStoreURL().deletingLastPathComponent()
+        .lastPathComponent
+      return DiagnosticsLocation(
+        directory: state.appendingPathComponent(folder, isDirectory: true)
+          .appendingPathComponent("logs", isDirectory: true))
+    #else
+      let library =
+        FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
+        ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        .appendingPathComponent("Library", isDirectory: true)
+      return DiagnosticsLocation(
+        directory: library.appendingPathComponent("Logs/Vibe Manager", isDirectory: true))
+    #endif
   }
 
   public var applicationLog: URL { directory.appendingPathComponent("app.jsonl") }
@@ -42,9 +67,14 @@ public struct DiagnosticsLocation: Hashable, Sendable {
   public func salt() -> Data {
     if let data = try? Data(contentsOf: saltURL), data.count == 32 { return data }
     var bytes = [UInt8](repeating: 0, count: 32)
-    if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+    #if canImport(Security)
+      if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+        bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
+      }
+    #else
+      // The system's generator: `getrandom` on Linux, `BCryptGenRandom` on Windows.
       bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
-    }
+    #endif
     let data = Data(bytes)
     try? FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -90,7 +120,7 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
   private let queue = DispatchQueue(label: "com.hadrienl.VibeManager.diagnostics")
 
   // Only touched on `queue`.
-  private var descriptor: Int32 = -1
+  private var file: AppendOnlyFile?
   private var size = 0
   private var openedAt: Date?
   private var dropped = 0
@@ -111,7 +141,7 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
   }
 
   deinit {
-    if descriptor >= 0 { close(descriptor) }
+    file?.close()
   }
 
   public func record(_ event: DiagnosticEvent) {
@@ -142,13 +172,12 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
       dropped += 1
       return
     }
-    if durable { fsync(descriptor) }
+    if durable { file?.synchronize() }
   }
 
   private func append(_ data: Data) -> Bool {
-    let written = data.withUnsafeBytes { buffer in
-      Darwin.write(descriptor, buffer.baseAddress, buffer.count)
-    }
+    guard let file else { return false }
+    let written = file.append(data)
     guard written == data.count else { return false }
     size += written
     return true
@@ -156,12 +185,12 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
 
   /// Opens the file if needed, and rotates it when this line would take it past its bounds.
   private func prepare(for count: Int) -> Bool {
-    if descriptor < 0, !open() { return false }
+    if file == nil, !open() { return false }
     let tooOld = openedAt.map { now().timeIntervalSince($0) > Self.rotationAge } ?? false
     if size > 0, size + count > maximumFileSize || tooOld {
-      close(descriptor)
-      descriptor = -1
-      _ = rename(url.path, rotatedURL.path)
+      file?.close()
+      file = nil
+      _ = PlatformFiles.rename(url.path, to: rotatedURL.path)
       if !open() { return false }
     }
     return true
@@ -172,24 +201,33 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
     try? FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     removeStaleRotation()
-    descriptor = Darwin.open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
-    guard descriptor >= 0 else { return false }
-    fchmod(descriptor, 0o600)
-    var status = stat()
-    if fstat(descriptor, &status) == 0 {
-      size = Int(status.st_size)
+    guard let file = AppendOnlyFile.open(url) else { return false }
+    self.file = file
+    if let (size, birth) = file.sizeAndBirth() {
+      self.size = size
       // The first line's date is the file's birth: a file carried over from last week rotates at
-      // its first write.
-      openedAt =
-        size == 0
-        ? now()
-        : Date(
-          timeIntervalSince1970: TimeInterval(status.st_birthtimespec.tv_sec))
+      // its first write. Only the Mac's file system keeps a birth date the system call gives; the
+      // others read it from the first line.
+      openedAt = size == 0 ? now() : birth ?? Self.firstLineDate(of: url) ?? now()
     } else {
       size = 0
       openedAt = now()
     }
     return true
+  }
+
+  /// The date the first line of `url` was written: its `at`.
+  static func firstLineDate(of url: URL) -> Date? {
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+    guard let head = try? handle.read(upToCount: 4096),
+      let line = head.split(separator: 0x0A, maxSplits: 1).first,
+      let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+      let at = object["at"] as? String
+    else { return nil }
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: at)
   }
 
   private func removeStaleRotation() {
@@ -202,31 +240,33 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
   }
 }
 
-/// Every event in the unified log as well, under `eu.hadrien.VibeManager`, one category per
-/// module, for Console.app and Instruments. Marked public: its content is safe by construction.
-public struct OSLogDiagnosticLog: DiagnosticLog {
-  public static let subsystem = "eu.hadrien.VibeManager"
+#if canImport(os)
+  /// Every event in the unified log as well, under `eu.hadrien.VibeManager`, one category per
+  /// module, for Console.app and Instruments. Marked public: its content is safe by construction.
+  public struct OSLogDiagnosticLog: DiagnosticLog {
+    public static let subsystem = "eu.hadrien.VibeManager"
 
-  private let minimumLevel: DiagnosticLevel
+    private let minimumLevel: DiagnosticLevel
 
-  public init(minimumLevel: DiagnosticLevel = .info) {
-    self.minimumLevel = minimumLevel
-  }
+    public init(minimumLevel: DiagnosticLevel = .info) {
+      self.minimumLevel = minimumLevel
+    }
 
-  public func record(_ event: DiagnosticEvent) {
-    guard event.level >= minimumLevel else { return }
-    let logger = Logger(subsystem: Self.subsystem, category: event.category.rawValue)
-    let name = event.nameText
-    let fields = DiagnosticLine.summary(event)
-    switch event.level {
-    case .debug: logger.debug("\(name, privacy: .public) \(fields, privacy: .public)")
-    case .info: logger.info("\(name, privacy: .public) \(fields, privacy: .public)")
-    case .notice: logger.notice("\(name, privacy: .public) \(fields, privacy: .public)")
-    case .error: logger.error("\(name, privacy: .public) \(fields, privacy: .public)")
-    case .fault: logger.fault("\(name, privacy: .public) \(fields, privacy: .public)")
+    public func record(_ event: DiagnosticEvent) {
+      guard event.level >= minimumLevel else { return }
+      let logger = Logger(subsystem: Self.subsystem, category: event.category.rawValue)
+      let name = event.nameText
+      let fields = DiagnosticLine.summary(event)
+      switch event.level {
+      case .debug: logger.debug("\(name, privacy: .public) \(fields, privacy: .public)")
+      case .info: logger.info("\(name, privacy: .public) \(fields, privacy: .public)")
+      case .notice: logger.notice("\(name, privacy: .public) \(fields, privacy: .public)")
+      case .error: logger.error("\(name, privacy: .public) \(fields, privacy: .public)")
+      case .fault: logger.fault("\(name, privacy: .public) \(fields, privacy: .public)")
+      }
     }
   }
-}
+#endif
 
 extension Diagnostics {
   /// The diagnostics of one process of the application: a file in `location`, the unified log,
@@ -240,7 +280,12 @@ extension Diagnostics {
       url: origin == .app ? location.applicationLog : location.hostLog,
       origin: origin,
       minimumLevel: minimumLevel)
-    let log = FanOutDiagnosticLog([file, OSLogDiagnosticLog(minimumLevel: minimumLevel)])
+    #if canImport(os)
+      let log = FanOutDiagnosticLog([file, OSLogDiagnosticLog(minimumLevel: minimumLevel)])
+    #else
+      // No unified log outside the Mac: the file is the diagnostics (#488).
+      let log = FanOutDiagnosticLog([file])
+    #endif
     return (
       Diagnostics(log: log, pseudonym: SessionPseudonymizer(salt: location.salt())), file
     )

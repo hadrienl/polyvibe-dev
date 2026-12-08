@@ -1,6 +1,19 @@
 import Foundation
 import VibeApplication
 
+/// The fonts a theme library keeps for its themes: `GoogleThemeFonts` on the Mac, which registers
+/// them with CoreText. Windows and Linux get their own with #510; until then a library there has
+/// none, and a theme draws with the fonts installed.
+public protocol ThemeFontLibrary: ThemeFontResolving {
+  /// Activates every family kept, so that a theme draws with its fonts from the launch.
+  func activateAll() async
+  /// The faces an export carries for `family`, named as in the archive.
+  func exportedFaces(of family: String) async -> [(name: String, contents: Data)]
+  /// Keeps and activates the faces of `family` an imported archive carried. Whether the family can
+  /// now be drawn.
+  func install(_ family: String, faces: [Data]) async -> Bool
+}
+
 /// The personal themes of the conversation view (#118), one file each in `Themes/`, beside the
 /// session store:
 ///
@@ -23,13 +36,13 @@ public struct FileConversationThemeLibrary: ConversationThemeLibrary {
   private let localizedBuiltInNames: [String]
   /// The families fetched from Google Fonts: activated when the library is read, and carried by
   /// an export.
-  private let fonts: GoogleThemeFonts?
+  private let fonts: (any ThemeFontLibrary)?
   /// The pictures behind the themes: found when a theme is read, and carried by an export.
   private let images: (any ThemeImageStoring)?
 
   public init(
     directory: URL, diagnostics: Diagnostics = .disabled, localizedBuiltInNames: [String] = [],
-    fonts: GoogleThemeFonts? = nil, images: (any ThemeImageStoring)? = nil
+    fonts: (any ThemeFontLibrary)? = nil, images: (any ThemeImageStoring)? = nil
   ) {
     self.directory = directory
     self.diagnostics = diagnostics
@@ -103,7 +116,8 @@ public struct FileConversationThemeLibrary: ConversationThemeLibrary {
     if let fonts, let theme {
       for family in Self.families(of: theme) {
         for face in await fonts.exportedFaces(of: family) {
-          files.append(DiagnosticFile(name: "fonts/\(family)/\(face.name)", contents: face.contents))
+          files.append(
+            DiagnosticFile(name: "fonts/\(family)/\(face.name)", contents: face.contents))
         }
       }
     }

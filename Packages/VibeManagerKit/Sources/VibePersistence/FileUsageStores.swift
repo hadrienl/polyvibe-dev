@@ -40,7 +40,7 @@ public enum UsageStorage {
     }
     try handle.close()
     if manager.fileExists(atPath: destination.path) {
-      _ = try manager.replaceItemAt(destination, withItemAt: temporaryURL)
+      try PlatformFiles.replace(destination, with: temporaryURL)
     } else {
       try manager.moveItem(at: temporaryURL, to: destination)
     }

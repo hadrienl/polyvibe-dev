@@ -1,6 +1,9 @@
 import Foundation
-import Security
 import VibeApplication
+
+#if canImport(Security)
+  import Security
+#endif
 
 /// Reads the code identity TCC holds this process's grants against.
 ///
@@ -12,35 +15,46 @@ public struct SecCodeIdentityReader: CodeIdentityReading {
   }
 
   public func current() -> CodeIdentityFingerprint {
-    var code: SecCode?
-    guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return .unidentified }
-    var staticCode: SecStaticCode?
-    guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+    #if canImport(Security)
+      return signedIdentity()
+    #else
+      // Neither Windows nor Linux keeps grants against a code signature (#488).
       return .unidentified
-    }
-    var information: CFDictionary?
-    guard
-      SecCodeCopySigningInformation(
-        staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
-        == errSecSuccess,
-      let information = information as? [String: Any]
-    else { return .unidentified }
-    let identifier =
-      information[kSecCodeInfoIdentifier as String] as? String
-      ?? Bundle.main.bundleIdentifier ?? "unsigned"
-    // No team is an ad-hoc signature: its designated requirement is its own hash, which the next
-    // build does not share.
-    guard let team = information[kSecCodeInfoTeamIdentifier as String] as? String else {
-      return .adHoc(identifier: identifier)
-    }
-    var requirement: SecRequirement?
-    var text: CFString?
-    guard SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess,
-      let requirement,
-      SecRequirementCopyString(requirement, [], &text) == errSecSuccess,
-      let text
-    else { return .adHoc(identifier: identifier) }
-    return CodeIdentityFingerprint(
-      identifier: identifier, team: team, designatedRequirement: text as String)
+    #endif
   }
+
+  #if canImport(Security)
+    private func signedIdentity() -> CodeIdentityFingerprint {
+      var code: SecCode?
+      guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return .unidentified }
+      var staticCode: SecStaticCode?
+      guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+        return .unidentified
+      }
+      var information: CFDictionary?
+      guard
+        SecCodeCopySigningInformation(
+          staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
+          == errSecSuccess,
+        let information = information as? [String: Any]
+      else { return .unidentified }
+      let identifier =
+        information[kSecCodeInfoIdentifier as String] as? String
+        ?? Bundle.main.bundleIdentifier ?? "unsigned"
+      // No team is an ad-hoc signature: its designated requirement is its own hash, which the next
+      // build does not share.
+      guard let team = information[kSecCodeInfoTeamIdentifier as String] as? String else {
+        return .adHoc(identifier: identifier)
+      }
+      var requirement: SecRequirement?
+      var text: CFString?
+      guard SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess,
+        let requirement,
+        SecRequirementCopyString(requirement, [], &text) == errSecSuccess,
+        let text
+      else { return .adHoc(identifier: identifier) }
+      return CodeIdentityFingerprint(
+        identifier: identifier, team: team, designatedRequirement: text as String)
+    }
+  #endif
 }
