@@ -261,6 +261,15 @@
     /// A listening socket on `127.0.0.1:port`, not inherited by child processes; port 0 lets the
     /// system choose.
     static func listenOnLoopback(port: UInt16) throws -> Handle {
+      try listen(address: loopback, port: port)
+    }
+
+    /// Every interface, in host order: for the test that tells a refused connection from a
+    /// firewall, never for the gateway.
+    static let anyAddress: UInt32 = 0
+
+    /// A listening socket on `address:port`, `address` in host order.
+    static func listen(address host: UInt32, port: UInt16) throws -> Handle {
       func failure(_ step: String) -> GatewayHTTPServer.ServerError {
         .couldNotListen("\(step): \(lastError())")
       }
@@ -291,9 +300,9 @@
       address.sin_family = numericCast(AF_INET)
       address.sin_port = port.bigEndian
       #if os(Windows)
-        address.sin_addr.S_un.S_addr = loopback.bigEndian
+        address.sin_addr.S_un.S_addr = host.bigEndian
       #else
-        address.sin_addr.s_addr = loopback.bigEndian
+        address.sin_addr.s_addr = host.bigEndian
       #endif
       let bound = withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -305,7 +314,12 @@
         close(handle)
         throw error
       }
-      guard listen(handle, SOMAXCONN) == 0 else {
+      #if os(Windows)
+        let listening = WinSDK.listen(handle, SOMAXCONN)
+      #else
+        let listening = Glibc.listen(handle, SOMAXCONN)
+      #endif
+      guard listening == 0 else {
         let error = failure("listen")
         close(handle)
         throw error

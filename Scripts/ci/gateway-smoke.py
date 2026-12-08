@@ -9,18 +9,21 @@ no secret. It checks, and fails on the first that does not hold:
 1. `curl` receives a Messages stream, translated from the stub's Responses stream, as Claude Code
    would, with `--no-buffer`, its events as they arrive;
 2. a connection to the gateway's port by another address of this machine — the one another machine
-   would reach it by — is refused (curl exit code 7), as is one to `::1`;
+   would reach it by — does not open: refused (curl exit code 7) on Linux; on Windows, whose
+   firewall drops it, refused or timed out (28) while a listener on every interface answers by
+   that same address; one to `::1` is refused;
 3. the gateway killed, a new one listens on the same port at once, and serves.
 """
 
 import importlib.util
 import json
+import os
 import socket
 import subprocess
 import sys
 import threading
 import time
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlunsplit
 
@@ -102,15 +105,34 @@ def check_stream(lines):
     print(f"stream: {len(events)} events, {events[0]} … {events[-1]}", flush=True)
 
 
-def refused(url):
+def refused(url, control=None):
+    """No connection at `url`. Linux resets one to a closed port: curl's 7. Windows' firewall drops
+    it instead, which times out (28): that counts only if `control`, a listener on every interface
+    reached by the same address, answers — otherwise the address itself would be unreachable."""
     result = subprocess.run(
-        [CURL, "--silent", "--show-error", "--max-time", "20", "-X", "POST", url, "--data", "{}"],
+        [CURL, "--silent", "--show-error", "--max-time", "15", "-X", "POST", url, "--data", "{}"],
         capture_output=True, text=True)
-    # 7: could not connect, the port being closed there. 28 would be a timeout: a silence, which a
-    # firewall could explain, and which proves nothing.
-    if result.returncode != 7:
-        fail(f"{url}: curl exited {result.returncode}, not 7 (refused): {result.stderr.strip()}")
-    print(f"refused: {url}", flush=True)
+    allowed = {7, 28} if sys.platform == "win32" and control else {7}
+    if result.returncode not in allowed:
+        fail(f"{url}: curl exited {result.returncode}, not {sorted(allowed)}: {result.stderr.strip()}")
+    if result.returncode == 28:
+        answer = subprocess.run(
+            [CURL, "--silent", "--max-time", "15", "-o", os.devnull, "-w", "%{http_code}", control],
+            capture_output=True, text=True)
+        if answer.stdout != "204":
+            fail(f"{control} did not answer either ({answer.returncode}): the test proves nothing")
+    print(f"refused ({result.returncode}): {url}", flush=True)
+
+
+class Control(BaseHTTPRequestHandler):
+    """Answers 204, on every interface."""
+
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, format, *args):
+        pass
 
 
 def stop(process):
@@ -136,8 +158,13 @@ def main():
         check_stream(stream(base, token))
         path = base.split(f":{port}", 1)[1]
         # Plain HTTP, as the gateway speaks: these connections must not open at all.
-        for host in [outward_address(), "[::1]"]:
-            refused(urlunsplit(("http", f"{host}:{port}", f"{path}/v1/messages", "", "")))
+        outward = outward_address()
+        control_server = ThreadingHTTPServer(("0.0.0.0", 0), Control)
+        threading.Thread(target=control_server.serve_forever, daemon=True).start()
+        control = urlunsplit(("http", f"{outward}:{control_server.server_address[1]}", "/", "", ""))
+        refused(urlunsplit(("http", f"{outward}:{port}", f"{path}/v1/messages", "", "")), control)
+        refused(urlunsplit(("http", f"[::1]:{port}", f"{path}/v1/messages", "", "")))
+        control_server.shutdown()
     finally:
         stop(process)
 

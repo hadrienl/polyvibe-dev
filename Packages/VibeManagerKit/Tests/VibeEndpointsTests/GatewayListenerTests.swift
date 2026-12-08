@@ -88,13 +88,27 @@ struct GatewayListenerTests {
       $0.contains(".") && !$0.hasPrefix("127.") && !$0.hasPrefix("169.254.")
     }
     #expect(!addresses.isEmpty, "no address but the loopback to try")
+    #if os(Windows)
+      // Windows' firewall drops what reaches a closed port rather than reset it: a timeout there
+      // proves something only if the same address answers a listener on every interface, started
+      // by this same process.
+      let control = try ControlServer()
+      defer { control.stop() }
+    #endif
     for address in addresses {
       let remote = try #require(URL(string: "http://\(address):\(port)/"))
       do {
         _ = try await session.data(for: post(remote, body: "{}"))
         Issue.record("the gateway answered on \(address)")
       } catch let error as URLError {
-        #expect(error.code == .cannotConnectToHost, "\(address): \(error.code)")
+        #if os(Windows)
+          #expect([.cannotConnectToHost, .timedOut].contains(error.code), "\(address): \(error.code)")
+          let reachable = try #require(URL(string: "http://\(address):\(control.port)/"))
+          let (_, answer) = try await session.data(for: post(reachable, body: "{}"))
+          #expect((answer as? HTTPURLResponse)?.statusCode == 204, "\(address) unreachable")
+        #else
+          #expect(error.code == .cannotConnectToHost, "\(address): \(error.code)")
+        #endif
       }
     }
     // Nor on IPv6's loopback, which the listener never binds.
@@ -163,3 +177,48 @@ struct GatewayListenerTests {
     #expect(await handler.cancelled)
   }
 }
+
+#if os(Windows)
+  /// Answers 204 on every interface, for as long as the test runs.
+  private final class ControlServer: @unchecked Sendable {
+    let port: UInt16
+    private let socket: GatewaySocket.Handle
+    private let lock = NSLock()
+    private var stopping = false
+    private let done = DispatchSemaphore(value: 0)
+
+    init() throws {
+      socket = try GatewaySocket.listen(address: GatewaySocket.anyAddress, port: 0)
+      port = try GatewaySocket.localPort(socket)
+      let thread = Thread { [self] in
+        defer { done.signal() }
+        while !isStopping() {
+          guard GatewaySocket.waitReadable(socket, milliseconds: 50),
+            let accepted = GatewaySocket.accept(socket)
+          else { continue }
+          _ = GatewaySocket.receive(accepted, maximumLength: 64 * 1_024)
+          _ = GatewaySocket.sendAll(
+            accepted,
+            Data("HTTP/1.1 204 No Content\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".utf8))
+          GatewaySocket.closeGracefully(accepted)
+          GatewaySocket.close(accepted)
+        }
+      }
+      thread.start()
+    }
+
+    private func isStopping() -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return stopping
+    }
+
+    func stop() {
+      lock.lock()
+      stopping = true
+      lock.unlock()
+      done.wait()
+      GatewaySocket.close(socket)
+    }
+  }
+#endif

@@ -331,10 +331,13 @@ not change: it keeps `Network.framework`.
 - **Tests:** `VibeEndpointsTests` runs on the three platforms, none skipped. `GatewayListenerTests`
   checks on each one, through the real listener: a stream answered whole; a connection by every
   other IPv4 address of the machine refused with a reset (`cannotConnectToHost`, not a timeout a
-  firewall could explain), and one to `::1`; the port listened on again at once after `stop()`,
+  firewall could explain), and one to `::1`. On Windows, whose firewall drops what reaches a closed
+  port rather than reset it, such a connection times out on the runner; there a timeout counts only
+  while a listener of the same process on every interface answers by the same address; the port listened on again at once after `stop()`,
   having served a connection (on the Mac, after `Network.framework` has cancelled its listener);
   two listeners never on one port; a harness gone cancelling its turn. The CI then builds
   `vibe-gateway` (`vibe-gateway.exe`) and runs `Scripts/ci/gateway-smoke.py`: the gateway started
   for real in front of `stub-model-api.py` as a Responses endpoint, the system's `curl`
   receiving the Messages stream it translates, curl refused (exit 7) by the runner's other address
-  and by `::1`, and the gateway killed then started again on the same port at once.
+  — or, on Windows, timed out (28) while a listener on every interface answers there — and by
+  `::1`, and the gateway killed then started again on the same port at once.
