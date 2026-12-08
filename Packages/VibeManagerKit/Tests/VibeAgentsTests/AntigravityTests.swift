@@ -21,9 +21,16 @@ struct AntigravityStatusRun {
   let time: Double?
   let fields: [String: Any]
 
-  /// The command reads agy's JSON with `/usr/bin/plutil`, which only the Mac has: elsewhere it
-  /// logs no fields, and agy's status waits for its port (#487).
-  static let isAvailable = FileManager.default.isExecutableFile(atPath: "/usr/bin/plutil")
+  /// The command reads agy's JSON with the Mac's `/usr/bin/plutil`. Elsewhere there is none, or
+  /// swift-corelibs-foundation's, which reads it otherwise: no fields are logged until the command
+  /// is ported (#487).
+  static let isAvailable: Bool = {
+    #if canImport(Darwin)
+      true
+    #else
+      false
+    #endif
+  }()
 
   static func run(_ payload: [String: Any], own: String = "") async throws -> AntigravityStatusRun {
     try await run(JSONSerialization.data(withJSONObject: payload), own: own)

@@ -1,19 +1,19 @@
 {
-  "recordedAt": "2026-12-08T02:11:59+00:00",
+  "recordedAt": "2026-12-08T02:44:48+00:00",
   "platform": "Windows-2025Server-10.0.26100-SP0",
   "system": "Windows",
   "claudeCode": "2.1.337 (Claude Code)",
   "codex": "codex-cli 0.174.0",
-  "projectPath": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\vibe-transcripts-g1cy3cy3\\vibe project.é",
-  "writtenFile": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\vibe-transcripts-g1cy3cy3\\vibe project.é\\hello.txt",
+  "projectPath": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\vibe-transcripts-41qjyn1c\\vibe project.é",
+  "writtenFile": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\vibe-transcripts-41qjyn1c\\vibe project.é\\hello.txt",
   "writtenFileExists": true,
   "claudeProjectFolders": [
-    "C--Users-runneradmin-AppData-Local-Temp-vibe-transcripts-g1cy3cy3-vibe-project--"
+    "C--Users-runneradmin-AppData-Local-Temp-vibe-transcripts-41qjyn1c-vibe-project--"
   ],
   "codexRollouts": [
-    "2026\\12\\08\\rollout-2026-12-08T02-11-58-01a2536c-07e8-7810-b3d2-9762f9473005.jsonl"
+    "2026\\12\\08\\rollout-2026-12-08T02-44-47-01a2538a-1182-7200-a63f-95c570279e26.jsonl"
   ],
   "model": "stub: Scripts/ci/stub-model-api.py",
-  "runner": "GitHub Actions 1000007032",
-  "run": "https://github.com/hadrienl/polyvibe-dev/actions/runs/47968705743"
+  "runner": "GitHub Actions 1000007171",
+  "run": "https://github.com/hadrienl/polyvibe-dev/actions/runs/47972894354"
 }

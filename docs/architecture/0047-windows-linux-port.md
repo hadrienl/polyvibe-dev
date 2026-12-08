@@ -214,8 +214,14 @@ behaviour does not change.
   `%NVM_SYMLINK%`, node's folder, Scoop, Volta and WinGet; a folder naming a missing variable is
   skipped rather than read as relative. Windows has no login shell to ask: Explorer gives every
   application the user's environment. Linux takes the Mac's folders, Homebrew's prefix there, and
-  the Mac's login shell (`-l -i`), which is what finds nvm; without `SHELL`, which a session started
-  by a display manager may not set, the account's shell from the user database.
+  the Mac's login shell; without `SHELL`, which a session started by a display manager may not
+  set, the account's shell from the user database. As on the Mac, the CLI is looked for with
+  `-l -c`, and the agent's environment taken with `-l -i`: an nvm loaded from `~/.bashrc` only,
+  which a non-interactive bash leaves at its first line, is not found — no more than, on the Mac,
+  one loaded from `~/.zshrc` only. Searching with `-i` would change the Mac; it is left to a ticket
+  of its own. Likewise, a `codex` found there is a node script whose version
+  cannot be read from an environment without nvm's node; the launch, given the login shell's
+  `PATH`, runs it.
 - **Batch files:** `CreateProcessW` runs a `.cmd` through `cmd.exe` with the C runtime's quoting,
   which `cmd.exe` does not read (CVE-2024-24576). `BoundedProcess` never hands it one: it starts
   the system's `cmd.exe` (`GetSystemDirectoryW`) with `/e:ON /v:OFF /d /c "…"`, the script quoted,
@@ -237,25 +243,34 @@ behaviour does not change.
   `InotifyFileChangeObserver`: that one watches a whole tree, folder by folder, from a thread of its
   own, with a fallback when watches run out; this one wakes a reader for one inode and lets it read.
   They share only `inotify_init1` and `inotify_add_watch`; a module both could depend on would be
-  VibeProcess, which holds processes and nothing else, so each module keeps its own. On Windows no
-  source is armed yet: the readers look again every second, or from every half second for appended
+  VibeProcess, which holds processes and nothing else, so each module keeps its own. Linux gives a freed inode
+  to the next file at once: a transcript removed, then written again with the same first bytes,
+  reads as an append; one replaced while it exists is read again. On Windows no
+  source is armed yet, and `st_ino` is 0, so a file is known replaced by its size and its last
+  bytes only: the readers look again every second, or from every half second for appended
   lines, as on the Mac when a source cannot be armed.
 - **Without effect elsewhere:** the mock avatar, drawn with Core Graphics, exists on the Mac only
   until the avatars are ported (#510); agy's failure details, read from its SQLite database, read
   as unavailable outside the Mac, where Swift has no `SQLite3` module. A handover snapshot is a
   copy (no `fclonefileat`); on Windows, which has no `O_NOFOLLOW`, a link or anything but a file
   is refused before it is opened. The mock agent is `mock-agent.ps1`, run by Windows PowerShell,
-  on Windows.
+  on Windows. agy's status command reads its JSON with the Mac's `/usr/bin/plutil`: outside the Mac,
+  where there is none or swift-corelibs-foundation's, it logs no fields, so agy's activity and quota stay unknown there until it is rewritten. The diagnostics
+  still say « on this Mac » everywhere: their words are for the window's tickets.
 - **Transcripts:** Claude Code and Codex write the same JSON lines everywhere; only the paths
   inside differ. Claude Code names a project's folder by replacing every character but an ASCII
   letter or digit with `-` (`C:\Users\me\vibe project.é` → `C--Users-me-vibe-project--`); the
   application never builds that name, it looks for `<session>.jsonl` in every folder. The fixtures
-  were written by the real `claude` and `codex` installed by npm on the CI's Windows and Linux
-  runners, against `Scripts/ci/stub-model-api.py`, a stub of their model APIs on 127.0.0.1: no
-  account and no secret. What the model answered is the stub's; what the tools wrote around it is
-  theirs. No authenticated session has been recorded.
+  are stub-model recordings: the published `claude` 2.1.337 and `codex` 0.174.0, installed by npm
+  on GitHub's `windows-latest` (Windows Server 2025) and `ubuntu-24.04` runners, not signed in, run against
+  `Scripts/ci/stub-model-api.py`, a stub of their model APIs on 127.0.0.1, with no account and no
+  secret. What the model answered is the stub's; the files, their folders and the lines the tools
+  wrote around it are theirs. No authenticated session, and no real model, has been recorded:
+  what a real model's turns add (reasoning, other tools) is checked by the Mac's fixtures only.
 - **Tests:** `VibeAgentsTests` runs on the three platforms, less the two tests that run a launch
-  through `VibeTerminal`'s supervisor, back with #501. `InstalledAgentDiscoveryTests` finds the
+  through `VibeTerminal`'s supervisor, back with #501; agy's SQLite and status-command tests, which
+  need the Mac's `SQLite3` and `plutil`; and on Linux seven Codex rollout tests that set a file's
+  birth time, which Linux does not let a program set. `InstalledAgentDiscoveryTests` finds the
   `claude` and `codex` the CI installed — in nvm's node on Linux, from the environment a desktop's
   menu hands an application; by `npm install -g` on Windows, `%APPDATA%\npm` taken out of `Path` —
   and reads their version through their `.cmd`. `BatchFileCommandLineTests` sends hostile arguments

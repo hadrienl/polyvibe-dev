@@ -155,7 +155,9 @@ struct CodexRolloutSessionDiscoveryTests {
     #expect(found == nil)
   }
 
-  @Test("A rollout older than the launch belongs to a previous session")
+  @Test(
+    "A rollout older than the launch belongs to a previous session",
+    .enabled(if: Self.birthTimeCanBeSet))
   func ignoresOlderRollout() async throws {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

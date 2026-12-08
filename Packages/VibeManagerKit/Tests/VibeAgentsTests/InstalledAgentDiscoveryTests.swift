@@ -63,6 +63,11 @@ struct InstalledAgentDiscoveryTests {
       #expect(installation.executablePath.contains("/.nvm/versions/node/"))
       #expect(installation.source == .loginShell)
     #endif
+    #if os(Linux)
+      // `codex` is a node script: from the menu's `PATH`, which has no nvm, its version cannot be
+      // read — on the Mac either. The launch gets the login shell's `PATH` and runs it (ADR 0047).
+      if binary == "codex" { return }
+    #endif
     #expect(installation.version != nil, "\(installation.rawVersionOutput ?? "")")
   }
 
