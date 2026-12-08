@@ -36,8 +36,8 @@ struct FileDiagnosticLogTests {
     log.flush()
 
     #expect(lines(url).map { $0["name"] as? String } == ["session.created", "store.writeFailed"])
-    #expect(mode(url.path) == 0o600)
-    #expect(mode(directory.path) == 0o700)
+    if TestPlatform.hasModes { #expect(mode(url.path) == 0o600) }
+    if TestPlatform.hasModes { #expect(mode(directory.path) == 0o700) }
   }
 
   @Test("Verbose keeps debug events")
@@ -130,6 +130,8 @@ struct FileDiagnosticLogTests {
 
     #expect(first.count == 32)
     #expect(first == second)
-    #expect(mode(directory.appendingPathComponent(".salt").path) == 0o600)
+    if TestPlatform.hasModes {
+      #expect(mode(directory.appendingPathComponent(".salt").path) == 0o600)
+    }
   }
 }

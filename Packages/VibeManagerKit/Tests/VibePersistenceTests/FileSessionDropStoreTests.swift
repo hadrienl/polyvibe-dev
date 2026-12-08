@@ -26,8 +26,8 @@ struct FileSessionDropStoreTests {
     #expect(url.lastPathComponent == "shot.png")
     #expect(url.deletingLastPathComponent().lastPathComponent == id.rawValue.uuidString)
     #expect(try Data(contentsOf: url) == Data([1, 2, 3]))
-    #expect(try mode(of: url.deletingLastPathComponent()) == 0o700)
-    #expect(try mode(of: root) == 0o700)
+    if TestPlatform.hasModes { #expect(try mode(of: url.deletingLastPathComponent()) == 0o700) }
+    if TestPlatform.hasModes { #expect(try mode(of: root) == 0o700) }
   }
 
   @Test("A name taken is suffixed, and a name that cannot be typed is cleaned first")

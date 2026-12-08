@@ -57,8 +57,8 @@ struct FileSessionNotesStoreTests {
 
     try await store.save("Private", for: id)
 
-    #expect(try permissions(of: directory) == 0o700)
-    #expect(try permissions(of: store.fileURL(for: id)) == 0o600)
+    if TestPlatform.hasModes { #expect(try permissions(of: directory) == 0o700) }
+    if TestPlatform.hasModes { #expect(try permissions(of: store.fileURL(for: id)) == 0o600) }
   }
 
   @Test("Notes have no size limit: more than 64 KB is written, grown and read back (#578)")

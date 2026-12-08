@@ -178,9 +178,11 @@ struct FileUsageStoresTests {
     try await FileTokenUsageStore(directory: directory).save(.empty)
     try await FileUsageTrackingStore(directory: directory).save([])
 
-    #expect(try permissions(of: directory) == 0o700)
+    if TestPlatform.hasModes { #expect(try permissions(of: directory) == 0o700) }
     for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
-      #expect(try permissions(of: directory.appendingPathComponent(name)) == 0o600)
+      if TestPlatform.hasModes {
+        #expect(try permissions(of: directory.appendingPathComponent(name)) == 0o600)
+      }
     }
   }
 

@@ -31,8 +31,10 @@ struct FileSessionTerminalsStoreTests {
     await store.save(document, for: session)
 
     #expect(await store.load(session) == document)
-    #expect(try mode(of: store.documentURL(session)) == 0o600)
-    #expect(try mode(of: store.documentURL(session).deletingLastPathComponent()) == 0o700)
+    if TestPlatform.hasModes { #expect(try mode(of: store.documentURL(session)) == 0o600) }
+    if TestPlatform.hasModes {
+      #expect(try mode(of: store.documentURL(session).deletingLastPathComponent()) == 0o700)
+    }
     let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
   }
@@ -49,7 +51,9 @@ struct FileSessionTerminalsStoreTests {
 
     #expect(await store.loadScrollback(of: terminal, in: session) == bytes)
     #expect(await store.scrollbackByteCount() == bytes.count)
-    #expect(try mode(of: store.scrollbackURL(terminal, in: session)) == 0o600)
+    if TestPlatform.hasModes {
+      #expect(try mode(of: store.scrollbackURL(terminal, in: session)) == 0o600)
+    }
   }
 
   @Test("Closing a terminal for good erases its history, and only its")

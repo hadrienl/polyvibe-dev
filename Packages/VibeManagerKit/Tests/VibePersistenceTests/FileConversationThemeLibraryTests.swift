@@ -47,8 +47,8 @@ struct FileConversationThemeLibraryTests {
     #expect(contents.themes == [saved])
     let file = library().file(of: saved.id)
     #expect(file.lastPathComponent == "\(saved.id.dropFirst(9)).json")
-    #expect(try permissions(directory) == 0o700)
-    #expect(try permissions(file) == 0o600)
+    if TestPlatform.hasModes { #expect(try permissions(directory) == 0o700) }
+    if TestPlatform.hasModes { #expect(try permissions(file) == 0o600) }
     let leftovers = try FileManager.default.contentsOfDirectory(atPath: directory.path)
     #expect(leftovers == [file.lastPathComponent])
   }
@@ -136,21 +136,17 @@ struct FileConversationThemeLibraryTests {
 
     let alone = root.appendingPathComponent("alone.zip")
     try await library().archive(saved.id, preview: nil).write(to: alone)
-    let list = try await BoundedProcess.run(
-      BoundedProcessRequest(
-        executablePath: "/usr/bin/unzip", arguments: ["-Z1", alone.path], environment: [:],
-        timeout: .seconds(20)))
-    #expect(String(decoding: list.standardOutput, as: UTF8.self) == "theme.json\n")
+    let list = try await BoundedProcess.run(SystemZip.list(alone))
+    #expect(
+      String(decoding: list.standardOutput, as: UTF8.self)
+        .split(whereSeparator: \.isNewline) == ["theme.json"])
     await #expect(throws: ThemeLibraryError.notFound) {
       try await library().archive("personal-missing", preview: nil)
     }
   }
 
   private func unzip(_ archive: URL, _ name: String) async throws -> Data {
-    let read = try await BoundedProcess.run(
-      BoundedProcessRequest(
-        executablePath: "/usr/bin/unzip", arguments: ["-p", archive.path, name], environment: [:],
-        timeout: .seconds(20)))
+    let read = try await BoundedProcess.run(SystemZip.extract(name, from: archive))
     #expect(read.termination == .exited(0))
     return read.standardOutput
   }

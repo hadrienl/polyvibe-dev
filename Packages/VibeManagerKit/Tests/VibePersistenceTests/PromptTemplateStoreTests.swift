@@ -52,8 +52,8 @@ struct FilePromptTemplateRepositoryTests {
     let manager = FileManager.default
     let fileMode = try manager.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
     let folderMode = try manager.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int
-    #expect(fileMode == 0o600)
-    #expect(folderMode == 0o700)
+    if TestPlatform.hasModes { #expect(fileMode == 0o600) }
+    if TestPlatform.hasModes { #expect(folderMode == 0o700) }
     let backup = directory.appendingPathComponent("templates.backup.json")
     let previous = try PromptTemplateStoreCodec().decode(Data(contentsOf: backup))
     #expect(previous.templates.count == 2)

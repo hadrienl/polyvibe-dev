@@ -32,7 +32,7 @@ struct FileArchiveReportStoreTests {
     let mode =
       try FileManager.default.attributesOfItem(
         atPath: directory.appendingPathComponent(files[0]).path)[.posixPermissions] as? Int
-    #expect(mode == 0o600)
+    if TestPlatform.hasModes { #expect(mode == 0o600) }
 
     // A file that does not read is left alone, and does not hide the others.
     try Data("{".utf8).write(to: directory.appendingPathComponent("broken.json"))

@@ -29,7 +29,9 @@ struct FileModelPriceStoreTests {
     #expect(await store.load() == list)
     let file = directory.appendingPathComponent("model-prices.json")
     let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    if TestPlatform.hasModes {
+      #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    }
   }
 
   @Test("A file of another version, or broken, is not read")

@@ -34,7 +34,7 @@ struct FileAlertSoundLibraryTests {
     let file = try await again.fileURL(of: added.id)
     #expect(try Data(contentsOf: file) == wave)
     let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
-    #expect(attributes[.posixPermissions] as? Int == 0o600)
+    if TestPlatform.hasModes { #expect(attributes[.posixPermissions] as? Int == 0o600) }
 
     try await again.remove(added.id)
     #expect(try await again.entries().isEmpty)
@@ -121,47 +121,50 @@ extension FileAlertSoundLibraryTests {
   }
 }
 
-@Suite("Audio files read for an import (#393)")
-struct AudioFileAlertSoundDecoderTests {
-  @Test("A WAV of two channels is read as one, at its rate")
-  func reads() throws {
-    let folder = temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: folder) }
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let url = folder.appendingPathComponent("beep.wav")
-    let samples = (0..<4_410).map { Float(sin(Double($0) / 10)) * 0.5 }
-    try AlertSoundWave.encode(samples, sampleRate: 44_100).write(to: url)
-    let sound = try AudioFileAlertSoundDecoder().decode(url, maximumDuration: 30)
-    #expect(sound.sampleRate == 44_100)
-    #expect(sound.samples.count == 4_410)
-    #expect(abs(sound.duration - 0.1) < 0.001)
-  }
+// AVFoundation reads the sounds on the Mac; Windows and Linux get theirs with #509.
+#if canImport(AVFoundation)
+  @Suite("Audio files read for an import (#393)")
+  struct AudioFileAlertSoundDecoderTests {
+    @Test("A WAV of two channels is read as one, at its rate")
+    func reads() throws {
+      let folder = temporaryFolder()
+      defer { try? FileManager.default.removeItem(at: folder) }
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let url = folder.appendingPathComponent("beep.wav")
+      let samples = (0..<4_410).map { Float(sin(Double($0) / 10)) * 0.5 }
+      try AlertSoundWave.encode(samples, sampleRate: 44_100).write(to: url)
+      let sound = try AudioFileAlertSoundDecoder().decode(url, maximumDuration: 30)
+      #expect(sound.sampleRate == 44_100)
+      #expect(sound.samples.count == 4_410)
+      #expect(abs(sound.duration - 0.1) < 0.001)
+    }
 
-  @Test("Longer than allowed: refused with its length, without being read")
-  func tooLong() throws {
-    let folder = temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: folder) }
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let url = folder.appendingPathComponent("long.wav")
-    try AlertSoundWave.encode(Array(repeating: 0.1, count: 8_000 * 2), sampleRate: 8_000).write(
-      to: url)
-    #expect(throws: AlertSoundImportProblem.tooLong(2)) {
-      try AudioFileAlertSoundDecoder().decode(url, maximumDuration: 1)
+    @Test("Longer than allowed: refused with its length, without being read")
+    func tooLong() throws {
+      let folder = temporaryFolder()
+      defer { try? FileManager.default.removeItem(at: folder) }
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let url = folder.appendingPathComponent("long.wav")
+      try AlertSoundWave.encode(Array(repeating: 0.1, count: 8_000 * 2), sampleRate: 8_000).write(
+        to: url)
+      #expect(throws: AlertSoundImportProblem.tooLong(2)) {
+        try AudioFileAlertSoundDecoder().decode(url, maximumDuration: 1)
+      }
+    }
+
+    @Test("What is not audio is unreadable")
+    func garbage() throws {
+      let folder = temporaryFolder()
+      defer { try? FileManager.default.removeItem(at: folder) }
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let url = folder.appendingPathComponent("notes.m4a")
+      try Data("not a sound at all".utf8).write(to: url)
+      #expect(throws: AlertSoundImportProblem.unreadable) {
+        try AudioFileAlertSoundDecoder().decode(url, maximumDuration: 30)
+      }
     }
   }
-
-  @Test("What is not audio is unreadable")
-  func garbage() throws {
-    let folder = temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: folder) }
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let url = folder.appendingPathComponent("notes.m4a")
-    try Data("not a sound at all".utf8).write(to: url)
-    #expect(throws: AlertSoundImportProblem.unreadable) {
-      try AudioFileAlertSoundDecoder().decode(url, maximumDuration: 30)
-    }
-  }
-}
+#endif
 
 @Suite("The sound in use, where the notifications find it (#393)")
 struct NotificationSoundFolderTests {

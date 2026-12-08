@@ -61,15 +61,27 @@ private final class Taken: @unchecked Sendable {
 /// it afterwards, then the next one, whose append creates the log again. They run on a thread of
 /// their own — not on the cooperative pool, which a busy runner can hold for many seconds — once
 /// the log has been moved aside.
+///
+/// On Windows a file held without sharing its deletion cannot be renamed: the late hook opens the
+/// log as a hook must there (#488), for appending, sharing reads, writes and deletion.
 private final class RotationHooks: @unchecked Sendable {
   private let url: URL
-  private let lateHook: FileHandle
+  #if os(Windows)
+    private let lateHook: AppendOnlyFile
+  #else
+    private let lateHook: FileHandle
+  #endif
   private let lock = NSLock()
   private var rotated = false
 
   init(log url: URL) throws {
     self.url = url
-    lateHook = try FileHandle(forWritingTo: url)
+    #if os(Windows)
+      guard let hook = AppendOnlyFile.open(url) else { throw CocoaError(.fileNoSuchFile) }
+      lateHook = hook
+    #else
+      lateHook = try FileHandle(forWritingTo: url)
+    #endif
   }
 
   /// Whether the log was seen moved aside, and both hooks wrote.
@@ -84,14 +96,21 @@ private final class RotationHooks: @unchecked Sendable {
     var attempts = 0
     while FileManager.default.fileExists(atPath: url.path), attempts < 5_000 {
       attempts += 1
-      usleep(2_000)
+      Thread.sleep(forTimeInterval: 0.002)
     }
-    defer { try? lateHook.close() }
-    guard !FileManager.default.fileExists(atPath: url.path) else { return }
-    do {
-      try lateHook.seekToEnd()
-      try lateHook.write(contentsOf: Data("Late\t2\t\n".utf8))
-    } catch { return }
+    #if os(Windows)
+      defer { lateHook.close() }
+      guard !FileManager.default.fileExists(atPath: url.path) else { return }
+      let line = Data("Late\t2\t\n".utf8)
+      guard lateHook.append(line) == line.count else { return }
+    #else
+      defer { try? lateHook.close() }
+      guard !FileManager.default.fileExists(atPath: url.path) else { return }
+      do {
+        try lateHook.seekToEnd()
+        try lateHook.write(contentsOf: Data("Late\t2\t\n".utf8))
+      } catch { return }
+    #endif
     FileManager.default.createFile(
       atPath: url.path, contents: Data("Next\t3\t\n".utf8), attributes: [.posixPermissions: 0o644])
     lock.withLock { rotated = true }
@@ -110,9 +129,13 @@ struct FileAgentActivityLogTests {
     #expect(try await logs.prepareLog(for: id) == url)
     #expect(try Data(contentsOf: url).isEmpty)
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    if TestPlatform.hasModes {
+      #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    }
     let folder = try FileManager.default.attributesOfItem(atPath: directory.path)
-    #expect((folder[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+    if TestPlatform.hasModes {
+      #expect((folder[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+    }
     #expect(await logs.existingLog(for: id) == url)
   }
 
@@ -196,7 +219,9 @@ struct FileAgentActivityLogTests {
     #expect(hooks.sawRotation)
     #expect(read.map(\.0.name) == ["Long", "Late", "Next"])
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    if TestPlatform.hasModes {
+      #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    }
   }
 
   @Test("Removing a session's log removes it")
