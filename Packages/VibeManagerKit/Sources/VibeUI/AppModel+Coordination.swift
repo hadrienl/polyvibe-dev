@@ -501,9 +501,6 @@ extension AppModel {
       }
       // Nothing is read for a coordinator that cannot be told now: it is looked at every second.
       guard await canTypeCoordinationMessage(into: id) else { continue }
-      // A large context is compacted first, and told once that is done.
-      let context = await coordinationContext(of: coordinator)
-      if await compactIfDue(coordinator, context: context, eventsDue: true, now: now) { continue }
       let details = await coordinationEventDetails(for: events)
       // A child seen at rest before its first turn did not end one: nothing is told of it.
       let working = Set(
@@ -521,11 +518,12 @@ extension AppModel {
         coordination.inbox.remove(events, for: id)
         continue
       }
+      // A large context is compacted first, and told once that is done: only for what is told.
+      let context = await coordinationContext(of: coordinator)
+      if await compactIfDue(coordinator, context: context, eventsDue: true, now: now) { continue }
       let compacted = coordination.compacted.contains(id)
-      guard
-        await typeCoordinationMessage(
-          CoordinationInbox.message(for: told, details: details, compacted: compacted), into: id)
-      else { continue }
+      let message = CoordinationInbox.composed(for: told, details: details, compacted: compacted)
+      guard await typeCoordinationMessage(message.text, into: id) else { continue }
       coordination.compacted.remove(id)
       coordination.inbox.remove(events, for: id)
       // What a wake-up costs follows the context it is read with: kept, to be measured (#690).
@@ -534,7 +532,7 @@ extension AppModel {
         .session, .info, "coordination.delivered",
         [
           "session": diagnostics.pseudonym(id), "events": .count(told.count),
-          "lastMessages": .count(details.values.count { $0.lastMessage != nil }),
+          "lastMessages": .count(message.lastMessages),
           "afterCompaction": .flag(compacted), "contextKnown": .flag(tokens != nil),
           "contextTokens": .count(tokens ?? 0),
         ])
@@ -578,7 +576,8 @@ extension AppModel {
 
   /// What is told with the end of each child's turn (#690): its last message, read as
   /// `session_read` reads a conversation, and the pull requests it mentioned. A child whose
-  /// conversation cannot be read is told on its line alone.
+  /// conversation cannot be read is told on its line alone. Only the events one message shows are
+  /// read for: the others are told as they stand.
   func coordinationEventDetails(for events: [CoordinationEvent]) async
     -> [SessionID: CoordinationEventDetail]
   {
@@ -593,9 +592,13 @@ extension AppModel {
       guard let child = sessions.first(where: { $0.id == id }) else { continue }
       let read = await conversations.entries(of: child)
       let entries = read ?? conversations.lastEntries(of: id)
+      let lastMessage = entries.flatMap {
+        CoordinationDigest.lastAgentMessage(
+          $0, endedAt: endedAt, since: launcher?.launchDate(of: id))
+      }
       let detail = CoordinationEventDetail(
-        lastMessage: entries.flatMap { CoordinationDigest.lastAgentMessage($0, endedAt: endedAt) },
-        pullRequests: pullRequests(of: id))
+        lastMessage: lastMessage, pullRequests: pullRequests(of: id),
+        saidNothing: entries != nil && lastMessage == nil)
       if detail != CoordinationEventDetail() { details[id] = detail }
     }
     return details

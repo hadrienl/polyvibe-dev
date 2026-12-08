@@ -183,7 +183,11 @@ message; past that an event is told on its line alone. The message is that of th
 ended: what the child was asked since is left out. A report cut at 600 characters was read again
 four times in ten, a call that costs far more than the rest of the report. The end of a turn that
 said nothing, of a child that works again, is not told (`CoordinationInbox.told`): an agent just
-started is seen at rest before its first turn. The coordinator no longer needs a
+started is seen at rest before its first turn. Only a turn known to have said nothing is left
+out — its conversation was read —, never one that could not be read. The next turn's prompt is
+the first dated around the end, five seconds before it at most, that the agent had not answered
+by then: the CLI submits a prompt it kept within milliseconds of a turn's end, before the
+application hears of it. Words older than the agent's start in this run are told for no turn. The coordinator no longer needs a
 `session_read` — a call of its own, and up to 12 000 characters kept in its context — to learn
 what an event is about. What a child wrote stays data, as the instructions already say.
 
