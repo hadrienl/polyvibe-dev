@@ -57,6 +57,7 @@ public enum ExternalOpening: Equatable, Sendable {
     @discardableResult
     public static func open(_ url: URL) -> Bool {
       guard let opening = plan(for: url), let opener else { return false }
+      // Opens outside: what `plan(for:)` allowed — a page or a mail address, nothing else.
       return opener.open(opening)
     }
   #endif
