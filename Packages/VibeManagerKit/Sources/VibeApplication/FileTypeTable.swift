@@ -70,6 +70,9 @@ public enum FileTypeTable {
       ], .text, document: true)
     // Text the Mac shows but does not hand to an application.
     add(["css", "toml", "ini", "cfg", "strings"], .text)
+    // Archives: a preview shows what they hold, as Quick Look does; none is handed to its
+    // application, which would unpack it (#490). Windows previews only what this table lists.
+    add(["zip", "tar", "gz"], .other)
     // Office documents.
     add(
       [

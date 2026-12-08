@@ -1,0 +1,27 @@
+# VibeDomainTests and VibeApplicationTests skipped on Windows (#490), one `Suite/test` per line,
+# read by the Windows workflow. Each group says why; every one of them runs on the Mac and Linux.
+
+# How Windows writes a folder: these compare spellings of the Mac's — `~/…` joined with `/`,
+# `/private/var`, links, `/Users/…` as an account's or a repository's folder — and what a session,
+# an account or Open Quickly files under them. Windows' spellings (`C:\…`, `~\`, junctions, the
+# drive's case) are decided with the windows that show them (#493 and after).
+AgentAccountTests/paths
+AgentAccountTests/sameFolder
+AgentAccountTests/canonicalFolders
+AgentAccountTests/name
+SessionGroupingTests/lexicalKeys
+SessionFolderKeyDiskTests/privateVarIsVar
+SessionFolderKeyDiskTests/symbolicLinksAreFollowed
+SessionFolderKeyDiskTests/movedFolderStaysWhereItWas
+SessionFolderKeyDiskTests/worktreeIsFiledUnderItsRepository
+SessionFolderKeyDiskTests/removedWorktreeIsFiledUnderItsRepository
+RecentFoldersTests/lexicalKey
+RecentFoldersTests/seededFromSessions
+QuickOpenQueryTests/paths
+SessionSearchIndexTests/partialFolder
+SessionSearchIndexTests/worktrees
+WorktreeInstructionsTests/mainRepository
+
+# A patch's files as Codex prints them on the Mac, `/proj/notes.txt`: the dialog Codex draws on
+# Windows has not been read yet (#505).
+DialogOnScreenTests/patch
