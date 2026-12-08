@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 /// What a CLI says of a dialog it has just drawn (#273), enough to tell which reported request it
 /// is: Codex's notification quotes the start of a command, a file, or an MCP server — and the
@@ -145,7 +146,7 @@ public struct AgentDrawnDialog: Hashable, Sendable {
   static func paths(of permission: AgentToolPermission) -> [String] {
     let files = permission.subject?.split(separator: "\n").map(String.init) ?? []
     return files.map { file in
-      if file.hasPrefix("/") { return URL(fileURLWithPath: file).standardized.path }
+      if LocalPath.isAbsolute(file) { return URL(fileURLWithPath: file).standardized.path }
       guard let directory = permission.workingDirectory else { return file }
       return URL(fileURLWithPath: directory).appendingPathComponent(file).standardized.path
     }

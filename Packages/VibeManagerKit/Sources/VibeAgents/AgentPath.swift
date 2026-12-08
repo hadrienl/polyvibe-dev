@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 #if os(Linux)
   import Glibc
@@ -13,24 +14,14 @@ import Foundation
 public enum AgentPath {
   /// Whether `path` names a place from the root, as this platform writes one.
   public static func isAbsolute(_ path: String) -> Bool {
-    #if os(Windows)
-      isAbsoluteOnWindows(path)
-    #else
-      path.hasPrefix("/")
-    #endif
+    LocalPath.isAbsolute(path)
   }
 
   /// A drive and its root (`C:\`, `C:/`) or a network share (`\\server\share`). `C:folder`, which
   /// is relative to that drive's current folder, and `\folder`, relative to the current drive, are
   /// not.
   static func isAbsoluteOnWindows(_ path: String) -> Bool {
-    let scalars = Array(path.unicodeScalars.prefix(3))
-    if scalars.count == 3, scalars[0].isASCII, scalars[0].properties.isAlphabetic,
-      scalars[1] == ":", scalars[2] == "\\" || scalars[2] == "/"
-    {
-      return true
-    }
-    return path.hasPrefix(#"\\"#) || path.hasPrefix("//")
+    LocalPath.isAbsoluteOnWindows(path)
   }
 
   /// Whether `name` can only name a file in the folder it is put in: no separator and no `..`.

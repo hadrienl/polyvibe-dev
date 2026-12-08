@@ -149,7 +149,7 @@ public struct WorktreeLocation: Hashable, Codable, Sendable {
     else { return .notDistinctive }
     switch first {
     case .variable(.repository): return nil
-    case .text(let text) where text.hasPrefix("~") || text.hasPrefix("/"): return nil
+    case .text(let text) where text.hasPrefix("~") || LocalPath.isAbsolute(text): return nil
     default: return .notAbsolute
     }
   }

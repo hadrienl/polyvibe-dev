@@ -234,7 +234,7 @@ public struct PromptTemplate: Identifiable, Hashable, Sendable {
     }
     // Only its shape: whether the folder exists is for the sheet to find out, on the Mac and at
     // the moment the session is created.
-    if let folder, !(folder.hasPrefix("/") || folder == "~" || folder.hasPrefix("~/")) {
+    if let folder, !(LocalPath.isAbsolute(folder) || LocalPath.isHomeRelative(folder)) {
       issues.append(.folderNotAbsolute)
     }
     // Only its shape (#199): the lists the pickers offer can change after the template was saved,

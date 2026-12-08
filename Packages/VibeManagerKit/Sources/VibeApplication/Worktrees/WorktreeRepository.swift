@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 /// The repository a worktree belongs to (#525): a session working in one is filed under it, with
 /// the other sessions of its project.
@@ -33,7 +34,7 @@ public enum WorktreeRepository {
     var gitDirectory = content.dropFirst("gitdir:".count)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     // `worktree.useRelativePaths` writes it relative to the worktree.
-    if !gitDirectory.hasPrefix("/") {
+    if !LocalPath.isAbsolute(gitDirectory) {
       gitDirectory = (folder as NSString).appendingPathComponent(gitDirectory)
     }
     gitDirectory = (gitDirectory as NSString).standardizingPath

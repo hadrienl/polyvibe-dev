@@ -43,7 +43,7 @@ public struct AgentAccount: Identifiable, Hashable, Codable, Sendable {
     if path == "~" || path.hasPrefix("~/") {
       path = home + path.dropFirst(1)
     }
-    guard path.hasPrefix("/") else { return nil }
+    guard LocalPath.isAbsolute(path) else { return nil }
     let standardized = (path as NSString).standardizingPath
     return standardized == "/" ? nil : standardized
   }

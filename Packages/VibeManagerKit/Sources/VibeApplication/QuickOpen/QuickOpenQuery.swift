@@ -80,7 +80,7 @@ public struct QuickOpenQuery: Hashable, Sendable {
       }
       return criteria
     }
-    if text.hasPrefix("/") || text == "~" || text.hasPrefix("~/") {
+    if LocalPath.isAbsolute(text) || LocalPath.isHomeRelative(text) {
       let expanded = ((text as NSString).expandingTildeInPath as NSString).standardizingPath
       // As text too: a folder typed halfway, `~/Documents/vibe-man`, is found before its name ends.
       return [.path(CanonicalPath.of(expanded)), .text([Folding.fold(expanded)])]

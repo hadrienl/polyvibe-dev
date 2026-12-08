@@ -177,7 +177,7 @@ public struct SessionDraft: Hashable, Sendable {
       issues.append(issue)
     }
     if let path = resolvedWorkingDirectoryPath {
-      if !path.hasPrefix("/") {
+      if !LocalPath.isAbsolute(path) {
         issues.append(.workingDirectoryNotAbsolute)
       }
     } else {
