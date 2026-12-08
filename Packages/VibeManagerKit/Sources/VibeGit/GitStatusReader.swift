@@ -2,6 +2,10 @@ import Foundation
 import VibeApplication
 import VibeDomain
 
+#if os(Windows)
+  import WinSDK
+#endif
+
 /// Reads a repository's working tree with one `git status`, and never writes in it.
 ///
 /// `--no-optional-locks` on top of the `GIT_OPTIONAL_LOCKS=0` the runner already sets, on purpose:
@@ -98,7 +102,8 @@ public struct GitStatusReader: RepositoryStatusReading {
           summary: String(
             localized: "Git did not say where this repository keeps its state.", bundle: .module)))
     }
-    let found = GitDirectories(gitDirectory: lines[0], commonDirectory: lines[1])
+    let found = GitDirectories(
+      gitDirectory: GitPath.native(lines[0]), commonDirectory: GitPath.native(lines[1]))
     await directories.remember(found, for: path)
     return .success(found)
   }
@@ -110,8 +115,28 @@ public struct GitStatusReader: RepositoryStatusReading {
     guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
       isDirectory.boolValue
     else { return .missing(path: path) }
-    guard access(path, R_OK | X_OK) == 0 else { return .permissionDenied(path: path) }
+    guard canEnter(path) else { return .permissionDenied(path: path) }
     return nil
+  }
+
+  /// Whether the folder can be listed and entered, as Git will.
+  private static func canEnter(_ path: String) -> Bool {
+    #if os(Windows)
+      // No execute permission there: opening the folder for listing asks what Git will ask.
+      let handle = path.withCString(encodedAs: UTF16.self) {
+        CreateFileW(
+          $0, DWORD(FILE_LIST_DIRECTORY),
+          DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+          DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS), nil)
+      }
+      guard let handle, handle != INVALID_HANDLE_VALUE else {
+        return GetLastError() != DWORD(ERROR_ACCESS_DENIED)
+      }
+      CloseHandle(handle)
+      return true
+    #else
+      return access(path, R_OK | X_OK) == 0
+    #endif
   }
 
   static func operation(in gitDirectory: String) -> RepositoryOperation? {

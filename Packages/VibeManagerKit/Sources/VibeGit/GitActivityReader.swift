@@ -51,7 +51,8 @@ public struct GitActivityReader: RepositoryActivityReading {
     else { return nil }
     let lines = result.text.split(separator: "\n").map(String.init)
     guard lines.count == 2 else { return nil }
-    let found = GitDirectories(gitDirectory: lines[0], commonDirectory: lines[1])
+    let found = GitDirectories(
+      gitDirectory: GitPath.native(lines[0]), commonDirectory: GitPath.native(lines[1]))
     await directories.remember(found, for: path)
     return found
   }
@@ -70,7 +71,8 @@ public struct GitActivityReader: RepositoryActivityReading {
           attributes[.type] as? FileAttributeType == .typeRegular,
           let modified = attributes[.modificationDate] as? Date, modified > date
         else { continue }
-        branches.append(relative)
+        // A branch is named with slashes, which Windows' enumerator writes as backslashes.
+        branches.append(relative.replacingOccurrences(of: "\\", with: "/"))
       }
     }
 

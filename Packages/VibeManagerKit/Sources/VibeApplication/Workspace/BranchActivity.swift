@@ -256,10 +256,10 @@ public struct ReadSessionBranchReport: Sendable {
   /// under it, its full path otherwise, and a worktree an agent made for itself named after its
   /// clone.
   static func name(of root: String, in session: WorkSession) -> String {
-    let canonical = CanonicalPath.of(root)
+    let canonical = slashed(CanonicalPath.of(root))
     var name = (root as NSString).abbreviatingWithTildeInPath
     let owner = session.repositories
-      .map { CanonicalPath.of($0.path) }
+      .map { slashed(CanonicalPath.of($0.path)) }
       .filter { canonical == $0 || canonical.hasPrefix($0 + "/") }
       .max { $0.count < $1.count }
     if let owner {
@@ -275,5 +275,15 @@ public struct ReadSessionBranchReport: Sendable {
       }
     }
     return name
+  }
+
+  /// Windows' canonical paths have backslashes (#486); the name is worked out, and shown, with
+  /// slashes, as Git writes them.
+  private static func slashed(_ path: String) -> String {
+    #if os(Windows)
+      return path.replacingOccurrences(of: "\\", with: "/")
+    #else
+      return path
+    #endif
   }
 }

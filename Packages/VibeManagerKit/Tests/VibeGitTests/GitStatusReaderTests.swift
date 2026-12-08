@@ -93,10 +93,15 @@ struct GitStatusReaderTests {
     defer { sandbox.remove() }
     let repository = sandbox.path("Mes Projets", "l'API (v2)")
     try await makeRepository(at: repository)
-    let names = [
-      "with space.txt", "quote\"d.txt", "tab\there.txt", "new\nline.txt", "café.txt", "-dash",
-      "🚀.md",
-    ]
+    #if os(Windows)
+      // Windows refuses a quote, a tab or a new line in a name (#486).
+      let names = ["with space.txt", "café.txt", "-dash", "🚀.md"]
+    #else
+      let names = [
+        "with space.txt", "quote\"d.txt", "tab\there.txt", "new\nline.txt", "café.txt", "-dash",
+        "🚀.md",
+      ]
+    #endif
     for name in names { try write("x\n", to: repository + "/" + name) }
 
     let status = try await status(repository)
@@ -236,6 +241,7 @@ struct GitStatusReaderTests {
     #expect(
       await reader.status(atPath: plain, limit: 10) == .failure(.notARepository(path: plain)))
 
+    guard Self.canCloseFolders else { return }
     let closed = sandbox.path("closed")
     try await makeRepository(at: closed)
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: closed)
@@ -244,6 +250,18 @@ struct GitStatusReaderTests {
     }
     #expect(
       await reader.status(atPath: closed, limit: 10) == .failure(.permissionDenied(path: closed)))
+  }
+
+  /// Windows has no permission bits to close a folder with, and root reads a closed one all the
+  /// same: the CI's Linux container runs as root (#486).
+  private static var canCloseFolders: Bool {
+    #if os(Windows)
+      return false
+    #elseif os(Linux)
+      return geteuid() != 0
+    #else
+      return true
+    #endif
   }
 
   @Test("A large output is cut to the limit with exact counts")

@@ -44,7 +44,8 @@ public enum FileChangeSignal: Hashable, Sendable {
   case rootChanged(String)
 }
 
-/// Watches folders. Implemented with FSEvents by `FSEventsFileChangeObserver`.
+/// Watches folders. Implemented with FSEvents by `FSEventsFileChangeObserver` on the Mac, with
+/// `ReadDirectoryChangesW` on Windows and inotify on Linux (#486).
 public protocol FileChangeObserving: Sendable {
   /// A stream that watches `paths` until it is no longer iterated.
   func signals(for paths: [String]) -> AsyncStream<FileChangeSignal>
