@@ -208,7 +208,8 @@ struct FileChangeObserverTests {
     try manager.createDirectory(atPath: root + "/kept/deep", withIntermediateDirectories: true)
     try Data("a\n".utf8).write(to: URL(fileURLWithPath: root + "/kept/deep/changed.txt"))
     try Data("a\n".utf8).write(to: URL(fileURLWithPath: root + "/removed.txt"))
-    try manager.createDirectory(atPath: sandbox.path("elsewhere"), withIntermediateDirectories: true)
+    let elsewhere = sandbox.path("elsewhere")
+    try manager.createDirectory(atPath: elsewhere, withIntermediateDirectories: true)
     #if !os(Windows)
       try manager.createSymbolicLink(
         atPath: root + "/link", withDestinationPath: sandbox.path("elsewhere"))
@@ -223,11 +224,11 @@ struct FileChangeObserverTests {
     let after = try #require(DirectorySnapshot.take(of: root))
 
     let changes = before.changes(to: after).map(SignalLog.normalized)
-    #expect(
-      changes == [
-        root + "/kept", root + "/kept/created.txt", root + "/kept/deep/changed.txt",
-        root + "/removed.txt",
-      ].map(SignalLog.normalized))
+    let expected = [
+      root + "/kept", root + "/kept/created.txt", root + "/kept/deep/changed.txt",
+      root + "/removed.txt",
+    ]
+    #expect(changes == expected.map(SignalLog.normalized))
     #expect(DirectorySnapshot.take(of: sandbox.path("missing")) == nil)
   }
 

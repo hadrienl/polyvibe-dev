@@ -56,8 +56,8 @@ public struct ProcessGitCommandRunner: GitCommandRunner {
         let fallbacks = [#"C:\Program Files\Git\cmd\git.exe"#]
         func isAbsolute(_ folder: String) -> Bool {
           let scalars = Array(folder.unicodeScalars)
-          return folder.hasPrefix(#"\\"#)
-            || (scalars.count >= 3 && scalars[1] == ":" && (scalars[2] == "\\" || scalars[2] == "/"))
+          let drive = scalars.count >= 3 && scalars[1] == ":"
+          return folder.hasPrefix(#"\\"#) || (drive && (scalars[2] == "\\" || scalars[2] == "/"))
         }
       #else
         let (separator, name) = (":", "git")

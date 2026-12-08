@@ -146,8 +146,9 @@ public enum CanonicalPath {
         var capacity = DWORD(MAX_PATH)
         while true {
           var buffer = [UInt16](repeating: 0, count: Int(capacity))
-          let length = buffer.withUnsafeMutableBufferPointer {
-            function(source, $0.baseAddress!, capacity)
+          let length = buffer.withUnsafeMutableBufferPointer { written -> DWORD in
+            guard let start = written.baseAddress else { return 0 }
+            return function(source, start, capacity)
           }
           guard length > 0 else { return nil }
           if length < capacity { return String(decoding: buffer[0..<Int(length)], as: UTF16.self) }
