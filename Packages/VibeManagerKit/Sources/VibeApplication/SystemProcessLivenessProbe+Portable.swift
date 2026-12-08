@@ -127,7 +127,7 @@ import Foundation
       }
       defer { CloseHandle(process) }
       var code: DWORD = 0
-      return GetExitCodeProcess(process, &code).boolValue && code == Self.stillActive
+      return GetExitCodeProcess(process, &code) && code == Self.stillActive
     }
 
     /// When Windows says the process was created.
@@ -138,7 +138,7 @@ import Foundation
       var exit = FILETIME()
       var kernel = FILETIME()
       var user = FILETIME()
-      guard GetProcessTimes(process, &creation, &exit, &kernel, &user).boolValue else {
+      guard GetProcessTimes(process, &creation, &exit, &kernel, &user) else {
         return nil
       }
       // Hundreds of nanoseconds since 1601.
@@ -153,7 +153,7 @@ import Foundation
       defer { CloseHandle(process) }
       var buffer = [WCHAR](repeating: 0, count: 32_768)
       var length = DWORD(buffer.count)
-      guard QueryFullProcessImageNameW(process, 0, &buffer, &length).boolValue, length > 0 else {
+      guard QueryFullProcessImageNameW(process, 0, &buffer, &length), length > 0 else {
         return nil
       }
       return String(decoding: buffer.prefix(Int(length)), as: UTF16.self)
@@ -167,7 +167,7 @@ import Foundation
         let process = OpenProcess(DWORD(PROCESS_TERMINATE), false, DWORD(processGroup))
       else { return false }
       defer { CloseHandle(process) }
-      return TerminateProcess(process, 1).boolValue
+      return TerminateProcess(process, 1)
     }
 
     /// Now, less the milliseconds Windows has been running.
