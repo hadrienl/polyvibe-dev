@@ -31,7 +31,7 @@ jobs:
           - { target: VibeProcess, required: true }
           - { target: VibePersistence, required: false }
           - { target: VibeGit, required: true }
-          - { target: VibeAgents, required: false }
+          - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: false }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,6 +98,18 @@ jobs:
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
+      # A batch file npm itself wrote, for the test of what crosses cmd.exe (#487): a package whose
+      # bin prints its arguments, installed globally as `claude` and `codex` are.
+      - name: A shim npm writes
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "vibe-echo-args"
+          New-Item -ItemType Directory -Force $package | Out-Null
+          Set-Content -Encoding ascii "$package\package.json" '{"name":"vibe-echo-args","version":"1.0.0","bin":{"vibe-echo-args":"echo-args.js"}}'
+          Set-Content -Encoding ascii "$package\echo-args.js" "#!/usr/bin/env node`nprocess.stdout.write(JSON.stringify(process.argv.slice(2)))"
+          npm config set prefix "$env:APPDATA\npm"
+          npm install -g $package
+          "VIBE_NPM_ECHO_SHIM=$env:APPDATA\npm\vibe-echo-args.cmd" >> $env:GITHUB_ENV
       # The test product alone: `swift test` would also build every module declared, ported or not.
       # It holds VibeApplication's tests too, hence swift-crypto and the same known mismatch of
       # Clang and the STL as above (#484).
@@ -107,6 +119,58 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests
+
+  # VibeAgents' tests (#487). Claude Code and Codex are installed by `npm install -g` into
+  # %APPDATA%\npm, npm's default for a user, so that a test finds their `.cmd` and runs it.
+  agents-tests:
+    name: VibeAgentsTests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VIBE_AGENT_DISCOVERY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Claude Code and Codex from npm
+        shell: pwsh
+        run: |
+          npm config set prefix "$env:APPDATA\npm"
+          npm install -g @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
+          Get-ChildItem "$env:APPDATA\npm" -Filter *.cmd | ForEach-Object { $_.FullName }
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests
+
+  # What the real Claude Code and Codex write on Windows (#487), against a stub of their model API
+  # on 127.0.0.1: no account, no secret. The transcripts are kept as an artifact; the fixtures of
+  # VibeAgentsTests were taken from it (Tests/VibeAgentsTests/Fixtures/Transcripts).
+  agent-transcripts:
+    name: Agent transcripts
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - name: Claude Code and Codex
+        run: npm install -g @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
+      - name: Record
+        run: python Scripts/ci/record-agent-transcripts.py "$env:RUNNER_TEMP\transcripts"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: agent-transcripts-windows
+          path: ${{ runner.temp }}/transcripts
 
   # VibeGit's tests (#486): Git for Windows run on real repositories, and ReadDirectoryChangesW
   # watching their folders.
