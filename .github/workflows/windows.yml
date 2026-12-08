@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - { target: VibeDomain, required: true }
-          - { target: VibeApplication, required: false }
+          - { target: VibeApplication, required: true }
           - { target: VibeProcess, required: true }
           - { target: VibePersistence, required: false }
           - { target: VibeGit, required: false }
