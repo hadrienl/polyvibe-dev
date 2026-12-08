@@ -84,10 +84,15 @@ public enum FileTypeTable {
     add(
       ["exe", "url", "webloc", "fileloc", "pkg", "mpkg", "shortcut", "app", "jar"], .other,
       launches: true)
-    // What Windows or Linux would run, and the Mac takes for data.
+    // What Windows or Linux would run, install or hand to a program that runs it, and the Mac takes
+    // for data. Windows previews only what this table lists besides (`AttachmentOpening`), so a
+    // launcher missing here is still never previewed there.
     add(
-      ["bat", "cmd", "com", "ps1", "vbs", "msi", "lnk", "desktop", "appimage"], .other,
-      outsideMacOnly: true)
+      [
+        "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "jse", "wsf", "wsh", "hta", "scr",
+        "pif", "msi", "msp", "msc", "cpl", "reg", "inf", "chm", "scf", "lnk", "application",
+        "appref-ms", "settingcontent-ms", "desktop", "appimage", "run", "deb", "rpm",
+      ], .other, outsideMacOnly: true)
     return table
   }()
 

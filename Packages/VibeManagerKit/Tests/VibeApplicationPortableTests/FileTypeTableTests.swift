@@ -46,9 +46,26 @@ struct FileTypeTableTests {
     defer { try? FileManager.default.removeItem(at: folder) }
     let file = folder.appendingPathComponent("notes.vibe-unknown")
     try Data("x".utf8).write(to: file)
-    #expect(AttachmentOpening.canPreview(file))
+    #if os(Windows)
+      // Windows runs by extension: what the table does not list is not let through.
+      #expect(!AttachmentOpening.canPreview(file))
+    #else
+      #expect(AttachmentOpening.canPreview(file))
+    #endif
     #expect(!AttachmentOpening.canOpen(file))
   }
+
+  #if os(Windows)
+    @Test("A name ending in a dot is not what it seems: Windows drops the dot")
+    func trailingDot() throws {
+      let folder = try Self.temporaryFolder()
+      defer { try? FileManager.default.removeItem(at: folder) }
+      try Data("x".utf8).write(to: folder.appendingPathComponent("notes.txt"))
+      #expect(AttachmentOpening.canPreview(folder.appendingPathComponent("notes.txt")))
+      #expect(!AttachmentOpening.canPreview(folder.appendingPathComponent("notes.txt.")))
+      #expect(!AttachmentOpening.canOpen(folder.appendingPathComponent("notes.txt ")))
+    }
+  #endif
 
   @Test("Case does not matter")
   func caseIgnored() {

@@ -291,19 +291,29 @@ public enum AttachmentOpening {
       harmlessFile(url) != nil
     }
 
-    /// The file a link leads to, unless it is a folder or something that launches. An executable
-    /// file is refused whatever its name says, as the Mac reads one without an extension: Linux
-    /// would run it.
+    /// The file a link leads to, unless it is a folder or something that launches.
+    ///
+    /// Windows runs by extension, and has more of them than any table: there, only what the table
+    /// lists as harmless is let through, and never a name ending in a dot or a space, which
+    /// Windows drops — `run.exe.` opens `run.exe`. Linux runs by permission: an executable file is
+    /// refused whatever its name says, as the Mac reads one without an extension.
     private static func harmlessFile(_ url: URL) -> URL? {
       guard url.isFileURL else { return nil }
       let resolved = url.resolvingSymlinksInPath()
       var isDirectory: ObjCBool = false
       guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory),
-        !isDirectory.boolValue,
-        FileTypeTable.entry(forExtension: resolved.pathExtension)?.launches != true
+        !isDirectory.boolValue
       else { return nil }
-      #if !os(Windows)
-        if FileManager.default.isExecutableFile(atPath: resolved.path) { return nil }
+      let entry = FileTypeTable.entry(forExtension: resolved.pathExtension)
+      #if os(Windows)
+        let name = url.lastPathComponent
+        guard let entry, !entry.launches, name.last != ".", name.last != " ",
+          resolved.lastPathComponent.last != ".", resolved.lastPathComponent.last != " "
+        else { return nil }
+      #else
+        guard entry?.launches != true,
+          !FileManager.default.isExecutableFile(atPath: resolved.path)
+        else { return nil }
       #endif
       return resolved
     }
