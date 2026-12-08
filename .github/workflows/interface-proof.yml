@@ -1,0 +1,126 @@
+name: Interface proof
+
+# The proof window of #491: SwiftCrossUI on WinUI 3 and on GTK 4, which decides whether the
+# interface of Windows and Linux is written with it. Each job builds the executable, which must
+# build, publishes it for a person to try on a real machine, then launches it for real on the runner:
+# it measures its start, its scrolling and its resizing, and is screenshotted. Until the go/no-go is
+# taken the launch does not fail the check: a failed launch shows as a warning, its logs and
+# screenshots kept as artifacts.
+on:
+  push:
+    # epic/winlinux gathers the Windows and Linux port (#481) until it is stable enough to ship.
+    branches: [main, epic/winlinux]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interface-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows (WinUI 3)
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Resolve
+        working-directory: App/VibeManagerWindows
+        run: swift package resolve --force-resolved-versions
+      # Release, as a person would run it. The same known mismatch of Clang and the STL as in
+      # windows.yml (#484).
+      - name: Build Polyvibe.exe
+        working-directory: App/VibeManagerWindows
+        run: swift build -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
+      # What runs on a Windows machine without Swift: the executable, its resources, the Swift
+      # runtime, the Visual C++ runtime, and the installer of the Windows App Runtime 1.5 that
+      # WinUI 3 needs, which the executable starts by itself when the runtime is missing.
+      - name: Package
+        run: |
+          $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
+          $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
+          Scripts/ci/package-polyvibe-windows.ps1 -BinPath $binPath -Output $package
+          "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-windows-x64
+          path: ${{ env.POLYVIBE_PACKAGE }}
+      # The runtime installed as a person's machine gets it, from the installer packaged above.
+      - name: Windows App Runtime 1.5
+        run: |
+          & (Join-Path $env:POLYVIBE_PACKAGE "WindowsAppRuntimeInstaller.exe") --quiet
+          "Exit code: $LASTEXITCODE"
+          Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime.1.5*' | Select-Object Name, Version, Architecture | Format-Table
+      - name: Launch and measure
+        id: proof
+        continue-on-error: true
+        run: Scripts/ci/interface-proof-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof"
+      - name: Launch failed
+        if: steps.proof.outcome == 'failure'
+        shell: bash
+        run: echo "::warning title=Interface proof (Windows)::The proof window did not run to its end on the runner; see the step's log and the proof-windows artifact (#491)."
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: proof-windows
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+
+  linux:
+    name: Linux (GTK 4)
+    runs-on: ubuntu-24.04
+    container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # GTK 4 to build against; Xvfb, Weston and ImageMagick to launch and screenshot the window.
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
+            fonts-cantarell adwaita-icon-theme
+      - name: Resolve
+        working-directory: App/VibeManagerWindows
+        run: swift package resolve --force-resolved-versions
+      # Release, with the Swift runtime and Foundation linked in: the executable needs only GTK 4,
+      # which Ubuntu 24.04's desktop already has.
+      - name: Build Polyvibe
+        working-directory: App/VibeManagerWindows
+        run: swift build -c release --force-resolved-versions --build-system native --static-swift-stdlib --product Polyvibe
+      - name: Package
+        run: |
+          bin_path="$(swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native --static-swift-stdlib --show-bin-path)"
+          package="$RUNNER_TEMP/Polyvibe-linux-x86_64"
+          mkdir -p "$package"
+          cp "$bin_path/Polyvibe" "$package/"
+          # Resource bundles of the dependencies, if any, sit next to the executable.
+          find "$bin_path" -maxdepth 1 -name '*.resources' -exec cp -R {} "$package/" \;
+          echo "Libraries it needs:"
+          ldd "$package/Polyvibe"
+          # A tarball keeps the executable bit, which an artifact's zip drops.
+          tar -czf "$RUNNER_TEMP/Polyvibe-linux-x86_64.tar.gz" -C "$RUNNER_TEMP" Polyvibe-linux-x86_64
+          echo "POLYVIBE_PACKAGE=$package" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-linux-x86_64
+          path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz
+      - name: Launch and measure
+        id: proof
+        continue-on-error: true
+        run: Scripts/ci/interface-proof-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof"
+      - name: Launch failed
+        if: steps.proof.outcome == 'failure'
+        run: echo "::warning title=Interface proof (Linux)::The proof window did not run to its end on the runner; see the step's log and the proof-linux artifact (#491)."
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: proof-linux
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
