@@ -243,19 +243,25 @@ public struct AgentSwitchPlan: Sendable {
     let identifier: String?
     // The conversation goes on in the CLI that wrote it: an endpoint's keeps its harness (#107).
     let harness: String?
+    // An imported conversation goes on on its copy until the copy's own identifier is known: the
+    // original stays the user's, in the tool that wrote it (#693).
+    let copiedFrom: String?
     if case .resumeWithModel(let resumed) = mode {
       identifier = resumed
       harness = session.agent?.harnessID
+      copiedFrom = session.agent?.copiedFromIdentifier
     } else {
       identifier = nil
       harness = nil
+      copiedFrom = nil
     }
     return SessionAgentConfiguration(
       providerID: target.providerID,
       modelID: target.modelID,
       resumeIdentifier: identifier,
       harnessID: harness,
-      effort: effort
+      effort: effort,
+      copiedFromIdentifier: copiedFrom
     )
   }
 
@@ -476,7 +482,7 @@ public struct PlanAgentSwitch: Sendable {
             modelID: target.modelID,
             effort: effort,
             initialPrompt: nil,
-            resume: .identifier(identifier),
+            resume: .resuming(identifier, of: current),
             harnessID: current.harnessID,
             readableDirectoryPaths: readable
           )

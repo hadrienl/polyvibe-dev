@@ -197,7 +197,7 @@ public struct EndpointAgentProvider: AgentProvider {
     }
     // A conversation is resumed by the CLI that wrote it: an endpoint whose harness changed since
     // starts a new one, handed a summary like a switch of agent.
-    if case .identifier = request.resume, let recorded = request.harnessID,
+    if request.resume.conversationIdentifier != nil, let recorded = request.harnessID,
       recorded != harnessKind.providerID
     {
       throw AgentLaunchError.resumeUnsupported

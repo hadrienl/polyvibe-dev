@@ -172,6 +172,12 @@ public final class AppModel {
   /// The first launch's tour (#338). Set by the application before the window loads: a workspace
   /// assembled without it has the tour over.
   public var onboarding = OnboardingModel(preferences: InMemoryOnboardingPreferences())
+  /// Finds the conversations started in Claude Code and Codex that sessions can take up (#693).
+  public var conversationImportScanner: (any ConversationImportScanning)?
+  /// The screen offering them, while it is up.
+  public internal(set) var conversationImport: ConversationImportModel?
+  /// A first launch looking for them: the tour waits until it knows whether the screen comes.
+  var isLookingForConversationsToImport = false
   /// Brings the workspace window forward, from another window. Set by the application.
   @ObservationIgnored public var showWorkspaceWindow: (@MainActor () -> Void)?
   /// The library of avatars: the one in use, and those being made (#41, #154).
@@ -2908,6 +2914,11 @@ public final class AppModel {
     if !sessions.isEmpty { layout.keepPresentations(of: Set(sessions.map(\.id))) }
     // Only on a list read: a store that could not be read is not one without sessions (#338).
     if case .loaded(let loaded) = state {
+      // A first launch is offered the conversations of the agents' own CLIs first (#693); the
+      // tour follows once the screen is closed, sessions made or not.
+      if loaded.isEmpty, onboarding.tour == .notStarted, !onboarding.isSuppressed {
+        offerConversationImportAtFirstLaunch()
+      }
       onboarding.resume(hasSessions: !loaded.isEmpty) { id in
         loaded.contains { $0.id == id && $0.status != .archived }
       }

@@ -19,10 +19,18 @@ public struct CodexArgumentBuilder: CommandLineAgentArgumentBuilder {
     // starting with `-` cannot be read as a flag by the CLI's parser.
     var positionals: [String] = []
 
-    if case .identifier(let identifier) = request.resume {
+    switch request.resume {
+    case .identifier(let identifier):
       // The subcommand comes first: its options are parsed after it, not before.
       arguments.append("resume")
       positionals.append(try Self.validatedResumeIdentifier(identifier))
+    case .copy(let identifier):
+      // A new rollout, holding the conversation's history, and the original left as it was
+      // (#693). Its identifier is captured as a new conversation's is.
+      arguments.append("fork")
+      positionals.append(try Self.validatedResumeIdentifier(identifier))
+    case .none:
+      break
     }
 
     switch request.approvalMode {
