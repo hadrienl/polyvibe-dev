@@ -1,7 +1,7 @@
 # Gathers what the proof window of #491 needs to run on a Windows machine without Swift: the
 # executable and its resource folders, the Swift runtime's DLLs, the Visual C++ runtime's DLLs
 # (app-local, as Microsoft allows), and the installer of the Windows App Runtime 1.5 that WinUI 3
-# needs. WinAppSDK's bootstrap runs that installer by itself when the runtime is missing.
+# needs, to run once (`WindowsAppRuntimeInstaller.exe --quiet`) where that runtime is missing.
 #
 # Usage: package-polyvibe-windows.ps1 -BinPath <swift build --show-bin-path> -Output <folder>
 param(
