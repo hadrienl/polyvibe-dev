@@ -149,7 +149,12 @@ public enum ToolCallSummary {
     }.count
     let outcome =
       failures > 0 ? text(LocalizedStringResource("\(failures) failed", bundle: .module)) : nil
-    let listed = names.isEmpty ? nil : ListFormatter.localizedString(byJoining: names)
+    #if canImport(Darwin)
+      let listed = names.isEmpty ? nil : ListFormatter.localizedString(byJoining: names)
+    #else
+      // No ListFormatter outside Apple's platforms (#484): Foundation's list style.
+      let listed = names.isEmpty ? nil : names.formatted(.list(type: .and))
+    #endif
     let title: String
     switch first.kind {
     case .read: title = text(LocalizedStringResource("\(count) files read", bundle: .module))
