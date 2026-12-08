@@ -125,7 +125,7 @@ jobs:
   agents-tests:
     name: VibeAgentsTests
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       VIBE_AGENT_DISCOVERY: "1"
     steps:
@@ -149,9 +149,31 @@ jobs:
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
         run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      # Its output reaches the log only at the end, a pipe being buffered there: the event stream,
+      # written event by event, says which test is still running when the step times out.
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests
+        timeout-minutes: 15
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests --event-stream-output-path "$env:RUNNER_TEMP\agents-events.jsonl" --event-stream-version 0
+      - name: Tests not ended, and issues
+        if: ${{ !cancelled() && failure() }}
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\agents-events.jsonl"
+          if (-not (Test-Path $file)) { "No event stream."; exit 0 }
+          $running = [ordered]@{}
+          foreach ($line in Get-Content $file) {
+            $record = $line | ConvertFrom-Json
+            if ($record.kind -ne 'event') { continue }
+            $event = $record.payload
+            switch ($event.kind) {
+              'testStarted' { $running[$event.testID] = $true }
+              'testEnded' { $running.Remove($event.testID) }
+              'issueRecorded' { "ISSUE $($event.testID): $(($event.messages | ForEach-Object { $_.text }) -join ' | ')" }
+            }
+          }
+          "STILL RUNNING:"
+          $running.Keys
 
   # What the published Claude Code and Codex write on Windows (#487), against a stub of their model
   # API on 127.0.0.1: no account, no secret. The transcripts are kept as an artifact; the fixtures of

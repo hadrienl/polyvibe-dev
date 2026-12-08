@@ -95,14 +95,20 @@ struct BatchFileCommandLineTests {
       return nil
     }
 
-    /// A folder holding `echo-args.js`, which prints its arguments as JSON, and `echo-args.cmd`,
-    /// a shim written as npm's cmd-shim writes `claude.cmd`: node, the script, then `%*`.
-    private static func shim(node: String) throws -> String {
-      let folder =
-        NSTemporaryDirectory() + #"\vibe batch & shim "# + UUID().uuidString.prefix(8)
+    /// A new folder named `name`, holding `echo-args.js`, which prints its arguments as JSON.
+    private static func echoFolder(_ name: String) throws -> String {
+      let folder = NSTemporaryDirectory() + #"\"# + name + " " + UUID().uuidString.prefix(8)
       try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
       try Data("process.stdout.write(JSON.stringify(process.argv.slice(2)))\n".utf8).write(
         to: URL(fileURLWithPath: folder + #"\echo-args.js"#))
+      return folder
+    }
+
+    /// `echo-args.cmd`, a shim written as npm's cmd-shim writes `claude.cmd`: node, the script,
+    /// then `%*`. Its folder has a space but no `&`: the template's own `SET dp0=%~dp0`, unquoted,
+    /// would split there — npm's shims share that, whoever starts them.
+    private static func shim(node: String) throws -> String {
+      let folder = try echoFolder("vibe batch shim")
       let script = [
         "@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL",
         "CALL :find_dp0", "",
@@ -143,6 +149,18 @@ struct BatchFileCommandLineTests {
     func throughNpmShim() async throws {
       let script = try #require(ProcessInfo.processInfo.environment["VIBE_NPM_ECHO_SHIM"])
       #expect(try await received(through: script, Self.hostile) == Self.hostile)
+    }
+
+    /// The script's own path is quoted for `cmd.exe` too: a folder named with `&`, `%`, `^` and
+    /// spaces runs the script it holds, and nothing else.
+    @Test("A batch file in a folder named with cmd.exe's metacharacters runs")
+    func hostileScriptPath() async throws {
+      let node = try #require(Self.node())
+      let folder = try Self.echoFolder("vibe & 100% ^ (x)")
+      let path = folder + #"\echo-args.cmd"#
+      let script = #"@"\#(node)" "%~dp0echo-args.js" %*"# + "\r\n"
+      try Data(script.utf8).write(to: URL(fileURLWithPath: path))
+      #expect(try await received(through: path, ["a&b", "100%"]) == ["a&b", "100%"])
     }
 
     @Test("Nothing runs when an argument holds a line break: the launch is refused")
