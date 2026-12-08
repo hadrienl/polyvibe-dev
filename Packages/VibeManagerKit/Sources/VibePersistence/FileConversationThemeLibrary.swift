@@ -75,7 +75,7 @@ public struct FileConversationThemeLibrary: ConversationThemeLibrary {
           attributes: [.posixPermissions: 0o600])
       else { throw ThemeLibraryError.couldNotWrite }
       // One rename: the file is either the old one or the new one, never half of either.
-      guard rename(staging.path, file(of: kept.id).path) == 0 else {
+      guard PlatformFiles.rename(staging.path, to: file(of: kept.id).path) else {
         throw ThemeLibraryError.couldNotWrite
       }
     } catch {

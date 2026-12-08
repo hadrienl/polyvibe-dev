@@ -35,8 +35,13 @@ struct FileSessionTerminalsStoreTests {
     if TestPlatform.hasModes {
       #expect(try mode(of: store.documentURL(session).deletingLastPathComponent()) == 0o700)
     }
-    let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
-    #expect(values.isExcludedFromBackup == true)
+    #if canImport(Darwin)
+      // Time Machine's exclusion: no backup outside the Mac reads it, nor does Foundation keep it.
+      let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+      #expect(values.isExcludedFromBackup == true)
+    #else
+      _ = directory
+    #endif
   }
 
   @Test("A history is kept byte for byte, and counted without being read")

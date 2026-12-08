@@ -133,44 +133,85 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
 
 #if !canImport(Darwin)
   /// A body gathered by a delegate, the transfer cancelled once it passes `limit` bytes: `nil` then,
-  /// or when the response announces more, or is not HTTP.
+  /// or when the response announces more, or is not HTTP. The configuration's timeouts are kept
+  /// here too: FoundationNetworking applies them to its own HTTP transfers, not to a protocol
+  /// class the configuration names.
   final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let limit: Int
+    private let idle: TimeInterval
     private let lock = NSLock()
     private var data = Data()
     private var exceeded = false
+    /// Counts what arrives: a deadline set before the last arrival is past.
+    private var arrivals = 0
+    private var task: URLSessionTask?
     private var continuation: CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?
 
-    private init(limit: Int) {
+    private init(limit: Int, idle: TimeInterval) {
       self.limit = limit
+      self.idle = idle
     }
 
     static func fetch(
       _ request: URLRequest, configuration: URLSessionConfiguration, limit: Int
     ) async throws -> (Data, HTTPURLResponse)? {
-      let download = BoundedDownload(limit: limit)
+      let download = BoundedDownload(limit: limit, idle: configuration.timeoutIntervalForRequest)
       let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
       defer { session.invalidateAndCancel() }
       return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
-          download.lock.withLock { download.continuation = continuation }
-          session.dataTask(with: request).resume()
+          let task = session.dataTask(with: request)
+          download.lock.withLock {
+            download.continuation = continuation
+            download.task = task
+          }
+          download.giveUp(after: configuration.timeoutIntervalForResource, whatever: true)
+          download.giveUp(after: download.idle, whatever: false)
+          task.resume()
         }
       } onCancel: {
         session.invalidateAndCancel()
       }
     }
 
+    /// Ends the transfer with `URLError.timedOut` after `delay`: whatever arrived meanwhile when
+    /// `whatever`, otherwise only if nothing did.
+    private func giveUp(after delay: TimeInterval, whatever: Bool) {
+      guard delay > 0, delay.isFinite else { return }
+      let seen = lock.withLock { arrivals }
+      DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+        guard let self else { return }
+        let (continuation, task) = self.lock.withLock {
+          () -> (CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?, URLSessionTask?) in
+          guard whatever || self.arrivals == seen, let continuation = self.continuation else {
+            return (nil, nil)
+          }
+          self.continuation = nil
+          return (continuation, self.task)
+        }
+        guard let continuation else { return }
+        task?.cancel()
+        continuation.resume(throwing: URLError(.timedOut))
+      }
+    }
+
+    private func arrived() {
+      lock.withLock { arrivals += 1 }
+      giveUp(after: idle, whatever: false)
+    }
+
     func urlSession(
       _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
       completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
+      arrived()
       let tooLarge = response.expectedContentLength > Int64(limit)
       if tooLarge { lock.withLock { exceeded = true } }
       completionHandler(tooLarge ? .cancel : .allow)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+      arrived()
       let over = lock.withLock {
         guard !exceeded else { return true }
         self.data.append(data)
@@ -181,7 +222,8 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
       if over { dataTask.cancel() }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?)
+    {
       let (continuation, data, exceeded) = lock.withLock {
         defer { self.continuation = nil }
         return (self.continuation, self.data, self.exceeded)

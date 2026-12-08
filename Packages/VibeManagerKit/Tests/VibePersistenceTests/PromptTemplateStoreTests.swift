@@ -176,7 +176,9 @@ struct PromptTemplateExchangeTests {
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("docs/prompt-templates.md")
+    // Checked out on Windows, the documentation may end its lines with CRLF.
     let markdown = try String(contentsOf: docs, encoding: .utf8)
+      .replacingOccurrences(of: "\r\n", with: "\n")
     let start = try #require(markdown.range(of: "```json\n{\n  \"format\""))
     let end = try #require(markdown.range(of: "\n```", range: start.upperBound..<markdown.endIndex))
     let json = String(markdown[markdown.index(start.lowerBound, offsetBy: 8)..<end.lowerBound])

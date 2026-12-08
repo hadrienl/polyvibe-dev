@@ -160,10 +160,13 @@ public enum ZipArchiveWriter {
       #if canImport(Darwin)
         let deflated = (try? (file.contents as NSData).compressed(using: .zlib) as Data) ?? Data()
       #else
-        // Foundation compresses nothing outside Apple's platforms (#488): each file is stored.
-        let deflated = Data()
+        // Foundation compresses nothing outside Apple's platforms (#488).
+        let deflated = Data(RawDeflate.encode([UInt8](file.contents)))
       #endif
-      let useDeflate = !file.contents.isEmpty && deflated.count < file.contents.count
+      // A compression that failed gives nothing: the file is stored rather than announced deflated
+      // with no payload.
+      let useDeflate =
+        !file.contents.isEmpty && !deflated.isEmpty && deflated.count < file.contents.count
       let payload = useDeflate ? deflated : file.contents
       let method: UInt16 = useDeflate ? 8 : 0
       let offset = UInt32(archive.count)

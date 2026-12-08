@@ -44,11 +44,25 @@ public actor FileAgentActivityLog: AgentActivityLogStore {
         attributes: [.posixPermissions: 0o700])
     }
     // What a previous process reported is over: its reader was stopped with it.
-    try? manager.removeItem(at: url)
     try? manager.removeItem(at: Self.rotatedURL(of: url))
-    guard
-      manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
-    else { throw CocoaError(.fileWriteNoPermission) }
+    #if os(Linux)
+      // Created beside the old log and renamed over it (#488): a file created once the old one is
+      // deleted often gets its inode back on Linux, and a reader would resume in it as in the old.
+      let fresh = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+      guard
+        manager.createFile(
+          atPath: fresh.path, contents: nil, attributes: [.posixPermissions: 0o600])
+      else { throw CocoaError(.fileWriteNoPermission) }
+      guard PlatformFiles.rename(fresh.path, to: url.path) else {
+        try? manager.removeItem(at: fresh)
+        throw CocoaError(.fileWriteNoPermission)
+      }
+    #else
+      try? manager.removeItem(at: url)
+      guard
+        manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+      else { throw CocoaError(.fileWriteNoPermission) }
+    #endif
     return url
   }
 

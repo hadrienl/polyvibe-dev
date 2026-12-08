@@ -381,14 +381,17 @@ system calls under them, and where the secrets go, differ.
   one that went (file system tunneling). The agents' activity logs are followed by polling every
   100 ms outside the Mac, where libdispatch has no file system sources; inotify may replace it with
   the file watching of the port. A file's identity is its index (`GetFileInformationByHandle`) on
-  Windows, where `stat` gives no inode, and the follower opens a log sharing reading, writing and
-  deletion: **the hooks of #503 must open the log the same way**, or its rotation fails while
-  they hold it.
+  Windows, where `stat` gives no inode, and its inode elsewhere: on Linux, a log started again is
+  created beside the old one and renamed over it, since a file created after another was deleted
+  often gets the same inode there, and a reader would take it for the old one. The follower opens
+  a log sharing reading, writing and deletion: **the hooks of #503 must open the log the same
+  way**, or its rotation fails while they hold it.
 - **Zip archives:** Foundation compresses nothing outside Apple's platforms. A theme's archive is
   inflated by `RawInflate`, raw DEFLATE in Swift that writes no byte past the size the entry
   declares, and whose tests on the Mac hold it to Compression's result; the Mac keeps Compression.
-  The diagnostics archive stores its files without compressing them there, which every reader of
-  zip archives reads.
+  The diagnostics and theme archives are compressed by `RawDeflate`, one block of DEFLATE's fixed
+  codes, less tight than zlib; the Mac keeps `NSData.compressed`, and its tests read
+  `RawDeflate`'s output back with Compression. A compression that fails stores the file.
 - **Owner only:** Linux keeps `0700` and `0600`. Windows has no modes: `DataDirectoryPermissions`
   gives the application's folders, and the files directly in them, a protected access list of one
   entry, the current user's full control, inherited by what is created inside later. It is applied
