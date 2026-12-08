@@ -24,8 +24,10 @@ public enum CoordinationCompaction {
   }
 
   public struct Limits: Hashable, Sendable {
-    /// The context from which a coordinator at rest is compacted, in tokens.
-    public var idleThreshold = 60_000
+    /// The context from which a coordinator at rest is compacted, in tokens. Some 60 000 are left
+    /// after a compaction — the instructions, the tools, the summary —, and it costs what a
+    /// hundred thousand read tokens do: below this, it takes more than it spares.
+    public var idleThreshold = 120_000
     /// The context from which a coordinator is compacted before it is told anything.
     public var deliveryThreshold = 150_000
     /// How long after its last answer a coordinator at rest is compacted.

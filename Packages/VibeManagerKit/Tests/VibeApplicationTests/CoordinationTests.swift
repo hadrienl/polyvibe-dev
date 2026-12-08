@@ -441,9 +441,10 @@ struct CoordinationCompactionTests {
 
   @Test("At rest, a coordinator is compacted while its cache still holds, if it will be told more")
   func atRest() {
-    #expect(trigger(context(60_000, rest: 45 * 60)) == .idle)
-    #expect(trigger(context(60_000, rest: 44 * 60)) == nil)
-    #expect(trigger(context(59_999, rest: 50 * 60)) == nil)
+    #expect(trigger(context(120_000, rest: 45 * 60)) == .idle)
+    #expect(trigger(context(120_000, rest: 44 * 60)) == nil)
+    // Little is left to take out of it: the compaction would cost more than it spares.
+    #expect(trigger(context(119_999, rest: 50 * 60)) == nil)
     // Past the hour nothing is read from the cache: it waits for something to tell.
     #expect(trigger(context(200_000, rest: 60 * 60)) == nil)
     #expect(trigger(context(200_000, rest: 50 * 60), expectsEvents: false) == nil)

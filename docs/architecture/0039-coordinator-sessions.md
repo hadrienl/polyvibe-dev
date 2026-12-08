@@ -190,9 +190,10 @@ dialog nor while the agent works. Two moments:
 
 - *before it is told anything*, when its context is 150 000 tokens or more: the events wait for
   the compaction, which pays for itself in two or three wake-ups;
-- *at rest*, 45 minutes after its last answer, when its context is 60 000 tokens or more and a
+- *at rest*, 45 minutes after its last answer, when its context is 120 000 tokens or more and a
   child still runs or a wake-up is due: what is compacted is read from the cache, and the wake-up
-  that comes after the hour writes a short context.
+  that comes after the hour writes a short context. Not below: some 60 000 tokens are left after
+  a compaction, which then costs more than it spares — measured on contexts of 83 000 and 88 000.
 
 A compaction is done once the CLI wrote it in its transcript (`ContextWindowUsage.lastCompaction`),
 and waited for five minutes at most; the next events then say the context was compacted, and that
