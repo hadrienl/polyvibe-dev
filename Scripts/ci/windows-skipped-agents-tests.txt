@@ -117,18 +117,3 @@ FileTranscriptTailTests/resumedOnAnotherFile
 MockAgentProviderTests/buildsPlan
 MockAgentProviderTests/isAvailableOutOfTheBox
 MockAgentProviderTests/scriptRunsEndToEnd
-
-# Codex rollouts written for `/Users/test/app`, which Windows reads as no folder of its own: whether
-# one is taken then depends on timing, a different few failing at each run. The real Windows rollouts
-# are read in `RecordedTranscriptTests`.
-CodexRolloutSessionDiscoveryTests/findsRollout
-CodexRolloutSessionDiscoveryTests/ignoresOlderRollout
-CodexRolloutSessionDiscoveryTests/prefersOldestAfterLaunch
-CodexRolloutSessionDiscoveryTests/waitsForCompleteFirstLine
-CodexRolloutSessionDiscoveryTests/matchesThroughSymlink
-CodexRolloutSessionDiscoveryTests/doesNotAdoptEarlierPane
-CodexRolloutSessionDiscoveryTests/claimsAreExclusive
-CodexRolloutSessionDiscoveryTests/sessionBegunBeforeTheLaunchIsNotTaken
-CodexRolloutSessionDiscoveryTests/ambiguousRolloutGoesToNeither
-CodexRolloutSessionDiscoveryTests/silentPaneDoesNotStandInTheWay
-CodexRolloutSessionDiscoveryTests/waitingElsewhereDoesNotMatter

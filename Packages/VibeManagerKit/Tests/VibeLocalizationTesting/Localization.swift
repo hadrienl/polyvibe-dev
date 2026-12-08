@@ -16,8 +16,11 @@ import Foundation
   /// the tests, read as the application reads them.
   public enum Localization {
     /// `resource` as the application shows it in `language`: `"en"` or `"fr"`.
+    /// Its arguments are formatted in `language`, as on the Mac, not in the runner's locale.
     public static func string(_ resource: LocalizedStringResource, in language: String) -> String {
-      PortableLocalization.string(resource, language: language)
+      var resource = resource
+      resource.locale = Locale(identifier: language)
+      return PortableLocalization.string(resource, language: language)
     }
 
     /// A string a module resolves with `String(localized:bundle:)`, as the application shows it in
@@ -25,8 +28,7 @@ import Foundation
     public static func string(
       _ value: String.LocalizationValue, module: String, in language: String
     ) -> String {
-      PortableLocalization.string(
-        LocalizedStringResource(value, bundle: .target(module)), language: language)
+      string(LocalizedStringResource(value, bundle: .target(module)), in: language)
     }
   }
 #else

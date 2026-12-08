@@ -96,10 +96,14 @@ struct LinkRoutingTests {
     // `index.html -> run.command`, as a repository can carry it: macOS would hand it to Terminal.
     let link = folder.appendingPathComponent("index.html")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: script)
-    // The same with a Finder alias.
-    let alias = folder.appendingPathComponent("alias.html")
-    try URL.writeBookmarkData(
-      try script.bookmarkData(options: .suitableForBookmarkFile), to: alias)
+    // The same with a Finder alias, which only the Mac has.
+    var aliases: [URL] = []
+    #if canImport(Darwin)
+      let alias = folder.appendingPathComponent("alias.html")
+      try URL.writeBookmarkData(
+        try script.bookmarkData(options: .suitableForBookmarkFile), to: alias)
+      aliases.append(alias)
+    #endif
     // A folder, and a package, named like pages.
     let bundle = folder.appendingPathComponent("Bundle.html", isDirectory: true)
     try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
@@ -110,20 +114,24 @@ struct LinkRoutingTests {
     // A link and an alias to a real page stay pages.
     let pageLink = folder.appendingPathComponent("page-link.html")
     try FileManager.default.createSymbolicLink(at: pageLink, withDestinationURL: real)
-    let pageAlias = folder.appendingPathComponent("page-alias.html")
-    try URL.writeBookmarkData(
-      try real.bookmarkData(options: .suitableForBookmarkFile), to: pageAlias)
+    var pageAliases: [URL] = []
+    #if canImport(Darwin)
+      let pageAlias = folder.appendingPathComponent("page-alias.html")
+      try URL.writeBookmarkData(
+        try real.bookmarkData(options: .suitableForBookmarkFile), to: pageAlias)
+      pageAliases.append(pageAlias)
+    #endif
     // A link that leads nowhere.
     let dangling = folder.appendingPathComponent("gone.html")
     try FileManager.default.createSymbolicLink(
       at: dangling, withDestinationURL: folder.appendingPathComponent("missing.command"))
 
-    for refused in [link, alias, bundle, app, dangling] {
+    for refused in [link, bundle, app, dangling] + aliases {
       #expect(!LinkRouting.isPage(refused), "\(refused.lastPathComponent)")
       #expect(LinkRouting.externalRoute(for: refused) == .refused)
       #expect(ExternalOpening.plan(for: refused) == nil)
     }
-    for page in [real, pageLink, pageAlias] {
+    for page in [real, pageLink] + pageAliases {
       #expect(LinkRouting.isPage(page), "\(page.lastPathComponent)")
       #expect(ExternalOpening.plan(for: page) == .inBrowser(page))
     }

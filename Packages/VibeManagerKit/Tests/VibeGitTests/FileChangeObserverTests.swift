@@ -36,11 +36,13 @@ struct FileChangeObserverTests {
     for (what, step) in steps {
       let start = ContinuousClock.now
       try step()
-      // Waited for, never slept on: a slow runner only makes the wait longer, and the bound below
-      // is what the criterion of #486 asks.
-      let seen = await waitUntil("\(what) the file is seen") { log.mentions(file, since: start) }
-      let elapsed = ContinuousClock.now - start
-      #expect(seen && elapsed < .seconds(2), "\(what) the file took \(elapsed)")
+      // Waited for, never slept on, and from the moment the file system is done: what the
+      // criterion of #486 bounds is the observer's delay, not the time an antivirus holds a
+      // write, nor a runner frozen meanwhile, which the wait does not count (#490).
+      let elapsed = await waited(until: "\(what) the file is seen") {
+        log.mentions(file, since: start)
+      }
+      #expect(elapsed.map { $0 < .seconds(2) } == true, "\(what) the file took \(elapsed as Any)")
     }
   }
 

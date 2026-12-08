@@ -92,6 +92,35 @@ jobs:
           VIBE_EXPECTED_LANGUAGE: en
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeLocalizationCompatTests
 
+  # VibeDomain's and VibeApplication's tests (#490): the rules and the use cases, with their text
+  # read from the catalogs in English and in French. zsh: a dropped path is typed for it as for sh.
+  application-tests:
+    name: VibeDomainTests, VibeApplicationTests
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 zsh git libsecret-1-dev pkg-config
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Compile the string catalogs
+        run: |
+          bin_path="$(swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
+          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDomainTests|VibeApplicationTests|VibeApplicationPortableTests'
+
   # VibeProcess's tests (#485): child processes, their groups, output bounds and timeouts.
   process-tests:
     name: VibeProcessTests
