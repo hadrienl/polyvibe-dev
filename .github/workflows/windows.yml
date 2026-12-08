@@ -309,6 +309,15 @@ jobs:
       - name: Remove the tests' credentials
         if: always()
         run: |
-          cmdkey /list | Select-String -Pattern "target=(com\.hadrienl\.VibeManager\.(tests|ci)\.?[^ ]*)" | ForEach-Object {
-            cmdkey /delete:$($_.Matches[0].Groups[1].Value) | Out-Null
+          # cmdkey lists a generic credential as `LegacyGeneric:target=<name>`: deleted by the name
+          # it lists, else by the bare name; what is left is said.
+          $pattern = "Target:\s*((?:LegacyGeneric:target=)?(com\.hadrienl\.VibeManager\.(tests|ci)\S*))"
+          cmdkey /list | Select-String -Pattern $pattern | ForEach-Object {
+            $listed = $_.Matches[0].Groups[1].Value
+            cmdkey /delete:$listed | Out-Null
+            if ($LASTEXITCODE -ne 0) { cmdkey /delete:$($_.Matches[0].Groups[2].Value) | Out-Null }
           }
+          $left = @(cmdkey /list | Select-String -Pattern $pattern)
+          if ($left.Count -gt 0) { Write-Output "::warning::$($left.Count) test credential(s) left on the runner" }
+          else { Write-Output "No test credential left on the runner" }
+          $global:LASTEXITCODE = 0

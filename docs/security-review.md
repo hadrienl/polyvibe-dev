@@ -314,12 +314,17 @@ process is started for it, no secret reaches a file, an argument, an environment
   created inside later: neither the parent's entries for the system and the administrators, nor any
   other account's, remain. It is applied at launch, as the Mac tightens its folders. A symbolic link
   or a junction is never followed. Replacing a store keeps the destination's list (`ReplaceFileW`).
+  A file or folder created inside a repaired folder inherits its one entry; it reads as owner only
+  without being repaired again, so that the launch's repair counts only what it had to change.
 
 | # | Finding | Risk | Decision |
 |---|---|---|---|
 | W1 | Neither Windows' Credential Manager nor the Secret Service has the Mac's access list naming this application alone (#488) | A program of the user's reads the endpoints' secrets, or adds a site to those always allowed in the web view, without the user being asked | **Accepted, as on the Mac against the user's own shell**: such a program already reads the web view's cookies and the data folder (Residual risks). The Mac's check of the item's access list has no counterpart, so the item found is read as it is. |
 | W2 | On Windows, a folder the application creates before the launch's repair inherits `%LOCALAPPDATA%`'s list, and a store sets no mode of its own on a file (#488) | The system and the administrators can read a store written before the first repair — not other users, whom `%LOCALAPPDATA%` already refuses | **Accepted**: the data folder is repaired at each launch before anything is read from it, and what is created later inherits its list. |
 | W3 | With no Secret Service on Linux, a secret is lost when the application quits (#488) | The user enters the secret again at each launch | **Decided**: said where secrets are entered; a file in clear would be readable by every program of the user's and by any backup. |
+| W4 | A value longer than a credential is kept in parts on Windows: a write that fails half way, or a read during a write, could join parts of two values (independent review of #488) | A secret, or the list of sites always allowed, read back corrupt or silently different | **Fixed**: the first part carries the value's length and CRC-32; a value that does not match them is refused as unreadable rather than returned. |
+| W5 | On Windows, a folder a store creates during a session — on the first launch, everything — keeps the list it inherits until the next launch's repair (independent review of #488) | Under `%LOCALAPPDATA%`, the system and the administrators only, as W2; a data folder elsewhere would inherit wider lists until then, but the application has none elsewhere | **Accepted for now**: the data folder is always under `%LOCALAPPDATA%`. If the port lets the user move it, the stores must restrict each folder they create (`WindowsOwnerOnlyAccess`). |
+| W6 | On Linux, whether a Secret Service answers is asked with a synchronous D-Bus call the first time a secret store is made (independent review of #488) | A bus whose service activation hangs holds the calling thread up to D-Bus's timeout, about 25 s; the main thread, at launch, would freeze the interface | **Left to the composition of the port (#490 and the interface tickets)**: make the stores off the main thread. |
 
 Not verified by the CI, and left to a real machine: a secret read back after the computer
 restarts, on Windows and on Linux, and KWallet's Secret Service (KDE Frameworks 5.97 and later),

@@ -145,6 +145,8 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
     /// Counts what arrives: a deadline set before the last arrival is past.
     private var arrivals = 0
     private var task: URLSessionTask?
+    /// Ended before it was waited for, or since: by the caller's cancellation or a timeout.
+    private var cancelled = false
     private var continuation: CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?
 
     private init(limit: Int, idle: TimeInterval) {
@@ -158,20 +160,40 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
       let download = BoundedDownload(limit: limit, idle: configuration.timeoutIntervalForRequest)
       let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
       defer { session.invalidateAndCancel() }
+      // Made before anything can cancel: FoundationNetworking stops the process when a task is
+      // asked of a session already invalidated.
+      let task = session.dataTask(with: request)
+      download.lock.withLock { download.task = task }
       return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
-          let task = session.dataTask(with: request)
-          download.lock.withLock {
+          let cancelled = download.lock.withLock {
             download.continuation = continuation
-            download.task = task
+            return download.cancelled
+          }
+          if cancelled {
+            download.end(throwing: CancellationError())
+            return
           }
           download.giveUp(after: configuration.timeoutIntervalForResource, whatever: true)
           download.giveUp(after: download.idle, whatever: false)
           task.resume()
         }
       } onCancel: {
-        session.invalidateAndCancel()
+        download.end(throwing: CancellationError())
       }
+    }
+
+    /// Resumes the caller with `error`, once, and cancels the transfer; remembered when the caller
+    /// is not waiting yet.
+    private func end(throwing error: any Error) {
+      let (continuation, task) = lock.withLock {
+        () -> (CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?, URLSessionTask?) in
+        cancelled = true
+        defer { self.continuation = nil }
+        return (self.continuation, self.task)
+      }
+      task?.cancel()
+      continuation?.resume(throwing: error)
     }
 
     /// Ends the transfer with `URLError.timedOut` after `delay`: whatever arrived meanwhile when
@@ -180,18 +202,8 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
       guard delay > 0, delay.isFinite else { return }
       let seen = lock.withLock { arrivals }
       DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
-        guard let self else { return }
-        let (continuation, task) = self.lock.withLock {
-          () -> (CheckedContinuation<(Data, HTTPURLResponse)?, any Error>?, URLSessionTask?) in
-          guard whatever || self.arrivals == seen, let continuation = self.continuation else {
-            return (nil, nil)
-          }
-          self.continuation = nil
-          return (continuation, self.task)
-        }
-        guard let continuation else { return }
-        task?.cancel()
-        continuation.resume(throwing: URLError(.timedOut))
+        guard let self, whatever || self.lock.withLock({ self.arrivals == seen }) else { return }
+        self.end(throwing: URLError(.timedOut))
       }
     }
 

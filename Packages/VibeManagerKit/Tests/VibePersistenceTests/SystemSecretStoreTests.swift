@@ -98,6 +98,19 @@ struct SystemSecretStoreTests {
       #expect(try WindowsCredentials.read(target) == nil)
     }
 
+    @Test("A value whose parts are not all of one write is refused, never joined")
+    func mixedParts() throws {
+      let target = "\(Self.testService())/mixed"
+      defer { try? WindowsCredentials.delete(target) }
+      let length = WindowsCredentials.partSize * 2 + 7
+      let long = Data((0..<length).map { UInt8(truncatingIfNeeded: $0 * 31 + 7) })
+      try WindowsCredentials.write(long, to: target, comment: "Polyvibe test")
+      // A second part in place of the first's, as a write that failed half way would leave it.
+      try WindowsCredentials.write(
+        Data(repeating: 0x2A, count: 40), to: "\(target)#1", comment: "Polyvibe test")
+      #expect(throws: KeychainError.self) { try WindowsCredentials.read(target) }
+    }
+
     @Test("No secret is written to the data folder")
     func credentialManagerLeavesNoFile() async throws {
       try await Self.noSecretOnDisk(

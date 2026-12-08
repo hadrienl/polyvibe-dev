@@ -403,7 +403,8 @@ system calls under them, and where the secrets go, differ.
   Credential Manager (generic credentials, `CRED_PERSIST_LOCAL_MACHINE`, under the Mac's service
   and account as `<service>/<account>`) and to the Secret Service on Linux through libsecret
   (the default collection, the Mac's service and account as attributes). A credential holds at most
-  2,560 bytes: a longer value is kept in parts. libsecret is declared on Linux alone, as a system
+  2,560 bytes: a longer value is kept in parts, read back only if it matches the length and
+  CRC-32 its first part records. libsecret is declared on Linux alone, as a system
   library found with `pkg-config libsecret-1`; the Mac and Windows never see it. Where no Secret
   Service answers, the stores keep their secrets in memory until the application quits and say so
   (`SecretKeeping.thisSessionOnly` and its notice, translated): never in a file. Neither system has

@@ -9,35 +9,46 @@
   /// items are `ThisDeviceOnly`), never in a file of the data folder.
   ///
   /// A credential holds at most 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`). A longer value is
-  /// cut in parts: the first, under the target itself, begins with the number of parts, the others
-  /// are `<target>#1`, `<target>#2`… The parts after the first are written first, the first last.
+  /// cut in parts: the first, under the target itself, begins with the number of parts, the value's
+  /// length and its CRC-32, the others are `<target>#1`, `<target>#2`… The parts after the first
+  /// are written first, the first last. A value read back whole is checked against its length and
+  /// CRC: parts of a write that failed half way, or read while one was under way, are refused
+  /// rather than joined to the parts of another value.
   ///
   /// Windows gives any program the user runs the same access to these credentials: unlike the Mac's
   /// keychain, no access list names this application alone.
   enum WindowsCredentials {
     /// `CRED_MAX_CREDENTIAL_BLOB_SIZE`.
     static let partSize = 5 * 512
+    /// The number of parts, the length and the CRC-32, at the start of the first part.
+    private static let headerSize = 1 + 4 + 4
 
     static func read(_ target: String) throws -> Data? {
       guard let first = try readOne(target) else { return nil }
-      guard let count = first.first, count >= 1 else {
+      guard first.count >= headerSize, first[0] >= 1 else {
         throw KeychainError(status: Int32(ERROR_INVALID_DATA))
       }
-      var data = Data(first.dropFirst())
-      for index in 1..<Int(count) {
+      let count = Int(first[0])
+      let length = little(first[1..<5])
+      let crc = little(first[5..<9])
+      var data = Data(first.dropFirst(headerSize))
+      for index in 1..<count {
         guard let part = try readOne("\(target)#\(index)") else {
           throw KeychainError(status: Int32(ERROR_INVALID_DATA))
         }
         data.append(contentsOf: part)
+      }
+      guard data.count == Int(length), CRC32.checksum(data) == crc else {
+        throw KeychainError(status: Int32(ERROR_INVALID_DATA))
       }
       return data
     }
 
     static func write(_ data: Data, to target: String, comment: String) throws {
       let bytes = [UInt8](data)
-      // The first part gives a byte to the number of parts.
-      var parts = [Array(bytes.prefix(partSize - 1))]
-      var start = partSize - 1
+      // The first part gives its first bytes to the header.
+      var parts = [Array(bytes.prefix(partSize - headerSize))]
+      var start = partSize - headerSize
       while start < bytes.count {
         parts.append(Array(bytes[start..<min(start + partSize, bytes.count)]))
         start += partSize
@@ -48,10 +59,20 @@
       for (index, part) in parts.enumerated().dropFirst() {
         try writeOne(part, to: "\(target)#\(index)", comment: comment)
       }
-      try writeOne([UInt8(parts.count)] + parts[0], to: target, comment: comment)
+      let header =
+        [UInt8(parts.count)] + littleBytes(UInt32(bytes.count)) + littleBytes(CRC32.checksum(data))
+      try writeOne(header + parts[0], to: target, comment: comment)
       // The parts a longer value left behind.
       var stale = parts.count
       while try deleteOne("\(target)#\(stale)") { stale += 1 }
+    }
+
+    private static func little(_ bytes: ArraySlice<UInt8>) -> UInt32 {
+      bytes.reversed().reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    private static func littleBytes(_ value: UInt32) -> [UInt8] {
+      (0..<4).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }
     }
 
     static func delete(_ target: String) throws {

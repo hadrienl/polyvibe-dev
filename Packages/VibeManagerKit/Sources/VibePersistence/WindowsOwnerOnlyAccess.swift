@@ -90,13 +90,16 @@
       var control: SECURITY_DESCRIPTOR_CONTROL = 0
       var revision: DWORD = 0
       guard GetSecurityDescriptorControl(descriptor, &control, &revision),
-        control & SECURITY_DESCRIPTOR_CONTROL(SE_DACL_PROTECTED) != 0,
         dacl.pointee.AceCount == 1
       else { return false }
+      let isProtected = control & SECURITY_DESCRIPTOR_CONTROL(SE_DACL_PROTECTED) != 0
       var entry: LPVOID?
       guard GetAce(dacl, 0, &entry), let entry else { return false }
       let header = entry.assumingMemoryBound(to: ACE_HEADER.self).pointee
       guard header.AceType == BYTE(ACCESS_ALLOWED_ACE_TYPE) else { return false }
+      // Not protected, its one entry must come from its folder: a folder whose inheritable entries
+      // are this one alone, owner only already. What is created in a repaired folder reads so.
+      guard isProtected || DWORD(header.AceFlags) & DWORD(INHERITED_ACE) != 0 else { return false }
       if isDirectory, DWORD(header.AceFlags) & inheritedByContents != inheritedByContents {
         return false
       }
