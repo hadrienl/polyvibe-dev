@@ -67,6 +67,10 @@ public enum ExternalOpening: Equatable, Sendable {
   /// The port through which an address leaves the application on Windows and Linux (#484): what
   /// `NSWorkspace` does on the Mac. It is handed an opening `ExternalOpening.plan(for:)` already
   /// allowed, and only ever opens that one address, as one argument, never through a shell.
+  ///
+  /// As on the Mac, `.inBrowser` names the default browser explicitly rather than the program the
+  /// system has for the file's type, so that a page file that is something else in disguise is
+  /// shown as text by a browser rather than run; `.withMailApplication` goes to the mail program.
   public protocol ExternalOpener: Sendable {
     /// Hands `opening` to the system. Answers whether it was handed.
     @MainActor func open(_ opening: ExternalOpening) -> Bool

@@ -9,7 +9,12 @@
       let home = NSHomeDirectory()
       guard !home.isEmpty, home != "/" else { return path }
       if path == home { return "~" }
-      guard path.hasPrefix(home + "/") else { return path }
+      #if os(Windows)
+        // Windows writes either separator.
+        guard path.hasPrefix(home + "/") || path.hasPrefix(home + "\\") else { return path }
+      #else
+        guard path.hasPrefix(home + "/") else { return path }
+      #endif
       return "~" + path.dropFirst(home.count)
     }
   }
