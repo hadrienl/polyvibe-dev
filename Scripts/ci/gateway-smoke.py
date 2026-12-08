@@ -135,8 +135,9 @@ def main():
     try:
         check_stream(stream(base, token))
         path = base.split(f":{port}", 1)[1]
-        refused(f"http://{outward_address()}:{port}{path}/v1/messages")
-        refused(f"http://[::1]:{port}{path}/v1/messages")
+        # Plain HTTP, as the gateway speaks: these connections must not open at all.
+        for host in [outward_address(), "[::1]"]:
+            refused(urlunsplit(("http", f"{host}:{port}", f"{path}/v1/messages", "", "")))
     finally:
         stop(process)
 
