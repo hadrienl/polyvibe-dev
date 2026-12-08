@@ -348,3 +348,70 @@ not change: it keeps `Network.framework`.
   receiving the Messages stream it translates, curl refused (exit 7) by the runner's other address
   — or, on Windows, timed out (28) while a listener on every interface answers there — and by
   `::1`, and the gateway killed then started again on the same port at once.
+
+## Persistence (#488)
+
+`VibePersistence` keeps its stores, their formats and their names on the three platforms; only the
+system calls under them, and where the secrets go, differ.
+
+- **Where:** the data folder keeps the name the Mac gives it, the application's first identifier,
+  `com.hadrienl.VibeManager`, which the Mac keeps through renames so as not to lose a session.
+  The ticket wrote `VibeManager` and `vibe-manager`; one name on the three platforms keeps one
+  layout, lets a user carry the folder from a Mac, and needs no code: Foundation's
+  `applicationSupportDirectory` is `%LOCALAPPDATA%` on Windows (local, not roaming: the sessions
+  name this computer's paths) and `$XDG_DATA_HOME`, `~/.local/share` by default, on Linux. The
+  diagnostics go to `Logs` in the data folder on Windows, and to the same name in
+  `$XDG_STATE_HOME`, `~/.local/state` by default, on Linux; the Mac keeps
+  `~/Library/Logs/Vibe Manager`. Nothing in `VibePersistence` writes a cache.
+- **Format:** the files are the Mac's, byte for byte. `Tests/VibePersistenceTests/Fixtures/mac-sessions.json`
+  was written on a Mac by `FileSessionRepository`, and is read back on Windows and Linux.
+- **Writing:** a store still writes a temporary file and puts it in place. swift-corelibs-foundation
+  does not implement `replaceItemAt` on Windows (it stops the process), and the C runtime's
+  `rename` refuses an existing destination: `PlatformFiles` uses `ReplaceFileW` there, which keeps
+  the destination's access list, then `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` and
+  `MOVEFILE_WRITE_THROUGH` if a reader holds the file without sharing its deletion. The session
+  store's backup is a copy on Windows, which has no `link`. Linux keeps the Mac's calls.
+- **Locks and appends:** the archive rules' lock is `LockFileEx` on Windows, `flock` elsewhere. The
+  diagnostics log is one file per process: on Windows a handle opened for appending alone
+  (`FILE_APPEND_DATA`), which writes at the end whatever its position, so no lock is needed. A log
+  rotates by age from the date of its first line outside the Mac: Linux's `stat` has no birth date,
+  and Windows gives a file created moments after another was renamed away the creation date of the
+  one that went (file system tunneling). The agents' activity logs are followed by polling every
+  100 ms outside the Mac, where libdispatch has no file system sources; inotify may replace it with
+  the file watching of the port. A file's identity is its index (`GetFileInformationByHandle`) on
+  Windows, where `stat` gives no inode, and the follower opens a log sharing reading, writing and
+  deletion: **the hooks of #503 must open the log the same way**, or its rotation fails while
+  they hold it.
+- **Owner only:** Linux keeps `0700` and `0600`. Windows has no modes: `DataDirectoryPermissions`
+  gives the application's folders, and the files directly in them, a protected access list of one
+  entry, the current user's full control, inherited by what is created inside later. It is applied
+  where the Mac's composition applies it, at launch; until then a new folder inherits
+  `%LOCALAPPDATA%`'s list (the user, the system, the administrators), and a store writes no mode of
+  its own there. A test checks the modes only where there are modes, and the Windows list
+  separately.
+- **Secrets:** the endpoints' secrets and the sites always allowed in the web view go to Windows'
+  Credential Manager (generic credentials, `CRED_PERSIST_LOCAL_MACHINE`, under the Mac's service
+  and account as `<service>/<account>`) and to the Secret Service on Linux through libsecret
+  (the default collection, the Mac's service and account as attributes). A credential holds at most
+  2,560 bytes: a longer value is kept in parts. libsecret is declared on Linux alone, as a system
+  library found with `pkg-config libsecret-1`; the Mac and Windows never see it. Where no Secret
+  Service answers, the stores keep their secrets in memory until the application quits and say so
+  (`SecretKeeping.thisSessionOnly` and its notice, translated): never in a file. Neither system has
+  the Mac's access list that names this application alone: any program of the user's may read
+  these items, and write the sites, as it may write the web view's cookies (ADR 0023).
+- **Without effect:** Full Disk Access is granted outside the Mac, which has no TCC; the code
+  identity is `.unidentified`, and the launch event says the application is unsigned until the
+  signing of #514. Sounds, pictures and fonts (`AudioFileAlertSoundDecoder`,
+  `FileSystemProjectIconFinder`, `FileThemeImageStore`, `GoogleThemeFonts`) are left out of the
+  build outside the Mac, behind their ports, `ThemeFontLibrary` added for the fonts; #509 and #510
+  bring theirs.
+- **Tests:** `VibePersistenceTests` runs on the three platforms. Left out outside the Mac:
+  `ProjectIconTests`, `FileThemeImageStoreTests`, `ThemeImportTests`, `GoogleThemeFontsTests`
+  (AppKit, ImageIO, CoreText) and the audio decoder's suite (AVFoundation), the keychain suites
+  (Security), and TCC's witnesses, which have no subject there. On Windows, the test of a store
+  made unreadable by its mode, which no mode can do there; it runs on Linux, as a user who is not
+  root. Zip archives are checked with `unzip` on the Mac and Linux and with the `tar` Windows ships.
+  The Linux CI runs the secrets against GNOME Keyring unlocked in a D-Bus session of its own, then
+  with no Secret Service, then writes a secret in one process, stops the daemon, checks the
+  keyring and the data folder on disk for it in clear, and reads it back in another session. The
+  Windows CI writes in one process and reads in another, then removes the tests' credentials.

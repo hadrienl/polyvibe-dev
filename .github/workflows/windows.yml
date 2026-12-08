@@ -29,7 +29,7 @@ jobs:
           - { target: VibeDomain, required: true }
           - { target: VibeApplication, required: true }
           - { target: VibeProcess, required: true }
-          - { target: VibePersistence, required: false }
+          - { target: VibePersistence, required: true }
           - { target: VibeGit, required: true }
           - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: true }
@@ -263,3 +263,52 @@ jobs:
         run: |
           $binPath = swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
           python Scripts/ci/gateway-smoke.py (Join-Path $binPath "vibe-gateway.exe")
+
+  # VibePersistence's tests (#488): the stores, their files, their atomic replacement and their
+  # locks, the data folder's access list, and the secrets in the Credential Manager; then a secret
+  # written by one process and read by another.
+  persistence-tests:
+    name: VibePersistenceTests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      - name: Compile the string catalogs
+        run: |
+          $binPath = swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path
+          python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources $binPath
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibePersistenceTests
+      - name: A secret read back by another process
+        working-directory: Packages/VibeManagerKit
+        run: |
+          $canary = "sk-VIBE-CANARY-" + [guid]::NewGuid().ToString()
+          Write-Output "::add-mask::$canary"
+          $env:VIBE_SECRET_CANARY = $canary
+          $env:VIBE_SECRET_ID = [guid]::NewGuid().ToString()
+          $env:VIBE_SECRET_DATA_FOLDER = Join-Path $env:LOCALAPPDATA "com.hadrienl.VibeManager-ci"
+          $env:VIBE_SECRET_PHASE = "write"
+          swift test --skip-build --force-resolved-versions --build-system native --filter acrossProcesses
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:VIBE_SECRET_PHASE = "read"
+          swift test --skip-build --force-resolved-versions --build-system native --filter acrossProcesses
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # What a failed test left in the runner's Credential Manager: every test's own service.
+      - name: Remove the tests' credentials
+        if: always()
+        run: |
+          cmdkey /list | Select-String -Pattern "target=(com\.hadrienl\.VibeManager\.(tests|ci)\.?[^ ]*)" | ForEach-Object {
+            cmdkey /delete:$($_.Matches[0].Groups[1].Value) | Out-Null
+          }

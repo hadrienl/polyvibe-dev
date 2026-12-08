@@ -288,3 +288,39 @@ are not converted to files.
 Bulk insertions also count the existing text minus the replaced selection. When their combined
 size reaches 1,000 UTF-16 units, the inserted text becomes an attachment and the existing field
 stays unchanged. Single-character typing and deletion remain ordinary edits.
+
+## Windows and Linux: data, access and secrets (#488)
+
+What the Mac keeps owner only, and in its keychain, the other two keep as follows (ADR 0047). No
+process is started for it, no secret reaches a file, an argument, an environment variable or a log.
+
+- **Secrets.** The endpoints' secrets and the sites always allowed in the web view go to Windows'
+  Credential Manager — generic credentials, encrypted by Windows with the user's logon, kept on
+  this computer (`CRED_PERSIST_LOCAL_MACHINE`, never roaming) — and on Linux to the Secret Service
+  through libsecret, in the default collection, the login keyring the session unlocks. A value is
+  passed to the system in memory and read back from it; the copy made to hand a credential to
+  `CredWriteW` is wiped after the call, and libsecret's answer is freed with
+  `secret_password_free`, which wipes it. A failure is reported with its code alone (Win32 error,
+  `GError` code), never its message. Where no Secret Service answers — a session without D-Bus, a
+  desktop without a keyring — the stores keep the secrets in memory until the application quits
+  and say so to the user (`SecretKeeping.thisSessionOnly`), rather than write them anywhere. The
+  CI proves on Linux, against GNOME Keyring, that a secret written by one process is read by
+  another after the daemon was stopped, and that neither the keyring on disk nor the data folder
+  holds it in clear; on Windows, that another process reads it and the data folder never holds it,
+  in UTF-8 or UTF-16.
+- **Access.** Linux keeps the Mac's `0700` and `0600`. On Windows, where there are no modes,
+  `DataDirectoryPermissions` gives the application's folders, and the files directly in them, a
+  protected access list with one entry, the current user's full control, inherited by what is
+  created inside later: neither the parent's entries for the system and the administrators, nor any
+  other account's, remain. It is applied at launch, as the Mac tightens its folders. A symbolic link
+  or a junction is never followed. Replacing a store keeps the destination's list (`ReplaceFileW`).
+
+| # | Finding | Risk | Decision |
+|---|---|---|---|
+| W1 | Neither Windows' Credential Manager nor the Secret Service has the Mac's access list naming this application alone (#488) | A program of the user's reads the endpoints' secrets, or adds a site to those always allowed in the web view, without the user being asked | **Accepted, as on the Mac against the user's own shell**: such a program already reads the web view's cookies and the data folder (Residual risks). The Mac's check of the item's access list has no counterpart, so the item found is read as it is. |
+| W2 | On Windows, a folder the application creates before the launch's repair inherits `%LOCALAPPDATA%`'s list, and a store sets no mode of its own on a file (#488) | The system and the administrators can read a store written before the first repair — not other users, whom `%LOCALAPPDATA%` already refuses | **Accepted**: the data folder is repaired at each launch before anything is read from it, and what is created later inherits its list. |
+| W3 | With no Secret Service on Linux, a secret is lost when the application quits (#488) | The user enters the secret again at each launch | **Decided**: said where secrets are entered; a file in clear would be readable by every program of the user's and by any backup. |
+
+Not verified by the CI, and left to a real machine: a secret read back after the computer
+restarts, on Windows and on Linux, and KWallet's Secret Service (KDE Frameworks 5.97 and later),
+which the CI does not run.
