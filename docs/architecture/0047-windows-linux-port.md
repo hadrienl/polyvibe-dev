@@ -297,7 +297,7 @@ not change: it keeps `Network.framework`.
   only (`GatewaySocket`), so the ticket's `WinsockGatewayListener` and `PosixGatewayListener` are one
   type rather than two copies.
 - **Loopback only:** the socket is bound to `127.0.0.1`, never to every interface, and not
-  inherited by child processes (`SOCK_CLOEXEC`, `accept4`; `WSA_FLAG_NO_HANDLE_INHERIT`, and
+  inherited by child processes (`SOCK_CLOEXEC`, `FD_CLOEXEC` on each accepted socket — `accept4` is not in Swift's Glibc module; `WSA_FLAG_NO_HANDLE_INHERIT`, and
   `HANDLE_FLAG_INHERIT` cleared on each accepted socket). On Windows `SO_EXCLUSIVEADDRUSE`: with
   `SO_REUSEADDR`, which means something else there, another program could bind the same port and
   take the connections. On Linux `SO_REUSEADDR`, as `allowLocalEndpointReuse` on the Mac: the port

@@ -46,17 +46,10 @@
         GatewaySocket.close(listening)
         throw error
       }
-      lock.lock()
-      guard socket == nil, !stopping else {
-        lock.unlock()
+      guard let done = register(listening) else {
         GatewaySocket.close(listening)
         throw GatewayHTTPServer.ServerError.couldNotListen("already started")
       }
-      socket = listening
-      let done = DispatchSemaphore(value: 0)
-      acceptorDone = done
-      lock.unlock()
-
       let connections = self.connections
       let thread = Thread { [weak self] in
         defer {
@@ -78,6 +71,18 @@
       thread.name = "Gateway listener"
       thread.start()
       return bound
+    }
+
+    /// The listening socket kept, and the semaphore its thread signals once it closed it; `nil`
+    /// when already started or stopped.
+    private func register(_ listening: GatewaySocket.Handle) -> DispatchSemaphore? {
+      lock.lock()
+      defer { lock.unlock() }
+      guard socket == nil, !stopping else { return nil }
+      socket = listening
+      let done = DispatchSemaphore(value: 0)
+      acceptorDone = done
+      return done
     }
 
     private func isStopping() -> Bool {
@@ -348,8 +353,13 @@
           HANDLE(bitPattern: UInt(accepted)), DWORD(HANDLE_FLAG_INHERIT), 0)
         return accepted
       #else
-        let accepted = accept4(handle, nil, nil, Int32(SOCK_CLOEXEC.rawValue))
-        return accepted >= 0 ? accepted : nil
+        // `accept4` is not in Swift's Glibc module. The application's children are started with
+        // every descriptor but three closed (ADR 0047, « Processes »), so the moment before
+        // `FD_CLOEXEC` leaks nothing to them.
+        let accepted = Glibc.accept(handle, nil, nil)
+        guard accepted >= 0 else { return nil }
+        _ = fcntl(accepted, F_SETFD, FD_CLOEXEC)
+        return accepted
       #endif
     }
 
