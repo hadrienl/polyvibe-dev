@@ -113,7 +113,10 @@ stays shared.
   what the Mac's types answer for the extensions and media types the application meets: the kind a
   conversation shows, a page, a document, something that launches. An extension it does not list is
   data, as on the Mac. It also refuses what only Windows or Linux would run (`.bat`, `.ps1`, `.lnk`,
-  `.desktop`, `.AppImage`…), and on Linux any executable file whatever its name. It is compiled on
+  `.hta`, `.scr`, `.reg`, `.desktop`, `.AppImage`, `.deb`…). Windows runs by extension and has more
+  of them than any list, so there a file is previewed only when the table lists it as harmless, and
+  never when its name ends in a dot or a space, which Windows drops (`run.exe.` opens `run.exe`).
+  Linux runs by permission: an executable file is refused whatever its name. It is compiled on
   the Mac too, where the same test holds each row to what `LinkRouting`, `AttachmentOpening` and
   `MessageAttachment` answer through UTType.
 - **Processes:** `SystemProcessLivenessProbe` reads `/proc` on Linux where the Mac asks `sysctl`:
@@ -121,11 +124,16 @@ stays shared.
   `/proc/<pid>/exe`, a shell's job groups those of its session. On Windows, `OpenProcess` with
   `GetExitCodeProcess`, `GetProcessTimes` and `QueryFullProcessImageNameW`; Windows has neither
   signals nor process groups, so a group is stopped through the process that leads it, and has no
-  job groups. `ProcessArguments` reads `/proc/<pid>/cmdline` on Linux; on Windows only the process's
+  job groups. Two answers are less firm than the Mac's, and both err on the side that leaves a
+  process alone or asks before resuming: on Linux `btime` moves when the clock is stepped, so a
+  start time recorded before a step of more than a second reads as another process's; on Windows,
+  Fast Startup hibernates rather than restarts, so the boot time may not change across a shutdown.
+  `ProcessArguments` reads `/proc/<pid>/cmdline` on Linux; on Windows only the process's
   own, from `GetCommandLineW`: another's lives in that process's memory, which the Mac's callers
   (the terminal's inspector, coordination) will need read when they are ported.
 - **Opening outside:** on Windows and Linux `ExternalOpening.open` hands the plan it already allowed
-  to an `ExternalOpener` port, installed by the application as it starts: `ShellExecuteW` on
+  to an `ExternalOpener` port, installed by the application as it starts, which opens a page in the
+  default browser named explicitly, as the Mac does: `ShellExecuteW` on
   Windows, `xdg-open` on Linux through `BoundedProcess`, one argument, never a shell. Neither
   implementation is here: the Linux one needs `VibeProcess` (#485), which `VibeApplication` does not
   depend on, and both are installed by the composition outside the Mac, which comes with the
