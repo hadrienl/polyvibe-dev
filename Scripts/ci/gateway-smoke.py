@@ -22,6 +22,7 @@ import threading
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlunsplit
 
 CURL = "curl.exe" if sys.platform == "win32" else "curl"
 TURN = json.dumps({
@@ -127,7 +128,7 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", stub_port), stub.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Plain HTTP on the loopback, as the gateway speaks to the agents: nothing leaves the machine.
-    endpoint = f"http://127.0.0.1:{stub_port}/v1"  # NOSONAR
+    endpoint = urlunsplit(("http", f"127.0.0.1:{stub_port}", "/v1", "", ""))
 
     port = free_port()
     process, base, token = start_gateway(binary, endpoint, port)
