@@ -189,14 +189,18 @@ struct GatewayListenerTests {
         #endif
       }
     }
-    // Nor on IPv6's loopback, which the listener never binds: refused there too, or absent.
-    let ipv6 = try #require(URL(string: "http://[::1]:\(port)/"))
-    do {
-      _ = try await session.data(for: post(ipv6, body: "{}"))
-      Issue.record("the gateway answered on ::1")
-    } catch let error as URLError {
-      #expect(error.code == .cannotConnectToHost, "::1: \(error.code)")
-    }
+    // Nor on IPv6's loopback, which the listener never binds. swift-corelibs-foundation's
+    // URLSession refuses a bracketed address as a bad URL, which would prove nothing: outside the
+    // Mac, the real curl of Scripts/ci/gateway-smoke.py checks ::1.
+    #if canImport(Darwin)
+      let ipv6 = try #require(URL(string: "http://[::1]:\(port)/"))
+      do {
+        _ = try await session.data(for: post(ipv6, body: "{}"))
+        Issue.record("the gateway answered on ::1")
+      } catch let error as URLError {
+        #expect(error.code == .cannotConnectToHost, "::1: \(error.code)")
+      }
+    #endif
   }
 
   @Test("Stopped after serving, its port can be listened on again at once")

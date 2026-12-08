@@ -337,7 +337,8 @@ not change: it keeps `Network.framework`.
   numbers, which outside Apple's platforms is told by `NSNumber.objCType`, there being no
   `CFBoolean`; a connection by every
   other IPv4 address of the machine refused with a reset (`cannotConnectToHost`, not a timeout a
-  firewall could explain), and one to `::1`. On Windows, whose firewall drops what reaches a closed
+  firewall could explain), and on the Mac one to `::1` (swift-corelibs-foundation's URLSession
+  refuses a bracketed address as a bad URL; there `::1` is left to the real curl below). On Windows, whose firewall drops what reaches a closed
   port rather than reset it, such a connection times out on the runner; there a timeout counts only
   while a listener of the same process on every interface answers by the same address; the port listened on again at once after `stop()`,
   having served a connection (on the Mac, after `Network.framework` has cancelled its listener);
