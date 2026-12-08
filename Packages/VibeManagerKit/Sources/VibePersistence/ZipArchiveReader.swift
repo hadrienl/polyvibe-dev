@@ -1,6 +1,9 @@
-import Compression
 import Foundation
 import VibeApplication
+
+#if canImport(Compression)
+  import Compression
+#endif
 
 /// Why an archive was refused, whole.
 public enum ZipArchiveError: Error, Hashable, Sendable {
@@ -199,17 +202,34 @@ public enum ZipArchiveReader {
   /// past what it declared is refused, not allocated.
   static func inflate(_ source: [UInt8], size: Int) throws(ZipArchiveError) -> Data {
     guard size > 0 else { return Data() }
-    var destination = [UInt8](repeating: 0, count: size + 1)
-    let written = destination.withUnsafeMutableBufferPointer { target -> Int in
-      source.withUnsafeBufferPointer { input -> Int in
-        guard let output = target.baseAddress, let compressed = input.baseAddress else { return -1 }
-        return compression_decode_buffer(
-          output, target.count, compressed, input.count, nil, COMPRESSION_ZLIB)
+    #if canImport(Compression)
+      return try compressionInflate(source, size: size)
+    #else
+      guard let output = try? RawInflate.decode(source, limit: size), output.count == size else {
+        throw .unreadable
       }
-    }
-    guard written == size else { throw .unreadable }
-    return Data(destination[0..<size])
+      return Data(output)
+    #endif
   }
+
+  #if canImport(Compression)
+    private static func compressionInflate(_ source: [UInt8], size: Int) throws(ZipArchiveError)
+      -> Data
+    {
+      var destination = [UInt8](repeating: 0, count: size + 1)
+      let written = destination.withUnsafeMutableBufferPointer { target -> Int in
+        source.withUnsafeBufferPointer { input -> Int in
+          guard let output = target.baseAddress, let compressed = input.baseAddress else {
+            return -1
+          }
+          return compression_decode_buffer(
+            output, target.count, compressed, input.count, nil, COMPRESSION_ZLIB)
+        }
+      }
+      guard written == size else { throw .unreadable }
+      return Data(destination[0..<size])
+    }
+  #endif
 
   static func read16(_ bytes: [UInt8], _ offset: Int) -> UInt16 {
     guard offset + 2 <= bytes.count else { return 0 }

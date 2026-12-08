@@ -326,6 +326,10 @@ let package = Package(
       "FileThemeImageStore.swift", "GoogleThemeFonts.swift",
     ]
   }
+  // Its tests read the catalogs as the application does outside the Mac.
+  for target in package.targets where target.name == "VibeLocalizationTesting" {
+    target.dependencies.append("VibeLocalizationCompat")
+  }
   for target in package.targets where target.name == "VibePersistenceTests" {
     target.exclude += [
       "FileThemeImageStoreTests.swift", "GoogleThemeFontsTests.swift", "ProjectIconTests.swift",
