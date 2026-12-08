@@ -158,7 +158,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Claude Code and Codex in nvm
         shell: bash
-        run: Scripts/ci/apt-install.sh curl ca-certificates git xz-utils libsecret-1-dev pkg-config
+        run: |
+          Scripts/ci/apt-install.sh curl ca-certificates git xz-utils libsecret-1-dev pkg-config
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
           curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
