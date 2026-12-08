@@ -103,7 +103,10 @@ stays shared.
 
 - **Hashes:** swift-crypto's `Crypto` (5.1.2, pinned exactly) where `CryptoKit` is missing: the
   same API, the same SHA-256 and HMAC. The manifest declares it outside macOS only, and its pins sit
-  in `Package.resolved` beside the Mac's, which never resolves it and keeps that file as it is.
+  in `Package.resolved` beside the Mac's. The Mac keeps a pin it does not need only while the file's
+  `originHash`, the SHA-256 of `Package.swift`, matches; otherwise it resolves again and drops it.
+  A change to `Package.swift` therefore updates that hash and keeps the pins of Windows and Linux,
+  whose CI resolves with `--force-resolved-versions` and fails without them.
   `VibeApplicationPortableTests` holds a session's pseudonym, a path's hashed component and the
   hooks' fingerprint to literal values, and runs on the three platforms.
 - **File types:** neither Windows nor Linux has UniformTypeIdentifiers. `FileTypeTable` writes down
