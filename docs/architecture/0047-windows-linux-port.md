@@ -57,3 +57,41 @@ writing them as on the Mac.
   catalogs next to it, and runs `VibeLocalizationCompatTests`, on Linux once with
   `LANG=fr_FR.UTF-8` and once with `LANG=en_US.UTF-8`.
 
+## Processes (#485)
+
+`VibeProcess` keeps its API on all three platforms; only the launch and what the kernel is asked
+differ.
+
+- **Linux:** the Mac's code, `posix_spawn` and process groups, with `Glibc`. Two flags have no
+  equivalent there: `POSIX_SPAWN_CLOEXEC_DEFAULT` is replaced by
+  `posix_spawn_file_actions_addclosefrom_np(3)`, and `F_SETNOSIGPIPE` by ignoring `SIGPIPE` in the
+  whole application, once, the first time it writes to a child; every child gets the default back
+  (`POSIX_SPAWN_SETSIGDEF`). The terminal's `forkpty` (#502) must reset it too. `PR_SET_PDEATHSIG`
+  is not used: the Mac does not stop its children when the application crashes either, only at
+  `atexit`. Parents and start times come from `/proc/<pid>/stat`, CPU time from its `utime` and
+  `stime`, memory from `Private_Clean` and `Private_Dirty` of `/proc/self/smaps_rollup`.
+- **Threads:** outside Apple's platforms, libdispatch keeps a global queue to about one thread per
+  core and adds one only slowly when they block. A command blocks three — its wait, its reader, its
+  writer — which held one another up for seconds in CI. On Linux and Windows each blocking piece of
+  work gets a `Thread` of its own; the Mac keeps its global queues.
+- **Windows:** `CreateProcessW` rather than `Foundation.Process`, which can neither keep a child from
+  running before it is in a job nor restrict the handles it inherits. A child is created suspended,
+  put in a Job Object of its own with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, registered with
+  `ChildProcessGroupGuard`, then resumed. The job stands for the process group: stopping a command is
+  `TerminateJobObject`, at once, without the grace period, since Windows has no `SIGTERM` for a
+  process without a window; the guard holds the only handle to each job, so closing it — when the
+  command is reaped, at `atexit`, or when the application crashes — kills whatever is left in it.
+  A streaming child's leftovers go when it is reaped, where the Mac leaves them to their group, and
+  no process may break away from its job: a daemon a command starts does not outlive it. A stopped
+  child reports `.exited(1)`, never `.signalled`. The process handle stays open until the child is
+  unregistered, so that its number cannot go to another child whose job would then be closed.
+  Inherited handles are restricted to the three given (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), the
+  child gets no window (`CREATE_NO_WINDOW`), and the arguments are quoted the way the C runtime
+  reads them back. Parents come from a Toolhelp snapshot, start and CPU times from
+  `GetProcessTimes`, memory from `PrivateUsage`. `pid_t` is declared there as an `Int32`.
+- **Tests:** `BoundedProcessTests` and `StreamingProcessTests` run on the Mac and Linux;
+  `WindowsProcessTests` checks the same behaviour with `cmd`, `find`, `ping` and PowerShell, which
+  stands for `sh` there; `SIGKILL` and inherited descriptors have no equivalent test on Windows.
+  The CI runs `swift test --filter VibeProcessTests` on both, the Linux container with `--init`:
+  without an init that reaps them, the killed grandchildren stay zombies, which `kill(-group, 0)`
+  still counts.

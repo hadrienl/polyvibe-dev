@@ -1,5 +1,10 @@
-import Darwin
 import Foundation
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 /// A child that runs for as long as its caller wants and talks through its standard input and
 /// output: a bridge to a simulator or an emulator (#480), an aside's agent (#677).
@@ -7,7 +12,8 @@ import Foundation
 /// Launched as `BoundedProcess` launches: a process group of its own, no descriptor but its three,
 /// default signal dispositions, an explicit environment, standard error on `/dev/null` unless
 /// `error` is asked for. It has no timeout: `stop()` ends it, as does the application's exit through
-/// `ChildProcessGroupGuard`, and a bridge leaves by itself once its input closes.
+/// `ChildProcessGroupGuard`, and a bridge leaves by itself once its input closes. On Windows, its
+/// Job Object stands for the group (#485).
 public final class StreamingProcess: @unchecked Sendable {
   /// What the child reads. A write once it has left fails, and never raises `SIGPIPE`.
   public let input: FileHandle
@@ -28,55 +34,41 @@ public final class StreamingProcess: @unchecked Sendable {
     capturesError: Bool = false,
     terminationGrace: Duration = .seconds(1)
   ) throws {
-    var input: [Int32] = [-1, -1]
-    var output: [Int32] = [-1, -1]
-    var error: [Int32] = []
-    guard pipe(&input) == 0 else { throw BoundedProcessError.launchFailed(code: errno) }
-    guard pipe(&output) == 0 else {
-      let code = errno
-      for descriptor in input { close(descriptor) }
-      throw BoundedProcessError.launchFailed(code: code)
-    }
-    if capturesError {
-      error = [-1, -1]
-      guard pipe(&error) == 0 else {
-        let code = errno
-        for descriptor in input + output { close(descriptor) }
-        throw BoundedProcessError.launchFailed(code: code)
-      }
-    }
-    for descriptor in input + output + error {
-      _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
-    }
-    _ = fcntl(input[1], F_SETNOSIGPIPE, 1)
+    let pipes = try Pipes.make(capturesError ? 3 : 2)
+    let input = pipes[0]
+    let output = pipes[1]
+    let error = pipes.count > 2 ? pipes[2] : nil
+    Pipes.preventBrokenPipeSignal(input.write)
+    let child: SpawnedChild
     do {
-      processIdentifier = try BoundedProcess.spawn(
+      // Registered with `ChildProcessGroupGuard` until it is reaped, whenever that is.
+      child = try BoundedProcess.spawn(
         path: executablePath, arguments: arguments, environment: environment,
-        workingDirectoryPath: workingDirectoryPath, input: input[0], output: output[1],
-        error: error.last)
+        workingDirectoryPath: workingDirectoryPath, input: input.read, output: output.write,
+        error: error?.write)
     } catch let failure {
-      for descriptor in input + output + error { close(descriptor) }
+      Pipes.close(pipes)
       throw failure
     }
-    close(input[0])
-    close(output[1])
-    if let written = error.last { close(written) }
-    self.input = FileHandle(fileDescriptor: input[1], closeOnDealloc: true)
-    self.output = FileHandle(fileDescriptor: output[0], closeOnDealloc: true)
-    self.error = error.first.map { FileHandle(fileDescriptor: $0, closeOnDealloc: true) }
+    Pipes.closeEnd(input.read)
+    Pipes.closeEnd(output.write)
+    if let error { Pipes.closeEnd(error.write) }
+    self.input = Pipes.fileHandle(input.write)
+    self.output = Pipes.fileHandle(output.read)
+    self.error = error.map { Pipes.fileHandle($0.read) }
+    processIdentifier = child.processIdentifier
     grace =
       Double(terminationGrace.components.seconds)
       + Double(terminationGrace.components.attoseconds) / 1e18
 
-    // The child leads its group, registered until it is reaped, whenever that is.
+    // The child leads its group.
     let group = processIdentifier
     let exit = exit
-    ChildProcessGroupGuard.register(group)
-    DispatchQueue.global(qos: .utility).async {
-      var status: Int32 = 0
-      while waitpid(group, &status, 0) == -1, errno == EINTR {}
+    BlockingWork.start(.utility) {
+      _ = BoundedProcess.waitForExit(child)
       exit.markReaped()
       ChildProcessGroupGuard.unregister(group)
+      BoundedProcess.release(child)
     }
   }
 
@@ -94,7 +86,7 @@ public final class StreamingProcess: @unchecked Sendable {
     let group = processIdentifier
     let grace = grace
     let exit = exit
-    DispatchQueue.global(qos: .utility).async {
+    BlockingWork.start(.utility) {
       // Once reaped, the number may already be another group's.
       guard !exit.isReaped else { return }
       BoundedProcess.terminateGroup(group, grace: grace)

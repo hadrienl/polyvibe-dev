@@ -29,7 +29,7 @@ jobs:
         include:
           - { target: VibeDomain, required: true }
           - { target: VibeApplication, required: false }
-          - { target: VibeProcess, required: false }
+          - { target: VibeProcess, required: true }
           - { target: VibePersistence, required: false }
           - { target: VibeGit, required: false }
           - { target: VibeAgents, required: false }
@@ -83,10 +83,33 @@ jobs:
         env:
           LANG: fr_FR.UTF-8
           VIBE_EXPECTED_LANGUAGE: fr
-        run: swift test --skip-build --force-resolved-versions --build-system native
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeLocalizationCompatTests
       - name: Test in English
         working-directory: Packages/VibeManagerKit
         env:
           LANG: en_US.UTF-8
           VIBE_EXPECTED_LANGUAGE: en
-        run: swift test --skip-build --force-resolved-versions --build-system native
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeLocalizationCompatTests
+
+  # VibeProcess's tests (#485): child processes, their groups, output bounds and timeouts.
+  process-tests:
+    name: VibeProcessTests
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      # An init as pid 1, as on a desktop: it reaps the grandchildren the tests orphan and kill.
+      # Without it they stay zombies, which a process group still counts.
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The test product alone: `swift test` would also build every module declared, ported or not.
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests

@@ -29,6 +29,17 @@ session: these commands have no terminal and must not acquire one), `POSIX_SPAWN
 standard input on `/dev/null` unless the caller hands it one, and at most 1 MiB kept from each output stream unless the caller
 asks for another bound. It is registered with `ChildProcessGroupGuard` while it may run.
 
+Linux launches the same way, `POSIX_SPAWN_CLOEXEC_DEFAULT` excepted: it has none, and
+`posix_spawn_file_actions_addclosefrom_np(3)` closes every other descriptor instead. A pipe there
+cannot refuse `SIGPIPE`: the application ignores it once it first writes to a child, and every child
+gets the default back. Windows has no process group (#485): `BoundedProcess+Windows.swift` creates
+the child suspended with `CreateProcessW`, puts it in a Job Object of its own with
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and only then resumes it; it inherits its three handles and no
+other (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), gets no window and exactly the environment given.
+Stopping it is `TerminateJobObject`, at once, the whole tree with it: Windows has no `SIGTERM` for a
+process without a window. `ChildProcessGroupGuard` holds the only handle to each job, so the tree
+goes when its command is reaped, and with the application, even one that crashes.
+
 | Caller of `BoundedProcess` | Command | Environment | Timeout | Output kept |
 |---|---|---|---|---|
 | `AgentAvailabilityProbe`, through `SystemProcessProbe` | `<agent> --version` | `AgentEnvironmentPolicy` | 5 s, retried once at 10 s | 64 KiB |
