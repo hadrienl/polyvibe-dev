@@ -1,6 +1,9 @@
-import Darwin
 import Foundation
 import VibeDomain
+
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
 
 /// The gateway as a program: what `Polyvibe --endpoint-gateway <directory>` runs (#107).
 ///
@@ -25,25 +28,22 @@ public enum EndpointGatewayService {
     idleChecksBeforeExit: Int = 2
   ) async throws -> Outcome {
     try location.prepare()
-    let lock = open(location.lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-    guard lock >= 0 else { return .alreadyRunning }
-    // The application checks the lock by taking it for an instant: a few more tries tell that
-    // from a gateway already running.
-    var locked = flock(lock, LOCK_EX | LOCK_NB) == 0
-    for _ in 0..<20 where !locked {
-      try await Task.sleep(for: .milliseconds(25))
-      locked = flock(lock, LOCK_EX | LOCK_NB) == 0
-    }
-    guard locked else {
-      close(lock)
+    guard let lock = GatewayLock(url: location.lockURL, create: true) else {
       return .alreadyRunning
     }
+    // The application checks the lock by taking it for an instant: a few more tries tell that
+    // from a gateway already running.
+    var locked = lock.tryLock() == .locked
+    for _ in 0..<20 where !locked {
+      try await Task.sleep(for: .milliseconds(25))
+      locked = lock.tryLock() == .locked
+    }
+    guard locked else { return .alreadyRunning }
     // What a gateway that crashed left behind names a port that may be anyone's by now.
     try? FileManager.default.removeItem(at: location.stateURL)
     defer {
       try? FileManager.default.removeItem(at: location.stateURL)
-      flock(lock, LOCK_UN)
-      close(lock)
+      lock.unlock()
     }
     let journal = GatewayStepJournal(
       directory: location.directory, session: { await router.session(for: $0) })
@@ -51,7 +51,7 @@ public enum EndpointGatewayService {
     let (server, port) = try await listen(
       preferring: GatewayState.read(location.stateURL)?.port, gateway: gateway)
     defer { server.stop() }
-    try GatewayState(processIdentifier: getpid(), port: port).write(to: location.stateURL)
+    try GatewayState(processIdentifier: ProcessInfo.processInfo.processIdentifier, port: port).write(to: location.stateURL)
 
     var idleChecks = 0
     while true {
@@ -105,12 +105,16 @@ public actor EndpointGatewayController {
   /// Whether a gateway runs for this folder: its lock is held. Not its process number, which a
   /// gateway that crashed leaves behind in `gateway.json` for another process to be given.
   public static func isRunning(at location: GatewayLocation) -> Bool {
-    let lock = open(location.lockURL.path, O_RDWR | O_CLOEXEC)
-    guard lock >= 0 else { return false }
-    defer { close(lock) }
-    guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }
-    flock(lock, LOCK_UN)
-    return false
+    guard let lock = GatewayLock(url: location.lockURL, create: false) else { return false }
+    switch lock.tryLock() {
+    case .locked:
+      lock.unlock()
+      return false
+    case .heldElsewhere:
+      return true
+    case .failed:
+      return false
+    }
   }
 
   public enum ControlError: Error, Equatable {

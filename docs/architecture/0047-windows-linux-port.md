@@ -283,3 +283,68 @@ behaviour does not change.
   menu hands an application; by `npm install -g` on Windows, `%APPDATA%\npm` taken out of `Path` —
   and reads their version through their `.cmd`. `BatchFileCommandLineTests` sends hostile arguments
   through a shim npm itself wrote, to node.
+
+## Endpoints gateway (#489)
+
+`VibeEndpoints`, the local gateway between the agents and the model endpoints, runs on all three
+platforms; its HTTP parser, its translations and its streaming are shared. The Mac's behaviour does
+not change: it keeps `Network.framework`.
+
+- **Listener:** `GatewayHTTPServer` takes its connections from a `GatewayListener` (start, stop)
+  and reads and writes them through a `GatewayChannel` (receive, send, finish, cancel, and a
+  failure signal that cancels the turn). The Mac's is `NetworkGatewayListener`, the code it had.
+  Windows and Linux share `SocketGatewayListener`: Winsock and BSD sockets differ in a dozen calls
+  only (`GatewaySocket`), so the ticket's `WinsockGatewayListener` and `PosixGatewayListener` are one
+  type rather than two copies.
+- **Loopback only:** the socket is bound to `127.0.0.1`, never to every interface, and not
+  inherited by child processes: `SOCK_CLOEXEC`, and `FD_CLOEXEC` on each accepted socket, since
+  `accept4` is not in Swift's Glibc module; `WSA_FLAG_NO_HANDLE_INHERIT`, and
+  `HANDLE_FLAG_INHERIT` cleared on each accepted socket. On Windows `SO_EXCLUSIVEADDRUSE`: with
+  `SO_REUSEADDR`, which means something else there, another program could bind the same port and
+  take the connections. On Linux `SO_REUSEADDR`, as `allowLocalEndpointReuse` on the Mac: the port
+  can be listened on again while the connections it served are in `TIME_WAIT`; Linux never lets two
+  sockets listen on one port with it.
+- **Threads:** one thread accepts, polling every 50 ms (`poll`, `WSAPoll`) so that `stop()` closes
+  the socket from that thread, never under a blocked `accept`, and returns once it is closed: the
+  port is free when `stop()` returns. Each connection gets a thread of its own, which runs its
+  reads and writes in order with blocking calls (libdispatch adds threads only slowly when they
+  block, as in « Processes »); a harness that reads slowly holds that thread, which slows the
+  reading of the endpoint, as on the Mac.
+- **Bounds, beyond the Mac's:** at most 256 connections at once, a further one closed as soon as
+  accepted; a request is dropped once it has taken 120 s to arrive, or a read
+  waited that long (`SO_RCVTIMEO`), so a client that trickles bytes does not keep its thread; an
+  `accept` that fails — descriptors run out — waits a tick before the next, rather than spin; writes have no time
+  limit, as on the Mac. On every platform, the Mac included, the bytes buffered before a request
+  parses are capped at 72 MiB (64 MiB of body and its framing) and answered 413: chunk extensions
+  without end grew the buffer without bound before.
+- **End of a connection:** the answer ends with `shutdown` of the sending side, then up to a
+  second, and up to 1 MiB, of the harness's bytes are read and dropped before closing: a socket
+  closed with unread bytes resets the connection, which may drop the end of the answer. A write
+  that fails — the harness gone — cancels the turn, as the Mac's connection does when it fails;
+  a harness that closes while the gateway waits for the endpoint is seen at the next write, on the
+  Mac as elsewhere. `TCP_NODELAY` is set on accepted sockets: a stream is made of small writes.
+- **The service:** `gateway.lock` is held with `flock` on the Mac and Linux and `LockFileEx` on
+  Windows (`GatewayLock`), the process number comes from `ProcessInfo`, and `routes.json` replaces
+  its previous version by `MoveFileExW` on Windows (tried again a few times when a reader or an
+  antivirus holds a file a moment), where swift-corelibs-foundation does not
+  implement `replaceItemAt` at all, and by `rename` on Linux, where it replaces only a file that
+  exists (#487 had seen only the latter).
+  On Windows the gateway's folder keeps the ACL it inherits from the user's profile; the
+  owner-only ACL of the data folder is #488's.
+- **Tests:** `VibeEndpointsTests` runs on the three platforms, none skipped. `GatewayListenerTests`
+  checks on each one, through the real listener: a stream answered whole; each piece of an answer
+  received before the next is written; JSON booleans read as booleans and small integers as
+  numbers, which outside Apple's platforms is told by `NSNumber.objCType`, there being no
+  `CFBoolean`; a connection by every
+  other IPv4 address of the machine refused with a reset (`cannotConnectToHost`, not a timeout a
+  firewall could explain), and on the Mac one to `::1` (swift-corelibs-foundation's URLSession
+  refuses a bracketed address as a bad URL; there `::1` is left to the real curl below). On Windows, whose firewall drops what reaches a closed
+  port rather than reset it, such a connection times out on the runner; there a timeout counts only
+  while a listener of the same process on every interface answers by the same address; the port listened on again at once after `stop()`,
+  having served a connection (on the Mac, after `Network.framework` has cancelled its listener);
+  two listeners never on one port; a harness gone cancelling its turn. The CI then builds
+  `vibe-gateway` (`vibe-gateway.exe`) and runs `Scripts/ci/gateway-smoke.py`: the gateway started
+  for real in front of `stub-model-api.py` as a Responses endpoint, the system's `curl`
+  receiving the Messages stream it translates, curl refused (exit 7) by the runner's other address
+  — or, on Windows, timed out (28) while a listener on every interface answers there — and by
+  `::1`, and the gateway killed then started again on the same port at once.

@@ -79,13 +79,23 @@ public enum JSONValue: Hashable, Sendable {
     return output
   }
 
+  private static func isBoolean(_ number: NSNumber) -> Bool {
+    #if canImport(Darwin)
+      CFGetTypeID(number) == CFBooleanGetTypeID()
+    #else
+      // swift-corelibs-foundation has no CFBoolean to compare with: a boolean is the number whose
+      // type is `c`, which `JSONSerialization` gives nothing else (#489).
+      String(cString: number.objCType) == "c"
+    #endif
+  }
+
   private init(foundation object: Any) throws {
     switch object {
     case is NSNull:
       self = .null
     case let number as NSNumber:
       // `JSONSerialization` gives booleans as `NSNumber` too; only their type tells them apart.
-      if CFGetTypeID(number) == CFBooleanGetTypeID() {
+      if Self.isBoolean(number) {
         self = .bool(number.boolValue)
       } else {
         self = .number(number.doubleValue)

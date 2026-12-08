@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 /// A request from the gateway to an endpoint.
 public struct EndpointHTTPRequest: Sendable {
   public var url: URL

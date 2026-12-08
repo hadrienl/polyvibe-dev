@@ -1,5 +1,4 @@
 import Foundation
-import Network
 
 /// A request a harness sent to the gateway.
 public struct GatewayHTTPRequest: Sendable {
@@ -52,6 +51,9 @@ extension GatewayResponseWriter {
 /// length or its chunks, and an answer that may stream until the connection closes. The two CLIs
 /// it serves send nothing else. Anything that does not parse closes the connection; nothing is
 /// ever logged of what went through, which carries prompts and code.
+///
+/// It listens on `127.0.0.1` only, through `Network.framework` on the Mac and sockets on Windows
+/// and Linux (`GatewayListener`, #489); the HTTP is the same everywhere.
 public final class GatewayHTTPServer: Sendable {
   public enum ServerError: Error, Equatable {
     case couldNotListen(String)
@@ -61,195 +63,31 @@ public final class GatewayHTTPServer: Sendable {
   /// megabytes, images included, far below it.
   static let maximumRequestBytes = 64 * 1_024 * 1_024
 
-  private let listener: NWListener
+  private let listener: any GatewayListener
   private let handler: any GatewayRequestHandling
-  private let queue = DispatchQueue(label: "com.hadrienl.VibeManager.gateway.server")
 
   /// Listens on `127.0.0.1:port`; port 0 lets the system choose.
   public init(port: UInt16, handler: any GatewayRequestHandling) throws {
-    let parameters = NWParameters.tcp
-    parameters.allowLocalEndpointReuse = true
-    parameters.acceptLocalOnly = true
-    parameters.requiredLocalEndpoint = NWEndpoint.hostPort(
-      host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port) ?? .any)
-    do {
-      listener = try NWListener(using: parameters)
-    } catch {
-      throw ServerError.couldNotListen(String(describing: error))
-    }
+    #if canImport(Network)
+      listener = try NetworkGatewayListener(port: port)
+    #else
+      listener = SocketGatewayListener(port: port)
+    #endif
     self.handler = handler
   }
 
   /// Starts listening and returns the port actually bound.
   public func start() async throws -> UInt16 {
-    let listener = self.listener
     let handler = self.handler
-    let queue = self.queue
-    listener.newConnectionHandler = { connection in
-      GatewayConnection(connection: connection, handler: handler, queue: queue).run()
-    }
-    return try await withCheckedThrowingContinuation { continuation in
-      let resumed = ResumeOnce(continuation)
-      listener.stateUpdateHandler = { state in
-        switch state {
-        case .ready:
-          resumed.resume(returning: listener.port?.rawValue ?? 0)
-        case .failed(let error):
-          resumed.resume(throwing: ServerError.couldNotListen(String(describing: error)))
-        case .cancelled:
-          resumed.resume(throwing: ServerError.couldNotListen("cancelled"))
-        default:
-          break
-        }
-      }
-      listener.start(queue: queue)
+    return try await listener.start { channel in
+      GatewayConnection.serve(channel, handler: handler)
     }
   }
 
+  /// Stops listening. On Windows and Linux the port is free again when it returns; on the Mac, as
+  /// soon as `Network.framework` has cancelled the listener.
   public func stop() {
-    listener.cancel()
-  }
-}
-
-private final class ResumeOnce: @unchecked Sendable {
-  private let lock = NSLock()
-  private var continuation: CheckedContinuation<UInt16, any Error>?
-
-  init(_ continuation: CheckedContinuation<UInt16, any Error>) {
-    self.continuation = continuation
-  }
-
-  func resume(returning value: UInt16) {
-    take()?.resume(returning: value)
-  }
-
-  func resume(throwing error: any Error) {
-    take()?.resume(throwing: error)
-  }
-
-  private func take() -> CheckedContinuation<UInt16, any Error>? {
-    lock.lock()
-    defer { lock.unlock() }
-    let taken = continuation
-    continuation = nil
-    return taken
-  }
-}
-
-/// One connection: its request read, handed to the handler, its answer written, then closed.
-private final class GatewayConnection: @unchecked Sendable {
-  private let connection: NWConnection
-  private let handler: any GatewayRequestHandling
-  private let queue: DispatchQueue
-  // Only touched from `queue`.
-  private var buffer = Data()
-  private var handling: Task<Void, Never>?
-
-  init(connection: NWConnection, handler: any GatewayRequestHandling, queue: DispatchQueue) {
-    self.connection = connection
-    self.handler = handler
-    self.queue = queue
-  }
-
-  func run() {
-    // A harness that goes away — Escape in Claude Code, its own timeout — cancels the turn it
-    // asked for: the gateway stops reading the endpoint, and stops paying for its tokens.
-    connection.stateUpdateHandler = { [self] state in
-      switch state {
-      case .failed, .cancelled: handling?.cancel()
-      default: break
-      }
-    }
-    connection.start(queue: queue)
-    receive()
-  }
-
-  private func receive() {
-    connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1_024) {
-      [self] data, _, isComplete, error in
-      if let data { buffer.append(data) }
-      switch HTTPRequestParser.parse(buffer) {
-      case .complete(let request):
-        let writer = ConnectionWriter(connection: connection)
-        let handler = self.handler
-        handling = Task {
-          await handler.handle(request, writer: writer)
-          await writer.finish()
-        }
-      case .invalid:
-        reject(status: 400)
-      case .tooLarge:
-        reject(status: 413)
-      case .incomplete:
-        if error != nil || isComplete {
-          connection.cancel()
-        } else {
-          receive()
-        }
-      }
-    }
-  }
-
-  private func reject(status: Int) {
-    let head =
-      "HTTP/1.1 \(status) \(HTTPStatus.reason(status))\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-    connection.send(
-      content: Data(head.utf8), contentContext: .finalMessage, isComplete: true,
-      completion: .contentProcessed { [connection] _ in connection.cancel() })
-  }
-}
-
-/// Writes an answer on a connection, waiting for each piece to be handed to the network: a harness
-/// that reads slowly slows the gateway, which slows its reading of the endpoint, rather than
-/// letting an answer pile up in memory.
-private actor ConnectionWriter: GatewayResponseWriter {
-  private let connection: NWConnection
-  private var started = false
-  private var finished = false
-
-  init(connection: NWConnection) {
-    self.connection = connection
-  }
-
-  func start(status: Int, headers: [String: String]) async {
-    guard !started else { return }
-    started = true
-    var head = "HTTP/1.1 \(status) \(HTTPStatus.reason(status))\r\n"
-    var headers = headers
-    headers["connection"] = "close"
-    for (name, value) in headers.sorted(by: { $0.key < $1.key }) {
-      head += "\(name): \(value)\r\n"
-    }
-    head += "\r\n"
-    await send(Data(head.utf8))
-  }
-
-  func write(_ data: Data) async {
-    guard !finished, !data.isEmpty else { return }
-    if !started { await start(status: 200, headers: [:]) }
-    await send(data)
-  }
-
-  func finish() async {
-    guard !finished else { return }
-    if !started { await start(status: 500, headers: ["content-length": "0"]) }
-    finished = true
-    let connection = self.connection
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-      connection.send(
-        content: nil, contentContext: .finalMessage, isComplete: true,
-        completion: .contentProcessed { _ in
-          connection.cancel()
-          continuation.resume()
-        })
-    }
-  }
-
-  private func send(_ data: Data) async {
-    let connection = self.connection
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-      connection.send(content: data, completion: .contentProcessed { _ in continuation.resume() })
-    }
+    listener.stop()
   }
 }
 
