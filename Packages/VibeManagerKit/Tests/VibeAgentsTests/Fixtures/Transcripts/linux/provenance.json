@@ -1,0 +1,19 @@
+{
+  "recordedAt": "2026-12-08T02:08:29+00:00",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "system": "Linux",
+  "claudeCode": "2.1.337 (Claude Code)",
+  "codex": "codex-cli 0.174.0",
+  "projectPath": "/tmp/vibe-transcripts-yky2zn9t/vibe project.é",
+  "writtenFile": "/tmp/vibe-transcripts-yky2zn9t/vibe project.é/hello.txt",
+  "writtenFileExists": true,
+  "claudeProjectFolders": [
+    "-tmp-vibe-transcripts-yky2zn9t-vibe-project--"
+  ],
+  "codexRollouts": [
+    "2026/12/08/rollout-2026-12-08T02-08-27-01a25368-d134-7621-aa53-142ae6b37217.jsonl"
+  ],
+  "model": "stub: Scripts/ci/stub-model-api.py",
+  "runner": "GitHub Actions 1000007008",
+  "run": "https://github.com/hadrienl/polyvibe-dev/actions/runs/47968111320"
+}

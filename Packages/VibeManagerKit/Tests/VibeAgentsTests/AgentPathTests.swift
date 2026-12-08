@@ -36,6 +36,39 @@ struct AgentPathTests {
     #endif
   }
 
+  @Test("A name with a separator or a parent folder is no plain name")
+  func plainNames() {
+    #expect(AgentPath.isPlainName("019a-thread"))
+    #expect(!AgentPath.isPlainName("a/b"))
+    #expect(!AgentPath.isPlainName(".."))
+    #if os(Windows)
+      #expect(!AgentPath.isPlainName(#"a\b"#))
+      #expect(!AgentPath.isPlainName("C:x"))
+    #endif
+  }
+
+  @Test("A folder is written in Claude Code's permission rules as it matches it")
+  func permissionRules() {
+    #if os(Windows)
+      #expect(AgentPath.permissionRulePath(#"C:\Users\me\x"#) == "/c/Users/me/x")
+      #expect(ClaudeCodeArgumentBuilder.readRule(for: #"D:\work\"#) == "Read(//d/work/**)")
+    #else
+      #expect(ClaudeCodeArgumentBuilder.readRule(for: "/Users/me/x/") == "Read(//Users/me/x/**)")
+    #endif
+  }
+
+  #if os(Windows)
+    @Test("Codex's working folder is read out of a line, escaped once or twice")
+    func codexWindowsDirectory() {
+      var state = AgentTranscriptReader.FileProgress()
+      AgentTranscriptReader.readCodex(
+        line: Data(#"{"payload":{"cwd":"C:\\Users\\me\\app"}}"#.utf8), into: &state)
+      AgentTranscriptReader.readCodex(
+        line: Data(#"{"arguments":"{\"workdir\":\"D:\\\\w\\\\x\"}"}"#.utf8), into: &state)
+      #expect(state.activity.workingDirectories == [#"C:\Users\me\app"#, #"D:\w\x"#])
+    }
+  #endif
+
   #if os(Linux)
     @Test("Without SHELL, the login shell is the account's own, from the user database")
     func linuxLoginShell() {
