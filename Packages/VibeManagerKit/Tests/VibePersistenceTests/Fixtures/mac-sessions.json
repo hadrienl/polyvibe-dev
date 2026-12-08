@@ -1,0 +1,119 @@
+{
+  "savedAt" : "2026-12-08T03:46:42.977Z",
+  "schemaVersion" : 11,
+  "sessions" : [
+    {
+      "agent" : {
+        "modelID" : "gpt-5",
+        "providerID" : "codex"
+      },
+      "agentHistory" : [
+
+      ],
+      "appearance" : {
+        "colorHex" : "#5E5CE6",
+        "symbolName" : "terminal"
+      },
+      "id" : "0B7D9E44-2F61-4E8B-A3C5-7E9F1D2C3B4A",
+      "initialPrompt" : "",
+      "lifecycle" : {
+        "archivedAt" : "2026-09-21T15:13:20.000Z",
+        "closedAt" : "2026-09-21T15:13:20.000Z",
+        "createdAt" : "2026-09-21T14:13:20.000Z",
+        "startedAt" : "2026-09-21T14:13:20.000Z",
+        "status" : "archived",
+        "updatedAt" : "2026-09-21T15:13:20.000Z"
+      },
+      "name" : "Ancienne session",
+      "notes" : "Une note écrite à la main.",
+      "rank" : 0,
+      "repositories" : [
+
+      ],
+      "statusHistory" : [
+        {
+          "cause" : "reconstructed",
+          "date" : "2026-09-21T14:13:20.000Z",
+          "to" : "todo"
+        },
+        {
+          "cause" : "reconstructed",
+          "date" : "2026-09-21T14:13:20.000Z",
+          "from" : "todo",
+          "to" : "doing"
+        },
+        {
+          "cause" : "reconstructed",
+          "date" : "2026-09-21T15:13:20.000Z",
+          "from" : "doing",
+          "to" : "done"
+        },
+        {
+          "cause" : "reconstructed",
+          "date" : "2026-09-21T15:13:20.000Z",
+          "from" : "done",
+          "to" : "archived"
+        }
+      ],
+      "taskStatus" : "archived"
+    },
+    {
+      "agent" : {
+        "effort" : "high",
+        "modelID" : "claude-opus-5-5",
+        "providerID" : "claude",
+        "resumeIdentifier" : "conversation-488"
+      },
+      "agentHistory" : [
+
+      ],
+      "appearance" : {
+        "colorHex" : "#FF9500",
+        "symbolName" : "externaldrive.fill"
+      },
+      "id" : "6F1C2E1A-6B0A-4C35-9C1E-0D0F5A1B2C3D",
+      "initialPrompt" : "Port VibePersistence to Windows and Linux.\nKeep the Mac's format.",
+      "lifecycle" : {
+        "createdAt" : "2026-09-21T14:13:20.000Z",
+        "startedAt" : "2026-09-21T14:13:20.000Z",
+        "status" : "active",
+        "updatedAt" : "2026-09-21T15:13:20.000Z"
+      },
+      "name" : "Persistance hors Mac — données, droits, secrets 🗝️",
+      "rank" : -1,
+      "repositories" : [
+        {
+          "git" : {
+            "branchName" : "feat/488-persistence-outside-mac",
+            "capturedAt" : "2026-09-21T15:13:20.000Z",
+            "headRevision" : "ec973148",
+            "isDirty" : true,
+            "repositoryRootPath" : "/Users/someone/Projects/polyvibe",
+            "worktreePath" : "/Users/someone/Projects/polyvibe/.claude/worktrees/feat-488"
+          },
+          "id" : "DF664E6F-00BB-4A3A-B590-8A19729E64EB",
+          "path" : "/Users/someone/Projects/polyvibe"
+        }
+      ],
+      "statusHistory" : [
+        {
+          "cause" : "reconstructed",
+          "date" : "2026-09-21T14:13:20.000Z",
+          "to" : "todo"
+        },
+        {
+          "cause" : "reconstructed",
+          "date" : "2026-09-21T14:13:20.000Z",
+          "from" : "todo",
+          "to" : "doing"
+        }
+      ],
+      "taskStatus" : "doing",
+      "template" : {
+        "id" : "implement",
+        "name" : "Implement",
+        "revision" : "3"
+      }
+    }
+  ]
+}

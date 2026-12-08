@@ -11,7 +11,7 @@ enum MacSessionFixture {
   static let sessions: [WorkSession] = {
     let created = Date(timeIntervalSince1970: 1_790_000_000)
     let updated = Date(timeIntervalSince1970: 1_790_003_600)
-    let running = WorkSession(
+    var running = WorkSession(
       id: SessionID(rawValue: uuid("6F1C2E1A-6B0A-4C35-9C1E-0D0F5A1B2C3D")),
       name: "Persistance hors Mac — données, droits, secrets 🗝️",
       initialPrompt: "Port VibePersistence to Windows and Linux.\nKeep the Mac's format.",
@@ -51,6 +51,8 @@ enum MacSessionFixture {
       startedAt: created,
       legacyNotes: "Une note écrite à la main."
     )
+    // The store gives a new session the place above the others: written last, it comes first.
+    running.rank = -1
     return [running, archived]
   }()
 
