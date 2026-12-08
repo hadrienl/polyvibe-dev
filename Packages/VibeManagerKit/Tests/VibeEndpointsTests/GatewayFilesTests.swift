@@ -94,12 +94,18 @@ struct GatewayFilesTests {
     try location.prepare()
     #expect(!EndpointGatewayController.isRunning(at: location))
     // A state left by a gateway that crashed, naming a process that is alive: not running.
-    try GatewayState(processIdentifier: getpid(), port: 1).write(to: location.stateURL)
+    try GatewayState(processIdentifier: ProcessInfo.processInfo.processIdentifier, port: 1)
+      .write(to: location.stateURL)
     #expect(!EndpointGatewayController.isRunning(at: location))
-    let lock = open(location.lockURL.path, O_CREAT | O_RDWR, 0o600)
-    defer { close(lock) }
-    #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+    // The gateway's own lock: `flock` on the Mac and Linux, `LockFileEx` on Windows (#489).
+    guard let lock = GatewayLock(url: location.lockURL, create: true) else {
+      Issue.record("the lock file does not open")
+      return
+    }
+    #expect(lock.tryLock() == .locked)
     #expect(EndpointGatewayController.isRunning(at: location))
+    lock.unlock()
+    #expect(!EndpointGatewayController.isRunning(at: location))
   }
 
   @Test("Tokens are 256 random bits")
