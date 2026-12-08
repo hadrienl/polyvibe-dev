@@ -1,0 +1,152 @@
+"""The gateway as a user meets it, on a real machine (#489): `vibe-gateway` started for real, and
+the system's own `curl` in front of it.
+
+    python3 Scripts/ci/gateway-smoke.py <path to vibe-gateway>
+
+Behind the gateway, `stub-model-api.py` stands for a Responses endpoint on 127.0.0.1: no account,
+no secret. It checks, and fails on the first that does not hold:
+
+1. `curl` receives a Messages stream, translated from the stub's Responses stream, as Claude Code
+   would, with `--no-buffer`, its events as they arrive;
+2. a connection to the gateway's port by another address of this machine — the one another machine
+   would reach it by — is refused (curl exit code 7), as is one to `::1`;
+3. the gateway killed, a new one listens on the same port at once, and serves.
+"""
+
+import importlib.util
+import json
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+CURL = "curl.exe" if sys.platform == "win32" else "curl"
+TURN = json.dumps({
+    "model": "claude-sonnet",
+    "max_tokens": 64,
+    "stream": True,
+    "messages": [{"role": "user", "content": "Say hello."}],
+})
+
+
+def fail(message):
+    print(f"FAIL: {message}", flush=True)
+    sys.exit(1)
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def outward_address():
+    """This machine's address on its network: a UDP socket 'connected' sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("192.0.2.1", 9))
+        address = probe.getsockname()[0]
+    if address.startswith("127.") or address == "0.0.0.0":
+        fail(f"no address but the loopback ({address})")
+    return address
+
+
+def start_gateway(binary, endpoint, port):
+    process = subprocess.Popen(
+        [binary, "--base-url", endpoint, "--protocol", "responses", "--model", "stub-model",
+         "--no-auth", "--port", str(port)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    line = process.stdout.readline().strip()
+    if not line.startswith("ANTHROPIC_BASE_URL="):
+        process.kill()
+        fail(f"the gateway did not start on port {port}: {line!r} {process.stderr.read()!r}")
+    fields = dict(part.split("=", 1) for part in line.split())
+    return process, fields["ANTHROPIC_BASE_URL"], fields["ANTHROPIC_AUTH_TOKEN"]
+
+
+def stream(base, token):
+    """The turn through curl, its lines with the time each arrived."""
+    started = time.monotonic()
+    curl = subprocess.Popen(
+        [CURL, "--silent", "--show-error", "--no-buffer", "--max-time", "60",
+         "--include", "-X", "POST", f"{base}/v1/messages",
+         "-H", "content-type: application/json", "-H", "anthropic-version: 2023-06-01",
+         "-H", f"authorization: Bearer {token}", "--data-binary", "@-"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    curl.stdin.write(TURN.encode())
+    curl.stdin.close()
+    lines = []
+    for raw in curl.stdout:
+        lines.append((time.monotonic() - started, raw.decode("utf-8", "replace").rstrip("\r\n")))
+    curl.wait()
+    if curl.returncode != 0:
+        fail(f"curl exited {curl.returncode}: {curl.stderr.read().decode()}")
+    return lines
+
+
+def check_stream(lines):
+    text = "\n".join(line for _, line in lines)
+    if not lines or " 200 " not in lines[0][1]:
+        fail(f"no 200: {text[:500]}")
+    if "content-type: text/event-stream" not in text.lower():
+        fail(f"not an event stream: {text[:500]}")
+    events = [line[len("event: "):] for _, line in lines if line.startswith("event: ")]
+    for expected in ["message_start", "content_block_delta", "message_stop"]:
+        if expected not in events:
+            fail(f"no {expected} in {events}")
+    if "Hello from the stub model." not in text:
+        fail("the stub's text did not come through")
+    print(f"stream: {len(events)} events, {events[0]} … {events[-1]}", flush=True)
+
+
+def refused(url):
+    result = subprocess.run(
+        [CURL, "--silent", "--show-error", "--max-time", "20", "-X", "POST", url, "--data", "{}"],
+        capture_output=True, text=True)
+    # 7: could not connect, the port being closed there. 28 would be a timeout: a silence, which a
+    # firewall could explain, and which proves nothing.
+    if result.returncode != 7:
+        fail(f"{url}: curl exited {result.returncode}, not 7 (refused): {result.stderr.strip()}")
+    print(f"refused: {url}", flush=True)
+
+
+def stop(process):
+    process.kill()
+    process.wait(timeout=30)
+
+
+def main():
+    binary = str(Path(sys.argv[1]).resolve())
+    spec = importlib.util.spec_from_file_location(
+        "stub_model_api", Path(__file__).resolve().parent / "stub-model-api.py")
+    stub = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stub)
+    stub_port = free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", stub_port), stub.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    endpoint = f"http://127.0.0.1:{stub_port}/v1"
+
+    port = free_port()
+    process, base, token = start_gateway(binary, endpoint, port)
+    try:
+        check_stream(stream(base, token))
+        path = base.split(f":{port}", 1)[1]
+        refused(f"http://{outward_address()}:{port}{path}/v1/messages")
+        refused(f"http://[::1]:{port}{path}/v1/messages")
+    finally:
+        stop(process)
+
+    # At once: the port the gateway served on is free again.
+    process, base, token = start_gateway(binary, endpoint, port)
+    try:
+        check_stream(stream(base, token))
+        print(f"listened again on {port}", flush=True)
+    finally:
+        stop(process)
+    print("OK", flush=True)
+
+
+if __name__ == "__main__":
+    main()

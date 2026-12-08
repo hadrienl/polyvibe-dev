@@ -74,7 +74,13 @@ public struct GatewayRoutesDocument: Codable, Hashable, Sendable {
       FileManager.default.createFile(
         atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600])
     else { throw CocoaError(.fileWriteUnknown) }
-    _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary)
+    // `replaceItemAt` replaces an existing file only, outside the Mac (#487): the first write
+    // moves the file in place, as `AtomicFileWriter` does.
+    if FileManager.default.fileExists(atPath: url.path) {
+      _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary)
+    } else {
+      try FileManager.default.moveItem(at: temporary, to: url)
+    }
   }
 
   static var decoder: JSONDecoder {

@@ -33,7 +33,7 @@ jobs:
           - { target: VibePersistence, required: false }
           - { target: VibeGit, required: true }
           - { target: VibeAgents, required: true }
-          - { target: VibeEndpoints, required: false }
+          - { target: VibeEndpoints, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # GTK 4, WebKitGTK 6.0 and libsecret: the interface (#491), the web view (#506) and the
@@ -196,3 +196,36 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeGitTests
+
+  # VibeEndpoints' tests (#489), then the gateway as a user meets it: `vibe-gateway` built as an
+  # executable and started for real, the system's curl receiving its stream, a connection by the
+  # machine's other address refused, and the port listened on again at once after it is killed.
+  endpoints-tests:
+    name: VibeEndpointsTests
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl python3
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeEndpointsTests
+      - name: Build vibe-gateway
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product vibe-gateway
+      - name: The gateway, with curl
+        run: |
+          bin_path="$(swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
+          python3 Scripts/ci/gateway-smoke.py "$bin_path/vibe-gateway"
