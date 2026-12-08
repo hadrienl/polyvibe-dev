@@ -434,12 +434,6 @@ public enum ConversationThemeFile {
   }
 
   private static func isBoolean(_ number: NSNumber) -> Bool {
-    #if canImport(Darwin)
-      CFGetTypeID(number) == CFBooleanGetTypeID()
-    #else
-      // No CoreFoundation types outside Apple's platforms (#484): JSONSerialization makes a
-      // boolean a `char`, and a number in JSON never one.
-      String(cString: number.objCType) == "c"
-    #endif
+    number.isJSONBoolean
   }
 }
