@@ -74,7 +74,7 @@ struct AppendedLines: Sendable {
     var folder: String?
 
     while !Task.isCancelled {
-      let descriptor = open(file.path, O_RDONLY | O_CLOEXEC)
+      let descriptor = Self.openForReading(file.path)
       guard descriptor >= 0 else {
         // Watches the nearest folder that exists: the file's own, or an ancestor until the missing
         // folders appear. Armed again whenever that folder changes or is replaced, then `open` is
@@ -135,7 +135,7 @@ struct AppendedLines: Sendable {
       while offset < size, !Task.isCancelled {
         var block = Data(count: Int(min(UInt64(Self.blockSize), size - offset)))
         let count = block.withUnsafeMutableBytes {
-          pread(descriptor, $0.baseAddress, $0.count, off_t(offset))
+          Self.read(descriptor, into: $0, at: offset)
         }
         guard count > 0 else { break }
         if count < block.count { block.removeSubrange(count...) }
@@ -175,13 +175,38 @@ struct AppendedLines: Sendable {
     var folder = file.deletingLastPathComponent()
     while true {
       var status = stat()
-      if stat(folder.path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR {
+      if stat(folder.path, &status) == 0, Int(status.st_mode) & Int(S_IFMT) == Int(S_IFDIR) {
         return (folder.path, UInt64(status.st_ino))
       }
       let parent = folder.deletingLastPathComponent()
       guard parent.path != folder.path, !folder.path.isEmpty, folder.path != "/" else { return nil }
       folder = parent
     }
+  }
+
+  /// A descriptor that a launched agent does not inherit, read as bytes.
+  static func openForReading(_ path: String) -> Int32 {
+    #if os(Windows)
+      // Binary, or the C runtime would turn CRLF into LF and offsets would drift (#487).
+      return open(path, O_RDONLY | _O_BINARY | _O_NOINHERIT)
+    #else
+      return open(path, O_RDONLY | O_CLOEXEC)
+    #endif
+  }
+
+  /// Up to `buffer.count` bytes at `offset`; 0 at the end, negative on failure.
+  static func read(
+    _ descriptor: Int32, into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64
+  )
+    -> Int
+  {
+    #if os(Windows)
+      // No `pread` in the C runtime: the descriptor is this follower's own, so seeking it is safe.
+      guard _lseeki64(descriptor, Int64(offset), SEEK_SET) >= 0 else { return -1 }
+      return Int(_read(descriptor, buffer.baseAddress, UInt32(buffer.count)))
+    #else
+      return pread(descriptor, buffer.baseAddress, buffer.count, off_t(offset))
+    #endif
   }
 
   static func size(of url: URL) -> UInt64? {

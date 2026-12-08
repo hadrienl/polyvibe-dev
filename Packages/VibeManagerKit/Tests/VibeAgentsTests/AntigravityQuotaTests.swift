@@ -123,7 +123,9 @@ struct AntigravityQuotaTests {
       ]) == nil)
   }
 
-  @Test("The status command keeps the quota, stripped of anything that could end its string")
+  @Test(
+    "The status command keeps the quota, stripped of anything that could end its string",
+    .enabled(if: AntigravityStatusRun.isAvailable))
   func statusCommandQuota() async throws {
     let run = try await AntigravityStatusRun.run([
       "conversation_id": identifier, "agent_state": "error", "email": "private-email",

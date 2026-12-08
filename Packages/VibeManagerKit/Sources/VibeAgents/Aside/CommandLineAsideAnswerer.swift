@@ -1,3 +1,7 @@
+import Foundation
+import VibeApplication
+import VibeProcess
+
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
@@ -5,9 +9,6 @@
 #elseif os(Windows)
   import ucrt
 #endif
-import Foundation
-import VibeApplication
-import VibeProcess
 
 /// How a CLI forks a conversation for one question, and how it tells its answer (#677).
 protocol AsideCommand: Sendable {
@@ -138,19 +139,23 @@ extension CommandLineAsideAnswerer {
   /// What the CLI wrote since, as soon as it wrote some: a handle's own read waits for a full
   /// buffer. `nil` at the end.
   fileprivate static func nextChunk(of handle: FileHandle) -> Data? {
-    var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-    while true {
-      #if os(Windows)
-        // The pipe's handle stands behind a C runtime descriptor there (`_open_osfhandle`).
-        let count = Int(_read(handle.fileDescriptor, &chunk, UInt32(chunk.count)))
-      #elseif canImport(Darwin)
-        let count = Darwin.read(handle.fileDescriptor, &chunk, chunk.count)
-      #else
-        let count = Glibc.read(handle.fileDescriptor, &chunk, chunk.count)
-      #endif
-      if count > 0 { return Data(chunk[..<count]) }
-      guard count < 0, errno == EINTR else { return nil }
-    }
+    #if os(Windows)
+      // A handle there reads a pipe with one `ReadFile`, which returns as soon as some bytes came:
+      // what is available is what was written. Empty at the end.
+      let data = handle.availableData
+      return data.isEmpty ? nil : data
+    #else
+      var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+      while true {
+        #if canImport(Darwin)
+          let count = Darwin.read(handle.fileDescriptor, &chunk, chunk.count)
+        #else
+          let count = Glibc.read(handle.fileDescriptor, &chunk, chunk.count)
+        #endif
+        if count > 0 { return Data(chunk[..<count]) }
+        guard count < 0, errno == EINTR else { return nil }
+      }
+    #endif
   }
 }
 

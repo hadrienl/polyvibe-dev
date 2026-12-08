@@ -137,7 +137,9 @@ jobs:
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
           curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
-          PROFILE="$HOME/.bashrc" bash /tmp/nvm-install.sh
+          # In ~/.profile, which a login shell reads: the search for an agent asks `bash -l -c`, as
+          # on the Mac, and a non-interactive shell leaves ~/.bashrc at its first line (#487).
+          PROFILE="$HOME/.profile" bash /tmp/nvm-install.sh
           # Lifecycle scripts off, then the one Claude Code needs, which puts its native binary in
           # place; Codex has none.
           bash -lic 'nvm install 22 && npm install -g --ignore-scripts @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0 && cd "$(npm root -g)/@anthropic-ai/claude-code" && node install.cjs && command -v claude codex'

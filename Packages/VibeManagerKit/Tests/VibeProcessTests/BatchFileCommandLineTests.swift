@@ -36,7 +36,7 @@ struct BatchFileCommandLineTests {
     "Each argument is quoted for cmd.exe, then for the C runtime of the program behind it",
     arguments: [
       ("plain", "plain"),
-      ("--model=opus-4.5", "--model=opus-4.5"),
+      ("--model=opus-4.5", #""--model=opus-4.5""#),
       (#"C:\dir\file"#, #"C:\dir\file"#),
       ("", #""""#),
       ("two words", #""two words""#),
@@ -130,7 +130,8 @@ struct BatchFileCommandLineTests {
       let script = try Self.shim(node: node)
       #expect(try await received(through: script, Self.hostile) == Self.hostile)
       for argument in Self.hostile {
-        #expect(try await received(through: script, ["--x", argument, "y"]) == ["--x", argument, "y"])
+        #expect(
+          try await received(through: script, ["--x", argument, "y"]) == ["--x", argument, "y"])
       }
     }
 

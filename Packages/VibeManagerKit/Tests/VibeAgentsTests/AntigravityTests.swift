@@ -21,6 +21,10 @@ struct AntigravityStatusRun {
   let time: Double?
   let fields: [String: Any]
 
+  /// The command reads agy's JSON with `/usr/bin/plutil`, which only the Mac has: elsewhere it
+  /// logs no fields, and agy's status waits for its port (#487).
+  static let isAvailable = FileManager.default.isExecutableFile(atPath: "/usr/bin/plutil")
+
   static func run(_ payload: [String: Any], own: String = "") async throws -> AntigravityStatusRun {
     try await run(JSONSerialization.data(withJSONObject: payload), own: own)
   }
@@ -340,7 +344,9 @@ struct AntigravityTests {
     #expect(decoder.signal(for: event("idle")) == .turnEnded)
   }
 
-  @Test("The actual status command retains only allowed fields and preserves user output")
+  @Test(
+    "The actual status command retains only allowed fields and preserves user output",
+    .enabled(if: AntigravityStatusRun.isAvailable))
   func statusCommand() async throws {
     let run = try await AntigravityStatusRun.run(
       [
@@ -359,7 +365,9 @@ struct AntigravityTests {
     #expect(run.fields.count == 5)
   }
 
-  @Test("A null anywhere in the status leaves the rest of it read (#585)")
+  @Test(
+    "A null anywhere in the status leaves the rest of it read (#585)",
+    .enabled(if: AntigravityStatusRun.isAvailable))
   func statusCommandNull() async throws {
     // Eight null buckets sort first: none of them may take one of the eight places.
     var quota: [String: Any] = Dictionary(
@@ -390,7 +398,9 @@ struct AntigravityTests {
     #expect(buckets.first?.resetsAt == nil)
   }
 
-  @Test("The user's own command gets a payload over 64 KiB whole; the time is the log's")
+  @Test(
+    "The user's own command gets a payload over 64 KiB whole; the time is the log's",
+    .enabled(if: AntigravityStatusRun.isAvailable))
   func statusCommandLargePayload() async throws {
     let data = try JSONSerialization.data(withJSONObject: [
       "conversation_id": identifier, "agent_state": "working", "task_count": 0,

@@ -75,17 +75,29 @@ public struct CodexAvatarGenerator: AvatarGenerating {
   /// larger than any image is read.
   static func image(in workspace: URL) throws -> Data {
     let path = workspace.appendingPathComponent(AvatarPrompt.outputFileName).path
-    // Opened without following a link, then checked on what was opened: nothing can be swapped
-    // in between.
-    let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-    guard descriptor >= 0 else { throw AvatarGenerationError.noImage }
-    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-    var status = stat()
-    guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
-      throw AvatarGenerationError.noImage
-    }
     let limit = 25 * 1024 * 1024
-    guard status.st_size > 0, status.st_size <= limit,
+    #if os(Windows)
+      // Windows has no `O_NOFOLLOW` (#487): a link or anything but a file is refused before it is
+      // opened.
+      guard
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+        attributes[.type] as? FileAttributeType == .typeRegular,
+        let size = (attributes[.size] as? NSNumber)?.int64Value,
+        let handle = FileHandle(forReadingAtPath: path)
+      else { throw AvatarGenerationError.noImage }
+    #else
+      // Opened without following a link, then checked on what was opened: nothing can be swapped
+      // in between.
+      let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+      guard descriptor >= 0 else { throw AvatarGenerationError.noImage }
+      let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+      var status = stat()
+      guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+        throw AvatarGenerationError.noImage
+      }
+      let size = Int64(status.st_size)
+    #endif
+    guard size > 0, size <= limit,
       let data = try? handle.read(upToCount: limit + 1), data.count <= limit
     else { throw AvatarGenerationError.rejected(.imageTooLarge) }
     return data

@@ -84,14 +84,19 @@ struct LineSplitter {
 
   /// Whether `line` holds one of `needles`, searched by `memmem`, without decoding anything.
   static func contains(_ line: Data, anyOf needles: [Data]) -> Bool {
-    line.withUnsafeBytes { (haystack: UnsafeRawBufferPointer) in
-      guard let base = haystack.baseAddress else { return false }
-      return needles.contains { needle in
-        needle.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-          guard let needleBase = bytes.baseAddress else { return true }
-          return memmem(base, haystack.count, needleBase, bytes.count) != nil
+    #if os(Windows)
+      // No `memmem` in the C runtime (#487).
+      return needles.contains { $0.isEmpty || line.range(of: $0) != nil }
+    #else
+      return line.withUnsafeBytes { (haystack: UnsafeRawBufferPointer) in
+        guard let base = haystack.baseAddress else { return false }
+        return needles.contains { needle in
+          needle.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard let needleBase = bytes.baseAddress else { return true }
+            return memmem(base, haystack.count, needleBase, bytes.count) != nil
+          }
         }
       }
-    }
+    #endif
   }
 }

@@ -53,6 +53,16 @@ struct CodexResumeIdentifierExtractorTests {
 
 @Suite("Codex rollout discovery")
 struct CodexRolloutSessionDiscoveryTests {
+  /// Linux keeps the birth time it reads (statx) out of reach of `setAttributes`: the tests that
+  /// order rollouts by a creation date they set run on the Mac and Windows only (#487).
+  static let birthTimeCanBeSet: Bool = {
+    #if os(Linux)
+      false
+    #else
+      true
+    #endif
+  }()
+
   private static let identifier = "019ee0a1-06d9-7e52-957b-d61a982d6b43"
 
   /// - Returns: the dated folder rollouts are written into, and the root to delete.
@@ -164,7 +174,9 @@ struct CodexRolloutSessionDiscoveryTests {
     #expect(found == nil)
   }
 
-  @Test("The session started for this pane wins over one started right after it")
+  @Test(
+    "The session started for this pane wins over one started right after it",
+    .enabled(if: Self.birthTimeCanBeSet))
   func prefersOldestAfterLaunch() async throws {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -253,18 +265,28 @@ struct CodexRolloutSessionDiscoveryTests {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     let launchedAt = Date()
-    // `/tmp` is a symlink to `/private/tmp`: the same directory under two names.
-    try writeRollout(in: day, cwd: "/private/tmp", createdAt: launchedAt)
+    #if canImport(Darwin)
+      // `/tmp` is a symlink to `/private/tmp`: the same directory under two names.
+      let (real, link) = ("/private/tmp", "/tmp")
+    #else
+      let real = root.appendingPathComponent("real", isDirectory: true).path
+      let link = root.appendingPathComponent("link").path
+      try FileManager.default.createDirectory(atPath: real, withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: real)
+    #endif
+    try writeRollout(in: day, cwd: real, createdAt: launchedAt)
 
     let found = await discovery(root).discoverSessionIdentifier(
-      workingDirectoryPath: "/tmp",
+      workingDirectoryPath: link,
       since: launchedAt,
       timeout: .seconds(1)
     )
     #expect(found == Self.identifier)
   }
 
-  @Test("A pane started second does not adopt the session of the pane started first")
+  @Test(
+    "A pane started second does not adopt the session of the pane started first",
+    .enabled(if: Self.birthTimeCanBeSet))
   func doesNotAdoptEarlierPane() async throws {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -310,7 +332,9 @@ struct CodexRolloutSessionDiscoveryTests {
       ) == secondPane)
   }
 
-  @Test("A session already claimed by another pane is never handed out twice")
+  @Test(
+    "A session already claimed by another pane is never handed out twice",
+    .enabled(if: Self.birthTimeCanBeSet))
   func claimsAreExclusive() async throws {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -354,7 +378,9 @@ struct CodexRolloutSessionDiscoveryTests {
     #expect(found == nil)
   }
 
-  @Test("A rollout two waiting panes could have written goes to neither, until one is out")
+  @Test(
+    "A rollout two waiting panes could have written goes to neither, until one is out",
+    .enabled(if: Self.birthTimeCanBeSet))
   func ambiguousRolloutGoesToNeither() async throws {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -380,7 +406,9 @@ struct CodexRolloutSessionDiscoveryTests {
       await discovery.discoverSessionIdentifier(for: second, timeout: .zero) == Self.identifier)
   }
 
-  @Test("A pane left silent for an hour does not stop a pane launched since from finding its own")
+  @Test(
+    "A pane left silent for an hour does not stop a pane launched since from finding its own",
+    .enabled(if: Self.birthTimeCanBeSet))
   func silentPaneDoesNotStandInTheWay() async throws {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -401,7 +429,9 @@ struct CodexRolloutSessionDiscoveryTests {
       await discovery.discoverSessionIdentifier(for: later, timeout: .zero) == Self.identifier)
   }
 
-  @Test("A pane waiting in another folder does not stand in the way")
+  @Test(
+    "A pane waiting in another folder does not stand in the way",
+    .enabled(if: Self.birthTimeCanBeSet))
   func waitingElsewhereDoesNotMatter() async throws {
     let (day, root) = try makeSessionsDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

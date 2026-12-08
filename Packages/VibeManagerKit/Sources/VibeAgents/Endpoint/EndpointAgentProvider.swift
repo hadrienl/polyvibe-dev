@@ -359,7 +359,12 @@ extension EndpointAgentProvider: AgentLaunchPreparing {
         FileManager.default.createFile(
           atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600])
       else { throw CocoaError(.fileWriteUnknown) }
-      _ = try FileManager.default.replaceItemAt(file, withItemAt: temporary)
+      // Foundation outside the Mac replaces only a file that exists (#487).
+      if FileManager.default.fileExists(atPath: file.path) {
+        _ = try FileManager.default.replaceItemAt(file, withItemAt: temporary)
+      } else {
+        try FileManager.default.moveItem(at: temporary, to: file)
+      }
       value = file.path
     }
     if let index = flag, index + 1 < separator {

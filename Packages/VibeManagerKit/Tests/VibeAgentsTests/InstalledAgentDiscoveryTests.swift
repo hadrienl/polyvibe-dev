@@ -8,9 +8,11 @@ import VibeApplication
 /// environment an application started from the desktop's menu gets (#487). Only where the CI installed them, which
 /// it says with `VIBE_AGENT_DISCOVERY`:
 ///
-/// - Linux: installed by npm in nvm's node, nvm loaded from `~/.bashrc` as its installer writes it.
-///   A launcher from the GNOME or KDE menu hands the application the session's `PATH`, which has
-///   no nvm, and may not set `SHELL`: the login shell finds them, as on the Mac.
+/// - Linux: installed by npm in nvm's node, nvm loaded from `~/.profile`. A launcher from the GNOME
+///   or KDE menu hands the application the session's `PATH`, which has no nvm, and may not set
+///   `SHELL`: the login shell finds them, as on the Mac. Like `zsh -l -c` on the Mac, which skips
+///   `~/.zshrc`, `bash -l -c` leaves `~/.bashrc` at its first line: an nvm loaded there only is
+///   not found, on either system (ADR 0047).
 /// - Windows: installed by `npm install -g`, which writes `claude.cmd` and `codex.cmd` in
 ///   `%APPDATA%\npm`. That folder is taken out of the `Path` given here, as for an application
 ///   started before npm added it: the search finds it all the same, then runs the `.cmd` through
@@ -67,7 +69,8 @@ struct InstalledAgentDiscoveryTests {
   #if os(Linux)
     @Test("The agent gets nvm's PATH from the login shell")
     func shellPath() async throws {
-      let shell = LoginShellEnvironment(inherited: Self.menuEnvironment, probe: SystemProcessProbe())
+      let shell = LoginShellEnvironment(
+        inherited: Self.menuEnvironment, probe: SystemProcessProbe())
       let path = try #require(await shell.environment()?["PATH"])
       #expect(path.contains("/.nvm/versions/node/"))
     }
