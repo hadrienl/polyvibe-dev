@@ -210,7 +210,7 @@ struct CoordinationInboxTests {
 
   @Test("Last messages past the message's budget are left to session_read (#690)")
   func lastMessagesBudget() {
-    let long = String(repeating: "a", count: 600)
+    let long = String(repeating: "a", count: 2_000)
     let ids = (0..<7).map { _ in SessionID() }
     let events = ids.map {
       CoordinationEvent(childID: $0, childName: "c", kind: .turnEnded, date: Date())
@@ -218,8 +218,26 @@ struct CoordinationInboxTests {
     let details = Dictionary(
       uniqueKeysWithValues: ids.map { ($0, CoordinationEventDetail(lastMessage: long)) })
     let message = CoordinationInbox.message(for: events, details: details)
-    #expect(message.components(separatedBy: "Its last message: ").count - 1 == 5)
+    #expect(message.components(separatedBy: "Its last message: ").count - 1 == 4)
     #expect(message.components(separatedBy: "finished its turn.").count - 1 == 7)
+  }
+
+  @Test("A child seen at rest before its first turn is not told as having ended one")
+  func silentTurnOfAWorkingChild() {
+    let started = SessionID()
+    let reported = SessionID()
+    let rested = SessionID()
+    let date = Date()
+    func ended(_ id: SessionID) -> CoordinationEvent {
+      CoordinationEvent(childID: id, childName: "c", kind: .turnEnded, date: date)
+    }
+    let stopped = CoordinationEvent(childID: started, childName: "c", kind: .stopped, date: date)
+    let events = [ended(started), ended(reported), ended(rested), stopped]
+    let details = [reported: CoordinationEventDetail(lastMessage: "Pushed.")]
+    let told = CoordinationInbox.told(events, details: details, working: [started, reported])
+    // Said something, or at rest: told. Only the turn that said nothing of a child at work is not.
+    #expect(told == [ended(reported), ended(rested), stopped])
+    #expect(CoordinationInbox.told(events, details: details, working: []) == events)
   }
 
   @Test("A coordinator compacted by the application is told so with its next events (#690)")

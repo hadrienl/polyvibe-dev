@@ -11,8 +11,9 @@ public enum CoordinationDigest {
   static let entryLimit = 1_500
   public static let readLimit = 12_000
   public static let defaultEntryCount = 20
-  /// The longest a child's last message is told with the event of its turn's end (#690).
-  public static let lastMessageLimit = 600
+  /// The longest a child's last message is told with the event of its turn's end (#690). Long
+  /// enough for a report: one cut short is read again, a call that costs far more than its end.
+  public static let lastMessageLimit = 2_000
   public static let maximumEntryCount = 100
 
   /// What a child waits for, in a line.

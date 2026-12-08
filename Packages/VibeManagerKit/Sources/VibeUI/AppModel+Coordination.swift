@@ -505,10 +505,26 @@ extension AppModel {
       let context = await coordinationContext(of: coordinator)
       if await compactIfDue(coordinator, context: context, eventsDue: true, now: now) { continue }
       let details = await coordinationEventDetails(for: events)
+      // A child seen at rest before its first turn did not end one: nothing is told of it.
+      let working = Set(
+        events.compactMap(\.childID).filter {
+          if case .working = activity(for: $0)?.activity { return true }
+          return false
+        })
+      let told = CoordinationInbox.told(events, details: details, working: working)
+      if told.count < events.count {
+        diagnostics.record(
+          .session, .info, "coordination.silentTurnsLeftOut",
+          ["session": diagnostics.pseudonym(id), "events": .count(events.count - told.count)])
+      }
+      guard !told.isEmpty else {
+        coordination.inbox.remove(events, for: id)
+        continue
+      }
       let compacted = coordination.compacted.contains(id)
       guard
         await typeCoordinationMessage(
-          CoordinationInbox.message(for: events, details: details, compacted: compacted), into: id)
+          CoordinationInbox.message(for: told, details: details, compacted: compacted), into: id)
       else { continue }
       coordination.compacted.remove(id)
       coordination.inbox.remove(events, for: id)
@@ -517,7 +533,7 @@ extension AppModel {
       diagnostics.record(
         .session, .info, "coordination.delivered",
         [
-          "session": diagnostics.pseudonym(id), "events": .count(events.count),
+          "session": diagnostics.pseudonym(id), "events": .count(told.count),
           "lastMessages": .count(details.values.count { $0.lastMessage != nil }),
           "afterCompaction": .flag(compacted), "contextKnown": .flag(tokens != nil),
           "contextTokens": .count(tokens ?? 0),

@@ -89,7 +89,7 @@ public struct CoordinationInbox: Sendable {
   public static let shownLimit = 20
   /// At most this many characters of children's last messages in one message: past it, an event
   /// is told on its line alone, and `session_read` says the rest.
-  static let lastMessagesLimit = 3_000
+  static let lastMessagesLimit = 8_000
   /// At most this many pull requests named with one event.
   static let pullRequestsLimit = 3
 
@@ -137,6 +137,22 @@ public struct CoordinationInbox: Sendable {
   /// Forgets a coordinator's events: it is gone, or no longer running.
   public mutating func forget(_ coordinator: SessionID) {
     pending[coordinator] = nil
+  }
+
+  /// The events worth telling, of those that wait. The end of a turn that said nothing, of a
+  /// child that works again, is left out: an agent just started is seen at rest for a moment
+  /// before its first turn, and told as it stood its coordinator read it to learn nothing. The
+  /// end of the turn under way is told in its time.
+  public static func told(
+    _ events: [CoordinationEvent], details: [SessionID: CoordinationEventDetail],
+    working: Set<SessionID>
+  ) -> [CoordinationEvent] {
+    events.filter { event in
+      guard event.kind == .turnEnded, let id = event.childID, working.contains(id) else {
+        return true
+      }
+      return details[id]?.lastMessage != nil
+    }
   }
 
   /// The message a coordinator is sent: marked as Polyvibe's, one line per event. The end of a

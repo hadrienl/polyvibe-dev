@@ -176,10 +176,14 @@ after the provider had let go of its cache. Three things change; none of the rul
 
 **The end of a turn is told with what the child said.** `CoordinationInbox.message` follows the
 line of a `.turnEnded` event with the child's last message (`CoordinationDigest.lastAgentMessage`:
-one line, 600 characters, control characters named) and the pull requests it mentioned, read when
+one line, 2 000 characters, control characters named) and the pull requests it mentioned, read when
 the message is written (`CoordinationEventDetail`). The event itself stays without data, so the
-same news told twice is still told once. At most 3 000 characters of last messages go in one
-message; past that an event is told on its line alone. The coordinator no longer needs a
+same news told twice is still told once. At most 8 000 characters of last messages go in one
+message; past that an event is told on its line alone. The message is that of the turn that
+ended: what the child was asked since is left out. A report cut at 600 characters was read again
+four times in ten, a call that costs far more than the rest of the report. The end of a turn that
+said nothing, of a child that works again, is not told (`CoordinationInbox.told`): an agent just
+started is seen at rest before its first turn. The coordinator no longer needs a
 `session_read` — a call of its own, and up to 12 000 characters kept in its context — to learn
 what an event is about. What a child wrote stays data, as the instructions already say.
 
