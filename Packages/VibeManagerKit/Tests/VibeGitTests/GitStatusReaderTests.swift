@@ -241,16 +241,7 @@ struct GitStatusReaderTests {
     #expect(
       await reader.status(atPath: plain, limit: 10) == .failure(.notARepository(path: plain)))
 
-    // Windows has no permission bits to close a folder with, and root reads a closed one all the
-    // same: the CI's Linux container runs as root (#486).
-    #if os(Windows)
-      let canClose = false
-    #elseif os(Linux)
-      let canClose = geteuid() != 0
-    #else
-      let canClose = true
-    #endif
-    guard canClose else { return }
+    guard Self.canCloseFolders else { return }
     let closed = sandbox.path("closed")
     try await makeRepository(at: closed)
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: closed)
@@ -259,6 +250,18 @@ struct GitStatusReaderTests {
     }
     #expect(
       await reader.status(atPath: closed, limit: 10) == .failure(.permissionDenied(path: closed)))
+  }
+
+  /// Windows has no permission bits to close a folder with, and root reads a closed one all the
+  /// same: the CI's Linux container runs as root (#486).
+  private static var canCloseFolders: Bool {
+    #if os(Windows)
+      return false
+    #elseif os(Linux)
+      return geteuid() != 0
+    #else
+      return true
+    #endif
   }
 
   @Test("A large output is cut to the limit with exact counts")

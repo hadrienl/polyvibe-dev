@@ -112,8 +112,9 @@
         _ = fcntl(end, F_SETFD, FD_CLOEXEC)
         _ = fcntl(end, F_SETFL, fcntl(end, F_GETFL) | O_NONBLOCK)
       }
-      lock.withLock { wakeWriter = ends[1] }
-      let thread = Thread { [self] in run(wakeReader: ends[0]) }
+      let (reader, writer) = (ends[0], ends[1])
+      lock.withLock { wakeWriter = writer }
+      let thread = Thread { [self] in run(wakeReader: reader) }
       thread.name = "com.hadrienl.VibeManager.inotify"
       thread.qualityOfService = .utility
       thread.start()
