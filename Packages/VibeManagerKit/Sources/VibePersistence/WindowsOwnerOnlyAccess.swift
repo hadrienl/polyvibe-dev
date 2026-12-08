@@ -21,21 +21,22 @@
 
     static func repair(_ directories: [URL]) -> [URL] {
       guard let user = currentUser() else { return [] }
-      var repaired: [URL] = []
       let folders = directories.filter { kind(of: $0) == .directory }
-      for folder in folders where tighten(folder, isDirectory: true, user: user) {
-        repaired.append(folder)
-      }
+      var candidates = folders.map { ($0, true) }
       for folder in folders {
         let entries =
           (try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: nil)) ?? []
-        for entry in entries
-        where kind(of: entry) == .file && tighten(entry, isDirectory: false, user: user) {
-          repaired.append(entry)
-        }
+        candidates += entries.filter { kind(of: $0) == .file }.map { ($0, false) }
       }
-      return repaired
+      // Judged before anything changes: a folder's new list reaches what inherits from it, which
+      // would then read as owner only without having been so. Each is said, as the Mac says each
+      // mode it changes.
+      let loose = candidates.filter { url, isDirectory in
+        !isOwnerOnly(url, isDirectory: isDirectory, user: user)
+      }
+      return loose.filter { url, isDirectory in restrict(url, isDirectory: isDirectory, user: user) }
+        .map(\.0)
     }
 
     /// What is at `url`, never following a reparse point: a symbolic link or a junction is
@@ -52,11 +53,6 @@
     static func isOwnerOnly(_ url: URL) -> Bool {
       guard let user = currentUser() else { return false }
       return isOwnerOnly(url, isDirectory: kind(of: url) == .directory, user: user)
-    }
-
-    private static func tighten(_ url: URL, isDirectory: Bool, user: [UInt8]) -> Bool {
-      guard !isOwnerOnly(url, isDirectory: isDirectory, user: user) else { return false }
-      return restrict(url, isDirectory: isDirectory, user: user)
     }
 
     /// The SID of the user this process runs as, copied out of its token.
