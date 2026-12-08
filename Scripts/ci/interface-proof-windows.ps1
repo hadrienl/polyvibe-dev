@@ -45,7 +45,7 @@ function Measure-Run([string] $Name) {
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output "run-$Name.log") `
     -RedirectStandardError (Join-Path $Output "run-$Name.err.log")
-  $deadline = (Get-Date).AddMinutes(10)
+  $deadline = (Get-Date).AddMinutes(4)
   while (-not (Test-Path $measures) -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 100
   }
@@ -84,7 +84,7 @@ function Invoke-AutomationWalk {
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output 'run-windows-automation.log') `
     -RedirectStandardError (Join-Path $Output 'run-windows-automation.err.log')
-  $deadline = (Get-Date).AddMinutes(10)
+  $deadline = (Get-Date).AddMinutes(4)
   while (-not (Test-Path $measures) -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 100
   }
@@ -110,14 +110,17 @@ function Invoke-AutomationWalk {
     Start-Sleep -Seconds 5
     $result.aliveAfterWalk = -not $process.HasExited
   }
+  # A window gone with an error, not one that quit by itself at the end of its hold.
+  $crashed = $false
   if ($process.HasExited) {
     $result.exitCode = '0x{0:X8}' -f $process.ExitCode
+    $crashed = $process.ExitCode -ne 0
   } else {
     Stop-Process -Id $process.Id -Force
   }
   $result | ConvertTo-Json | Set-Content (Join-Path $Output 'automation-walk.json')
   $result | ConvertTo-Json
-  if (-not $result.aliveAfterWalk) {
+  if ($crashed) {
     "::warning title=UI Automation (#787)::The window did not survive a UI Automation walk, as Narrator would make (exit $($result.exitCode))."
   }
 }

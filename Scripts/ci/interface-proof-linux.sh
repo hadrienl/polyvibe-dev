@@ -36,12 +36,13 @@ launch() {
   pid=$!
   # The measures appear once the window has scrolled and resized; then it holds its window open.
   local waited=0
-  while [[ ! -f "$measures" ]] && kill -0 "$pid" 2>/dev/null && [[ "$waited" -lt 6000 ]]; do
+  while [[ ! -f "$measures" ]] && kill -0 "$pid" 2>/dev/null && [[ "$waited" -lt 2400 ]]; do
     sleep 0.1
     waited=$((waited + 1))
   done
   if [[ ! -f "$measures" ]]; then
     echo "No measures after $((waited / 10)) s."
+    status=1
     return 1
   fi
 }
@@ -49,8 +50,8 @@ launch() {
 # Waits for the window to quit by itself, then shows its log and measures.
 finish() {
   local name=$1
-  if kill -0 "$pid" 2>/dev/null && ! timeout 120 tail --pid="$pid" -f /dev/null; then
-    echo "Still running two minutes after its measures: stopped."
+  if kill -0 "$pid" 2>/dev/null && ! timeout 60 tail --pid="$pid" -f /dev/null; then
+    echo "Still running a minute after its measures: stopped."
     kill -9 "$pid"
   fi
   wait "$pid"

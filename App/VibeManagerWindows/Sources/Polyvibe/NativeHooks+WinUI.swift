@@ -19,8 +19,14 @@
     /// Whether WinUI's accent button style was found for the main actions.
     private static var accentStyle = "not looked for"
 
-    static func decorate(window: NativeWindow) {
+    /// Keeps the window's queue, which the driver's thread posts its steps to.
+    static func prepare(window: NativeWindow) {
       queue = window.dispatcherQueue
+    }
+
+    /// WinUI's title bar is left as SwiftCrossUI sets it.
+    static func decorate(window _: NativeWindow) {
+      // Nothing: SwiftCrossUI has no toolbar, and the proof keeps WinUI's own title bar.
     }
 
     /// Calls `handler` each time WinUI has rendered a frame.
@@ -32,9 +38,14 @@
 
     /// Runs `work` on the window's thread, after what is more urgent, rendering included.
     nonisolated static func postToMain(_ work: @escaping @MainActor @Sendable () -> Void) {
-      guard let queue else { return }
-      _ = try? queue.tryEnqueue(.low) {
-        MainActor.assumeIsolated { work() }
+      let posted =
+        (try? queue?.tryEnqueue(.low) {
+          MainActor.assumeIsolated { work() }
+        }) ?? false
+      if posted != true {
+        // The driver waits for every step: a step never run would hold it for ever.
+        proofLog("could not post to the window's queue")
+        exit(3)
       }
     }
 

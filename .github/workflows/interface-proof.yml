@@ -54,6 +54,7 @@ jobs:
           path: ${{ env.POLYVIBE_PACKAGE }}
       # The runtime installed as a person's machine gets it, from the installer packaged above.
       - name: Windows App Runtime 1.5
+        continue-on-error: true
         run: |
           & (Join-Path $env:POLYVIBE_PACKAGE "WindowsAppRuntimeInstaller.exe") --quiet
           "Exit code: $LASTEXITCODE"

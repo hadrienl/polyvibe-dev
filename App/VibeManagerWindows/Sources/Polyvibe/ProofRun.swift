@@ -8,7 +8,8 @@ import Foundation
 /// - **Start:** from the process's creation, as the system recorded it, and from `main`, to the
 ///   first frame the window drew.
 /// - **Scrolling:** the messages' scroll view moved by program from top to bottom and back, a step
-///   every 1/60 s, while every frame the system draws is timed.
+///   every 1/60 s, while every frame the system draws is timed. Frames are counted when drawn
+///   (GTK's `after-paint`, WinUI's `Rendered`): a window with nothing to draw counts none.
 /// - **Resizing:** the window asked for a size, then the time until it has it, and how long the
 ///   main thread was held meanwhile.
 /// - **Main thread:** every step is handed to the main thread from another one; the wait before it
@@ -60,6 +61,7 @@ final class ProofRun {
     guard self.window == nil else { return }
     self.window = window
     proofLog("window attached")
+    NativeHooks.prepare(window: window)
     if ProcessInfo.processInfo.environment["POLYVIBE_PROOF_PLAIN_TITLEBAR"] == nil {
       NativeHooks.decorate(window: window)
     }
@@ -189,6 +191,8 @@ private final class ProofDriver: @unchecked Sendable {
   /// One step per frame at 60 Hz, over about two seconds each way.
   private let scrollSteps = 120
   private let stepInterval = 1.0 / 60
+  /// A frame later than one and a half frame periods at 60 Hz: one at least was missed.
+  private let lateFrame = 25.0
   private let sizes: [(width: Int, height: Int)] = [
     (900, 600), (1_400, 900), (760, 520), (ProofLayout.windowWidth, ProofLayout.windowHeight),
   ]
@@ -225,10 +229,12 @@ private final class ProofDriver: @unchecked Sendable {
   private func idle() -> [String: Any] {
     let start = onMain { self.run.now }.value
     var latencies: [Double] = []
-    for _ in 0..<60 {
+    let begin = DispatchTime.now().uptimeNanoseconds
+    for index in 0..<60 {
+      wait(until: begin + nanoseconds(Double(index) * stepInterval))
       latencies.append(onMain { /* nothing: only the wait counts */  }.latency)
-      Thread.sleep(forTimeInterval: stepInterval)
     }
+    wait(until: begin + nanoseconds(60 * stepInterval))
     let end = onMain { self.run.now }.value
     let intervals = onMain { self.run.frameIntervals(from: start, to: end) }.value
     return [
@@ -243,10 +249,17 @@ private final class ProofDriver: @unchecked Sendable {
     let fractions =
       (0...scrollSteps).map { Double($0) / Double(scrollSteps) }
       + (0...scrollSteps).reversed().map { Double($0) / Double(scrollSteps) }
-    for fraction in fractions {
+    // Each step at its own time from the first, so that a late step does not delay the others.
+    let begin = DispatchTime.now().uptimeNanoseconds
+    var stepStarts: [UInt64] = []
+    for (index, fraction) in fractions.enumerated() {
+      wait(until: begin + nanoseconds(Double(index) * stepInterval))
+      stepStarts.append(DispatchTime.now().uptimeNanoseconds)
       latencies.append(onMain { self.run.scroll(to: fraction) }.latency)
-      Thread.sleep(forTimeInterval: stepInterval)
     }
+    // The last step drawn.
+    wait(until: begin + nanoseconds(Double(fractions.count) * stepInterval))
+    let stepIntervals = zip(stepStarts, stepStarts.dropFirst()).map { Double($1 - $0) / 1e6 }
     let end = onMain { self.run.now }.value
     let intervals = onMain { self.run.frameIntervals(from: start, to: end) }.value
     let elapsed = onMain { self.run.milliseconds(from: start, to: end) }.value
@@ -258,7 +271,8 @@ private final class ProofDriver: @unchecked Sendable {
       "framesDrawn": intervals.count + 1,
       "framesPerSecond": Double(intervals.count + 1) / (elapsed / 1_000),
       "frameIntervalMs": Statistics(intervals).report,
-      "framesOver33Ms": intervals.filter { $0 > 33.4 }.count,
+      "framesOver25Ms": intervals.filter { $0 > lateFrame }.count,
+      "stepIntervalMs": Statistics(stepIntervals).report,
       "mainThreadWaitMs": Statistics(latencies).report,
     ]
   }
@@ -295,6 +309,21 @@ private final class ProofDriver: @unchecked Sendable {
         "frameIntervalMs": Statistics(intervals).report,
       ]
     }
+  }
+
+  /// Waits until `deadline` (in `DispatchTime` nanoseconds): asleep while it is far, then awake,
+  /// as `Thread.sleep` on Windows wakes only at the system timer's tick, about every 15.6 ms.
+  private func wait(until deadline: UInt64) {
+    while true {
+      let now = DispatchTime.now().uptimeNanoseconds
+      guard now < deadline else { return }
+      let remaining = Double(deadline - now) / 1e9
+      if remaining > 0.02 { Thread.sleep(forTimeInterval: remaining - 0.018) }
+    }
+  }
+
+  private func nanoseconds(_ seconds: Double) -> UInt64 {
+    UInt64(seconds * 1e9)
   }
 
   /// Runs `work` on the main thread and waits for it; `latency` is how long it waited to start.

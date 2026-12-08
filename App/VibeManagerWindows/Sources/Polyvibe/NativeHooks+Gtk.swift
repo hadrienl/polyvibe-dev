@@ -22,21 +22,25 @@
       gtk_window_set_titlebar(windowPointer(window), header)
     }
 
-    /// Calls `handler` at every frame of the window's frame clock: GTK draws in the same cycle.
+    /// Nothing to keep: GTK's main loop is the process's.
+    static func prepare(window _: NativeWindow) {
+      // GLib's default main context needs no handle.
+    }
+
+    /// Calls `handler` each time the window's frame clock has painted a frame (`after-paint`),
+    /// layout and drawing done. The frame clock is reached from a tick callback, run once at the
+    /// first frame, before its paint; the clock then runs only when there is something to draw.
     static func observeFrames(of window: NativeWindow, _ handler: @escaping @MainActor () -> Void) {
       let box = Unmanaged.passRetained(FrameHandler(handler)).toOpaque()
       gtk_widget_add_tick_callback(
         window.widgetPointer,
-        { _, _, data in
-          guard let data else { return 0 }
-          let handler = Unmanaged<FrameHandler>.fromOpaque(data).takeUnretainedValue()
-          MainActor.assumeIsolated { handler.call() }
-          return 1
+        { _, clock, data in
+          guard let clock, let data else { return 0 }
+          connectAfterPaint(clock: UnsafeMutableRawPointer(clock), handler: data)
+          return 0
         },
         box,
-        { data in
-          if let data { Unmanaged<FrameHandler>.fromOpaque(data).release() }
-        }
+        nil
       )
     }
 
@@ -135,7 +139,27 @@
     }
   }
 
-  private final class FrameHandler {
+  /// Hands `handler`, retained once by `observeFrames`, to the clock's `after-paint` signal,
+  /// which releases it with itself.
+  private func connectAfterPaint(
+    clock: UnsafeMutableRawPointer, handler: UnsafeMutableRawPointer
+  ) {
+    let afterPaint: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void =
+      { _, data in
+        guard let data else { return }
+        let handler = Unmanaged<FrameHandler>.fromOpaque(data).takeUnretainedValue()
+        MainActor.assumeIsolated { handler.call() }
+      }
+    g_signal_connect_data(
+      clock, "after-paint", unsafeBitCast(afterPaint, to: GCallback.self), handler,
+      { data, _ in
+        if let data { Unmanaged<FrameHandler>.fromOpaque(data).release() }
+      },
+      GConnectFlags(0))
+  }
+
+  /// Only called on the main thread, from GTK's frame clock.
+  private final class FrameHandler: @unchecked Sendable {
     let call: @MainActor () -> Void
     init(_ call: @escaping @MainActor () -> Void) { self.call = call }
   }
