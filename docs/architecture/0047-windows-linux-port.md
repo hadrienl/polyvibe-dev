@@ -560,6 +560,26 @@ blocks #500. No run crashed without an automation client.
   distribution is the first thing to try.
 - **GTK's dark mode through the portal**, as a GNOME or KDE desktop sets it.
 
+### Corrected method (run 48093962431, two attempts)
+
+A review found three flaws in the method behind the tables above, now fixed: GTK's « first frame »
+was taken before its layout and paint (now `after-paint`), the driver's steps on Windows came every
+~24 ms rather than 1/60 s (now held to 16.7 ms), and a frame two vsyncs long was not counted as late
+(now any frame over 25 ms). The tables above are therefore optimistic; these replace them
+(500 sessions, 1,000 messages unless said):
+
+| | Linux X11 | Linux Wayland | Windows |
+|---|---|---|---|
+| Process start to first frame | 6.4 – 9.7 s | 6.1 – 8.7 s | 3.1 – 6.2 s |
+| Same, 100 messages | 1.6 – 2.1 s | — | 2.0 – 3.6 s |
+| Frames over 25 ms while scrolling | 1 – 5 of ~235 | (Weston at 40 Hz) | 7 – 17 of ~240, then 49 – 68 of ~195 |
+| Same, 100 messages | 1 – 4 of 239 | — | 1, then 45 of 209 |
+| Time until a resize is reached | 2.1 – 4.5 s | 1.9 – 4.1 s | 1.2 – 2.6 s |
+
+Windows varies widely between two attempts of the same code; its scrolling now misses frames, which
+the earlier method hid. UI Automation again killed the window (0xC0000005). The recommendation below
+was written on the earlier figures and is to be revisited with these.
+
 ### Recommendation
 
 The ticket sets the same three thresholds for both platforms: a start under 3 s, smooth scrolling
