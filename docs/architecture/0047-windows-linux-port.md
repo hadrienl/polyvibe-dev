@@ -322,8 +322,10 @@ not change: it keeps `Network.framework`.
   a harness that closes while the gateway waits for the endpoint is seen at the next write, on the
   Mac as elsewhere. `TCP_NODELAY` is set on accepted sockets: a stream is made of small writes.
 - **The service:** `gateway.lock` is held with `flock` on the Mac and Linux and `LockFileEx` on
-  Windows (`GatewayLock`), the process number comes from `ProcessInfo`, and `routes.json` is moved
-  in place on its first write, `replaceItemAt` replacing an existing file only outside the Mac.
+  Windows (`GatewayLock`), the process number comes from `ProcessInfo`, and `routes.json` replaces
+  its previous version by `MoveFileExW` on Windows, where swift-corelibs-foundation does not
+  implement `replaceItemAt` at all, and by `rename` on Linux, where it replaces only a file that
+  exists (#487 had seen only the latter).
   On Windows the gateway's folder keeps the ACL it inherits from the user's profile; the
   owner-only ACL of the data folder is #488's.
 - **Tests:** `VibeEndpointsTests` runs on the three platforms, none skipped. `GatewayListenerTests`

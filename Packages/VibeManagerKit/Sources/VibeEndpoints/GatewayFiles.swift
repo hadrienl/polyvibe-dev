@@ -1,6 +1,12 @@
 import Foundation
 import VibeDomain
 
+#if os(Windows)
+  import WinSDK
+#elseif canImport(Glibc)
+  import Glibc
+#endif
+
 /// Where the gateway and the application meet: `<data>/Gateway/`.
 ///
 /// No protocol between them, only files. The application writes which session token leads to
@@ -74,13 +80,7 @@ public struct GatewayRoutesDocument: Codable, Hashable, Sendable {
       FileManager.default.createFile(
         atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600])
     else { throw CocoaError(.fileWriteUnknown) }
-    // `replaceItemAt` replaces an existing file only, outside the Mac (#487): the first write
-    // moves the file in place, as `AtomicFileWriter` does.
-    if FileManager.default.fileExists(atPath: url.path) {
-      _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary)
-    } else {
-      try FileManager.default.moveItem(at: temporary, to: url)
-    }
+    try GatewayFiles.replace(url, with: temporary)
   }
 
   static var decoder: JSONDecoder {
@@ -241,4 +241,52 @@ public actor FileGatewayRouter: GatewayRouting {
   private static func modificationDate(_ url: URL) -> Date? {
     (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
   }
+}
+
+enum GatewayFiles {
+  /// Puts `temporary` in the place of `destination`, whether it exists yet or not: a crash leaves
+  /// one or the other. The Mac keeps `replaceItemAt`; swift-corelibs-foundation implements it
+  /// nowhere on Windows and only over an existing file on Linux (#489), where a rename does both.
+  /// VibePersistence's `PlatformFiles` does the same for the stores (#488); the gateway depends on
+  /// no store.
+  static func replace(_ destination: URL, with temporary: URL) throws {
+    #if canImport(Darwin)
+      if FileManager.default.fileExists(atPath: destination.path) {
+        _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
+      } else {
+        try FileManager.default.moveItem(at: temporary, to: destination)
+      }
+    #else
+      guard let source = nativePath(temporary), let target = nativePath(destination) else {
+        throw CocoaError(.fileWriteInvalidFileName, userInfo: [NSFilePathErrorKey: destination.path])
+      }
+      #if os(Windows)
+        // Replacing the destination, and returning once the move is on disk.
+        let moved = source.withCString(encodedAs: UTF16.self) { from in
+          target.withCString(encodedAs: UTF16.self) { to in
+            MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+          }
+        }
+        let error = Int(GetLastError())
+      #else
+        let moved = rename(source, target) == 0
+        let error = Int(errno)
+      #endif
+      guard moved else {
+        try? FileManager.default.removeItem(at: temporary)
+        throw CocoaError(
+          .fileWriteUnknown,
+          userInfo: [
+            NSFilePathErrorKey: destination.path,
+            NSUnderlyingErrorKey: NSError(domain: "GatewayFiles", code: error),
+          ])
+      }
+    #endif
+  }
+
+  #if !canImport(Darwin)
+    private static func nativePath(_ url: URL) -> String? {
+      url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } }
+    }
+  #endif
 }
