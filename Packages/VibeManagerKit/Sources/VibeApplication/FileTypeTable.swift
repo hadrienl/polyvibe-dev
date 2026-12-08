@@ -59,8 +59,9 @@ public enum FileTypeTable {
       ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tiff", "tif", "bmp", "ico"], .image,
       document: true)
     add(["mp3", "wav", "m4a", "aac", "flac", "ogg", "aiff"], .audio, document: true)
-    // `ts` is a transport stream before it is TypeScript, on the Mac as here.
-    add(["mp4", "mov", "m4v", "avi", "mkv", "webm", "ts"], .video, document: true)
+    // `ts` is a transport stream before it is TypeScript, on the Mac as here. Not `mkv`: macOS
+    // knows it only once an application that plays it declares it.
+    add(["mp4", "mov", "m4v", "avi", "webm", "ts"], .video, document: true)
     // Text and code read by their application.
     add(
       [
