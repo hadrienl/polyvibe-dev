@@ -426,3 +426,167 @@ system calls under them, and where the secrets go, differ.
   with no Secret Service, then writes a secret in one process, stops the daemon, checks the
   keyring and the data folder on disk for it in clear, and reads it back in another session. The
   Windows CI writes in one process and reads in another, then removes the tests' credentials.
+
+
+## Interface proof (#491)
+
+Before the interface is ported, a window with the shape of Polyvibe's main one was built with
+SwiftCrossUI and launched for real on GitHub's runners. The go or no-go is the user's decision,
+taken separately for Windows and for Linux; this section records what was measured, what could not
+be, and a recommendation for each.
+
+- **The window:** `App/VibeManagerWindows`, one executable, `Polyvibe`, whose backend follows the
+  system: WinUIBackend on Windows, GtkBackend (GTK 4) on Linux — the ticket's « same executable »
+  for Linux. A `NavigationSplitView` with 500 made-up sessions on the left; on the right a toolbar
+  row, a `ScrollView` of 1,000 made-up messages and a `TextField`. The window opens at the Mac's
+  1,180 × 760. SwiftCrossUI is pinned to a commit (`d624dcc`, 2026-11-29), which pins swift-winui
+  0.2.2 and the Windows App Runtime 1.5 it was generated against.
+- **Out of the Mac's build:** the package declares nothing on macOS, and no Xcode project or Mac
+  workflow refers to it; the Mac's CI only formats its sources (`swift-format lint --recursive App`).
+  On Windows the target is compiled in Swift 5 mode: swift-winui's generated events are mutable
+  class properties, which Swift 6 refuses to read; Linux keeps Swift 6.
+- **Measuring itself:** launched with `--measure <file>` (or `POLYVIBE_PROOF_MEASURE`), the window
+  times its start from the process's creation (`/proc/self/stat`, `GetProcessTimes`) to its first
+  frame (GTK's frame clock, WinUI's `CompositionTarget.Rendered`); scrolls its messages by program
+  top to bottom and back, a step every 1/60 s, while every frame is timed; asks for four sizes in
+  turn; writes JSON and quits. Each step is handed to the main thread from another thread, at the
+  lowest priority (GLib idle, `DispatcherQueue` low), so the wait before it runs is how long the
+  main thread was busy laying out and drawing. `.github/workflows/interface-proof.yml` builds it in
+  release, publishes it, launches it and screenshots it; a failed launch is a warning, not a red
+  check, until the decision is taken. The build itself must pass.
+
+### What SwiftCrossUI gives, and what it does not
+
+- **No virtualisation.** `List`, `ForEach` and `ScrollView` create a native view for every row;
+  there is no lazy stack. SwiftCrossUI lays every view out itself, in Swift, on the main thread, and
+  lays the whole window out twice at every size change (its least size, then the size given). The
+  start and the resizing below are that cost: 1,500 rows laid out.
+- **`List` does not scroll by itself:** its least height is every row's, which made the first
+  window taller than any screen and never finished laying out; it sits in a `ScrollView`, as
+  SwiftCrossUI's own examples do.
+- **Toolbar:** SwiftCrossUI has no `toolbar` on the desktop. On GTK a `GtkHeaderBar` can be set as
+  the window's title bar through `inspectWindow`, with GTK's own buttons in it (the screenshots
+  show one, `suggested-action`); SwiftCrossUI's views cannot be put in it, so its buttons are wired
+  natively. WinUI's title bar was left as SwiftCrossUI sets it.
+- **Adwaita's classes:** `navigation-sidebar` is set by GtkBackend on every `List`.
+  `suggested-action` shows on a native button in the header bar. Added through `.inspect` to
+  SwiftCrossUI's own `Button` and to a padded `VStack` (`card`), `suggested-action` and `card` have
+  no visible effect in the screenshots: SwiftCrossUI gives each control CSS of its own. There is no
+  libadwaita: GTK's built-in Adwaita theme draws everything.
+- **Dark mode on GTK:** GtkBackend reads the colour scheme from the freedesktop portal only, and
+  sets text colours itself. With the dark theme forced by `GTK_THEME=Adwaita:dark`, as on the
+  runner, which has no portal, the window turns dark but the messages' text stays black. On a
+  GNOME desktop whose portal says « dark » it should follow; that is not verified.
+- **Accessibility:** SwiftCrossUI has no accessibility modifiers (labels, roles, hints); what a
+  screen reader gets is what the native controls expose by themselves.
+
+### Linux (GTK 4)
+
+GitHub's `ubuntu-24.04` runner (x86_64), in the `swift:6.4.2-noble` container: GTK 4.14.5, GL
+drawn in software (llvmpipe, no GPU), 100 % scale. Three runs, [48075115843](https://github.com/hadrienl/polyvibe-dev/actions/runs/48075115843),
+[48081244471](https://github.com/hadrienl/polyvibe-dev/actions/runs/48081244471) and [48086113998](https://github.com/hadrienl/polyvibe-dev/actions/runs/48086113998), artifact `proof-linux` (measures, logs, screenshots); the
+ranges below go from the fastest run to the slowest, the same code on runners of uneven speed.
+
+| 500 sessions, 1,000 messages | X11 (Xvfb), light | X11, dark | Wayland (Weston headless) |
+|---|---|---|---|
+| Process start to first frame | 3.72 – 7.88 s | 3.42 – 7.41 s | 3.29 – 7.27 s |
+| Scrolling: frames per second | 57.6 – 58.6 | 59.4 – 59.7 | 39.2 – 41.5 |
+| Frame interval, median / 95th percentile | 17 / 18 ms | 17 / 18 ms | 25 – 26 / 26 ms |
+| Frames over 33 ms while scrolling (of ~250) | 2 | 1 or 0 | 0 |
+| Main thread held while scrolling, max | 56 – 86 ms | 29 – 49 ms | 3 ms |
+| Resizing (four sizes), main thread held | 1.8 – 5.9 s each | 2.0 – 5.9 s each | 1.7 – 5.2 s each |
+
+The same window with **100 messages** (and the same 500 sessions), X11, third run: first frame
+1.32 s after the process's start, 59.8 frames per second while scrolling, none over 33 ms, each
+resize 0.4 – 0.8 s. Start and resize scale with the number of rows; scrolling does not.
+
+Weston's headless output repaints at its own pace, about 40 Hz, which caps the Wayland figure; it
+is not a measure of the window. Under X11 the window kept to the frame clock while scrolling. In
+each run a fourth launch had its accessible tree walked over AT-SPI, as Orca does: 14,086
+elements (500 list items, 3,008 labels, 8 buttons, one text field), the messages' text readable,
+and the window still alive afterwards. No run crashed. The published executable carries the Swift
+runtime statically (`--static-swift-stdlib`; `ldd` lists no Swift library): it needs GTK 4 only.
+
+### Windows (WinUI 3)
+
+GitHub's `windows-latest` runner (Windows Server 2025, build 26100, x64; it reports itself as
+« Windows Server 2019 » to Foundation), in its desktop session, screen 1,024 × 768 at 100 %, no GPU.
+Windows App Runtime 1.5 (5001.373.1736.0) installed by the installer the package carries. Two
+runs, A [48081244471](https://github.com/hadrienl/polyvibe-dev/actions/runs/48081244471) and B [48086113998](https://github.com/hadrienl/polyvibe-dev/actions/runs/48086113998), artifact `proof-windows`. In run B the window
+was launched with a `PATH` holding only Windows's own folders, so every DLL it loaded came from
+the published package.
+
+| 500 sessions, 1,000 messages | Light (A / B) | Dark (A / B) |
+|---|---|---|
+| Process start to first frame | 6.45 / 4.61 s | 6.06 / 4.17 s |
+| `main` to first frame | 4.57 / 3.15 s | 4.22 / 2.78 s |
+| Scrolling: frames per second | 53.5 / 53.4 | 59.7 / 60.8 |
+| Frame interval, median / 95th percentile / max | 16 / 32 / 33 ms | 16 / 17 – 18 / 33 ms |
+| Frames over 33 ms while scrolling | 0 | 0 |
+| Resizing to 900 × 600 or 760 × 520: main thread held | 2.8 / 1.8 s | 2.8 / 1.8 s |
+
+With **100 messages** (run B): first frame 2.63 s after the process's start, 60.7 frames per
+second while scrolling, each resize 0.57 s.
+
+About 1.9 s pass between the process's creation and `main`: loading the 145 MiB executable, the
+Swift runtime and the Windows App Runtime's bootstrap. The rest of the start, and every resize, is
+SwiftCrossUI laying the 1,500 rows out: `AppWindow.ResizeClient` returns only once it has. The two
+sizes larger than the runner's screen were held to 1,028 × 749 by Windows. Colours follow the
+system's light or dark setting; WinUI's `AccentButtonStyle` was found in the application's
+resources and applied to the main buttons.
+
+**UI Automation, Narrator's first request, kills the window.** Walking the window's tree with a UI
+Automation client (`FindAll` of its descendants, from PowerShell) failed with `E_UNEXPECTED`, and
+the window died with `0xC0000005` (access violation) — moreSwift/swift-cross-ui#787, reproduced on
+this window. That issue is open; its last analysis (2026-11-07) traces it to swift-winui starting
+the Windows Runtime in the multi-threaded apartment (`WindowsAppRuntimeInitializer(threadingModel:
+.multi)`, still so in swift-winui 0.2.2, the version pinned here), where UI Automation calls XAML
+from worker threads; a single-threaded apartment fixed it in a plain swift-winui application, not
+yet tried with SwiftCrossUI. Nothing was reported upstream from here: the issue already holds the
+reproduction and its cause. Without that fix, Narrator cannot be used with the application, which
+blocks #500. No run crashed without an automation client.
+
+### Not verified
+
+- **Smoothness to the eye**, on a real screen with a GPU: the runners draw in software and have no
+  one looking. The frame timings above are the nearest CI can come.
+- **200 %**, and any scale but 100 %: the runners have one display at 100 %.
+- **KDE Plasma**, and GNOME itself: the runs used Xvfb and Weston, with no desktop.
+- **Narrator and Orca themselves**: what they ask first was asked by UI Automation and AT-SPI
+  clients, not by the screen readers, which a runner cannot drive.
+- **A real machine:** both executables ran on runners only. On Windows the package ran with a
+  `PATH` that left Swift out, but the runner still had Swift and Visual C++ installed; on Linux the
+  binary needs GTK 4 alone. Downloading and launching them on a real Windows 11 and a real
+  distribution is the first thing to try.
+- **GTK's dark mode through the portal**, as a GNOME or KDE desktop sets it.
+
+### Recommendation
+
+The ticket sets the same three thresholds for both platforms: a start under 3 s, smooth scrolling
+over 1,000 messages, no crash without a screen reader. It does not say how much the window holds
+at its start. Measured with everything loaded (500 sessions and 1,000 messages), **the start fails
+on both platforms**: the first frame comes 3.3 – 7.9 s after the process's start on Linux and
+4.2 – 6.5 s on Windows, and each resize holds the main thread for seconds. The two other
+thresholds pass, as far as CI can tell: scrolling keeps to the frame clock (under X11 and on
+Windows; no frame over 33 ms on Windows, one or two on Linux), and nothing crashed without an
+automation client. Light and dark both draw, and the packages run without Swift on the `PATH`.
+
+The start's cost is not the toolkit's drawing but the rows it lays out, all of them, in Swift: with
+100 messages the start drops to 1.3 s on Linux and 2.6 s on Windows, and a resize to under a
+second. Polyvibe's conversation could show its last messages and load older ones as one scrolls
+up (a bounded window of rows, not the whole transcript), which SwiftCrossUI allows today. The
+ticket's no-go paths are WinUI through swift-winui directly for Windows, and adwaita-swift or GTK
+directly for Linux; on Windows, swift-winui directly shares the Narrator crash described above, since its
+cause is in swift-winui.
+
+- **Linux — recommended: go, on condition** that the conversation is paged (a bounded number of
+  rows in the window) and that #492 – #499 keep to what the section above lists: header bar and
+  its buttons wired natively, no Adwaita class on SwiftCrossUI's controls, dark mode from the
+  portal. AT-SPI exposes the window fully and it survives the walk.
+- **Windows — recommended: go for the work up to #499, on the same paging condition, with #500
+  blocked** until moreSwift/swift-cross-ui#787 is fixed: today the first UI Automation request
+  kills the window, so Narrator cannot be used. The fix described upstream (a single-threaded
+  apartment in swift-winui) should be tried on this window first; if it does not hold, Windows
+  needs another toolkit before #500, and the earlier tickets' cost should be weighed against that.
+
+This is a recommendation; the decision, for each platform, is the user's.
