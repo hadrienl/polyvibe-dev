@@ -132,3 +132,13 @@ stays shared.
   interface. Until one is installed, nothing opens.
 - **Without effect:** signposts run their body and record nothing; a chosen file needs no
   security scope.
+- **What swift-corelibs-foundation lacks:** durations through `Duration.UnitsFormatStyle` where the
+  Mac has `DateComponentsFormatter` (same units, translated by ICU; the wording may differ slightly,
+  « 7 h et 20 min » for « 7 h 20 min »), lists through `.list(type: .and)` for `ListFormatter`,
+  `XMLParser` from `FoundationXML`, `abbreviatingWithTildeInPath` written for `NSString`, a JSON
+  boolean told by its `char` type rather than `CFBooleanGetTypeID`, and a byte search in Swift where
+  Windows has no `memmem`.
+- **Windows' compiler:** the runner's Visual Studio 18 STL asks for Clang 22, and Swift 6.4.2 has
+  Clang 21: BoringSSL's C++ in swift-crypto stops on `STL1000`. The CI builds with
+  `-Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`, which the STL offers for this; a build on a
+  Windows machine needs the same flag until a Swift with Clang 22.
