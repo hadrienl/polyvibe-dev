@@ -382,6 +382,11 @@ system calls under them, and where the secrets go, differ.
   Windows, where `stat` gives no inode, and the follower opens a log sharing reading, writing and
   deletion: **the hooks of #503 must open the log the same way**, or its rotation fails while
   they hold it.
+- **Zip archives:** Foundation compresses nothing outside Apple's platforms. A theme's archive is
+  inflated by `RawInflate`, raw DEFLATE in Swift that writes no byte past the size the entry
+  declares, and whose tests on the Mac hold it to Compression's result; the Mac keeps Compression.
+  The diagnostics archive stores its files without compressing them there, which every reader of
+  zip archives reads.
 - **Owner only:** Linux keeps `0700` and `0600`. Windows has no modes: `DataDirectoryPermissions`
   gives the application's folders, and the files directly in them, a protected access list of one
   entry, the current user's full control, inherited by what is created inside later. It is applied
