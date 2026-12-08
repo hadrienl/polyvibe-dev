@@ -157,7 +157,12 @@ public enum ZipArchiveWriter {
     for file in files {
       let name = Data(file.name.utf8)
       let crc = CRC32.checksum(file.contents)
-      let deflated = (try? (file.contents as NSData).compressed(using: .zlib) as Data) ?? Data()
+      #if canImport(Darwin)
+        let deflated = (try? (file.contents as NSData).compressed(using: .zlib) as Data) ?? Data()
+      #else
+        // Foundation compresses nothing outside Apple's platforms (#488): each file is stored.
+        let deflated = Data()
+      #endif
       let useDeflate = !file.contents.isEmpty && deflated.count < file.contents.count
       let payload = useDeflate ? deflated : file.contents
       let method: UInt16 = useDeflate ? 8 : 0

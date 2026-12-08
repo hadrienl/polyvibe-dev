@@ -1,6 +1,10 @@
 import Foundation
 import VibeApplication
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 /// The public prices of the models, kept beside the session store (#574):
 ///
 /// ```

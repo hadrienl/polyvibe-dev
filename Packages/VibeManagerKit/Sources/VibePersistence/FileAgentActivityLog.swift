@@ -122,6 +122,8 @@ final class AgentActivityLogFollower: @unchecked Sendable {
     private var source: (any DispatchSourceFileSystemObject)?
   #else
     private var source: (any DispatchSourceTimer)?
+    /// Which timer is the current one: the timer is no class outside the Mac, to compare by identity.
+    private var generation = 0
   #endif
   private var isStopped = false
 
@@ -191,8 +193,11 @@ final class AgentActivityLogFollower: @unchecked Sendable {
       let source = DispatchSource.makeTimerSource(queue: queue)
       source.schedule(deadline: .now() + Self.pollInterval, repeating: Self.pollInterval)
       source.setCancelHandler { file.close() }
-      source.setEventHandler { [weak self, weak source] in
-        guard let self, let source, source === self.source else { return }
+      generation += 1
+      let current = generation
+      source.setEventHandler { [weak self] in
+        // A tick still queued for a timer already let go of says nothing about the current file.
+        guard let self, current == self.generation, self.source != nil else { return }
         self.drain()
         // The name no longer leading to this file is its rename or its removal.
         if FollowedFile.identityAndSize(of: self.url)?.identity != self.fileIdentifier {
