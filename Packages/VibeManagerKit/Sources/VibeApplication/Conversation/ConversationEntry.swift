@@ -140,7 +140,7 @@ public struct ToolCall: Hashable, Sendable {
   /// The image a call produced, when it is one that can be shown: a file that exists, of a type
   /// an image viewer reads. Nothing else a transcript names is ever opened (ADR 0025).
   public var producedImage: URL? {
-    guard kind == .image, let path = parameter(.path), path.hasPrefix("/") else { return nil }
+    guard kind == .image, let path = parameter(.path), Self.isAbsolute(path) else { return nil }
     let url = URL(fileURLWithPath: path)
     guard Self.imageExtensions.contains(url.pathExtension.lowercased()),
       FileManager.default.fileExists(atPath: path)
@@ -149,6 +149,19 @@ public struct ToolCall: Hashable, Sendable {
   }
 
   static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff"]
+
+  /// `/…`; on Windows a drive's root (`C:\`, `C:/`) or a share (`\\server\share`), where Codex
+  /// writes the image it saved (#487).
+  static func isAbsolute(_ path: String) -> Bool {
+    #if os(Windows)
+      if path.hasPrefix(#"\\"#) { return path.count > 2 }
+      let scalars = Array(path.unicodeScalars.prefix(3))
+      return scalars.count == 3 && scalars[0].isASCII && scalars[0].properties.isAlphabetic
+        && scalars[1] == ":" && (scalars[2] == "\\" || scalars[2] == "/")
+    #else
+      return path.hasPrefix("/")
+    #endif
+  }
 }
 
 /// What a tool does, as far as the view needs to know: its icon, its title, and what it may be
