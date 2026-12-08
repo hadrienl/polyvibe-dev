@@ -115,6 +115,7 @@ do {
   fail("cannot listen: \(error)")
 }
 let port = try await server.start()
-print("ANTHROPIC_BASE_URL=http://127.0.0.1:\(port)/s/\(token) ANTHROPIC_AUTH_TOKEN=\(token)")
-fflush(stdout)
+// Written unbuffered, at once: whoever started the gateway waits for this line.
+FileHandle.standardOutput.write(
+  Data("ANTHROPIC_BASE_URL=http://127.0.0.1:\(port)/s/\(token) ANTHROPIC_AUTH_TOKEN=\(token)\n".utf8))
 while true { try await Task.sleep(for: .seconds(3_600)) }
