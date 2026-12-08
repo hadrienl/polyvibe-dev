@@ -24,7 +24,7 @@
     }
 
     /// Calls `handler` each time WinUI has rendered a frame.
-    static func observeFrames(of window: NativeWindow, _ handler: @escaping @MainActor () -> Void) {
+    static func observeFrames(of _: NativeWindow, _ handler: @escaping @MainActor () -> Void) {
       CompositionTarget.rendered.addHandler { _, _ in
         MainActor.assumeIsolated { handler() }
       }

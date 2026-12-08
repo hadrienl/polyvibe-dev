@@ -226,7 +226,7 @@ private final class ProofDriver: @unchecked Sendable {
     let start = onMain { self.run.now }.value
     var latencies: [Double] = []
     for _ in 0..<60 {
-      latencies.append(onMain {}.latency)
+      latencies.append(onMain { /* nothing: only the wait counts */  }.latency)
       Thread.sleep(forTimeInterval: stepInterval)
     }
     let end = onMain { self.run.now }.value

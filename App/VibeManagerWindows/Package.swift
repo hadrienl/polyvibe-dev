@@ -29,6 +29,9 @@ let package = Package(
         .product(
           name: "GtkBackend", package: "swift-cross-ui", condition: .when(platforms: [.linux])),
       ],
+      // swift-winui's generated bindings declare their events as mutable class properties, which
+      // Swift 6's checks refuse to read; on Windows the target keeps Swift 5's, as WinUIBackend does.
+      swiftSettings: [.swiftLanguageMode(.v5, .when(platforms: [.windows]))],
       // A window application on Windows, which opens no console of its own; WinUIBackend attaches
       // to the console it was started from, if any, for its output.
       linkerSettings: [

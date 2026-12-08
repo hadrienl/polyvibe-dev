@@ -1,8 +1,8 @@
 """Walks the accessible tree of a running application over AT-SPI, as Orca does when a window
-gains focus, and prints what it found as JSON (#491). Not Orca itself, which a runner cannot
-listen to; the requests are the same.
+gains focus, and prints what it found as JSON on standard output (#491). Not Orca itself, which a
+runner cannot listen to; the requests are the same.
 
-Usage: python3 atspi-walk.py <process id> <output.json>
+Usage: python3 atspi-walk.py <process id>
 """
 
 import json
@@ -46,7 +46,7 @@ def walk(root):
 
 
 def main():
-    pid, output = int(sys.argv[1]), sys.argv[2]
+    pid = int(sys.argv[1])
     result = {"applicationFound": False}
     application = find_application(pid)
     if application is not None:
@@ -56,8 +56,6 @@ def main():
             result.update(elements=count, roles=roles, firstNamed=names)
         except Exception as error:  # noqa: BLE001 - the error is the finding
             result["walkError"] = str(error)
-    with open(output, "w", encoding="utf-8") as file:
-        json.dump(result, file, indent=2)
     print(json.dumps(result, indent=2))
 
 

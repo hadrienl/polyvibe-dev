@@ -14,36 +14,40 @@ struct ProofWindow: View {
 
   var body: some View {
     NavigationSplitView {
-      // SwiftCrossUI's List does not scroll by itself: without a scroll view, the window's least
-      // height would be every row's.
-      ScrollView {
-        List(ProofContent.sessions, selection: $selection) { session in
-          SessionRow(session: session)
-        }
-      }
-      .frame(minWidth: Double(ProofLayout.sidebarWidth))
+      sidebar
     } detail: {
-      VStack(spacing: 0) {
-        toolbar
-        Divider()
-        ScrollView {
-          VStack(alignment: .leading, spacing: 12) {
-            ForEach(ProofContent.messages) { message in
-              MessageRow(message: message)
-            }
-          }
-          .padding(16)
-        }
-        .inspect { ProofRun.shared.attach(scrollView: $0) }
-        Divider()
-        composer
-      }
+      detail
     }
     .inspectWindow { window in
       ProofRun.shared.attach(window: window)
     }
     .onAppear {
       ProofRun.shared.recordAppear()
+    }
+  }
+
+  /// SwiftCrossUI's List does not scroll by itself: without a scroll view, the window's least height
+  /// would be every row's.
+  private var sidebar: some View {
+    ScrollView {
+      List(ProofContent.sessions, selection: $selection, rowContent: SessionRow.init)
+    }
+    .frame(minWidth: Double(ProofLayout.sidebarWidth))
+  }
+
+  private var detail: some View {
+    VStack(spacing: 0) {
+      toolbar
+      Divider()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          ForEach(ProofContent.messages, MessageRow.init)
+        }
+        .padding(16)
+      }
+      .inspect { ProofRun.shared.attach(scrollView: $0) }
+      Divider()
+      composer
     }
   }
 
@@ -59,9 +63,10 @@ struct ProofWindow: View {
         Text("\(ProofContent.messageCount) messages").font(.caption).foregroundColor(.gray)
       }
       Spacer()
-      Button("Terminal") {}
-      Button("Browser") {}
-      Button("New session") {}
+      // The proof's buttons do nothing: only their look and their layout are judged.
+      Button("Terminal") { /* nothing */  }
+      Button("Browser") { /* nothing */  }
+      Button("New session") { /* nothing */  }
         .proofSuggestedAction()
     }
     .padding(.horizontal, 16)

@@ -9,7 +9,7 @@
 # Usage: interface-proof-linux.sh <Polyvibe executable> <output folder>
 set -u
 
-if [ -z "${PROOF_IN_SESSION:-}" ]; then
+if [[ -z "${PROOF_IN_SESSION:-}" ]]; then
   PROOF_IN_SESSION=1 exec dbus-run-session -- "$0" "$@"
 fi
 
@@ -36,11 +36,11 @@ launch() {
   pid=$!
   # The measures appear once the window has scrolled and resized; then it holds its window open.
   local waited=0
-  while [ ! -f "$measures" ] && kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 6000 ]; do
+  while [[ ! -f "$measures" ]] && kill -0 "$pid" 2>/dev/null && [[ "$waited" -lt 6000 ]]; do
     sleep 0.1
     waited=$((waited + 1))
   done
-  if [ ! -f "$measures" ]; then
+  if [[ ! -f "$measures" ]]; then
     echo "No measures after $((waited / 10)) s."
     return 1
   fi
@@ -55,12 +55,12 @@ finish() {
   fi
   wait "$pid"
   local code=$?
-  if [ "$code" -ne 0 ]; then
+  if [[ "$code" -ne 0 ]]; then
     echo "The run of $name failed (exit status $code)."
     status=1
   fi
   grep -v -e '^$' -e 'libEGL warning' "$output/run-$name.log" | tail -n 40
-  [ -f "$measures" ] && cat "$measures"
+  if [[ -f "$measures" ]]; then cat "$measures"; fi
 }
 
 measure() {
@@ -75,10 +75,14 @@ measure() {
   finish "$name"
 }
 
-x11_shot() { import -display :99 -window root "$1"; }
+x11_shot() {
+  local file=$1
+  import -display :99 -window root "$file"
+}
 wayland_shot() {
+  local file=$1
   (cd "$output" && WAYLAND_DISPLAY=proof-wayland weston-screenshooter >/dev/null 2>&1) &&
-    mv "$(ls -t "$output"/wayland-screenshot-*.png | head -n 1)" "$1"
+    mv "$(ls -t "$output"/wayland-screenshot-*.png | head -n 1)" "$file"
 }
 
 # X11: Xvfb at 1600 × 1000 without a window manager; GTK draws its own frame.
@@ -90,7 +94,8 @@ measure x11-dark x11_shot DISPLAY=:99 GDK_BACKEND=x11 GTK_THEME=Adwaita:dark
 
 # What Orca does first: walk the window's accessible tree, then check the window is still alive.
 if launch x11-atspi 20 DISPLAY=:99 GDK_BACKEND=x11; then
-  python3 "$script_folder/atspi-walk.py" "$pid" "$output/atspi-walk.json" || echo "The walk failed."
+  python3 "$script_folder/atspi-walk.py" "$pid" >"$output/atspi-walk.json" || echo "The walk failed."
+  cat "$output/atspi-walk.json"
   sleep 5
   if kill -0 "$pid" 2>/dev/null; then echo "Alive after the walk."; else echo "Gone after the walk."; fi
 fi
