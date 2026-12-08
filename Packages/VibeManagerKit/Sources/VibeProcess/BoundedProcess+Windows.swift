@@ -79,13 +79,28 @@
       startup.StartupInfo.hStdError = standardError
       startup.lpAttributeList = attributeList
 
-      var commandLine = Array(Self.commandLine(path: path, arguments: arguments).utf16) + [0]
+      // A batch file runs through the system's `cmd.exe`, with a command line `cmd.exe` reads
+      // back (#487): never through `CreateProcessW`'s own, which quotes for the C runtime.
+      let application: String
+      let line: String
+      if BatchFileCommandLine.isBatchFile(path) {
+        application = systemCommandShell()
+        do {
+          line = try BatchFileCommandLine.make(script: path, arguments: arguments)
+        } catch {
+          throw BoundedProcessError.launchFailed(code: Int32(ERROR_INVALID_PARAMETER))
+        }
+      } else {
+        application = path
+        line = Self.commandLine(path: path, arguments: arguments)
+      }
+      var commandLine = Array(line.utf16) + [0]
       var environmentBlock = Self.environmentBlock(environment)
       let flags =
         DWORD(CREATE_SUSPENDED) | DWORD(CREATE_UNICODE_ENVIRONMENT) | DWORD(CREATE_NO_WINDOW)
         | DWORD(EXTENDED_STARTUPINFO_PRESENT)
       var information = PROCESS_INFORMATION()
-      let created = path.withCString(encodedAs: UTF16.self) { application in
+      let created = application.withCString(encodedAs: UTF16.self) { application in
         withWideString(workingDirectoryPath) { directory in
           withUnsafeMutablePointer(to: &startup) { startup in
             startup.withMemoryRebound(to: STARTUPINFOW.self, capacity: 1) { startup in
@@ -164,6 +179,14 @@
       }
       if block.isEmpty { block.append(0) }
       return block + [0]
+    }
+
+    /// `cmd.exe` in the system's folder, never one a `PATH` or the working directory would find.
+    static func systemCommandShell() -> String {
+      var buffer = [UInt16](repeating: 0, count: Int(MAX_PATH) + 1)
+      let length = GetSystemDirectoryW(&buffer, UINT(buffer.count))
+      guard length > 0, Int(length) < buffer.count else { return #"C:\Windows\System32\cmd.exe"# }
+      return String(decoding: buffer[..<Int(length)], as: UTF16.self) + #"\cmd.exe"#
     }
 
     private static func lastError() -> BoundedProcessError {
