@@ -95,3 +95,37 @@ differ.
   The CI runs `swift test --filter VibeProcessTests` on both, the Linux container with `--init`:
   without an init that reaps them, the killed grandchildren stay zombies, which `kill(-group, 0)`
   still counts.
+
+## VibeApplication (#484)
+
+What `VibeApplication` asked of Apple's frameworks, it asks elsewhere outside the Mac; its logic
+stays shared.
+
+- **Hashes:** swift-crypto's `Crypto` (5.1.2, pinned exactly) where `CryptoKit` is missing: the
+  same API, the same SHA-256 and HMAC. The manifest declares it outside macOS only, and its pins sit
+  in `Package.resolved` beside the Mac's, which never resolves it and keeps that file as it is.
+  `VibeApplicationPortableTests` holds a session's pseudonym, a path's hashed component and the
+  hooks' fingerprint to literal values, and runs on the three platforms.
+- **File types:** neither Windows nor Linux has UniformTypeIdentifiers. `FileTypeTable` writes down
+  what the Mac's types answer for the extensions and media types the application meets: the kind a
+  conversation shows, a page, a document, something that launches. An extension it does not list is
+  data, as on the Mac. It also refuses what only Windows or Linux would run (`.bat`, `.ps1`, `.lnk`,
+  `.desktop`, `.AppImage`…), and on Linux any executable file whatever its name. It is compiled on
+  the Mac too, where the same test holds each row to what `LinkRouting`, `AttachmentOpening` and
+  `MessageAttachment` answer through UTType.
+- **Processes:** `SystemProcessLivenessProbe` reads `/proc` on Linux where the Mac asks `sysctl`:
+  a start time is the boot time (`btime`) plus the clock ticks of `/proc/<pid>/stat`, the image
+  `/proc/<pid>/exe`, a shell's job groups those of its session. On Windows, `OpenProcess` with
+  `GetExitCodeProcess`, `GetProcessTimes` and `QueryFullProcessImageNameW`; Windows has neither
+  signals nor process groups, so a group is stopped through the process that leads it, and has no
+  job groups. `ProcessArguments` reads `/proc/<pid>/cmdline` on Linux; on Windows only the process's
+  own, from `GetCommandLineW`: another's lives in that process's memory, which the Mac's callers
+  (the terminal's inspector, coordination) will need read when they are ported.
+- **Opening outside:** on Windows and Linux `ExternalOpening.open` hands the plan it already allowed
+  to an `ExternalOpener` port, installed by the application as it starts: `ShellExecuteW` on
+  Windows, `xdg-open` on Linux through `BoundedProcess`, one argument, never a shell. Neither
+  implementation is here: the Linux one needs `VibeProcess` (#485), which `VibeApplication` does not
+  depend on, and both are installed by the composition outside the Mac, which comes with the
+  interface. Until one is installed, nothing opens.
+- **Without effect:** signposts run their body and record nothing; a chosen file needs no
+  security scope.
