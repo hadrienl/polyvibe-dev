@@ -40,6 +40,15 @@ Stopping it is `TerminateJobObject`, at once, the whole tree with it: Windows ha
 process without a window. `ChildProcessGroupGuard` holds the only handle to each job, so the tree
 goes when its command is reaped, and with the application, even one that crashes.
 
+A batch file — npm installs `claude.cmd` and `codex.cmd` — is never handed to `CreateProcessW`,
+which would run it through `cmd.exe` with the C runtime's quoting, which `cmd.exe` does not read: an
+argument holding `&` or `|` would run a command (CVE-2024-24576, "BatBadBut"). `BoundedProcess`
+starts the system's `cmd.exe` itself with `/e:ON /v:OFF /d /c` and a line `BatchFileCommandLine`
+writes (#487): the script and every argument not made only of letters, digits and `#$*+-./:?@\_`
+quoted, `"` doubled, `%` neutralised by `%cd:~,%`; an argument holding a carriage return, a line feed
+or a nul fails the launch instead of reaching `cmd.exe`. `BatchFileCommandLineTests` sends `&`,
+`|`, `^`, `%PATH%`, `"`, `!`, `<`, `>` and spaces through a shim npm wrote, to node, on Windows.
+
 | Caller of `BoundedProcess` | Command | Environment | Timeout | Output kept |
 |---|---|---|---|---|
 | `AgentAvailabilityProbe`, through `SystemProcessProbe` | `<agent> --version` | `AgentEnvironmentPolicy` | 5 s, retried once at 10 s | 64 KiB |

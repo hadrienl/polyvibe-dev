@@ -194,3 +194,59 @@ Only the observer of the file system was Apple's; Git itself runs as on the Mac,
   by its permissions is skipped there and when the tests run as root, as in the Linux container.
   The sandbox writes its paths with forward slashes on Windows, so that the hostile repositories'
   hooks and filters are reached by the shell Git for Windows runs them with.
+
+## Agents (#487)
+
+`VibeAgents` finds, probes and reads Claude Code and Codex on all three platforms; the Mac's
+behaviour does not change.
+
+- **Paths:** `AgentPath` says what an absolute path is where the application runs: `/…` on the
+  Mac and Linux; on Windows a drive's root (`C:\`, `C:/`) or a share (`\\server\share`), never
+  `C:folder` or `\folder`. Every check that used to be `hasPrefix("/")` — a transcript's `cwd`, a
+  file a tool wrote, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, a working directory — goes through it,
+  so a Windows transcript is read on Windows. The home is `HOME` on the Mac and Linux, and
+  `USERPROFILE` on Windows, which node's `os.homedir()` reads; `~\` is expanded there as `~/`.
+- **Finding the CLI:** on Windows, `PATH` (written `Path`) is split on `;`, a variable's name is
+  read without regard to case, and a binary is looked for under each extension of `PATHEXT` this
+  application can start (`.com`, `.exe`, `.bat`, `.cmd`), in `PATHEXT`'s order: npm's
+  extensionless and PowerShell shims beside `claude.cmd` are never run. The candidate folders are
+  npm's global folder `%APPDATA%\npm`, the native installer's `~\.local\bin`, nvm-windows'
+  `%NVM_SYMLINK%`, node's folder, Scoop, Volta and WinGet; a folder naming a missing variable is
+  skipped rather than read as relative. Windows has no login shell to ask: Explorer gives every
+  application the user's environment. Linux takes the Mac's folders, Homebrew's prefix there, and
+  the Mac's login shell (`-l -i`), which is what finds nvm; without `SHELL`, which a session started
+  by a display manager may not set, the account's shell from the user database.
+- **Batch files:** `CreateProcessW` runs a `.cmd` through `cmd.exe` with the C runtime's quoting,
+  which `cmd.exe` does not read (CVE-2024-24576). `BoundedProcess` never hands it one: it starts
+  the system's `cmd.exe` (`GetSystemDirectoryW`) with `/e:ON /v:OFF /d /c "…"`, the script quoted,
+  each argument quoted unless it is plainly safe, `"` doubled, `%` followed by `%cd:~,%` so that
+  nothing expands, which is what Rust's standard library writes since. A carriage return, a line
+  feed or a nul cannot cross `cmd.exe`: such an argument fails the launch with
+  `ERROR_INVALID_PARAMETER` rather than being cut. The terminal's launch (#501) must go through
+  `BatchFileCommandLine` too, and a long or multi-line prompt to a `.cmd` must be typed or piped,
+  never passed as an argument.
+- **Environment:** the agents' allow list adds what a Windows program needs to start — node fails
+  without `SystemRoot`, npm looks for its folder in `APPDATA`, a batch file needs `ComSpec` and
+  `PATHEXT` — and on Linux the session's display and bus (`DISPLAY`, `WAYLAND_DISPLAY`,
+  `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`). On Windows a key is matched without regard to
+  case, so `Path` is kept and an override of `PATH` replaces it.
+- **Without effect elsewhere:** the mock avatar, drawn with Core Graphics, exists on the Mac only
+  until the avatars are ported (#510); agy's failure details, read from its SQLite database, read
+  as unavailable outside the Mac, where Swift has no `SQLite3` module. A handover snapshot is a
+  copy (no `fclonefileat`); on Windows, which has no `O_NOFOLLOW`, a link or anything but a file
+  is refused before it is opened. The mock agent is `mock-agent.ps1`, run by Windows PowerShell,
+  on Windows.
+- **Transcripts:** Claude Code and Codex write the same JSON lines everywhere; only the paths
+  inside differ. Claude Code names a project's folder by replacing every character but an ASCII
+  letter or digit with `-` (`C:\Users\me\vibe project.é` → `C--Users-me-vibe-project--`); the
+  application never builds that name, it looks for `<session>.jsonl` in every folder. The fixtures
+  were written by the real `claude` and `codex` installed by npm on the CI's Windows and Linux
+  runners, against `Scripts/ci/stub-model-api.py`, a stub of their model APIs on 127.0.0.1: no
+  account and no secret. What the model answered is the stub's; what the tools wrote around it is
+  theirs. No authenticated session has been recorded.
+- **Tests:** `VibeAgentsTests` runs on the three platforms, less the two tests that run a launch
+  through `VibeTerminal`'s supervisor, back with #501. `InstalledAgentDiscoveryTests` finds the
+  `claude` and `codex` the CI installed — in nvm's node on Linux, from the environment a desktop's
+  menu hands an application; by `npm install -g` on Windows, `%APPDATA%\npm` taken out of `Path` —
+  and reads their version through their `.cmd`. `BatchFileCommandLineTests` sends hostile arguments
+  through a shim npm itself wrote, to node.

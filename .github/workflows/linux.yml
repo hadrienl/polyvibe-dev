@@ -132,11 +132,15 @@ jobs:
       - name: Claude Code and Codex in nvm
         shell: bash
         run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates git xz-utils
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
-          curl -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
+          curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
           PROFILE="$HOME/.bashrc" bash /tmp/nvm-install.sh
-          bash -lic 'nvm install 22 && npm install -g @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0 && command -v claude codex'
+          # Lifecycle scripts off, then the one Claude Code needs, which puts its native binary in
+          # place; Codex has none.
+          bash -lic 'nvm install 22 && npm install -g --ignore-scripts @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0 && cd "$(npm root -g)/@anthropic-ai/claude-code" && node install.cjs && command -v claude codex'
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -159,8 +163,11 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
+      # Lifecycle scripts off, then the one Claude Code needs, which puts its native binary in place.
       - name: Claude Code and Codex
-        run: npm install -g @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
+        run: |
+          npm install -g --ignore-scripts @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
+          cd "$(npm root -g)/@anthropic-ai/claude-code" && node install.cjs
       - name: Record
         run: python3 Scripts/ci/record-agent-transcripts.py "$RUNNER_TEMP/transcripts"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -33,6 +33,31 @@ public enum AgentPath {
     return path.hasPrefix(#"\\"#) || path.hasPrefix("//")
   }
 
+  /// Whether `name` can only name a file in the folder it is put in: no separator and no `..`.
+  /// Windows also takes a backslash for a separator, and a colon for a drive or a stream (#487).
+  public static func isPlainName(_ name: String) -> Bool {
+    guard !name.contains("/"), !name.contains("..") else { return false }
+    #if os(Windows)
+      return !name.contains("\\") && !name.contains(":")
+    #else
+      return true
+    #endif
+  }
+
+  /// A folder as Claude Code's permission rules write it, after their own `/`: the path itself on
+  /// the Mac and Linux; on Windows the POSIX form Claude Code matches against, `C:\Users\me` read
+  /// as `/c/Users/me` (#487).
+  public static func permissionRulePath(_ path: String) -> String {
+    #if os(Windows)
+      let posix = path.replacingOccurrences(of: "\\", with: "/")
+      guard isAbsoluteOnWindows(path), let drive = posix.first, posix.dropFirst().first == ":"
+      else { return posix }
+      return "/" + drive.lowercased() + posix.dropFirst(2)
+    #else
+      path
+    #endif
+  }
+
   /// What separates the folders of a `PATH`.
   public static var searchPathSeparator: Character {
     #if os(Windows)

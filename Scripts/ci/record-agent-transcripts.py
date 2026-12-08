@@ -54,7 +54,9 @@ def run(command, cwd, env, timeout=180):
 def main():
     output = Path(sys.argv[1]).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix="vibe-transcripts-"))
+    # The long path: Windows' temporary folder is often given in 8.3 form (`RUNNER~1`), which no
+    # user's project is in and which Claude Code refuses to write to.
+    root = Path(tempfile.mkdtemp(prefix="vibe-transcripts-")).resolve()
     project = root / "vibe project.é"
     project.mkdir()
     written = project / "hello.txt"

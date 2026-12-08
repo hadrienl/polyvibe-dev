@@ -71,7 +71,8 @@ public struct ClaudeCodeArgumentBuilder: CommandLineAgentArgumentBuilder {
 
   /// The permission rule that lets the agent read everything under an absolute folder.
   static func readRule(for path: String) -> String {
-    let folder = path.hasSuffix("/") ? String(path.dropLast()) : path
+    let rulePath = AgentPath.permissionRulePath(path)
+    let folder = rulePath.hasSuffix("/") ? String(rulePath.dropLast()) : rulePath
     return "Read(/\(folder)/**)"
   }
 

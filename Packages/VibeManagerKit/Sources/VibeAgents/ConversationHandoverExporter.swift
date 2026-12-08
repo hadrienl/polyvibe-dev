@@ -174,7 +174,7 @@ public actor ConversationHandoverExporter: ConversationHandoverExporting {
         && conversation.resumeIdentifier == session.agent?.resumeIdentifier
       guard let transcripts = locations.transcripts(of: conversation, in: session),
         !transcripts.files.isEmpty,
-        !transcripts.identifier.contains("/"), !transcripts.identifier.contains("..")
+        AgentPath.isPlainName(transcripts.identifier)
       else {
         if !isLatest { found.missing.append(conversation.providerID) }
         continue
@@ -206,7 +206,7 @@ public actor ConversationHandoverExporter: ConversationHandoverExporting {
         for line in reading.lines where line.range(of: marker) != nil {
           guard let record = TranscriptRecord(line: line),
             let identifier = CodexConversationDecoder.subagentThread(inRecord: record.object),
-            !identifier.isEmpty, !identifier.contains("/"), !identifier.contains("..")
+            !identifier.isEmpty, AgentPath.isPlainName(identifier)
           else { continue }
           identifiers.insert(identifier)
         }
