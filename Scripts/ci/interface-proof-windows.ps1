@@ -113,6 +113,9 @@ function Invoke-AutomationWalk {
   }
   $result | ConvertTo-Json | Set-Content (Join-Path $Output 'automation-walk.json')
   $result | ConvertTo-Json
+  if (-not $result.aliveAfterWalk) {
+    "::warning title=UI Automation (#787)::The window did not survive a UI Automation walk, as Narrator would make (exit $($result.exitCode))."
+  }
 }
 
 Set-AppTheme $true
@@ -120,6 +123,11 @@ Measure-Run 'windows-light'
 Set-AppTheme $false
 Measure-Run 'windows-dark'
 Set-AppTheme $true
+# The same window holding 100 messages rather than 1,000, as a conversation shown a page at a time
+# would: how much of the cost is the number of rows SwiftCrossUI lays out.
+$env:POLYVIBE_PROOF_MESSAGES = '100'
+Measure-Run 'windows-100-messages'
+Remove-Item Env:POLYVIBE_PROOF_MESSAGES
 Invoke-AutomationWalk
 
 if ($script:failed) { exit 1 }

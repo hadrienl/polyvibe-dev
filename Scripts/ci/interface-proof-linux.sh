@@ -60,7 +60,7 @@ finish() {
     status=1
   fi
   grep -v -e '^$' -e 'libEGL warning' "$output/run-$name.log" | tail -n 40
-  if [[ -f "$measures" ]]; then cat "$measures"; fi
+  if [[ -f "$measures" ]]; then cat "$measures" && echo; fi
 }
 
 measure() {
@@ -91,6 +91,9 @@ xvfb=$!
 sleep 1
 measure x11-light x11_shot DISPLAY=:99 GDK_BACKEND=x11
 measure x11-dark x11_shot DISPLAY=:99 GDK_BACKEND=x11 GTK_THEME=Adwaita:dark
+# The same window holding 100 messages rather than 1,000, as a conversation shown a page at a time
+# would: how much of the cost is the number of rows SwiftCrossUI lays out.
+measure x11-100-messages x11_shot DISPLAY=:99 GDK_BACKEND=x11 POLYVIBE_PROOF_MESSAGES=100
 
 # What Orca does first: walk the window's accessible tree, then check the window is still alive.
 if launch x11-atspi 20 DISPLAY=:99 GDK_BACKEND=x11; then
