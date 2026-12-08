@@ -13,8 +13,11 @@ public enum ChosenArchive {
 
   /// The bytes of the archive at `url`, a security-scoped one included.
   public static func contents(of url: URL) -> Result<Data, Problem> {
-    let scoped = url.startAccessingSecurityScopedResource()
-    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    #if canImport(Darwin)
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    #endif
+    // Windows and Linux have no sandbox to open (#484): a chosen file is read as it is.
     guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else {
       return .failure(.unreadable)
     }
