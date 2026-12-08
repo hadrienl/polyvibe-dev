@@ -61,16 +61,25 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
       }
     }
 
+    let names = Self.fileNames(of: plan.binaryName, environment: environment)
     for directory in plan.candidateDirectories {
-      let path = expand(directory) + "/" + plan.binaryName
-      guard fileSystem.fileExists(atPath: path) else { continue }
-      if let location = consider(path: path, source: .candidateDirectory) { return location }
+      guard let directory = expand(directory) else { continue }
+      for name in names {
+        let path = AgentPath.joined(directory, name)
+        guard fileSystem.fileExists(atPath: path) else { continue }
+        if let location = consider(path: path, source: .candidateDirectory) { return location }
+      }
     }
 
-    for directory in (environment["PATH"] ?? "").split(separator: ":") {
-      let path = expand(String(directory)) + "/" + plan.binaryName
-      guard fileSystem.fileExists(atPath: path) else { continue }
-      if let location = consider(path: path, source: .processPath) { return location }
+    for directory in (Self.value(of: "PATH", in: environment) ?? "").split(
+      separator: AgentPath.searchPathSeparator)
+    {
+      guard let directory = expand(String(directory)) else { continue }
+      for name in names {
+        let path = AgentPath.joined(directory, name)
+        guard fileSystem.fileExists(atPath: path) else { continue }
+        if let location = consider(path: path, source: .processPath) { return location }
+      }
     }
 
     guard plan.allowsLoginShellFallback else { return translated ?? shadowed ?? .notFound }
@@ -113,9 +122,19 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
   }
 
   private func loginShellPath(for binaryName: String) async -> LoginShellOutcome {
+    #if os(Windows)
+      // No login shell there: an application started from the Start menu inherits the user's
+      // `PATH` from Explorer, which the search above has already been through (#487).
+      return .unavailable
+    #else
+      return await askLoginShell(for: binaryName)
+    #endif
+  }
+
+  private func askLoginShell(for binaryName: String) async -> LoginShellOutcome {
     guard probe != nil else { return .unavailable }
 
-    let shell = environment["SHELL"] ?? "/bin/zsh"
+    let shell = environment["SHELL"] ?? AgentPath.defaultLoginShell
     guard fileSystem.isExecutableFile(atPath: shell) else { return .unavailable }
 
     var result = await ask(shell: shell, for: binaryName, timeout: loginShellTimeout)
@@ -135,7 +154,7 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
       .split(separator: "\n")
       .last
       .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-    guard path.hasPrefix("/") else { return .unavailable }
+    guard AgentPath.isAbsolute(path) else { return .unavailable }
     return .path(path)
   }
 
@@ -149,10 +168,68 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
     )
   }
 
-  private func expand(_ directory: String) -> String {
-    guard directory.hasPrefix("~") else { return directory }
-    let home = environment["HOME"] ?? NSHomeDirectory()
-    return home + directory.dropFirst()
+  /// The folder a candidate names, its `~` and, on Windows, its `%VARIABLE%` replaced; `nil` when
+  /// it names a variable the environment does not have, which would otherwise read as a relative
+  /// folder.
+  private func expand(_ directory: String) -> String? {
+    #if os(Windows)
+      var expanded = ""
+      var rest = Substring(directory)
+      while let start = rest.firstIndex(of: "%") {
+        expanded += rest[..<start]
+        let afterStart = rest.index(after: start)
+        guard let end = rest[afterStart...].firstIndex(of: "%") else { return nil }
+        guard let value = Self.value(of: String(rest[afterStart..<end]), in: environment),
+          !value.isEmpty
+        else { return nil }
+        expanded += value
+        rest = rest[rest.index(after: end)...]
+      }
+      expanded += rest
+      if expanded.hasPrefix("~") {
+        expanded = AgentHomeDirectory.home(in: environment) + expanded.dropFirst()
+      }
+      // One separator throughout: `cmd.exe` is given the path of a batch file whole.
+      expanded = expanded.replacingOccurrences(of: "/", with: "\\")
+      return expanded.isEmpty ? nil : expanded
+    #else
+      guard directory.hasPrefix("~") else { return directory }
+      let home = environment["HOME"] ?? NSHomeDirectory()
+      return home + directory.dropFirst()
+    #endif
+  }
+
+  /// A variable of the environment. Windows ignores the case of their names: `Path` is `PATH`.
+  static func value(of name: String, in environment: [String: String]) -> String? {
+    #if os(Windows)
+      if let value = environment[name] { return value }
+      return environment.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    #else
+      environment[name]
+    #endif
+  }
+
+  /// The extensions Windows runs a file by, as `PATHEXT` orders them, among those this application
+  /// knows how to start: a program, or a batch file through `cmd.exe` (#487). npm installs
+  /// `claude.cmd` beside an extensionless shell script and a PowerShell one, which are not run.
+  static let launchableExtensions: Set<String> = [".com", ".exe", ".bat", ".cmd"]
+
+  /// The names a binary is looked for under: itself on the Mac and Linux; on Windows, itself with
+  /// each extension of `PATHEXT` that this application can start, in that order.
+  static func fileNames(of binaryName: String, environment: [String: String]) -> [String] {
+    #if os(Windows)
+      let lowered = binaryName.lowercased()
+      if launchableExtensions.contains(where: { lowered.hasSuffix($0) }) { return [binaryName] }
+      let listed = (value(of: "PATHEXT", in: environment) ?? ".COM;.EXE;.BAT;.CMD")
+        .split(separator: ";").map { $0.lowercased() }
+        .filter { launchableExtensions.contains($0) }
+      var seen: Set<String> = []
+      return (listed.isEmpty ? [".exe", ".cmd"] : listed)
+        .filter { seen.insert($0).inserted }
+        .map { binaryName + $0 }
+    #else
+      [binaryName]
+    #endif
   }
 
   private func shellQuoted(_ value: String) -> String {
@@ -178,7 +255,14 @@ public struct DefaultExecutableFileSystem: ExecutableFileSystem {
   }
 
   public func isExecutableFile(atPath path: String) -> Bool {
-    FileManager.default.isExecutableFile(atPath: path)
+    #if os(Windows)
+      // Windows runs a file by its extension, not by a permission (#487).
+      let lowered = path.lowercased()
+      return fileExists(atPath: path)
+        && FileSystemExecutableLocator.launchableExtensions.contains { lowered.hasSuffix($0) }
+    #else
+      FileManager.default.isExecutableFile(atPath: path)
+    #endif
   }
 
   public func needsTranslation(atPath path: String) -> Bool {

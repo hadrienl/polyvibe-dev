@@ -75,7 +75,22 @@ public actor LoginShellEnvironment: ShellEnvironmentSource {
     probe: any ProcessProbe,
     timeout: Duration
   ) async -> [String: String]? {
-    let shell = inherited["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+    #if os(Windows)
+      // Explorer hands every application the user's environment, `Path` included: there is no
+      // login shell to ask (#487).
+      return nil
+    #else
+      return await askLoginShell(inherited: inherited, probe: probe, timeout: timeout)
+    #endif
+  }
+
+  private static func askLoginShell(
+    inherited: [String: String],
+    probe: any ProcessProbe,
+    timeout: Duration
+  ) async -> [String: String]? {
+    // A desktop session on Linux may not set `SHELL`: the account's own shell then (#487).
+    let shell = inherited["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? AgentPath.defaultLoginShell
     guard
       let result = try? await probe.run(
         executablePath: shell,

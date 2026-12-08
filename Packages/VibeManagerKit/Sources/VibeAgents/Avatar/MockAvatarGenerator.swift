@@ -1,3 +1,6 @@
+// Drawn with Core Graphics and written with ImageIO, which neither Windows nor Linux has (#487):
+// the interface tests that use it are the Mac's, and the avatar is not ported yet (#510).
+#if canImport(CoreGraphics) && canImport(ImageIO)
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -65,3 +68,4 @@ extension MockAgentProvider: AvatarGeneratingProviding {
     MockAvatarGenerator(environment: environment)
   }
 }
+#endif

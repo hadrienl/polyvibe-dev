@@ -292,7 +292,7 @@ public final class ClaudeCodeConversationDecoder: ConversationDecoding {
     guard trimmed.hasPrefix(prefix), trimmed.hasSuffix("]") else { return nil }
     let path = String(trimmed.dropFirst(prefix.count).dropLast())
       .trimmingCharacters(in: .whitespaces)
-    return path.hasPrefix("/") ? path : nil
+    return AgentPath.isAbsolute(path) ? path : nil
   }
 
   /// What the user sent: a prompt, or one of the CLI's own messages dressed as one.

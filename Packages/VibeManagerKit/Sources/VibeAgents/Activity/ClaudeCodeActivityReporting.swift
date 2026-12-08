@@ -216,7 +216,7 @@ public struct ClaudeCodeSignalDecoder: AgentSignalDecoding {
   /// permission refused with it — but writes one into the transcript its `SessionStart` names.
   public func additionalSignals(after event: AgentActivityEvent) -> AsyncStream<AgentSignal>? {
     guard event.name == "SessionStart", let path = event.string("transcript_path"),
-      path.hasPrefix("/")
+      AgentPath.isAbsolute(path)
     else { return nil }
     return makeInterruptionWatch(URL(fileURLWithPath: path))
   }

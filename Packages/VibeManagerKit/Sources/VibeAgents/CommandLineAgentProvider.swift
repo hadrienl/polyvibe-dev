@@ -88,7 +88,17 @@ public struct CommandLineAgentSpecification: Sendable {
     )
   }
 
-  public static let defaultCandidateDirectories = [
+  public static let defaultCandidateDirectories: [String] = {
+    #if os(Windows)
+      windowsCandidateDirectories
+    #elseif os(Linux)
+      linuxCandidateDirectories
+    #else
+      macCandidateDirectories
+    #endif
+  }()
+
+  static let macCandidateDirectories = [
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "~/.local/bin",
@@ -101,6 +111,39 @@ public struct CommandLineAgentSpecification: Sendable {
     "~/.asdf/shims",
     "~/.local/share/mise/shims",
     "/usr/bin",
+  ]
+
+  /// The Mac's, Homebrew on Linux in its own prefix (#487). nvm keeps no fixed folder: the login
+  /// shell finds what it installed, as on the Mac.
+  static let linuxCandidateDirectories = [
+    "/usr/local/bin",
+    "~/.local/bin",
+    "~/bin",
+    "~/.bun/bin",
+    "~/.deno/bin",
+    "~/.cargo/bin",
+    "~/.npm-global/bin",
+    "~/.volta/bin",
+    "~/.asdf/shims",
+    "~/.local/share/mise/shims",
+    "/home/linuxbrew/.linuxbrew/bin",
+    "/usr/bin",
+  ]
+
+  /// Where Windows installs put a command (#487): npm's global folder first — `npm install -g`
+  /// writes `claude.cmd` and `codex.cmd` there —, the native installer's `~\.local\bin`, then
+  /// nvm-windows' link to the active node, node's own folder, Scoop, Volta and WinGet.
+  static let windowsCandidateDirectories = [
+    "%APPDATA%\\npm",
+    "~\\.local\\bin",
+    "~\\.bun\\bin",
+    "~\\.deno\\bin",
+    "~\\.cargo\\bin",
+    "~\\.volta\\bin",
+    "~\\scoop\\shims",
+    "%NVM_SYMLINK%",
+    "%ProgramFiles%\\nodejs",
+    "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
   ]
 }
 
@@ -223,7 +266,7 @@ public struct CommandLineAgentProvider: AgentProvider {
 /// Checks every provider must apply before building arguments.
 public enum AgentLaunchValidation {
   public static func validateWorkingDirectory(_ path: String) throws {
-    guard path.hasPrefix("/"), path.count > 1 else {
+    guard AgentPath.isAbsolute(path), path.count > 1 else {
       throw AgentLaunchError.invalidWorkingDirectory
     }
   }

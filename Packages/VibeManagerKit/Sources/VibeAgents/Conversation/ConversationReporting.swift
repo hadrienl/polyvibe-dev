@@ -19,7 +19,7 @@ extension ClaudeCodeAgentProvider: AgentConversationReporting {
     {
       files = [found]
     }
-    if let path = hint?.string("transcript_path"), path.hasPrefix("/"),
+    if let path = hint?.string("transcript_path"), AgentPath.isAbsolute(path),
       FileManager.default.fileExists(atPath: path)
     {
       let named = URL(fileURLWithPath: path)
@@ -31,7 +31,7 @@ extension ClaudeCodeAgentProvider: AgentConversationReporting {
   /// The transcript a `SessionStart` named — after a `/clear` — and Claude Code has not written
   /// yet: it writes it at the next exchange.
   public func awaitsFile(named hint: AgentActivityEvent?) -> Bool {
-    guard let path = hint?.string("transcript_path"), path.hasPrefix("/") else { return false }
+    guard let path = hint?.string("transcript_path"), AgentPath.isAbsolute(path) else { return false }
     return !FileManager.default.fileExists(atPath: path)
   }
 

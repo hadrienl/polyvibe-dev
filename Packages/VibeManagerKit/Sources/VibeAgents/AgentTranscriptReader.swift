@@ -97,7 +97,7 @@ public actor AgentTranscriptReader: SessionTranscriptReading {
     guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
       return
     }
-    if let cwd = object["cwd"] as? String, cwd.hasPrefix("/") {
+    if let cwd = object["cwd"] as? String, AgentPath.isAbsolute(cwd) {
       activity.workingDirectories.insert(cwd)
     }
     guard let message = object["message"] as? [String: Any],
@@ -108,7 +108,7 @@ public actor AgentTranscriptReader: SessionTranscriptReading {
         let input = item["input"] as? [String: Any]
       else { continue }
       for key in ["file_path", "notebook_path"] {
-        if let path = input[key] as? String, path.hasPrefix("/") {
+        if let path = input[key] as? String, AgentPath.isAbsolute(path) {
           activity.editedPaths.insert(path)
         }
       }
@@ -136,7 +136,7 @@ public actor AgentTranscriptReader: SessionTranscriptReading {
       guard let captured = Range(match.range(at: 1), in: text) else { continue }
       let path = String(text[captured]).trimmingCharacters(in: .whitespaces)
       guard !path.isEmpty else { continue }
-      if path.hasPrefix("/") {
+      if AgentPath.isAbsolute(path) {
         state.activity.editedPaths.insert(path)
       } else if let base = state.lastDirectory {
         state.activity.editedPaths.insert((base as NSString).appendingPathComponent(path))

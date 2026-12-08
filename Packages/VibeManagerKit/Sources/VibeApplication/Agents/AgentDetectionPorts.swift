@@ -119,7 +119,27 @@ public enum AgentEnvironmentPolicy {
     "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "NVM_DIR", "PATH", "SHELL", "SSH_AUTH_SOCK",
     "TERM", "TERM_PROGRAM", "TMPDIR", "USER", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
-  ]
+  ].union(platformAllowedKeys)
+
+  /// What a program needs on Windows and Linux on top of the Mac's (#487). On Windows, node does
+  /// not start without `SystemRoot`, npm finds its global folder through `APPDATA`, and a batch
+  /// file needs `ComSpec` and `PATHEXT`. On Linux, an agent pasting an image or asking for a secret
+  /// reaches the session's display and bus.
+  static var platformAllowedKeys: Set<String> {
+    #if os(Windows)
+      [
+        "APPDATA", "COMPUTERNAME", "ComSpec", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA",
+        "NUMBER_OF_PROCESSORS", "NVM_HOME", "NVM_SYMLINK", "OS", "PATHEXT",
+        "PROCESSOR_ARCHITECTURE", "ProgramData", "ProgramFiles", "ProgramFiles(x86)",
+        "ProgramW6432", "CommonProgramFiles", "SystemDrive", "SystemRoot", "TEMP", "TMP",
+        "USERDOMAIN", "USERNAME", "USERPROFILE", "windir",
+      ]
+    #elseif os(Linux)
+      ["DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"]
+    #else
+      []
+    #endif
+  }
 
   public static func environment(
     base: [String: String],
@@ -128,10 +148,24 @@ public enum AgentEnvironmentPolicy {
     overrides: [String: String] = [:]
   ) -> [String: String] {
     let allowed = allowedKeys.union(additionalKeys)
-    var environment = base.filter { allowed.contains($0.key) }
-    for (key, value) in overrides {
-      environment[key] = value
-    }
-    return environment
+    #if os(Windows)
+      // Windows ignores the case of a variable's name: its `PATH` is written `Path`.
+      let folded = Set(allowed.map { $0.uppercased() })
+      var environment = base.filter { folded.contains($0.key.uppercased()) }
+      for (key, value) in overrides {
+        for existing in environment.keys
+        where existing != key && existing.caseInsensitiveCompare(key) == .orderedSame {
+          environment[existing] = nil
+        }
+        environment[key] = value
+      }
+      return environment
+    #else
+      var environment = base.filter { allowed.contains($0.key) }
+      for (key, value) in overrides {
+        environment[key] = value
+      }
+      return environment
+    #endif
   }
 }

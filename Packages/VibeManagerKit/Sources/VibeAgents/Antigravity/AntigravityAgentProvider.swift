@@ -52,8 +52,7 @@ public struct AntigravityAgentProvider: AgentProvider {
       argumentBuilder: AntigravityArgumentBuilder(), availabilityProbe: availability,
       environment: environment, shellEnvironment: shellEnvironment)
     let home = URL(
-      fileURLWithPath: environment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil }
-        ?? NSHomeDirectory(), isDirectory: true)
+      fileURLWithPath: AgentHomeDirectory.home(in: environment), isDirectory: true)
     return Self(
       base: base,
       catalog: AntigravityModelCatalog(

@@ -1,4 +1,10 @@
-import Darwin
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#elseif os(Windows)
+  import ucrt
+#endif
 import Foundation
 import VibeApplication
 import VibeProcess
@@ -134,7 +140,14 @@ extension CommandLineAsideAnswerer {
   fileprivate static func nextChunk(of handle: FileHandle) -> Data? {
     var chunk = [UInt8](repeating: 0, count: 64 * 1024)
     while true {
-      let count = Darwin.read(handle.fileDescriptor, &chunk, chunk.count)
+      #if os(Windows)
+        // The pipe's handle stands behind a C runtime descriptor there (`_open_osfhandle`).
+        let count = Int(_read(handle.fileDescriptor, &chunk, UInt32(chunk.count)))
+      #elseif canImport(Darwin)
+        let count = Darwin.read(handle.fileDescriptor, &chunk, chunk.count)
+      #else
+        let count = Glibc.read(handle.fileDescriptor, &chunk, chunk.count)
+      #endif
       if count > 0 { return Data(chunk[..<count]) }
       guard count < 0, errno == EINTR else { return nil }
     }
