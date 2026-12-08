@@ -148,7 +148,11 @@ struct AppendedLines: Sendable {
         }
       }
       close(descriptor)
-      Signposts.signposter.emitEvent("agents.appendedLines", "\(read) bytes, \(handed) lines")
+      #if canImport(os)
+        Signposts.signposter.emitEvent("agents.appendedLines", "\(read) bytes, \(handed) lines")
+      #else
+        Signposts.event("agents.appendedLines")
+      #endif
 
       if watching == .file {
         await wake.wait(timeout: safetyNet)

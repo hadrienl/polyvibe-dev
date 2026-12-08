@@ -6,7 +6,7 @@ import Foundation
 
 extension NSNumber {
   /// Whether JSONSerialization read this number from `true` or `false` rather than from a number.
-  var isJSONBoolean: Bool {
+  public var isJSONBoolean: Bool {
     #if canImport(Darwin)
       CFGetTypeID(self) == CFBooleanGetTypeID()
     #else

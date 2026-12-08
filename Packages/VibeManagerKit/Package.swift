@@ -225,7 +225,9 @@ let package = Package(
       // VibeTerminal is a test only dependency: the Codex integration test runs the launch
       // plan through the real supervisor, which is the only way to prove that no escaping
       // happens between a provider and a process.
-      dependencies: ["VibeAgents", "VibeApplication", "VibeDomain", "VibeTerminal"]
+      dependencies: ["VibeAgents", "VibeApplication", "VibeDomain", "VibeTerminal"],
+      // Transcripts recorded on Windows and Linux (#487), read from the source tree.
+      exclude: ["Fixtures"]
     ),
     .testTarget(
       name: "VibeEndpointsTests", dependencies: ["VibeEndpoints", "VibeApplication", "VibeDomain"]),

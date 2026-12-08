@@ -107,8 +107,8 @@ jobs:
           New-Item -ItemType Directory -Force $package | Out-Null
           Set-Content -Encoding ascii "$package\package.json" '{"name":"vibe-echo-args","version":"1.0.0","bin":{"vibe-echo-args":"echo-args.js"}}'
           Set-Content -Encoding ascii "$package\echo-args.js" "#!/usr/bin/env node`nprocess.stdout.write(JSON.stringify(process.argv.slice(2)))"
-          npm config set prefix "$env:APPDATA\npm"
-          npm install -g --ignore-scripts $package
+          # npm's default prefix for a user, named: the runner sets its own.
+          npm install -g --ignore-scripts --prefix "$env:APPDATA\npm" $package
           "VIBE_NPM_ECHO_SHIM=$env:APPDATA\npm\vibe-echo-args.cmd" >> $env:GITHUB_ENV
       # The test product alone: `swift test` would also build every module declared, ported or not.
       # It holds VibeApplication's tests too, hence swift-crypto and the same known mismatch of
@@ -137,11 +137,10 @@ jobs:
       - name: Claude Code and Codex from npm
         shell: pwsh
         run: |
-          npm config set prefix "$env:APPDATA\npm"
           # Lifecycle scripts off, then the one Claude Code needs, which puts its native binary in
-          # place; Codex has none.
-          npm install -g --ignore-scripts @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
-          Push-Location (Join-Path (npm root -g) "@anthropic-ai\claude-code"); node install.cjs; Pop-Location
+          # place; Codex has none. npm's default prefix for a user, named: the runner sets its own.
+          npm install -g --ignore-scripts --prefix "$env:APPDATA\npm" @anthropic-ai/claude-code@2.1.337 @openai/codex@0.174.0
+          Push-Location "$env:APPDATA\npm\node_modules\@anthropic-ai\claude-code"; node install.cjs; Pop-Location
           Get-ChildItem "$env:APPDATA\npm" -Filter *.cmd | ForEach-Object { $_.FullName }
       - name: Resolve
         working-directory: Packages/VibeManagerKit

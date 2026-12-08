@@ -1,5 +1,9 @@
 import Foundation
 
+#if os(Linux)
+  import Glibc
+#endif
+
 /// How files followed on `vnode` events are looked at again when no event came.
 public enum FileWatching {
   /// The safety net under a file already watched: events carry every change on a local disk, so
@@ -62,30 +66,87 @@ final class WakeSignal: @unchecked Sendable {
   }
 }
 
-/// A `vnode` source on one file: fires when it grows, is written, renamed or deleted. On a folder,
-/// it fires when an entry is added, removed or renamed in it.
-final class FileWatcher: @unchecked Sendable {
-  let inode: UInt64?
-  private let source: DispatchSourceFileSystemObject
+#if canImport(Darwin)
+  /// A `vnode` source on one file: fires when it grows, is written, renamed or deleted. On a folder,
+  /// it fires when an entry is added, removed or renamed in it.
+  final class FileWatcher: @unchecked Sendable {
+    let inode: UInt64?
+    private let source: DispatchSourceFileSystemObject
 
-  init?(path: String, wake: WakeSignal) {
-    let descriptor = open(path, O_EVTONLY)
-    guard descriptor >= 0 else { return nil }
-    var status = stat()
-    inode = fstat(descriptor, &status) == 0 ? UInt64(status.st_ino) : nil
-    source = DispatchSource.makeFileSystemObjectSource(
-      fileDescriptor: descriptor, eventMask: [.extend, .write, .delete, .rename],
-      queue: DispatchQueue.global(qos: .utility))
-    source.setEventHandler { wake.fire() }
-    source.setCancelHandler { close(descriptor) }
-    source.resume()
-  }
+    init?(path: String, wake: WakeSignal) {
+      let descriptor = open(path, O_EVTONLY)
+      guard descriptor >= 0 else { return nil }
+      var status = stat()
+      inode = fstat(descriptor, &status) == 0 ? UInt64(status.st_ino) : nil
+      source = DispatchSource.makeFileSystemObjectSource(
+        fileDescriptor: descriptor, eventMask: [.extend, .write, .delete, .rename],
+        queue: DispatchQueue.global(qos: .utility))
+      source.setEventHandler { wake.fire() }
+      source.setCancelHandler { close(descriptor) }
+      source.resume()
+    }
 
-  func cancel() {
-    source.cancel()
-  }
+    func cancel() {
+      source.cancel()
+    }
 
-  deinit {
-    source.cancel()
+    deinit {
+      source.cancel()
+    }
   }
-}
+#elseif os(Linux)
+  /// The same on Linux (#487), through inotify: one instance per watcher, read when the kernel has
+  /// events for it. A file fires when it is written, moved or deleted; a folder when an entry is
+  /// created, moved or deleted in it.
+  final class FileWatcher: @unchecked Sendable {
+    let inode: UInt64?
+    private let source: DispatchSourceRead
+
+    init?(path: String, wake: WakeSignal) {
+      let descriptor = inotify_init1(Int32(IN_CLOEXEC | IN_NONBLOCK))
+      guard descriptor >= 0 else { return nil }
+      let mask =
+        UInt32(IN_MODIFY) | UInt32(IN_ATTRIB) | UInt32(IN_MOVE_SELF) | UInt32(IN_DELETE_SELF)
+        | UInt32(IN_CREATE) | UInt32(IN_DELETE) | UInt32(IN_MOVED_FROM) | UInt32(IN_MOVED_TO)
+      guard inotify_add_watch(descriptor, path, mask) >= 0 else {
+        close(descriptor)
+        return nil
+      }
+      var status = stat()
+      inode = stat(path, &status) == 0 ? UInt64(status.st_ino) : nil
+      source = DispatchSource.makeReadSource(
+        fileDescriptor: descriptor, queue: DispatchQueue.global(qos: .utility))
+      source.setEventHandler {
+        // Drained, so that the source does not fire again for the same events.
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while read(descriptor, &buffer, buffer.count) > 0 {}
+        wake.fire()
+      }
+      source.setCancelHandler { close(descriptor) }
+      source.resume()
+    }
+
+    func cancel() {
+      source.cancel()
+    }
+
+    deinit {
+      source.cancel()
+    }
+  }
+#else
+  /// Windows has no source to arm here yet (#487): no watcher, and every reader looks at its file
+  /// again at its own pace — every second for a conversation, from half a second for appended
+  /// lines — as on the Mac when a source cannot be armed.
+  final class FileWatcher: @unchecked Sendable {
+    let inode: UInt64? = nil
+
+    init?(path: String, wake: WakeSignal) {
+      return nil
+    }
+
+    func cancel() {
+      // Nothing is armed.
+    }
+  }
+#endif
