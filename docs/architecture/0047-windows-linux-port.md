@@ -150,3 +150,46 @@ stays shared.
   Clang 21: BoringSSL's C++ in swift-crypto stops on `STL1000`. The CI builds with
   `-Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`, which the STL offers for this; a build on a
   Windows machine needs the same flag until a Swift with Clang 22.
+
+## VibeGit (#486)
+
+Only the observer of the file system was Apple's; Git itself runs as on the Mac, through
+`BoundedProcess`, an array of arguments and never a shell.
+
+- **Watching:** `FileChangeObservers.system` gives FSEvents on the Mac, `WindowsFileChangeObserver`
+  on Windows and `InotifyFileChangeObserver` on Linux, which the composition outside the Mac will
+  install (#491 onwards). Both read their events on a `Thread` of their own and gather them in
+  `FileChangeBatch`, which says them as FSEvents does: within the same 0.3 s, the first event after
+  a quiet spell at once (`NoDefer`), moved roots, then a rescan, then the paths. Nothing is
+  excluded, as with FSEvents, and links are not followed below the folders asked for.
+- **Windows:** one `ReadDirectoryChangesW` per folder asked for, recursive, overlapped, a thread
+  waiting on up to 63 of them and on the event that stops it. A full buffer
+  (`ERROR_NOTIFY_ENUM_DIR`, or nothing returned) is a rescan. Paths are reported with backslashes.
+  The open folder cannot be renamed while watched, nor its parents: Windows' own rule.
+- **Linux:** inotify is not recursive: a watch per folder, added on `IN_CREATE` or `IN_MOVED_TO` of
+  a folder, with what that folder already holds reported as changed, and dropped with it.
+  `IN_Q_OVERFLOW` is a rescan, and the watches are brought back in line with the folders. When the
+  user's watches run out (`ENOSPC`, `max_user_watches`) or inotify cannot be opened (`EMFILE`), the
+  observer compares the trees every 2 s instead (`DirectorySnapshot`) and records
+  `watch.pollingFallback` in the diagnostic log. The tests reach that limit through a limit given to
+  the observer, not by changing the runner's kernel settings.
+- **Roots:** FSEvents' `RootChanged` is said when a folder asked for is moved or deleted. Windows and
+  Linux then look for it every 2 s and say it again when it is back; whether FSEvents does is not
+  tested on the Mac.
+- **Git:** the Mac keeps its three candidates and its check of the Command Line Tools. Linux and
+  Windows look for `git` (`git.exe`) in the absolute folders of the `PATH`, then
+  `/usr/bin` and `/usr/local/bin`, or `C:\Program Files\Git\cmd`; a relative folder of the `PATH`
+  is skipped, so that no `git` planted in a repository runs. Windows keeps the variables Git for
+  Windows needs (`SystemRoot`, `USERPROFILE`, `APPDATA`, `TEMP`…) without regard to their case.
+  A launch that fails is told in the system's words (`FormatMessageW`). “Git is not installed on
+  this Mac.” reads “…on this computer.” there.
+- **Paths:** the absolute paths Git prints (`rev-parse`) are read with backslashes on Windows, and
+  `CanonicalPath` there makes a path absolute, with backslashes and long names: Git writes
+  `C:/Users/runneradmin`, the temporary folder `C:\Users\RUNNER~1`. A folder Git may not enter is
+  found by opening it, Windows having no execute permission. The paths of `git status` stay
+  relative to the repository, with Git's slashes, as on the Mac.
+- **Tests:** `VibeGitTests` runs on the three platforms, the Linux container with `--init`. On
+  Windows a name with a quote, a tab or a new line cannot exist, and the test of a folder closed
+  by its permissions is skipped there and when the tests run as root, as in the Linux container.
+  The sandbox writes its paths with forward slashes on Windows, so that the hostile repositories'
+  hooks and filters are reached by the shell Git for Windows runs them with.

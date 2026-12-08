@@ -289,7 +289,7 @@ let package = Package(
   let portedOutsideMac: Set<String> = [
     "VibeDomain", "VibeApplication", "VibeProcess", "VibePersistence", "VibeGit", "VibeAgents",
     "VibeEndpoints", "vibe-gateway", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
-    "VibeProcessTests", "VibeApplicationPortableTests",
+    "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }

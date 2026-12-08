@@ -12,11 +12,17 @@ struct Sandbox {
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("VibeGitTests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    root = CanonicalPath.of(url.path)
+    #if os(Windows)
+      // Forward slashes, as Git for Windows writes them (#486): Windows reads them as well, and the
+      // shell that runs a hook or a filter does not take them for escapes.
+      root = CanonicalPath.of(url.path).replacingOccurrences(of: "\\", with: "/")
+    #else
+      root = CanonicalPath.of(url.path)
+    #endif
   }
 
   func path(_ components: String...) -> String {
-    components.reduce(root) { ($0 as NSString).appendingPathComponent($1) }
+    components.reduce(root) { $0 + "/" + $1 }
   }
 
   func remove() {

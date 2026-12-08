@@ -31,7 +31,7 @@ jobs:
           - { target: VibeApplication, required: true }
           - { target: VibeProcess, required: true }
           - { target: VibePersistence, required: false }
-          - { target: VibeGit, required: false }
+          - { target: VibeGit, required: true }
           - { target: VibeAgents, required: false }
           - { target: VibeEndpoints, required: false }
     steps:
@@ -113,3 +113,23 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests
+
+  # VibeGit's tests (#486): Git run on real repositories, and inotify watching their folders.
+  git-tests:
+    name: VibeGitTests
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeGitTests
