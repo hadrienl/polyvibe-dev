@@ -25,10 +25,14 @@ struct ProofWindow: View {
   let selection = ProofModels.selection
 
   var body: some View {
-    NavigationSplitView {
-      SessionSidebar(sessions: sessions, selection: selection)
-    } detail: {
-      ProofDetail(selection: selection, sessions: sessions)
+    // Inspected through a stack around it: WinUIBackend's own `NavigationSplitView.inspect` hands
+    // its action a `SplitView`, but the widget is the panel that holds it, and the cast is fatal.
+    VStack(spacing: 0) {
+      NavigationSplitView {
+        SessionSidebar(sessions: sessions, selection: selection)
+      } detail: {
+        ProofDetail(selection: selection, sessions: sessions)
+      }
     }
     .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
     .inspectWindow { window in
