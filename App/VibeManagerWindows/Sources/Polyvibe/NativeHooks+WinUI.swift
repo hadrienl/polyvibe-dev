@@ -238,6 +238,13 @@
         return [
           "state": "missing; the installer outlived five minutes", "installerSeconds": seconds,
         ]
+      case .success(let result) where result.exitCode != 0:
+        // The installer's exit code is an HRESULT: anything but 0 is a failed install.
+        proofLog("installer failed in \(seconds) s, exit code \(result.exitCode)")
+        return [
+          "state": "missing; the installer failed", "installerExitCode": Int(result.exitCode),
+          "installerSeconds": seconds,
+        ]
       case .success(let result):
         proofLog("installer finished in \(seconds) s, exit code \(result.exitCode)")
         return [

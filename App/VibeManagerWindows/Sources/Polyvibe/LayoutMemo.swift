@@ -11,7 +11,9 @@
 /// its `Backends` SPI.
 ///
 /// What a kept layout does not see: a new value of the content with the same `version`, and every
-/// environment value but the colour scheme (font, window scale…). So `version` must cover every
+/// environment value but the colour scheme (font, window scale…). A skipped commit also skips what
+/// the content's commit applies from the environment (enabled state, focus, a list's selection
+/// set from code). So `version` must cover every
 /// input of the rows — the proof's are fixed but for the ids and counts it gives — and rows must
 /// have no state of their own that changes them without changing their size.
 struct LayoutMemo<Content: View>: View {

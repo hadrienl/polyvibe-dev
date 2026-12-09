@@ -729,7 +729,7 @@ bands where it has not caught up.
   a node reuses a layout only within one update. Each step of a resize therefore lays out every row
   of the window again, four passes over the 500 sessions, though a vertical scroll view proposes
   its content the same size whatever the window's: its width, any height. Upstream design, not a
-  defect of the application; no upstream issue asks to keep layouts across updates.
+  defect of the application.
 - **On GTK, the paned gives the sidebar part of every resize** (`resize-start-child` true by
   default), so its width, and its rows' layout, changed at each step too. On the Mac and on WinUI
   (`openPaneLength`) the sidebar keeps its width.
@@ -740,10 +740,12 @@ of the sidebar's and the conversation's scroll views. It keeps the content's lay
 from one update to the next, the last eight, and skips its commit when nothing was laid out since
 the last one for the same proposal. It lays the content out again when its `version` changes (the
 session ids; the session, first message shown and message count), when the colour scheme changes,
-or when something inside changes size. The final pass is never answered from a probe's layout: the
-commit then lays the content out for the proposal committed, so SwiftCrossUI's nodes stay where
-its own rules expect them. On GTK the paned now keeps the sidebar's width. A kept layout sees
-neither a new content under the same `version` nor other environment values (font, window scale):
+or when something inside changes size. The content is never committed from a probe's layout: when
+the final pass is answered from one, the commit lays the content out again for the proposal
+committed, so SwiftCrossUI's nodes stay where its own rules expect them. On GTK the paned now keeps the sidebar's width. A kept layout sees
+neither a new content under the same `version` nor other environment values (font, window scale),
+and a skipped commit skips what the content's commit applies from the environment (enabled state,
+focus, a list's selection set from code):
 right for the proof's fixed rows, and a rule to keep if the pattern goes into the product.
 
 Measured in one run, 48377275261, on the same machines, with and without kept layouts
