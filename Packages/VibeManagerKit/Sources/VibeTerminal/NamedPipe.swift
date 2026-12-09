@@ -54,7 +54,7 @@
     }
 
     private static func user(ofToken token: HANDLE) -> String? {
-      withTokenUser(token) { text(of: $0) }
+      withTokenUser(token) { text(of: $0) }.flatMap { $0 }
     }
 
     private static func withTokenUser<Result>(
