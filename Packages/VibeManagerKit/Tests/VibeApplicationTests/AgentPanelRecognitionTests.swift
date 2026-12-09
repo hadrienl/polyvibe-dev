@@ -50,6 +50,16 @@ struct AgentPanelRecognitionTests {
     #expect(
       !AgentPanelRecognition.showsLimitMenu(
         screen: "1. Stop and wait for limit to reset\nEsc to cancel\n────\n❯ \n────"))
+    // The menu's words in what the agent wrote, above another panel.
+    #expect(
+      !AgentPanelRecognition.showsLimitMenu(
+        screen: """
+          1. Stop and wait for limit to reset
+          ────
+          Select model
+          ❯ 1. Default
+          Enter to confirm · Esc to cancel
+          """))
   }
 
   @Test("A prompt at rest, a turn under way, or a hint gone up the screen is no panel")
