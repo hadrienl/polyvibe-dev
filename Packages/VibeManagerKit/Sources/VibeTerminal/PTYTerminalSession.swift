@@ -6,13 +6,19 @@ import VibeProcess
 
 #if canImport(Darwin)
   import Darwin
-
-  private let signalGroup = Darwin.kill
 #elseif canImport(Glibc)
   import Glibc
-
-  private let signalGroup = Glibc.kill
 #endif
+
+/// `kill(2)`, named apart from the session's own `kill()`.
+@discardableResult
+private func signalGroup(_ processIdentifier: pid_t, _ signalNumber: Int32) -> Int32 {
+  #if canImport(Darwin)
+    Darwin.kill(processIdentifier, signalNumber)
+  #else
+    Glibc.kill(processIdentifier, signalNumber)
+  #endif
+}
 
 public actor PTYTerminalSession: VibeApplication.TerminalSession {
   private static let forcedStopTimeout = Duration.seconds(2)
