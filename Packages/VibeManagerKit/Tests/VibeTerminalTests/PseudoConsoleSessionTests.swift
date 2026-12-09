@@ -112,7 +112,9 @@
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       defer { try? FileManager.default.removeItem(at: directory) }
       let script = directory.appendingPathComponent("echo-args.cmd")
-      try "@echo batch:%~1\r\n@exit /b 3\r\n".write(to: script, atomically: true, encoding: .utf8)
+      // `%1` as it came, quotes included: unquoted by `%~1`, the `&` would end the script's own
+      // `echo` there.
+      try "@echo batch:%1\r\n@exit /b 3\r\n".write(to: script, atomically: true, encoding: .utf8)
 
       let session = try PTYTerminalSession.start(
         id: TerminalID(),
@@ -120,7 +122,7 @@
           executable: PseudoConsoleLauncher.nativePath(script), arguments: ["a&b"]))
       let outcome = await runToCompletion(session, timeout: Self.wait)
 
-      #expect(outcome.text.contains("batch:a&b"))
+      #expect(outcome.text.contains("batch:\"a&b\""), "\(outcome.text)")
       #expect(outcome.state == .exited(code: 3))
     }
 
