@@ -35,17 +35,20 @@ final class RuntimeFileLock: @unchecked Sendable {
   /// Opens the lock file, created private to the user if it is not there. `nil` when it cannot be.
   static func open(_ path: String, creating: Bool = true) -> RuntimeFileLock? {
     #if os(Windows)
-      let handle = path.withCString(encodedAs: UTF16.self) { path in
-        CreateFileW(
-          path, DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE),
-          DWORD(FILE_SHARE_READ) | DWORD(FILE_SHARE_WRITE) | DWORD(FILE_SHARE_DELETE), nil,
-          DWORD(creating ? OPEN_ALWAYS : OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
-      }
+      let handle = PseudoConsoleLauncher.nativePath(URL(fileURLWithPath: path))
+        .withCString(encodedAs: UTF16.self) { path in
+          CreateFileW(
+            path, DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE),
+            DWORD(FILE_SHARE_READ) | DWORD(FILE_SHARE_WRITE) | DWORD(FILE_SHARE_DELETE), nil,
+            DWORD(creating ? OPEN_ALWAYS : OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
       guard let handle, handle != INVALID_HANDLE_VALUE else { return nil }
       return RuntimeFileLock(handle: handle)
     #else
       let descriptor =
-        creating ? systemOpen(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600) : systemOpen(path, O_RDWR | O_CLOEXEC, 0)
+        creating
+        ? systemOpen(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        : systemOpen(path, O_RDWR | O_CLOEXEC, 0)
       guard descriptor >= 0 else { return nil }
       return RuntimeFileLock(descriptor: descriptor)
     #endif

@@ -78,9 +78,25 @@ public struct TerminalHostLocation: Hashable, Sendable {
     /// in: its access list admits the user alone (`NamedPipe`).
     public var pipeName: String {
       let user = WindowsAccount.currentUser ?? "unknown"
-      let place = Self.digest(of: directory.standardizedFileURL.path.lowercased())
+      let place = Self.digest(of: Self.comparablePath(directory))
       return #"\\.\pipe\vibe-manager-"#
         + "\(user)-\(place)-host-v\(TerminalHostWire.protocolVersion)"
+    }
+  #endif
+
+  #if os(Windows)
+    /// The directory as both ends name it, whichever way they were handed it: the application
+    /// gives the host `C:\…`, which Foundation reads back as `/C:/…`. Case and slashes ignored, as
+    /// Windows ignores them.
+    static func comparablePath(_ url: URL) -> String {
+      var path = url.standardizedFileURL.path.replacingOccurrences(of: "\\", with: "/")
+        .lowercased()
+      let characters = Array(path)
+      if characters.count >= 3, characters[0] == "/", characters[1].isLetter, characters[2] == ":" {
+        path.removeFirst()
+      }
+      while path.count > 3, path.hasSuffix("/") { path.removeLast() }
+      return path
     }
   #endif
 

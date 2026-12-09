@@ -189,7 +189,8 @@
       #expect(killFromOutside(host.processIdentifier))
 
       // What the interface reads to say so, and offer to start it again.
-      #expect(await eventually(timeout: .seconds(20)) { await session.state() == .failed(.hostStopped) })
+      #expect(
+        await eventually(timeout: .seconds(20)) { await session.state() == .failed(.hostStopped) })
       #expect(await eventually(timeout: .seconds(20)) { !isProcessAlive(agent) })
       #expect(!log.events(named: "host.connectionLost").isEmpty)
       await application.relinquish(keepRunning: false)
@@ -368,7 +369,8 @@
           location, launcher: ExecutableTerminalHostLauncher(executableURL: try hostFixtureURL()))
         _ = try await application.start(PortedHost.endlessAgent(), for: TerminalID())
         let host = try #require(await application.hostIdentity())
-        let stat = try String(contentsOfFile: "/proc/\(host.processIdentifier)/stat", encoding: .utf8)
+        let stat = try String(
+          contentsOfFile: "/proc/\(host.processIdentifier)/stat", encoding: .utf8)
         // After the command's closing parenthesis: state, parent, group, session.
         let fields = stat[stat.lastIndex(of: ")")!...].split(separator: " ")
         #expect(Int32(fields[4]) == host.processIdentifier)
@@ -440,6 +442,18 @@
           user.withUnsafeBytes { mine in
             EqualSid(sid, UnsafeMutableRawPointer(mutating: mine.baseAddress))
           })
+      }
+
+      @Test("The host and its application name the same pipe, however the folder was written")
+      func pipeNameIgnoresHowTheFolderIsWritten() {
+        let given = TerminalHostLocation(
+          directory: URL(fileURLWithPath: #"C:\Users\Runner\Temp\vmp-1\"#, isDirectory: true))
+        let read = TerminalHostLocation(
+          directory: URL(fileURLWithPath: "c:/users/runner/temp/VMP-1", isDirectory: true))
+        #expect(given.pipeName == read.pipeName)
+        let other = TerminalHostLocation(
+          directory: URL(fileURLWithPath: #"C:\Users\Runner\Temp\vmp-2"#, isDirectory: true))
+        #expect(given.pipeName != other.pipeName)
       }
 
       @Test("A second host cannot take a pipe name already in use")
