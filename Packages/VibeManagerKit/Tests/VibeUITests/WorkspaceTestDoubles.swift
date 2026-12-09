@@ -148,6 +148,37 @@ actor ProbeGate {
   }
 }
 
+/// A gate a launch waits at, which says when one has reached it: what a test waits for, rather
+/// than a delay.
+actor LaunchGate {
+  private var isOpen = false
+  private(set) var entries = 0
+  private var waiting: [CheckedContinuation<Void, Never>] = []
+  private var watchers: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+  func wait() async {
+    entries += 1
+    let reached = watchers.filter { $0.count <= entries }
+    watchers.removeAll { $0.count <= entries }
+    for watcher in reached { watcher.continuation.resume() }
+    guard !isOpen else { return }
+    await withCheckedContinuation { waiting.append($0) }
+  }
+
+  /// Returns once `count` launches have reached the gate.
+  func reached(_ count: Int = 1) async {
+    guard entries < count else { return }
+    await withCheckedContinuation { watchers.append((count, $0)) }
+  }
+
+  func open() {
+    isOpen = true
+    let waiting = self.waiting
+    self.waiting = []
+    for continuation in waiting { continuation.resume() }
+  }
+}
+
 struct WorkspaceProvider: AgentProvider, AgentLaunchObserverProviding {
   /// How long the launch observer holds the launch open, in scheduler turns.
   var observerDelayYields = 0
@@ -163,6 +194,9 @@ struct WorkspaceProvider: AgentProvider, AgentLaunchObserverProviding {
   /// The identifier the launch observer records for the session's conversation, as a real
   /// capture does once the agent has written it down; `nil` records none.
   var recordedIdentifier: String?
+  /// Holds every launch just before its process starts, until the test opens it, for a launcher
+  /// given `PrepareAgentLaunch`: a launch as long as the user takes to approve hooks.
+  var launchGate: LaunchGate?
 
   func launchObserver(
     for sessionID: SessionID,
@@ -228,6 +262,15 @@ struct WorkspaceProvider: AgentProvider, AgentLaunchObserverProviding {
       workingDirectoryPath: request.workingDirectoryPath,
       promptDelivery: request.initialPrompt == nil ? .none : .argument
     )
+  }
+}
+
+extension WorkspaceProvider: AgentLaunchPreparing {
+  func preparingLaunch(_ plan: AgentLaunchPlan, session _: SessionID) async throws
+    -> AgentLaunchPlan
+  {
+    await launchGate?.wait()
+    return plan
   }
 }
 

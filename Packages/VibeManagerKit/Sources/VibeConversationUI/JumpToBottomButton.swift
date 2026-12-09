@@ -1,3 +1,4 @@
+import CompanionCore
 import SwiftUI
 
 /// Back to the end of the conversation, centred over its bottom while the reader is above (#619).

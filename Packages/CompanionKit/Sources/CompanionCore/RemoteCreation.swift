@@ -13,16 +13,17 @@ public struct ReturnedCreation: Equatable, Sendable {
 
 /// A session asked of the Mac from the phone (#470), from the moment the form closes to the Mac's
 /// answer. The protocol does not say which request an answer is for, so one is in flight at a time:
-/// a request given up on still counts until the Mac answers it, the connection goes, or a request
-/// held behind it expires too.
+/// a request given up on still counts until the Mac answers it or the connection goes, however many
+/// requests held behind it expire meanwhile (#697).
 ///
 /// The Mac answers on the connection that asked. A request whose connection closed before the
 /// answer — the phone locked a second after Create — may still have been made: the Mac's first
 /// list of sessions, on the next connection, is then the only answer left.
 public struct RemoteCreation: Sendable {
   public enum Answer: Equatable, Sendable {
-    /// What is being created now exists, or one given up on does after all.
-    case created(String)
+    /// What is being created now exists, or one given up on does after all: its session, and the
+    /// request it was made of.
+    case created(String, RemoteNewSession)
     case failed(RemoteNewSession, RemoteFailure)
     /// The request given up on is settled and did not make this one: it can go.
     case send(RemoteNewSession)
@@ -84,13 +85,29 @@ public struct RemoteCreation: Sendable {
     return isWritten
   }
 
-  /// No answer in time: what was asked, for the form. Only a request written can still be answered.
-  public mutating func expire() -> RemoteNewSession? {
+  /// A request that expires: what was asked, for the form, and whether it was written. One held
+  /// behind another never went out: the Mac is not silent, it is still on the previous one.
+  public struct Expired: Equatable, Sendable {
+    public let request: RemoteNewSession
+    public let wasWritten: Bool
+
+    public init(request: RemoteNewSession, wasWritten: Bool) {
+      self.request = request
+      self.wasWritten = wasWritten
+    }
+  }
+
+  /// No answer in time. Only a request written can still be answered; one held behind another
+  /// never went out, and the one it was held behind is still the one the Mac may answer (#697):
+  /// forgotten, its late answer would be lost and the next request written, to make a second
+  /// session.
+  public mutating func expire() -> Expired? {
     guard let request = pending else { return nil }
-    givenUp = isWritten ? request : nil
+    let expired = Expired(request: request, wasWritten: isWritten)
+    if isWritten { givenUp = request }
     pending = nil
     isWritten = false
-    return request
+    return expired
   }
 
   /// An answer of the old connection can no longer come; the request it took may still be found
@@ -111,12 +128,13 @@ public struct RemoteCreation: Sendable {
       known.insert(id)
       return .send(request)
     }
-    guard pending != nil || wasGivenUp != nil else { return nil }
+    // The answer is to the request given up on, when there is one: nothing else went out.
+    guard let made = wasGivenUp ?? pending else { return nil }
     pending = nil
     isWritten = false
     // Made after all: a form kept for it would make a second.
     kept = nil
-    return .created(id)
+    return .created(id, made)
   }
 
   /// `nil` when the failure is not about a creation, for the alert any failure gets.

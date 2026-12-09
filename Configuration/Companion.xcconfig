@@ -20,11 +20,14 @@ INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPort
 INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
 // iroh (#368) looks for the Mac on the local network first, which iOS asks the user about.
 INFOPLIST_KEY_NSLocalNetworkUsageDescription = Polyvibe Companion joins your Mac directly when both are on the same network.
+// The composer's dictation (#701): iOS's speech recognition, on the phone. Translated in
+// App/VibeCompanion/InfoPlist.xcstrings.
+INFOPLIST_KEY_NSMicrophoneUsageDescription = Polyvibe Companion uses the microphone to transcribe, on this device, a message you dictate, and to record the sound of a video you film to attach.
+INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = Polyvibe Companion turns what you dictate into text on this device, to write it in your message.
 CODE_SIGN_ENTITLEMENTS = App/VibeCompanion/VibeCompanion.entitlements
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 // The same icon as Polyvibe, its background to the edge: iOS rounds the corners itself, and an
 // iOS icon has no transparency (Design/AppIcon-iOS.svg).
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+// Translated in App/VibeCompanion/InfoPlist.xcstrings, as the dictation's strings above.
 INFOPLIST_KEY_NSCameraUsageDescription = Polyvibe Companion takes the photo or the video you attach to a message for the agent.
-// A video filmed with the camera records its sound (#698): without it, iOS ends the application.
-INFOPLIST_KEY_NSMicrophoneUsageDescription = Polyvibe Companion records the sound of a video you film to attach to a message.

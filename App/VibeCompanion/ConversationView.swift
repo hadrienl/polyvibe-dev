@@ -15,6 +15,8 @@ struct ConversationView: View {
   @State private var replyRequest = UUID()
   @State private var sendingReply = false
   @State private var scrollTarget: String?
+  /// Whether the end is followed, and what arrived while the reader was above (#699).
+  @State private var following = ConversationFollowing()
   @State private var highlightedID: String?
   @State private var highlightRequest = UUID()
   @State private var returnToID: String?
@@ -27,6 +29,8 @@ struct ConversationView: View {
   /// The screen's height: what a request's card may take of it.
   @State private var height: CGFloat = 800
   @FocusState private var fieldFocused: Bool
+  /// The field's cursor: where a dictation writes (#701).
+  @State private var selection: TextSelection?
   /// The files joined to the next message.
   @State private var files: [RemoteOutgoingFile] = []
   /// Its files on their way to the Mac, ahead of it (#698), or read for an older Mac.
@@ -180,13 +184,50 @@ struct ConversationView: View {
   private var conversationScroll: some View {
     ScrollViewReader { proxy in
       conversationRows
+        // Holds the view at the end as the agent writes, while it is there; once the reader went
+        // up, what they read stays in place, and what arrives is counted instead (#699).
         .defaultScrollAnchor(.bottom)
+        .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
+          following.read(geometry)
+        }
+        .onScrollPhaseChange { _, phase in following.scrollPhaseChanged(to: phase) }
+        // Keyed on the last entry alone: entries added at the end change it, nothing else does.
+        .onChange(of: conversation?.entries.last?.id) { previousLast, _ in
+          following.entriesChanged(
+            previousLast: previousLast, entries: conversation?.entries.map(\.id) ?? [])
+        }
+        // Below the last entry's margin: right at the end, where the anchor follows it again.
+        .onChange(of: following.endRequest) { _, request in
+          if request.animated {
+            withAnimation {
+              proxy.scrollTo(ConversationEnd.id, anchor: .bottom)
+            } completion: {
+              following.endAnimationCompleted(request.count)
+            }
+          } else {
+            proxy.scrollTo(ConversationEnd.id, anchor: .bottom)
+          }
+        }
         // A jump, once: a position bound both ways would hold a row in place as the agent writes,
         // instead of following the end.
         .onChange(of: scrollTarget) { _, target in
           guard let target else { return }
-          withAnimation { proxy.scrollTo(target, anchor: .center) }
+          following.jumpedAway()
+          withAnimation {
+            proxy.scrollTo(target, anchor: .center)
+          } completion: {
+            // An entry in the last screen leaves the view at the end, without a reading saying so.
+            following.jumpLanded()
+          }
           scrollTarget = nil
+        }
+        // Over the messages, just above the composer: the overlay keeps to the safe area, which
+        // the composer's inset reduces. Not with the way back to a reply, as on the Mac: one
+        // button down there at a time.
+        .overlay(alignment: .bottom) {
+          if returnToID == nil {
+            JumpToBottomButton(following: following).padding(.bottom, 8)
+          }
         }
     }
   }
@@ -224,6 +265,8 @@ struct ConversationView: View {
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
+      // What a jump to the end aims at: the last entry would leave its margin below (#699).
+      .overlay(alignment: .bottom) { Color.clear.frame(height: 0).id(ConversationEnd.id) }
     }
   }
 
@@ -492,7 +535,7 @@ struct ConversationView: View {
         .accessibilityLabel("Attach a Photo, a Video or a File")
         TextField(
           "Message \(session?.agentName ?? String(localized: "the agent"))…", text: $draft,
-          axis: .vertical
+          selection: $selection, axis: .vertical
         )
         .lineLimit(1...6)
         .focused($fieldFocused)
@@ -507,10 +550,14 @@ struct ConversationView: View {
           refocusAfterUpload = false
           fieldFocused = true
         }
+        DictationButton(draft: $draft, selection: $selection)
+          .disabled(isUploadingFiles || sendingReply)
         Button {
           let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
           guard canSend else { return }
           returnToID = nil
+          // What the reader writes is read at the end, not counted there as news.
+          following.jumpToEnd()
           send(text)
         } label: {
           Image(systemName: "arrow.up")
