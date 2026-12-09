@@ -445,8 +445,13 @@ extension TerminalHost {
       }
       return TerminalHostListener { pipe.cancel() }
     #else
-      nonisolated(unsafe) let source = accept(
-        on: try UnixSocket.listen(at: location.socketPath), into: server)
+      let socket = try UnixSocket.listen(at: location.socketPath)
+      #if canImport(Darwin)
+        let source = accept(on: socket, into: server)
+      #else
+        // Linux's libdispatch does not mark its sources `Sendable`, as Apple's does.
+        nonisolated(unsafe) let source = accept(on: socket, into: server)
+      #endif
       return TerminalHostListener { source.cancel() }
     #endif
   }
