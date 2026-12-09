@@ -12,23 +12,35 @@ struct TerminalPaletteTests {
     screen("\(sequence)X").frame().rows[0][0].style
   }
 
-  @Test("The 256 colours are SwiftTerm's sixteen, xterm's cube and its greys")
-  func standardColors() {
-    let colors = TerminalPalette.standardColors
-    #expect(colors.count == 256)
-    #expect(colors[16] == TerminalRGB(0x000000))
-    #expect(colors[196] == TerminalRGB(0xFF0000))
-    #expect(colors[231] == TerminalRGB(0xFFFFFF))
-    #expect(colors[232] == TerminalRGB(0x080808))
-    #expect(colors[255] == TerminalRGB(0xEEEEEE))
-    #expect(colors[1] == TerminalRGB(SwiftTerm.Color.defaultInstalledColors[1]))
+  @Test("The numbered colours are the emulator's, derived from the view's own pair")
+  func emulatorColors() {
+    let terminal = screen()
+    #expect(terminal.palette.ansi.count == 256)
+    // SwiftTerm installs Terminal.app's sixteen, and derives the rest from them and the pair.
+    #expect(terminal.palette.ansi[1] == TerminalRGB(SwiftTerm.Color.terminalAppColors[1]))
+    #expect(terminal.palette.ansi[196] != TerminalPalette.standardColors[196])
+    let light = terminal.palette.ansi[240]
+    terminal.setTheme(.dark)
+    #expect(terminal.palette.foreground == TerminalPalette.dark.foreground)
+    #expect(terminal.palette.ansi[240] != light)
+  }
+
+  @Test("The colours the program draws with are those the emulator answers it")
+  func colorsMatchTheEmulator() {
+    let terminal = screen()
+    var answer = ""
+    terminal.onSend = { bytes, _ in answer += String(decoding: bytes, as: UTF8.self) }
+    terminal.feed(Array("\u{1B}]4;100;?\u{07}".utf8)[...])
+    let spec = answer.components(separatedBy: ";").last?.prefix { $0 != "\u{1B}" && $0 != "\u{07}" }
+    let color = spec.flatMap { SwiftTerm.Color.parse(String($0)) }
+    #expect(color.map(TerminalRGB.init) == terminal.palette.ansi[100])
   }
 
   @Test("A colour by number, and a colour by value")
   func colorDepths() {
-    let light = TerminalPalette.light
-    #expect(style("\u{1B}[38;5;208m").foreground == light.ansi[208])
-    #expect(style("\u{1B}[48;5;27m").background == light.ansi[27])
+    let ansi = screen().palette.ansi
+    #expect(style("\u{1B}[38;5;208m").foreground == ansi[208])
+    #expect(style("\u{1B}[48;5;27m").background == ansi[27])
     #expect(style("\u{1B}[38;2;12;34;56m").foreground == TerminalRGB(red: 12, green: 34, blue: 56))
     #expect(
       style("\u{1B}[48;2;200;100;0m").background == TerminalRGB(red: 200, green: 100, blue: 0))
@@ -91,8 +103,31 @@ struct TerminalPaletteTests {
     terminal.feed(Array("\u{1B}]4;1;rgb:ab/cd/ef\u{07}".utf8)[...])
     #expect(terminal.palette.ansi[1] == TerminalRGB(0xABCDEF))
 
+    // A new background rebuilds the emulator's palette, the colours set by number with it: what
+    // is drawn follows.
+    terminal.feed(Array("\u{1B}]11;rgb:00/00/00\u{07}".utf8)[...])
+    #expect(terminal.palette.ansi[1] == TerminalRGB(SwiftTerm.Color.terminalAppColors[1]))
+    terminal.feed(Array("\u{1B}]4;1;rgb:ab/cd/ef\u{07}".utf8)[...])
+
     terminal.feed(Array("\u{1B}]104\u{07}".utf8)[...])
-    #expect(terminal.palette.ansi[1] == TerminalPalette.standardColors[1])
+    #expect(terminal.palette.ansi[1] == TerminalRGB(SwiftTerm.Color.terminalAppColors[1]))
+  }
+
+  @Test("A colour read back never cuts the program's next sequence short")
+  func colorReadWaitsForABoundary() {
+    let terminal = screen()
+    terminal.feed(Array("\u{1B}]4;1;rgb:ab/cd/ef\u{07}\u{1B}[3".utf8)[...])
+    terminal.feed(Array("1mX".utf8)[...])
+    #expect(terminal.frame().lines[0] == "X")
+    #expect(terminal.palette.ansi[1] == TerminalRGB(0xABCDEF))
+  }
+
+  @Test("A reset brings back the view's colours")
+  func resetColors() {
+    let terminal = screen("\u{1B}]11;rgb:44/55/66\u{07}\u{1B}]4;1;rgb:ab/cd/ef\u{07}")
+    terminal.reset()
+    #expect(terminal.palette.background == TerminalPalette.light.background)
+    #expect(terminal.palette.ansi[1] == TerminalRGB(SwiftTerm.Color.terminalAppColors[1]))
   }
 
   @Test("Reading the numbered colours back sends the program nothing")

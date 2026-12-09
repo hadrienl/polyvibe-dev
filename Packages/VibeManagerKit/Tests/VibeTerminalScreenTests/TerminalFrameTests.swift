@@ -20,7 +20,8 @@ struct TerminalFrameTests {
 
   @Test("Cells drawn alike make one run; a change of style starts the next")
   func runs() {
-    let frame = screen("ab\u{1B}[1;31mcd\u{1B}[0mef").frame()
+    let terminal = screen("ab\u{1B}[1;31mcd\u{1B}[0mef")
+    let frame = terminal.frame()
     let runs = frame.rows[0]
 
     #expect(frame.lines[0] == "abcdef")
@@ -30,7 +31,7 @@ struct TerminalFrameTests {
     #expect(runs[1].width == 2)
     #expect(runs[1].style.bold)
     // Bold red is bright red, as SwiftTerm's views draw it.
-    #expect(runs[1].style.foreground == palette.ansi[9])
+    #expect(runs[1].style.foreground == terminal.palette.ansi[9])
     #expect(runs[2].glyphs.map(\.text) == ["e", "f"])
     #expect(runs.map(\.width).reduce(0, +) == 20)
   }
@@ -117,6 +118,18 @@ struct TerminalFrameTests {
 
     #expect(selected.map(\.text) == ["two"])
     #expect(terminal.selectedText == "two")
+  }
+
+  @Test("A wide character half selected is painted whole; a line selected whole to its end")
+  func selectionEdges() {
+    #expect(
+      TerminalFrame.selectedColumns(
+        onBufferRow: 0, columns: 10, selection: (Position(col: 2, row: 0), Position(col: 9, row: 0))
+      ) == 2..<10)
+    let terminal = screen("a中b")
+    terminal.selection.setSelection(start: Position(col: 2, row: 0), end: Position(col: 4, row: 0))
+    let selected = terminal.frame().rows[0].filter { $0.style.background == palette.selection }
+    #expect(selected.first?.glyphs.first?.text == "中")
   }
 
   @Test("An OSC 8 link is underlined as an address")

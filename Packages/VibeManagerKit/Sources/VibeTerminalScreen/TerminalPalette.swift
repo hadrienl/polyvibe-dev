@@ -39,8 +39,9 @@ public struct TerminalRGB: Hashable, Sendable {
 }
 
 /// The colours a terminal is drawn with: its default pair, its cursor and selection, and the 256
-/// colours programs name by number. The numbered ones are SwiftTerm's, which the Mac's view uses;
-/// the default pair is the system's text colours, as `configureNativeColors` gives the Mac's.
+/// colours programs name by number. The default pair is the system's text colours, as
+/// `configureNativeColors` gives the Mac's; the numbered ones are the emulator's, which
+/// `TerminalScreen` reads back from it — SwiftTerm derives those past the sixteenth from the pair.
 public struct TerminalPalette: Hashable, Sendable {
   public var foreground: TerminalRGB
   public var background: TerminalRGB
@@ -75,9 +76,10 @@ public struct TerminalPalette: Hashable, Sendable {
     foreground: TerminalRGB(0xFFFFFF), background: TerminalRGB(0x1E1E1E),
     selection: TerminalRGB(0x3F638B))
 
-  /// SwiftTerm's sixteen, then xterm's cube and greys, as `Color.setupDefaultAnsiColors` makes them.
+  /// Until the emulator's own are read: SwiftTerm's sixteen (`terminalAppColors`, which its
+  /// terminal installs), then xterm's cube and greys.
   public static let standardColors: [TerminalRGB] = {
-    var colors = SwiftTerm.Color.defaultInstalledColors.prefix(16).map(TerminalRGB.init)
+    var colors = SwiftTerm.Color.terminalAppColors.prefix(16).map(TerminalRGB.init)
     let steps: [UInt8] = [0x00, 0x5F, 0x87, 0xAF, 0xD7, 0xFF]
     for index in 0..<216 {
       colors.append(

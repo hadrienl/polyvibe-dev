@@ -90,7 +90,7 @@ let package = Package(
     // What a terminal shows and what it is sent, without drawing it (#503): SwiftTerm's emulator,
     // the grid read out with its colours, the keys and the mouse told the program, the selection,
     // the links, the text a screen reader reads. Shared by the Mac's view and those of Windows and
-    // Linux; it imports no interface framework.
+    // Linux; it imports no interface framework (AppKit only for the Mac's double-click interval).
     .target(
       name: "VibeTerminalScreen",
       dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")]

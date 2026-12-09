@@ -62,25 +62,26 @@ public enum TerminalKeyAction: Hashable, Sendable {
 public struct TerminalKeyEncoder {
   public var flags: KittyKeyboardFlags
   public var applicationCursor: Bool
-  /// Whether the main screen shows — not a full-screen program's alternate one.
-  public var isMainScreen: Bool
 
-  public init(
-    flags: KittyKeyboardFlags = [], applicationCursor: Bool = false, isMainScreen: Bool = true
-  ) {
+  public init(flags: KittyKeyboardFlags = [], applicationCursor: Bool = false) {
     self.flags = flags
     self.applicationCursor = applicationCursor
-    self.isMainScreen = isMainScreen
   }
 
   /// Reads the state of `terminal` that decides how keys are sent.
   public init(terminal: Terminal) {
     self.init(
-      flags: terminal.keyboardEnhancementFlags, applicationCursor: terminal.applicationCursor,
-      isMainScreen: !terminal.isCurrentBufferAlternate)
+      flags: terminal.keyboardEnhancementFlags, applicationCursor: terminal.applicationCursor)
   }
 
   public func action(for event: TerminalKeyEvent) -> TerminalKeyAction {
+    // Page Up and Down alone move the history, whatever the screen and the protocol, unless the
+    // program reads the cursor keys itself — as the Mac's view does (`keyDown`).
+    if event.key == .pageUp || event.key == .pageDown, !event.isRelease,
+      event.modifiers.isDisjoint(with: [.shift, .alt, .control]), !applicationCursor
+    {
+      return .scrollPage(up: event.key == .pageUp)
+    }
     if flags.isEmpty {
       return legacy(event)
     }
@@ -121,7 +122,6 @@ public struct TerminalKeyEncoder {
       return .send(cursorKey(event.key, parameter: parameter))
     case .pageUp, .pageDown:
       let up = event.key == .pageUp
-      if parameter == 1, !applicationCursor, isMainScreen { return .scrollPage(up: up) }
       return .send(Self.tilde(up ? 5 : 6, parameter: parameter))
     case .insert:
       return .send(Self.tilde(2, parameter: parameter))
@@ -233,6 +233,8 @@ public struct TerminalKeyEncoder {
   /// keys (4), every key as a sequence (8), the text it types (16).
   private func kitty(_ event: TerminalKeyEvent) -> [UInt8]? {
     let allKeys = flags.contains(.reportAllKeys)
+    // Keys are told apart with flag 1, or with every key; events alone keep xterm's sequences.
+    let disambiguate = flags.contains(.disambiguate) || allKeys
     let events = flags.contains(.reportEvents)
     let type = event.isRelease ? 3 : (event.isRepeat ? 2 : 1)
     if event.isRelease, !events { return nil }
@@ -241,6 +243,20 @@ public struct TerminalKeyEncoder {
     // The event type travels after the modifiers, when it is not a plain press.
     let field =
       (events && type != 1) ? "\(parameter):\(type)" : (parameter == 1 ? "" : "\(parameter)")
+    // A press xterm's sequences say as well: told as they tell it.
+    func legacyBytes() -> [UInt8]? {
+      guard !event.isRelease, case .send(let bytes) = legacy(event) else { return nil }
+      return bytes
+    }
+
+    // Without flag 1, a key with no modifier and no event to tell is xterm's.
+    if !disambiguate, field.isEmpty {
+      switch event.key {
+      case .up, .down, .left, .right, .home, .end, .insert, .delete, .pageUp, .pageDown, .function:
+        return legacyBytes()
+      default: break
+      }
+    }
 
     switch event.key {
     case .modifier(let modifier):
@@ -250,11 +266,21 @@ public struct TerminalKeyEncoder {
       let code = event.key == .enter ? 13 : (event.key == .tab ? 9 : 127)
       // Their release is reported only with every key.
       if event.isRelease, !allKeys { return nil }
-      if allKeys || parameter != 1 { return Self.csiU(code, field: field) }
-      return code == 127 ? [0x7F] : [UInt8(code)]
+      if allKeys || (disambiguate && !field.isEmpty) { return Self.csiU(code, field: field) }
+      return legacyBytes()
     case .escape:
-      return Self.csiU(27, field: field)
+      return disambiguate ? Self.csiU(27, field: field) : legacyBytes()
     case .character(let character):
+      // Only Alt and Ctrl make a letter a sequence, unless every key is one.
+      let forced = disambiguate && !modifiers.isDisjoint(with: [.alt, .control])
+      if !allKeys, !forced {
+        // Text is sent as it is; a release of it is not reported.
+        guard !event.isRelease else { return nil }
+        if let text = event.text, !text.isEmpty, modifiers.isDisjoint(with: [.alt, .control]) {
+          return Array(text.utf8)
+        }
+        return legacyBytes()
+      }
       return kittyCharacter(character, event: event, field: field, allKeys: allKeys)
     case .up, .down, .left, .right, .home, .end:
       return Self.csiLetter(Self.letter(of: event.key), field: field)
@@ -284,25 +310,23 @@ public struct TerminalKeyEncoder {
   ) -> [UInt8]? {
     let modifiers = event.modifiers
     let typesPlainly = modifiers.subtracting(.shift).isEmpty
-    if !allKeys {
-      // Text typed with no modifier but Shift is sent as it is; a release of it is not reported.
-      if typesPlainly {
-        guard !event.isRelease, let text = event.text, !text.isEmpty else { return nil }
-        return Array(text.utf8)
-      }
+    // Text for the protocol: never a control character, which Ctrl makes of a letter.
+    let printable = event.text.flatMap { text -> String? in
+      let kept = String(String.UnicodeScalarView(text.unicodeScalars.filter(Self.isPrintable)))
+      return kept.isEmpty ? nil : kept
     }
     let base = String(character).lowercased()
     guard let code = base.unicodeScalars.first?.value else { return nil }
     var key = "\(code)"
     if flags.contains(.reportAlternates), modifiers.contains(.shift),
-      let shifted = event.text?.unicodeScalars.first, shifted.value != code
+      let shifted = printable?.unicodeScalars.first, shifted.value != code
     {
       key += ":\(shifted.value)"
     }
     var body = key
     let text: String? =
       (allKeys && flags.contains(.reportText) && !event.isRelease && typesPlainly)
-      ? event.text : nil
+      ? printable : nil
     if let text, !text.isEmpty {
       let codepoints = text.unicodeScalars.map { String($0.value) }.joined(separator: ":")
       body += ";\(field);\(codepoints)"
@@ -310,6 +334,10 @@ public struct TerminalKeyEncoder {
       body += ";\(field)"
     }
     return Array("\u{1B}[\(body)u".utf8)
+  }
+
+  private static func isPrintable(_ scalar: Unicode.Scalar) -> Bool {
+    !(scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value))
   }
 
   private static func modifierCode(_ modifier: TerminalModifiers) -> Int {

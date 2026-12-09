@@ -11,9 +11,13 @@ import SwiftTerm
 public final class TerminalScreen {
   public let terminal: Terminal
   public let selection: SelectionService
-  public var palette: TerminalPalette {
+  /// The colours drawn now: the view's theme, what a program set over it (OSC 10, 11, 12), and
+  /// the 256 numbered colours as the emulator holds them.
+  public private(set) var palette: TerminalPalette {
     didSet { needsDisplay = true }
   }
+  /// The view's own colours, set by `setTheme`: what a reset comes back to.
+  private var theme: TerminalPalette
 
   /// Bytes for the program, and whether the terminal answered it of itself (a query's reply, a
   /// focus or mouse report) rather than the user typed them (#411).
@@ -39,11 +43,13 @@ public final class TerminalScreen {
   private let adapter: Adapter
   /// On while the emulator reads output: what it sends meanwhile answers the program.
   private var isFeeding = false
-  /// Colours a program changed by number (OSC 4), read back once the output that changed them is
-  /// read: the emulator keeps its palette to itself.
+  /// Numbered colours the emulator changed (OSC 4, or all of them when its palette is rebuilt),
+  /// still to be read back: SwiftTerm keeps its palette to itself.
   private var changedColors: Set<Int> = []
-  private var colorsReset = false
   private var readingColors = false
+  /// Whether the output read so far ends between two sequences and two characters: only then may
+  /// the colours be asked of the emulator, without cutting a sequence of the program's short.
+  private var boundary = TerminalStreamBoundary()
   private var pointer = PointerState()
 
   public init(
@@ -54,9 +60,34 @@ public final class TerminalScreen {
     terminal = Terminal(delegate: adapter, options: options)
     selection = SelectionService(terminal: terminal)
     self.palette = palette
+    theme = palette
     self.adapter = adapter
     (cursorShape, cursorBlinks) = Self.shape(of: options.cursorStyle)
     adapter.screen = self
+    applyTheme()
+  }
+
+  /// The view's colours — the system's text on its background, light or dark —, given to the
+  /// emulator as the Mac's view gives its own: SwiftTerm derives the numbered colours past the
+  /// sixteenth from them.
+  public func setTheme(_ palette: TerminalPalette) {
+    theme = palette
+    applyTheme()
+  }
+
+  private func applyTheme() {
+    var next = palette
+    next.foreground = theme.foreground
+    next.background = theme.background
+    next.cursor = theme.cursor
+    next.selection = theme.selection
+    next.boldIsBright = theme.boldIsBright
+    palette = next
+    terminal.foregroundColor = theme.foreground.swiftTermColor
+    terminal.backgroundColor = theme.background.swiftTermColor
+    terminal.cursorColor = theme.cursor?.swiftTermColor
+    changedColors = Set(0..<256)
+    readChangedColors()
   }
 
   // MARK: - Output
@@ -69,6 +100,7 @@ public final class TerminalScreen {
     isFeeding = true
     terminal.feed(buffer: bytes)
     isFeeding = false
+    boundary.scan(bytes)
     needsDisplay = true
     readChangedColors()
   }
@@ -77,9 +109,12 @@ public final class TerminalScreen {
   public func reset() {
     terminal.resetToInitialState()
     terminal.clearScrollback()
+    boundary = TerminalStreamBoundary()
     selection.active = false
     linkHighlight = []
     needsDisplay = true
+    // What a program set is gone with it: the view's colours come back.
+    applyTheme()
   }
 
   public func resize(columns: Int, rows: Int) {
@@ -115,7 +150,7 @@ public final class TerminalScreen {
   public func key(_ event: TerminalKeyEvent) -> Bool {
     switch TerminalKeyEncoder(terminal: terminal).action(for: event) {
     case .send(let bytes):
-      if !event.isRelease { selection.active = false }
+      if !event.isRelease { clearSelection() }
       sendUserInput(bytes)
       return true
     case .scrollPage(let up):
@@ -129,7 +164,7 @@ public final class TerminalScreen {
   /// Text from a method of input — an IME's committed text — typed as it is.
   public func insert(text: String) {
     guard !text.isEmpty else { return }
-    selection.active = false
+    clearSelection()
     sendUserInput(Array(text.utf8))
   }
 
@@ -225,12 +260,8 @@ public final class TerminalScreen {
   }
 
   fileprivate func colorChanged(_ index: Int?) {
-    if let index {
-      changedColors.insert(index)
-    } else {
-      colorsReset = true
-      changedColors.removeAll()
-    }
+    // Every colour when the emulator rebuilt its palette: a reset, a new default pair.
+    if let index { changedColors.insert(index) } else { changedColors = Set(0..<256) }
   }
 
   fileprivate func setDefaultColor(foreground: SwiftTerm.Color?, background: SwiftTerm.Color?) {
@@ -255,34 +286,31 @@ public final class TerminalScreen {
 
   // MARK: Colours set by number
 
-  /// The emulator keeps the colours a program set (OSC 4) to itself: each is asked back the way a
-  /// program would ask it (`OSC 4 ; n ; ?`), its answer read here rather than sent on.
+  /// The emulator keeps its numbered colours to itself: each one changed is asked back the way a
+  /// program would ask it (`OSC 4 ; n ; ?`), its answer read here rather than sent on. Only between
+  /// two sequences of the program's and two characters: asked in the middle of one, the question
+  /// would cut it short. Otherwise they wait for output that ends cleanly.
   private func readChangedColors() {
-    if colorsReset {
-      colorsReset = false
-      palette.ansi = TerminalPalette.standardColors
-    }
-    guard !changedColors.isEmpty else { return }
+    guard !changedColors.isEmpty, boundary.isClean else { return }
     let indexes = changedColors.sorted()
     changedColors.removeAll()
     readingColors = true
-    for index in indexes where (0..<256).contains(index) {
-      terminal.feed(text: "\u{1B}]4;\(index);?\u{1B}\\")
-    }
+    let query = indexes.map { "\u{1B}]4;\($0);?\u{1B}\\" }.joined()
+    terminal.feed(text: query)
     readingColors = false
-    changedColors.removeAll()
   }
 
   /// `OSC 4 ; n ; rgb:rrrr/gggg/bbbb ST`.
   private func readColorReply(_ data: ArraySlice<UInt8>) {
     let text = String(decoding: data, as: UTF8.self)
-    guard let start = text.range(of: "]4;") else { return }
-    let body = text[start.upperBound...].prefix { $0 != "\u{1B}" && $0 != "\u{07}" }
-    let parts = body.split(separator: ";", maxSplits: 1)
-    guard parts.count == 2, let index = Int(parts[0]), (0..<256).contains(index),
-      let color = SwiftTerm.Color.parse(String(parts[1]))
-    else { return }
-    palette.ansi[index] = TerminalRGB(color)
+    for reply in text.components(separatedBy: "]4;").dropFirst() {
+      let body = reply.prefix { $0 != "\u{1B}" && $0 != "\u{07}" }
+      let parts = body.split(separator: ";", maxSplits: 1)
+      guard parts.count == 2, let index = Int(parts[0]), (0..<256).contains(index),
+        let color = SwiftTerm.Color.parse(String(parts[1]))
+      else { continue }
+      palette.ansi[index] = TerminalRGB(color)
+    }
   }
 }
 
@@ -354,15 +382,22 @@ extension TerminalScreen {
   /// line.
   public func pointerDown(
     at cell: Position, pixel: (x: Int, y: Int) = (0, 0), button: TerminalMouseButton = .left,
-    modifiers: TerminalModifiers = [], clickCount: Int = 1
+    modifiers: TerminalModifiers = [], clickCount: Int = 1,
+    platformModifier: TerminalModifiers = .control
   ) {
     pointer.didDrag = false
     pointer.clickCount = clickCount
     pointer.buttonDown = button
     pointer.pressedAt = bufferPosition(cell)
+    // With the platform's modifier, a press on a link under a program that follows the mouse is
+    // the link's: its release opens it and is not told, so neither is the press (as on the Mac,
+    // `AccessibleTerminalView.mouseDown`) — the program would see a button never let go.
+    if programFollowsMouse, modifiers.contains(platformModifier), link(at: cell) != nil { return }
     if reportsMouse(modifiers) {
-      // X10 tells only presses; the other modes presses and releases.
-      report(buttonFlags(button, release: false, modifiers), at: cell, pixel: pixel)
+      // SwiftTerm's Mac view tells X10 of the release only (`sendButtonPress`).
+      if terminal.mouseMode != .x10 {
+        report(buttonFlags(button, release: false, modifiers), at: cell, pixel: pixel)
+      }
       return
     }
     guard button == .left else { return }
@@ -433,7 +468,7 @@ extension TerminalScreen {
     {
       return .link(link, opensAtOnce: opensAtOnce)
     }
-    if reportsMouse(modifiers), terminal.mouseMode != .x10 {
+    if reportsMouse(modifiers) {
       report(buttonFlags(button, release: true, modifiers), at: cell, pixel: pixel)
     }
     return .none

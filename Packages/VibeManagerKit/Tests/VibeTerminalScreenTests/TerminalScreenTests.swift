@@ -223,6 +223,36 @@ struct TerminalScreenTests {
 
   // MARK: What the program says
 
+  @Test("Ctrl-click on a link under a program that follows the mouse tells it nothing")
+  func modifierClickOnLinkUnderMouseReporting() {
+    let terminal = screen("\u{1B}[?1000h\u{1B}[?1006hhttps://example.com")
+    let sent = recording(terminal)
+    terminal.pointerDown(at: Position(col: 3, row: 0), modifiers: .control)
+    #expect(
+      terminal.pointerUp(at: Position(col: 3, row: 0), modifiers: .control)
+        == .link("https://example.com", opensAtOnce: true))
+    #expect(sent.items.isEmpty)
+  }
+
+  @Test("X10 is told of the release only, as SwiftTerm's Mac view tells it")
+  func x10() {
+    let terminal = screen("\u{1B}[?9h")
+    let sent = recording(terminal)
+    terminal.pointerDown(at: Position(col: 0, row: 0))
+    _ = terminal.pointerUp(at: Position(col: 0, row: 0))
+    #expect(sent.items.count == 1)
+  }
+
+  @Test("A key that clears the selection asks for a redraw")
+  func keyClearsSelection() {
+    let terminal = screen("word")
+    terminal.pointerDown(at: Position(col: 1, row: 0), clickCount: 2)
+    _ = terminal.frame()
+    terminal.key(TerminalKeyEvent(key: .up))
+    #expect(terminal.selectedText == nil)
+    #expect(terminal.needsDisplay)
+  }
+
   @Test("A shell's folder, a title, a bell and a copy reach the view")
   func programReports() {
     let terminal = screen()

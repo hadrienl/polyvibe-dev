@@ -1144,7 +1144,8 @@ and the way the host is started. The Mac's code paths are unchanged.
 
 The emulator is SwiftTerm's on the three platforms, at the Mac's version (1.20.0, pinned exactly);
 each platform draws it with a view of its own. What the views share is `VibeTerminalScreen`,
-declared on the three platforms, which imports no interface framework. Delivered in steps: this
+declared on the three platforms, which imports no interface framework (AppKit on the Mac only,
+for the double-click interval). Delivered in steps: this
 module first, then the Linux view, then the Windows one.
 
 - **SwiftTerm under Swift 6.4.2:** its build-tool plugin (`SwiftTermBuildInfoGenerator`, which
@@ -1165,7 +1166,7 @@ module first, then the Linux view, then the Windows one.
   out of the emulator for a view to draw (`TerminalFrame`: each row as runs of cells drawn alike,
   every character placed at its own cell — a CJK character or an emoji covers two whatever width
   the font gives it, a letter and its combining marks one —, the cursor with its shape, hollow
-  without the keyboard); the colours (`TerminalPalette`: SwiftTerm's 256, 24-bit colour, reverse
+  without the keyboard); the colours (`TerminalPalette`: the emulator's 256, 24-bit colour, reverse
   video swapping the default pair, bold brightening the first eight, dim text halfway to its
   background, underline styles and colours); and `TerminalScreen`, which does around the emulator
   what the Mac's view does: the selection (SwiftTerm's own `SelectionService`: drag, two clicks a
@@ -1177,16 +1178,26 @@ module first, then the Linux view, then the Windows one.
 - **Keys:** SwiftTerm's encoder is internal to it and reads AppKit's events, so the module has its
   own (`TerminalKeyEncoder`): xterm's sequences as the Mac's view sends them — application cursor
   keys, modifiers in the parameter, Ctrl's control codes, Alt as Meta, Alt-arrows by word, Page Up
-  and Down moving the history on the main screen — and kitty's keyboard protocol once a program
-  pushes its flags (Claude Code does): keys told apart, events, alternates, every key, the text.
-  SwiftTerm still answers the program's question about the flags.
+  and Down alone moving the history unless the program reads the cursor keys (on a full-screen
+  program's screen too, as on the Mac, where there is none to move) — and kitty's keyboard
+  protocol once a program pushes its flags (Claude Code does), gated as SwiftTerm's encoder gates
+  it: keys told apart with flag 1 (Alt and Ctrl make a letter a sequence), events, alternates,
+  every key, the text. SwiftTerm still answers the program's question about the flags. A press in
+  X10 mouse mode is told on its release, as SwiftTerm's Mac view tells it.
 - **Platform modifier:** where the Mac uses ⌘ — a link opened at once, a link under a program that
   follows the mouse —, Windows and Linux use Ctrl, as their terminals do; the views pass it.
-- **What SwiftTerm keeps to itself:** the numbered colours a program changed (OSC 4) are asked back
-  the way a program asks them, the answer read rather than sent on; the number of lines in the
+- **Colours:** the view gives the emulator its default pair, as the Mac's view does; SwiftTerm
+  derives the numbered colours past the sixteenth from it (its `base16Lab` strategy) and rebuilds
+  them, with those a program set, when the pair changes. Those drawn are therefore read back from
+  the emulator — all of them at the start, on a new pair or a reset, one by one after OSC 4.
+- **What SwiftTerm keeps to itself:** its numbered colours are asked back the way a program asks
+  them (`OSC 4 ; n ; ?`), the answer read rather than sent on — and only when the output read so
+  far ends between two sequences and two characters (`TerminalStreamBoundary`), since a question
+  put to the parser inside one of the program's would cut it short; the number of lines in the
   buffer is found from the lines it answers for. A click on a shell's prompt (OSC 133) moving the
   cursor, which SwiftTerm's Mac view does, is not ported: SwiftTerm keeps it internal.
-- **Throughput:** on the runners, release builds, SwiftTerm reads 100 MiB of coloured lines in
+- **Throughput:** on the runners, release builds of a probe kept out of this repository (run
+  48417121027), SwiftTerm reads 100 MiB of coloured lines in
   1.9 s on Linux (53 MiB/s) and 2.1 s on Windows (48 MiB/s). The tests' flood step feeds 100 MiB
   through `TerminalScreen` in 64 KiB slices, a frame read every sixteen, in the debug build the
   tests run, and logs its rate, its slowest slice and its slowest frame.

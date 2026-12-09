@@ -181,7 +181,8 @@ extension TerminalFrame {
     let (start, end) = selection
     guard row >= start.row, row <= end.row else { return nil }
     let first = row == start.row ? max(0, start.col) : 0
-    let last = row == end.row ? min(columns, end.col) : columns
+    // An end on the last column paints it, as the Mac's view does (a line selected whole).
+    let last = row == end.row ? (end.col >= columns - 1 ? columns : max(0, end.col)) : columns
     return first < last ? first..<last : nil
   }
 
@@ -212,7 +213,8 @@ extension TerminalFrame {
       let cell = line[column]
       let width = max(1, Int(cell.width))
       var style = palette.style(of: cell.attribute)
-      let isSelected = selected?.contains(column) ?? false
+      // A wide character is selected when either of its cells is.
+      let isSelected = selected?.overlaps(column..<(column + width)) ?? false
       if isSelected { style.background = palette.selection }
       let isLink = cell.hasPayload || highlighted.contains { $0.contains(column) }
       var glyphs: [TerminalGlyph] = []

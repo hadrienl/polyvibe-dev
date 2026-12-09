@@ -77,13 +77,16 @@ struct TerminalKeyEncoderTests {
     #expect(sent(.character("2"), text: "@") == "@")
   }
 
-  @Test("Page Up and Down move the history on the main screen, reach a full-screen program")
+  @Test("Page Up and Down move the history, reach a program that reads the cursor keys")
   func pageKeys() {
     let encoder = TerminalKeyEncoder()
     #expect(encoder.action(for: TerminalKeyEvent(key: .pageUp)) == .scrollPage(up: true))
     #expect(encoder.action(for: TerminalKeyEvent(key: .pageDown)) == .scrollPage(up: false))
-    let fullScreen = TerminalKeyEncoder(isMainScreen: false)
-    #expect(sent(.pageUp, encoder: fullScreen) == "\u{1B}[5~")
+    #expect(
+      TerminalKeyEncoder(flags: .disambiguate).action(for: TerminalKeyEvent(key: .pageUp))
+        == .scrollPage(up: true))
+    let application = TerminalKeyEncoder(applicationCursor: true)
+    #expect(sent(.pageUp, encoder: application) == "\u{1B}[5~")
     #expect(sent(.pageDown, .shift) == "\u{1B}[6;2~")
   }
 
@@ -118,7 +121,7 @@ struct TerminalKeyEncoderTests {
   func kittyFunctionalKeys() {
     #expect(sent(.up, encoder: disambiguate) == "\u{1B}[A")
     #expect(sent(.up, .control, encoder: disambiguate) == "\u{1B}[1;5A")
-    #expect(sent(.pageUp, encoder: disambiguate) == "\u{1B}[5~")
+    #expect(sent(.pageUp, .shift, encoder: disambiguate) == "\u{1B}[5;2~")
     #expect(sent(.function(1), encoder: disambiguate) == "\u{1B}[P")
     #expect(sent(.function(3), encoder: disambiguate) == "\u{1B}[13~")
     #expect(sent(.function(3), .shift, encoder: disambiguate) == "\u{1B}[13;2~")
@@ -150,6 +153,29 @@ struct TerminalKeyEncoderTests {
     #expect(sent(.enter, encoder: encoder) == "\u{1B}[13u")
     #expect(sent(.modifier(.shift), .shift, encoder: encoder) == "\u{1B}[57441;2u")
     #expect(sent(.character("c"), .control, text: "c", encoder: encoder) == "\u{1B}[99;5u")
+  }
+
+  @Test("Events alone keep xterm's sequences for a press, and tell releases of the others")
+  func kittyEventsOnly() {
+    let encoder = TerminalKeyEncoder(flags: .reportEvents)
+    #expect(sent(.character("c"), .control, text: "c", encoder: encoder) == "\u{03}")
+    #expect(sent(.escape, encoder: encoder) == "\u{1B}")
+    #expect(sent(.up, encoder: encoder) == "\u{1B}[A")
+    #expect(sent(.character("x"), .super, text: "x", encoder: disambiguate) == "x")
+    let both = TerminalKeyEncoder(flags: [.disambiguate, .reportEvents])
+    guard case .send(let bytes) = both.action(for: TerminalKeyEvent(key: .enter, isRepeat: true))
+    else {
+      Issue.record("A repeated Enter is told")
+      return
+    }
+    #expect(String(decoding: bytes, as: UTF8.self) == "\u{1B}[13;1:2u")
+  }
+
+  @Test("A control character Ctrl makes is never the shifted key")
+  func noControlAlternate() {
+    let encoder = TerminalKeyEncoder(flags: [.disambiguate, .reportAlternates])
+    #expect(
+      sent(.character("a"), [.control, .shift], text: "\u{01}", encoder: encoder) == "\u{1B}[97;6u")
   }
 
   @Test("Alternates: the shifted key after the base one")
