@@ -760,15 +760,21 @@ jobs of both workflows. The Mac's views use the same models as before.
   (`SessionFamilyUsage`) change file.
   These single calls are closures, not the ticket's ports: `Clipboard`, `SystemOpening` and
   `Beeper` are shared by several models (notes, terminal, `AppModel`) and arrive with them.
+- **Third group:** the wording of requests and of Open Quickly, and the Switch Agent sheet —
+  `RequestPresentation`, `QuickOpenPresentation`, `AgentSwitchModel` — with the values they need
+  from files of views: `PermissionWording` (out of `VibeConversationUI`, which now depends on
+  `VibePresentation`), `ResourceNaming`, `AgentOption`, and `NotesInSummary`, out of the notes'
+  model. None of them touched AppKit.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
   `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
   (`BrowserWorkspace`, WebKit), the launcher (`SessionLauncher`) and the conversation
   (`ConversationWorkspace`, `ConversationModel` and the types of `VibeConversationUI` it uses);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
-  images (`NSImage`: avatars, a session's icon), the application's activation (agent activity),
-  a text storage (notes), and SwiftUI's `Color` (task status, moments). Each takes a port, or
-  leaves its AppKit to the view, in the group that moves it.
+  images (`NSImage`: avatars, a session's icon), sounds (`NSSound`: alert sounds), VoiceOver's
+  announcements (`Announcer`, asked by several models), the application's activation (agent
+  activity), a text storage (notes), and SwiftUI's `Color` (task status, moments). Each takes a
+  port, or leaves its AppKit to the view, in the group that moves it.
 
 ## Terminal session (#501)
 

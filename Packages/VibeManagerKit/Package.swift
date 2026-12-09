@@ -110,7 +110,9 @@ let package = Package(
     .target(
       name: "VibeConversationUI",
       dependencies: [
-        "VibeApplication", "VibeDomain", .product(name: "Markdown", package: "swift-markdown"),
+        // VibePresentation for the wording of permissions, shared with the palette (#492).
+        "VibeApplication", "VibeDomain", "VibePresentation",
+        .product(name: "Markdown", package: "swift-markdown"),
       ],
       resources: [.process("Localizable.xcstrings")]
     ),

@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 import VibeApplication
 import VibeDomain
 
@@ -64,7 +63,7 @@ public enum QuickOpenPresentation {
 
   /// A whole row, for VoiceOver: "Quick open, In Progress, Pull request #62, o/r, created,
   /// archived, 2 of 5".
-  static func spokenRow(
+  package static func spokenRow(
     title: String, state: String, reason: QuickOpenReason, isArchived: Bool, position: Int,
     count: Int
   ) -> String {
@@ -78,13 +77,13 @@ public enum QuickOpenPresentation {
     return parts.joined(separator: ", ")
   }
 
-  static var archivedLabel: String {
+  package static var archivedLabel: String {
     String(
       localized: "Archived", bundle: .module,
       comment: "A tag on a session of Open Quickly that is archived.")
   }
 
-  static func countAnnouncement(_ count: Int) -> String {
+  package static func countAnnouncement(_ count: Int) -> String {
     count == 0
       ? String(
         localized: "No results", bundle: .module,
@@ -95,14 +94,14 @@ public enum QuickOpenPresentation {
   }
 
   /// The empty state: what was typed matched nothing.
-  static func noMatch(_ text: String) -> String {
+  package static func noMatch(_ text: String) -> String {
     String(
       localized: "No session matches “\(text)”.", bundle: .module,
       comment: "Open Quickly found nothing for what was typed.")
   }
 
   /// A ticket or request understood, and used by no session.
-  static func unused(_ reason: QuickOpenReason) -> String? {
+  package static func unused(_ reason: QuickOpenReason) -> String? {
     guard case .resource(let kind, let label, let context, _) = reason else { return nil }
     let resource = described(kind: kind, label: label, context: context, involvement: nil)
     let name = [ResourceNaming.spokenName(resource), context].compactMap { $0 }.joined(
@@ -113,21 +112,21 @@ public enum QuickOpenPresentation {
   }
 
   /// What can be typed, under the recent sessions and when nothing matches.
-  static var formats: String {
+  package static var formats: String {
     String(
       localized:
         "Type a ticket (#36, owner/repo#36), a pull or merge request URL, a branch, a folder or a title.",
       bundle: .module, comment: "The help of Open Quickly. Keep the examples as they are.")
   }
 
-  static func indexing(done: Int, total: Int) -> String {
+  package static func indexing(done: Int, total: Int) -> String {
     String(
       localized: "Reading journals… (\(done) of \(total))", bundle: .module,
       comment: "Open Quickly is still reading the sessions' journals at launch.")
   }
 
   /// `text` with the words typed set in bold, wherever they are, without case or accents.
-  static func highlighted(_ text: String, words: [String]) -> AttributedString {
+  package static func highlighted(_ text: String, words: [String]) -> AttributedString {
     var attributed = AttributedString(text)
     let options: String.CompareOptions = [
       .caseInsensitive, .diacriticInsensitive, .widthInsensitive,

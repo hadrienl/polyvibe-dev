@@ -40,7 +40,7 @@ public struct AgentOption: Identifiable, Sendable {
 
   /// Every registered agent, in registration order, the ones that cannot run included: an agent
   /// that disappears from the list teaches the user nothing.
-  static func detect(
+  package static func detect(
     in registry: any AgentProviderResolving,
     forceRefresh: Bool
   ) async -> [AgentOption] {

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// A tool call, or a group of them, folded under a title that says what it did (#38).
 ///
