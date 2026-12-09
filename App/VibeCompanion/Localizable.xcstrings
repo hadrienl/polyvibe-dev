@@ -34135,7 +34135,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de lire « %@ ». Joins-le à nouveau."
+            "value" : "Impossible de lire « %@ ». Joins-le à nouveau."
           }
         },
         "hi" : {
@@ -34236,7 +34236,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de joindre « %1$@ » : un message porte %2$@ au plus."
+            "value" : "Impossible de joindre « %1$@ » : un message porte %2$@ au plus."
           }
         },
         "hi" : {
@@ -34539,7 +34539,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les fichiers n’ont pas été envoyés : la liaison avec le Mac a été perdue."
+            "value" : "Les fichiers n’ont pas été envoyés : la liaison avec le Mac a été perdue."
           }
         },
         "hi" : {
