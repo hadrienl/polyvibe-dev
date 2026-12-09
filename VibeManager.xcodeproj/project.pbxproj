@@ -39,6 +39,7 @@
 		A0000000000000000000C00A /* SessionUsageSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C00A /* SessionUsageSheet.swift */; };
 		A0000000000000000000C00B /* ConversationDates.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C00B /* ConversationDates.swift */; };
 		A0000000000000000000C00C /* ConversationReplies.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C00C /* ConversationReplies.swift */; };
+		A0000000000000000000C699 /* ConversationJumpToBottom.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C699 /* ConversationJumpToBottom.swift */; };
 		A00000000000000000C06980 /* OutgoingFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000C06980 /* OutgoingFiles.swift */; };
 		A00000000000000000C07280 /* ComposerPaste.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000C07280 /* ComposerPaste.swift */; };
 		A0000000000000000000C007 /* NewSessionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C007 /* NewSessionSheet.swift */; };
@@ -46,6 +47,9 @@
 		A0000000000000000000C005 /* SettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C005 /* SettingsSheet.swift */; };
 		A0000000000000000000C004 /* SearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C004 /* SearchSheet.swift */; };
 		A0000000000000000000C003 /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C003 /* ConversationView.swift */; };
+		A00000000000000000701001 /* DictationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000701001 /* DictationController.swift */; };
+		A00000000000000000701002 /* DictationButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000701002 /* DictationButton.swift */; };
+		A00000000000000000701003 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000701003 /* InfoPlist.xcstrings */; };
 		A0000000000000000000C002 /* SessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C002 /* SessionsView.swift */; };
 		A0000000000000000000C001 /* SessionBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C001 /* SessionBadge.swift */; };
 		A0000000000000000000C000 /* RemoteChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C000 /* RemoteChannel.swift */; };
@@ -99,6 +103,7 @@
 		B0000000000000000000C00A /* SessionUsageSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionUsageSheet.swift; sourceTree = "<group>"; };
 		B0000000000000000000C00B /* ConversationDates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationDates.swift; sourceTree = "<group>"; };
 		B0000000000000000000C00C /* ConversationReplies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationReplies.swift; sourceTree = "<group>"; };
+		B0000000000000000000C699 /* ConversationJumpToBottom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationJumpToBottom.swift; sourceTree = "<group>"; };
 		B00000000000000000C06980 /* OutgoingFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutgoingFiles.swift; sourceTree = "<group>"; };
 		B00000000000000000C07280 /* ComposerPaste.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerPaste.swift; sourceTree = "<group>"; };
 		B0000000000000000000C007 /* NewSessionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSessionSheet.swift; sourceTree = "<group>"; };
@@ -106,6 +111,9 @@
 		B0000000000000000000C005 /* SettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheet.swift; sourceTree = "<group>"; };
 		B0000000000000000000C004 /* SearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchSheet.swift; sourceTree = "<group>"; };
 		B0000000000000000000C003 /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
+		B00000000000000000701001 /* DictationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationController.swift; sourceTree = "<group>"; };
+		B00000000000000000701002 /* DictationButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationButton.swift; sourceTree = "<group>"; };
+		B00000000000000000701003 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		B0000000000000000000C002 /* SessionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionsView.swift; sourceTree = "<group>"; };
 		B0000000000000000000C001 /* SessionBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionBadge.swift; sourceTree = "<group>"; };
 		B0000000000000000000C000 /* RemoteChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteChannel.swift; sourceTree = "<group>"; };
@@ -341,6 +349,7 @@
 				B0000000000000000000C00A /* SessionUsageSheet.swift */,
 				B0000000000000000000C00B /* ConversationDates.swift */,
 				B0000000000000000000C00C /* ConversationReplies.swift */,
+				B0000000000000000000C699 /* ConversationJumpToBottom.swift */,
 				B00000000000000000C06980 /* OutgoingFiles.swift */,
 				B00000000000000000C07280 /* ComposerPaste.swift */,
 				B0000000000000000000C007 /* NewSessionSheet.swift */,
@@ -348,6 +357,8 @@
 				B0000000000000000000C005 /* SettingsSheet.swift */,
 				B0000000000000000000C004 /* SearchSheet.swift */,
 				B0000000000000000000C003 /* ConversationView.swift */,
+				B00000000000000000701001 /* DictationController.swift */,
+				B00000000000000000701002 /* DictationButton.swift */,
 				B0000000000000000000C002 /* SessionsView.swift */,
 				B0000000000000000000C001 /* SessionBadge.swift */,
 				B0000000000000000000C000 /* RemoteChannel.swift */,
@@ -356,6 +367,7 @@
 				B00000000000000000000020 /* CompanionNotifications.swift */,
 				B0000000000000000000001B /* Assets.xcassets */,
 				B00000000000000000000023 /* Localizable.xcstrings */,
+				B00000000000000000701003 /* InfoPlist.xcstrings */,
 				B00000000000000000000015 /* Info.plist */,
 				B00000000000000000000016 /* VibeCompanion.entitlements */,
 			);
@@ -591,6 +603,7 @@
 			files = (
 				A0000000000000000000001D /* Assets.xcassets in Resources */,
 				A00000000000000000000026 /* Localizable.xcstrings in Resources */,
+				A00000000000000000701003 /* InfoPlist.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -698,6 +711,7 @@
 				A0000000000000000000C00A /* SessionUsageSheet.swift in Sources */,
 				A0000000000000000000C00B /* ConversationDates.swift in Sources */,
 				A0000000000000000000C00C /* ConversationReplies.swift in Sources */,
+				A0000000000000000000C699 /* ConversationJumpToBottom.swift in Sources */,
 				A00000000000000000C06980 /* OutgoingFiles.swift in Sources */,
 				A00000000000000000C07280 /* ComposerPaste.swift in Sources */,
 				A0000000000000000000C007 /* NewSessionSheet.swift in Sources */,
@@ -705,6 +719,8 @@
 				A0000000000000000000C005 /* SettingsSheet.swift in Sources */,
 				A0000000000000000000C004 /* SearchSheet.swift in Sources */,
 				A0000000000000000000C003 /* ConversationView.swift in Sources */,
+				A00000000000000000701001 /* DictationController.swift in Sources */,
+				A00000000000000000701002 /* DictationButton.swift in Sources */,
 				A0000000000000000000C002 /* SessionsView.swift in Sources */,
 				A0000000000000000000C001 /* SessionBadge.swift in Sources */,
 				A0000000000000000000C000 /* RemoteChannel.swift in Sources */,

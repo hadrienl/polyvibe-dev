@@ -14,12 +14,11 @@ struct SessionsView: View {
   @State private var showsQuotas = false
   /// The form shown, which comes back with the creation that failed.
   @State private var newSessionForm: NewSessionForm?
-  /// The folders folded away, by path.
-  @State private var collapsed: Set<String> = []
-  /// The coordinators whose done children show.
-  @State private var showingDone: Set<String> = []
-  /// The coordinators whose children are folded away, by a long press on their row.
-  @State private var foldedCoordinators: Set<String> = []
+  /// The folders, the coordinators folded away by a long press on their row and those whose done
+  /// children show: the shown Mac's, kept across launches (#709).
+  @State private var folds = RemoteSessionFolds()
+  /// The Mac `folds` are of.
+  @State private var foldsMacID: String?
   @State private var foldTicks = 0
   /// The coordinator held down, while it is.
   @State private var pressedRow: String?
@@ -35,7 +34,8 @@ struct SessionsView: View {
 
   var body: some View {
     let families = RemoteSessionFamilies(channel.sessions)
-    let groups = families.groups(in: filter, showingDone: showingDone, folded: foldedCoordinators)
+    let groups = families.groups(
+      in: filter, showingDone: folds.shownDone, folded: folds.coordinators)
     NavigationStack(path: $path) {
       List {
         Section {
@@ -75,6 +75,16 @@ struct SessionsView: View {
       }
       .listStyle(.insetGrouped)
       .sensoryFeedback(.impact, trigger: foldTicks)
+      .onChange(of: foldedMacID, initial: true) { _, macID in
+        foldsMacID = macID
+        folds = macID.map { RemoteSessionFolds.load(macID: $0, from: .standard) } ?? .init()
+        pruneFolds()
+      }
+      .onChange(of: folds) { _, folds in
+        guard let foldsMacID, model.keepsFolds(ofMac: foldsMacID) else { return }
+        folds.save(macID: foldsMacID, to: .standard)
+      }
+      .onChange(of: channel.sessions) { pruneFolds() }
       .navigationTitle("Polyvibe")
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
@@ -161,8 +171,10 @@ struct SessionsView: View {
         guard let id else { return }
         channel.createdSessionID = nil
         // Someone who left the waiting screen, or cancelled the form, is not taken back; a form
-        // opened for another session stays.
-        let isReturned = newSessionForm?.returned != nil
+        // opened for another session stays, and so does one brought back for another request
+        // than the one this session was made of (#697).
+        let isReturned =
+          newSessionForm?.returned.map { $0.request == channel.createdRequest } ?? false
         let isWaiting = path.contains(CreatingSessionView.id) || isReturned
         if isReturned { newSessionForm = nil }
         var shown = path.filter { $0 != CreatingSessionView.id }
@@ -174,10 +186,22 @@ struct SessionsView: View {
 
   private func expansion(of folder: String) -> Binding<Bool> {
     Binding(
-      get: { !collapsed.contains(folder) },
+      get: { !folds.folders.contains(folder) },
       set: { expanded in
-        if expanded { collapsed.remove(folder) } else { collapsed.insert(folder) }
+        if expanded { folds.folders.remove(folder) } else { folds.folders.insert(folder) }
       })
+  }
+
+  /// The shown Mac, whose folds are kept: none once it is removed, and the folds held go with it.
+  private var foldedMacID: String? {
+    model.selectedMac.map(\.installationID).flatMap { model.keepsFolds(ofMac: $0) ? $0 : nil }
+  }
+
+  /// Only against a list the shown Mac sent whole: one kept across a reconnection may be another
+  /// Mac's.
+  private func pruneFolds() {
+    guard channel.listOwner.canPrune(for: foldsMacID) else { return }
+    folds = folds.pruned(to: channel.sessions)
   }
 
   @ViewBuilder private func rowView(_ row: RemoteSessionRow) -> some View {
@@ -233,9 +257,9 @@ struct SessionsView: View {
       DoneChildrenRow(count: count, isShown: isShown) {
         withAnimation {
           if isShown {
-            showingDone.remove(coordinatorID)
+            folds.shownDone.remove(coordinatorID)
           } else {
-            showingDone.insert(coordinatorID)
+            folds.shownDone.insert(coordinatorID)
           }
         }
       }
@@ -248,10 +272,10 @@ struct SessionsView: View {
     withAnimation {
       foldTicks += 1
       pressedRow = nil
-      if foldedCoordinators.contains(id) {
-        foldedCoordinators.remove(id)
+      if folds.coordinators.contains(id) {
+        folds.coordinators.remove(id)
       } else {
-        foldedCoordinators.insert(id)
+        folds.coordinators.insert(id)
       }
     }
   }

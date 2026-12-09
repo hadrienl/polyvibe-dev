@@ -102,10 +102,13 @@ let package = Package(
     .target(name: "VibeDevices", dependencies: ["VibeProcess"]),
     // The conversation view of #38: Markdown, code and diffs drawn from a transcript. Its own
     // module, so that the Markdown parser stays out of everything else, as SwiftTerm does.
+    // CompanionCore for the rule of following the end, which the companion's conversation shares
+    // (#699).
     .target(
       name: "VibeConversationUI",
       dependencies: [
         "VibeApplication", "VibeDomain", .product(name: "Markdown", package: "swift-markdown"),
+        .product(name: "CompanionCore", package: "CompanionKit"),
       ],
       resources: [.process("Localizable.xcstrings")]
     ),

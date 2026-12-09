@@ -27,6 +27,9 @@ final class RemoteChannel {
   /// The protocol the Mac said it speaks, at its welcome.
   private(set) var macProtocolVersion: Int?
   private(set) var sessions: [RemoteSession] = []
+  /// Which Mac `sessions` is the whole list of (#709): the list kept across a reconnection may
+  /// still be another Mac's.
+  private(set) var listOwner = RemoteListOwner()
   private(set) var conversation: RemoteConversation?
   private(set) var searchResults: [RemoteSearchResult] = []
   /// What a new session can be, once the Mac said.
@@ -62,6 +65,9 @@ final class RemoteChannel {
   @ObservationIgnored private var askedIcons: Set<String> = []
   /// The session just created from the phone, for the list to show it.
   var createdSessionID: String?
+  /// The request that session was made of, set before `createdSessionID`: a form brought back
+  /// for another request is the user's, and stays (#697).
+  private(set) var createdRequest: RemoteNewSession?
   /// What is being created, from the form's closing to the Mac's answer (#470).
   var pendingCreation: RemoteNewSession? { creation.pending }
   /// A creation that failed, for its form to come back.
@@ -152,6 +158,7 @@ final class RemoteChannel {
 
   func open(to mac: CompanionMac?) {
     close()
+    listOwner.opened(mac?.installationID)
     guard let mac, let endpointID = mac.irohEndpointID else {
       phase = .noMac
       return
@@ -212,6 +219,7 @@ final class RemoteChannel {
     OutgoingFiles.discard(conversationDrafts.values.flatMap(\.files))
     macName = nil
     sessions = []
+    listOwner.forgotten()
     conversation = nil
     conversationFollow = RemoteConversationFollow()
     macTellsQuotas = false
@@ -302,6 +310,7 @@ final class RemoteChannel {
       macTellsQuotas = CompanionRemote.takesQuotas(version)
     case .sessions(let sessions):
       self.sessions = sessions
+      listOwner.listed()
       if let answer = creation.listed(sessions, noAnswer: Self.noAnswer) { settle(answer) }
     case .conversation(let conversation):
       guard conversation.sessionID == shownSessionID else { return }
@@ -803,15 +812,26 @@ final class RemoteChannel {
       try? await Task.sleep(for: .seconds(30))
       guard !Task.isCancelled, let self else { return }
       let mayExist = self.creation.isUnanswered
-      guard let request = self.creation.expire() else { return }
-      self.returnedCreation = ReturnedCreation(
-        request: request,
-        error: mayExist
-          ? String(
-            localized:
-              "The connection to the Mac was lost before it answered. The session may already exist: check the list before trying again."
-          )
-          : Self.noAnswer)
+      guard let expired = self.creation.expire() else { return }
+      let error: String
+      if mayExist {
+        error = String(
+          localized:
+            "The connection to the Mac was lost before it answered. The session may already exist: check the list before trying again."
+        )
+      } else if expired.wasWritten {
+        error = Self.noAnswer
+      } else {
+        // Held behind a request the Mac has not answered yet, it never went out (#697): the Mac
+        // is not silent, and trying again holds it again.
+        error = String(
+          localized:
+            "The Mac is still creating your previous session. Check the list before trying again.",
+          comment:
+            "New session form: the request was not sent, because the Mac has not answered the previous one yet."
+        )
+      }
+      self.returnedCreation = ReturnedCreation(request: expired.request, error: error)
     }
   }
 
@@ -823,7 +843,8 @@ final class RemoteChannel {
   private func settle(_ answer: RemoteCreation.Answer) {
     if creation.pending == nil { creationTimeout?.cancel() }
     switch answer {
-    case .created(let id):
+    case .created(let id, let request):
+      createdRequest = request
       createdSessionID = id
     case .failed(let request, let reason):
       returnedCreation = ReturnedCreation(request: request, error: reason.text)

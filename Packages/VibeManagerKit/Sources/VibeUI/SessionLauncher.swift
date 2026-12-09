@@ -196,8 +196,15 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     return result
   }
 
+  /// The sessions a launch is under way for, from its first check to its outcome: the hooks'
+  /// consent, the tools and the gateway come before any pane, and can take as long as the user.
+  public private(set) var launchesInFlight: Set<SessionID> = []
+
+  /// Whether the session's agent runs, or a launch for it is under way: a second start then would
+  /// ask for consent again and race the first to the terminal (#697).
   public func isRunning(_ id: SessionID) -> Bool {
-    panes[id]?.status == .running || panes[id]?.status == .starting
+    launchesInFlight.contains(id) || panes[id]?.status == .running
+      || panes[id]?.status == .starting
   }
 
   /// Starts one launch. Returns `true` once the process is running.
@@ -229,6 +236,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       return .failed(reason: Self.archivedReason)
     }
     guard !isRunning(session.id) else { return .alreadyRunning }
+    // Claimed before the first await, on the main actor: any start that comes while this one
+    // waits — a Start from the phone on the session still stored closed — finds it running.
+    launchesInFlight.insert(session.id)
+    defer { launchesInFlight.remove(session.id) }
     // Asked of the store rather than of the value the caller holds. Between the moment a restart
     // read its session and the moment it gets here there is a detection and a launch plan, and a
     // session archived in that window would otherwise be handed a brand new process.
