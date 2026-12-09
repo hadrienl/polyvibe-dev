@@ -35,6 +35,7 @@ jobs:
           - { target: VibeEndpoints, required: true }
           - { target: VibePresentation, required: true }
           - { target: VibeTerminal, required: true }
+          - { target: VibeTerminalScreen, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
@@ -145,6 +146,35 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibePresentationTests
+
+  # VibeTerminalScreen's tests (#503): SwiftTerm's emulator — built with the native build system,
+  # whose plugin the new one fails to run here — and what the terminal views share around it. Then
+  # a flood of a hundred mebibytes through it, whose figures the log keeps.
+  terminal-screen-tests:
+    name: VibeTerminalScreenTests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeTerminalScreenTests
+      - name: A hundred mebibytes of output
+        working-directory: Packages/VibeManagerKit
+        env:
+          VIBE_TERMINAL_SCREEN_BYTES: "104857600"
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter TerminalThroughputTests
 
   # VibeProcess's tests (#485): child processes, their Job Objects, output bounds and timeouts.
   process-tests:

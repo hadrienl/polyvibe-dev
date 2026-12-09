@@ -16,6 +16,7 @@ let package = Package(
     .library(name: "VibeAgents", targets: ["VibeAgents"]),
     .library(name: "VibeTerminal", targets: ["VibeTerminal"]),
     .library(name: "VibeGit", targets: ["VibeGit"]),
+    .library(name: "VibeTerminalScreen", targets: ["VibeTerminalScreen"]),
     .library(name: "VibeTerminalUI", targets: ["VibeTerminalUI"]),
     .library(name: "VibeBrowser", targets: ["VibeBrowser"]),
     .library(name: "VibeDevices", targets: ["VibeDevices"]),
@@ -86,11 +87,19 @@ let package = Package(
       dependencies: ["VibeApplication", "VibeDomain", "VibeProcess"],
       resources: [.process("Localizable.xcstrings")]
     ),
+    // What a terminal shows and what it is sent, without drawing it (#503): SwiftTerm's emulator,
+    // the grid read out with its colours, the keys and the mouse told the program, the selection,
+    // the links, the text a screen reader reads. Shared by the Mac's view and those of Windows and
+    // Linux; it imports no interface framework.
+    .target(
+      name: "VibeTerminalScreen",
+      dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")]
+    ),
     .target(
       name: "VibeTerminalUI",
       dependencies: [
         // VibeConversationUI for its instant tooltip, on the status bar's icons (#575).
-        "VibeApplication", "VibeConversationUI", "VibeDomain",
+        "VibeApplication", "VibeConversationUI", "VibeDomain", "VibeTerminalScreen",
         .product(name: "SwiftTerm", package: "SwiftTerm"),
       ],
       resources: [.process("Localizable.xcstrings")]
@@ -258,6 +267,10 @@ let package = Package(
       ]
     ),
     .testTarget(
+      name: "VibeTerminalScreenTests",
+      dependencies: ["VibeTerminalScreen", .product(name: "SwiftTerm", package: "SwiftTerm")]
+    ),
+    .testTarget(
       name: "VibeTerminalUITests",
       dependencies: [
         "VibeTerminalUI", "VibeApplication", "VibeDomain", "VibeLocalizationTesting",
@@ -322,6 +335,7 @@ let package = Package(
     "VibeEndpointsTests", "VibePersistenceTests", "VibeDomainTests", "VibeApplicationTests",
     "VibePresentation", "VibePresentationTests",
     "VibeTerminal", "VibeTerminalTests", "VibeTerminalHostFixture",
+    "VibeTerminalScreen", "VibeTerminalScreenTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -330,6 +344,9 @@ let package = Package(
   // every dependency of this package; the Mac keeps CryptoKit and never resolves it.
   package.dependencies.append(
     .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.1.2"))
+  // The terminal's emulator (#503), the Mac's own version: its views are each platform's.
+  package.dependencies.append(
+    .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.20.0"))
   for target in package.targets
   where ["VibeApplication", "VibeAgents", "VibeTerminal"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))

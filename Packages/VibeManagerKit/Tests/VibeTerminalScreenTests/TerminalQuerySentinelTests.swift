@@ -1,6 +1,6 @@
 import Testing
 
-@testable import VibeTerminalUI
+@testable import VibeTerminalScreen
 
 @Suite("What a suspended terminal must still answer (#248)")
 struct TerminalQuerySentinelTests {

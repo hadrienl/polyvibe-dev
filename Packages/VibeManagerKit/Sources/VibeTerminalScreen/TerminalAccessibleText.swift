@@ -3,15 +3,15 @@ import SwiftTerm
 
 /// What VoiceOver reads of a terminal: its history, then its screen, one line per row, with the
 /// insertion point at the cursor. Ranges count UTF-16 units, as the accessibility API does.
-struct TerminalAccessibleText {
-  let string: String
+package struct TerminalAccessibleText {
+  package let string: String
   /// The first character of each line; a line runs to the next one, its newline included.
   private let lineStarts: [Int]
   /// The lines the view shows: the screen, or the part of the history scrolled back to.
-  let visibleLines: Range<Int>
-  let insertionPoint: Int
+  package let visibleLines: Range<Int>
+  package let insertionPoint: Int
 
-  init(lines: [String], visibleLines: Range<Int>, cursor: (line: Int, column: Int)) {
+  package init(lines: [String], visibleLines: Range<Int>, cursor: (line: Int, column: Int)) {
     let lines = lines.isEmpty ? [""] : lines
     var starts: [Int] = []
     var offset = 0
@@ -31,7 +31,7 @@ struct TerminalAccessibleText {
 
   /// Reads the whole buffer of `terminal`: every line of history SwiftTerm still keeps, then the
   /// screen, without the blank rows below both the cursor and the last thing written.
-  init(terminal: Terminal) {
+  package init(terminal: Terminal) {
     let buffer = terminal.buffer
     var rows: [String] = []
     var cursorColumn = 0
@@ -66,12 +66,12 @@ struct TerminalAccessibleText {
     .replacingOccurrences(of: "\u{0}", with: " ")
   }
 
-  var length: Int { string.utf16.count }
+  package var length: Int { string.utf16.count }
 
-  var lineCount: Int { lineStarts.count }
+  package var lineCount: Int { lineStarts.count }
 
   /// The line holding the character at `index`; past the end, the last line.
-  func line(for index: Int) -> Int {
+  package func line(for index: Int) -> Int {
     guard index > 0 else { return 0 }
     var low = 0
     var high = lineStarts.count - 1
@@ -83,21 +83,21 @@ struct TerminalAccessibleText {
   }
 
   /// The characters of `line`, its newline included, as a text view reports them.
-  func range(forLine line: Int) -> NSRange {
+  package func range(forLine line: Int) -> NSRange {
     guard lineStarts.indices.contains(line) else { return NSRange(location: NSNotFound, length: 0) }
     let start = lineStarts[line]
     let end = line + 1 < lineStarts.count ? lineStarts[line + 1] : length
     return NSRange(location: start, length: end - start)
   }
 
-  func string(for range: NSRange) -> String? {
+  package func string(for range: NSRange) -> String? {
     guard range.location != NSNotFound, range.location >= 0, range.length >= 0,
       range.location + range.length <= length
     else { return nil }
     return (string as NSString).substring(with: range)
   }
 
-  var visibleRange: NSRange {
+  package var visibleRange: NSRange {
     let start = range(forLine: visibleLines.lowerBound).location
     let last = range(forLine: visibleLines.upperBound - 1)
     return NSRange(location: start, length: last.location + last.length - start)
