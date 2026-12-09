@@ -76,6 +76,9 @@ final class ProofRun {
   private var writeScheduled = false
   private var driverReport: [String: Any]?
 
+  /// What was done about the Windows App Runtime at the launch.
+  var runtime: [String: Any]?
+
   /// Set by the window: chooses a session as a click in the sidebar does, for the automatic run.
   var selectSession: ((Int) -> Void)?
   /// Set by the window when it pages its conversation: loads older messages, as its button does.
@@ -181,6 +184,62 @@ final class ProofRun {
     Array((samples[kind] ?? []).suffix(count))
   }
 
+  // MARK: - The conversation's position
+
+  private var shownConversation: (session: Int?, lastMessage: Int)?
+  private var positionToKeep: (extent: Double, offset: Double)?
+  private var lastProgrammaticScroll: ContinuousClock.Instant?
+
+  /// Older messages are about to be added above: the conversation will keep its place.
+  func keepPositionAfterLoadingEarlier() {
+    guard let scrollView else { return }
+    positionToKeep = (
+      NativeHooks.contentHeight(of: scrollView), NativeHooks.verticalOffset(of: scrollView)
+    )
+  }
+
+  /// The conversation was laid out again. Opened on another session, or given a message at its
+  /// end, it shows its newest messages, as a conversation is read; given older messages above, it
+  /// stays where it was, moved down by their height. Both once the native scroll view has measured
+  /// its new content, at the next idle moment.
+  func conversationCommitted(session: Int?, lastMessage: Int) {
+    let shown = (session: session, lastMessage: lastMessage)
+    defer { shownConversation = shown }
+    if let kept = positionToKeep {
+      positionToKeep = nil
+      NativeHooks.afterIdle { [weak self] in
+        guard let self, let scrollView = self.scrollView else { return }
+        let added = NativeHooks.contentHeight(of: scrollView) - kept.extent
+        self.scrollProgrammatically(toOffset: kept.offset + max(added, 0))
+      }
+    } else if shownConversation.map({
+      $0.session != shown.session || $0.lastMessage != shown.lastMessage
+    })
+      ?? true
+    {
+      NativeHooks.afterIdle { [weak self] in self?.scrollProgrammatically(toFraction: 1) }
+    }
+  }
+
+  /// Whether the conversation was moved by program a moment ago: its reaching the top then is not
+  /// a person asking for older messages.
+  var scrolledByProgramRecently: Bool {
+    guard let lastProgrammaticScroll else { return false }
+    return milliseconds(from: lastProgrammaticScroll, to: clock.now) < 500
+  }
+
+  private func scrollProgrammatically(toFraction fraction: Double) {
+    guard let scrollView else { return }
+    lastProgrammaticScroll = clock.now
+    NativeHooks.scroll(scrollView, to: fraction)
+  }
+
+  private func scrollProgrammatically(toOffset offset: Double) {
+    guard let scrollView else { return }
+    lastProgrammaticScroll = clock.now
+    NativeHooks.scroll(scrollView, toOffset: offset)
+  }
+
   // MARK: - What the driver reads and writes on the main thread
 
   func milliseconds(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) -> Double
@@ -212,7 +271,7 @@ final class ProofRun {
   }
 
   func scroll(to fraction: Double) {
-    if let scrollView { NativeHooks.scroll(scrollView, to: fraction) }
+    scrollProgrammatically(toFraction: fraction)
   }
 
   var contentHeight: Double {
@@ -265,7 +324,9 @@ final class ProofRun {
         "conversation": ProofContent.pagingDescription,
       ],
       "frames": frameCounts.report,
+      "defaultWindowSize": "\(ProofLayout.defaultSize.width)x\(ProofLayout.defaultSize.height)",
     ]
+    if let runtime { report["windowsAppRuntime"] = runtime }
     var interactions: [String: Any] = [:]
     for kind in InteractionKind.allCases {
       guard let values = samples[kind], !values.isEmpty else { continue }
@@ -299,11 +360,12 @@ enum MeasuresFile {
 
   /// Next to the executable when that folder takes a file, otherwise in the temporary folder.
   static func writablePath() -> String {
+    let temporary = FileManager.default.temporaryDirectory
     var folders: [URL] = []
     if let executable = Bundle.main.executableURL {
       folders.append(executable.deletingLastPathComponent())
     }
-    folders.append(FileManager.default.temporaryDirectory)
+    folders.append(temporary)
     let placeholder = Data("{\"mode\": \"starting\"}\n".utf8)
     for folder in folders {
       let file = folder.appendingPathComponent(name)
@@ -311,7 +373,7 @@ enum MeasuresFile {
         return file.path
       }
     }
-    return folders.last!.appendingPathComponent(name).path
+    return temporary.appendingPathComponent(name).path
   }
 }
 

@@ -54,7 +54,8 @@
         if isResize { MainActor.assumeIsolated { NativeHooks.resizeEnded?() } }
         return result
       }
-      let previous = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, unsafeBitCast(procedure, to: LONG_PTR.self))
+      let previous = SetWindowLongPtrW(
+        hwnd, GWLP_WNDPROC, unsafeBitCast(procedure, to: LONG_PTR.self))
       previousProcedure = unsafeBitCast(previous, to: WNDPROC.self)
     }
 
@@ -95,6 +96,104 @@
 
     static func contentHeight(of scrollView: NativeScrollView) -> Double {
       scrollView.extentHeight
+    }
+
+    static func verticalOffset(of scrollView: NativeScrollView) -> Double {
+      scrollView.verticalOffset
+    }
+
+    static func scroll(_ scrollView: NativeScrollView, toOffset offset: Double) {
+      _ = try? scrollView.changeView(
+        nil, min(max(offset, 0), scrollView.scrollableHeight), nil, true)
+    }
+
+    /// Calls `action` each time the scroll view arrives at its top, moved there by a person.
+    static func observeScrolledToTop(
+      _ scrollView: NativeScrollView, _ action: @escaping @MainActor () -> Void
+    ) {
+      let state = TopWatch()
+      scrollView.viewChanged.addHandler { [weak scrollView] _, _ in
+        MainActor.assumeIsolated {
+          guard let scrollView else { return }
+          let atTop = scrollView.verticalOffset <= 1
+          if !atTop {
+            state.wasAway = true
+          } else if state.wasAway && !ProofRun.shared.scrolledByProgramRecently {
+            state.wasAway = false
+            action()
+          }
+        }
+      }
+    }
+
+    /// Shows the file in Explorer, selected.
+    static func reveal(path: String) {
+      _ = "explorer.exe".withCString(encodedAs: UTF16.self) { file in
+        "/select,\"\(path)\"".withCString(encodedAs: UTF16.self) { parameters in
+          ShellExecuteW(nil, nil, file, parameters, nil, SW_SHOWNORMAL)
+        }
+      }
+    }
+
+    /// The primary screen's work area — less the taskbar — in the points SwiftCrossUI sizes
+    /// windows in. Before WinUI starts, the process is not yet aware of the screen's scale and
+    /// Windows gives both in points; after, both in pixels: the ratio is the same.
+    nonisolated static func workAreaInPoints() -> (width: Int, height: Int)? {
+      var area = RECT()
+      guard SystemParametersInfoW(UINT(SPI_GETWORKAREA), 0, &area, 0) else { return nil }
+      let scale = Double(GetDpiForSystem()) / Double(USER_DEFAULT_SCREEN_DPI)
+      guard scale > 0 else { return nil }
+      return (
+        Int(Double(area.right - area.left) / scale), Int(Double(area.bottom - area.top) / scale)
+      )
+    }
+
+    /// The Windows App Runtime 1.5, which WinUI 3 needs: when its package is missing, the
+    /// installer packaged next to the executable is run, silently (`--quiet`, no window), before
+    /// WinUI starts. swift-winui would otherwise run it itself, but in a console window of its
+    /// own. Returns what happened, for the measures.
+    nonisolated static func ensureWindowsAppRuntime() -> [String: Any]? {
+      let family = "Microsoft.WindowsAppRuntime.1.5_8wekyb3d8bbwe"
+      var count: UINT32 = 0
+      var length: UINT32 = 0
+      let status = family.withCString(encodedAs: UTF16.self) { family in
+        GetPackagesByPackageFamily(family, &count, nil, &length, nil)
+      }
+      if count > 0 { return ["state": "present"] }
+      guard status == ERROR_SUCCESS else {
+        return ["state": "not checked", "status": Int(status)]
+      }
+      guard let folder = Bundle.main.executableURL?.deletingLastPathComponent() else {
+        return ["state": "missing; no executable folder"]
+      }
+      let installer = folder.appendingPathComponent("WindowsAppRuntimeInstaller.exe").path
+      guard FileManager.default.fileExists(atPath: installer) else {
+        return ["state": "missing; no installer next to the executable"]
+      }
+      proofLog("Windows App Runtime 1.5 missing: running its installer, quietly")
+      let started = Date()
+      var commandLine = Array("\"\(installer)\" --quiet".utf16) + [0]
+      var startup = STARTUPINFOW()
+      startup.cb = DWORD(MemoryLayout<STARTUPINFOW>.size)
+      var process = PROCESS_INFORMATION()
+      guard
+        CreateProcessW(
+          nil, &commandLine, nil, nil, false, DWORD(CREATE_NO_WINDOW), nil, nil, &startup,
+          &process)
+      else {
+        return ["state": "missing; the installer did not start", "error": Int(GetLastError())]
+      }
+      WaitForSingleObject(process.hProcess, INFINITE)
+      var exitCode: DWORD = 0
+      GetExitCodeProcess(process.hProcess, &exitCode)
+      CloseHandle(process.hProcess)
+      CloseHandle(process.hThread)
+      let seconds = Date().timeIntervalSince(started)
+      proofLog("installer finished in \(seconds) s, exit code \(exitCode)")
+      return [
+        "state": "installed at this launch", "installerExitCode": Int(exitCode),
+        "installerSeconds": seconds,
+      ]
     }
 
     /// The window's client area, in pixels, which are points at 100 %.
@@ -200,6 +299,11 @@
     nonisolated private static func ticks(_ time: FILETIME) -> Int64 {
       Int64(time.dwHighDateTime) << 32 | Int64(time.dwLowDateTime)
     }
+  }
+
+  /// Whether a scroll view has left its top since it last arrived there.
+  private final class TopWatch {
+    var wasAway = false
   }
 
   extension View {

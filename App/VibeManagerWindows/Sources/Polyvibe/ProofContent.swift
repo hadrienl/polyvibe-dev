@@ -8,8 +8,20 @@ enum ProofContent {
   static let sessionCount = count("POLYVIBE_PROOF_SESSIONS", default: 500)
   static let messageCount = count("POLYVIBE_PROOF_MESSAGES", default: 1_000)
 
+  /// How many messages the conversation lays out at first, and adds at each request for older ones:
+  /// `POLYVIBE_PROOF_PAGE_SIZE`, 50 by default; `all` (or 0) lays every message out, as the first
+  /// proof did, to compare.
+  static let pageSize: Int? = {
+    let value = ProcessInfo.processInfo.environment["POLYVIBE_PROOF_PAGE_SIZE"] ?? "50"
+    guard let size = Int(value), size > 0 else { return nil }
+    return size
+  }()
+
   /// How the conversation is shown, for the measures.
-  static let pagingDescription = "every message laid out"
+  static var pagingDescription: String {
+    pageSize.map { "the last \($0) messages, \($0) more at each request" }
+      ?? "every message laid out"
+  }
 
   private static func count(_ variable: String, default value: Int) -> Int {
     ProcessInfo.processInfo.environment[variable].flatMap(Int.init) ?? value
@@ -38,11 +50,13 @@ enum ProofContent {
     )
   }
 
-  static let messages: [Message] = (0..<messageCount).map { index in
+  /// The message at `index` of a session's conversation: each session's differ, so that choosing
+  /// another one changes every row.
+  static func message(at index: Int, in session: Int) -> Message {
     let fromUser = index % 3 == 0
-    let sentences = 1 + (index * 7) % 5
+    let sentences = 1 + (index * 7 + session) % 5
     let text = (0..<sentences).map { sentence in
-      lines[(index + sentence) % lines.count]
+      lines[(index + session + sentence) % lines.count]
     }.joined(separator: " ")
     return Message(
       id: index,
@@ -76,6 +90,17 @@ enum ProofLayout {
   static let windowWidth = 1_180
   static let windowHeight = 760
   static let sidebarWidth = 280
+  static let panelWidth = 300
+
+  /// The size the window opens at: the Mac's, made smaller where the screen's work area is. Asked
+  /// for a window larger than the screen, Windows makes it smaller, but SwiftCrossUI keeps the
+  /// layout of the size it asked for until the window is next resized (the first proof opened so
+  /// on a real Windows 11 machine: sidebar missing, content past the window's edges).
+  static let defaultSize: (width: Int, height: Int) = {
+    guard let area = NativeHooks.workAreaInPoints() else { return (windowWidth, windowHeight) }
+    // Room for the title bar and the frame, which the size asked for leaves out.
+    return (min(windowWidth, area.width - 32), min(windowHeight, area.height - 64))
+  }()
 }
 
 /// What the proof was built from, for its measures.

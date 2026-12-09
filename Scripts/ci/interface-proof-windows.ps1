@@ -143,11 +143,11 @@ Measure-Run 'windows-light'
 Set-AppTheme $false
 Measure-Run 'windows-dark'
 Set-AppTheme $true
-# The same window holding 100 messages rather than 1,000, as a conversation shown a page at a time
-# would: how much of the cost is the number of rows SwiftCrossUI lays out.
-$env:POLYVIBE_PROOF_MESSAGES = '100'
-Measure-Run 'windows-100-messages'
-Remove-Item Env:POLYVIBE_PROOF_MESSAGES
+# The same window laying all 1,000 messages out, unpaged, as the first proof did: what paging
+# saves, the state kept as low as in the paged window.
+$env:POLYVIBE_PROOF_PAGE_SIZE = 'all'
+Measure-Run 'windows-all-messages'
+Remove-Item Env:POLYVIBE_PROOF_PAGE_SIZE
 Invoke-AutomationWalk
 
 if ($script:failed) { exit 1 }
