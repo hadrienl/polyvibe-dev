@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import Observation
 import VibeApplication
 import VibeDomain
@@ -9,23 +9,27 @@ import VibeDomain
 /// until its image arrives, and keeps them if the file is gone.
 @MainActor
 @Observable
-public final class SessionIconLibrary {
-  private var images: [SessionIconID: NSImage] = [:]
+public final class SessionIconLibrary<Image> {
+  private var images: [SessionIconID: Image] = [:]
   @ObservationIgnored private var requested: Set<SessionIconID> = []
   @ObservationIgnored private let store: (any SessionIconStore)?
+  /// Makes an image of a PNG file: the platform's own (#492).
+  @ObservationIgnored private let decode: @MainActor (Data) -> Image?
 
-  public init(store: (any SessionIconStore)? = nil) {
+  public init(store: (any SessionIconStore)? = nil, decode: @escaping @MainActor (Data) -> Image?) {
     self.store = store
+    self.decode = decode
   }
 
   /// The image, or `nil` while it is read or when it cannot be.
-  public func image(for id: SessionIconID?) -> NSImage? {
+  public func image(for id: SessionIconID?) -> Image? {
     guard let id else { return nil }
     if let image = images[id] { return image }
     guard let store, !requested.contains(id) else { return nil }
     requested.insert(id)
+    let decode = decode
     Task { [weak self] in
-      guard let data = await store.pngData(for: id), let image = NSImage(data: data) else {
+      guard let data = await store.pngData(for: id), let image = decode(data) else {
         return
       }
       self?.images[id] = image
@@ -35,7 +39,7 @@ public final class SessionIconLibrary {
 
   /// An icon found for a draft, shown before it is stored.
   public func insert(_ icon: ProjectIcon) {
-    guard images[icon.id] == nil, let image = NSImage(data: icon.pngData) else { return }
+    guard images[icon.id] == nil, let image = decode(icon.pngData) else { return }
     images[icon.id] = image
   }
 }

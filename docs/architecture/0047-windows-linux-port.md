@@ -938,16 +938,27 @@ jobs of both workflows. The Mac's views use the same models as before.
   from files of views: `PermissionWording` (out of `VibeConversationUI`, which now depends on
   `VibePresentation`), `ResourceNaming`, `AgentOption`, and `NotesInSummary`, out of the notes'
   model. None of them touched AppKit.
+- **Fourth group:** alert sounds and avatars — `AlertSoundLibraryModel`, `AlertSoundPresentation`,
+  `AvatarLibraryModel`, `AvatarPresentation`, `AvatarAnimator` — and a session's icon
+  (`SessionIconLibrary`). VoiceOver's announcements are a parameter of the initialiser, as in the
+  second group: `VibeUI` passes `Announcer`, which stays there. The models that held `NSImage` are
+  generic over the image and take the decoding of a PNG; `VibeUI` names `AvatarLibraryModel` and
+  `SessionIconLibrary` for `NSImage`, so that the views, the composition and the tests use them
+  unchanged. A problem of the avatars no longer depends on the image (`AvatarLibraryProblem`, which
+  `AvatarLibraryModel.Problem` names). `NSSound`'s player (`SystemAlertSoundPlayer`) leaves the
+  model's file and stays in `VibeUI`; the trackpad's protocol (`AlertRhythmPlaying`) joins that of
+  the speaker in the model. Two calls of Darwin's Foundation stay the Mac's: a duration said as a
+  `Measurement` (Windows and Linux say it with `Duration`), and the access to a file chosen in the
+  sandbox (none to open there).
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
   `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
   (`BrowserWorkspace`, WebKit), the launcher (`SessionLauncher`) and the conversation
   (`ConversationWorkspace`, `ConversationModel` and the types of `VibeConversationUI` it uses);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
-  images (`NSImage`: avatars, a session's icon), sounds (`NSSound`: alert sounds), VoiceOver's
-  announcements (`Announcer`, asked by several models), the application's activation (agent
-  activity), a text storage (notes), and SwiftUI's `Color` (task status, moments). Each takes a
-  port, or leaves its AppKit to the view, in the group that moves it.
+  VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
+  (agent activity), a text storage (notes), and SwiftUI's `Color` (task status, moments). Each
+  takes a port, or leaves its AppKit to the view, in the group that moves it.
 
 ## Terminal session (#501)
 

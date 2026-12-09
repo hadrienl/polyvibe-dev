@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -10,6 +9,19 @@ public protocol AlertSoundPlaying: AnyObject {
   func play(_ url: URL)
   /// The alert sound chosen in System Settings.
   func playSystemAlert()
+}
+
+/// Plays the rhythm of the alert sound on the trackpad (#555): the application's trackpad, in the
+/// tests a recorder.
+@MainActor
+public protocol AlertRhythmPlaying: AnyObject {
+  /// Readies the trackpad ahead of the first alert: opening it took over a second on a loaded
+  /// machine, and the first tap must fall with the sound.
+  func prepare()
+  /// Plays `rhythm` from now, in place of one still playing.
+  func play(_ rhythm: AlertSoundRhythm)
+  /// Stops the rhythm playing, if any: the user turned the rhythms off.
+  func stop()
 }
 
 /// The sound a notification carries.
@@ -150,18 +162,16 @@ public final class AlertSoundLibraryModel {
   /// once. Apart from `lastAlert`: the rhythm never changes what is heard.
   @ObservationIgnored private var lastFelt: Date?
   /// The composition under way: the tests wait for it rather than for a length of time.
-  @ObservationIgnored private(set) var task: Task<Void, Never>?
+  @ObservationIgnored package private(set) var task: Task<Void, Never>?
   @ObservationIgnored private var currentRun: UUID?
   /// The copy of the sound in use for the notifications, under way: the tests wait for it.
-  @ObservationIgnored private(set) var installTask: Task<Void, Never>?
+  @ObservationIgnored package private(set) var installTask: Task<Void, Never>?
   /// The reading of the shapes under way: the tests wait for it.
-  @ObservationIgnored private(set) var outlineTask: Task<Void, Never>?
+  @ObservationIgnored package private(set) var outlineTask: Task<Void, Never>?
   /// Grows each time a sound changes: a shape read before is not shown.
   @ObservationIgnored private var outlineGenerations: [AlertSoundChoice: Int] = [:]
   /// Says a sentence to VoiceOver. The tests listen in its place.
-  @ObservationIgnored var announce: @MainActor (LocalizedStringResource) -> Void = {
-    Announcer.announce($0)
-  }
+  @ObservationIgnored package var announce: @MainActor (LocalizedStringResource) -> Void
 
   /// The least time between two alerts.
   static let alertInterval: TimeInterval = 1
@@ -170,16 +180,16 @@ public final class AlertSoundLibraryModel {
 
   public init(
     library: any AlertSoundLibrary, preferences: any AlertSoundPreferences,
-    decoder: (any AlertSoundDecoding)? = nil,
-    generators: (any AlertSoundGeneratorResolving)? = nil,
-    installer: (any NotificationSoundInstalling)? = nil, player: (any AlertSoundPlaying)? = nil,
-    rhythmPlayer: (any AlertRhythmPlaying)? = nil,
-    systemAlertFile: @escaping @Sendable () -> URL? = AlertSoundLibraryModel.systemAlertFile,
-    systemSoundsDirectory: URL? = URL(fileURLWithPath: "/System/Library/Sounds", isDirectory: true),
-    cacheDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "VibeManager-sounds", isDirectory: true),
-    language: String = Locale.preferredLanguages.first ?? "en",
-    now: @escaping @Sendable () -> Date = Date.init
+    decoder: (any AlertSoundDecoding)?,
+    generators: (any AlertSoundGeneratorResolving)?,
+    installer: (any NotificationSoundInstalling)?, player: (any AlertSoundPlaying)?,
+    rhythmPlayer: (any AlertRhythmPlaying)?,
+    systemAlertFile: @escaping @Sendable () -> URL?,
+    systemSoundsDirectory: URL?,
+    cacheDirectory: URL,
+    language: String,
+    now: @escaping @Sendable () -> Date,
+    announce: @escaping @MainActor (LocalizedStringResource) -> Void
   ) {
     self.library = library
     self.preferences = preferences
@@ -193,6 +203,7 @@ public final class AlertSoundLibraryModel {
     self.now = now
     self.rhythmPlayer = rhythmPlayer
     self.systemAlertFile = systemAlertFile
+    self.announce = announce
     playsRhythm = preferences.playsRhythm
     choice = preferences.alertSound
   }
@@ -608,8 +619,10 @@ public final class AlertSoundLibraryModel {
     isImporting = true
     problem = nil
     defer { isImporting = false }
-    let gotAccess = url.startAccessingSecurityScopedResource()
-    defer { if gotAccess { url.stopAccessingSecurityScopedResource() } }
+    #if canImport(Darwin)
+      let gotAccess = url.startAccessingSecurityScopedResource()
+      defer { if gotAccess { url.stopAccessingSecurityScopedResource() } }
+    #endif
     do {
       let entry = try await ImportAlertSound(decoder: decoder, library: library, now: now)(url)
       await refresh()
@@ -885,26 +898,5 @@ public final class AlertSoundLibraryModel {
     await refresh()
     play(.custom(id))
     showOutlines()
-  }
-}
-
-/// The application's speaker.
-@MainActor
-public final class SystemAlertSoundPlayer: AlertSoundPlaying {
-  /// The sound playing: kept until it ends, or it would stop at once.
-  private var playing: NSSound?
-
-  public init() {
-    // Nothing to prepare: each sound is read when it plays.
-  }
-
-  public func play(_ url: URL) {
-    playing?.stop()
-    playing = NSSound(contentsOf: url, byReference: true)
-    playing?.play()
-  }
-
-  public func playSystemAlert() {
-    NSSound.beep()
   }
 }

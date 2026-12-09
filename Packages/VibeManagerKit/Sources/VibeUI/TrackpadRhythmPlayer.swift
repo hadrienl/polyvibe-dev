@@ -3,19 +3,6 @@ import IOKit
 import VibeApplication
 import os
 
-/// Plays the rhythm of the alert sound on the trackpad (#555): the application's trackpad, in the
-/// tests a recorder.
-@MainActor
-public protocol AlertRhythmPlaying: AnyObject {
-  /// Readies the trackpad ahead of the first alert: opening it took over a second on a loaded
-  /// machine, and the first tap must fall with the sound.
-  func prepare()
-  /// Plays `rhythm` from now, in place of one still playing.
-  func play(_ rhythm: AlertSoundRhythm)
-  /// Stops the rhythm playing, if any: the user turned the rhythms off.
-  func stop()
-}
-
 /// One tap on the trackpad, away from the main actor.
 protocol HapticTapping: Sendable {
   /// The least time between two taps it renders as two.

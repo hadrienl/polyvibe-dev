@@ -1,12 +1,12 @@
 import Foundation
-import SwiftUI
 import VibeApplication
 
 /// What the screens say about the alert sounds (#393).
 @MainActor
-enum AlertSoundPresentation {
+package enum AlertSoundPresentation {
   /// What the user calls a sound.
-  static func name(of choice: AlertSoundChoice, in sounds: AlertSoundLibraryModel) -> String {
+  package static func name(of choice: AlertSoundChoice, in sounds: AlertSoundLibraryModel) -> String
+  {
     switch choice {
     case .systemDefault:
       String(
@@ -30,7 +30,7 @@ enum AlertSoundPresentation {
     }
   }
 
-  static func name(of sound: BundledAlertSound) -> String {
+  package static func name(of sound: BundledAlertSound) -> String {
     switch sound {
     case .chime:
       String(
@@ -55,7 +55,9 @@ enum AlertSoundPresentation {
   }
 
   /// Where a sound comes from, under its name.
-  static func origin(of choice: AlertSoundChoice, in sounds: AlertSoundLibraryModel) -> String {
+  package static func origin(of choice: AlertSoundChoice, in sounds: AlertSoundLibraryModel)
+    -> String
+  {
     switch choice {
     case .systemDefault:
       return String(
@@ -93,7 +95,7 @@ enum AlertSoundPresentation {
   }
 
   /// The name an agent is shown under.
-  static func agentName(_ provider: String, in sounds: AlertSoundLibraryModel) -> String {
+  package static func agentName(_ provider: String, in sounds: AlertSoundLibraryModel) -> String {
     if let option = sounds.options.first(where: { $0.id.rawValue == provider }) {
       return option.descriptor.displayName
     }
@@ -105,12 +107,21 @@ enum AlertSoundPresentation {
   }
 
   /// A duration as the list says it: "1.2 s".
-  static func duration(_ seconds: Double, locale: Locale) -> String {
-    Measurement(value: seconds, unit: UnitDuration.seconds).formatted(
-      .measurement(
-        width: .abbreviated, usage: .asProvided,
-        numberFormatStyle: .number.precision(.fractionLength(1))
-      ).locale(locale))
+  package static func duration(_ seconds: Double, locale: Locale) -> String {
+    #if canImport(Darwin)
+      Measurement(value: seconds, unit: UnitDuration.seconds).formatted(
+        .measurement(
+          width: .abbreviated, usage: .asProvided,
+          numberFormatStyle: .number.precision(.fractionLength(1))
+        ).locale(locale))
+    #else
+      // The Foundation of Windows and Linux formats no `Measurement` (#492): the same unit, by
+      // `Duration`, with its tenth of a second.
+      Duration.milliseconds(Int((seconds * 1000).rounded())).formatted(
+        .units(
+          allowed: [.seconds], width: .abbreviated, fractionalPart: .show(length: 1)
+        ).locale(locale))
+    #endif
   }
 
   static func startAnnouncement(
@@ -128,7 +139,9 @@ enum AlertSoundPresentation {
   }
 
   /// What went wrong, in a sentence.
-  static func message(for problem: AlertSoundLibraryModel.Problem) -> LocalizedStringResource {
+  package static func message(for problem: AlertSoundLibraryModel.Problem)
+    -> LocalizedStringResource
+  {
     switch problem {
     case .importing(.unreadable, let file):
       LocalizedStringResource(

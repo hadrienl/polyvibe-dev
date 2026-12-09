@@ -52,6 +52,59 @@ extension SessionAppearancePaletteModel {
   }
 }
 
+extension AlertSoundLibraryModel {
+  public convenience init(
+    library: any AlertSoundLibrary, preferences: any AlertSoundPreferences,
+    decoder: (any AlertSoundDecoding)? = nil,
+    generators: (any AlertSoundGeneratorResolving)? = nil,
+    installer: (any NotificationSoundInstalling)? = nil, player: (any AlertSoundPlaying)? = nil,
+    rhythmPlayer: (any AlertRhythmPlaying)? = nil,
+    systemAlertFile: @escaping @Sendable () -> URL? = AlertSoundLibraryModel.systemAlertFile,
+    systemSoundsDirectory: URL? = URL(fileURLWithPath: "/System/Library/Sounds", isDirectory: true),
+    cacheDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "VibeManager-sounds", isDirectory: true),
+    language: String = Locale.preferredLanguages.first ?? "en",
+    now: @escaping @Sendable () -> Date = Date.init
+  ) {
+    self.init(
+      library: library, preferences: preferences, decoder: decoder, generators: generators,
+      installer: installer, player: player, rhythmPlayer: rhythmPlayer,
+      systemAlertFile: systemAlertFile, systemSoundsDirectory: systemSoundsDirectory,
+      cacheDirectory: cacheDirectory, language: language, now: now,
+      announce: { Announcer.announce($0) })
+  }
+}
+
+/// The avatars of the Mac: images of AppKit, decoded on the main thread as they always were.
+public typealias AvatarLibraryModel = VibePresentation.AvatarLibraryModel<NSImage>
+
+extension VibePresentation.AvatarLibraryModel where Image == NSImage {
+  public convenience init(
+    workshop: AvatarWorkshop, library: any AvatarLibrary,
+    generators: (any AvatarGeneratorResolving)?,
+    now: @escaping @Sendable () -> Date = Date.init
+  ) {
+    self.init(
+      workshop: workshop, library: library, generators: generators, now: now,
+      decode: NSImage.init(data:), announce: { Announcer.announce($0) })
+  }
+}
+
+/// The project icons of the Mac, as images of AppKit.
+public typealias SessionIconLibrary = VibePresentation.SessionIconLibrary<NSImage>
+
+extension VibePresentation.SessionIconLibrary where Image == NSImage {
+  public convenience init(store: (any SessionIconStore)? = nil) {
+    self.init(store: store, decode: NSImage.init(data:))
+  }
+}
+
+extension AvatarAnimator {
+  public convenience init() {
+    self.init(reducesMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+  }
+}
+
 /// Tells the recorder when the Mac sleeps and wakes: the time between is not running time.
 private final class SleepObserver: @unchecked Sendable {
   private var tokens: [NSObjectProtocol] = []
