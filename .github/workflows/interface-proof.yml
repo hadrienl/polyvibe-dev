@@ -41,7 +41,8 @@ jobs:
         run: swift build -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
       # What runs on a Windows machine without Swift: the executable, its resources, the Swift
       # runtime, the Visual C++ runtime, and the installer of the Windows App Runtime 1.5 that
-      # WinUI 3 needs, which the executable starts by itself when the runtime is missing.
+      # WinUI 3 needs, which the executable runs by itself, quietly, when the runtime is missing, and
+      # the LISEZMOI.txt that says how to try it.
       - name: Package
         run: |
           $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
@@ -52,13 +53,11 @@ jobs:
         with:
           name: Polyvibe-windows-x64
           path: ${{ env.POLYVIBE_PACKAGE }}
-      # The runtime installed as a person's machine gets it, from the installer packaged above.
-      - name: Windows App Runtime 1.5
+      # The runner has no Windows App Runtime 1.5: the first launch installs it, quietly, from the
+      # installer packaged above, as on a person's machine (`windowsAppRuntime` in its measures).
+      - name: Windows App Runtime 1.5, before the first launch
         continue-on-error: true
-        run: |
-          & (Join-Path $env:POLYVIBE_PACKAGE "WindowsAppRuntimeInstaller.exe") --quiet
-          "Exit code: $LASTEXITCODE"
-          Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime.1.5*' | Select-Object Name, Version, Architecture | Format-Table
+        run: Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime.1.5*' | Select-Object Name, Version, Architecture | Format-Table
       - name: Launch and measure
         id: proof
         continue-on-error: true

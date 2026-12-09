@@ -41,10 +41,23 @@ function Measure-Run([string] $Name) {
   Remove-Item -Force $measures -ErrorAction SilentlyContinue
   $env:POLYVIBE_PROOF_MEASURE = $measures
   $env:POLYVIBE_PROOF_HOLD = '5'
+  # A pause after the first frame, for a screenshot of the window as it opened, before the run
+  # types, scrolls and resizes.
+  $env:POLYVIBE_PROOF_SETTLE = '4'
   "== $Name"
+  $errorLog = Join-Path $Output "run-$Name.err.log"
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output "run-$Name.log") `
-    -RedirectStandardError (Join-Path $Output "run-$Name.err.log")
+    -RedirectStandardError $errorLog
+  $deadline = (Get-Date).AddMinutes(1)
+  while (-not $process.HasExited -and (Get-Date) -lt $deadline -and
+    -not (Select-String -Path $errorLog -Pattern 'first frame' -Quiet -ErrorAction SilentlyContinue)) {
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $process.HasExited) {
+    Start-Sleep -Milliseconds 1500
+    Save-Screenshot (Join-Path $Output "screenshot-$Name-start.png")
+  }
   $deadline = (Get-Date).AddMinutes(4)
   while (-not (Test-Path $measures) -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 100
@@ -130,11 +143,16 @@ Measure-Run 'windows-light'
 Set-AppTheme $false
 Measure-Run 'windows-dark'
 Set-AppTheme $true
-# The same window holding 100 messages rather than 1,000, as a conversation shown a page at a time
-# would: how much of the cost is the number of rows SwiftCrossUI lays out.
-$env:POLYVIBE_PROOF_MESSAGES = '100'
-Measure-Run 'windows-100-messages'
-Remove-Item Env:POLYVIBE_PROOF_MESSAGES
+# The same window laying all 1,000 messages out, unpaged, as the first proof did: what paging
+# saves, the state kept as low as in the paged window.
+$env:POLYVIBE_PROOF_PAGE_SIZE = 'all'
+Measure-Run 'windows-all-messages'
+Remove-Item Env:POLYVIBE_PROOF_PAGE_SIZE
+# Paged, with 50 sessions rather than 500: what the sidebar's rows cost at each resize, which lays
+# them all out again.
+$env:POLYVIBE_PROOF_SESSIONS = '50'
+Measure-Run 'windows-50-sessions'
+Remove-Item Env:POLYVIBE_PROOF_SESSIONS
 Invoke-AutomationWalk
 
 if ($script:failed) { exit 1 }

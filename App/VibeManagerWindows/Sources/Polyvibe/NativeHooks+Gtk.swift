@@ -8,17 +8,16 @@
 
   typealias NativeWindow = Gtk.ApplicationWindow
   typealias NativeScrollView = Gtk.ScrolledWindow
+  typealias NativeTextField = Gtk.Entry
 
   /// What the proof window asks of GTK 4 directly, where SwiftCrossUI has no API for it.
   @MainActor
   enum NativeHooks {
-    /// The header bar the mock-up asks for: SwiftCrossUI has no toolbar, so it is GTK's own,
-    /// with GTK's own button, outside SwiftCrossUI's views.
+    /// GTK's own header bar as the window's title bar, as GNOME draws one: SwiftCrossUI has no
+    /// toolbar, and its views cannot be put in it. It holds no button: the proof's buttons are in
+    /// the window's toolbar row, where they do something.
     static func decorate(window: NativeWindow) {
-      guard let header = gtk_header_bar_new(), let button = gtk_button_new_with_label("New session")
-      else { return }
-      gtk_widget_add_css_class(button, "suggested-action")
-      gtk_header_bar_pack_end(OpaquePointer(header), button)
+      guard let header = gtk_header_bar_new() else { return }
       gtk_window_set_titlebar(windowPointer(window), header)
     }
 
@@ -42,6 +41,26 @@
         box,
         nil
       )
+    }
+
+    /// Nothing on GTK: its resizes are timed by the automatic run only, from the size asked to the
+    /// size reached.
+    static func observeResizes(
+      of _: NativeWindow, began _: @escaping @MainActor () -> Void,
+      ended _: @escaping @MainActor () -> Void
+    ) {
+      // GtkBackend lays the window out from a size allocation it defers to the main loop.
+    }
+
+    /// Sets the entry's text as typing does: GTK emits `changed`, which SwiftCrossUI hands to the
+    /// field's binding.
+    static func setText(of field: NativeTextField, to text: String) {
+      gtk_editable_set_text(OpaquePointer(field.widgetPointer), text)
+    }
+
+    /// Runs `work` on GTK's main loop once it has nothing more urgent to do.
+    nonisolated static func afterIdle(_ work: @escaping @MainActor @Sendable () -> Void) {
+      postToMain(work)
     }
 
     /// Runs `work` on GTK's main loop once it has nothing more urgent, drawing included.
@@ -70,6 +89,92 @@
       verticalAdjustment(scrollView).map(gtk_adjustment_get_upper) ?? 0
     }
 
+    /// To the end of the content, as the adjustment knows it when the main loop is idle.
+    static func scrollToEnd(_ scrollView: NativeScrollView) {
+      scroll(scrollView, to: 1)
+    }
+
+    /// Calls `action` when the window is destroyed, as it closes: the measures' last write.
+    static func observeClose(of window: NativeWindow, _ action: @escaping @MainActor () -> Void) {
+      let box = Unmanaged.passRetained(FrameHandler(action)).toOpaque()
+      let destroyed: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void =
+        { _, data in
+          guard let data else { return }
+          let handler = Unmanaged<FrameHandler>.fromOpaque(data).takeUnretainedValue()
+          MainActor.assumeIsolated { handler.call() }
+        }
+      g_signal_connect_data(
+        UnsafeMutableRawPointer(window.widgetPointer), "destroy",
+        unsafeBitCast(destroyed, to: GCallback.self), box,
+        { data, _ in
+          if let data { Unmanaged<FrameHandler>.fromOpaque(data).release() }
+        },
+        GConnectFlags(0))
+    }
+
+    static func verticalOffset(of scrollView: NativeScrollView) -> Double {
+      verticalAdjustment(scrollView).map(gtk_adjustment_get_value) ?? 0
+    }
+
+    static func scroll(_ scrollView: NativeScrollView, toOffset offset: Double) {
+      guard let adjustment = verticalAdjustment(scrollView) else { return }
+      let range = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
+      gtk_adjustment_set_value(adjustment, min(max(offset, 0), max(range, 0)))
+    }
+
+    /// Calls `action` each time the scroll view arrives at its top, moved there by a person.
+    static func observeScrolledToTop(
+      _ scrollView: NativeScrollView, _ action: @escaping @MainActor () -> Void
+    ) {
+      guard let adjustment = verticalAdjustment(scrollView) else { return }
+      let watch = TopWatch { value in
+        if value > 1 {
+          return false
+        }
+        return !ProofRun.shared.scrolledByProgramRecently
+      } action: {
+        action()
+      }
+      let box = Unmanaged.passRetained(watch).toOpaque()
+      let changed: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void =
+        { adjustment, data in
+          guard let adjustment, let data else { return }
+          let watch = Unmanaged<TopWatch>.fromOpaque(data).takeUnretainedValue()
+          let value = gtk_adjustment_get_value(
+            adjustment.assumingMemoryBound(to: GtkAdjustment.self))
+          MainActor.assumeIsolated { watch.changed(to: value) }
+        }
+      g_signal_connect_data(
+        UnsafeMutableRawPointer(adjustment), "value-changed",
+        unsafeBitCast(changed, to: GCallback.self), box,
+        { data, _ in
+          if let data { Unmanaged<TopWatch>.fromOpaque(data).release() }
+        },
+        GConnectFlags(0))
+    }
+
+    /// Nothing on GTK: GtkBackend's paned takes the sidebar's width before the first layout.
+    static func prepareSplitView(_: Gtk.Widget) {
+      // The first image is laid out at the width it shows.
+    }
+
+    /// Opens the measures' folder in the file manager, through GIO: the application starts no
+    /// process of its own (`ProcessLaunchInventoryTests`).
+    static func reveal(path: String) {
+      let folder = URL(fileURLWithPath: path).deletingLastPathComponent().absoluteString
+      _ = g_app_info_launch_default_for_uri(folder, nil, nil)
+    }
+
+    /// GTK and the window manager fit a window to the screen themselves.
+    nonisolated static func workAreaInPoints() -> (width: Int, height: Int)? {
+      nil
+    }
+
+    /// Nothing to install on Linux: GTK 4 comes with the system.
+    nonisolated static func ensureWindowsAppRuntime() -> [String: Any]? {
+      nil
+    }
+
     static func resize(_ window: NativeWindow, width: Int, height: Int) {
       gtk_window_set_default_size(windowPointer(window), gint(width), gint(height))
     }
@@ -95,13 +200,24 @@
       return boot - ticks / Double(sysconf(Int32(_SC_CLK_TCK)))
     }
 
-    static func systemDescription(window: NativeWindow?) -> [String: Any] {
+    /// The machine the measures were taken on: its name, processor, display and renderer, so that
+    /// a runner drawing in software is never taken for a person's computer.
+    static func machineDescription(window: NativeWindow?) -> [String: Any] {
       var description: [String: Any] = [
+        "processorCount": ProcessInfo.processInfo.activeProcessorCount,
+        "memoryGiB": Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824,
         "backend": "GtkBackend",
         "swiftCrossUI": ProofBuild.swiftCrossUICommit,
         "os": osRelease() ?? ProcessInfo.processInfo.operatingSystemVersionString,
         "gtk": "\(gtk_get_major_version()).\(gtk_get_minor_version()).\(gtk_get_micro_version())",
       ]
+      if let cpu = try? String(contentsOfFile: "/proc/cpuinfo", encoding: .utf8),
+        let line = cpu.split(separator: "\n").first(where: { $0.hasPrefix("model name") }),
+        let colon = line.firstIndex(of: ":")
+      {
+        description["processor"] = line[line.index(after: colon)...].trimmingCharacters(
+          in: .whitespaces)
+      }
       if let display = gdk_display_get_default() {
         description["display"] = typeName(UnsafeMutableRawPointer(display))
         description["displayName"] = gdk_display_get_name(display).map { String(cString: $0) }
@@ -158,7 +274,32 @@
       GConnectFlags(0))
   }
 
-  /// Only called on the main thread, from GTK's frame clock.
+  /// Whether a scroll view has left its top since it last arrived there; only called on the main
+  /// thread, from GTK's signals.
+  private final class TopWatch: @unchecked Sendable {
+    private var wasAway = false
+    private let arrivedByPerson: @MainActor (Double) -> Bool
+    private let action: @MainActor () -> Void
+
+    init(
+      arrivedByPerson: @escaping @MainActor (Double) -> Bool,
+      action: @escaping @MainActor () -> Void
+    ) {
+      self.arrivedByPerson = arrivedByPerson
+      self.action = action
+    }
+
+    @MainActor func changed(to value: Double) {
+      if value > 1 {
+        wasAway = true
+      } else if wasAway && arrivedByPerson(value) {
+        wasAway = false
+        action()
+      }
+    }
+  }
+
+  /// Only called on the main thread, from GTK's frame clock and signals.
   private final class FrameHandler: @unchecked Sendable {
     let call: @MainActor () -> Void
     init(_ call: @escaping @MainActor () -> Void) { self.call = call }

@@ -1,0 +1,50 @@
+Polyvibe - fenêtre de preuve SwiftCrossUI pour Windows (ticket #491)
+=====================================================================
+
+Cette fenêtre a la forme de la fenêtre principale de Polyvibe, remplie de
+500 sessions et de 1 000 messages inventés. Elle sert à juger si l'interface
+Windows peut être écrite avec SwiftCrossUI. Elle n'est reliée à aucun agent.
+
+
+Trois étapes
+------------
+
+1. Décompressez le fichier téléchargé : clic droit sur le .zip, puis
+   « Extraire tout... ».
+
+2. Dans le dossier extrait, double-cliquez sur Polyvibe.exe.
+   - Windows SmartScreen prévient, car l'exécutable n'est pas signé :
+     cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
+   - Au premier lancement, si le Windows App Runtime 1.5 manque, Polyvibe
+     l'installe seul, sans fenêtre : la fenêtre peut mettre jusqu'à une minute
+     à s'ouvrir. Si elle ne s'ouvre pas, double-cliquez une fois sur
+     WindowsAppRuntimeInstaller.exe (même dossier), puis relancez Polyvibe.exe.
+
+3. Utilisez la fenêtre comme Polyvibe, quelques minutes : tapez dans le champ
+   du bas, changez de conversation, redimensionnez la fenêtre, faites défiler
+   la conversation et remontez-la jusqu'en haut. Puis fermez-la.
+   Les mesures sont écrites toutes seules dans polyvibe-mesures.json, à côté de
+   Polyvibe.exe (ou dans le dossier temporaire si ce dossier n'accepte pas
+   d'écrire) : le chemin est affiché en bas de la fenêtre, et le bouton
+   « Afficher le fichier » l'ouvre dans l'Explorateur. Envoyez ce fichier.
+   Un nouveau lancement garde les mesures du précédent dans
+   polyvibe-mesures-precedent.json, au même endroit.
+
+
+Ce que fait la fenêtre, et ce qu'elle ne fait pas
+-------------------------------------------------
+
+- La conversation affiche ses 50 derniers messages. Les plus anciens se
+  chargent par 50 quand on remonte tout en haut, ou avec le bouton
+  « Messages précédents ».
+- « New session » ajoute une session en tête de la barre latérale et l'ouvre.
+- « Terminal » et « Browser » ouvrent un panneau à droite qui dit que la
+  preuve n'a ni terminal ni vue web : c'est voulu.
+- « Send » ajoute le message tapé à la fin de la conversation. Aucun agent ne
+  répond.
+- Les mesures notent le temps de démarrage et, pour chaque frappe, chaque
+  changement de conversation, chaque redimensionnement et chaque chargement de
+  messages, combien de temps la fenêtre est restée occupée. Le fichier dit
+  aussi sur quelle machine elles ont été prises (processeur, mémoire, carte
+  graphique, écran, échelle, édition de Windows). Il ne contient ni le nom de
+  l'ordinateur ni celui de l'utilisateur, ni rien d'autre.

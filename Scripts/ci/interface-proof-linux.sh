@@ -92,9 +92,9 @@ xvfb=$!
 sleep 1
 measure x11-light x11_shot DISPLAY=:99 GDK_BACKEND=x11
 measure x11-dark x11_shot DISPLAY=:99 GDK_BACKEND=x11 GTK_THEME=Adwaita:dark
-# The same window holding 100 messages rather than 1,000, as a conversation shown a page at a time
-# would: how much of the cost is the number of rows SwiftCrossUI lays out.
-measure x11-100-messages x11_shot DISPLAY=:99 GDK_BACKEND=x11 POLYVIBE_PROOF_MESSAGES=100
+# The same window laying all 1,000 messages out, unpaged, as the first proof did: what paging
+# saves, the state kept as low as in the paged window.
+measure x11-all-messages x11_shot DISPLAY=:99 GDK_BACKEND=x11 POLYVIBE_PROOF_PAGE_SIZE=all
 
 # What Orca does first: walk the window's accessible tree, then check the window is still alive.
 if launch x11-atspi 20 DISPLAY=:99 GDK_BACKEND=x11; then

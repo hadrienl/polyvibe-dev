@@ -601,6 +601,119 @@ directly for Windows; the latter shares the Narrator crash, whose cause is in sw
 
 This is a recommendation; the decision, for each platform, is the user's.
 
+### Second proof: a real Windows 11 trial, then paging (#491)
+
+The user ran the published window on a real Windows 11 machine (run 48127461763, 1,000 messages,
+filmed): the layout broken at the first image (sidebar missing, content past the window's edges)
+until the first resize; each resize, each character typed and each change of session held the
+window for seconds; scrolling smooth. The second proof (PR #726) measures each of these, finds the
+cause, and fixes what can be fixed in the application.
+
+- **Measures written by themselves.** Every launch, with no option, writes
+  `polyvibe-mesures.json` next to the executable, or in the temporary folder when that one takes
+  no file, a second after each change and when the window closes, the previous launch's kept as
+  `polyvibe-mesures-precedent.json`; the window shows its path, with a button that opens it in
+  Explorer. It records the start, and for every character typed, session chosen, page of older
+  messages, panel and new session, the time from the native event to the first idle task of the
+  lowest priority once the update is committed; for every `WM_SIZE`, the time WinUI takes to
+  handle it, SwiftCrossUI laying the window out inside; and, for the last of each kind, how many
+  session and message rows SwiftCrossUI laid out (their `body` computed). It names the machine:
+  processor, memory, display adapters, screen, scale, Windows edition — not the computer's name —
+  so a runner (« Microsoft Hyper-V Video », no GPU) is never taken for a person's computer. The CI run (`--measure`) drives the same interactions:
+  20 characters, 8 sessions, 3 pages, 4 panel toggles, 10 resize steps of 10 px, 2 new sessions.
+- **The package** carries `LISEZMOI.txt`: three steps, the double-click included. The Windows App
+  Runtime 1.5 is installed at the first launch when its package is missing, silently
+  (`WindowsAppRuntimeInstaller.exe --quiet`, no window, before WinUI starts): the runner has no
+  runtime, and its first launch installed it in 5.9 – 7.6 s, exit code 0. swift-winui would
+  otherwise run the same installer itself, in a console window.
+
+**Causes, measured** (Windows runner, run 48264648038, before; Linux runner, same run):
+
+- **Every state change laid the whole window out.** The field's text and the selection were the
+  window's own `@State`; SwiftCrossUI lays out again every view under the one whose state changed,
+  with no lazy stack. A character typed cost as much as a session chosen and a resize step:
+  1.69 – 1.72 s with 1,000 messages, 0.55 s with 100, on Windows; 1.36 – 1.39 s and 0.25 s on Linux.
+  The cost follows the number of rows.
+- **Holding a model in `@State` observes it.** With the selection moved to a model that only the
+  detail observed, a change of session still laid 1,500 sidebar rows out: the window held the
+  models in `@State`, so it observed them too (found with a SwiftCrossUI build that logs its
+  bottom-up updates). The models are now made once, outside the views; the window holds them
+  without observing them.
+- **The first image (WinUIBackend).** SwiftCrossUI lays the sidebar out at WinUI's `SplitView`
+  pane width, 320 by default, then sets the pane to the sidebar's least width, 280, while it
+  commits, and lays out again only at the next resize. The runner reproduced the video at every
+  launch (`screenshot-*-start.png`). Fixed by setting the pane width to 280 before the first
+  layout. Asking for a window larger than the screen was not the cause (the broken image came
+  back with a window that fit), but it held the window 10 – 11 s while Windows and SwiftCrossUI
+  disagreed on its size: the window now opens at the Mac's size, made smaller where the work area
+  is.
+- **WinUIBackend's own `NavigationSplitView.inspect`** hands its action a `SplitView`, but the
+  widget is the panel that holds it: the cast is a fatal error at launch. The proof inspects a
+  stack around it.
+
+**What changed in the window:** the field's text in its own composer; the selection and the
+sessions in models the detail and the sidebar observe; the conversation paged — its last 50
+messages, 50 more as it is scrolled to its top (or with « Messages précédents »), its place kept
+by the height added, and the newest messages shown when a session opens; « New session » adds a
+session at the top and opens it; Terminal and Browser open a panel that says the proof has
+neither; Send adds the message at the end. Linux runs the same window code.
+
+Two runs of the fixed window, 48287849236 and 48293654312, on two runner machines of the same kind:
+the same unpaged window chose a session in 1.48 s on the first and 1.01 s on the second, so a
+range below spans both. In the first, the driver had loaded three pages (200 messages) before it
+resized and toggled the panel; from the second on it does so last, so those two lines come from
+the second run alone, with 50 messages laid out.
+
+| Windows runner (no GPU), 500 sessions | Before, 1,000 messages | After, paged | After, unpaged |
+|---|---|---|---|
+| A character typed | 1.69 – 1.71 s | 1 – 2 ms | 1 – 3 ms |
+| A session chosen | 1.69 – 1.72 s | 53 – 84 ms | 1.01 – 1.48 s |
+| A resize step (10 px), until the size is reached | 1.72 – 1.74 s | 0.36 s | 1.31 s |
+| … of which WinUI handling `WM_SIZE` | — | 0.27 s | 1.02 s |
+| Process start to first frame | 4.1 – 4.4 s | 1.9 – 2.7 s (8.2 – 10.1 s at the launch that installed the runtime) | 3.1 – 6.4 s |
+| 50 older messages | — | 0.15 – 0.24 s | — |
+| Panel shown or hidden | — | 0.06 s | 1.02 s |
+| New session | — | 0.59 – 0.82 s | 1.51 – 2.23 s |
+| Scrolling, frames over 25 ms | 2 – 7 of ~250 | 3 – 5 of ~250, then 47 – 55 of ~205 | 2 of 253, then 49 of 207 |
+
+Paged, the rows laid out: none for a character; 300 message rows and no session row for a session
+chosen; 300 message rows and 2,000 session rows (four passes over the 500) for a resize step;
+1,508 session rows for a new session. With 50 sessions instead of 500, a resize step takes 0.09 s
+(`WM_SIZE` 73 ms, 200 session rows): the sidebar is most of what a resize costs. Scrolling differs
+between the two runs as much paged as unpaged: the runner, not the paging. Run 48264648038
+(before), artifact `proof-windows`; Windows Server 2025 Datacenter, AMD EPYC 9V74, « Microsoft
+Hyper-V Video », 1,024 × 768 at 100 %.
+
+| Linux runner (X11, llvmpipe), 500 sessions | Before, 1,000 messages | After, paged | After, unpaged |
+|---|---|---|---|
+| A character typed | 1.36 – 1.39 s | 4 – 5 ms | 4 – 5 ms |
+| A session chosen | 1.36 – 1.39 s | 0.10 – 0.18 s | 1.87 – 3.27 s |
+| A resize step (10 px) | not measured (step under GTK's frame) | 0.90 – 0.95 s | 3.16 – 5.56 s |
+| Process start to first frame | 6.4 – 7.2 s | 1.2 – 3.3 s | 6.2 – 12.1 s |
+
+Under Wayland (Weston headless) a resize step went from 3.0 s to 0.83 – 0.86 s. Runs 48264648038,
+48287849236 and 48293654312, artifact `proof-linux`; AMD EPYC 9V74, GTK 4.14, no GPU.
+
+**What paging does not fix:**
+
+- **A resize lays out every row of the window, several times.** SwiftCrossUI has no lazy stack
+  and lays the window out at each size; with 500 sessions in the sidebar a resize step holds the
+  window 0.36 s on the Windows runner (0.9 s on Linux's): a live resize still stutters. The
+  sidebar's rows are most of it — 0.09 s with 50 sessions; a sidebar paged too, or a lazy list in
+  SwiftCrossUI, would be needed. No upstream issue asks for a lazy stack.
+- **Narrator:** the UI Automation walk still kills the window (`0xC0000005`), #787.
+- The two WinUIBackend defects above are worked around in the application; neither is reported
+  upstream.
+
+**Not verified:** every figure above comes from runners without a GPU. The real machine's are in
+the `polyvibe-mesures.json` its launch writes; to the eye — the first image, a live resize, the
+place kept when older messages load (one frame may show the top first) — is for the user to judge.
+
+**Decision: go for Windows (2026-12-09).** The user tried run 48302757547's `Polyvibe-windows-x64`
+on a real Windows 11 machine: « Tout est ok sauf le redimensionnement de fenêtre qui est encore un
+peu lent ». SwiftCrossUI with its WinUI backend is kept for Windows. The resize, the one cost left,
+is taken up apart, in a pull request of its own (a paged sidebar or a lazy list).
+
 ## Core tests required (#490)
 
 Every test target of the core — `VibeDomain`, `VibeApplication`, `VibeProcess`, `VibePersistence`,

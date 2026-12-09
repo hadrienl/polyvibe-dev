@@ -9,6 +9,7 @@
 
   typealias NativeWindow = WinUI.Window
   typealias NativeScrollView = WinUI.ScrollViewer
+  typealias NativeTextField = WinUI.TextBox
 
   /// What the proof window asks of WinUI 3 directly, where SwiftCrossUI has no API for it.
   @MainActor
@@ -36,6 +37,46 @@
       }
     }
 
+    /// Calls `began` when the window receives `WM_SIZE`, before WinUI handles it, and `ended` once
+    /// it has: SwiftCrossUI lays the window out from WinUI's `SizeChanged`, raised meanwhile. The
+    /// window's procedure is replaced by one that calls the previous one between the two.
+    static func observeResizes(
+      of window: NativeWindow, began: @escaping @MainActor () -> Void,
+      ended: @escaping @MainActor () -> Void
+    ) {
+      guard previousProcedure == nil, let hwnd = window.getHWND() else { return }
+      resizeBegan = began
+      resizeEnded = ended
+      let procedure: WNDPROC = { hwnd, message, wParam, lParam in
+        let isResize = message == UINT(WM_SIZE) && wParam != WPARAM(SIZE_MINIMIZED)
+        if isResize { MainActor.assumeIsolated { NativeHooks.resizeBegan?() } }
+        let result = CallWindowProcW(NativeHooks.previousProcedure, hwnd, message, wParam, lParam)
+        if isResize { MainActor.assumeIsolated { NativeHooks.resizeEnded?() } }
+        return result
+      }
+      let previous = SetWindowLongPtrW(
+        hwnd, GWLP_WNDPROC, unsafeBitCast(procedure, to: LONG_PTR.self))
+      previousProcedure = unsafeBitCast(previous, to: WNDPROC.self)
+    }
+
+    nonisolated(unsafe) private static var previousProcedure: WNDPROC?
+    nonisolated(unsafe) private static var resizeBegan: (@MainActor () -> Void)?
+    nonisolated(unsafe) private static var resizeEnded: (@MainActor () -> Void)?
+
+    /// Sets the field's text as typing does: WinUI raises `TextChanged`, which SwiftCrossUI hands
+    /// to the field's binding.
+    static func setText(of field: NativeTextField, to text: String) {
+      field.text = text
+    }
+
+    /// Runs `work` on the window's thread once it has nothing more urgent to do; dropped if the
+    /// window's queue is not there yet or refuses it.
+    nonisolated static func afterIdle(_ work: @escaping @MainActor @Sendable () -> Void) {
+      _ = try? queue?.tryEnqueue(.low) {
+        MainActor.assumeIsolated { work() }
+      }
+    }
+
     /// Runs `work` on the window's thread, after what is more urgent, rendering included.
     nonisolated static func postToMain(_ work: @escaping @MainActor @Sendable () -> Void) {
       let posted =
@@ -55,6 +96,145 @@
 
     static func contentHeight(of scrollView: NativeScrollView) -> Double {
       scrollView.extentHeight
+    }
+
+    /// To the end: WinUI clamps the offset to the content it has measured by the time it scrolls.
+    static func scrollToEnd(_ scrollView: NativeScrollView) {
+      _ = try? scrollView.changeView(nil, Double(Int32.max), nil, true)
+    }
+
+    /// Calls `action` when the window closes: the measures' last write.
+    static func observeClose(of window: NativeWindow, _ action: @escaping @MainActor () -> Void) {
+      window.closed.addHandler { _, _ in
+        MainActor.assumeIsolated { action() }
+      }
+    }
+
+    static func verticalOffset(of scrollView: NativeScrollView) -> Double {
+      scrollView.verticalOffset
+    }
+
+    static func scroll(_ scrollView: NativeScrollView, toOffset offset: Double) {
+      _ = try? scrollView.changeView(
+        nil, min(max(offset, 0), scrollView.scrollableHeight), nil, true)
+    }
+
+    /// Calls `action` each time the scroll view arrives at its top, moved there by a person.
+    static func observeScrolledToTop(
+      _ scrollView: NativeScrollView, _ action: @escaping @MainActor () -> Void
+    ) {
+      let state = TopWatch()
+      scrollView.viewChanged.addHandler { [weak scrollView] _, _ in
+        MainActor.assumeIsolated {
+          guard let scrollView else { return }
+          let atTop = scrollView.verticalOffset <= 1
+          if !atTop {
+            state.wasAway = true
+          } else if state.wasAway && !ProofRun.shared.scrolledByProgramRecently {
+            state.wasAway = false
+            action()
+          }
+        }
+      }
+    }
+
+    /// Opens WinUI's split view at the sidebar's width before SwiftCrossUI first lays it out.
+    /// SwiftCrossUI lays the sidebar out at the split view's pane width, WinUI's default 320, then
+    /// sets that width to the sidebar's least width, 280, while it commits, and lays out again only
+    /// at the next resize: the first image showed the sidebar shifted out of its pane and the
+    /// detail out of the window. `element` is the split view, or a panel holding it.
+    static func prepareSplitView(_ element: WinUI.FrameworkElement) {
+      guard let splitView = findSplitView(in: element, depth: 4) else {
+        splitViewPreparation = "split view not found under \(type(of: element))"
+        return
+      }
+      splitView.openPaneLength = Double(ProofLayout.sidebarWidth)
+      splitViewPreparation = "pane width set to \(ProofLayout.sidebarWidth) before the first layout"
+    }
+
+    /// What `prepareSplitView` did, for the measures.
+    private(set) static var splitViewPreparation = "not tried"
+
+    private static func findSplitView(in element: WinUI.UIElement?, depth: Int) -> WinUI.SplitView?
+    {
+      if let splitView = element as? WinUI.SplitView { return splitView }
+      guard depth > 0, let panel = element as? WinUI.Panel, let children = panel.children else {
+        return nil
+      }
+      for index in 0..<children.count {
+        if let found = findSplitView(in: children[index], depth: depth - 1) { return found }
+      }
+      return nil
+    }
+
+    /// Shows the file in Explorer, selected.
+    static func reveal(path: String) {
+      _ = "explorer.exe".withCString(encodedAs: UTF16.self) { file in
+        "/select,\"\(path)\"".withCString(encodedAs: UTF16.self) { parameters in
+          ShellExecuteW(nil, nil, file, parameters, nil, SW_SHOWNORMAL)
+        }
+      }
+    }
+
+    /// The primary screen's work area — less the taskbar — in the points SwiftCrossUI sizes
+    /// windows in. Before WinUI starts, the process is not yet aware of the screen's scale and
+    /// Windows gives both in points; after, both in pixels: the ratio is the same.
+    nonisolated static func workAreaInPoints() -> (width: Int, height: Int)? {
+      var area = RECT()
+      guard SystemParametersInfoW(UINT(SPI_GETWORKAREA), 0, &area, 0) else { return nil }
+      let scale = Double(GetDpiForSystem()) / Double(USER_DEFAULT_SCREEN_DPI)
+      guard scale > 0 else { return nil }
+      return (
+        Int(Double(area.right - area.left) / scale), Int(Double(area.bottom - area.top) / scale)
+      )
+    }
+
+    /// The Windows App Runtime 1.5, which WinUI 3 needs: when its package is missing, the
+    /// installer packaged next to the executable is run, silently (`--quiet`, no window), before
+    /// WinUI starts. swift-winui would otherwise run it itself, but in a console window of its
+    /// own. Returns what happened, for the measures.
+    nonisolated static func ensureWindowsAppRuntime() -> [String: Any]? {
+      let family = "Microsoft.WindowsAppRuntime.1.5_8wekyb3d8bbwe"
+      var count: UINT32 = 0
+      var length: UINT32 = 0
+      let status = family.withCString(encodedAs: UTF16.self) { family in
+        GetPackagesByPackageFamily(family, &count, nil, &length, nil)
+      }
+      if count > 0 { return ["state": "present"] }
+      guard status == ERROR_SUCCESS else {
+        return ["state": "not checked", "status": Int(status)]
+      }
+      guard let folder = Bundle.main.executableURL?.deletingLastPathComponent() else {
+        return ["state": "missing; no executable folder"]
+      }
+      let installer = folder.appendingPathComponent("WindowsAppRuntimeInstaller.exe").path
+      guard FileManager.default.fileExists(atPath: installer) else {
+        return ["state": "missing; no installer next to the executable"]
+      }
+      proofLog("Windows App Runtime 1.5 missing: running its installer, quietly")
+      let started = Date()
+      var commandLine = Array("\"\(installer)\" --quiet".utf16) + [0]
+      var startup = STARTUPINFOW()
+      startup.cb = DWORD(MemoryLayout<STARTUPINFOW>.size)
+      var process = PROCESS_INFORMATION()
+      guard
+        CreateProcessW(
+          nil, &commandLine, nil, nil, false, DWORD(CREATE_NO_WINDOW), nil, nil, &startup,
+          &process)
+      else {
+        return ["state": "missing; the installer did not start", "error": Int(GetLastError())]
+      }
+      WaitForSingleObject(process.hProcess, INFINITE)
+      var exitCode: DWORD = 0
+      GetExitCodeProcess(process.hProcess, &exitCode)
+      CloseHandle(process.hProcess)
+      CloseHandle(process.hThread)
+      let seconds = Date().timeIntervalSince(started)
+      proofLog("installer finished in \(seconds) s, exit code \(exitCode)")
+      return [
+        "state": "installed at this launch", "installerExitCode": Int(exitCode),
+        "installerSeconds": seconds,
+      ]
     }
 
     /// The window's client area, in pixels, which are points at 100 %.
@@ -81,17 +261,66 @@
       return Double(ticks(now) - ticks(creation)) / 10_000_000
     }
 
-    static func systemDescription(window: NativeWindow?) -> [String: Any] {
+    /// The machine the measures were taken on: its name, processor, graphics adapters and screen,
+    /// so that a runner without a GPU (« Microsoft Basic Display Adapter ») is never taken for a
+    /// person's computer.
+    static func machineDescription(window: NativeWindow?) -> [String: Any] {
       var description: [String: Any] = [
         "backend": "WinUIBackend",
         "swiftCrossUI": ProofBuild.swiftCrossUICommit,
         "os": ProcessInfo.processInfo.operatingSystemVersionString,
+        "processorCount": ProcessInfo.processInfo.activeProcessorCount,
+        "memoryGiB": Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824,
+        "graphicsAdapters": graphicsAdapters(),
+        "screen": "\(GetSystemMetrics(SM_CXSCREEN))x\(GetSystemMetrics(SM_CYSCREEN)) px",
         "accentButtonStyle": accentStyle,
+        "splitView": splitViewPreparation,
       ]
+      if let processor = registryString(
+        #"HARDWARE\DESCRIPTION\System\CentralProcessor\0"#, "ProcessorNameString")
+      {
+        description["processor"] = processor.trimmingCharacters(in: .whitespaces)
+      }
+      if let build = registryString(
+        #"SOFTWARE\Microsoft\Windows NT\CurrentVersion"#, "ProductName")
+      {
+        // Windows 11 still calls itself « Windows 10 » here; the build number tells them apart.
+        description["productName"] = build
+      }
       if let scale = window?.content?.xamlRoot?.rasterizationScale {
         description["scaleFactor"] = scale
       }
       return description
+    }
+
+    /// The display adapters Windows lists, by name, each once.
+    private static func graphicsAdapters() -> [String] {
+      var names: [String] = []
+      var index: DWORD = 0
+      while true {
+        var device = DISPLAY_DEVICEW()
+        device.cb = DWORD(MemoryLayout<DISPLAY_DEVICEW>.size)
+        guard EnumDisplayDevicesW(nil, index, &device, 0) else { break }
+        let name = withUnsafeBytes(of: device.DeviceString) { raw in
+          String(decoding: raw.bindMemory(to: UInt16.self).prefix { $0 != 0 }, as: UTF16.self)
+        }
+        if !name.isEmpty && !names.contains(name) { names.append(name) }
+        index += 1
+      }
+      return names
+    }
+
+    /// A string value under `HKEY_LOCAL_MACHINE`.
+    private static func registryString(_ key: String, _ value: String) -> String? {
+      var buffer = [UInt16](repeating: 0, count: 512)
+      var size = DWORD(buffer.count * 2)
+      let status = key.withCString(encodedAs: UTF16.self) { key in
+        value.withCString(encodedAs: UTF16.self) { value in
+          RegGetValueW(HKEY_LOCAL_MACHINE, key, value, DWORD(RRF_RT_REG_SZ), nil, &buffer, &size)
+        }
+      }
+      guard status == ERROR_SUCCESS else { return nil }
+      return String(decoding: buffer.prefix { $0 != 0 }, as: UTF16.self)
     }
 
     /// WinUI's `AccentButtonStyle`, the accent-coloured button of the main action, when the
@@ -111,6 +340,11 @@
     nonisolated private static func ticks(_ time: FILETIME) -> Int64 {
       Int64(time.dwHighDateTime) << 32 | Int64(time.dwLowDateTime)
     }
+  }
+
+  /// Whether a scroll view has left its top since it last arrived there.
+  private final class TopWatch {
+    var wasAway = false
   }
 
   extension View {
