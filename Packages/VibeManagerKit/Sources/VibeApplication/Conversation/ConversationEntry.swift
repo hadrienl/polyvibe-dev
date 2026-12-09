@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 /// One thing a conversation holds, as the conversation view shows it (#38).
 ///
@@ -153,14 +154,7 @@ public struct ToolCall: Hashable, Sendable {
   /// `/…`; on Windows a drive's root (`C:\`, `C:/`) or a share (`\\server\share`), where Codex
   /// writes the image it saved (#487).
   static func isAbsolute(_ path: String) -> Bool {
-    #if os(Windows)
-      if path.hasPrefix(#"\\"#) { return path.count > 2 }
-      let scalars = Array(path.unicodeScalars.prefix(3))
-      return scalars.count == 3 && scalars[0].isASCII && scalars[0].properties.isAlphabetic
-        && scalars[1] == ":" && (scalars[2] == "\\" || scalars[2] == "/")
-    #else
-      return path.hasPrefix("/")
-    #endif
+    LocalPath.isAbsolute(path)
   }
 }
 

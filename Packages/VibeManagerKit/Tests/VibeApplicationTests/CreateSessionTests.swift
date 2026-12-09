@@ -10,7 +10,7 @@ struct CreateSessionTests {
     prompt: String = "Split the signature check out.",
     providerID: String? = "stub",
     modelID: String? = nil,
-    path: String? = "/workspace"
+    path: String? = hostPath("/workspace")
   ) -> SessionDraft {
     SessionDraft(
       name: name,
@@ -179,7 +179,7 @@ struct CreateSessionTests {
 
     #expect(creation.session.name == "Refactor the webhook")
     #expect(creation.session.status == .closed)
-    #expect(creation.plan.workingDirectoryPath == "/workspace")
+    #expect(creation.plan.workingDirectoryPath == hostPath("/workspace"))
     #expect(await repository.savedSessions.count == 1)
   }
 
@@ -191,17 +191,21 @@ struct CreateSessionTests {
       agents: StubRegistry(providers: [StubProvider()]),
       folders: StubFolders(status: .usable),
       clock: FixedClock(),
-      worktreeRepository: { $0 == "/w/mairie/.claude/worktrees/TICKET-185" ? "/w/mairie" : nil }
+      worktreeRepository: {
+        $0 == hostPath("/w/mairie/.claude/worktrees/TICKET-185") ? hostPath("/w/mairie") : nil
+      }
     )
 
-    let child = try await create(draft(path: "/w/mairie/.claude/worktrees/TICKET-185"))
-    let clone = try await create(draft(path: "/w/mairie"))
+    let child = try await create(draft(path: hostPath("/w/mairie/.claude/worktrees/TICKET-185")))
+    let clone = try await create(draft(path: hostPath("/w/mairie")))
 
-    #expect(child.session.repositories.first?.path == "/w/mairie/.claude/worktrees/TICKET-185")
-    #expect(child.session.repositories.first?.mainRepositoryPath == "/w/mairie")
+    #expect(
+      child.session.repositories.first?.path == hostPath("/w/mairie/.claude/worktrees/TICKET-185"))
+    #expect(child.session.repositories.first?.mainRepositoryPath == hostPath("/w/mairie"))
     #expect(clone.session.repositories.first?.mainRepositoryPath == nil)
     #expect(
-      await repository.savedSessions.first?.repositories.first?.mainRepositoryPath == "/w/mairie")
+      await repository.savedSessions.first?.repositories.first?.mainRepositoryPath
+        == hostPath("/w/mairie"))
   }
 
   @Test("The effort chosen in the draft is launched with, and kept on the session (#411)")
@@ -305,7 +309,7 @@ struct CreateSessionTests {
 
     _ = try await create(draft())
 
-    #expect(await folders.inspections == ["/workspace"])
+    #expect(await folders.inspections == [hostPath("/workspace")])
   }
 
   @Test("An agent that became unusable between the form and Create blocks the launch")

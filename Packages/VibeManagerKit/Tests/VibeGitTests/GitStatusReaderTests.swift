@@ -253,7 +253,7 @@ struct GitStatusReaderTests {
   }
 
   /// Windows has no permission bits to close a folder with, and root reads a closed one all the
-  /// same: the CI's Linux container runs as root (#486).
+  /// same (#486): the Linux CI runs these tests as a user who is not root (#490).
   private static var canCloseFolders: Bool {
     #if os(Windows)
       return false

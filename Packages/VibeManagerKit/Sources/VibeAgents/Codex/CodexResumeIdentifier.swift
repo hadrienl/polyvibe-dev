@@ -338,6 +338,18 @@ public struct CodexRolloutSessionDiscovery: CodexSessionDiscovering {
     return nil
   }
 
+  /// How much earlier than the clock `Date()` reads a file just created may be dated (#490). Linux
+  /// dates a file with the kernel's coarse clock, up to a tick behind — 4 ms on most kernels, 10 ms
+  /// at most —, and Windows with the system time, updated every 15.6 ms: a rollout written right
+  /// after the launch would read as written before it. The Mac dates both alike.
+  static let fileClockLag: TimeInterval = {
+    #if canImport(Darwin)
+      0
+    #else
+      0.05
+    #endif
+  }()
+
   /// Rollout files created around or after the launch, oldest first.
   private func rollouts(since: Date) -> [(url: URL, createdAt: Date)] {
     let keys: [URLResourceKey] = [.creationDateKey, .isRegularFileKey]
@@ -353,7 +365,8 @@ public struct CodexRolloutSessionDiscovery: CodexSessionDiscovering {
 
     // Strictly after the launch: a rollout created before it belongs to an earlier pane, and
     // admitting it would let a pane started second adopt the session of the pane started first.
-    let floor = since
+    // Less the lag of the clock that dates files, where it is coarser than the one `Date()` reads.
+    let floor = since.addingTimeInterval(-Self.fileClockLag)
     var found: [(url: URL, createdAt: Date)] = []
     for case let url as URL in enumerator {
       // Rollouts are filed under year/month/day. A heavy user keeps years of them, so whole

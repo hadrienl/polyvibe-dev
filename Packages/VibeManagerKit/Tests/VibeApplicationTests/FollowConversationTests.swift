@@ -141,11 +141,28 @@ private final class FileList: @unchecked Sendable {
   }
 }
 
+/// Files that appear once, the moment after the folders were next listed: what the disk does when
+/// the CLI writes its transcript while the follow looks (#490).
+private final class AppearingAfterListing: @unchecked Sendable {
+  private let lock = NSLock()
+  private var pending: [URL] = []
+
+  func arm(_ files: [URL]) { lock.withLock { pending = files } }
+
+  func take() -> [URL] {
+    lock.withLock {
+      defer { pending = [] }
+      return pending
+    }
+  }
+}
+
 /// An agent whose files the test adds as it goes, and that can say it awaits one.
 private struct GrowingProvider: AgentProvider, AgentConversationReporting {
   let descriptor: AgentDescriptor
   let files: FileList
   var awaited: FileList?
+  var appearing: AppearingAfterListing?
 
   func availability(forceRefresh: Bool) async -> AgentAvailability {
     AgentDiagnosticFactoryStub.available(descriptor)
@@ -158,7 +175,11 @@ private struct GrowingProvider: AgentProvider, AgentConversationReporting {
     for conversation: SessionAgentConfiguration, in session: WorkSession,
     hint: AgentActivityEvent?
   ) -> [URL] {
-    files.value.filter { $0.lastPathComponent.hasPrefix(conversation.resumeIdentifier ?? "-") }
+    let listed = files.value.filter {
+      $0.lastPathComponent.hasPrefix(conversation.resumeIdentifier ?? "-")
+    }
+    if let appeared = appearing?.take(), !appeared.isEmpty { files.value += appeared }
+    return listed
   }
   func awaitsFile(named hint: AgentActivityEvent?) -> Bool {
     awaited.map { awaited in awaited.value.contains { !files.value.contains($0) } } ?? false
@@ -493,6 +514,32 @@ struct FollowConversationTests {
     _ = await next(&iterator) { $0.availability == .available }
     // The `/clear` named its file, written only at the next exchange, well after any wake.
     files.value = [old, cleared]
+    let both = await next(&iterator) { $0.entries.count == 2 }
+    #expect(both?.entries.last?.content == .userPrompt("after", attachments: []))
+  }
+
+  @Test(
+    "A file that appears just after the folders were listed is still looked for (#490)",
+    .timeLimit(.minutes(1)))
+  func fileAppearingWhileLooking() async throws {
+    let old = URL(fileURLWithPath: "/t/one.jsonl")
+    let cleared = URL(fileURLWithPath: "/t/one-cleared.jsonl")
+    let files = FileList([old])
+    let appearing = AppearingAfterListing()
+    let tail = ScriptedTail([old: ["user:before"], cleared: ["user:after"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [
+        GrowingProvider(
+          descriptor: alpha, files: files, awaited: FileList([cleared]), appearing: appearing)
+      ]), tail: tail, refreshInterval: .milliseconds(20), safetyInterval: .seconds(3600),
+      publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "one"))
+    var iterator = await follow.follow(session).makeAsyncIterator()
+    _ = await next(&iterator) { $0.availability == .available }
+    // Written by the CLI between the listing of the folders and the question whether a file is
+    // still awaited: it is no longer awaited, and was not listed. Only the next look finds it.
+    appearing.arm([cleared])
     let both = await next(&iterator) { $0.entries.count == 2 }
     #expect(both?.entries.last?.content == .userPrompt("after", attachments: []))
   }

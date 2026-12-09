@@ -14,22 +14,33 @@ func waitUntil(
   sourceLocation: SourceLocation = #_sourceLocation,
   _ condition: () async -> Bool
 ) async -> Bool {
+  await waited(until: what, sourceLocation: sourceLocation, condition) != nil
+}
+
+/// The same wait, and how long it lasted as `waitUntil` counts it: a stall of the runner is not
+/// waiting. `nil` when the state was never reached. For a test that holds a delay to a bound: the
+/// bound is the code's, not that of a runner frozen meanwhile (#490).
+func waited(
+  until what: String,
+  sourceLocation: SourceLocation = #_sourceLocation,
+  _ condition: () async -> Bool
+) async -> Duration? {
   let poll = Duration.milliseconds(10)
   let clock = ContinuousClock()
   var waited = Duration.zero
   while !(await condition()) {
     guard waited < .seconds(60) else {
       Issue.record("Never reached: \(what).", sourceLocation: sourceLocation)
-      return false
+      return nil
     }
     let asleep = clock.now
     do {
       try await Task.sleep(for: poll)
     } catch {
       Issue.record("Cancelled while waiting: \(what).", sourceLocation: sourceLocation)
-      return false
+      return nil
     }
     waited += min(clock.now - asleep, poll * 5)
   }
-  return true
+  return waited
 }

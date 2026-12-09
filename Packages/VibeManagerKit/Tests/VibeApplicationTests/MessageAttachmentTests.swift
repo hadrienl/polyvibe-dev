@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import UniformTypeIdentifiers
 
 @testable import VibeApplication
 

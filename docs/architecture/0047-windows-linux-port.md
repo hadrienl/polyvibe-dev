@@ -277,8 +277,8 @@ behaviour does not change.
   (`/Users/test/…`, no absolute path there), the others run `/bin/sh` (the hooks, #505), ask a
   login shell or wait for a file watcher. Outside the Mac, less the two tests that run a launch
   through `VibeTerminal`'s supervisor, back with #501; agy's SQLite and status-command tests, which
-  need the Mac's `SQLite3` and `plutil`; and on Linux seven Codex rollout tests that set a file's
-  birth time, which Linux does not let a program set. `InstalledAgentDiscoveryTests` finds the
+  need the Mac's `SQLite3` and `plutil`; and on Linux, then on Windows too (#490), seven Codex rollout
+  tests that set a file's birth time, which neither lets a program set. `InstalledAgentDiscoveryTests` finds the
   `claude` and `codex` the CI installed — in nvm's node on Linux, from the environment a desktop's
   menu hands an application; by `npm install -g` on Windows, `%APPDATA%\npm` taken out of `Path` —
   and reads their version through their `.cmd`. `BatchFileCommandLineTests` sends hostile arguments
@@ -600,3 +600,103 @@ directly for Windows; the latter shares the Narrator crash, whose cause is in sw
   #787's single-threaded-apartment fix; if not, no-go, and the swift-winui path needs that same fix.
 
 This is a recommendation; the decision, for each platform, is the user's.
+
+## Core tests required (#490)
+
+Every test target of the core — `VibeDomain`, `VibeApplication`, `VibeProcess`, `VibePersistence`,
+`VibeGit`, `VibeAgents`, `VibeEndpoints` — builds and runs on Windows and Linux, and each workflow
+has a required job for it; none is `continue-on-error`. `VibeDomainTests` and
+`VibeApplicationTests` are declared outside the Mac from now on, and run, with
+`VibeApplicationPortableTests`, in the job « VibeDomainTests, VibeApplicationTests », their text
+read from the catalogs `Scripts/compile-xcstrings.py` compiles. The Linux job installs zsh: a path
+dropped into a session is typed for it as for sh.
+
+- **Stability, at the cause:** three tests that failed now and then were fixed where the fault
+  was, never by a retry.
+  - Codex's rollout discovery took only a file created at or after the launch. Linux dates a file
+    with the kernel's coarse clock, up to a tick behind the one `Date()` reads, and Windows with
+    the system time, updated every 15.6 ms: a rollout written right after the launch could read as
+    older, and was never taken. Outside the Mac the floor is 50 ms earlier
+    (`CodexRolloutSessionDiscovery.fileClockLag`); on the Mac it is unchanged. Of the eleven Codex rollout
+    tests skipped on Windows for « depending on timing », the four that do not set a birth time
+    run again there; the seven that do are skipped as on Linux, swift-corelibs-foundation not
+    setting it on Windows either.
+  - `FollowConversation` listed the folders, then asked whether a file was still awaited. A
+    transcript the CLI wrote between the two was neither listed nor awaited any more, and was left
+    to the safety pass, 60 s later. It asks first now; a test makes the file appear right after
+    the listing. The test whose time limit was exceeded once on the Mac,
+    `announcedFileLookedForOften`, adds its file while the follow looks, and the safety pass is the
+    only wait that long in it: the same race, as far as its log tells.
+  - `FileChangeObserverTests` bounded the observer's delay to 2 s, the criterion of #486, but
+    counted the write itself, which an antivirus can hold, and the runner's freezes. The bound is
+    now measured from the end of the write, by a wait that does not count a stall (`waited(until:)`).
+- **Also found running them:** a `.inetloc` launches, and a `.zip`, `.tar` or `.gz` is previewed
+  but never opened, outside the Mac as on it (`FileTypeTable`). The test helper that reads a text in
+  a given language formats its numbers in that language, as on the Mac. The documents the tests
+  compare byte for byte with the code's text (`docs/archive-rules.md`, `docs/schemas/*.json`) are
+  checked out with line feeds everywhere (`.gitattributes`). A test that bounds a computation's
+  cost counts the thread's processor time, not the wall's (`threadTime`).
+- **Paths:** `LocalPath` (VibeDomain) says what an absolute path is where the application runs,
+  as `AgentPath` did for the agents: `/…` on the Mac and Linux, a drive's root or a share on
+  Windows, `~\` from the home there too. A session's folder, a template's and an account's, Open
+  Quickly, the files of a patch and a worktree's `gitdir` go through it; `AgentPath` and
+  `ConversationEntry` call it. On the Mac it is `hasPrefix("/")`, as before. The journal's
+  recognition of paths in commands (`ResourceRecognizer`) and of a remote's address
+  (`ResourceResolution`, which would read `C:\repo` as a host), the typing of dropped paths
+  (`ShellPath`, POSIX shells) and slash commands are left as they are: they read what a shell
+  writes, and the Windows terminal comes with #501. `WorktreeLocation.isInsideRepository` reads
+  the template's own syntax, `{repo}/…`, the same everywhere. An endpoint session's settings file
+  is replaced through `FileReplacement` (VibeApplication), the gateway's replacement moved there:
+  `replaceItemAt` is a fatal error on Windows.
+- **Ten green runs:** the ticket asked for ten consecutive green runs on `main`. `epic/winlinux`
+  reaches `main` only when the user decides it, so the ten runs are of the Windows and Linux
+  workflows on the head of the pull request (#716), each a re-run of the whole workflow, listed in
+  the pull request. The first count stopped on no test: an Ubuntu mirror listed a package whose
+  file it no longer served (« 404 Not Found »). Every Linux job now installs its packages through
+  `Scripts/ci/apt-install.sh`, which fetches the index again and tries again, three times at most,
+  when a package is missing, and stops at once on any other failure. `interface-proof.yml` (#491)
+  still calls apt directly.
+- **Duration:** every job of both workflows ends in less than 20 minutes without a cache of
+  `.build`; none was added.
+- **Tests skipped, and why.** Counted in `@Test` functions, a parameterised test once; a test that
+  only leaves out some of its checks on a platform is not counted. Every one runs on the Mac.
+  - Both platforms, by module:
+    - `VibePersistenceTests` (64): the suites of sounds, pictures and fonts, whose code is left out
+      of the build behind its ports until #509 and #510 (`ProjectIconTests` 23, `ThemeImportTests`
+      15, `GoogleThemeFontsTests` 7, `FileThemeImageStoreTests` 4, the audio decoder 3); the Mac
+      keychain (`EndpointStoreTests/keychain`, `KeychainBrowserGrantVaultTests` 3), whose place the
+      Credential Manager's and the Secret Service's suites take; TCC's witnesses (5), without a
+      subject there; the cross-checks against Apple's Compression (2); the generator of the Mac's
+      session fixture, off on the Mac too unless asked.
+    - `VibeAgentsTests`: the two integration suites that launch through `VibeTerminal`'s supervisor
+      (5, back with #501); agy's failures read from SQLite (10) and its status command, which needs
+      the Mac's `plutil` (4); Codex's hook trust against a real `codex` (2), looked for in three
+      POSIX folders where neither CI installs it; and the seven Codex rollout tests that order
+      rollouts by a birth time they set, which neither Linux (statx) nor swift-corelibs-foundation
+      on Windows lets a program set.
+  - Windows only:
+    - `VibeAgentsTests`, the list `Scripts/ci/windows-skipped-agents-tests.txt` with its reasons:
+      89 tests, from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
+      their folders as Windows does, through `hostPath`, and run; three others ask a login shell and
+      are counted there), `/bin/sh` run for real (22, until the hooks take another form in #505), a
+      login shell (7), a file watcher not armed yet (2), a file's index after it is written
+      again (1), the PowerShell mock agent (3). Outside the list: the followers of appended lines,
+      which wait for a source Windows does not arm yet (8), and the aside's answerer, whose CLI is a
+      `/bin/sh` script (5).
+    - `VibeProcessTests`: the POSIX suites, replaced by `WindowsProcessTests`; a signal, a
+      descriptor and a process group (3) have no counterpart there.
+    - `VibeDomainTests` and `VibeApplicationTests`, the list
+      `Scripts/ci/windows-skipped-application-tests.txt` with its reasons: how Windows writes a
+      folder (16: an account's folder, the sessions' grouping by folder, recent folders, Open
+      Quickly's paths, a worktree's main repository), which the windows that show them decide
+      (#493 and after); a patch's files as Codex's dialog prints them on the Mac (1, #505); the
+      bound of one second on the archive rules' bench, which costs 2.4 s of processor time on
+      Windows, Foundation's calendar being several times slower there (1, to be brought down
+      where the rules are shown). Outside
+      the list, the round trip of a dropped path through `/bin/sh` and `/bin/zsh`, which Windows
+      has not (1). Tests whose paths are only data write them as Windows does, through `hostPath`.
+    - `VibeApplicationPortableTests`: a symbolic link, which only an administrator or a developer
+      may make, and the executable bit (2).
+    - `VibePersistenceTests`: a store made unreadable by its mode, which no mode does there (1).
+  - Linux only: none beyond the above. `VibePersistenceTests` and `VibeGitTests` run as a user who
+    is not root, so that a mode refuses them.

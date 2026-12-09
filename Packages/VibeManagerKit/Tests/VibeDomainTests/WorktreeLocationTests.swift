@@ -37,7 +37,7 @@ struct WorktreeLocationTests {
     #expect(WorktreeLocation(template: "").warning == .empty)
     #expect(WorktreeLocation(template: "~/Worktrees/{project}").warning == .notDistinctive)
     #expect(WorktreeLocation(template: "worktrees/{branch}").warning == .notAbsolute)
-    #expect(WorktreeLocation(template: "/tmp/{ticket}").warning == nil)
+    #expect(WorktreeLocation(template: hostPath("/tmp/{ticket}")).warning == nil)
   }
 
   @Test("Resolving leaves the unknown variables in braces")
@@ -48,7 +48,8 @@ struct WorktreeLocationTests {
 
   @Test("A session's name as a folder's")
   func sessionFolder() {
-    #expect(WorktreeLocation.folderName(session: "Bandeau de mise à jour !") == "bandeau-de-mise-a-jour")
+    #expect(
+      WorktreeLocation.folderName(session: "Bandeau de mise à jour !") == "bandeau-de-mise-a-jour")
     #expect(WorktreeLocation.folderName(branch: "feat/432-x") == "feat-432-x")
   }
 

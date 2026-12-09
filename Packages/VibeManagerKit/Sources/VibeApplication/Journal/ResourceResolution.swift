@@ -109,7 +109,8 @@ public actor GitRepositoryIdentityResolver: RepositoryIdentityResolving {
     guard lines.count == 2 else { return nil }
     let top = lines[0]
     let common = CanonicalPath.of(
-      lines[1].hasPrefix("/") ? lines[1] : (path as NSString).appendingPathComponent(lines[1]))
+      LocalPath.isAbsolute(lines[1])
+        ? lines[1] : (path as NSString).appendingPathComponent(lines[1]))
     // The clone the worktrees hang from: the folder of its `.git`.
     let root =
       (common as NSString).lastPathComponent == ".git"

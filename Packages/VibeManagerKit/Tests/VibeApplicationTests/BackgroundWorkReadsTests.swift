@@ -89,7 +89,13 @@ struct BackgroundWorkReadsTests {
     // As long as the first, so that only the file itself tells them apart.
     let replacement = directory.appendingPathComponent("replacement.jsonl")
     try Data((#"{"started": "agent", "at": 2000}"# + "\n").utf8).write(to: replacement)
-    _ = try FileManager.default.replaceItemAt(file, withItemAt: replacement)
+    #if os(Windows)
+      // swift-corelibs-foundation has no `replaceItemAt` there: the same replacement, in two steps.
+      try FileManager.default.removeItem(at: file)
+      try FileManager.default.moveItem(at: replacement, to: file)
+    #else
+      _ = try FileManager.default.replaceItemAt(file, withItemAt: replacement)
+    #endif
 
     let started = await reads.backgroundWork(in: file, decoder: { counter.decoder() })
     #expect(started == [Date(timeIntervalSince1970: 2000)])

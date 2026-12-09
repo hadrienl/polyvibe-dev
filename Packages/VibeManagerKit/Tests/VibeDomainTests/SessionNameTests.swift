@@ -80,14 +80,14 @@ struct SessionDraftNameLengthTests {
   func typedNameTooLong() {
     let draft = SessionDraft(
       name: String(repeating: "a", count: SessionName.maximumLength + 1),
-      providerID: "claude-code", workingDirectoryPath: "/tmp")
+      providerID: "claude-code", workingDirectoryPath: hostPath("/tmp"))
     #expect(draft.validate() == [.nameTooLong])
   }
 
   @Test("A pasted line break is stored as a space, as a rename would store it")
   func createdNameIsNormalized() {
     let draft = SessionDraft(
-      name: " Fix\nthe\tlogin ", providerID: "claude-code", workingDirectoryPath: "/tmp")
+      name: " Fix\nthe\tlogin ", providerID: "claude-code", workingDirectoryPath: hostPath("/tmp"))
     #expect(draft.validate().isEmpty)
     #expect(draft.session().name == "Fix the login")
   }
@@ -97,7 +97,7 @@ struct SessionDraftNameLengthTests {
     let long = String(repeating: "word ", count: 40)
     let template = PromptTemplate(name: long, body: "Do it")
     let draft = SessionDraft(
-      providerID: "claude-code", workingDirectoryPath: "/tmp",
+      providerID: "claude-code", workingDirectoryPath: hostPath("/tmp"),
       templateFill: PromptTemplateFill(template: template))
     #expect(draft.effectiveName.count <= SessionName.maximumLength)
     #expect(!draft.effectiveName.isEmpty)

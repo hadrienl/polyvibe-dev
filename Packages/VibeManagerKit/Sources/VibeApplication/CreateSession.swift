@@ -221,7 +221,9 @@ public struct CreateSession: Sendable {
   ) async -> (issues: [SessionDraftIssue], plan: AgentLaunchPlan?) {
     var issues = draft.validate()
 
-    if checkingFolder, let path = draft.resolvedWorkingDirectoryPath, path.hasPrefix("/") {
+    if checkingFolder, let path = draft.resolvedWorkingDirectoryPath,
+      LocalPath.isAbsolute(path)
+    {
       switch await folders.inspect(path: path) {
       case .usable:
         break

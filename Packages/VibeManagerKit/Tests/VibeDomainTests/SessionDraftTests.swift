@@ -18,7 +18,7 @@ struct SessionDraftTests {
     let draft = SessionDraft(
       name: "   \n ",
       providerID: "claude-code",
-      workingDirectoryPath: "/tmp"
+      workingDirectoryPath: hostPath("/tmp")
     )
 
     #expect(draft.validate() == [.nameMissing])
@@ -29,7 +29,7 @@ struct SessionDraftTests {
     let draft = SessionDraft(
       name: "Refactor the webhook",
       providerID: "claude-code",
-      workingDirectoryPath: "/tmp"
+      workingDirectoryPath: hostPath("/tmp")
     )
 
     #expect(draft.validate().isEmpty)
@@ -40,7 +40,7 @@ struct SessionDraftTests {
     var draft = SessionDraft(
       name: "Refactor the webhook",
       providerID: "claude-code",
-      workingDirectoryPath: "/tmp"
+      workingDirectoryPath: hostPath("/tmp")
     )
     draft.appearance = SessionAppearance(symbolName: "", colorHex: "not-a-colour")
 
@@ -104,7 +104,7 @@ struct SessionDraftTests {
       name: "  Refactor the webhook  ",
       initialPrompt: "Split the signature check out.",
       providerID: "claude-code",
-      workingDirectoryPath: "/tmp"
+      workingDirectoryPath: hostPath("/tmp")
     )
 
     let session = draft.session()
@@ -114,7 +114,7 @@ struct SessionDraftTests {
     #expect(session.agent?.providerID == "claude-code")
     // No model chosen means no model stored — never a sentinel that would reach `--model`.
     #expect(session.agent?.modelID == nil)
-    #expect(session.repositories.map(\.path) == ["/tmp"])
+    #expect(session.repositories.map(\.path) == [hostPath("/tmp")])
     try session.validate()
   }
 
@@ -147,7 +147,7 @@ struct TemplateDraftTests {
     fill.setValue(url, for: "url")
     return SessionDraft(
       name: "Review", initialPrompt: "ignored", providerID: "claude-code",
-      workingDirectoryPath: "/tmp", templateFill: fill)
+      workingDirectoryPath: hostPath("/tmp"), templateFill: fill)
   }
 
   @Test("An empty required field is a problem of its own")
@@ -172,7 +172,7 @@ struct TemplateDraftTests {
   func controlCharactersInFreePrompt() {
     let draft = SessionDraft(
       name: "S", initialPrompt: "colour \u{1B}[31m", providerID: "claude-code",
-      workingDirectoryPath: "/tmp")
+      workingDirectoryPath: hostPath("/tmp"))
     #expect(draft.validate() == [.promptControlCharacters])
   }
 }
@@ -183,7 +183,7 @@ struct FreePromptLineBreakTests {
   func carriageReturnsAreLineBreaks() {
     let draft = SessionDraft(
       name: "S", initialPrompt: "one\r\ntwo\rthree", providerID: "claude-code",
-      workingDirectoryPath: "/tmp")
+      workingDirectoryPath: hostPath("/tmp"))
     #expect(draft.validate().isEmpty)
     #expect(draft.session().initialPrompt == "one\ntwo\nthree")
   }
@@ -194,7 +194,8 @@ struct SuggestedNameTests {
   @Test("The first line of the prompt, without its margins")
   func firstLineOfThePrompt() {
     let draft = SessionDraft(
-      initialPrompt: "\n   Fix the scroll  \nthen the tests", workingDirectoryPath: "/work/app")
+      initialPrompt: "\n   Fix the scroll  \nthen the tests",
+      workingDirectoryPath: hostPath("/work/app"))
     #expect(draft.suggestedName == "Fix the scroll")
     #expect(draft.effectiveName == "Fix the scroll")
   }

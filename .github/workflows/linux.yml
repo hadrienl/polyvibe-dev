@@ -39,9 +39,7 @@ jobs:
       # GTK 4, WebKitGTK 6.0 and libsecret: the interface (#491), the web view (#506) and the
       # secrets (#488) link against them.
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -66,9 +64,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends python3 libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -92,6 +88,33 @@ jobs:
           VIBE_EXPECTED_LANGUAGE: en
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeLocalizationCompatTests
 
+  # VibeDomain's and VibeApplication's tests (#490): the rules and the use cases, with their text
+  # read from the catalogs in English and in French. zsh: a dropped path is typed for it as for sh.
+  application-tests:
+    name: VibeDomainTests, VibeApplicationTests
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: Scripts/ci/apt-install.sh python3 zsh git libsecret-1-dev pkg-config
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Compile the string catalogs
+        run: |
+          bin_path="$(swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
+          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDomainTests|VibeApplicationTests|VibeApplicationPortableTests'
+
   # VibeProcess's tests (#485): child processes, their groups, output bounds and timeouts.
   process-tests:
     name: VibeProcessTests
@@ -106,9 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -138,8 +159,7 @@ jobs:
       - name: Claude Code and Codex in nvm
         shell: bash
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends curl ca-certificates git xz-utils libsecret-1-dev pkg-config
+          Scripts/ci/apt-install.sh curl ca-certificates git xz-utils libsecret-1-dev pkg-config
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
           curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
@@ -183,7 +203,8 @@ jobs:
           name: agent-transcripts-linux
           path: ${{ runner.temp }}/transcripts
 
-  # VibeGit's tests (#486): Git run on real repositories, and inotify watching their folders.
+  # VibeGit's tests (#486): Git run on real repositories, and inotify watching their folders; by a
+  # user who is not root, whom a closed folder refuses (#490).
   git-tests:
     name: VibeGitTests
     runs-on: ubuntu-24.04
@@ -195,18 +216,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
+      - name: A user who is not root
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
+          useradd --create-home tester
+          chown -R tester "$GITHUB_WORKSPACE"
       - name: Resolve
         working-directory: Packages/VibeManagerKit
-        run: swift package resolve --force-resolved-versions
+        run: runuser -u tester -- swift package resolve --force-resolved-versions
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
-        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+        run: runuser -u tester -- swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeGitTests
+        run: runuser -u tester -- swift test --skip-build --force-resolved-versions --build-system native --filter VibeGitTests
 
   # VibeEndpoints' tests (#489), then the gateway as a user meets it: `vibe-gateway` built as an
   # executable and started for real, the system's curl receiving its stream, a connection by the
@@ -221,9 +244,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends curl python3 libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh curl python3 libsecret-1-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -255,9 +276,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libsecret-1-dev pkg-config gnome-keyring dbus-daemon procps unzip python3
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config gnome-keyring dbus-daemon procps unzip python3
       - name: A user who is not root
         run: |
           useradd --create-home tester

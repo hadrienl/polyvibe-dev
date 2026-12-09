@@ -672,6 +672,11 @@ public actor FollowConversation {
     }
     let conversations = following.session.conversationAgents
     let lastHint = await hint(following.session.id)
+    // Asked before the folders are listed (#490): a file the CLI writes between the two is then
+    // either listed now or still awaited, so looked for again soon. Asked after, it would be no
+    // longer awaited and not listed either, left to the safety pass.
+    let lastReporter = following.chapters.last?.reporter
+    let stillAwaited = lastReporter?.awaitsFile(named: lastHint) == true
     for index in following.chapters.indices {
       guard let reporter = following.chapters[index].reporter, index < conversations.count
       else { continue }
@@ -687,10 +692,8 @@ public actor FollowConversation {
     }
     // A conversation not written yet, or a file its hooks named and its CLI has yet to write —
     // the new transcript of a `/clear`.
-    let lastReporter = following.chapters.last?.reporter
     following.awaitsFile =
-      following.chapters.contains { $0.reporter != nil && $0.readings.isEmpty }
-      || lastReporter?.awaitsFile(named: lastHint) == true
+      following.chapters.contains { $0.reporter != nil && $0.readings.isEmpty } || stillAwaited
   }
 
   /// - Parameter position: where a reading put aside stopped, to go on from there (#249).

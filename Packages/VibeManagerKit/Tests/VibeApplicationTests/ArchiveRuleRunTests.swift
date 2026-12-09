@@ -21,18 +21,23 @@ private func stored(_ text: String, activatedAt: Date, state: StoredArchiveRule.
 struct ArchiveRuleSchedulerTests {
   let calendar = parisCalendar()
   let start = paris("2026-10-21 12:00")
-  let friday = #"rule "Vertes" archive done sessions where badge.color = #1E7F4D on weekly friday at 18:00"#
+  let friday =
+    #"rule "Vertes" archive done sessions where badge.color = #1E7F4D on weekly friday at 18:00"#
 
   @Test("On time, then nothing until the next time")
   func onTime() {
     let rule = stored(friday, activatedAt: start)
-    #expect(ArchiveRuleScheduler.decision(for: rule, now: paris("2026-10-23 17:59"), calendar: calendar) == .none)
+    #expect(
+      ArchiveRuleScheduler.decision(for: rule, now: paris("2026-10-23 17:59"), calendar: calendar)
+        == .none)
     #expect(
       ArchiveRuleScheduler.decision(for: rule, now: paris("2026-10-23 18:00"), calendar: calendar)
         == .run(due: paris("2026-10-23 18:00"), isCatchUp: false))
     var handled = rule
     handled.lastHandled = paris("2026-10-23 18:00")
-    #expect(ArchiveRuleScheduler.decision(for: handled, now: paris("2026-10-29 09:00"), calendar: calendar) == .none)
+    #expect(
+      ArchiveRuleScheduler.decision(
+        for: handled, now: paris("2026-10-29 09:00"), calendar: calendar) == .none)
   }
 
   @Test("A rule kept before the summary was asked about summarizes; one that said no does not")
@@ -63,13 +68,20 @@ struct ArchiveRuleSchedulerTests {
   @Test("A paused rule, or one that no longer reads, never runs")
   func pausedAndUnreadable() {
     let now = paris("2026-10-23 18:00")
-    #expect(ArchiveRuleScheduler.decision(for: stored(friday, activatedAt: start, state: .paused), now: now, calendar: calendar) == .none)
-    #expect(ArchiveRuleScheduler.decision(for: stored("rule \"x\" archive", activatedAt: start), now: now, calendar: calendar) == .none)
+    #expect(
+      ArchiveRuleScheduler.decision(
+        for: stored(friday, activatedAt: start, state: .paused), now: now, calendar: calendar)
+        == .none)
+    #expect(
+      ArchiveRuleScheduler.decision(
+        for: stored("rule \"x\" archive", activatedAt: start), now: now, calendar: calendar)
+        == .none)
   }
 
   @Test("Two copies of the application claim the same time once")
   func claimedOnce() async throws {
-    let store = InMemoryArchiveRuleStore(ArchiveRuleSet(rules: [stored(friday, activatedAt: start)]))
+    let store = InMemoryArchiveRuleStore(
+      ArchiveRuleSet(rules: [stored(friday, activatedAt: start)]))
     let clock = StepClock(date: paris("2026-10-23 18:00"))
     let first = ArchiveRuleScheduler(store: store, clock: clock, calendar: { parisCalendar() })
     let second = ArchiveRuleScheduler(store: store, clock: clock, calendar: { parisCalendar() })
@@ -105,7 +117,9 @@ struct ArchiveRuleBenchTests {
   @Test("Red on the 15th at 18:00, green on Fridays at 18:00, and nothing else")
   func objectiveTimeline() throws {
     let red = BenchSession.done("Red", at: paris("2026-10-20 10:00")) { $0.colorHex = "#B42318" }
-    let brick = BenchSession.done("Brick", at: paris("2026-10-20 10:00")) { $0.colorHex = "#9B2C1F" }
+    let brick = BenchSession.done("Brick", at: paris("2026-10-20 10:00")) {
+      $0.colorHex = "#9B2C1F"
+    }
     let redRunning = BenchSession.done("Red running", at: paris("2026-10-20 10:00")) {
       $0.colorHex = "#B42318"
       $0.runningUntil = paris("2026-11-16 09:00")
@@ -132,7 +146,9 @@ struct ArchiveRuleBenchTests {
     greenUnarchived.move(to: .archived, at: paris("2026-10-15 10:00"))
     greenUnarchived.move(to: .done, at: paris("2026-10-20 10:00"), cause: .unarchive)
 
-    let sessions = [red, brick, redRunning, redIcon, redLater, greenBefore, greenAfter, greenUnarchived]
+    let sessions = [
+      red, brick, redRunning, redIcon, redLater, greenBefore, greenAfter, greenUnarchived,
+    ]
     let outcome = ArchiveRuleBench.run(
       try objective(), sessions: sessions, from: start, through: end, calendar: calendar)
 
@@ -150,7 +166,9 @@ struct ArchiveRuleBenchTests {
 
   @Test("The Mac off over the holidays: one catch-up when it comes back")
   func offPeriod() throws {
-    let green = BenchSession.done("Green", at: paris("2026-12-20 10:00")) { $0.colorHex = "#1E7F4D" }
+    let green = BenchSession.done("Green", at: paris("2026-12-20 10:00")) {
+      $0.colorHex = "#1E7F4D"
+    }
     let off = BenchOffPeriod(
       interval: DateInterval(start: paris("2026-12-24 12:00"), end: paris("2027-01-04 09:00")))
     let outcome = ArchiveRuleBench.run(
@@ -218,12 +236,12 @@ struct ArchiveRuleBenchTests {
   func fast() throws {
     let document = try ArchiveRuleParser.parse(objectiveRules + "\n" + richRules)
     let sessions = ArchiveBenchCases.make(for: document, start: start, calendar: calendar)
-    let clock = ContinuousClock()
-    let elapsed = clock.measure {
+    // The thread's own time: a runner busy with the other suites does not count (#490).
+    let elapsed = threadTime {
       _ = ArchiveRuleBench.run(
         document, sessions: sessions, from: start, through: paris("2027-10-21 12:00"),
         calendar: calendar)
     }
-    #expect(elapsed < .seconds(1))
+    #expect(elapsed < .seconds(1), "\(elapsed)")
   }
 }

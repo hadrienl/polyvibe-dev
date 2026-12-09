@@ -1,0 +1,4 @@
+# Documents the tests compare, byte for byte, with the text the code gives (#490): checked out with
+# the code's line feeds everywhere, a Windows runner's Git otherwise writing CRLF.
+docs/archive-rules.md text eol=lf
+docs/schemas/*.json text eol=lf

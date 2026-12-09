@@ -362,12 +362,8 @@ extension EndpointAgentProvider: AgentLaunchPreparing {
       #if canImport(Darwin)
         _ = try FileManager.default.replaceItemAt(file, withItemAt: temporary)
       #else
-        // Foundation outside the Mac replaces only a file that exists (#487).
-        if FileManager.default.fileExists(atPath: file.path) {
-          _ = try FileManager.default.replaceItemAt(file, withItemAt: temporary)
-        } else {
-          try FileManager.default.moveItem(at: temporary, to: file)
-        }
+        // swift-corelibs-foundation's `replaceItemAt` is a fatal error on Windows (#490).
+        try FileReplacement.replace(file, with: temporary)
       #endif
       value = file.path
     }

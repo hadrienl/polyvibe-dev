@@ -369,7 +369,8 @@ struct PromptTemplateFolderTests {
   @Test(
     "A folder is an absolute path, or one in the home folder",
     arguments: [
-      ("/Users/me/api", true), ("~/Projects/api", true), ("~", true), ("Projects/api", false),
+      (hostPath("/Users/me/api"), true), ("~/Projects/api", true), ("~", true),
+      ("Projects/api", false),
       ("  ", true),
     ])
   func folderShape(_ path: String, _ valid: Bool) {

@@ -70,6 +70,9 @@ public enum FileTypeTable {
       ], .text, document: true)
     // Text the Mac shows but does not hand to an application.
     add(["css", "toml", "ini", "cfg", "strings"], .text)
+    // Archives: a preview shows what they hold, as Quick Look does; none is handed to its
+    // application, which would unpack it (#490). Windows previews only what this table lists.
+    add(["zip", "tar", "gz"], .other)
     // Office documents.
     add(
       [
@@ -83,7 +86,8 @@ public enum FileTypeTable {
       ], .text, document: true, launches: true)
     // Programs, installers and shortcuts the Mac knows.
     add(
-      ["exe", "url", "webloc", "fileloc", "pkg", "mpkg", "shortcut", "app", "jar"], .other,
+      ["exe", "url", "webloc", "inetloc", "fileloc", "pkg", "mpkg", "shortcut", "app", "jar"],
+      .other,
       launches: true)
     // What Windows or Linux would run, install or hand to a program that runs it, and the Mac takes
     // for data. Windows previews only what this table lists besides (`AttachmentOpening`), so a
