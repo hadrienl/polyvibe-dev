@@ -624,7 +624,7 @@ cause, and fixes what can be fixed in the application.
 - **The package** carries `LISEZMOI.txt`: three steps, the double-click included. The Windows App
   Runtime 1.5 is installed at the first launch when its package is missing, silently
   (`WindowsAppRuntimeInstaller.exe --quiet`, no window, before WinUI starts): the runner has no
-  runtime, and its first launch installed it in 7.2 – 7.6 s, exit code 0. swift-winui would
+  runtime, and its first launch installed it in 5.9 – 7.6 s, exit code 0. swift-winui would
   otherwise run the same installer itself, in a console window.
 
 **Causes, measured** (Windows runner, run 48264648038, before; Linux runner, same run):
@@ -658,40 +658,49 @@ by the height added, and the newest messages shown when a session opens; « New 
 session at the top and opens it; Terminal and Browser open a panel that says the proof has
 neither; Send adds the message at the end. Linux runs the same window code.
 
+Two runs of the fixed window, 48287849236 and 48293654312, on two runner machines of the same kind:
+the same unpaged window chose a session in 1.48 s on the first and 1.01 s on the second, so a
+range below spans both. In the first, the driver had loaded three pages (200 messages) before it
+resized and toggled the panel; from the second on it does so last, so those two lines come from
+the second run alone, with 50 messages laid out.
+
 | Windows runner (no GPU), 500 sessions | Before, 1,000 messages | After, paged | After, unpaged |
 |---|---|---|---|
-| A character typed | 1.69 – 1.71 s | 1 – 2 ms | 1 – 2 ms |
-| A session chosen | 1.69 – 1.72 s | 81 – 84 ms | 1.48 s |
-| A resize step (10 px) | 1.72 – 1.74 s | 0.70 – 0.73 s | 1.94 s |
-| Process start to first frame | 4.1 – 4.4 s | 2.5 – 2.7 s (10.1 s at the launch that installed the runtime) | 6.4 s |
-| 50 older messages | — | 0.24 s (95th percentile 0.32 s) | — |
-| Panel shown or hidden | — | 0.30 s | 1.50 s |
-| New session | — | 0.79 – 0.82 s | 2.23 s |
-| Scrolling, frames over 25 ms | 2 – 7 of ~250 | 3 – 5 of ~250 | 2 of 253 |
+| A character typed | 1.69 – 1.71 s | 1 – 2 ms | 1 – 3 ms |
+| A session chosen | 1.69 – 1.72 s | 53 – 84 ms | 1.01 – 1.48 s |
+| A resize step (10 px), until the size is reached | 1.72 – 1.74 s | 0.36 s | 1.31 s |
+| … of which WinUI handling `WM_SIZE` | — | 0.27 s | 1.02 s |
+| Process start to first frame | 4.1 – 4.4 s | 1.9 – 2.7 s (8.2 – 10.1 s at the launch that installed the runtime) | 3.1 – 6.4 s |
+| 50 older messages | — | 0.15 – 0.24 s | — |
+| Panel shown or hidden | — | 0.06 s | 1.02 s |
+| New session | — | 0.59 – 0.82 s | 1.51 – 2.23 s |
+| Scrolling, frames over 25 ms | 2 – 7 of ~250 | 3 – 5 of ~250, then 47 – 55 of ~205 | 2 of 253, then 49 of 207 |
 
 Paged, the rows laid out: none for a character; 300 message rows and no session row for a session
-chosen; 1,200 message rows and 2,000 session rows (four passes over the 500) for a resize step;
-1,508 session rows for a new session. Runs 48264648038 (before) and 48287849236 (after), artifact
-`proof-windows`; Windows Server 2025 Datacenter, AMD EPYC 9V74, « Microsoft Hyper-V Video »,
-1,024 × 768 at 100 %.
+chosen; 300 message rows and 2,000 session rows (four passes over the 500) for a resize step;
+1,508 session rows for a new session. With 50 sessions instead of 500, a resize step takes 0.09 s
+(`WM_SIZE` 73 ms, 200 session rows): the sidebar is most of what a resize costs. Scrolling differs
+between the two runs as much paged as unpaged: the runner, not the paging. Run 48264648038
+(before), artifact `proof-windows`; Windows Server 2025 Datacenter, AMD EPYC 9V74, « Microsoft
+Hyper-V Video », 1,024 × 768 at 100 %.
 
 | Linux runner (X11, llvmpipe), 500 sessions | Before, 1,000 messages | After, paged | After, unpaged |
 |---|---|---|---|
-| A character typed | 1.36 – 1.39 s | 4 ms | 4 ms |
-| A session chosen | 1.36 – 1.39 s | 0.10 – 0.11 s | 1.87 s |
-| A resize step (10 px) | not measured (step under GTK's frame) | 0.90 – 0.91 s | 3.16 s |
-| Process start to first frame | 6.4 – 7.2 s | 1.2 – 1.9 s | 6.2 s |
+| A character typed | 1.36 – 1.39 s | 4 – 5 ms | 4 – 5 ms |
+| A session chosen | 1.36 – 1.39 s | 0.10 – 0.18 s | 1.87 – 3.27 s |
+| A resize step (10 px) | not measured (step under GTK's frame) | 0.90 – 0.95 s | 3.16 – 5.56 s |
+| Process start to first frame | 6.4 – 7.2 s | 1.2 – 3.3 s | 6.2 – 12.1 s |
 
-Under Wayland (Weston headless) a resize step went from 3.0 s to 0.83 s. Runs 48264648038 and
-48287849236, artifact `proof-linux`; AMD EPYC 9V74, GTK 4.14, no GPU.
+Under Wayland (Weston headless) a resize step went from 3.0 s to 0.83 – 0.86 s. Runs 48264648038,
+48287849236 and 48293654312, artifact `proof-linux`; AMD EPYC 9V74, GTK 4.14, no GPU.
 
 **What paging does not fix:**
 
-- **A resize lays out every row of the window, four times.** SwiftCrossUI has no lazy stack and
-  lays the window out at each size; with 500 sessions in the sidebar a resize step holds the
-  window 0.7 s on the Windows runner: a live resize still stutters. The sidebar's rows are most of
-  it (2,000 of 3,200 rows); a sidebar paged too, or a lazy list in SwiftCrossUI, would be needed.
-  No upstream issue asks for a lazy stack.
+- **A resize lays out every row of the window, several times.** SwiftCrossUI has no lazy stack
+  and lays the window out at each size; with 500 sessions in the sidebar a resize step holds the
+  window 0.36 s on the Windows runner (0.9 s on Linux's): a live resize still stutters. The
+  sidebar's rows are most of it — 0.09 s with 50 sessions; a sidebar paged too, or a lazy list in
+  SwiftCrossUI, would be needed. No upstream issue asks for a lazy stack.
 - **Narrator:** the UI Automation walk still kills the window (`0xC0000005`), #787.
 - The two WinUIBackend defects above are worked around in the application; neither is reported
   upstream.
