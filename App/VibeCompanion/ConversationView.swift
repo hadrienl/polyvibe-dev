@@ -431,13 +431,15 @@ struct ConversationView: View {
               HStack(spacing: 4) {
                 Image(systemName: Self.symbol(of: file.name))
                 Text(verbatim: file.name).lineLimit(1)
-                Button("Remove", systemImage: "xmark.circle.fill") {
-                  files.removeAll { $0.id == file.id }
-                  OutgoingFiles.discard([file])
+                // Not while it goes: the sending is cancelled below, all files at once.
+                if !isSendingFiles {
+                  Button("Remove", systemImage: "xmark.circle.fill") {
+                    files.removeAll { $0.id == file.id }
+                    OutgoingFiles.discard([file])
+                  }
+                  .labelStyle(.iconOnly)
+                  .foregroundStyle(.secondary)
                 }
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
-                .disabled(isSendingFiles)
               }
               .font(.caption)
               .padding(.horizontal, 10)
@@ -677,12 +679,17 @@ struct ConversationView: View {
         Text(progress, format: .percent.precision(.fractionLength(0)))
           .font(.caption.monospacedDigit())
       }
-      Button("Cancel Sending", systemImage: "xmark.circle.fill") {
+      Button {
         channel.cancelUpload(for: sessionID)
+      } label: {
+        // The whole 44 points can be touched: a frame around the button would only place it.
+        Image(systemName: "xmark.circle.fill")
+          .font(.title3)
+          .frame(width: 44, height: 44)
+          .contentShape(.rect)
       }
-      .labelStyle(.iconOnly)
       .foregroundStyle(.secondary)
-      .frame(minWidth: 44, minHeight: 44)
+      .accessibilityLabel("Cancel Sending")
     }
     .padding(.horizontal, 16)
   }
