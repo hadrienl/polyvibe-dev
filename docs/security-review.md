@@ -208,8 +208,8 @@ microphone being taken away — a call, a headset disconnected, the audio reconf
 for it the first time (`NSMicrophoneUsageDescription`). It records from the phone's microphone or a
 Bluetooth headset's. The audio session's previous category is restored once it closes.
 `NSSpeechRecognitionUsageDescription` is declared too, in case iOS asks for speech recognition
-before `SpeechTranscriber` runs; the application itself only asks for the microphone. What it hears
-goes to iOS's own speech recognition, `SpeechAnalyzer` with `SpeechTranscriber`, which runs on the
+before `DictationTranscriber` runs; the application itself only asks for the microphone. What it hears
+goes to iOS's own speech recognition, `SpeechAnalyzer` with `DictationTranscriber`, which runs on the
 phone: the application records nothing to disk and sends no audio, to the Mac or anywhere else. The
 language's model is installed by iOS (`AssetInventory`), not by the application, and cancelling the
 dictation cancels its download; the locales the application reserved for earlier dictations are

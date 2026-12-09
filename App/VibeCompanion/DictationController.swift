@@ -103,7 +103,7 @@ final class DictationController {
           self?.hear(text, isFinal: isFinal, attempt: attempt)
         },
         level: { [weak self] level in
-          guard let self, self.state.attempt == attempt else { return }
+          guard let self, self.state.attempt == attempt, self.phase == .listening else { return }
           self.level = level
         },
         interrupted: { [weak self] in self?.interrupted(attempt) },
@@ -174,11 +174,11 @@ final class DictationController {
   }
 }
 
-/// iOS's speech recognition on the device (`SpeechAnalyzer`, `SpeechTranscriber`), fed by the
+/// iOS's speech recognition on the device (`SpeechAnalyzer`, `DictationTranscriber`), fed by the
 /// microphone. The audio never leaves the phone: only the text reaches the draft.
 @MainActor
 private final class SpeechRecognition {
-  private let transcriber: SpeechTranscriber
+  private let transcriber: DictationTranscriber
   private let analyzer: SpeechAnalyzer
   private let format: AVAudioFormat
   private let audio = AVAudioEngine()
@@ -196,7 +196,7 @@ private final class SpeechRecognition {
   /// reconfigured.
   private var observers: [any NSObjectProtocol] = []
 
-  private init(transcriber: SpeechTranscriber, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
+  private init(transcriber: DictationTranscriber, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
     self.transcriber = transcriber
     self.analyzer = analyzer
     self.format = format
@@ -224,18 +224,17 @@ private final class SpeechRecognition {
   static func prepare(downloading: @escaping @MainActor (Double) -> Void) async throws
     -> SpeechRecognition
   {
-    guard SpeechTranscriber.isAvailable else {
-      throw CompanionDictation.Problem.deviceUnsupported
-    }
     let preferred = Locale.preferredLanguages.map(Locale.init(identifier:))
     guard
       let locale = DictationLanguage.choose(
-        preferred: preferred, supported: await SpeechTranscriber.supportedLocales)
+        preferred: preferred, supported: await DictationTranscriber.supportedLocales)
     else { throw CompanionDictation.Problem.unsupportedLanguage }
     try await reserve(locale)
-    let transcriber = SpeechTranscriber(
-      locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults],
-      attributeOptions: [])
+    // The keyboard's dictation, made to show words as they are said, rather than
+    // `SpeechTranscriber`'s long transcription, whose first words came seconds late (#701).
+    let transcriber = DictationTranscriber(
+      locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
+      reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [])
     try await install(transcriber, downloading: downloading)
     guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
     else { throw CompanionDictation.Problem.failed }
@@ -266,7 +265,7 @@ private final class SpeechRecognition {
 
   /// Installs the transcriber's model when the device does not have it, its progress said.
   private static func install(
-    _ transcriber: SpeechTranscriber, downloading: @escaping @MainActor (Double) -> Void
+    _ transcriber: DictationTranscriber, downloading: @escaping @MainActor (Double) -> Void
   ) async throws {
     let installation: AssetInstallationRequest?
     do {
@@ -311,7 +310,9 @@ private final class SpeechRecognition {
     previousSession = (session.category, session.mode, session.categoryOptions)
     do {
       // A Bluetooth headset's microphone, when one is worn.
-      try session.setCategory(.record, mode: .measurement, options: [.allowBluetoothHFP])
+      // The default mode, its gain adjusted to the voice: `.measurement` leaves it quiet, which
+      // the recognition hears late.
+      try session.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
       try session.setActive(true, options: .notifyOthersOnDeactivation)
     } catch {
       deactivate()
@@ -459,7 +460,7 @@ private final class SpeechRecognition {
   }
 }
 
-/// How loud a buffer of the microphone is, from 0 (silence, -50 dB and below) to 1 (0 dB): its
+/// How loud a buffer of the microphone is, from 0 (silence, -60 dB and below) to 1 (-10 dB): its
 /// first channel's root mean square, on a scale of decibels, as the ear hears.
 private nonisolated func loudness(of buffer: AVAudioPCMBuffer) -> Float? {
   guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
@@ -468,7 +469,7 @@ private nonisolated func loudness(of buffer: AVAudioPCMBuffer) -> Float? {
   for index in 0..<count { sum += samples[index] * samples[index] }
   let rms = (sum / Float(count)).squareRoot()
   let decibels = 20 * log10(max(rms, 1e-7))
-  return min(1, max(0, (decibels + 50) / 50))
+  return min(1, max(0, (decibels + 60) / 50))
 }
 
 /// The microphone's buffers in the format the recognition reads. Used on the audio thread alone.

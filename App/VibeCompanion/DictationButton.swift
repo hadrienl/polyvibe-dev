@@ -61,7 +61,8 @@ struct DictationButton: View {
     let level = CGFloat(dictation.level)
     return Circle()
       .fill(.red.opacity(0.18 + 0.32 * level))
-      .scaleEffect(reduceMotion ? 1.25 : 1.1 + 0.6 * level)
+      // Within the composer's spacing, over neither the field nor the send button.
+      .scaleEffect(reduceMotion ? 1.2 : 1.05 + 0.3 * level)
       .animation(.easeOut(duration: 0.12), value: dictation.level)
       .allowsHitTesting(false)
       .accessibilityHidden(true)
