@@ -10,7 +10,7 @@ extension View {
     of session: RemoteSession, choose: @escaping (RemoteTaskStatus) -> Void
   ) -> some View {
     // An edge's first action is the one at that edge: the leading one's leftmost, the trailing
-    // one's rightmost.
+    // one's rightmost, so the columns after are given from the right.
     swipeActions(edge: .leading, allowsFullSwipe: false) {
       ForEach(session.status.previous, id: \.self) { status in
         StatusSwipeButton(status: status) { choose(status) }

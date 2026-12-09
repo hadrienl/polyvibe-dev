@@ -113,21 +113,6 @@ extension RemoteTaskStatus {
   var buttonTitle: LocalizedStringKey {
     self == .archived ? "Archive" : label
   }
-
-  /// The four columns of the Mac's sidebar.
-  static let columns: [RemoteTaskStatus] = [.todo, .doing, .waiting, .done]
-
-  /// What a swipe offers, in the columns' order as they read from left to right (#729): the
-  /// columns before, and after — archiving from Terminé alone, as on the Mac.
-  var previous: [RemoteTaskStatus] {
-    guard let index = Self.columns.firstIndex(of: self) else { return [.done] }
-    return Array(Self.columns[..<index])
-  }
-
-  var next: [RemoteTaskStatus] {
-    guard let index = Self.columns.firstIndex(of: self) else { return [] }
-    return Array(Self.columns[(index + 1)...]) + (self == .done ? [.archived] : [])
-  }
 }
 
 extension RemoteSession {
