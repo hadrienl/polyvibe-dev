@@ -4,6 +4,24 @@ import VibeDomain
 public enum AgentResumeRequest: Hashable, Sendable {
   case none
   case identifier(String)
+  /// The conversation is resumed on a copy, under an identifier of its own, and the original is
+  /// left as it was (#693): one started in the agent's own CLI, which the user may go back to.
+  case copy(String)
+
+  /// The conversation resumed, in place or on a copy.
+  public var conversationIdentifier: String? {
+    switch self {
+    case .none: nil
+    case .identifier(let identifier), .copy(let identifier): identifier
+    }
+  }
+
+  /// How a stored conversation is resumed: on a copy while it is still another tool's.
+  public static func resuming(_ identifier: String, of agent: SessionAgentConfiguration)
+    -> AgentResumeRequest
+  {
+    agent.resumesOnCopy ? .copy(identifier) : .identifier(identifier)
+  }
 }
 
 public struct AgentLaunchRequest: Hashable, Sendable {

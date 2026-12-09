@@ -91,6 +91,12 @@ public struct RecordAgentResumeIdentifier: Sendable {
       else { return }
       // Decided again on the copy the write is made on: a switch may have landed in between.
       guard isStillLaunched(on: session) else { return }
+      // The conversation left behind stays known as this session's (#693).
+      if let former = agent.resumeIdentifier, !former.isEmpty, former != identifier,
+        !agent.formerResumeIdentifiers.contains(former)
+      {
+        agent.formerResumeIdentifiers.append(former)
+      }
       agent.resumeIdentifier = identifier
       agent.harnessID = harnessID
       session.agent = agent

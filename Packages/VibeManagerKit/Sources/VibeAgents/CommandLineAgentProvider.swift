@@ -292,7 +292,7 @@ public enum AgentLaunchValidation {
     switch resume {
     case .none:
       return
-    case .identifier(let identifier):
+    case .identifier(let identifier), .copy(let identifier):
       guard descriptor.capabilities.supportsResume else {
         throw AgentLaunchError.resumeUnsupported
       }

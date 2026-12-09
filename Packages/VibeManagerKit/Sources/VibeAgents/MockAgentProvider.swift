@@ -174,7 +174,7 @@ public struct MockAgentProvider: AgentProvider {
     if let modelID = request.modelID {
       arguments.append(contentsOf: ["--model", modelID])
     }
-    if case .identifier(let identifier) = request.resume {
+    if let identifier = request.resume.conversationIdentifier {
       arguments.append(contentsOf: ["--resume", identifier])
     }
     if case .argument = delivery, let prompt = request.initialPrompt {

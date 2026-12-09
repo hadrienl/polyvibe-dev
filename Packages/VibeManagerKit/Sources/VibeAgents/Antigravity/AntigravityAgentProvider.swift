@@ -120,6 +120,9 @@ public struct AntigravityArgumentBuilder: CommandLineAgentArgumentBuilder {
         arguments += ["--add-dir", path]
       }
     }
+    // agy cannot copy a conversation, and resuming it in place would change it in the tool it
+    // was started in (#693).
+    if case .copy = request.resume { throw AgentLaunchError.resumeUnsupported }
     if case .identifier(let identifier) = request.resume {
       guard let uuid = UUID(uuidString: identifier.trimmingCharacters(in: .whitespacesAndNewlines))
       else { throw AgentLaunchError.missingResumeIdentifier }

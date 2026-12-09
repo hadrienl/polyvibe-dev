@@ -178,16 +178,53 @@ public struct SessionAgentConfiguration: Hashable, Codable, Sendable {
   /// The reasoning effort the application last gave the agent (#411), passed again at each launch.
   /// `nil` is the agent's own default, as for the model: nothing is passed.
   public var effort: String?
+  /// The conversation of the agent's own CLI this session was made from (#693), kept for good.
+  ///
+  /// That conversation belongs to the tool it was started in, and stays as it was there: it is
+  /// resumed on a copy, never in place. As long as `resumeIdentifier` still names it, the next
+  /// launch makes that copy; once the copy has an identifier of its own, it is resumed as any
+  /// other. Also what keeps the conversation from being offered for import a second time.
+  public var copiedFromIdentifier: String?
+  /// The conversations this agent ran before the one `resumeIdentifier` names (#693): a fresh
+  /// restart, a `/clear` or a copy given its own identifier leaves the previous one behind. They
+  /// are Polyvibe's work, never to be offered as another tool's conversation to import.
+  public var formerResumeIdentifiers: [String]
 
   public init(
     providerID: String, modelID: String? = nil, resumeIdentifier: String? = nil,
-    harnessID: String? = nil, effort: String? = nil
+    harnessID: String? = nil, effort: String? = nil, copiedFromIdentifier: String? = nil,
+    formerResumeIdentifiers: [String] = []
   ) {
     self.providerID = providerID
     self.modelID = modelID
     self.resumeIdentifier = resumeIdentifier
     self.harnessID = harnessID
     self.effort = effort
+    self.copiedFromIdentifier = copiedFromIdentifier
+    self.formerResumeIdentifiers = formerResumeIdentifiers
+  }
+
+  /// A value written before #693 has no former conversations: none are read.
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      providerID: try container.decode(String.self, forKey: .providerID),
+      modelID: try container.decodeIfPresent(String.self, forKey: .modelID),
+      resumeIdentifier: try container.decodeIfPresent(String.self, forKey: .resumeIdentifier),
+      harnessID: try container.decodeIfPresent(String.self, forKey: .harnessID),
+      effort: try container.decodeIfPresent(String.self, forKey: .effort),
+      copiedFromIdentifier: try container.decodeIfPresent(
+        String.self, forKey: .copiedFromIdentifier),
+      formerResumeIdentifiers: try container.decodeIfPresent(
+        [String].self, forKey: .formerResumeIdentifiers) ?? [])
+  }
+
+  /// Whether the conversation to resume is still another tool's, to be resumed on a copy (#693).
+  public var resumesOnCopy: Bool {
+    guard let source = copiedFromIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !source.isEmpty
+    else { return false }
+    return resumeIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) == source
   }
 
   /// The agent whose transcripts this conversation left: the harness of an endpoint, the agent
