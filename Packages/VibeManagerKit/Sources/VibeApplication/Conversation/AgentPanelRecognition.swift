@@ -38,6 +38,38 @@ public enum AgentPanelRecognition {
     line.hasPrefix("❯") || line.hasPrefix("›")
   }
 
+  private static let limitMenuOption = try? NSRegularExpression(
+    pattern:
+      #"^(❯\s*)?\d+\.\s+(stop and wait for limit to reset|wait here, then continue automatically)"#,
+    options: [.caseInsensitive])
+
+  /// Whether the panel shown is the menu Claude Code 2.1.340 opens over its prompt on a turn
+  /// refused at the account's limit — "What do you want to do?", "Stop and wait for limit to
+  /// reset", "Wait here, then continue automatically…" — and leaves there until it is answered:
+  /// it holds back the CLI's own going on, and whatever is typed (#721). Escape closes it, as its
+  /// first option does. Known by its options: its title is any menu's, and their order changes
+  /// with what the account is offered. They are read in the panel only — over its hint, under
+  /// the rule it is drawn below: the agent's words above another panel may say the same.
+  public static func showsLimitMenu(screen: String) -> Bool {
+    guard let limitMenuOption, let hint, showsPanel(screen: screen) else { return false }
+    let lines = screen.split(separator: "\n").map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }
+    guard
+      let end = lines.lastIndex(where: { line in
+        hint.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+      })
+    else { return false }
+    let above = lines[..<end].suffix(limitMenuLineCount)
+    let start = above.lastIndex(where: PromptInputRecognition.isRule).map { $0 + 1 }
+    return above[(start ?? above.startIndex)...].contains { line in
+      limitMenuOption.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+    }
+  }
+
+  /// The menu's title and its options — six at most, some on two lines in a narrow terminal.
+  static let limitMenuLineCount = 14
+
   /// Whether the screen offers to send the prompts queued now: Claude Code 2.1.288 shows "Press up
   /// to edit queued messages · ctrl+x ctrl+s to send now" under its prompt while some are queued
   /// (#341). Only the words are looked for: the keys may be bound otherwise in `keybindings.json`.
