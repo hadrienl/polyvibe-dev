@@ -31,6 +31,9 @@ struct ConversationView: View {
   @State private var files: [RemoteOutgoingFile] = []
   /// Its files on their way to the Mac, ahead of it (#698), or read for an older Mac.
   @State private var sendingFiles = false
+  /// Files picked but still being read, a video copied out of the photo library for one: shown
+  /// in the composer as soon as they are picked, and the message waits for them.
+  @State private var importingFiles = 0
   @State private var photoItems: [PhotosPickerItem] = []
   @State private var showsPhotos = false
   @State private var showsCamera = false
@@ -388,7 +391,8 @@ struct ConversationView: View {
   }
 
   private var canSend: Bool {
-    !preparingReply && !sendingReply && !isSendingFiles && channel.phase == .connected
+    !preparingReply && !sendingReply && !isSendingFiles && importingFiles == 0
+      && channel.phase == .connected
       && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty)
   }
 
@@ -417,7 +421,7 @@ struct ConversationView: View {
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
       }
-      if !files.isEmpty {
+      if !files.isEmpty || importingFiles > 0 {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 6) {
             ForEach(files) { file in
@@ -433,6 +437,17 @@ struct ConversationView: View {
                 .disabled(isSendingFiles)
               }
               .font(.caption)
+              .padding(.horizontal, 10)
+              .padding(.vertical, 6)
+              .glassEffect(.regular, in: Capsule())
+            }
+            ForEach(0..<importingFiles, id: \.self) { _ in
+              HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Loading…")
+              }
+              .font(.caption)
+              .foregroundStyle(.secondary)
               .padding(.horizontal, 10)
               .padding(.vertical, 6)
               .glassEffect(.regular, in: Capsule())
@@ -468,6 +483,8 @@ struct ConversationView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+        // The message goes as written when its files reach the Mac: not changed meanwhile.
+        .disabled(isSendingFiles)
         Button {
           let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
           guard canSend else { return }
@@ -500,8 +517,10 @@ struct ConversationView: View {
     .onChange(of: photoItems) { _, items in
       guard !items.isEmpty else { return }
       photoItems = []
+      importingFiles += items.count
       Task {
         for (index, item) in items.enumerated() {
+          defer { importingFiles -= 1 }
           // A video as a file, under its own extension: never decoded, never whole in memory.
           if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
             guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else {
@@ -538,8 +557,10 @@ struct ConversationView: View {
       isPresented: $showsFiles, allowedContentTypes: [.item], allowsMultipleSelection: true
     ) { result in
       guard case .success(let urls) = result else { return }
+      importingFiles += urls.count
       Task {
         for url in urls {
+          defer { importingFiles -= 1 }
           // Measured, then copied, away from the main actor: a document may weigh hundreds of
           // megabytes, and one too large is never copied.
           let length = await Task.detached {
