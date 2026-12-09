@@ -232,8 +232,14 @@ struct TerminalHistoryOffsetTests {
 struct TerminalSessionInterestTests {
   @Test("The exit watch of a talkative process is only told how it ended")
   func stateSubscriberOfARealProcess() async throws {
-    let session = try TerminalTestSupport.makeSession(
-      script: "for i in $(seq 1 200); do echo line-$i; done")
+    #if os(Windows)
+      let session = try PTYTerminalSession.start(
+        id: TerminalID(),
+        spec: TerminalTestSupport.powerShellSpec("1..200 | ForEach-Object { \"line-$_\" }"))
+    #else
+      let session = try TerminalTestSupport.makeSession(
+        script: "for i in $(seq 1 200); do echo line-$i; done")
+    #endif
 
     let attachment = await session.attach(.state)
     var events: [TerminalEvent] = []
@@ -252,12 +258,23 @@ struct TerminalSessionInterestTests {
   func pulseSubscriberOfARealProcess() async throws {
     // The last block is written only once the first pulse was heard, so the pulse that finds it
     // can only be one that followed it — the one a burst always ends with.
-    let session = try TerminalTestSupport.makeSession(
-      script:
-        "read go; echo line-1; read more; for i in $(seq 2 50); do echo line-$i; done; read end")
+    #if os(Windows)
+      // A console's Enter is a carriage return (#501).
+      let enter = "\r"
+      let session = try PTYTerminalSession.start(
+        id: TerminalID(),
+        spec: TerminalTestSupport.powerShellSpec(
+          "$null = Read-Host; 'line-1'; $null = Read-Host; 2..50 | ForEach-Object { \"line-$_\" }; "
+            + "$null = Read-Host"))
+    #else
+      let enter = "\n"
+      let session = try TerminalTestSupport.makeSession(
+        script:
+          "read go; echo line-1; read more; for i in $(seq 2 50); do echo line-$i; done; read end")
+    #endif
     let attachment = await session.attach(.pulses(every: .milliseconds(50)))
 
-    await session.write("go\n")
+    await session.write("go" + enter)
     var pulses = 0
     var sawTheEnd = false
     for await event in attachment.events {
@@ -267,7 +284,7 @@ struct TerminalSessionInterestTests {
       let text = String(decoding: await session.history().bytes, as: UTF8.self)
       if pulses == 1 {
         #expect(!text.contains("line-50"))
-        await session.write("more\n")
+        await session.write("more" + enter)
       } else if text.contains("line-50") {
         // Waits for the pulse that follows the last line rather than for a duration.
         sawTheEnd = true
