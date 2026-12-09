@@ -9,6 +9,11 @@
 /// `version` changes, the colour scheme changes, or something inside changes size (seen through the
 /// `onResize` the content is given). SwiftCrossUI's public `View` requirements only; `onResize` is
 /// its `Backends` SPI.
+///
+/// What a kept layout does not see: a new value of the content with the same `version`, and every
+/// environment value but the colour scheme (font, window scale…). So `version` must cover every
+/// input of the rows — the proof's are fixed but for the ids and counts it gives — and rows must
+/// have no state of their own that changes them without changing their size.
 struct LayoutMemo<Content: View>: View {
   /// What the content shows, for whatever can change it from above: a new value lays it out again.
   let version: AnyHashable
@@ -63,7 +68,6 @@ struct LayoutMemo<Content: View>: View {
     memo.asked = proposedSize
     memo.askedEnvironment = environment
     if let kept = memo.layouts[proposedSize] {
-      ProofRun.memoHits += 1
       memo.laidOutForLastAsk = false
       return kept
     }
@@ -101,6 +105,7 @@ struct LayoutMemo<Content: View>: View {
     } else if !memo.laidOutSinceCommit, memo.committedProposal == asked {
       // Nothing laid out since the last commit, which was for this proposal: the widgets are
       // already where this commit would put them.
+      ProofRun.memoCommitsSkipped += 1
       return
     }
     defaultCommit(
@@ -123,6 +128,7 @@ struct LayoutMemo<Content: View>: View {
 final class LayoutMemoChildren: ViewGraphNodeChildren {
   let inner: any ViewGraphNodeChildren
   var layouts: [ProposedViewSize: ViewLayoutResult] = [:]
+  private var proposals: [ProposedViewSize] = []
   /// The proposal the content's nodes were last laid out for, and the one last committed.
   var contentProposal: ProposedViewSize?
   var committedProposal: ProposedViewSize?
@@ -165,6 +171,11 @@ final class LayoutMemoChildren: ViewGraphNodeChildren {
         self?.forget()
         forward(size)
       })
+    ProofRun.memoLayouts += 1
+    // The last few proposals only: a long drag would keep one tree per width otherwise.
+    proposals.removeAll { $0 == proposal }
+    proposals.append(proposal)
+    if proposals.count > 4 { layouts[proposals.removeFirst()] = nil }
     layouts[proposal] = result
     contentProposal = proposal
     laidOutForLastAsk = true
@@ -174,6 +185,7 @@ final class LayoutMemoChildren: ViewGraphNodeChildren {
 
   func forget() {
     layouts = [:]
+    proposals = []
     laidOutSinceCommit = true
   }
 }

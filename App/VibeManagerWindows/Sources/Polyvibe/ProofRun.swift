@@ -75,8 +75,9 @@ final class ProofRun {
   /// How many session and message rows SwiftCrossUI has laid out (computed their body) so far.
   static var sessionRowsLaidOut = 0
   static var messageRowsLaidOut = 0
-  /// How many layouts `LayoutMemo` gave back without laying its content out.
-  static var memoHits = 0
+  /// How many times `LayoutMemo` laid its content out, and skipped a commit as nothing changed.
+  static var memoLayouts = 0
+  static var memoCommitsSkipped = 0
 
   private var pending: [InteractionKind: ContinuousClock.Instant] = [:]
   private var rowsAtStart: [InteractionKind: (sessions: Int, messages: Int)] = [:]
@@ -370,7 +371,8 @@ final class ProofRun {
         "sessions": ProofContent.sessionCount, "messages": ProofContent.messageCount,
         "conversation": ProofContent.pagingDescription,
         "layoutsKept": ProofContent.layoutMemo,
-        "layoutsGivenBackWithoutLayingOut": Self.memoHits,
+        "keptLayoutsLaidOut": Self.memoLayouts,
+        "keptLayoutsCommitsSkipped": Self.memoCommitsSkipped,
       ],
       "frames": frameCounts.report,
       "defaultWindowSize": "\(ProofLayout.defaultSize.width)x\(ProofLayout.defaultSize.height)",
@@ -671,7 +673,7 @@ private final class ProofDriver: @unchecked Sendable {
       proofLog("resize to \(size.width)x\(size.height)")
       let before = onMain { self.run.windowSize }.value
       let rowsBefore = onMain {
-        (ProofRun.sessionRowsLaidOut, ProofRun.messageRowsLaidOut, ProofRun.memoHits)
+        (ProofRun.sessionRowsLaidOut, ProofRun.messageRowsLaidOut, ProofRun.memoCommitsSkipped)
       }.value
       let start = onMain { self.run.now }.value
       _ = onMain { self.run.resize(width: size.width, height: size.height) }
@@ -698,13 +700,13 @@ private final class ProofDriver: @unchecked Sendable {
       let intervals = onMain { self.run.frameIntervals(from: start, to: end) }.value
       let finalSize = onMain { self.run.windowSize }.value
       let rowsAfter = onMain {
-        (ProofRun.sessionRowsLaidOut, ProofRun.messageRowsLaidOut, ProofRun.memoHits)
+        (ProofRun.sessionRowsLaidOut, ProofRun.messageRowsLaidOut, ProofRun.memoCommitsSkipped)
       }.value
       return [
         "rowsLaidOut": [
           "sessions": rowsAfter.0 - rowsBefore.0, "messages": rowsAfter.1 - rowsBefore.1,
         ],
-        "layoutsGivenBack": rowsAfter.2 - rowsBefore.2,
+        "commitsSkipped": rowsAfter.2 - rowsBefore.2,
         "asked": "\(size.width)x\(size.height)",
         "reached": reached,
         "got": "\(finalSize.width)x\(finalSize.height)",
