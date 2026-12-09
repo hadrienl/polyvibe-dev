@@ -158,12 +158,11 @@
       // The first image is laid out at the width it shows.
     }
 
-    /// Opens the measures' folder in the file manager.
+    /// Opens the measures' folder in the file manager, through GIO: the application starts no
+    /// process of its own (`ProcessLaunchInventoryTests`).
     static func reveal(path: String) {
-      let process = Process()
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/xdg-open")
-      process.arguments = [URL(fileURLWithPath: path).deletingLastPathComponent().path]
-      try? process.run()
+      let folder = URL(fileURLWithPath: path).deletingLastPathComponent().absoluteString
+      _ = g_app_info_launch_default_for_uri(folder, nil, nil)
     }
 
     /// GTK and the window manager fit a window to the screen themselves.
