@@ -12,22 +12,31 @@ public enum RemotePaste: Equatable, Sendable {
   case file(typeIdentifier: String)
 
   /// What an item offered in `typeIdentifiers` — the clipboard's order, the richest first — is.
-  /// Text wins over the rest, as a passage copied from a page also carries its images; then an
-  /// image, which Safari copies with its address; a link alone pastes as its address.
+  /// A passage of text wins over the rest, as one copied from a page also carries its images; then
+  /// an image, which Safari copies with its address; then a file, a document copied in Files with
+  /// its location. A link alone pastes as its address. A file whose type is text, a JSON or a CSV
+  /// copied in Files, is a file: only the clipboard's own forms of text are a passage.
   public init(typeIdentifiers: [String]) {
     let types = typeIdentifiers.compactMap { UTType($0) }
-    if types.isEmpty || types.contains(where: { $0.conforms(to: .text) }) {
+    if types.isEmpty || types.contains(where: { Self.passages.contains($0) }) {
       self = .text
-    } else if types.contains(where: { $0.conforms(to: .image) }) {
+    } else if types.contains(where: { $0.conforms(to: .image) && !$0.conforms(to: .text) }) {
+      // An SVG is text too, which no image decodes: a file.
       self = .image
-    } else if types.contains(where: { $0.conforms(to: .url) }) {
-      self = .text
-    } else if let file = types.first(where: { !$0.isDynamic && $0.conforms(to: .data) }) {
+    } else if let file = types.first(where: {
+      !$0.isDynamic && $0.conforms(to: .data) && !$0.conforms(to: .url)
+    }) {
       self = .file(typeIdentifier: file.identifier)
     } else {
       self = .text
     }
   }
+
+  /// The forms text takes on the clipboard, copied from a field, a page or a note.
+  private static let passages: Set<UTType> = [
+    .text, .plainText, .utf8PlainText, .utf16PlainText, .utf16ExternalPlainText, .rtf, .rtfd,
+    .flatRTFD, .html,
+  ]
 
   /// The name of a pasted file: the one the clipboard suggests, given the extension of its type
   /// when it has none, else `fallback` with it.

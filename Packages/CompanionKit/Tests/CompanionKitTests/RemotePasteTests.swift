@@ -32,6 +32,21 @@ struct RemotePasteTests {
         == .file(typeIdentifier: "com.apple.quicktime-movie"))
     #expect(RemotePaste(typeIdentifiers: []) == .text)
     #expect(RemotePaste(typeIdentifiers: ["dyn.ah62d4rv4ge80"]) == .text)
+    // Copied in Files, with its location.
+    #expect(
+      RemotePaste(typeIdentifiers: ["com.adobe.pdf", "public.file-url"])
+        == .file(typeIdentifier: "com.adobe.pdf"))
+    #expect(
+      RemotePaste(typeIdentifiers: ["public.file-url", "com.adobe.pdf"])
+        == .file(typeIdentifier: "com.adobe.pdf"))
+    // Files whose type is text, and an image no decoder reads.
+    #expect(RemotePaste(typeIdentifiers: ["public.json"]) == .file(typeIdentifier: "public.json"))
+    #expect(
+      RemotePaste(typeIdentifiers: ["public.comma-separated-values-text"])
+        == .file(typeIdentifier: "public.comma-separated-values-text"))
+    #expect(
+      RemotePaste(typeIdentifiers: ["public.svg-image"])
+        == .file(typeIdentifier: "public.svg-image"))
   }
 
   @Test("A pasted file keeps its name, given its type's extension when it has none")
