@@ -22,7 +22,7 @@ INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
 INFOPLIST_KEY_NSLocalNetworkUsageDescription = Polyvibe Companion joins your Mac directly when both are on the same network.
 // The composer's dictation (#701): iOS's speech recognition, on the phone. Translated in
 // App/VibeCompanion/InfoPlist.xcstrings.
-INFOPLIST_KEY_NSMicrophoneUsageDescription = Polyvibe Companion uses the microphone when you dictate a message. What you say is transcribed on this device and never leaves it.
+INFOPLIST_KEY_NSMicrophoneUsageDescription = Polyvibe Companion uses the microphone to transcribe, on this device, a message you dictate, and to record the sound of a video you film to attach.
 INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = Polyvibe Companion turns what you dictate into text on this device, to write it in your message.
 CODE_SIGN_ENTITLEMENTS = App/VibeCompanion/VibeCompanion.entitlements
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
@@ -30,4 +30,4 @@ LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 // iOS icon has no transparency (Design/AppIcon-iOS.svg).
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 // Translated in App/VibeCompanion/InfoPlist.xcstrings, as the dictation's strings above.
-INFOPLIST_KEY_NSCameraUsageDescription = Polyvibe Companion uses the camera to take a photo you attach to a message for the agent.
+INFOPLIST_KEY_NSCameraUsageDescription = Polyvibe Companion takes the photo or the video you attach to a message for the agent.

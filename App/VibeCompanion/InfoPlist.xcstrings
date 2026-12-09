@@ -2,217 +2,217 @@
   "sourceLanguage" : "en",
   "strings" : {
     "NSCameraUsageDescription" : {
-      "comment" : "Why the companion asks for the camera: a photo taken to attach to a message for the agent.",
+      "comment" : "Why the companion asks for the camera: a photo or a video taken to attach to a message for the agent (#698).",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يستخدم Polyvibe Companion الكاميرا لالتقاط صورة ترفقها برسالة إلى الوكيل."
+            "value" : "يلتقط Polyvibe Companion الصورة أو الفيديو الذي ترفقه برسالة إلى الوكيل."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion verwendet die Kamera, um ein Foto aufzunehmen, das du einer Nachricht an den Agenten anhängst."
+            "value" : "Polyvibe Companion nimmt das Foto oder Video auf, das du einer Nachricht an den Agenten anhängst."
           }
         },
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Polyvibe Companion uses the camera to take a photo you attach to a message for the agent."
+            "state" : "translated",
+            "value" : "Polyvibe Companion takes the photo or the video you attach to a message for the agent."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion usa la cámara para tomar una foto que adjuntas a un mensaje para el agente."
+            "value" : "Polyvibe Companion toma la foto o el vídeo que adjuntas a un mensaje para el agente."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion utilise l’appareil photo pour prendre une photo que vous joignez à un message pour l’agent."
+            "value" : "Polyvibe Companion prend la photo ou la vidéo que vous joignez à un message pour l’agent."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion कैमरे का इस्तेमाल वह फ़ोटो लेने के लिए करता है जिसे आप एजेंट को भेजे जाने वाले संदेश में जोड़ते हैं।"
+            "value" : "Polyvibe Companion वह फ़ोटो या वीडियो लेता है जिसे आप एजेंट के लिए किसी संदेश में जोड़ते हैं।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion usa la fotocamera per scattare una foto da allegare a un messaggio per l’agente."
+            "value" : "Polyvibe Companion scatta la foto o gira il video che alleghi a un messaggio per l’agente."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion は、エージェントへのメッセージに添付する写真を撮るためにカメラを使用します。"
+            "value" : "Polyvibe Companion は、エージェントへのメッセージに添付する写真やビデオを撮影します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion은 에이전트에게 보내는 메시지에 첨부할 사진을 찍기 위해 카메라를 사용합니다."
+            "value" : "Polyvibe Companion은 에이전트에게 보내는 메시지에 첨부할 사진이나 비디오를 촬영합니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion gebruikt de camera om een foto te maken die je bij een bericht voor de agent voegt."
+            "value" : "Polyvibe Companion maakt de foto of video die je bij een bericht voor de agent voegt."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion używa aparatu, aby zrobić zdjęcie, które dołączasz do wiadomości dla agenta."
+            "value" : "Polyvibe Companion robi zdjęcie lub nagrywa film, który dołączasz do wiadomości dla agenta."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Polyvibe Companion usa a câmera para tirar uma foto que você anexa a uma mensagem para o agente."
+            "value" : "O Polyvibe Companion tira a foto ou grava o vídeo que você anexa a uma mensagem para o agente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion использует камеру, чтобы сделать фото, которое вы прикрепляете к сообщению для агента."
+            "value" : "Polyvibe Companion снимает фото или видео, которое вы прикладываете к сообщению для агента."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion, aracıya gönderdiğiniz bir mesaja eklediğiniz fotoğrafı çekmek için kamerayı kullanır."
+            "value" : "Polyvibe Companion, temsilciye gönderdiğiniz bir mesaja eklediğiniz fotoğrafı veya videoyu çeker."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion використовує камеру, щоб зробити фото, яке ви додаєте до повідомлення для агента."
+            "value" : "Polyvibe Companion знімає фото або відео, яке ви додаєте до повідомлення для агента."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion 使用相机拍摄你附加到发给智能体的消息中的照片。"
+            "value" : "Polyvibe Companion 拍摄你附加到发给智能体的信息中的照片或视频。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion 使用相機拍攝你附加到傳給代理的訊息中的照片。"
+            "value" : "Polyvibe Companion 拍攝你附加到傳給代理的訊息中的照片或影片。"
           }
         }
       }
     },
     "NSMicrophoneUsageDescription" : {
-      "comment" : "Why the companion asks for the microphone: the composer's dictation, transcribed by iOS on the phone (#701).",
+      "comment" : "Why the companion asks for the microphone: the composer's dictation, transcribed by iOS on the phone (#701), and the sound of a video filmed to attach (#698).",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يستخدم Polyvibe Companion الميكروفون عندما تملي رسالة. يُنسخ ما تقوله على هذا الجهاز ولا يغادره أبدًا."
+            "value" : "يستخدم Polyvibe Companion الميكروفون لتحويل رسالة تمليها إلى نص على هذا الجهاز، ولتسجيل صوت مقطع فيديو تصوّره لإرفاقه."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion verwendet das Mikrofon, wenn du eine Nachricht diktierst. Was du sagst, wird auf diesem Gerät transkribiert und verlässt es nie."
+            "value" : "Polyvibe Companion nutzt das Mikrofon, um eine diktierte Nachricht auf diesem Gerät zu transkribieren und den Ton eines Videos aufzunehmen, das du zum Anhängen filmst."
           }
         },
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Polyvibe Companion uses the microphone when you dictate a message. What you say is transcribed on this device and never leaves it."
+            "state" : "translated",
+            "value" : "Polyvibe Companion uses the microphone to transcribe, on this device, a message you dictate, and to record the sound of a video you film to attach."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion usa el micrófono cuando dictas un mensaje. Lo que dices se transcribe en este dispositivo y nunca sale de él."
+            "value" : "Polyvibe Companion usa el micrófono para transcribir en este dispositivo un mensaje que dictas y para grabar el sonido de un vídeo que filmas para adjuntarlo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion utilise le micro quand vous dictez un message. Ce que vous dites est transcrit sur cet appareil et ne le quitte jamais."
+            "value" : "Polyvibe Companion utilise le micro pour transcrire sur cet appareil un message que vous dictez, et pour enregistrer le son d’une vidéo que vous filmez pour la joindre."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "जब आप कोई संदेश बोलकर लिखते हैं, तब Polyvibe Companion माइक्रोफ़ोन का इस्तेमाल करता है। आप जो कहते हैं, वह इसी डिवाइस पर लिप्यंतरित होता है और कभी इससे बाहर नहीं जाता।"
+            "value" : "Polyvibe Companion माइक्रोफ़ोन का उपयोग इस डिवाइस पर आपके बोले गए संदेश को लिखने और जोड़ने के लिए फ़िल्माए गए वीडियो की आवाज़ रिकॉर्ड करने के लिए करता है।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion usa il microfono quando detti un messaggio. Ciò che dici viene trascritto su questo dispositivo e non lo lascia mai."
+            "value" : "Polyvibe Companion usa il microfono per trascrivere su questo dispositivo un messaggio che detti e per registrare l’audio di un video che giri da allegare."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion は、メッセージを音声入力するときにマイクを使用します。話した内容はこのデバイス上で文字起こしされ、デバイスの外に出ることはありません。"
+            "value" : "Polyvibe Companion はマイクを使って、音声入力したメッセージをこのデバイス上で文字に起こし、添付するために撮影するビデオの音声を録音します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion은 메시지를 받아쓸 때 마이크를 사용합니다. 말한 내용은 이 기기에서 변환되며 기기 밖으로 나가지 않습니다."
+            "value" : "Polyvibe Companion은 받아쓰는 메시지를 이 기기에서 텍스트로 변환하고, 첨부하려고 촬영하는 비디오의 소리를 녹음하기 위해 마이크를 사용합니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion gebruikt de microfoon wanneer je een bericht dicteert. Wat je zegt, wordt op dit apparaat uitgeschreven en verlaat het nooit."
+            "value" : "Polyvibe Companion gebruikt de microfoon om een gedicteerd bericht op dit apparaat uit te schrijven en om het geluid op te nemen van een video die je filmt om bij te voegen."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion używa mikrofonu, gdy dyktujesz wiadomość. To, co mówisz, jest przepisywane na tym urządzeniu i nigdy go nie opuszcza."
+            "value" : "Polyvibe Companion używa mikrofonu, aby na tym urządzeniu zamienić dyktowaną wiadomość na tekst i nagrać dźwięk filmu, który nagrywasz, aby go dołączyć."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Polyvibe Companion usa o microfone quando você dita uma mensagem. O que você diz é transcrito neste dispositivo e nunca sai dele."
+            "value" : "O Polyvibe Companion usa o microfone para transcrever neste dispositivo uma mensagem que você dita e para gravar o som de um vídeo que você filma para anexar."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion использует микрофон, когда вы диктуете сообщение. Сказанное распознаётся на этом устройстве и никогда его не покидает."
+            "value" : "Polyvibe Companion использует микрофон, чтобы расшифровывать на этом устройстве надиктованное сообщение и записывать звук видео, которое вы снимаете для вложения."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion, bir mesajı dikte ettiğinizde mikrofonu kullanır. Söyledikleriniz bu aygıtta yazıya dökülür ve aygıttan hiç çıkmaz."
+            "value" : "Polyvibe Companion, dikte ettiğiniz bir mesajı bu aygıtta yazıya dökmek ve eklemek için çektiğiniz bir videonun sesini kaydetmek için mikrofonu kullanır."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe Companion використовує мікрофон, коли ви диктуєте повідомлення. Сказане розпізнається на цьому пристрої й ніколи його не залишає."
+            "value" : "Polyvibe Companion використовує мікрофон, щоб розшифровувати на цьому пристрої надиктоване повідомлення та записувати звук відео, яке ви знімаєте для вкладення."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当你听写消息时，Polyvibe Companion 会使用麦克风。你说的内容在此设备上转写，绝不会离开设备。"
+            "value" : "Polyvibe Companion 使用麦克风在此设备上转写你口述的信息，并录制你拍摄用于附加的视频的声音。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當你聽寫訊息時，Polyvibe Companion 會使用麥克風。你說的內容在此裝置上轉寫，絕不會離開裝置。"
+            "value" : "Polyvibe Companion 使用麥克風在此裝置上轉寫你口述的訊息，並錄製你拍攝用於附加的影片的聲音。"
           }
         }
       }

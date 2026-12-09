@@ -69,6 +69,7 @@ struct CompanionRemoteCreationTests {
     let (messages, sent) = AsyncStream.makeStream(of: RemoteMessage.self)
     let server = CompanionRemoteServer(
       appModel: model, macName: "Mac", attachmentsFolder: folder,
+      incomingFolder: folder.appendingPathComponent("Incoming", isDirectory: true),
       send: { _, message in sent.yield(message) })
     server.receive(
       .hello(protocolVersion: CompanionRemote.protocolVersion, deviceName: "iPhone"), from: "P")

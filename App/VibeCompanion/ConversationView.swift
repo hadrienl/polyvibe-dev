@@ -32,7 +32,18 @@ struct ConversationView: View {
   /// The field's cursor: where a dictation writes (#701).
   @State private var selection: TextSelection?
   /// The files joined to the next message.
-  @State private var files: [RemoteFile] = []
+  @State private var files: [RemoteOutgoingFile] = []
+  /// Its files on their way to the Mac, ahead of it (#698), or read for an older Mac.
+  @State private var sendingFiles = false
+  /// The keyboard was up when files were sent: the field, locked while they go, closes it, and it
+  /// comes back when they are on the Mac.
+  @State private var refocusAfterUpload = false
+  /// Files picked but still being read, a video copied out of the photo library for one: shown
+  /// in the composer as soon as they are picked, and the message waits for them.
+  @State private var importing: [UUID] = []
+  /// What reads each of them, cancelled with its capsule's ✕: a video in iCloud Photos, picked
+  /// without a network, may never come.
+  @State private var importTasks: [UUID: Task<Void, Never>] = [:]
   @State private var photoItems: [PhotosPickerItem] = []
   @State private var showsPhotos = false
   @State private var showsCamera = false
@@ -429,9 +440,18 @@ struct ConversationView: View {
   }
 
   private var canSend: Bool {
-    !preparingReply && !sendingReply && channel.phase == .connected
+    !preparingReply && !sendingReply && !isSendingFiles && importing.isEmpty
+      && channel.phase == .connected
       && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty)
   }
+
+  /// Also while a previous view of this conversation sends them.
+  private var isSendingFiles: Bool {
+    sendingFiles || isUploadingFiles
+  }
+
+  /// The files on their way, before the Mac has them all: the message is then sent as written.
+  private var isUploadingFiles: Bool { channel.uploadProgress[sessionID] != nil }
 
   private var inputBar: some View {
     VStack(spacing: 6) {
@@ -453,18 +473,40 @@ struct ConversationView: View {
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
       }
-      if !files.isEmpty {
+      if !files.isEmpty || !importing.isEmpty {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 6) {
-            ForEach(Array(files.enumerated()), id: \.offset) { index, file in
+            ForEach(files) { file in
               HStack(spacing: 4) {
-                Image(systemName: Self.isImage(file.name) ? "photo" : "doc")
+                Image(systemName: Self.symbol(of: file.name))
                 Text(verbatim: file.name).lineLimit(1)
-                Button("Remove", systemImage: "xmark.circle.fill") { files.remove(at: index) }
+                // Not while it goes: the sending is cancelled below, all files at once.
+                if !isSendingFiles {
+                  Button("Remove", systemImage: "xmark.circle.fill") {
+                    files.removeAll { $0.id == file.id }
+                    OutgoingFiles.discard([file])
+                  }
                   .labelStyle(.iconOnly)
                   .foregroundStyle(.secondary)
+                }
               }
               .font(.caption)
+              .padding(.horizontal, 10)
+              .padding(.vertical, 6)
+              .glassEffect(.regular, in: Capsule())
+            }
+            ForEach(importing, id: \.self) { id in
+              HStack(spacing: 4) {
+                HStack(spacing: 6) {
+                  ProgressView().controlSize(.mini)
+                  Text("Loading…")
+                }
+                .accessibilityElement(children: .combine)
+                Button("Cancel", systemImage: "xmark.circle.fill") { cancelImport(id) }
+                  .labelStyle(.iconOnly)
+              }
+              .font(.caption)
+              .foregroundStyle(.secondary)
               .padding(.horizontal, 10)
               .padding(.vertical, 6)
               .glassEffect(.regular, in: Capsule())
@@ -472,6 +514,9 @@ struct ConversationView: View {
           }
           .padding(.horizontal, 12)
         }
+      }
+      if let progress = channel.uploadProgress[sessionID] {
+        uploadProgress(progress)
       }
       HStack(alignment: .bottom, spacing: 8) {
         Menu {
@@ -486,7 +531,8 @@ struct ConversationView: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
-        .accessibilityLabel("Attach a Photo or a File")
+        .disabled(isSendingFiles)
+        .accessibilityLabel("Attach a Photo, a Video or a File")
         TextField(
           "Message \(session?.agentName ?? String(localized: "the agent"))…", text: $draft,
           selection: $selection, axis: .vertical
@@ -496,36 +542,23 @@ struct ConversationView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+        // The message goes as written once its files reach the Mac: not changed until then.
+        // Typed while the Mac confirms it, the next one stays.
+        .disabled(isUploadingFiles)
+        .onChange(of: isUploadingFiles) { _, uploading in
+          guard !uploading, refocusAfterUpload else { return }
+          refocusAfterUpload = false
+          fieldFocused = true
+        }
         DictationButton(draft: $draft, selection: $selection)
+          .disabled(isUploadingFiles || sendingReply)
         Button {
           let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
           guard canSend else { return }
           returnToID = nil
           // What the reader writes is read at the end, not counted there as news.
           following.jumpToEnd()
-          if let replyTarget {
-            sendingReply = true
-            let sentFiles = files
-            Task { @MainActor in
-              let result = await channel.sendReply(
-                text, files: sentFiles, reply: replyTarget, to: sessionID)
-              sendingReply = false
-              if result.sent {
-                if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
-                if files == sentFiles { files = [] }
-                if result.quoted, self.replyTarget == replyTarget { self.replyTarget = nil }
-              } else {
-                channel.failure = .other(
-                  String(
-                    localized: "Reply not confirmed. Check the conversation before sending again."))
-              }
-              saveDraft()
-            }
-          } else {
-            channel.send(text, files: files, to: sessionID)
-            draft = ""
-            files = []
-          }
+          send(text)
         } label: {
           Image(systemName: "arrow.up")
             .font(.body.weight(.bold))
@@ -538,25 +571,52 @@ struct ConversationView: View {
       }
       .padding(.horizontal, 12)
     }
+    // A message whose files a previous view of this conversation was sending went meanwhile:
+    // what went leaves this composer too.
+    .onChange(of: channel.conversationDrafts[sessionID]) { _, saved in
+      // Only then: typing changes the text alone, and is never overwritten.
+      guard !sendingFiles, (saved?.files ?? []) != files else { return }
+      files = saved?.files ?? []
+      draft = saved?.text ?? ""
+    }
     .photosPicker(
-      isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 5, matching: .images
+      isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 5,
+      matching: .any(of: [.images, .videos])
     )
     .onChange(of: photoItems) { _, items in
       guard !items.isEmpty else { return }
       photoItems = []
-      Task {
-        for (index, item) in items.enumerated() {
+      for (index, item) in items.enumerated() {
+        importFile {
+          // A video as a file, under its own extension: never decoded, never whole in memory.
+          if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else {
+              if !Task.isCancelled {
+                channel.failure = .other(
+                  String(localized: "This video couldn’t be loaded from the photo library."))
+              }
+              return nil
+            }
+            return movie.file
+          }
           guard let data = try? await item.loadTransferable(type: Data.self),
             let jpeg = Self.jpeg(UIImage(data: data))
-          else { continue }
-          join(RemoteFile(name: "photo-\(Self.stamp())-\(index + 1).jpg", data: jpeg))
+          else { return nil }
+          return RemoteOutgoingFile(name: "photo-\(Self.stamp())-\(index + 1).jpg", data: jpeg)
         }
       }
     }
     .fullScreenCover(isPresented: $showsCamera) {
-      CameraPicker { image in
-        if let jpeg = Self.jpeg(image) {
-          join(RemoteFile(name: "photo-\(Self.stamp()).jpg", data: jpeg))
+      CameraPicker { captured in
+        switch captured {
+        case .photo(let image):
+          if let jpeg = Self.jpeg(image) {
+            join(RemoteOutgoingFile(name: "photo-\(Self.stamp()).jpg", data: jpeg))
+          }
+        case .movie(let url):
+          let pathExtension = url.pathExtension.isEmpty ? "mov" : url.pathExtension
+          let name = "video-\(Self.stamp()).\(pathExtension)"
+          if let file = try? OutgoingFiles.keep(url, named: name, moving: true) { join(file) }
         }
       }
       .ignoresSafeArea()
@@ -566,26 +626,150 @@ struct ConversationView: View {
     ) { result in
       guard case .success(let urls) = result else { return }
       for url in urls {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), data.count < 6_000_000 else {
-          channel.failure = .other(
-            String(localized: "“\(url.lastPathComponent)” is too large to send (6 MB at most)."))
-          continue
+        importFile {
+          // Measured, then copied, away from the main actor: a document may weigh hundreds of
+          // megabytes, and one too large is never copied.
+          let length = await Task.detached {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return OutgoingFiles.length(of: url)
+          }.value
+          guard canJoin(length ?? 0, named: url.lastPathComponent) else { return nil }
+          let kept = await Task.detached { () -> RemoteOutgoingFile? in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try? OutgoingFiles.keep(url, named: url.lastPathComponent)
+          }.value
+          guard let kept else {
+            channel.failure = .other(
+              String(localized: "“\(url.lastPathComponent)” couldn’t be read. Attach it again."))
+            return nil
+          }
+          return kept
         }
-        join(RemoteFile(name: url.lastPathComponent, data: data))
       }
     }
   }
 
-  /// Joins a file to the next message, unless the message would then be too large to send.
-  private func join(_ file: RemoteFile) {
-    guard RemoteFile.fits(file.data.count, joining: files) else {
-      channel.failure = .other(
-        String(localized: "“\(file.name)” can’t be attached: a message carries 12 MB at most."))
+  /// Reads a picked file under a "Loading…" capsule, then joins it to the next message, which
+  /// waits for it; each file on its own, so that one slow video holds up only itself.
+  private func importFile(_ read: @escaping @MainActor () async -> RemoteOutgoingFile?) {
+    let id = UUID()
+    importing.append(id)
+    importTasks[id] = Task { @MainActor in
+      let file = await read()
+      // Cancelled meanwhile: its copy, if it came all the same, is not kept.
+      guard importing.contains(id) else {
+        if let file { OutgoingFiles.discard([file]) }
+        return
+      }
+      importing.removeAll { $0 == id }
+      importTasks[id] = nil
+      if let file { join(file) }
+    }
+  }
+
+  private func cancelImport(_ id: UUID) {
+    importing.removeAll { $0 == id }
+    importTasks.removeValue(forKey: id)?.cancel()
+  }
+
+  /// Sends the message, its files ahead of it (#698): the composer keeps them, with how far they
+  /// went, until they reach the Mac.
+  private func send(_ text: String) {
+    let sentFiles = files
+    let reply = replyTarget
+    guard !sentFiles.isEmpty || reply != nil else {
+      channel.send(text, to: sessionID)
+      draft = ""
+      return
+    }
+    if reply != nil { sendingReply = true }
+    sendingFiles = !sentFiles.isEmpty
+    refocusAfterUpload = fieldFocused && !sentFiles.isEmpty
+    Task { @MainActor in
+      defer {
+        sendingReply = false
+        sendingFiles = false
+        refocusAfterUpload = false
+      }
+      // `nil`: the files never went, and the channel said why, or the user cancelled them.
+      guard
+        let outcome = await channel.send(text, files: sentFiles, reply: reply, to: sessionID)
+      else { return }
+      // Not sent: everything stays for another try, the files with their copies.
+      guard outcome.sent else {
+        channel.failure =
+          outcome.failure
+          ?? .other(
+            reply != nil
+              ? String(
+                localized: "Reply not confirmed. Check the conversation before sending again.")
+              : String(
+                localized: "Message not confirmed. Check the conversation before sending again."))
+        return
+      }
+      clearSent(text, files: sentFiles)
+      if outcome.quoted, replyTarget == reply { replyTarget = nil }
+    }
+  }
+
+  /// What went leaves the composer, and the draft kept for the conversation: also when the user
+  /// left it while its files were on their way. Their copies on the phone are deleted.
+  private func clearSent(_ text: String, files sent: [RemoteOutgoingFile]) {
+    if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+    let ids = Set(sent.map(\.id))
+    files.removeAll { ids.contains($0.id) }
+    if var saved = channel.conversationDrafts[sessionID] {
+      saved.files.removeAll { ids.contains($0.id) }
+      if saved.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { saved.text = "" }
+      channel.conversationDrafts[sessionID] = saved.isEmpty ? nil : saved
+    }
+    OutgoingFiles.discard(sent)
+  }
+
+  /// How much of the files the Mac has, while they are sent ahead of the message.
+  private func uploadProgress(_ progress: Double) -> some View {
+    HStack(spacing: 10) {
+      ProgressView(value: progress) {
+        Text("Sending files to the Mac…").font(.caption)
+      } currentValueLabel: {
+        Text(progress, format: .percent.precision(.fractionLength(0)))
+          .font(.caption.monospacedDigit())
+      }
+      Button {
+        channel.cancelUpload(for: sessionID)
+      } label: {
+        // The whole 44 points can be touched: a frame around the button would only place it.
+        Image(systemName: "xmark.circle.fill")
+          .font(.title3)
+          .frame(width: 44, height: 44)
+          .contentShape(.rect)
+      }
+      .foregroundStyle(.secondary)
+      .accessibilityLabel("Cancel Sending")
+    }
+    .padding(.horizontal, 16)
+  }
+
+  /// Joins a file to the next message, unless the message would then be too large for the Mac.
+  private func join(_ file: RemoteOutgoingFile) {
+    guard canJoin(file.length, named: file.name) else {
+      OutgoingFiles.discard([file])
       return
     }
     files.append(file)
+  }
+
+  /// Whether a file of `length` bytes can join the message; said to the user when it can't.
+  private func canJoin(_ length: Int, named name: String) -> Bool {
+    let version = channel.macProtocolVersion
+    guard !RemoteOutgoingFile.fits(length, joining: files, forMac: version) else { return true }
+    let limit = Int64(RemoteOutgoingFile.maximumTotalLength(forMac: version))
+      .formatted(.byteCount(style: .file))
+    channel.failure = .other(
+      String(localized: "“\(name)” can’t be attached: a message carries \(limit) at most."))
+    return false
   }
 
   /// A photo as the agent reads it: 2048 pixels at most, in JPEG.
@@ -608,19 +792,34 @@ struct ConversationView: View {
     return formatter.string(from: Date())
   }
 
-  static func isImage(_ name: String) -> Bool {
-    UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) ?? false
+  /// The symbol of a joined file's chip: a photo, a video, or any other document.
+  static func symbol(of name: String) -> String {
+    guard let type = UTType(filenameExtension: (name as NSString).pathExtension) else {
+      return "doc"
+    }
+    if type.conforms(to: .image) { return "photo" }
+    if type.conforms(to: .audiovisualContent) { return "video" }
+    return "doc"
   }
 }
 
-/// The camera, as UIKit offers it.
+/// The camera, as UIKit offers it: a photo, or a video (#698).
 private struct CameraPicker: UIViewControllerRepresentable {
-  let take: (UIImage) -> Void
+  enum Captured {
+    case photo(UIImage)
+    /// The camera's own file, gone once the picker is: copied at once.
+    case movie(URL)
+  }
+
+  let take: (Captured) -> Void
   @Environment(\.dismiss) private var dismiss
 
   func makeUIViewController(context: Context) -> UIImagePickerController {
     let picker = UIImagePickerController()
     picker.sourceType = .camera
+    let available = UIImagePickerController.availableMediaTypes(for: .camera) ?? []
+    picker.mediaTypes = [UTType.image.identifier, UTType.movie.identifier].filter(
+      available.contains)
     picker.delegate = context.coordinator
     return picker
   }
@@ -641,7 +840,11 @@ private struct CameraPicker: UIViewControllerRepresentable {
       _ picker: UIImagePickerController,
       didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
     ) {
-      if let image = info[.originalImage] as? UIImage { parent.take(image) }
+      if let movie = info[.mediaURL] as? URL {
+        parent.take(.movie(movie))
+      } else if let image = info[.originalImage] as? UIImage {
+        parent.take(.photo(image))
+      }
       parent.dismiss()
     }
 
