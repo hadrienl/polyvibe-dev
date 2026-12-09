@@ -802,7 +802,11 @@ the instance lock stay out of the build there, by the manifest; the Mac's build 
   blocking work has a thread of its own (`DedicatedThreads`): the read of the output, the write
   of the input, the wait for the child.
 - **The end of a child on Windows:** the output does not end when the child exits, only when the
-  console is closed. The session closes it once the child has exited, from a thread of its own,
+  console is closed. The host draws what the child wrote at its own pace, a frame at a time, and
+  closing it as soon as the child exited lost, now and then, the last line of a batch file that
+  printed it and left at once (measured on the runner), whatever the documentation says of a final
+  frame. So the session waits, as node-pty does, until the output has been quiet for 100 ms, a
+  second at most, then closes the console, from a thread of its own,
   since `ClosePseudoConsole` waits for the host's last frame before Windows 11 24H2, while the
   reader goes on draining the pipe; the session ends when the pipe breaks, every byte handed over
   first, the exit after it, as on the Mac. Back pressure as on the Mac: past 4 MiB handed over and

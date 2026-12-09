@@ -214,10 +214,26 @@
       }
     }
 
-    private func handleProcessExit() {
+    /// How long the output must have been quiet, once the child has exited, before the console is
+    /// closed; and the longest the close waits for that.
+    static let exitQuiet = Duration.milliseconds(100)
+    static let exitQuietLimit = Duration.seconds(1)
+
+    private func handleProcessExit() async {
       guard !isFinalized else { return }
       exitCode = console.exitCode() ?? 1
-      // The output ends only with the console: what it still holds is drawn, then the pipe breaks.
+      // The output ends only with the console. But the host draws what the child wrote on its own
+      // pace, a frame at a time, and closing it at once lost the last lines of a child that wrote
+      // and left at once (a batch file, measured on the runner), whatever the documentation says
+      // of a final frame. It is closed once its output has been quiet for a few frames, as
+      // node-pty waits after a child's exit; a stop does not wait, it has closed it already.
+      let exitedAt = ContinuousClock.now
+      while !isStopping, !console.isClosed {
+        let now = ContinuousClock.now
+        let lastOutput = max(reader.lastReadAt ?? exitedAt, exitedAt)
+        if now - lastOutput >= Self.exitQuiet || now - exitedAt >= Self.exitQuietLimit { break }
+        try? await Task.sleep(for: Self.statePollInterval)
+      }
       console.close()
       endIfComplete()
     }
@@ -274,6 +290,12 @@
     private var outstandingByteCount = 0
     private var isSuspended = false
     private var isThrottling = true
+    private var lastRead: ContinuousClock.Instant?
+
+    /// When the host last wrote something.
+    var lastReadAt: ContinuousClock.Instant? {
+      condition.withLock { lastRead }
+    }
 
     init(handle: HANDLE, threads: DedicatedThreads) {
       (events, continuation) = AsyncStream<TerminalReadEvent>.makeStream()
@@ -315,6 +337,7 @@
         guard succeeded else { break }
         guard count > 0 else { continue }
         condition.withLock {
+          lastRead = .now
           outstandingByteCount += Int(count)
           if isThrottling, outstandingByteCount > Self.highWaterMark { isSuspended = true }
         }
