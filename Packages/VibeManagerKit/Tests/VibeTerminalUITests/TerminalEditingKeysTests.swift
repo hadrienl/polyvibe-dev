@@ -50,6 +50,62 @@ struct TerminalEditingKeysTests {
         == Array("\u{1b}[1;7C".utf8))
   }
 
+  @Test("Home, End and the page keys keep Option too")
+  func modifiedMovingKeys() {
+    #expect(
+      TerminalEditingKeys.bytes(keyCode: 115, modifiers: .option) == Array("\u{1b}[1;3H".utf8))
+    #expect(
+      TerminalEditingKeys.bytes(keyCode: 119, modifiers: .option) == Array("\u{1b}[1;3F".utf8))
+    #expect(
+      TerminalEditingKeys.bytes(keyCode: 116, modifiers: .option) == Array("\u{1b}[5;3~".utf8))
+    #expect(
+      TerminalEditingKeys.bytes(keyCode: 121, modifiers: .option) == Array("\u{1b}[6;3~".utf8))
+    #expect(TerminalEditingKeys.bytes(keyCode: 116, modifiers: []) == nil)
+  }
+
+  @Test("Shift changes nothing to Option-Return and Option-Delete: never a bare Return")
+  func shiftedEditingKeys() {
+    #expect(TerminalEditingKeys.bytes(keyCode: 36, modifiers: [.option, .shift]) == [0x1b, 0x0d])
+    #expect(
+      TerminalEditingKeys.bytes(keyCode: delete, modifiers: [.option, .shift]) == [0x1b, 0x7f])
+    #expect(
+      TerminalEditingKeys.bytes(keyCode: forwardDelete, modifiers: [.option, .shift])
+        == [0x1b, 0x64])
+  }
+
+  @Test("⌥⌘O, SwiftTerm's hidden switch back to Meta, is recognised whatever else is held")
+  func optionAsMetaToggle() {
+    #expect(TerminalEditingKeys.togglesOptionAsMeta(key(31, [.option, .command], "o")))
+    #expect(!TerminalEditingKeys.togglesOptionAsMeta(key(31, [.command], "o")))
+    #expect(!TerminalEditingKeys.togglesOptionAsMeta(key(35, [.option, .command], "p")))
+  }
+
+  @Test("The release of a key sent here is kept from SwiftTerm, once")
+  func releaseIsKept() {
+    let view = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 240))
+    let typed = Typed()
+    view.terminalDelegate = typed
+
+    #expect(!view.releaseEditingKey(key(left, .option)))
+    #expect(view.sendEditingKey(key(left, .option)))
+    // Option is often let go first.
+    #expect(view.releaseEditingKey(key(left, [])))
+    #expect(!view.releaseEditingKey(key(left, [])))
+  }
+
+  @Test("An editing key clears the selection, as every key does")
+  func clearsTheSelection() {
+    let view = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 240))
+    let typed = Typed()
+    view.terminalDelegate = typed
+    view.feed(text: "hello world")
+    view.selectAll(nil)
+    #expect(view.selectionActive)
+
+    #expect(view.sendEditingKey(key(left, .option)))
+    #expect(!view.selectionActive)
+  }
+
   @Test("The flags an arrow always carries change nothing")
   func ignoresTheFlagsOfTheKeyItself() {
     #expect(
@@ -115,10 +171,13 @@ struct TerminalEditingKeysTests {
     #expect(typed.bytes.isEmpty)
   }
 
-  private func key(_ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags) -> NSEvent {
+  private func key(
+    _ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags, _ characters: String = ""
+  ) -> NSEvent {
     NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
-      context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+      context: nil, characters: characters, charactersIgnoringModifiers: characters,
+      isARepeat: false,
       keyCode: keyCode)!
   }
 }
