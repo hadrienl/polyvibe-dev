@@ -117,11 +117,11 @@ extension RemoteTaskStatus {
   /// The four columns of the Mac's sidebar.
   static let columns: [RemoteTaskStatus] = [.todo, .doing, .waiting, .done]
 
-  /// What a swipe offers, nearest first: the columns before, and after — archiving from Terminé
-  /// alone, as on the Mac.
+  /// What a swipe offers, in the columns' order as they read from left to right (#729): the
+  /// columns before, and after — archiving from Terminé alone, as on the Mac.
   var previous: [RemoteTaskStatus] {
     guard let index = Self.columns.firstIndex(of: self) else { return [.done] }
-    return Self.columns[..<index].reversed()
+    return Array(Self.columns[..<index])
   }
 
   var next: [RemoteTaskStatus] {
