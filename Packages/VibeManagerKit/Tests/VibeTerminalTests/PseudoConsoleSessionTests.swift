@@ -124,6 +124,22 @@
       #expect(outcome.state == .exited(code: 3))
     }
 
+    @Test("A program that writes and leaves at once is read to its last line, every time")
+    func shortProgramsKeepTheirLastLine() async throws {
+      // The console draws a frame at a time: closed as soon as the child left, it lost the line a
+      // batch file had just printed, now and then. Twenty in a row, each must keep it.
+      for index in 1...20 {
+        let session = try PTYTerminalSession.start(
+          id: TerminalID(),
+          spec: TerminalTestSupport.spec(
+            executable: TerminalTestSupport.commandShell,
+            arguments: ["/c", "echo", "last-line-\(index)"]))
+        let outcome = await runToCompletion(session, timeout: Self.wait)
+        #expect(outcome.text.contains("last-line-\(index)"), "run \(index)")
+        #expect(outcome.state == .exited(code: 0))
+      }
+    }
+
     @Test("Stopping a session stops every process its child started")
     func stopsTheWholeTree() async throws {
       let session = try PTYTerminalSession.start(
