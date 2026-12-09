@@ -1,8 +1,13 @@
-import Darwin
 import Foundation
 import VibeApplication
 import VibeDomain
 import VibeProcess
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 /// The terminal host's side of the wire: the sessions it runs, and the one client it serves.
 ///
@@ -67,6 +72,16 @@ public actor TerminalHostServer {
     return "\(version) (\(build))"
   }
 
+  /// `EAGAIN`: the C runtime's on Windows, where Swift does not import it.
+  #if os(Windows)
+    private static let tryAgain: Int32 = 11
+  #else
+    private static let tryAgain: Int32 = EAGAIN
+  #endif
+
+  /// This process's number, as `welcome` gives it.
+  private static let processIdentifier = currentProcessIdentifier
+
   private struct Hosted {
     let session: PTYTerminalSession
     let role: TerminalRole
@@ -92,13 +107,15 @@ public actor TerminalHostServer {
   private var idleTask: Task<Void, Never>?
   /// Set by `retire`: the host leaves as soon as it is idle, without its grace period.
   private var isRetiring = false
-  /// Held while a session runs: App Nap and timer coalescing must not slow the reading of a
-  /// terminal an agent is writing to. The Mac may still go to sleep, as it could before.
-  private var activity: (any NSObjectProtocol)?
+  #if canImport(Darwin)
+    /// Held while a session runs: App Nap and timer coalescing must not slow the reading of a
+    /// terminal an agent is writing to. The Mac may still go to sleep, as it could before.
+    private var activity: (any NSObjectProtocol)?
+  #endif
   /// Asked of the kernel, not of the clock: it is what the application confronts, with a
   /// second's tolerance, and the host is a whole application binary that takes a while to reach
   /// this line — longer still the first time the system assesses it.
-  private let startedAt = SystemProcessLivenessProbe().startTime(of: getpid())
+  private let startedAt = SystemProcessLivenessProbe().startTime(of: currentProcessIdentifier)
 
   public init(configuration: Configuration, onIdle: @escaping @Sendable () -> Void) {
     self.configuration = configuration
@@ -111,10 +128,10 @@ public actor TerminalHostServer {
   }
 
   /// Takes a connection freshly accepted on the listening socket.
-  public func accept(descriptor: Int32) {
+  public func accept(descriptor: TerminalHostChannel) {
     guard configuration.verifier.accepts(peerOf: descriptor) else {
       configuration.diagnostics.record(.host, .error, "host.peerRefused")
-      close(descriptor)
+      TerminalHostTransport.close(descriptor)
       return
     }
     let client = Client(connection: TerminalHostConnection(descriptor: descriptor))
@@ -194,7 +211,7 @@ public actor TerminalHostServer {
         protocolVersion: TerminalHostWire.protocolVersion,
         build: configuration.build,
         capabilities: capabilities,
-        processIdentifier: getpid(),
+        processIdentifier: Self.processIdentifier,
         startedAt: startedAt
       ),
       to: client
@@ -209,7 +226,13 @@ public actor TerminalHostServer {
       if let offered = configuration.offeredCapabilities, !offered.contains($0) { return false }
       switch $0 {
       case TerminalHostCapability.fullDiskAccess: return configuration.fullDiskAccess != nil
-      case TerminalHostCapability.sideTerminals: return ControllingTerminal.trampolinePath != nil
+      case TerminalHostCapability.sideTerminals:
+        // A pseudo console needs no trampoline: Windows has no controlling terminal to give.
+        #if os(Windows)
+          return true
+        #else
+          return ControllingTerminal.trampolinePath != nil
+        #endif
       default: return true
       }
     }
@@ -337,7 +360,7 @@ public actor TerminalHostServer {
   private func start(_ spec: TerminalSpec, for id: TerminalID) async -> TerminalHostMessage.Body {
     // On its way out, with the goodbye that follows stopping everything: an agent started now
     // would be stopped with it. The client waits for the next host instead of asking this one.
-    guard !isRetiring else { return .startFailed(.spawnFailed(code: EAGAIN)) }
+    guard !isRetiring else { return .startFailed(.spawnFailed(code: Self.tryAgain)) }
     if let existing = sessions[id] {
       guard await existing.session.state().isFinished else {
         return .startFailed(.sessionAlreadyRunning(id))
@@ -354,9 +377,11 @@ public actor TerminalHostServer {
         ["session": configuration.diagnostics.pseudonym(id), "running": .count(running)])
       return .startFailed(.tooManySessions(limit: configuration.maximumRunningSessions))
     }
-    Self.noteMissingTrampoline(
-      for: spec, id: id, trampoline: ControllingTerminal.trampolinePath,
-      diagnostics: configuration.diagnostics)
+    #if !os(Windows)
+      Self.noteMissingTrampoline(
+        for: spec, id: id, trampoline: ControllingTerminal.trampolinePath,
+        diagnostics: configuration.diagnostics)
+    #endif
     do {
       let session = try PTYTerminalSession.start(id: id, spec: spec)
       configuration.diagnostics.record(
@@ -383,15 +408,17 @@ public actor TerminalHostServer {
     }
   }
 
-  /// A side terminal whose trampoline is gone is started without job control (#382): said, since
-  /// nothing on screen tells it apart from one that has it.
-  static func noteMissingTrampoline(
-    for spec: TerminalSpec, id: TerminalID, trampoline: String?, diagnostics: Diagnostics
-  ) {
-    guard spec.role == .auxiliary, ControllingTerminal.isMissing(trampoline) else { return }
-    diagnostics.record(
-      .session, .notice, "host.trampolineMissing", ["session": diagnostics.pseudonym(id)])
-  }
+  #if !os(Windows)
+    /// A side terminal whose trampoline is gone is started without job control (#382): said,
+    /// since nothing on screen tells it apart from one that has it.
+    static func noteMissingTrampoline(
+      for spec: TerminalSpec, id: TerminalID, trampoline: String?, diagnostics: Diagnostics
+    ) {
+      guard spec.role == .auxiliary, ControllingTerminal.isMissing(trampoline) else { return }
+      diagnostics.record(
+        .session, .notice, "host.trampolineMissing", ["session": diagnostics.pseudonym(id)])
+    }
+  #endif
 
   /// History first, then `attached`, then the live stream — one consistent value, as
   /// `TerminalSession.attach()` promises, cut into frames.
@@ -590,6 +617,13 @@ public actor TerminalHostServer {
   }
 
   private func refreshActivity() async {
+    #if canImport(Darwin)
+      await refreshAppNapActivity()
+    #endif
+  }
+
+  #if canImport(Darwin)
+  private func refreshAppNapActivity() async {
     var isRunning = false
     // Agents only: a side terminal's shell always runs, and is no work the Mac must keep up with.
     for hosted in sessions.values where hosted.role == .agent && hosted.endedAt == nil {
@@ -606,4 +640,5 @@ public actor TerminalHostServer {
       activity = nil
     }
   }
+  #endif
 }

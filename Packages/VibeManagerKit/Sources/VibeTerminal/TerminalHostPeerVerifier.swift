@@ -1,14 +1,20 @@
-import Darwin
 import Foundation
-import Security
 
-/// Decides whether the process at the other end of a socket may talk to this one.
+#if canImport(Darwin)
+  import Darwin
+  import Security
+#elseif canImport(Glibc)
+  import Glibc
+#endif
+
+/// Decides whether the process at the other end of a socket — a named pipe on Windows — may talk
+/// to this one.
 ///
 /// Both ends ask it: the host of every client, so that no other program can read a terminal or
 /// type into it, and the application of the host, so that a program that bound the socket first
 /// is handed neither a keystroke nor an agent's environment.
 public protocol TerminalHostPeerVerifier: Sendable {
-  func accepts(peerOf descriptor: Int32) -> Bool
+  func accepts(peerOf descriptor: TerminalHostChannel) -> Bool
 }
 
 /// The same user, and nothing else checked. For tests, where the two ends are different binaries.
@@ -17,10 +23,16 @@ public struct SameUserPeerVerifier: TerminalHostPeerVerifier {
     // Nothing to hold: the answer is read from the socket each time.
   }
 
-  public func accepts(peerOf descriptor: Int32) -> Bool {
-    UnixSocket.peerUserIdentifier(of: descriptor) == getuid()
+  public func accepts(peerOf descriptor: TerminalHostChannel) -> Bool {
+    #if os(Windows)
+      NamedPipe.peer(of: descriptor).map { $0.user == WindowsAccount.currentUser } ?? false
+    #else
+      UnixSocket.peerUserIdentifier(of: descriptor) == getuid()
+    #endif
   }
 }
+
+#if canImport(Darwin)
 
 /// The same user, running code signed as this very application.
 ///
@@ -172,3 +184,4 @@ enum KernelCodeIdentity {
     return String(decoding: text, as: UTF8.self)
   }
 }
+#endif

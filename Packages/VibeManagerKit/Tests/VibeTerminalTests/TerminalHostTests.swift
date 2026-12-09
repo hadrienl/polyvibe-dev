@@ -1,10 +1,15 @@
-import Darwin
 import Foundation
 import Testing
 import VibeApplication
 import VibeDomain
 
 @testable import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 // The host, the client and the socket between them, for real — only the process is shared: the
 // server runs in the test, listening on a socket of its own. The suite that follows spawns it.
@@ -13,123 +18,6 @@ private let idleScript = """
   i=0
   while [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
   """
-
-/// A host served from inside the test process.
-final class InProcessTerminalHost: @unchecked Sendable {
-  let location: TerminalHostLocation
-  let server: TerminalHostServer
-  private let source: any DispatchSourceRead
-  private let idle = IdleFlag()
-
-  init(
-    idleGracePeriod: Duration = .seconds(60),
-    maximumRunningSessions: Int = TerminalHostServer.defaultMaximumRunningSessions,
-    fullDiskAccess: (any FullDiskAccessProbe)? = nil,
-    build: String = TerminalHostServer.currentBuild,
-    offeredCapabilities: Set<String>? = nil
-  ) throws {
-    location = TerminalHostLocation(
-      directory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        .appendingPathComponent("vmh-\(UUID().uuidString.prefix(8))", isDirectory: true))
-    try location.prepare()
-    let listener = try UnixSocket.listen(at: location.socketPath)
-    let idle = idle
-    let socketPath = location.socketPath
-    server = TerminalHostServer(
-      configuration: TerminalHostServer.Configuration(
-        verifier: SameUserPeerVerifier(), idleGracePeriod: idleGracePeriod,
-        build: build, maximumRunningSessions: maximumRunningSessions,
-        fullDiskAccess: fullDiskAccess, offeredCapabilities: offeredCapabilities),
-      // Gone from the socket, as the real host is when it leaves.
-      onIdle: {
-        unlink(socketPath)
-        idle.set()
-      }
-    )
-    source = TerminalHost.accept(on: listener, into: server)
-  }
-
-  /// Generous replies: on a loaded CI runner a handshake past the default deadline falls back to
-  /// a terminal in the test process, and every test about the host would then test nothing.
-  func supervisor() -> HostedTerminalSupervisor {
-    HostedTerminalSupervisor(
-      configuration: HostedTerminalSupervisor.Configuration(
-        location: location, launcher: nil, verifier: SameUserPeerVerifier(),
-        replyTimeout: .seconds(30)))
-  }
-
-  var becameIdle: Bool { idle.isSet }
-
-  func shutDown() async {
-    source.cancel()
-    await server.stopEverything()
-    try? FileManager.default.removeItem(at: location.directory)
-  }
-}
-
-final class IdleFlag: @unchecked Sendable {
-  private let lock = NSLock()
-  private var value = false
-
-  var isSet: Bool { lock.withLock { value } }
-
-  func set() { lock.withLock { value = true } }
-}
-
-/// Everything a terminal said, from its history on, and how it ended.
-actor Transcript {
-  private var bytes: [UInt8] = []
-  private(set) var state: TerminalProcessState
-  private(set) var isFinished = false
-
-  private init(history: [UInt8], state: TerminalProcessState) {
-    bytes = history
-    self.state = state
-  }
-
-  static func follow(_ session: any TerminalSession) async -> Transcript {
-    let attachment = await session.attach()
-    let transcript = Transcript(history: attachment.history.bytes, state: attachment.state)
-    Task {
-      for await event in attachment.events {
-        await transcript.ingest(event)
-      }
-      await transcript.finish(await session.state())
-    }
-    return transcript
-  }
-
-  var text: String { String(decoding: bytes, as: UTF8.self) }
-
-  // No deadline of their own: on a busy runner a terminal took more than ten seconds to print a
-  // word and end. The time limit of the suites stops a wait that never comes.
-  func waitFor(_ needle: String) async -> Bool {
-    while !text.contains(needle), !Task.isCancelled {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
-    return text.contains(needle)
-  }
-
-  func waitForEnd() async -> Bool {
-    while !isFinished, !Task.isCancelled {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
-    return isFinished
-  }
-
-  private func ingest(_ event: TerminalEvent) {
-    switch event {
-    case .output(let chunk): bytes.append(contentsOf: chunk)
-    case .stateChanged(let state): self.state = state
-    case .historyTruncated, .outputDropped, .outputPulse: break
-    }
-  }
-
-  private func finish(_ state: TerminalProcessState) {
-    self.state = state
-    isFinished = true
-  }
-}
 
 @Suite("The terminal host, in process", .timeLimit(.minutes(1)))
 struct TerminalHostTests {
@@ -277,7 +165,11 @@ struct TerminalHostTests {
   @Test("The host raises its descriptor limit, never above the hard one")
   func raisesDescriptorLimit() {
     var before = rlimit()
-    getrlimit(RLIMIT_NOFILE, &before)
+    #if canImport(Darwin)
+      getrlimit(RLIMIT_NOFILE, &before)
+    #else
+      getrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), &before)
+    #endif
 
     let raised = TerminalHost.raiseDescriptorLimit()
 
@@ -729,7 +621,9 @@ struct TerminalHostTests {
 }
 
 /// Any symbol of this test image will do: its address says which file the image was loaded from.
-nonisolated(unsafe) private var fixtureAnchor = 0
+#if canImport(Darwin)
+  nonisolated(unsafe) private var fixtureAnchor = 0
+#endif
 
 @Suite("The terminal host, in a process of its own", .timeLimit(.minutes(2)))
 struct TerminalHostProcessTests {
@@ -742,16 +636,21 @@ struct TerminalHostProcessTests {
   /// found from the image this code was loaded from: how the tests are run decides whether it is
   /// among `Bundle.allBundles` at all.
   static func fixtureURL() throws -> URL {
-    var info = Dl_info()
-    let found = withUnsafeMutablePointer(to: &fixtureAnchor) { dladdr($0, &info) }
-    try #require(found != 0 && info.dli_fname != nil)
-    var url = URL(fileURLWithPath: String(cString: info.dli_fname))
-    while url.pathComponents.count > 1, url.pathExtension != "xctest" {
-      url.deleteLastPathComponent()
-    }
-    let fixture = url.deletingLastPathComponent().appendingPathComponent("VibeTerminalHostFixture")
-    try #require(FileManager.default.isExecutableFile(atPath: fixture.path))
-    return fixture
+    #if canImport(Darwin)
+      var info = Dl_info()
+      let found = withUnsafeMutablePointer(to: &fixtureAnchor) { dladdr($0, &info) }
+      try #require(found != 0 && info.dli_fname != nil)
+      var url = URL(fileURLWithPath: String(cString: info.dli_fname))
+      while url.pathComponents.count > 1, url.pathExtension != "xctest" {
+        url.deleteLastPathComponent()
+      }
+      let fixture = url.deletingLastPathComponent().appendingPathComponent(
+        "VibeTerminalHostFixture")
+      try #require(FileManager.default.isExecutableFile(atPath: fixture.path))
+      return fixture
+    #else
+      return try hostFixtureURL()
+    #endif
   }
 
   @Test("An agent left running outlives its client, and is found again when it has finished")

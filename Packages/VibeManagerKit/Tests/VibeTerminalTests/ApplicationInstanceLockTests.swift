@@ -1,8 +1,13 @@
-import Darwin
 import Foundation
 import Testing
 
 @testable import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 @Suite struct ApplicationInstanceLockTests {
   private func location() -> TerminalHostLocation {
@@ -22,7 +27,7 @@ import Testing
       Issue.record("The second application should be refused.")
       return
     }
-    #expect(holder == getpid())
+    #expect(holder == currentProcessIdentifier)
     withExtendedLifetime(first) {}
   }
 

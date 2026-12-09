@@ -1,7 +1,12 @@
-import Darwin
 import Foundation
 import VibeApplication
 import VibeDomain
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 /// The application's side of the terminal host: a `TerminalSupervisor` whose terminals run in
 /// another process, so they can be left running when the application quits (ADR 0017).
@@ -52,6 +57,13 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
     case refused(String)
     case absent
   }
+
+  /// `ETIMEDOUT`: the C runtime's on Windows, where Swift does not import it.
+  #if os(Windows)
+    private static let timedOut: Int32 = 138
+  #else
+    private static let timedOut: Int32 = ETIMEDOUT
+  #endif
 
   private let configuration: Configuration
   private var diagnostics: Diagnostics { configuration.diagnostics }
@@ -150,7 +162,7 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
       // A second one started here would work in the same folder, so the first is stopped and the
       // launch fails instead.
       send(.kill(session: id))
-      throw TerminalError.spawnFailed(code: ETIMEDOUT)
+      throw TerminalError.spawnFailed(code: Self.timedOut)
     }
   }
 
@@ -438,8 +450,8 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
     // A host that can retire leaves at once; an older one after its idle grace period. Either way
     // its socket goes with it, and until then a new terminal would reach it again.
     let deadline = ContinuousClock.now + .seconds(8)
-    while FileManager.default.fileExists(atPath: configuration.location.socketPath),
-      hostProcess.map({ kill($0, 0) == 0 }) ?? true,
+    while configuration.location.isListening,
+      hostProcess.map({ Self.isRunning($0) }) ?? true,
       ContinuousClock.now < deadline
     {
       try? await Task.sleep(for: .milliseconds(20))
@@ -508,8 +520,8 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
 
   private func link(launching: Bool) async -> Link {
     guard !isClosed else { return .absent }
-    let path = configuration.location.socketPath
-    var descriptor = UnixSocket.connect(to: path)
+    let location = configuration.location
+    var descriptor = TerminalHostTransport.connect(to: location)
     if descriptor == nil, launching, let launcher = configuration.launcher {
       let launchedAt = ContinuousClock.now
       do {
@@ -523,7 +535,7 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
       let deadline = ContinuousClock.now + configuration.launchTimeout
       while descriptor == nil, ContinuousClock.now < deadline {
         try? await Task.sleep(for: .milliseconds(20))
-        descriptor = UnixSocket.connect(to: path)
+        descriptor = TerminalHostTransport.connect(to: location)
       }
       diagnostics.record(
         .host, descriptor == nil ? .error : .info, "host.launched",
@@ -534,7 +546,7 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
     // Verified before a single byte is sent: the first request carries nothing, but the next ones
     // carry keystrokes and an agent's environment.
     guard configuration.verifier.accepts(peerOf: descriptor) else {
-      close(descriptor)
+      TerminalHostTransport.close(descriptor)
       diagnostics.record(.host, .error, "host.verifyFailed")
       return .refused(
         String(
@@ -767,6 +779,35 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
       ["sessions": .count(mirrors.count), "stopped": .count(stopped)])
   }
 
+  /// Whether the host's process still runs: a signal of none on the Mac and Linux, which also
+  /// answers for a process it may not signal.
+  private static func isRunning(_ processIdentifier: Int32) -> Bool {
+    #if os(Windows)
+      SystemProcessLivenessProbe().isAlive(processIdentifier: processIdentifier)
+    #else
+      kill(processIdentifier, 0) == 0
+    #endif
+  }
+
+  /// Whether no process is left in the group. On Windows a group is the process that leads it, in
+  /// the Job Object of its terminal: gone, nothing of its group is left either, the job having
+  /// ended with the host that held it.
+  private static func groupIsEmpty(_ group: Int32) -> Bool {
+    #if os(Windows)
+      true
+    #else
+      kill(-group, 0) != 0 && errno == ESRCH
+    #endif
+  }
+
+  private static var lastErrorCode: Int32 {
+    #if os(Windows)
+      0
+    #else
+      errno
+    #endif
+  }
+
   private enum GroupOutcome {
     /// Killed now.
     case stopped
@@ -789,7 +830,7 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
     switch identity {
     case .matches:
       outcome = configuration.processes.terminate(processGroup: group) ? .stopped : .unreachable
-    case .gone where kill(-group, 0) != 0 && errno == ESRCH:
+    case .gone where Self.groupIsEmpty(group):
       outcome = .alreadyGone
     case .gone:
       outcome = configuration.processes.terminate(processGroup: group) ? .stopped : .unreachable
@@ -808,7 +849,7 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
       .host, .notice, "host.agentStopped",
       [
         "session": diagnostics.pseudonym(id), "identity": .token(token),
-        "stopped": .flag(stopped), "errno": .code(stopped ? 0 : errno),
+        "stopped": .flag(stopped), "errno": .code(stopped ? 0 : Self.lastErrorCode),
       ])
     return outcome
   }

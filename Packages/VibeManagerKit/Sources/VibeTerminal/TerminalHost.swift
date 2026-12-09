@@ -1,9 +1,22 @@
-import CryptoKit
-import Darwin
 import Dispatch
 import Foundation
 import VibeApplication
-import os
+import VibeDomain
+
+#if canImport(CryptoKit)
+  import CryptoKit
+#else
+  import Crypto
+#endif
+#if canImport(Darwin)
+  import Darwin
+  import os
+#elseif canImport(Glibc)
+  import Glibc
+#elseif os(Windows)
+  import VibeProcess
+  import WinSDK
+#endif
 
 /// Where one terminal host lives: a private directory holding its socket and its lock.
 ///
@@ -11,6 +24,10 @@ import os
 /// (`VIBE_DATA_DIRECTORY`) has its own store and its own runtime document, and so its own host. The
 /// directory is in the per-user temporary folder, private to the user and short enough for the 104
 /// bytes of `sun_path` — which `~/Library/Application Support` does not guarantee.
+///
+/// On Linux it is under `$XDG_RUNTIME_DIR`, the user's own and emptied at logout (#502). On
+/// Windows the directory holds the locks and the host's note of its stop, and the host listens on
+/// a named pipe instead of a socket (`pipeName`).
 public struct TerminalHostLocation: Hashable, Sendable {
   public let directory: URL
 
@@ -20,11 +37,32 @@ public struct TerminalHostLocation: Hashable, Sendable {
 
   /// The host of the application whose data lives in `dataDirectory`.
   public init(dataDirectory: URL) {
-    let digest = SHA256.hash(data: Data(dataDirectory.standardizedFileURL.path.utf8))
-    let name = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
-    directory = Self.userTemporaryDirectory()
-      .appendingPathComponent("vibe-manager", isDirectory: true)
-      .appendingPathComponent(name, isDirectory: true)
+    let name = Self.digest(of: dataDirectory.standardizedFileURL.path)
+    directory = Self.runtimeRoot.appendingPathComponent(name, isDirectory: true)
+  }
+
+  /// The folder every host directory of this user sits in.
+  public static var runtimeRoot: URL {
+    #if os(Linux)
+      // The user's runtime directory: private to them, on a memory file system, and emptied at
+      // logout. Without one — a session no login manager opened — a folder of the user's own in
+      // the temporary one, whose owner and mode `prepare()` checks before trusting it.
+      if let runtime = ProcessInfo.processInfo.environment["XDG_RUNTIME_DIR"],
+        runtime.hasPrefix("/")
+      {
+        return URL(fileURLWithPath: runtime, isDirectory: true)
+          .appendingPathComponent("vibe-manager", isDirectory: true)
+      }
+      return URL(fileURLWithPath: "/tmp", isDirectory: true)
+        .appendingPathComponent("vibe-manager-\(getuid())", isDirectory: true)
+    #else
+      return userTemporaryDirectory().appendingPathComponent("vibe-manager", isDirectory: true)
+    #endif
+  }
+
+  /// 16 hexadecimal digits of the SHA-256 of `text`.
+  static func digest(of text: String) -> String {
+    SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
   }
 
   /// Named after the frozen core of the protocol: a host that spoke another one would listen
@@ -32,6 +70,19 @@ public struct TerminalHostLocation: Hashable, Sendable {
   public var socketPath: String {
     directory.appendingPathComponent("host-v\(TerminalHostWire.protocolVersion).sock").path
   }
+
+  #if os(Windows)
+    /// The host's named pipe (#502): the user's SID, so that two users never look for each other's,
+    /// the digest of this directory, so that each data directory has its own host, and the frozen
+    /// core of the protocol, as the socket is named after it. A pipe has no folder to be private
+    /// in: its access list admits the user alone (`NamedPipe`).
+    public var pipeName: String {
+      let user = WindowsAccount.currentUser ?? "unknown"
+      let place = Self.digest(of: directory.standardizedFileURL.path.lowercased())
+      return #"\\.\pipe\vibe-manager-"#
+        + "\(user)-\(place)-host-v\(TerminalHostWire.protocolVersion)"
+    }
+  #endif
 
   /// The socket the application listens on for the agents' web view tools (#69). In the host's
   /// directory for its privacy and its short path; the application listens there, not the host.
@@ -47,6 +98,15 @@ public struct TerminalHostLocation: Hashable, Sendable {
   /// crashes writes nothing, which is how the next launch tells the two apart.
   var stopRequestPath: String {
     directory.appendingPathComponent("stop-requested").path
+  }
+
+  /// Whether a host listens here now.
+  public var isListening: Bool {
+    #if os(Windows)
+      NamedPipe.exists(pipeName)
+    #else
+      FileManager.default.fileExists(atPath: socketPath)
+    #endif
   }
 
   /// When a host was last told to stop, if one said so.
@@ -70,20 +130,52 @@ public struct TerminalHostLocation: Hashable, Sendable {
       withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700]
     )
-    chmod(directory.path, 0o700)
+    #if os(Linux)
+      // A folder another user made first, in a shared temporary folder, would see every socket and
+      // lock put in it: the folder must be the user's own, and nobody else's — and so must the
+      // runtime root it sits in, when it does, which `/tmp/vibe-manager-<uid>` may be.
+      let parent = directory.deletingLastPathComponent().standardizedFileURL.path
+      if parent == Self.runtimeRoot.standardizedFileURL.path {
+        try Self.ensurePrivate(parent)
+      }
+      try Self.ensurePrivate(directory.path)
+    #elseif !os(Windows)
+      chmod(directory.path, 0o700)
+    #endif
   }
 
-  private static func userTemporaryDirectory() -> URL {
-    let length = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
-    if length > 0 {
-      var buffer = [CChar](repeating: 0, count: length)
-      if confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, length) > 0 {
-        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-        return URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self), isDirectory: true)
+  #if os(Linux)
+    /// Makes sure `path` is a real directory of this user's, closed to everyone else.
+    static func ensurePrivate(_ path: String) throws {
+      var status = stat()
+      guard lstat(path, &status) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+      }
+      guard status.st_mode & S_IFMT == S_IFDIR, status.st_uid == getuid() else {
+        throw POSIXError(.EPERM)
+      }
+      if status.st_mode & 0o077 != 0 {
+        guard chmod(path, 0o700) == 0 else { throw POSIXError(.EPERM) }
       }
     }
-    return FileManager.default.temporaryDirectory
-  }
+  #endif
+
+  #if !os(Linux)
+    private static func userTemporaryDirectory() -> URL {
+      #if canImport(Darwin)
+        let length = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
+        if length > 0 {
+          var buffer = [CChar](repeating: 0, count: length)
+          if confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, length) > 0 {
+            let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+            return URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self), isDirectory: true)
+          }
+        }
+      #endif
+      // Windows: the user's own temporary folder, under their profile.
+      return FileManager.default.temporaryDirectory
+    }
+  #endif
 }
 
 /// The terminal host process: the application's own binary, started with `--terminal-host`.
@@ -92,8 +184,10 @@ public enum TerminalHost {
   /// The frozen core this build speaks. An update that speaks another cannot take back the agents
   /// left running, and says so before it is installed (#92).
   public static let protocolVersion = TerminalHostWire.protocolVersion
-  private static let logger = Logger(
-    subsystem: "eu.hadrien.VibeManager.terminal-host", category: "host")
+  #if canImport(Darwin)
+    private static let logger = Logger(
+      subsystem: "eu.hadrien.VibeManager.terminal-host", category: "host")
+  #endif
 
   /// Runs the host and never returns, when the arguments ask for it; returns at once otherwise.
   ///
@@ -101,7 +195,7 @@ public enum TerminalHost {
   /// `NSApplication`, so no Dock icon, no menu bar and no window.
   public static func runIfRequested(
     arguments: [String] = CommandLine.arguments,
-    verifier: @autoclosure () -> any TerminalHostPeerVerifier = CodeSigningPeerVerifier(),
+    verifier: @autoclosure () -> any TerminalHostPeerVerifier = defaultVerifier(),
     diagnostics: (URL) -> Diagnostics = { _ in .disabled },
     fullDiskAccess: @autoclosure () -> (any FullDiskAccessProbe)? = nil
   ) {
@@ -113,7 +207,7 @@ public enum TerminalHost {
     // Given by the application, never guessed: an isolated copy logs beside its own data.
     var log = Diagnostics.disabled
     if let logIndex = arguments.firstIndex(of: logDirectoryArgument),
-      logIndex + 1 < arguments.count, arguments[logIndex + 1].hasPrefix("/")
+      logIndex + 1 < arguments.count, LocalPath.isAbsolute(arguments[logIndex + 1])
     {
       log = diagnostics(URL(fileURLWithPath: arguments[logIndex + 1], isDirectory: true))
     }
@@ -123,6 +217,16 @@ public enum TerminalHost {
         verifier: verifier(), diagnostics: log, fullDiskAccess: fullDiskAccess()))
   }
 
+  /// What the application's binary requires of its peer: its own signature on the Mac, its own
+  /// executable elsewhere (#502), until Windows and Linux builds are signed (#514).
+  public static func defaultVerifier() -> any TerminalHostPeerVerifier {
+    #if canImport(Darwin)
+      CodeSigningPeerVerifier()
+    #else
+      ExecutablePeerVerifier()
+    #endif
+  }
+
   /// Followed by the folder the host writes `host.jsonl` in.
   public static let logDirectoryArgument = "--log-directory"
 
@@ -130,32 +234,38 @@ public enum TerminalHost {
     at location: TerminalHostLocation,
     configuration: TerminalHostServer.Configuration
   ) -> Never {
-    signal(SIGPIPE, SIG_IGN)
-    signal(SIGHUP, SIG_IGN)
-    signal(SIGTERM, SIG_IGN)
-    signal(SIGINT, SIG_IGN)
+    #if !os(Windows)
+      signal(SIGPIPE, SIG_IGN)
+      signal(SIGHUP, SIG_IGN)
+      signal(SIGTERM, SIG_IGN)
+      signal(SIGINT, SIG_IGN)
+    #endif
     let descriptors = raiseDescriptorLimit()
     let diagnostics = configuration.diagnostics
 
     do {
       try location.prepare()
     } catch {
-      logger.error("The host directory could not be created.")
+      #if canImport(Darwin)
+        logger.error("The host directory could not be created.")
+      #endif
       exit(1)
     }
 
     // The lock comes before the socket: a host that cannot take it is a second one, and it leaves
     // without touching the socket the first one is listening on. It waits a little first — the
     // first one may be on its way out, idle, at the very moment the application asked for a host.
-    let lock = open(location.lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-    var isLocked = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) == 0
+    let lock = RuntimeFileLock.open(location.lockPath)
+    var isLocked = lock?.tryLock() ?? false
     let lockDeadline = ContinuousClock.now + .seconds(2)
-    while lock >= 0, !isLocked, ContinuousClock.now < lockDeadline {
-      usleep(50_000)
-      isLocked = flock(lock, LOCK_EX | LOCK_NB) == 0
+    while let lock, !isLocked, ContinuousClock.now < lockDeadline {
+      Thread.sleep(forTimeInterval: 0.05)
+      isLocked = lock.tryLock()
     }
     guard isLocked else {
-      logger.info("Another terminal host holds the lock.")
+      #if canImport(Darwin)
+        logger.info("Another terminal host holds the lock.")
+      #endif
       diagnostics.record(.host, .info, "host.alreadyRunning")
       diagnostics.flush()
       exit(0)
@@ -164,101 +274,159 @@ public enum TerminalHost {
       .host, .info, "host.started", ["descriptorLimit": .count(Int(clamping: descriptors))])
     // Whatever the previous host said about its end has been read by now: an application only
     // starts a host after it has looked for the one it left.
-    unlink(location.stopRequestPath)
-    // Held, the lock proves any socket left there belongs to a host that is gone.
-    unlink(location.socketPath)
-    let listener: Int32
-    do {
-      listener = try UnixSocket.listen(at: location.socketPath)
-    } catch {
-      logger.error("The host socket could not be bound.")
-      exit(1)
-    }
+    removeFile(location.stopRequestPath)
+    // Held, the lock proves any socket left there belongs to a host that is gone. A named pipe
+    // goes with the last of its handles, and leaves nothing behind.
+    #if !os(Windows)
+      unlink(location.socketPath)
+    #endif
 
     let socketPath = location.socketPath
     let server = TerminalHostServer(configuration: configuration) {
-      unlink(socketPath)
+      #if !os(Windows)
+        unlink(socketPath)
+      #endif
       exit(0)
     }
-
-    let queue = DispatchQueue(label: "com.hadrienl.VibeManager.terminal-host.signals")
-    let acceptSource = accept(on: listener, into: server)
+    let listener: TerminalHostListener
+    do {
+      listener = try listen(at: location, into: server)
+    } catch {
+      #if canImport(Darwin)
+        logger.error("The host socket could not be bound.")
+      #endif
+      exit(1)
+    }
 
     // Stopped on purpose — a logout, `kill`, the application stopping a host it cannot verify —
     // the host stops its agents first rather than leaving them without a terminal to write to.
+    // Windows sends a windowless process nothing it could catch: stopped, it is ended outright,
+    // which the next launch reads as the crash it cannot tell from it (ADR 0047).
     var signalSources: [any DispatchSourceSignal] = []
-    for signalNumber in [SIGTERM, SIGINT] {
-      let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: queue)
-      source.setEventHandler {
-        // Said first, before the agents are given their grace period: the system may not wait
-        // for it, and the next launch must know this was not a crash.
-        location.recordStopRequest()
-        diagnostics.record(
-          .host, .notice, "host.stopRequested", ["signal": .code(signalNumber)])
-        // Nobody may attach to a host on its way out: an application relaunched meanwhile would
-        // take back agents about to be stopped, and then lose them with this host. Gone from the
-        // socket, it leaves room for the next host instead.
-        unlink(socketPath)
-        acceptSource.cancel()
-        Task {
-          await server.stopEverything()
-          diagnostics.flush()
-          exit(0)
+    #if !os(Windows)
+      let queue = DispatchQueue(label: "com.hadrienl.VibeManager.terminal-host.signals")
+      for signalNumber in [SIGTERM, SIGINT] {
+        let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: queue)
+        source.setEventHandler {
+          // Said first, before the agents are given their grace period: the system may not wait
+          // for it, and the next launch must know this was not a crash.
+          location.recordStopRequest()
+          diagnostics.record(
+            .host, .notice, "host.stopRequested", ["signal": .code(signalNumber)])
+          // Nobody may attach to a host on its way out: an application relaunched meanwhile would
+          // take back agents about to be stopped, and then lose them with this host. Gone from the
+          // socket, it leaves room for the next host instead.
+          unlink(socketPath)
+          listener.cancel()
+          Task {
+            await server.stopEverything()
+            diagnostics.flush()
+            exit(0)
+          }
         }
+        source.resume()
+        signalSources.append(source)
       }
-      source.resume()
-      signalSources.append(source)
-    }
+    #endif
 
     Task { await server.begin() }
-    withExtendedLifetime((acceptSource, signalSources, lock)) {
+    withExtendedLifetime((listener, signalSources, lock)) {
       dispatchMain()
     }
   }
 }
 
 extension TerminalHost {
-  /// Descriptors the host asks for. Every session holds its master, its slave, a dispatch source
-  /// and a client's share of the socket: launchd's soft limit of 256 runs out at a few dozen
-  /// sessions, and the host would fail in the middle of serving the others.
-  static let descriptorLimit: rlim_t = 4096
+  #if os(Windows)
+    /// Windows has no limit on open handles to raise.
+    @discardableResult
+    static func raiseDescriptorLimit() -> UInt64 { 0 }
+  #else
+    /// Descriptors the host asks for. Every session holds its master, its slave, a dispatch source
+    /// and a client's share of the socket: launchd's soft limit of 256 runs out at a few dozen
+    /// sessions, and the host would fail in the middle of serving the others.
+    static let descriptorLimit: rlim_t = 4096
 
-  /// Raises the soft limit on open descriptors to `descriptorLimit`, never beyond the hard one,
-  /// and never lowers it. Returns the soft limit in force afterwards.
-  @discardableResult
-  static func raiseDescriptorLimit() -> rlim_t {
-    var limit = rlimit()
-    guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return 0 }
-    let wanted = min(limit.rlim_max, descriptorLimit)
-    guard limit.rlim_cur < wanted else { return limit.rlim_cur }
-    limit.rlim_cur = wanted
-    guard setrlimit(RLIMIT_NOFILE, &limit) == 0 else {
-      getrlimit(RLIMIT_NOFILE, &limit)
-      return limit.rlim_cur
+    /// Raises the soft limit on open descriptors to `descriptorLimit`, never beyond the hard one,
+    /// and never lowers it. Returns the soft limit in force afterwards.
+    @discardableResult
+    static func raiseDescriptorLimit() -> rlim_t {
+      #if canImport(Darwin)
+        let resource = RLIMIT_NOFILE
+      #else
+        let resource = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
+      #endif
+      var limit = rlimit()
+      guard getrlimit(resource, &limit) == 0 else { return 0 }
+      let wanted = min(limit.rlim_max, descriptorLimit)
+      guard limit.rlim_cur < wanted else { return limit.rlim_cur }
+      limit.rlim_cur = wanted
+      guard setrlimit(resource, &limit) == 0 else {
+        getrlimit(resource, &limit)
+        return limit.rlim_cur
+      }
+      return wanted
     }
-    return wanted
+
+    /// Hands every connection made to `listener` to `server`. The source is the only thing keeping
+    /// the loop alive: cancelling it stops accepting, and closes the listener.
+    static func accept(on listener: Int32, into server: TerminalHostServer)
+      -> any DispatchSourceRead
+    {
+      _ = fcntl(listener, F_SETFL, fcntl(listener, F_GETFL, 0) | O_NONBLOCK)
+      let queue = DispatchQueue(label: "com.hadrienl.VibeManager.terminal-host.accept")
+      let source = DispatchSource.makeReadSource(fileDescriptor: listener, queue: queue)
+      source.setEventHandler {
+        while true {
+          #if canImport(Darwin)
+            let descriptor = Darwin.accept(listener, nil, nil)
+          #else
+            let descriptor = Glibc.accept(listener, nil, nil)
+          #endif
+          guard descriptor >= 0 else { return }
+          _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
+          Task { await server.accept(descriptor: descriptor) }
+        }
+      }
+      source.setCancelHandler {
+        UnixSocket.close(listener)
+      }
+      source.resume()
+      return source
+    }
+  #endif
+
+  /// Listens where `location` says — its socket, or its named pipe on Windows — and hands every
+  /// connection to `server`, until cancelled.
+  static func listen(
+    at location: TerminalHostLocation, into server: TerminalHostServer
+  ) throws -> TerminalHostListener {
+    #if os(Windows)
+      let pipe = try NamedPipeListener(name: location.pipeName)
+      pipe.start { handle in
+        nonisolated(unsafe) let handle = handle
+        Task { await server.accept(descriptor: handle) }
+      }
+      return TerminalHostListener { pipe.cancel() }
+    #else
+      nonisolated(unsafe) let source = accept(
+        on: try UnixSocket.listen(at: location.socketPath), into: server)
+      return TerminalHostListener { source.cancel() }
+    #endif
+  }
+}
+
+/// Where a host listens: cancelled, it takes no more connections, and lets go of the socket or the
+/// pipe.
+final class TerminalHostListener: Sendable {
+  private let onCancel: @Sendable () -> Void
+
+  init(onCancel: @escaping @Sendable () -> Void) {
+    self.onCancel = onCancel
   }
 
-  /// Hands every connection made to `listener` to `server`. The source is the only thing keeping
-  /// the loop alive: cancelling it stops accepting, and closes the listener.
-  static func accept(on listener: Int32, into server: TerminalHostServer) -> any DispatchSourceRead
-  {
-    _ = fcntl(listener, F_SETFL, fcntl(listener, F_GETFL, 0) | O_NONBLOCK)
-    let queue = DispatchQueue(label: "com.hadrienl.VibeManager.terminal-host.accept")
-    let source = DispatchSource.makeReadSource(fileDescriptor: listener, queue: queue)
-    source.setEventHandler {
-      while true {
-        let descriptor = Darwin.accept(listener, nil, nil)
-        guard descriptor >= 0 else { return }
-        _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
-        Task { await server.accept(descriptor: descriptor) }
-      }
-    }
-    source.setCancelHandler {
-      close(listener)
-    }
-    source.resume()
-    return source
+  func cancel() {
+    onCancel()
   }
 }
 
@@ -288,8 +456,18 @@ public struct ExecutableTerminalHostLauncher: TerminalHostLaunching {
   }
 
   /// The application's own binary.
+  ///
+  /// On Linux, run from an AppImage, the image itself (#502): the binary sits in the image's
+  /// mount, which goes when the application that mounted it quits, and a host still running from
+  /// it would lose its own code. Started from the image, the host mounts it again for itself.
   public static func bundled(logDirectory: URL? = nil) -> ExecutableTerminalHostLauncher? {
-    Bundle.main.executableURL.map {
+    #if os(Linux)
+      if let image = AppImage.current?.image {
+        return ExecutableTerminalHostLauncher(
+          executableURL: URL(fileURLWithPath: image), logDirectory: logDirectory)
+      }
+    #endif
+    return Bundle.main.executableURL.map {
       ExecutableTerminalHostLauncher(executableURL: $0, logDirectory: logDirectory)
     }
   }
@@ -300,6 +478,12 @@ public struct ExecutableTerminalHostLauncher: TerminalHostLaunching {
     if let logDirectory {
       arguments += [TerminalHost.logDirectoryArgument, logDirectory.path]
     }
+    #if os(Windows)
+      arguments[1] = PseudoConsoleLauncher.nativePath(location.directory)
+      if let logDirectory {
+        arguments[3] = PseudoConsoleLauncher.nativePath(logDirectory)
+      }
+    #endif
     let processIdentifier = try DetachedProcess.spawn(
       executableURL: executableURL, arguments: arguments,
       environment: Self.environment(), disclaimsResponsibility: disclaimsResponsibility)
@@ -317,54 +501,106 @@ public struct ExecutableTerminalHostLauncher: TerminalHostLaunching {
 /// controlling terminal, so that nothing the application's death sends to its group reaches it,
 /// standard streams on `/dev/null`, and — unless a test's sandbox refuses it — answering for itself
 /// to TCC. The terminal host and the endpoint gateway (#107) are started this way.
+///
+/// On Linux the same, through `setsid` (#502). On Windows, outside the application's Job Object
+/// when it is in one that allows it, with no console and in a process group of its own, so that
+/// neither the job's end nor a console's `Ctrl+C` reaches it.
 public enum DetachedProcess {
-  public static func spawn(
-    executableURL: URL, arguments: [String], environment: [String],
-    disclaimsResponsibility: Bool = true
-  ) throws -> pid_t {
-    var fileActions: posix_spawn_file_actions_t?
-    posix_spawn_file_actions_init(&fileActions)
-    defer { posix_spawn_file_actions_destroy(&fileActions) }
-    for descriptor in Int32(0)...Int32(2) {
-      posix_spawn_file_actions_addopen(
-        &fileActions, descriptor, "/dev/null", descriptor == 0 ? O_RDONLY : O_WRONLY, 0)
+  #if os(Windows)
+    public static func spawn(
+      executableURL: URL, arguments: [String], environment: [String],
+      disclaimsResponsibility: Bool = true
+    ) throws -> pid_t {
+      try WindowsDetachedProcess.spawn(
+        path: PseudoConsoleLauncher.nativePath(executableURL), arguments: arguments,
+        environment: environment)
     }
-
-    var attributes: posix_spawnattr_t?
-    posix_spawnattr_init(&attributes)
-    defer { posix_spawnattr_destroy(&attributes) }
-    var defaultedSignals = sigset_t()
-    sigfillset(&defaultedSignals)
-    posix_spawnattr_setsigdefault(&attributes, &defaultedSignals)
-    var unblockedSignals = sigset_t()
-    sigemptyset(&unblockedSignals)
-    posix_spawnattr_setsigmask(&attributes, &unblockedSignals)
-    // A session of its own and no controlling terminal: nothing the application's death sends to
-    // its group or its terminal reaches the child.
-    let flags =
-      POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
-      | POSIX_SPAWN_SETSIGMASK
-    posix_spawnattr_setflags(&attributes, Int16(flags))
-    if disclaimsResponsibility {
-      ResponsibilityDisclaimer.apply(to: &attributes)
-    }
-
-    let path = executableURL.path
-    var processIdentifier: pid_t = 0
-    let result = withCStrings([path] + arguments) { argv in
-      withCStrings(environment) { envp in
-        posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv, envp)
+  #else
+    public static func spawn(
+      executableURL: URL, arguments: [String], environment: [String],
+      disclaimsResponsibility: Bool = true
+    ) throws -> pid_t {
+      #if canImport(Darwin)
+        var fileActions: posix_spawn_file_actions_t?
+        var attributes: posix_spawnattr_t?
+      #else
+        var fileActions = posix_spawn_file_actions_t()
+        var attributes = posix_spawnattr_t()
+      #endif
+      posix_spawn_file_actions_init(&fileActions)
+      defer { posix_spawn_file_actions_destroy(&fileActions) }
+      for descriptor in Int32(0)...Int32(2) {
+        posix_spawn_file_actions_addopen(
+          &fileActions, descriptor, "/dev/null", descriptor == 0 ? O_RDONLY : O_WRONLY, 0)
       }
+      #if !canImport(Darwin)
+        // What POSIX_SPAWN_CLOEXEC_DEFAULT does on the Mac: every other descriptor is closed.
+        let closeResult = posix_spawn_file_actions_addclosefrom_np(&fileActions, 3)
+        guard closeResult == 0 else {
+          throw POSIXError(POSIXErrorCode(rawValue: closeResult) ?? .EIO)
+        }
+      #endif
+
+      posix_spawnattr_init(&attributes)
+      defer { posix_spawnattr_destroy(&attributes) }
+      var defaultedSignals = sigset_t()
+      sigfillset(&defaultedSignals)
+      posix_spawnattr_setsigdefault(&attributes, &defaultedSignals)
+      var unblockedSignals = sigset_t()
+      sigemptyset(&unblockedSignals)
+      posix_spawnattr_setsigmask(&attributes, &unblockedSignals)
+      // A session of its own and no controlling terminal: nothing the application's death sends to
+      // its group or its terminal reaches the child.
+      #if canImport(Darwin)
+        let flags =
+          POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
+          | POSIX_SPAWN_SETSIGMASK
+      #else
+        // glibc's POSIX_SPAWN_SETSID, declared for _GNU_SOURCE only, which the Glibc module is not.
+        let setSession: Int32 = 0x80
+        let flags = setSession | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+      #endif
+      posix_spawnattr_setflags(&attributes, Int16(flags))
+      #if canImport(Darwin)
+        if disclaimsResponsibility {
+          ResponsibilityDisclaimer.apply(to: &attributes)
+        }
+      #endif
+
+      let path = executableURL.path
+      var processIdentifier: pid_t = 0
+      let result = withCStrings([path] + arguments) { argv in
+        withCStrings(environment) { envp in
+          #if canImport(Darwin)
+            posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv, envp)
+          #else
+            posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv!, envp!)
+          #endif
+        }
+      }
+      guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO) }
+      return processIdentifier
     }
-    guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO) }
-    return processIdentifier
-  }
+  #endif
 
   /// What a detached program of the application needs of its environment, and nothing more.
   public static func minimalEnvironment() -> [String] {
-    let kept = ["HOME", "USER", "LOGNAME", "TMPDIR", "PATH", "LANG", "SHELL"]
-    let current = ProcessInfo.processInfo.environment
-    return kept.compactMap { key in current[key].map { "\(key)=\($0)" } }
+    #if os(Windows)
+      // What any Windows program needs to find the system, its profile and its temporary folder.
+      // Names are matched without regard to case, as Windows reads them.
+      let kept: Set<String> = [
+        "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "USERPROFILE", "USERNAME",
+        "USERDOMAIN", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "PROGRAMFILES", "PATH", "PATHEXT",
+        "COMSPEC", "HOMEDRIVE", "HOMEPATH",
+      ]
+      return ProcessInfo.processInfo.environment
+        .filter { kept.contains($0.key.uppercased()) }
+        .map { "\($0.key)=\($0.value)" }
+    #else
+      let kept = ["HOME", "USER", "LOGNAME", "TMPDIR", "PATH", "LANG", "SHELL"]
+      let current = ProcessInfo.processInfo.environment
+      return kept.compactMap { key in current[key].map { "\(key)=\($0)" } }
+    #endif
   }
 
   /// Collects the exit status of a detached child while the application is alive, so that it
@@ -374,70 +610,104 @@ public enum DetachedProcess {
   }
 }
 
-/// `responsibility_spawnattrs_setdisclaim`, looked up at run time.
-///
-/// A process macOS holds responsible for a child answers for it to TCC. Left alone, the host would
-/// answer to the application — a pid that dies when the application quits, while the agents it
-/// hosts carry on reading the user's folders. Disclaimed, the host answers for itself, and it is
-/// the application's own signed binary: TCC sees Polyvibe either way, and the Full Disk Access
-/// granted to it goes on applying (ADR 0017). Private, and stable since macOS 10.14; looked up
-/// rather than linked, so a system without it spawns the host as before instead of failing.
-enum ResponsibilityDisclaimer {
-  private typealias Function =
-    @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) ->
-    Int32
+#if canImport(Darwin)
+  /// `responsibility_spawnattrs_setdisclaim`, looked up at run time.
+  ///
+  /// A process macOS holds responsible for a child answers for it to TCC. Left alone, the host
+  /// would answer to the application — a pid that dies when the application quits, while the
+  /// agents it hosts carry on reading the user's folders. Disclaimed, the host answers for itself,
+  /// and it is the application's own signed binary: TCC sees Polyvibe either way, and the Full
+  /// Disk Access granted to it goes on applying (ADR 0017). Private, and stable since macOS 10.14;
+  /// looked up rather than linked, so a system without it spawns the host as before instead of
+  /// failing.
+  enum ResponsibilityDisclaimer {
+    private typealias Function =
+      @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) ->
+      Int32
 
-  static func apply(to attributes: inout posix_spawnattr_t?) {
-    guard
-      let symbol = dlsym(
-        UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim")
-    else { return }
-    let function = unsafeBitCast(symbol, to: Function.self)
-    _ = function(&attributes, 1)
+    static func apply(to attributes: inout posix_spawnattr_t?) {
+      guard
+        let symbol = dlsym(
+          UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim")
+      else { return }
+      let function = unsafeBitCast(symbol, to: Function.self)
+      _ = function(&attributes, 1)
+    }
   }
-}
 
-/// Collects the host's exit status while the application that spawned it is still alive, so it
-/// never lingers as a zombie under it.
-private enum HostReaper {
-  private static let lock = NSLock()
-  nonisolated(unsafe) private static var sources: [pid_t: any DispatchSourceProcess] = [:]
+  /// Collects the host's exit status while the application that spawned it is still alive, so it
+  /// never lingers as a zombie under it.
+  private enum HostReaper {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var sources: [pid_t: any DispatchSourceProcess] = [:]
 
-  static func reap(_ processIdentifier: pid_t) {
-    let source = DispatchSource.makeProcessSource(
-      identifier: processIdentifier, eventMask: .exit, queue: .global(qos: .utility))
-    source.setEventHandler {
+    static func reap(_ processIdentifier: pid_t) {
+      let source = DispatchSource.makeProcessSource(
+        identifier: processIdentifier, eventMask: .exit, queue: .global(qos: .utility))
+      source.setEventHandler {
+        var status: Int32 = 0
+        waitpid(processIdentifier, &status, WNOHANG)
+        lock.withLock {
+          sources[processIdentifier]?.cancel()
+          sources[processIdentifier] = nil
+        }
+      }
+      lock.withLock { sources[processIdentifier] = source }
+      source.resume()
+      // A host that ended before the source was watching raises no event at all.
       var status: Int32 = 0
-      waitpid(processIdentifier, &status, WNOHANG)
+      guard waitpid(processIdentifier, &status, WNOHANG) == processIdentifier else { return }
       lock.withLock {
         sources[processIdentifier]?.cancel()
         sources[processIdentifier] = nil
       }
     }
-    lock.withLock { sources[processIdentifier] = source }
-    source.resume()
-    // A host that ended before the source was watching raises no event at all.
-    var status: Int32 = 0
-    guard waitpid(processIdentifier, &status, WNOHANG) == processIdentifier else { return }
-    lock.withLock {
-      sources[processIdentifier]?.cancel()
-      sources[processIdentifier] = nil
+  }
+#elseif os(Linux)
+  /// Collects the host's exit status while the application that spawned it is still alive. Linux's
+  /// libdispatch has no process source: a thread waits for it, as a session waits for its child
+  /// (#501).
+  private enum HostReaper {
+    static func reap(_ processIdentifier: pid_t) {
+      Thread.detachNewThread {
+        var status: Int32 = 0
+        while waitpid(processIdentifier, &status, 0) < 0, errno == EINTR {}
+      }
     }
   }
-}
+#else
+  /// Windows keeps no zombie: `WindowsDetachedProcess` let go of the host's handle as soon as it
+  /// was started.
+  private enum HostReaper {
+    static func reap(_ processIdentifier: pid_t) {
+      // Nothing to collect.
+    }
+  }
+#endif
 
-func withCStrings<Result>(
-  _ strings: [String],
-  _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Result
-) -> Result {
-  var pointers: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
-  pointers.append(nil)
-  defer {
-    for pointer in pointers {
-      free(pointer)
+#if !os(Windows)
+  func withCStrings<Result>(
+    _ strings: [String],
+    _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Result
+  ) -> Result {
+    var pointers: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
+    pointers.append(nil)
+    defer {
+      for pointer in pointers {
+        free(pointer)
+      }
+    }
+    return pointers.withUnsafeMutableBufferPointer { buffer in
+      body(buffer.baseAddress)
     }
   }
-  return pointers.withUnsafeMutableBufferPointer { buffer in
-    body(buffer.baseAddress)
-  }
+#endif
+
+/// Removes a file, if it is there.
+func removeFile(_ path: String) {
+  #if os(Windows)
+    try? FileManager.default.removeItem(atPath: path)
+  #else
+    unlink(path)
+  #endif
 }

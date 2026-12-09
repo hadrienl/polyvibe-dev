@@ -1,10 +1,15 @@
-import Darwin
 import Foundation
 import Testing
 import VibeApplication
 import VibeDomain
 
 @testable import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 @Suite("The terminal host's wire")
 struct TerminalHostWireTests {
@@ -99,6 +104,7 @@ struct TerminalHostWireTests {
     #expect(TerminalHostFrame.control(message).decode(TerminalHostMessage.self) == message)
   }
 
+  #if canImport(Darwin)
   @Test("A peer whose binary was rebuilt, or deleted by an update, is asked of the kernel")
   func codeGoneFromDisk() {
     #expect(CodeSigningPeerVerifier.isGoneFromDisk(errSecCSStaticCodeChanged))
@@ -128,4 +134,5 @@ struct TerminalHostWireTests {
     #expect(identity?.identifier.isEmpty == false)
     #expect(identity?.team == nil)
   }
+  #endif
 }

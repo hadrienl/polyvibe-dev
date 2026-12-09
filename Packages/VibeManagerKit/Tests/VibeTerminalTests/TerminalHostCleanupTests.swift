@@ -1,8 +1,13 @@
-import Darwin
 import Foundation
 import Testing
 
 @testable import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 @Suite struct TerminalHostCleanupTests {
   private func makeRoot() throws -> URL {
@@ -25,11 +30,11 @@ import Testing
       [.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: url.path)
   }
 
-  private func lock(_ directory: URL, _ name: String) -> Int32 {
-    let descriptor = open(directory.appendingPathComponent(name).path, O_CREAT | O_RDWR, 0o600)
-    #expect(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+  private func lock(_ directory: URL, _ name: String) throws -> RuntimeFileLock {
+    let lock = try #require(RuntimeFileLock.open(directory.appendingPathComponent(name).path))
+    #expect(lock.tryLock())
     backdate(directory, by: 7200)
-    return descriptor
+    return lock
   }
 
   private func exists(_ url: URL) -> Bool {
@@ -55,8 +60,8 @@ import Testing
     let root = try makeRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let live = try makeRuntime(in: root, name: "host")
-    let descriptor = lock(live, "host.lock")
-    defer { close(descriptor) }
+    let held = try lock(live, "host.lock")
+    defer { held.close() }
 
     #expect(TerminalHostCleanup.removeAbandoned(in: root).isEmpty)
     #expect(exists(live))
@@ -74,6 +79,7 @@ import Testing
     #expect(exists(directory))
   }
 
+  #if !os(Windows)
   @Test func keepsADirectoryWithALiveSocket() throws {
     let root = try makeRoot()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -83,7 +89,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: short) }
     let live = try makeRuntime(in: short, name: "s")
     let listener = try UnixSocket.listen(at: live.appendingPathComponent("browser-v1.sock").path)
-    defer { close(listener) }
+    defer { UnixSocket.close(listener) }
     backdate(live, by: 7200)
 
     #expect(TerminalHostCleanup.removeAbandoned(in: short).isEmpty)
@@ -96,11 +102,12 @@ import Testing
     defer { try? FileManager.default.removeItem(at: short) }
     let dead = try makeRuntime(in: short, name: "d")
     let path = dead.appendingPathComponent("browser-v1.sock").path
-    close(try UnixSocket.listen(at: path))
+    UnixSocket.close(try UnixSocket.listen(at: path))
     backdate(dead, by: 7200)
 
     #expect(TerminalHostCleanup.removeAbandoned(in: short) == ["d"])
   }
+  #endif
 
   @Test func keepsRecentDirectoriesTheCallersOwnAndStrayFiles() throws {
     let root = try makeRoot()
