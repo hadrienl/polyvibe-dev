@@ -64,7 +64,8 @@ enum TerminalTestSupport {
     static var commandShell: String { systemProgram("cmd.exe") }
     static var powerShell: String { systemProgram(#"WindowsPowerShell\v1.0\powershell.exe"#) }
 
-    /// Windows PowerShell running `script`, without a profile nor a banner.
+    /// Windows PowerShell running `script`, without a profile nor a banner. Interactive: `Read-Host`
+    /// refuses to read otherwise.
     static func powerShellSpec(
       _ script: String,
       size: TerminalSize = .default,
@@ -72,7 +73,7 @@ enum TerminalTestSupport {
     ) -> TerminalSpec {
       spec(
         executable: powerShell,
-        arguments: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        arguments: ["-NoLogo", "-NoProfile", "-Command", script],
         size: size,
         initialInput: initialInput)
     }
