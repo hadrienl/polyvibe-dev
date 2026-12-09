@@ -587,11 +587,7 @@ public enum DetachedProcess {
       var processIdentifier: pid_t = 0
       let result = withCStrings([path] + arguments) { argv in
         withCStrings(environment) { envp in
-          #if canImport(Darwin)
-            posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv, envp)
-          #else
-            posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv!, envp!)
-          #endif
+          posix_spawn(&processIdentifier, path, &fileActions, &attributes, argv, envp)
         }
       }
       guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO) }
@@ -704,7 +700,7 @@ public enum DetachedProcess {
 #if !os(Windows)
   func withCStrings<Result>(
     _ strings: [String],
-    _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Result
+    _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Result
   ) -> Result {
     var pointers: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
     pointers.append(nil)
@@ -714,7 +710,9 @@ public enum DetachedProcess {
       }
     }
     return pointers.withUnsafeMutableBufferPointer { buffer in
-      body(buffer.baseAddress)
+      // Never empty: it holds at least its closing nil.
+      guard let base = buffer.baseAddress else { preconditionFailure("an empty argument vector") }
+      return body(base)
     }
   }
 #endif

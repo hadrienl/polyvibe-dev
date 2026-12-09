@@ -623,22 +623,22 @@ public actor TerminalHostServer {
   }
 
   #if canImport(Darwin)
-  private func refreshAppNapActivity() async {
-    var isRunning = false
-    // Agents only: a side terminal's shell always runs, and is no work the Mac must keep up with.
-    for hosted in sessions.values where hosted.role == .agent && hosted.endedAt == nil {
-      isRunning = true
-      break
+    private func refreshAppNapActivity() async {
+      var isRunning = false
+      // Agents only: a side terminal's shell always runs, and is no work the Mac must keep up with.
+      for hosted in sessions.values where hosted.role == .agent && hosted.endedAt == nil {
+        isRunning = true
+        break
+      }
+      if isRunning, activity == nil {
+        activity = ProcessInfo.processInfo.beginActivity(
+          options: .userInitiatedAllowingIdleSystemSleep,
+          reason: "Coding agents are running in a terminal"
+        )
+      } else if !isRunning, let current = activity {
+        ProcessInfo.processInfo.endActivity(current)
+        activity = nil
+      }
     }
-    if isRunning, activity == nil {
-      activity = ProcessInfo.processInfo.beginActivity(
-        options: .userInitiatedAllowingIdleSystemSleep,
-        reason: "Coding agents are running in a terminal"
-      )
-    } else if !isRunning, let current = activity {
-      ProcessInfo.processInfo.endActivity(current)
-      activity = nil
-    }
-  }
   #endif
 }

@@ -80,33 +80,33 @@ import Testing
   }
 
   #if !os(Windows)
-  @Test func keepsADirectoryWithALiveSocket() throws {
-    let root = try makeRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
-    // Short path: `sun_path` holds 104 bytes.
-    let short = URL(fileURLWithPath: "/tmp/vc-\(UUID().uuidString.prefix(6))", isDirectory: true)
-    try FileManager.default.createDirectory(at: short, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: short) }
-    let live = try makeRuntime(in: short, name: "s")
-    let listener = try UnixSocket.listen(at: live.appendingPathComponent("browser-v1.sock").path)
-    defer { UnixSocket.close(listener) }
-    backdate(live, by: 7200)
+    @Test func keepsADirectoryWithALiveSocket() throws {
+      let root = try makeRoot()
+      defer { try? FileManager.default.removeItem(at: root) }
+      // Short path: `sun_path` holds 104 bytes.
+      let short = URL(fileURLWithPath: "/tmp/vc-\(UUID().uuidString.prefix(6))", isDirectory: true)
+      try FileManager.default.createDirectory(at: short, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: short) }
+      let live = try makeRuntime(in: short, name: "s")
+      let listener = try UnixSocket.listen(at: live.appendingPathComponent("browser-v1.sock").path)
+      defer { UnixSocket.close(listener) }
+      backdate(live, by: 7200)
 
-    #expect(TerminalHostCleanup.removeAbandoned(in: short).isEmpty)
-    #expect(exists(live))
-  }
+      #expect(TerminalHostCleanup.removeAbandoned(in: short).isEmpty)
+      #expect(exists(live))
+    }
 
-  @Test func removesADirectoryWithOnlyADeadSocket() throws {
-    let short = URL(fileURLWithPath: "/tmp/vc-\(UUID().uuidString.prefix(6))", isDirectory: true)
-    try FileManager.default.createDirectory(at: short, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: short) }
-    let dead = try makeRuntime(in: short, name: "d")
-    let path = dead.appendingPathComponent("browser-v1.sock").path
-    UnixSocket.close(try UnixSocket.listen(at: path))
-    backdate(dead, by: 7200)
+    @Test func removesADirectoryWithOnlyADeadSocket() throws {
+      let short = URL(fileURLWithPath: "/tmp/vc-\(UUID().uuidString.prefix(6))", isDirectory: true)
+      try FileManager.default.createDirectory(at: short, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: short) }
+      let dead = try makeRuntime(in: short, name: "d")
+      let path = dead.appendingPathComponent("browser-v1.sock").path
+      UnixSocket.close(try UnixSocket.listen(at: path))
+      backdate(dead, by: 7200)
 
-    #expect(TerminalHostCleanup.removeAbandoned(in: short) == ["d"])
-  }
+      #expect(TerminalHostCleanup.removeAbandoned(in: short) == ["d"])
+    }
   #endif
 
   @Test func keepsRecentDirectoriesTheCallersOwnAndStrayFiles() throws {
