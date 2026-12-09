@@ -241,7 +241,9 @@ The choice is kept with the session (`WorkSession.withoutArtifacts`), so that a 
 resume starts the agent the same way, and `sessions_list` tells it. Claude Code leaves the tool
 out with `--disallowedTools` (`AgentArtifactLimiting`); an agent without such a tool is started
 as it was. Settings › Coordination › Let every child publish artifacts gives the tool to every
-child created from then on, whatever its coordinator asked.
+child, whatever its coordinator asked: it is read at each launch, not kept with the session, so
+that it reaches a child already created at its next start. The tool is what is taken away, not
+a right: a child may still publish through a tool server the user gave it.
 
 Not done: starting children without their skills (`--disable-slash-commands` spares as much,
 but takes away the project's own skills, and the CLI filters none at launch), and leaving out

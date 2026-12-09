@@ -69,7 +69,7 @@ public enum CoordinationToolCatalog {
           "artifacts": [
             "type": "boolean",
             "description":
-              "Give it the tool that publishes artifacts (default false). Fixed once created.",
+              "Start it with Claude Code's Artifact tool (default false). Fixed once created; other agents are started as they are.",
           ],
         ], required: ["name", "folder", "mission"])),
     .init(

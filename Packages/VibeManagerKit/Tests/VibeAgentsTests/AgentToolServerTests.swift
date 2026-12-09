@@ -137,6 +137,13 @@ struct CoordinatorLaunchTests {
     // An agent without such a tool is started as it was.
     let codex = await provide(child, provider: CodexAgentProvider.id).arguments
     #expect(codex == plan(CodexAgentProvider.id).arguments)
+    // Settings › Coordination: every child publishes them, from its next start.
+    let registry = AgentProviderRegistry(providers: [ClaudeCodeAgentProvider.make(environment: [:])]
+    )
+    let every = ProvideAgentTools(
+      agents: registry, setup: { nil }, everyChildPublishesArtifacts: { true })
+    let given = await every(plan(ClaudeCodeAgentProvider.id), for: child).arguments
+    #expect(!given.contains("--disallowedTools"))
   }
 
   @Test("A child is told where to create its worktrees, the coordinator too, in one instruction")

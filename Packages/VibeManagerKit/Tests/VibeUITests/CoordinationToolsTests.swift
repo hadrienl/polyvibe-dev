@@ -337,9 +337,24 @@ struct CoordinationToolsTests {
     #expect(try await create("refused", in: model, artifacts: false).withoutArtifacts)
     let listed = text(await call(model, "sessions_list", [:], as: parent.id))
     #expect(listed.contains(#""artifacts":true"#) || listed.contains(#""artifacts" : true"#))
-    // Settings › Coordination: every child, whatever its coordinator asked.
+    #expect(listed.contains(#""artifacts":false"#) || listed.contains(#""artifacts" : false"#))
+    // Not a boolean: refused, since the choice cannot be changed afterwards.
+    let own = folder.appendingPathComponent("text", isDirectory: true)
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    let refused = await call(
+      model, "session_create",
+      [
+        "name": "text", "folder": .string(own.path), "agent": "claude-code",
+        "mission": "Write the report.", "start": false, "artifacts": "true",
+      ], as: parent.id)
+    #expect(refused.isError)
+    #expect(text(refused).contains("artifacts is true or false."))
+    // Settings › Coordination: every child, whatever its coordinator asked. Read at each launch,
+    // so what the coordinator asked is kept as it was.
     model.coordination.childrenPublishArtifacts = true
-    #expect(try await create("every", in: model, artifacts: nil).withoutArtifacts == false)
+    #expect(try await create("every", in: model, artifacts: nil).withoutArtifacts)
+    let all = text(await call(model, "sessions_list", [:], as: parent.id))
+    #expect(!all.contains(#""artifacts":false"#) && !all.contains(#""artifacts" : false"#))
   }
 
   @Test("session_create tells a coordinator it can leave the agent out")

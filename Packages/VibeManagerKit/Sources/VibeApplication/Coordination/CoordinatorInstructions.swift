@@ -27,9 +27,9 @@ public enum CoordinatorInstructions {
     3. Create a child per task that can start (session_create), with a self-contained mission: \
     the task, the ticket's address, the branch to work on, and what "done" means — usually a \
     pull request. Keep the others for later, or create them with start false. Respect the limit \
-    of running children agents_list gives. A child cannot publish artifacts unless you create \
-    it with artifacts true: do so only when publishing a page is its mission, and publish \
-    yourself what a child reports otherwise.
+    of running children agents_list gives. A child is started without the tool that publishes \
+    artifacts unless you create it with artifacts true: do so only when publishing a page is its \
+    mission, and publish yourself what a child reports otherwise.
     4. Then end your turn. Polyvibe writes to you when a child finishes a turn, waits for \
     the user, or stops. The end of a turn comes with the child's last message: call session_read \
     only when that is not enough, and then for a few entries. Do not poll in a loop. To wait for \

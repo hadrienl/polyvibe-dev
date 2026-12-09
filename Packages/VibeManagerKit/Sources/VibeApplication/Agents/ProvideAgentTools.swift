@@ -30,16 +30,20 @@ public struct ProvideAgentTools {
   private let coordination: @MainActor () -> AgentToolServer?
   /// Where the agents create their worktrees (#432): Settings › Worktrees.
   private let worktrees: @MainActor () -> WorktreeLocationSettings?
+  /// Whether every child publishes artifacts (#725): Settings › Coordination, read at each launch.
+  private let everyChildPublishesArtifacts: @MainActor () -> Bool
 
   public init(
     agents: any AgentProviderResolving, setup: @escaping @MainActor () -> Setup?,
     coordination: @escaping @MainActor () -> AgentToolServer? = { nil },
-    worktrees: @escaping @MainActor () -> WorktreeLocationSettings? = { nil }
+    worktrees: @escaping @MainActor () -> WorktreeLocationSettings? = { nil },
+    everyChildPublishesArtifacts: @escaping @MainActor () -> Bool = { false }
   ) {
     self.agents = agents
     self.setup = setup
     self.coordination = coordination
     self.worktrees = worktrees
+    self.everyChildPublishesArtifacts = everyChildPublishesArtifacts
   }
 
   /// - Parameter session: the session launched. Every session but a child gets the coordination
@@ -47,13 +51,15 @@ public struct ProvideAgentTools {
   ///   serve once the user turns coordination on, without a restart. A session it is on for is
   ///   given the coordinator's instructions as well. Every session is told where to create its
   ///   worktrees (#432), in the same instructions: an agent takes them once. A session kept
-  ///   without artifacts is started without the tool that publishes them (#725).
+  ///   without artifacts is started without the tool that publishes them (#725), unless the user
+  ///   lets every child publish them: the setting is read here, so it reaches a child at its next
+  ///   start.
   public func callAsFunction(_ plan: AgentLaunchPlan, for session: WorkSession? = nil) async
     -> AgentLaunchPlan
   {
     var plan = plan
     var instructions: [String] = []
-    if let session, session.withoutArtifacts,
+    if let session, session.withoutArtifacts, !everyChildPublishesArtifacts(),
       let limiting = await agents.provider(id: plan.providerID) as? any AgentArtifactLimiting
     {
       plan = limiting.withoutArtifacts(plan)

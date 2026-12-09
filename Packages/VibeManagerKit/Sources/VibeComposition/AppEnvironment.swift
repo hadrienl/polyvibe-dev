@@ -312,6 +312,8 @@ public final class AppEnvironment {
     let socketPath = hostLocation.browserSocketPath
     // Where the agents create their worktrees (#432), read at each launch.
     let worktreeLocations = UserDefaultsWorktreeLocationPreferences(suiteName: data.defaultsSuite)
+    let coordinationPreferences = UserDefaultsCoordinationPreferences(
+      suiteName: data.defaultsSuite)
     let provideTools = ProvideAgentTools(
       agents: registry,
       setup: { [browserSettings] in
@@ -337,7 +339,8 @@ public final class AppEnvironment {
             arguments: BrowserBridge.arguments(socketPath: socketPath, server: .coordination))
         }
       },
-      worktrees: { worktreeLocations.worktreeLocations })
+      worktrees: { worktreeLocations.worktreeLocations },
+      everyChildPublishesArtifacts: { coordinationPreferences.childrenPublishArtifacts })
     let launcher = SessionLauncher(
       supervisor: supervisor,
       repository: repository,
@@ -533,7 +536,7 @@ public final class AppEnvironment {
       coordination: CoordinationModel(
         store: FileCoordinationStore(
           directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true)),
-        preferences: UserDefaultsCoordinationPreferences(suiteName: data.defaultsSuite)),
+        preferences: coordinationPreferences),
       worktrees: WorktreesModel(preferences: worktreeLocations),
       conversationHandover: ConversationHandoverExporter(
         directory: data.store.deletingLastPathComponent().appendingPathComponent("Handovers"),
