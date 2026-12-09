@@ -426,7 +426,7 @@
         var list: PACL?
         var descriptor: PSECURITY_DESCRIPTOR?
         let status = GetSecurityInfo(
-          handle, SE_FILE_OBJECT, SECURITY_INFORMATION(DACL_SECURITY_INFORMATION), nil, nil,
+          handle, SE_KERNEL_OBJECT, SECURITY_INFORMATION(DACL_SECURITY_INFORMATION), nil, nil,
           &list, nil, &descriptor)
         defer { if let descriptor { LocalFree(descriptor) } }
         try #require(status == DWORD(ERROR_SUCCESS))
