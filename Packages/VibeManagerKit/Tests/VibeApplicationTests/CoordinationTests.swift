@@ -210,7 +210,7 @@ struct CoordinationInboxTests {
 
   @Test("Last messages past the message's budget are left to session_read (#690)")
   func lastMessagesBudget() {
-    let long = String(repeating: "a", count: 600)
+    let long = String(repeating: "a", count: 2_000)
     let ids = (0..<7).map { _ in SessionID() }
     let events = ids.map {
       CoordinationEvent(childID: $0, childName: "c", kind: .turnEnded, date: Date())
@@ -218,8 +218,50 @@ struct CoordinationInboxTests {
     let details = Dictionary(
       uniqueKeysWithValues: ids.map { ($0, CoordinationEventDetail(lastMessage: long)) })
     let message = CoordinationInbox.message(for: events, details: details)
-    #expect(message.components(separatedBy: "Its last message: ").count - 1 == 5)
+    #expect(message.components(separatedBy: "Its last message: ").count - 1 == 4)
     #expect(message.components(separatedBy: "finished its turn.").count - 1 == 7)
+  }
+
+  @Test("A child's last message is written once, with the last of its turns told")
+  func lastMessageOnce() {
+    let child = SessionID()
+    let date = Date()
+    let ended = CoordinationEvent(childID: child, childName: "c", kind: .turnEnded, date: date)
+    let waits = CoordinationEvent(
+      childID: child, childName: "c", kind: .awaitingUser("a question"), date: date)
+    let details = [child: CoordinationEventDetail(lastMessage: "Pushed.")]
+    let composed = CoordinationInbox.composed(for: [ended, waits, ended], details: details)
+    #expect(composed.lastMessages == 1)
+    #expect(composed.text.components(separatedBy: "Its last message: ").count - 1 == 1)
+    #expect(composed.text.hasSuffix("finished its turn.\n  Its last message: Pushed."))
+  }
+
+  @Test("A child seen at rest before its first turn is not told as having ended one")
+  func silentTurnOfAWorkingChild() {
+    let started = SessionID()
+    let reported = SessionID()
+    let rested = SessionID()
+    let date = Date()
+    func ended(_ id: SessionID) -> CoordinationEvent {
+      CoordinationEvent(childID: id, childName: "c", kind: .turnEnded, date: date)
+    }
+    let stopped = CoordinationEvent(childID: started, childName: "c", kind: .stopped, date: date)
+    let events = [ended(started), ended(reported), ended(rested), stopped]
+    let unread = SessionID()
+    let details = [
+      started: CoordinationEventDetail(saidNothing: true),
+      reported: CoordinationEventDetail(lastMessage: "Pushed."),
+      rested: CoordinationEventDetail(saidNothing: true),
+    ]
+    let told = CoordinationInbox.told(events, details: details, working: [started, reported])
+    // Said something, or at rest: told. Only the turn that said nothing of a child at work is not.
+    #expect(told == [ended(reported), ended(rested), stopped])
+    // A turn nothing is known of is told: its conversation was not read, or it is past those
+    // one message shows.
+    #expect(
+      CoordinationInbox.told([ended(unread)], details: details, working: [unread])
+        == [ended(unread)])
+    #expect(CoordinationInbox.told(events, details: details, working: []) == events)
   }
 
   @Test("A coordinator compacted by the application is told so with its next events (#690)")
@@ -374,6 +416,73 @@ struct CoordinationDigestTests {
     #expect(CoordinationDigest.lastAgentMessage(silent) == nil)
     #expect(CoordinationDigest.lastAgentMessage([]) == nil)
   }
+
+  @Test("A child asked something as soon as it rested is told by the turn that ended")
+  func lastAgentMessageOfTheTurnThatEnded() {
+    let ended = Date(timeIntervalSince1970: 1_000)
+    func entry(_ content: ConversationEntry.Content, at offset: TimeInterval) -> ConversationEntry {
+      ConversationEntry(
+        id: UUID().uuidString, date: ended.addingTimeInterval(offset), content: content)
+    }
+    let report = entry(.agentText("Pushed, CI green."), at: -1)
+    let asked = entry(.userPrompt("Now rebase.", attachments: []), at: 1)
+    let gone = [entry(.userPrompt("Go on.", attachments: []), at: -60), report, asked]
+    // Read as it stands, the child is in a turn that said nothing yet.
+    #expect(CoordinationDigest.lastAgentMessage(gone) == nil)
+    #expect(CoordinationDigest.lastAgentMessage(gone, endedAt: ended) == "Pushed, CI green.")
+    // What the new turn already said is not the ended turn's.
+    let further = gone + [entry(.agentText("Rebasing."), at: 2)]
+    #expect(CoordinationDigest.lastAgentMessage(further, endedAt: ended) == "Pushed, CI green.")
+    // A turn that said nothing stays without words, whatever came after it.
+    let silent = [entry(.agentText("Earlier."), at: -90), entry(.userPrompt("Go.", attachments: []), at: -60), asked]
+    #expect(CoordinationDigest.lastAgentMessage(silent, endedAt: ended) == nil)
+    // Nothing was asked since: the same as without the date.
+    #expect(CoordinationDigest.lastAgentMessage([report], endedAt: ended) == "Pushed, CI green.")
+  }
+
+  @Test("A prompt the CLI kept and submitted as the turn ended opens the next turn")
+  func promptDatedJustBeforeTheEnd() {
+    let ended = Date(timeIntervalSince1970: 1_000)
+    func entry(_ content: ConversationEntry.Content, at offset: TimeInterval) -> ConversationEntry {
+      ConversationEntry(
+        id: UUID().uuidString, date: ended.addingTimeInterval(offset), content: content)
+    }
+    let asked = entry(.userPrompt("Go on.", attachments: []), at: -60)
+    let report = entry(.agentText("Pushed, CI green."), at: -1)
+    // Submitted by the CLI before the application heard of the end: dated before it.
+    let kept = entry(.userPrompt("Now rebase.", attachments: []), at: -0.2)
+    #expect(
+      CoordinationDigest.lastAgentMessage([asked, report, kept], endedAt: ended)
+        == "Pushed, CI green.")
+    // A turn as short as that, answered before its end, is the one that ended.
+    let short = [asked, report, entry(.userPrompt("Thanks.", attachments: []), at: -3)]
+    let answered = short + [entry(.agentText("Welcome."), at: -1)]
+    #expect(CoordinationDigest.lastAgentMessage(answered, endedAt: ended) == "Welcome.")
+    // What the next turn says after the end does not make its prompt the ended turn's.
+    let further = [asked, report, kept, entry(.agentText("Rebasing."), at: 2)]
+    #expect(
+      CoordinationDigest.lastAgentMessage(further, endedAt: ended) == "Pushed, CI green.")
+  }
+
+  @Test("Words older than the agent's start are those of no turn seen to end")
+  func lastAgentMessageSinceTheStart() {
+    let ended = Date(timeIntervalSince1970: 10_000)
+    func entry(_ content: ConversationEntry.Content, at offset: TimeInterval) -> ConversationEntry {
+      ConversationEntry(
+        id: UUID().uuidString, date: ended.addingTimeInterval(offset), content: content)
+    }
+    // Resumed with its conversation, seen at rest, then asked: the old report is no news.
+    let resumed = [
+      entry(.userPrompt("Go on.", attachments: []), at: -7_200),
+      entry(.agentText("Pushed, CI green."), at: -7_000),
+      entry(.userPrompt("Now rebase.", attachments: []), at: 1),
+    ]
+    let start = ended.addingTimeInterval(-30)
+    #expect(CoordinationDigest.lastAgentMessage(resumed, endedAt: ended, since: start) == nil)
+    #expect(
+      CoordinationDigest.lastAgentMessage(
+        resumed, endedAt: ended, since: ended.addingTimeInterval(-8_000)) == "Pushed, CI green.")
+  }
 }
 
 @Suite("When the application compacts a coordinator (#690)")
@@ -397,6 +506,17 @@ struct CoordinationCompactionTests {
       lastAttempt: lastAttempt.map { now.addingTimeInterval(-$0) }, now: now)
   }
 
+  @Test("A context compacted since the last answer is not known: its figure is the one before")
+  func knownTokens() {
+    #expect(CoordinationCompaction.knownTokens(of: nil) == nil)
+    #expect(CoordinationCompaction.knownTokens(of: context(80_000, rest: 30)) == 80_000)
+    #expect(
+      CoordinationCompaction.knownTokens(of: context(80_000, rest: 30, compactedBefore: 600))
+        == 80_000)
+    #expect(
+      CoordinationCompaction.knownTokens(of: context(300_000, rest: 30, compactedBefore: 5)) == nil)
+  }
+
   @Test("A large context is compacted before it is told anything, a small one is told at once")
   func beforeDelivery() {
     #expect(trigger(context(150_000, rest: 30), eventsDue: true) == .delivery)
@@ -407,9 +527,10 @@ struct CoordinationCompactionTests {
 
   @Test("At rest, a coordinator is compacted while its cache still holds, if it will be told more")
   func atRest() {
-    #expect(trigger(context(60_000, rest: 45 * 60)) == .idle)
-    #expect(trigger(context(60_000, rest: 44 * 60)) == nil)
-    #expect(trigger(context(59_999, rest: 50 * 60)) == nil)
+    #expect(trigger(context(120_000, rest: 45 * 60)) == .idle)
+    #expect(trigger(context(120_000, rest: 44 * 60)) == nil)
+    // Little is left to take out of it: the compaction would cost more than it spares.
+    #expect(trigger(context(119_999, rest: 50 * 60)) == nil)
     // Past the hour nothing is read from the cache: it waits for something to tell.
     #expect(trigger(context(200_000, rest: 60 * 60)) == nil)
     #expect(trigger(context(200_000, rest: 50 * 60), expectsEvents: false) == nil)

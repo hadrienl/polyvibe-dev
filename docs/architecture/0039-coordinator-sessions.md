@@ -176,10 +176,18 @@ after the provider had let go of its cache. Three things change; none of the rul
 
 **The end of a turn is told with what the child said.** `CoordinationInbox.message` follows the
 line of a `.turnEnded` event with the child's last message (`CoordinationDigest.lastAgentMessage`:
-one line, 600 characters, control characters named) and the pull requests it mentioned, read when
+one line, 2 000 characters, control characters named) and the pull requests it mentioned, read when
 the message is written (`CoordinationEventDetail`). The event itself stays without data, so the
-same news told twice is still told once. At most 3 000 characters of last messages go in one
-message; past that an event is told on its line alone. The coordinator no longer needs a
+same news told twice is still told once. At most 8 000 characters of last messages go in one
+message; past that an event is told on its line alone. The message is that of the turn that
+ended: what the child was asked since is left out. A report cut at 600 characters was read again
+four times in ten, a call that costs far more than the rest of the report. The end of a turn that
+said nothing, of a child that works again, is not told (`CoordinationInbox.told`): an agent just
+started is seen at rest before its first turn. Only a turn known to have said nothing is left
+out — its conversation was read —, never one that could not be read. The next turn's prompt is
+the first dated around the end, five seconds before it at most, that the agent had not answered
+by then: the CLI submits a prompt it kept within milliseconds of a turn's end, before the
+application hears of it. Words older than the agent's start in this run are told for no turn. The coordinator no longer needs a
 `session_read` — a call of its own, and up to 12 000 characters kept in its context — to learn
 what an event is about. What a child wrote stays data, as the instructions already say.
 
@@ -190,9 +198,10 @@ dialog nor while the agent works. Two moments:
 
 - *before it is told anything*, when its context is 150 000 tokens or more: the events wait for
   the compaction, which pays for itself in two or three wake-ups;
-- *at rest*, 45 minutes after its last answer, when its context is 60 000 tokens or more and a
+- *at rest*, 45 minutes after its last answer, when its context is 120 000 tokens or more and a
   child still runs or a wake-up is due: what is compacted is read from the cache, and the wake-up
-  that comes after the hour writes a short context.
+  that comes after the hour writes a short context. Not below: some 60 000 tokens are left after
+  a compaction, which then costs more than it spares — measured on contexts of 83 000 and 88 000.
 
 A compaction is done once the CLI wrote it in its transcript (`ContextWindowUsage.lastCompaction`),
 and waited for five minutes at most; the next events then say the context was compacted, and that

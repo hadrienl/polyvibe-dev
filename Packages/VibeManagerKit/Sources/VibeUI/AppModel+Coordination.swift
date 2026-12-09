@@ -501,25 +501,40 @@ extension AppModel {
       }
       // Nothing is read for a coordinator that cannot be told now: it is looked at every second.
       guard await canTypeCoordinationMessage(into: id) else { continue }
-      // A large context is compacted first, and told once that is done.
+      let details = await coordinationEventDetails(for: events)
+      // A child seen at rest before its first turn did not end one: nothing is told of it.
+      let working = Set(
+        events.compactMap(\.childID).filter {
+          if case .working = activity(for: $0)?.activity { return true }
+          return false
+        })
+      let told = CoordinationInbox.told(events, details: details, working: working)
+      if told.count < events.count {
+        diagnostics.record(
+          .session, .info, "coordination.silentTurnsLeftOut",
+          ["session": diagnostics.pseudonym(id), "events": .count(events.count - told.count)])
+      }
+      guard !told.isEmpty else {
+        coordination.inbox.remove(events, for: id)
+        continue
+      }
+      // A large context is compacted first, and told once that is done: only for what is told.
       let context = await coordinationContext(of: coordinator)
       if await compactIfDue(coordinator, context: context, eventsDue: true, now: now) { continue }
-      let details = await coordinationEventDetails(for: events)
       let compacted = coordination.compacted.contains(id)
-      guard
-        await typeCoordinationMessage(
-          CoordinationInbox.message(for: events, details: details, compacted: compacted), into: id)
-      else { continue }
+      let message = CoordinationInbox.composed(for: told, details: details, compacted: compacted)
+      guard await typeCoordinationMessage(message.text, into: id) else { continue }
       coordination.compacted.remove(id)
       coordination.inbox.remove(events, for: id)
       // What a wake-up costs follows the context it is read with: kept, to be measured (#690).
+      let tokens = CoordinationCompaction.knownTokens(of: context)
       diagnostics.record(
         .session, .info, "coordination.delivered",
         [
-          "session": diagnostics.pseudonym(id), "events": .count(events.count),
-          "lastMessages": .count(details.values.count { $0.lastMessage != nil }),
-          "afterCompaction": .flag(compacted), "contextKnown": .flag(context != nil),
-          "contextTokens": .count(context?.usedTokens ?? 0),
+          "session": diagnostics.pseudonym(id), "events": .count(told.count),
+          "lastMessages": .count(message.lastMessages),
+          "afterCompaction": .flag(compacted), "contextKnown": .flag(tokens != nil),
+          "contextTokens": .count(tokens ?? 0),
         ])
     }
     for (id, messages) in coordination.outbox {
@@ -561,20 +576,29 @@ extension AppModel {
 
   /// What is told with the end of each child's turn (#690): its last message, read as
   /// `session_read` reads a conversation, and the pull requests it mentioned. A child whose
-  /// conversation cannot be read is told on its line alone.
+  /// conversation cannot be read is told on its line alone. Only the events one message shows are
+  /// read for: the others are told as they stand.
   func coordinationEventDetails(for events: [CoordinationEvent]) async
     -> [SessionID: CoordinationEventDetail]
   {
     var details: [SessionID: CoordinationEventDetail] = [:]
+    // One detail a child: of the last of its turns that ended, when several are told at once.
+    var ends: [SessionID: Date] = [:]
     for event in events.prefix(CoordinationInbox.shownLimit) where event.kind == .turnEnded {
-      guard let id = event.childID, details[id] == nil,
-        let child = sessions.first(where: { $0.id == id })
-      else { continue }
+      guard let id = event.childID else { continue }
+      ends[id] = max(ends[id] ?? event.date, event.date)
+    }
+    for (id, endedAt) in ends {
+      guard let child = sessions.first(where: { $0.id == id }) else { continue }
       let read = await conversations.entries(of: child)
       let entries = read ?? conversations.lastEntries(of: id)
+      let lastMessage = entries.flatMap {
+        CoordinationDigest.lastAgentMessage(
+          $0, endedAt: endedAt, since: launcher?.launchDate(of: id))
+      }
       let detail = CoordinationEventDetail(
-        lastMessage: entries.flatMap { CoordinationDigest.lastAgentMessage($0) },
-        pullRequests: pullRequests(of: id))
+        lastMessage: lastMessage, pullRequests: pullRequests(of: id),
+        saidNothing: entries != nil && lastMessage == nil)
       if detail != CoordinationEventDetail() { details[id] = detail }
     }
     return details

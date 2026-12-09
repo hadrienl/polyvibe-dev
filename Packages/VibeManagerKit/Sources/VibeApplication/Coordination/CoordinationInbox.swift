@@ -71,10 +71,14 @@ public struct CoordinationEventDetail: Equatable, Sendable {
   /// The child's last message, already bounded and on one line (`CoordinationDigest`).
   public var lastMessage: String?
   public var pullRequests: [String]
+  /// The child's conversation was read, and the turn that ended said nothing. Not so when the
+  /// conversation could not be read: nothing is known of that turn then.
+  public var saidNothing: Bool
 
-  public init(lastMessage: String? = nil, pullRequests: [String] = []) {
+  public init(lastMessage: String? = nil, pullRequests: [String] = [], saidNothing: Bool = false) {
     self.lastMessage = lastMessage
     self.pullRequests = pullRequests
+    self.saidNothing = saidNothing
   }
 }
 
@@ -89,7 +93,7 @@ public struct CoordinationInbox: Sendable {
   public static let shownLimit = 20
   /// At most this many characters of children's last messages in one message: past it, an event
   /// is told on its line alone, and `session_read` says the rest.
-  static let lastMessagesLimit = 3_000
+  static let lastMessagesLimit = 8_000
   /// At most this many pull requests named with one event.
   static let pullRequestsLimit = 3
 
@@ -139,24 +143,57 @@ public struct CoordinationInbox: Sendable {
     pending[coordinator] = nil
   }
 
+  /// The events worth telling, of those that wait. The end of a turn known to have said nothing,
+  /// of a child that works again, is left out: an agent just started is seen at rest for a moment
+  /// before its first turn, and told as it stood its coordinator read it to learn nothing. The
+  /// end of the turn under way is told in its time. A turn nothing is known of — its conversation
+  /// was not read — is told.
+  public static func told(
+    _ events: [CoordinationEvent], details: [SessionID: CoordinationEventDetail],
+    working: Set<SessionID>
+  ) -> [CoordinationEvent] {
+    events.filter { event in
+      guard event.kind == .turnEnded, let id = event.childID, working.contains(id) else {
+        return true
+      }
+      return details[id]?.saidNothing != true
+    }
+  }
+
   /// The message a coordinator is sent: marked as Polyvibe's, one line per event. The end of a
   /// child's turn is followed by what `details` holds for that child: what it last said, and its
-  /// pull requests, each on a line of its own, set in. `compacted` says the application compacted
-  /// the coordinator's context since it was last told anything.
+  /// pull requests, each on a line of its own, set in — once a child, with the last of its turns
+  /// told. `compacted` says the application compacted the coordinator's context since it was last
+  /// told anything.
   public static func message(
     for events: [CoordinationEvent], details: [SessionID: CoordinationEventDetail] = [:],
     compacted: Bool = false
   ) -> String {
+    composed(for: events, details: details, compacted: compacted).text
+  }
+
+  /// The message, and how many last messages it holds: fewer than `details` when the budget of
+  /// one message was reached.
+  public static func composed(
+    for events: [CoordinationEvent], details: [SessionID: CoordinationEventDetail] = [:],
+    compacted: Bool = false
+  ) -> (text: String, lastMessages: Int) {
     let shown = events.prefix(shownLimit)
+    var lastTurn: [SessionID: Int] = [:]
+    for (index, event) in shown.enumerated() where event.kind == .turnEnded {
+      if let id = event.childID { lastTurn[id] = index }
+    }
     var lines: [String] = []
     var budget = lastMessagesLimit
-    for event in shown {
+    var written = 0
+    for (index, event) in shown.enumerated() {
       lines.append("- " + event.line)
-      guard event.kind == .turnEnded, let id = event.childID, let detail = details[id] else {
-        continue
-      }
+      guard event.kind == .turnEnded, let id = event.childID, lastTurn[id] == index,
+        let detail = details[id]
+      else { continue }
       if let message = detail.lastMessage, message.count <= budget {
         budget -= message.count
+        written += 1
         lines.append("  Its last message: " + message)
       }
       if !detail.pullRequests.isEmpty {
@@ -172,6 +209,6 @@ public struct CoordinationInbox: Sendable {
       events.count == 1
       ? CoordinatorInstructions.applicationMark + " 1 event:"
       : CoordinatorInstructions.applicationMark + " \(events.count) events:"
-    return ([title] + lines).joined(separator: "\n")
+    return (([title] + lines).joined(separator: "\n"), written)
   }
 }
