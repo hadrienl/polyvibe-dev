@@ -709,6 +709,11 @@ Under Wayland (Weston headless) a resize step went from 3.0 s to 0.83 – 0.86 s
 the `polyvibe-mesures.json` its launch writes; to the eye — the first image, a live resize, the
 place kept when older messages load (one frame may show the top first) — is for the user to judge.
 
+**Decision: go for Windows (2026-12-09).** The user tried run 48302757547's `Polyvibe-windows-x64`
+on a real Windows 11 machine: « Tout est ok sauf le redimensionnement de fenêtre qui est encore un
+peu lent ». SwiftCrossUI with its WinUI backend is kept for Windows. The resize, the one cost left,
+is taken up apart, in a pull request of its own (a paged sidebar or a lazy list).
+
 ## Core tests required (#490)
 
 Every test target of the core — `VibeDomain`, `VibeApplication`, `VibeProcess`, `VibePersistence`,
