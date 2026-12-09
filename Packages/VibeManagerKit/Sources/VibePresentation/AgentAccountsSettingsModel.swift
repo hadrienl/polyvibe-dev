@@ -112,3 +112,20 @@ public final class AgentAccountsSettingsModel {
     return true
   }
 }
+
+#if os(Windows)
+  /// Windows' C library has no `realpath` (#492): Foundation follows the links, and the path comes
+  /// back in memory `canonicalPath` frees, as `realpath`'s does. It always answers, so
+  /// `canonicalPath` never climbs towards a "/" a Windows path does not have.
+  private func realpath(
+    _ path: UnsafePointer<CChar>, _ resolved: UnsafeMutablePointer<CChar>?
+  ) -> UnsafeMutablePointer<CChar>? {
+    let found = URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath().path
+    return found.withCString { source in
+      let size = strlen(source) + 1
+      guard let copy = malloc(size)?.assumingMemoryBound(to: CChar.self) else { return nil }
+      memcpy(copy, source, size)
+      return copy
+    }
+  }
+#endif

@@ -766,7 +766,6 @@ jobs of both workflows. The Mac's views use the same models as before.
   (`BrowserWorkspace`, WebKit), the launcher (`SessionLauncher`) and the conversation
   (`ConversationWorkspace`, `ConversationModel` and the types of `VibeConversationUI` it uses);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
-  images (`NSImage`: avatars, a session's icon), sleep and wake (usage), the application's
-  activation (quotas, agent activity), a text storage (notes), and SwiftUI's `Color` (task status,
-  moments, the appearance palette). Each takes a port, or leaves its AppKit to the view, in the
-  group that moves it.
+  images (`NSImage`: avatars, a session's icon), the application's activation (agent activity),
+  a text storage (notes), and SwiftUI's `Color` (task status, moments). Each takes a port, or
+  leaves its AppKit to the view, in the group that moves it.

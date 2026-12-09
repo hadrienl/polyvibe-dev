@@ -50,5 +50,11 @@ expect refused "a submodule" "$(source_file submodule 'import AppKit.NSColor')"
 expect refused "WebKit" "$(source_file webkit 'import WebKit')"
 expect refused "the one bad file among good ones" "$(source_file mixed 'import VibeDomain
 import UIKit')"
+expect refused "an import ended by a semicolon" "$(source_file semicolon '#if canImport(AppKit)
+  import AppKit;
+#endif')"
+expect refused "a second import on one line" "$(source_file sameline 'import Foundation; import AppKit')"
+expect refused "SwiftUICore" "$(source_file swiftuicore 'import SwiftUICore')"
+expect refused "a file that cannot be read" "$fixtures/missing.swift"
 
 echo "check-presentation-imports.sh behaves as expected."

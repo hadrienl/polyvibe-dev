@@ -12,7 +12,7 @@ set -euo pipefail
 setopt extended_glob
 
 readonly repository_root="${0:A:h:h}"
-readonly forbidden='AppKit|SwiftUI|Cocoa|UIKit|WebKit'
+readonly forbidden='AppKit|SwiftUI|SwiftUICore|Cocoa|UIKit|WebKit'
 
 if (( $# > 0 )); then
   sources=("$@")
@@ -26,12 +26,18 @@ if (( ${#sources} == 0 )); then
   exit 1
 fi
 
-# An import, whatever its attributes and its kind, of one of the forbidden modules or of a part of it.
-readonly import_line="^[[:space:]]*(@[[:alnum:]_]+(\([^)]*\))?[[:space:]]+)*import[[:space:]]+((typealias|struct|class|enum|protocol|let|var|func)[[:space:]]+)?($forbidden)([.[:space:]]|$)"
+# An import, whatever its attributes and its kind, of one of the forbidden modules or of a part of it,
+# at the start of a line or after a `;`.
+readonly import_line="(^|;)[[:space:]]*(@[[:alnum:]_]+(\([^)]*\))?[[:space:]]+)*import[[:space:]]+((typealias|struct|class|enum|protocol|let|var|func)[[:space:]]+)?($forbidden)([.;[:space:]]|$)"
 
 failed=0
 for file in $sources; do
-  if found=$(/usr/bin/grep -nE "$import_line" "$file"); then
+  grep_status=0
+  found=$(/usr/bin/grep -nE "$import_line" "$file") || grep_status=$?
+  if (( grep_status > 1 )); then
+    echo "$file: could not be read." >&2
+    failed=1
+  elif (( grep_status == 0 )); then
     while IFS= read -r line; do
       echo "$file:${line%%:*}: imports an interface framework: ${line#*:}" >&2
     done <<< "$found"
