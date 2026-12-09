@@ -31,6 +31,9 @@ struct ConversationView: View {
   @State private var files: [RemoteOutgoingFile] = []
   /// Its files on their way to the Mac, ahead of it (#698), or read for an older Mac.
   @State private var sendingFiles = false
+  /// The keyboard was up when files were sent: the field, locked while they go, closes it, and it
+  /// comes back when they are on the Mac.
+  @State private var refocusAfterUpload = false
   /// Files picked but still being read, a video copied out of the photo library for one: shown
   /// in the composer as soon as they are picked, and the message waits for them.
   @State private var importing: [UUID] = []
@@ -401,8 +404,11 @@ struct ConversationView: View {
 
   /// Also while a previous view of this conversation sends them.
   private var isSendingFiles: Bool {
-    sendingFiles || channel.uploadProgress[sessionID] != nil
+    sendingFiles || isUploadingFiles
   }
+
+  /// The files on their way, before the Mac has them all: the message is then sent as written.
+  private var isUploadingFiles: Bool { channel.uploadProgress[sessionID] != nil }
 
   private var inputBar: some View {
     VStack(spacing: 6) {
@@ -493,8 +499,14 @@ struct ConversationView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
-        // The message goes as written when its files reach the Mac: not changed meanwhile.
-        .disabled(isSendingFiles)
+        // The message goes as written once its files reach the Mac: not changed until then.
+        // Typed while the Mac confirms it, the next one stays.
+        .disabled(isUploadingFiles)
+        .onChange(of: isUploadingFiles) { _, uploading in
+          guard !uploading, refocusAfterUpload else { return }
+          refocusAfterUpload = false
+          fieldFocused = true
+        }
         Button {
           let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
           guard canSend else { return }
@@ -627,13 +639,12 @@ struct ConversationView: View {
     }
     if reply != nil { sendingReply = true }
     sendingFiles = !sentFiles.isEmpty
-    // The field, locked while the files go, closes the keyboard: it comes back after.
-    let wasTyping = fieldFocused
+    refocusAfterUpload = fieldFocused && !sentFiles.isEmpty
     Task { @MainActor in
       defer {
         sendingReply = false
         sendingFiles = false
-        if wasTyping { Task { @MainActor in fieldFocused = true } }
+        refocusAfterUpload = false
       }
       // `nil`: the files never went, and the channel said why, or the user cancelled them.
       guard
