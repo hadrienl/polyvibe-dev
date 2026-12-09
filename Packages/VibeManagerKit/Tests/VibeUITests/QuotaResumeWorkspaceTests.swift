@@ -129,6 +129,70 @@ struct QuotaResumeWorkspaceTests {
     #expect(await typed(in: workspace) == text)
   }
 
+  /// The menu Claude Code 2.1.340 leaves over its prompt on a turn refused at the limit.
+  private static let limitMenu =
+    "What do you want to do?\r\n\r\n❯ 1. Stop and wait for limit to reset\r\n"
+    + "  2. Wait here, then continue automatically shortly\r\n"
+    + "  3. Your organization is out of usage credits. Contact your admin to add more.\r\n\r\n"
+    + "Enter to confirm · Esc to cancel\r\n"
+
+  private func terminal(of workspace: Workspace) async throws -> WorkspaceTerminal {
+    try #require(
+      await workspace.supervisor.session(for: workspace.session.id.agentTerminal)
+        as? WorkspaceTerminal)
+  }
+
+  @Test("Claude Code's menu of the limit is closed once the quota is back, then the session told")
+  func limitMenu() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    await terminal.print(Self.limitMenu)
+    workspace.reporter.reading = quota(spent: false)
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await terminal.written == [TerminalKeys.escape])
+    #expect(model.quotaResume.waits[id] != nil)
+    // The menu closed, the prompt is back.
+    await terminal.print("\u{1B}[2J\u{1B}[H")
+    model.quotaResume.retries[id] = nil
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).contains("The account's usage limit has lifted."))
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
+  @Test("The menu of the limit is left as it is while the quota is spent")
+  func limitMenuWhileSpent() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    try await terminal(of: workspace).print(Self.limitMenu)
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(try #require(model.quotaResume.waits[id]).resumesAt > Date())
+  }
+
+  @Test("A menu Escape does not close is left to the user, as is any other panel")
+  func limitMenuLeft() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    workspace.reporter.reading = quota(spent: false)
+    await terminal.print("Manage MCP servers\r\n❯ figma\r\nEnter to confirm · Esc to cancel\r\n")
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    await terminal.print("\u{1B}[2J\u{1B}[H" + Self.limitMenu)
+    for _ in 0...QuotaResumeRules.maximumMenuDismissals {
+      model.quotaResume.retries[id] = nil
+      await model.resumeDueSessions()
+    }
+    #expect(
+      await terminal.written
+        == Array(repeating: TerminalKeys.escape, count: QuotaResumeRules.maximumMenuDismissals))
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
   @Test("A turn taken unseen — the application closed — leaves nothing to go on with")
   func goneOnUnseen() async throws {
     let workspace = try await makeWorkspace()

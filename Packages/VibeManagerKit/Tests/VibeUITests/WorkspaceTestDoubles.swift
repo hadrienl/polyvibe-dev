@@ -66,7 +66,7 @@ actor WorkspaceTerminal: TerminalSession {
   nonisolated let id: TerminalID
   private var current: TerminalProcessState
   private var continuations: [AsyncStream<TerminalEvent>.Continuation] = []
-  private let printed: [UInt8]
+  private var printed: [UInt8]
   /// How many views attached to this terminal, each of them replaying what it printed.
   private(set) var attachCount = 0
 
@@ -100,6 +100,9 @@ actor WorkspaceTerminal: TerminalSession {
   func history() -> TerminalHistorySnapshot {
     TerminalHistorySnapshot(bytes: printed, droppedByteCount: 0)
   }
+
+  /// What the program draws next: its screen is read from all it printed.
+  func print(_ text: String) { printed += Array(text.utf8) }
 
   /// Everything typed into the terminal, write by write.
   private(set) var written: [[UInt8]] = []

@@ -38,6 +38,30 @@ public enum AgentPanelRecognition {
     line.hasPrefix("❯") || line.hasPrefix("›")
   }
 
+  private static let limitMenuOption = try? NSRegularExpression(
+    pattern:
+      #"^(❯\s*)?\d+\.\s+(stop and wait for limit to reset|wait here, then continue automatically)"#,
+    options: [.caseInsensitive])
+
+  /// Whether the panel shown is the menu Claude Code 2.1.340 opens over its prompt on a turn
+  /// refused at the account's limit — "What do you want to do?", "Stop and wait for limit to
+  /// reset", "Wait here, then continue automatically…" — and leaves there until it is answered:
+  /// it holds back the CLI's own going on, and whatever is typed (#721). Escape closes it, as its
+  /// first option does. Known by its options: its title is any menu's, and their order changes
+  /// with what the account is offered.
+  public static func showsLimitMenu(screen: String) -> Bool {
+    guard let limitMenuOption, showsPanel(screen: screen) else { return false }
+    let lines = screen.split(separator: "\n").map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }
+    return lines.suffix(limitMenuLineCount).contains { line in
+      limitMenuOption.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+    }
+  }
+
+  /// The menu's title, its options — six at most — and its hint.
+  static let limitMenuLineCount = 10
+
   /// Whether the screen offers to send the prompts queued now: Claude Code 2.1.288 shows "Press up
   /// to edit queued messages · ctrl+x ctrl+s to send now" under its prompt while some are queued
   /// (#341). Only the words are looked for: the keys may be bound otherwise in `keybindings.json`.

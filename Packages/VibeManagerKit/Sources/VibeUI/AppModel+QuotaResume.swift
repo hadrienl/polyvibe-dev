@@ -150,11 +150,16 @@ extension AppModel {
     else { return forgetQuotaWait(id) }
     // Not running yet: a restoration the user has still to accept, a restart under way. Nor is an
     // agent that has not drawn its prompt written to.
-    guard await launcher?.showsPrompt(of: id) == true else {
+    // Claude Code's menu of the limit takes the prompt's place, and stays until it is answered:
+    // it is closed once the quota is back, rather than waited on.
+    let showsLimitMenu = await showsLimitMenu(id)
+    if !showsLimitMenu, await launcher?.showsPrompt(of: id) != true {
       return postpone(wait, of: id, by: QuotaResumeRules.busyDelay)
     }
     // Before the quota is asked: a draft left for hours costs nothing more than this look.
-    if await typingBlock(of: id, overQuotaNotice: true) != nil {
+    if let block = await typingBlock(of: id, overQuotaNotice: true),
+      !(showsLimitMenu && block == .panel)
+    {
       return postpone(wait, of: id, by: QuotaResumeRules.busyDelay)
     }
     switch await stillEndsOnRefusal(id) {
@@ -175,6 +180,7 @@ extension AppModel {
       }
       return postpone(wait, of: id, by: QuotaResumeRules.unknownResetDelay)
     }
+    if showsLimitMenu { return await dismissLimitMenu(of: id, wait) }
     // A key typed since in a prompt that cannot be read may be a draft: the session is the user's.
     if await mayHoldUnreadDraft(id) { return forgetQuotaWait(id) }
     guard quotaResume.waits[id] == wait else { return }
@@ -193,6 +199,27 @@ extension AppModel {
     if quotaResume.waits[id] == wait { forgetQuotaWait(id) }
     // A message the agent did not take is given Return again (#435).
     if coordination.leftInInput[id] != nil { startCoordinationTicker() }
+  }
+
+  private func showsLimitMenu(_ id: SessionID) async -> Bool {
+    guard let screens = await launcher?.screens(of: id) else { return false }
+    return AgentPanelRecognition.showsLimitMenu(screen: screens.shown)
+  }
+
+  /// Closes the menu Claude Code left over its prompt at the limit, the quota back: Escape, as
+  /// its "Stop and wait for limit to reset". The session is tried again a while later — the CLI
+  /// may go on by itself meanwhile, which ends the wait; else it is told to, its prompt back.
+  /// Nothing is pressed over anything else: the screen is read again, as is what holds the keys.
+  private func dismissLimitMenu(of id: SessionID, _ wait: QuotaWait) async {
+    let dismissals = quotaResume.menuDismissals[id] ?? 0
+    guard dismissals < QuotaResumeRules.maximumMenuDismissals else { return forgetQuotaWait(id) }
+    guard await typingBlock(of: id, overQuotaNotice: true) == .panel, await showsLimitMenu(id),
+      quotaResume.waits[id] == wait, await launcher?.writeAnswer(TerminalKeys.escape, to: id) == true
+    else { return postpone(wait, of: id, by: QuotaResumeRules.busyDelay) }
+    quotaResume.menuDismissals[id] = dismissals + 1
+    diagnostics.record(
+      .session, .info, "session.quotaMenuDismissed", ["session": diagnostics.pseudonym(id)])
+    postpone(wait, of: id, by: QuotaResumeRules.menuDelay)
   }
 
   private func postpone(_ wait: QuotaWait, of id: SessionID, by delay: TimeInterval) {

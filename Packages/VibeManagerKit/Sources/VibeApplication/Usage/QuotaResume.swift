@@ -37,10 +37,15 @@ public enum QuotaResumeRules {
   public static let unknownResetDelay: TimeInterval = 30 * 60
   /// A session that could not be written to — a draft, a panel, a question — is tried again.
   public static let busyDelay: TimeInterval = 60
+  /// From the menu of the limit closed to the session told to go on: the CLI's own time to.
+  public static let menuDelay: TimeInterval = 30
   /// How long a session is tried, from the first try.
   public static let patience: TimeInterval = 24 * 60 * 60
   /// A session resumed this many times in a row, each refused again at once, is left as it is.
   public static let maximumAttempts = 3
+  /// The menu Claude Code leaves over its prompt at the limit is closed this many times for one
+  /// wait: one that Escape does not close is the user's to answer.
+  public static let maximumMenuDismissals = 3
   /// A turn refused later than this after a resume did work: the resume is no refused one.
   public static let refusalDelay: TimeInterval = 10 * 60
   /// A reading older than this says too little of an account now.

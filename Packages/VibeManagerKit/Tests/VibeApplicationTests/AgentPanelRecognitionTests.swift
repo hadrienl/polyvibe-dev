@@ -20,6 +20,38 @@ struct AgentPanelRecognitionTests {
     #expect(AgentPanelRecognition.showsPanel(screen: "Press Esc to go back"))
   }
 
+  @Test("Claude Code's menu of the limit is known by its options, whatever their order (#721)")
+  func limitMenu() {
+    #expect(
+      AgentPanelRecognition.showsLimitMenu(
+        screen: """
+          Usage limit reached · set to continue automatically at 12:10am
+          ────
+          What do you want to do?
+
+          ❯ 1. Stop and wait for limit to reset
+            2. Wait here, then continue automatically shortly
+            3. Your organization is out of usage credits. Contact your admin to add more.
+
+          Enter to confirm · Esc to cancel
+          """))
+    #expect(
+      AgentPanelRecognition.showsLimitMenu(
+        screen: """
+          What do you want to do?
+            1. Switch to Sonnet
+          ❯ 2. Wait here, then continue automatically at 12:10am
+          Enter to confirm · Esc to cancel
+          """))
+    // Another panel, and the menu's words above a prompt at rest.
+    #expect(
+      !AgentPanelRecognition.showsLimitMenu(
+        screen: "Select model\n❯ 1. Default\n  2. Sonnet\nEnter to confirm · Esc to cancel"))
+    #expect(
+      !AgentPanelRecognition.showsLimitMenu(
+        screen: "1. Stop and wait for limit to reset\nEsc to cancel\n────\n❯ \n────"))
+  }
+
   @Test("A prompt at rest, a turn under way, or a hint gone up the screen is no panel")
   func noPanel() {
     #expect(!AgentPanelRecognition.showsPanel(screen: "❯ \n? for shortcuts"))
