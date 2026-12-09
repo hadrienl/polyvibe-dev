@@ -139,6 +139,11 @@
         flags & pipeServerEnd != 0
         ? GetNamedPipeClientProcessId(handle, &processIdentifier)
         : GetNamedPipeServerProcessId(handle, &processIdentifier)
+      // The pipe the application reached must be one its user made for themselves alone: the
+      // number Windows gives for the server is that of the process that created the instance,
+      // whose handle may since live in another process, and the number pass to one of ours.
+      // Nobody else can make the user the owner of what they create.
+      if flags & pipeServerEnd == 0, !isTheUsersAlone(handle) { return nil }
       guard found, processIdentifier != 0,
         let process = OpenProcess(
           DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, DWORD(processIdentifier))
@@ -150,6 +155,32 @@
         processIdentifier: Int32(bitPattern: UInt32(processIdentifier)),
         user: WindowsAccount.user(ofProcess: process),
         image: imagePath(of: process))
+    }
+
+    /// Whether the pipe of `handle` is owned by the current user, and its access list admits them
+    /// alone, as `withUserOnlySecurity` makes it.
+    static func isTheUsersAlone(_ handle: HANDLE) -> Bool {
+      guard var user = WindowsAccount.currentUserSID() else { return false }
+      var owner: PSID?
+      var list: PACL?
+      var descriptor: PSECURITY_DESCRIPTOR?
+      let status = GetSecurityInfo(
+        handle, SE_KERNEL_OBJECT,
+        SECURITY_INFORMATION(OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION), &owner, nil,
+        &list, nil, &descriptor)
+      defer { if let descriptor { LocalFree(descriptor) } }
+      guard status == DWORD(ERROR_SUCCESS), let owner, let list, list.pointee.AceCount == 1
+      else { return false }
+      var entry: LPVOID?
+      guard GetAce(list, 0, &entry), let ace = entry,
+        ace.assumingMemoryBound(to: ACE_HEADER.self).pointee.AceType
+          == BYTE(ACCESS_ALLOWED_ACE_TYPE)
+      else { return false }
+      let grantee = ace.advanced(
+        by: MemoryLayout<ACE_HEADER>.size + MemoryLayout<ACCESS_MASK>.size)
+      return user.withUnsafeMutableBytes { mine in
+        EqualSid(owner, mine.baseAddress) && EqualSid(grantee, mine.baseAddress)
+      }
     }
 
     private static func imagePath(of process: HANDLE) -> String? {
@@ -196,13 +227,18 @@
       // `SECURITY_DESCRIPTOR_MIN_LENGTH` is 40 bytes on 64-bit Windows.
       let descriptor = UnsafeMutableRawPointer.allocate(byteCount: 64, alignment: 8)
       defer { descriptor.deallocate() }
-      guard InitializeSecurityDescriptor(descriptor, 1),
-        SetSecurityDescriptorDacl(descriptor, true, list, false)
-      else { return nil }
-      var attributes = SECURITY_ATTRIBUTES(
-        nLength: DWORD(MemoryLayout<SECURITY_ATTRIBUTES>.size), lpSecurityDescriptor: descriptor,
-        bInheritHandle: false)
-      return body(&attributes)
+      return sid.withUnsafeMutableBytes { owner -> Result? in
+        // The user as its owner, whatever the token's default owner — the Administrators group,
+        // for an elevated administrator: the client checks it (`isTheUsersAlone`).
+        guard InitializeSecurityDescriptor(descriptor, 1),
+          SetSecurityDescriptorDacl(descriptor, true, list, false),
+          SetSecurityDescriptorOwner(descriptor, owner.baseAddress, false)
+        else { return nil }
+        var attributes = SECURITY_ATTRIBUTES(
+          nLength: DWORD(MemoryLayout<SECURITY_ATTRIBUTES>.size), lpSecurityDescriptor: descriptor,
+          bInheritHandle: false)
+        return body(&attributes)
+      }
     }
   }
 
@@ -228,6 +264,7 @@
     }
 
     deinit {
+      if let first { CloseHandle(first) }
       CloseHandle(stopEvent)
     }
 

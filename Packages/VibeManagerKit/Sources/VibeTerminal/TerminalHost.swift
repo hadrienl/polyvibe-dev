@@ -53,6 +53,17 @@ public struct TerminalHostLocation: Hashable, Sendable {
         return URL(fileURLWithPath: runtime, isDirectory: true)
           .appendingPathComponent("vibe-manager", isDirectory: true)
       }
+      // The same folder for a launch that did not inherit the variable — from SSH, a script — so
+      // that it finds the host a launch from the desktop left there.
+      var status = stat()
+      let session = "/run/user/\(getuid())"
+      if lstat(session, &status) == 0, status.st_mode & S_IFMT == S_IFDIR,
+        status.st_uid == getuid(),
+        status.st_mode & 0o077 == 0
+      {
+        return URL(fileURLWithPath: session, isDirectory: true)
+          .appendingPathComponent("vibe-manager", isDirectory: true)
+      }
       return URL(fileURLWithPath: "/tmp", isDirectory: true)
         .appendingPathComponent("vibe-manager-\(getuid())", isDirectory: true)
     #else
@@ -73,30 +84,36 @@ public struct TerminalHostLocation: Hashable, Sendable {
 
   #if os(Windows)
     /// The host's named pipe (#502): the user's SID, so that two users never look for each other's,
-    /// the digest of this directory, so that each data directory has its own host, and the frozen
-    /// core of the protocol, as the socket is named after it. A pipe has no folder to be private
-    /// in: its access list admits the user alone (`NamedPipe`).
-    public var pipeName: String {
+    /// a random name kept in this directory, so that each data directory has its own host and
+    /// nobody who cannot read the user's temporary folder can tell it in advance and take it first,
+    /// and the frozen core of the protocol, as the socket is named after it. A pipe has no folder
+    /// to be private in: its access list admits the user alone (`NamedPipe`). `nil` until
+    /// `prepare()` has drawn the name: no host can listen before it.
+    public var pipeName: String? {
+      guard let data = FileManager.default.contents(atPath: pipeNamePath),
+        let name = String(data: data, encoding: .utf8),
+        name.count == 32, name.allSatisfy(\.isHexDigit)
+      else { return nil }
       let user = WindowsAccount.currentUser ?? "unknown"
-      let place = Self.digest(of: Self.comparablePath(directory))
       return #"\\.\pipe\vibe-manager-"#
-        + "\(user)-\(place)-host-v\(TerminalHostWire.protocolVersion)"
+        + "\(user)-\(name.lowercased())-host-v\(TerminalHostWire.protocolVersion)"
     }
-  #endif
 
-  #if os(Windows)
-    /// The directory as both ends name it, whichever way they were handed it: the application
-    /// gives the host `C:\…`, which Foundation reads back as `/C:/…`. Case and slashes ignored, as
-    /// Windows ignores them.
-    static func comparablePath(_ url: URL) -> String {
-      var path = url.standardizedFileURL.path.replacingOccurrences(of: "\\", with: "/")
-        .lowercased()
-      let characters = Array(path)
-      if characters.count >= 3, characters[0] == "/", characters[1].isLetter, characters[2] == ":" {
-        path.removeFirst()
+    var pipeNamePath: String {
+      directory.appendingPathComponent("pipe-name").path
+    }
+
+    /// Draws the pipe's name once: the application and its host, preparing the directory at the
+    /// same moment, keep whichever was written first.
+    func drawPipeName() {
+      guard pipeName == nil else { return }
+      var generator = SystemRandomNumberGenerator()
+      let name = (0..<16).map { _ in
+        String(format: "%02x", UInt8.random(in: 0...255, using: &generator))
       }
-      while path.count > 3, path.hasSuffix("/") { path.removeLast() }
-      return path
+      .joined()
+      try? Data(name.utf8).write(
+        to: URL(fileURLWithPath: pipeNamePath), options: .withoutOverwriting)
     }
   #endif
 
@@ -119,7 +136,7 @@ public struct TerminalHostLocation: Hashable, Sendable {
   /// Whether a host listens here now.
   public var isListening: Bool {
     #if os(Windows)
-      NamedPipe.exists(pipeName)
+      pipeName.map(NamedPipe.exists) ?? false
     #else
       FileManager.default.fileExists(atPath: socketPath)
     #endif
@@ -155,7 +172,9 @@ public struct TerminalHostLocation: Hashable, Sendable {
         try Self.ensurePrivate(parent)
       }
       try Self.ensurePrivate(directory.path)
-    #elseif !os(Windows)
+    #elseif os(Windows)
+      drawPipeName()
+    #else
       chmod(directory.path, 0o700)
     #endif
   }
@@ -418,7 +437,8 @@ extension TerminalHost {
     at location: TerminalHostLocation, into server: TerminalHostServer
   ) throws -> TerminalHostListener {
     #if os(Windows)
-      let pipe = try NamedPipeListener(name: location.pipeName)
+      guard let name = location.pipeName else { throw TerminalError.spawnFailed(code: 2) }
+      let pipe = try NamedPipeListener(name: name)
       pipe.start { handle in
         nonisolated(unsafe) let handle = handle
         Task { await server.accept(descriptor: handle) }

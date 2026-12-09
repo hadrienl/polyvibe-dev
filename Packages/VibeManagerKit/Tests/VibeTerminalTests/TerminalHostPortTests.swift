@@ -245,11 +245,11 @@
         let host = try InProcessTerminalHost(verifier: ExecutablePeerVerifier())
         defer { Task { await host.shutDown() } }
         let password = try #require(other.password)
-        let error = WindowsImpersonation.openPipe(
-          host.location.pipeName, as: other.name, password: password)
+        let name = try #require(host.location.pipeName)
+        let error = WindowsImpersonation.openPipe(name, as: other.name, password: password)
         #expect(error == DWORD(ERROR_ACCESS_DENIED))
         // The same pipe, opened by its own user, is reached.
-        let mine = try #require(NamedPipe.connect(to: host.location.pipeName))
+        let mine = try #require(NamedPipe.connect(to: name))
         CloseHandle(mine)
       #else
         try #require(getuid() == 0, "Running as another user takes root")
@@ -337,10 +337,10 @@
         #expect(
           try PortedHost.probe(
             other, at: location, verifyingExecutable: true, environment: environment(foreign))
-            != "connected 0")
+            == "refused")
         #expect(
           try PortedHost.probe(nextBinary, at: location, verifyingExecutable: true)
-            != "connected 0")
+            == "refused")
         await PortedHost.application(location, launcher: nil).relinquish(keepRunning: false)
       }
 
@@ -359,6 +359,14 @@
         let environment = Data("PATH=/bin\u{0}APPDIR=/tmp/.mount_A\u{0}HOME=/root\u{0}".utf8)
         #expect(ExecutableIdentity.variable("APPDIR", in: environment) == "/tmp/.mount_A")
         #expect(ExecutableIdentity.variable("APPIMAGE", in: environment) == nil)
+      }
+
+      @Test("A process is known by when it started, which its number alone does not tell")
+      func startTime() throws {
+        let mine = try #require(ExecutablePeerVerifier.startTime(of: getpid()))
+        #expect(ExecutablePeerVerifier.startTime(of: getpid()) == mine)
+        #expect(try #require(ExecutablePeerVerifier.startTime(of: 1)) <= mine)
+        #expect(ExecutablePeerVerifier.startTime(of: Int32.max) == nil)
       }
 
       @Test("The host leads a session of its own, out of reach of the application's")
@@ -411,7 +419,7 @@
       func pipeAdmitsTheUserAlone() throws {
         let host = try InProcessTerminalHost()
         defer { Task { await host.shutDown() } }
-        let name = host.location.pipeName
+        let name = try #require(host.location.pipeName)
         #expect(name.hasPrefix(#"\\.\pipe\vibe-manager-S-1-"#))
         let user = try #require(WindowsAccount.currentUserSID())
 
@@ -442,25 +450,50 @@
           user.withUnsafeBytes { mine in
             EqualSid(sid, UnsafeMutableRawPointer(mutating: mine.baseAddress))
           })
+        // The client's own check of the same: owned by the user, admitting them alone.
+        #expect(NamedPipe.isTheUsersAlone(handle))
       }
 
-      @Test("The host and its application name the same pipe, however the folder was written")
-      func pipeNameIgnoresHowTheFolderIsWritten() {
-        let given = TerminalHostLocation(
-          directory: URL(fileURLWithPath: #"C:\Users\Runner\Temp\vmp-1\"#, isDirectory: true))
-        let read = TerminalHostLocation(
-          directory: URL(fileURLWithPath: "c:/users/runner/temp/VMP-1", isDirectory: true))
-        #expect(given.pipeName == read.pipeName)
-        let other = TerminalHostLocation(
-          directory: URL(fileURLWithPath: #"C:\Users\Runner\Temp\vmp-2"#, isDirectory: true))
-        #expect(given.pipeName != other.pipeName)
+      @Test("A pipe not made for the user alone is not trusted, whoever serves it")
+      func pipeOpenToOthersIsNotTrusted() throws {
+        let name = #"\\.\pipe\vibe-manager-test-"# + UUID().uuidString
+        // The system's default security: not the user's alone.
+        let server = try #require(
+          name.withCString(encodedAs: UTF16.self) { name in
+            CreateNamedPipeW(name, 0x0000_0003, 0, 1, 4096, 4096, 0, nil)
+          })
+        try #require(server != INVALID_HANDLE_VALUE)
+        defer { CloseHandle(server) }
+        let client = try #require(NamedPipe.connect(to: name))
+        defer { CloseHandle(client) }
+        #expect(!NamedPipe.isTheUsersAlone(client))
+        #expect(NamedPipe.peer(of: client) == nil)
+      }
+
+      @Test("Each folder draws its pipe's name once, and keeps it")
+      func pipeNameIsDrawnOnce() throws {
+        let first = PortedHost.temporaryLocation()
+        let second = PortedHost.temporaryLocation()
+        defer {
+          try? FileManager.default.removeItem(at: first.directory)
+          try? FileManager.default.removeItem(at: second.directory)
+        }
+        #expect(first.pipeName == nil)
+        try first.prepare()
+        try second.prepare()
+        let name = try #require(first.pipeName)
+        try first.prepare()
+        #expect(first.pipeName == name)
+        #expect(TerminalHostLocation(directory: first.directory).pipeName == name)
+        #expect(second.pipeName != name)
       }
 
       @Test("A second host cannot take a pipe name already in use")
       func pipeNameIsNotTakenTwice() throws {
         let host = try InProcessTerminalHost()
         defer { Task { await host.shutDown() } }
-        #expect(throws: (any Error).self) { try NamedPipeListener(name: host.location.pipeName) }
+        let name = try #require(host.location.pipeName)
+        #expect(throws: (any Error).self) { try NamedPipeListener(name: name) }
       }
 
       @Test("The host leaves the application's job when the job allows it")

@@ -56,7 +56,12 @@
         defer {
           if let processDescriptor { _ = Glibc.close(processDescriptor) }
         }
-        guard let identity = ExecutableIdentity.of(processIdentifier: credentials.process),
+        // Without a descriptor of the process — a kernel before 6.5 —, the moment it started,
+        // which a process given the same number later would not share.
+        let started =
+          processDescriptor == nil ? Self.startTime(of: credentials.process) : nil
+        guard processDescriptor != nil || started != nil,
+          let identity = ExecutableIdentity.of(processIdentifier: credentials.process),
           identity == expected
         else { return false }
         // Read through its number: the process must still be the one that connected. A descriptor
@@ -64,11 +69,29 @@
         if let processDescriptor {
           var poll = pollfd(fd: processDescriptor, events: Int16(POLLIN), revents: 0)
           guard Glibc.poll(&poll, 1, 0) == 0 else { return false }
+        } else {
+          guard Self.startTime(of: credentials.process) == started else { return false }
         }
         // Here, once the builds are signed (#514): the peer's signature.
         return true
       #endif
     }
+
+    #if os(Linux)
+      /// When process `processIdentifier` started, in clock ticks since boot (`/proc/<pid>/stat`,
+      /// field 22, read past the name, which may hold spaces and parentheses).
+      static func startTime(of processIdentifier: Int32) -> UInt64? {
+        guard
+          let text = try? String(
+            contentsOfFile: "/proc/\(processIdentifier)/stat", encoding: .utf8),
+          let end = text.lastIndex(of: ")")
+        else { return nil }
+        let fields = text[text.index(after: end)...].split(separator: " ")
+        // Field 3, the state, is the first after the name.
+        guard fields.count > 19 else { return nil }
+        return UInt64(fields[19])
+      }
+    #endif
   }
 
   /// What a process runs, as the verifier compares it.

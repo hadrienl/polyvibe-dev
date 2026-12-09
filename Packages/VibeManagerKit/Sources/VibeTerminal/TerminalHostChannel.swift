@@ -15,7 +15,7 @@ enum TerminalHostTransport {
   /// A channel connected to the host of `location`, or `nil` when nothing listens there.
   static func connect(to location: TerminalHostLocation) -> TerminalHostChannel? {
     #if os(Windows)
-      NamedPipe.connect(to: location.pipeName)
+      location.pipeName.flatMap(NamedPipe.connect(to:))
     #else
       UnixSocket.connect(to: location.socketPath)
     #endif

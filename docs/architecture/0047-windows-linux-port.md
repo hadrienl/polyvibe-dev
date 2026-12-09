@@ -971,13 +971,19 @@ and the way the host is started. The Mac's code paths are unchanged.
 - **Linux, the transport:** the Mac's Unix socket. `sun_path` holds 108 bytes, there is no
   `SO_NOSIGPIPE` (each write says `MSG_NOSIGNAL`), and the peer's identity is `SO_PEERCRED`. The
   directory is `$XDG_RUNTIME_DIR/vibe-manager/<16 hex digits>/` — private to the user, on a memory
-  file system, emptied at logout —, and without a runtime directory `/tmp/vibe-manager-<uid>/`,
+  file system, emptied at logout —; for a launch that did not inherit the variable (SSH, a script),
+  `/run/user/<uid>/vibe-manager/` when that folder is the user's and private, so that it finds the
+  host a launch from the desktop left; and without either `/tmp/vibe-manager-<uid>/`,
   whose owner and mode are checked (`lstat`: a directory, the user's, nothing for group or others)
   before anything is put in it, since another user could have made it first.
-- **Windows, the transport:** a named pipe in byte mode, `\\.\pipe\vibe-manager-<SID>-<16 hex
-  digits>-host-v1`, local clients only (`PIPE_REJECT_REMOTE_CLIENTS`), whose access list holds one
-  entry, the current user's. The first instance is created with `FILE_FLAG_FIRST_PIPE_INSTANCE`: a
-  name already taken — another host, or a program that took it first — fails there. The client
+- **Windows, the transport:** a named pipe in byte mode, `\\.\pipe\vibe-manager-<SID>-<32 hex
+  digits>-host-v1`, local clients only (`PIPE_REJECT_REMOTE_CLIENTS`), owned by the current user and
+  whose access list holds one entry, theirs. The 32 digits are random, drawn once per data
+  directory and kept in its host folder (`pipe-name`), inside the user's temporary folder: pipe
+  names are public, and a name derived from the folder could be taken first by another user, which
+  would refuse the user's host every launch — the Mac's socket sits in a folder nobody else can
+  enter, and so, here, does the name. The first instance is created with
+  `FILE_FLAG_FIRST_PIPE_INSTANCE`: a name already taken — another host — fails there. The client
   opens it with `SECURITY_IDENTIFICATION`: the host may learn who connects, never act as them. The
   directory beside it (`%TEMP%\vibe-manager\<16 hex digits>\`) keeps the locks. Reads and writes
   are overlapped, each waiting on its own event and on the connection's closing: a pipe handle
@@ -994,8 +1000,15 @@ and the way the host is started. The Mac's code paths are unchanged.
   (`ExecutablePeerVerifier`): `/proc/<pid>/exe` on Linux, `QueryFullProcessImageNameW` on Windows
   (case and slashes ignored). On Linux the peer's process is held through `SO_PEERPIDFD` (Linux 6.5,
   Ubuntu 24.04's kernel is 6.8) while its file is read, and must still be running afterwards, so
-  that its number cannot have passed to another process. On Windows the process is held open
-  while it is looked at, and the pipe must still be connected then. The place where the signature
+  that its number cannot have passed to another process. On an older kernel the process's start
+  time is read before and after its file: that narrows the window, it does not close it — a peer
+  gone and its number reused before the first read would pass — and only within the same user,
+  whom `SO_PEERCRED` gives reliably. On Windows the process is held open while it is looked at,
+  and the pipe must still be connected then. A number is not enough on the application's side:
+  the server's number is that of the process that created the instance, whose handle may since
+  live in another process. The application therefore first requires the pipe object itself to be
+  owned by the user and to admit them alone, which nobody else can make it, before it looks at the
+  process. The place where the signature
   will be checked, once there is one, is marked in the verifier. What this does not cover, as on
   a Mac's development build signed ad hoc (ADR 0017): a process of the same user can already read
   and write what that user owns, the application's files among them.
@@ -1007,7 +1020,10 @@ and the way the host is started. The Mac's code paths are unchanged.
   `/proc/<pid>/environ` for the peer). Comparing `$APPIMAGE`'s path, or a hash, as the ticket
   proposed, would refuse the next version run from another image, which its own criterion asks to
   accept; the path inside the image accepts it, and refuses another program, or the same file
-  outside any image. Commented on #502.
+  outside any image. Any program of the same user laid out as `<folder>/usr/bin/Polyvibe` with
+  `APPDIR=<folder>` passes too: as for a Mac's development build signed ad hoc, which is known by
+  its identifier alone, the signature (#514) is what will tell one build from another. Commented
+  on #502.
 - **Detached:** on Linux through `setsid`, as on the Mac (`POSIX_SPAWN_SETSID`, written out since
   the Glibc module does not declare it), every other descriptor closed
   (`posix_spawn_file_actions_addclosefrom_np`), and a thread collects its exit, Linux's libdispatch
