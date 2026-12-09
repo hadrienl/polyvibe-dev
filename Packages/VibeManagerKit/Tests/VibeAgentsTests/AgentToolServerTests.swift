@@ -125,6 +125,27 @@ struct CoordinatorLaunchTests {
     #expect(result.arguments == plan(ClaudeCodeAgentProvider.id).arguments)
   }
 
+  @Test("A session kept without artifacts is started without the tool that publishes them")
+  func withoutArtifacts() async throws {
+    let child = WorkSession(
+      name: "#351", coordination: .child(of: SessionID()), withoutArtifacts: true)
+    let claude = await provide(child, provider: ClaudeCodeAgentProvider.id).arguments
+    let index = try #require(claude.firstIndex(of: "--disallowedTools"))
+    #expect(claude[index + 1] == "Artifact")
+    // Before the prompt's `--`: the option takes values up to the next one.
+    #expect(Array(claude.suffix(2)) == ["--", "Handle the V2 tickets."])
+    // An agent without such a tool is started as it was.
+    let codex = await provide(child, provider: CodexAgentProvider.id).arguments
+    #expect(codex == plan(CodexAgentProvider.id).arguments)
+    // Settings › Coordination: every child publishes them, from its next start.
+    let registry = AgentProviderRegistry(providers: [ClaudeCodeAgentProvider.make(environment: [:])]
+    )
+    let every = ProvideAgentTools(
+      agents: registry, setup: { nil }, everyChildPublishesArtifacts: { true })
+    let given = await every(plan(ClaudeCodeAgentProvider.id), for: child).arguments
+    #expect(!given.contains("--disallowedTools"))
+  }
+
   @Test("A child is told where to create its worktrees, the coordinator too, in one instruction")
   func worktrees() async throws {
     let registry = AgentProviderRegistry(providers: [ClaudeCodeAgentProvider.make(environment: [:])]

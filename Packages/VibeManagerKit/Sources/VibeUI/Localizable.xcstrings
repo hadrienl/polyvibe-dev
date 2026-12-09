@@ -209675,6 +209675,207 @@
           }
         }
       }
+    },
+    "Let every child publish artifacts" : {
+      "comment" : "Settings › Coordination: children are started with the Artifact tool.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السماح لكل جلسة فرعية بنشر العناصر"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Kindsitzung darf Artefakte veröffentlichen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que todas las hijas publiquen artefactos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laisser chaque enfant publier des artefacts"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हर चाइल्ड सेशन को आर्टिफ़ैक्ट प्रकाशित करने दें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti a ogni figlia di pubblicare artefatti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての子セッションにアーティファクトの公開を許可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 하위 세션이 아티팩트를 게시하도록 허용"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elke kindsessie artefacten laten publiceren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwól każdej sesji podrzędnej publikować artefakty"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que todas as filhas publiquem artefatos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить всем дочерним сессиям публиковать артефакты"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her alt oturumun yapıt yayımlamasına izin ver"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дозволити всім дочірнім сесіям публікувати артефакти"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许每个子会话发布 Artifact"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許每個子工作階段發佈 Artifact"
+          }
+        }
+      }
+    },
+    "Off, a child can publish an artifact only when its coordinator asks for it: the tool takes a quarter of what an agent reads at each call. Claude Code only." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند الإيقاف، لا تستطيع الجلسة الفرعية نشر عنصر إلا إذا طلبت منسّقتها ذلك: الأداة تشغل ربع ما يقرؤه الوكيل في كل استدعاء. Claude Code فقط."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist die Option aus, kann eine Kindsitzung nur dann ein Artefakt veröffentlichen, wenn ihre Koordinationssitzung es verlangt: Das Werkzeug macht ein Viertel dessen aus, was ein Agent bei jedem Aufruf liest. Nur Claude Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado, una hija solo puede publicar un artefacto cuando su coordinadora lo pide: la herramienta ocupa una cuarta parte de lo que un agente lee en cada llamada. Solo Claude Code."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé, un enfant ne peut publier un artefact que si sa coordinatrice le demande : l’outil représente un quart de ce qu’un agent lit à chaque appel. Claude Code uniquement."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बंद होने पर, चाइल्ड सेशन तभी आर्टिफ़ैक्ट प्रकाशित कर सकता है जब उसका कोऑर्डिनेटर कहे: यह टूल हर कॉल पर एजेंट के पढ़े जाने वाले हिस्से का एक चौथाई लेता है। केवल Claude Code।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se disattivato, una figlia può pubblicare un artefatto solo quando la coordinatrice lo chiede: lo strumento occupa un quarto di ciò che un agente legge a ogni chiamata. Solo Claude Code."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフの場合、子セッションはコーディネーターが求めたときだけアーティファクトを公開できます。このツールは、エージェントが呼び出しごとに読む内容の4分の1を占めます。Claude Code のみ。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끄면 하위 세션은 코디네이터가 요청할 때만 아티팩트를 게시할 수 있습니다. 이 도구는 에이전트가 호출마다 읽는 내용의 4분의 1을 차지합니다. Claude Code 전용."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uit: een kindsessie kan alleen een artefact publiceren als de coördinator erom vraagt. De tool neemt een kwart in van wat een agent bij elke aanroep leest. Alleen Claude Code."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy wyłączone, sesja podrzędna może opublikować artefakt tylko wtedy, gdy poprosi o to koordynator: narzędzie zajmuje jedną czwartą tego, co agent czyta przy każdym wywołaniu. Tylko Claude Code."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativado, uma filha só pode publicar um artefato quando a coordenadora pede: a ferramenta ocupa um quarto do que um agente lê a cada chamada. Somente Claude Code."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если выключено, дочерняя сессия может опубликовать артефакт, только когда об этом просит координатор: инструмент занимает четверть того, что агент читает при каждом вызове. Только Claude Code."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapalıyken bir alt oturum yalnızca koordinatörü istediğinde yapıt yayımlayabilir: araç, bir ajanın her çağrıda okuduğunun dörtte birini kaplar. Yalnızca Claude Code."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Якщо вимкнено, дочірня сесія може опублікувати артефакт, лише коли про це просить координатор: інструмент займає чверть того, що агент читає під час кожного виклику. Лише Claude Code."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭时，子会话只有在协调会话要求时才能发布 Artifact：该工具占代理每次调用所读内容的四分之一。仅限 Claude Code。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉時，子工作階段只有在協調工作階段要求時才能發佈 Artifact：該工具佔代理每次呼叫所讀內容的四分之一。僅限 Claude Code。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

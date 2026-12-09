@@ -34,6 +34,8 @@ public struct SessionDraft: Hashable, Sendable {
   public var conversationTheme: String?
   /// Whether the session coordinates sessions of its own, or is one of a coordinator's (#352).
   public var coordination: SessionCoordination?
+  /// Its agent is started without the tool that publishes artifacts (#725).
+  public var withoutArtifacts: Bool
 
   public init(
     name: String = "",
@@ -49,7 +51,8 @@ public struct SessionDraft: Hashable, Sendable {
     projectIcon: ProjectIcon? = nil,
     palette: SessionAppearancePalette = .default,
     conversationTheme: String? = nil,
-    coordination: SessionCoordination? = nil
+    coordination: SessionCoordination? = nil,
+    withoutArtifacts: Bool = false
   ) {
     self.name = name
     self.initialPrompt = initialPrompt
@@ -65,6 +68,7 @@ public struct SessionDraft: Hashable, Sendable {
     self.palette = palette
     self.conversationTheme = conversationTheme
     self.coordination = coordination
+    self.withoutArtifacts = withoutArtifacts
   }
 
   /// The name of the template field that names the ticket, whatever its case.
@@ -224,6 +228,7 @@ public struct SessionDraft: Hashable, Sendable {
       ticket: ticket(repository: repository),
       conversationTheme: conversationTheme,
       coordination: coordination,
+      withoutArtifacts: withoutArtifacts,
       // Never started: it waits in To Do until it is.
       statusHistory: .created(in: .todo, at: createdAt)
     )

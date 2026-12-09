@@ -40,6 +40,8 @@ public enum CoordinationToolCatalog {
         git worktree of its own (`git worktree add`) — since no two running sessions may share \
         one. The mission is the child's first prompt; it is marked as coming from you. With \
         start false the child waits in To Do, and is started with session_set_status doing. \
+        A child cannot publish artifacts unless you pass artifacts true: ask for it only when \
+        its mission is to publish a page, since the tool costs it tokens at every call. \
         Returns the child's id.
         """,
       inputSchema: schema(
@@ -63,6 +65,11 @@ public enum CoordinationToolCatalog {
           ],
           "start": [
             "type": "boolean", "description": "Start its agent now (default) or leave it in To Do.",
+          ],
+          "artifacts": [
+            "type": "boolean",
+            "description":
+              "Start it with Claude Code's Artifact tool (default false). Fixed once created; other agents are started as they are.",
           ],
         ], required: ["name", "folder", "mission"])),
     .init(

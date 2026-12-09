@@ -827,6 +827,10 @@ extension AppModel {
     let agent = Self.optionalString("agent", in: arguments) ?? coordinator.agent?.providerID
     let mission = try Self.string("mission", in: arguments)
     let start = arguments["start"]?.boolValue ?? true
+    // Refused rather than read as false: the child would fail a mission of publishing a page.
+    if let artifacts = arguments["artifacts"], artifacts.boolValue == nil {
+      throw CoordinationRefusal.invalidArgument("artifacts is true or false.")
+    }
     var isDirectory: ObjCBool = false
     guard folder.hasPrefix("/"),
       FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
@@ -857,7 +861,9 @@ extension AppModel {
       workingDirectoryPath: folder,
       ticketText: arguments["ticket"]?.stringValue ?? "",
       palette: appearancePalette.offered,
-      coordination: .child(of: coordinator.id))
+      coordination: .child(of: coordinator.id),
+      // Unless asked for (#725). The user's setting is read at each launch, not kept here.
+      withoutArtifacts: !(arguments["artifacts"]?.boolValue ?? false))
     let create = CreateSession(
       repository: repository, agents: agents, ticketContext: readTicketContext,
       icons: iconStore, diagnostics: diagnostics)
@@ -891,6 +897,7 @@ extension AppModel {
         "status": .string(child.taskStatus.rawValue),
         "agent": .string(child.agent?.providerID ?? ""),
         "running": .bool(launcher?.isRunning(child.id) == true),
+        "artifacts": .bool(!child.withoutArtifacts || coordination.childrenPublishArtifacts),
       ]
       if let model = child.agent?.modelID { item["model"] = .string(model) }
       if let folder = child.repositories.first?.path { item["folder"] = .string(folder) }

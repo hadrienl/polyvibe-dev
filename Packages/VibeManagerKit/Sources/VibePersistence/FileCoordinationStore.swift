@@ -61,4 +61,12 @@ public final class UserDefaultsCoordinationPreferences: CoordinationPreferences 
     get { defaults.object(forKey: compactsKey) as? Bool ?? true }
     set { defaults.set(newValue, forKey: compactsKey) }
   }
+
+  private let artifactsKey = "coordination.childrenPublishArtifacts.v1"
+
+  /// Off until the user turns it on.
+  public var childrenPublishArtifacts: Bool {
+    get { defaults.bool(forKey: artifactsKey) }
+    set { defaults.set(newValue, forKey: artifactsKey) }
+  }
 }
