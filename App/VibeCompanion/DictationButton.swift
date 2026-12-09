@@ -138,6 +138,7 @@ struct DictationButton: View {
     if problem == .microphoneDenied {
       Button("Open Settings") {
         // The application's own page of Settings, where its microphone is allowed.
+        // Opens outside: iOS's own Settings address, built by UIKit, never one read from elsewhere.
         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
       }
       Button("Cancel", role: .cancel) {}
