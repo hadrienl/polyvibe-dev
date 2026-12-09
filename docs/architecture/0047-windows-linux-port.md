@@ -625,7 +625,10 @@ cause, and fixes what can be fixed in the application.
   Runtime 1.5 is installed at the first launch when its package is missing, silently
   (`WindowsAppRuntimeInstaller.exe --quiet`, no window, before WinUI starts): the runner has no
   runtime, and its first launch installed it in 5.9 – 7.6 s, exit code 0. swift-winui would
-  otherwise run the same installer itself, in a console window.
+  otherwise run the same installer itself, in a console window. The installer goes through
+  `BoundedProcess` (a Job Object, a five-minute timeout), the launcher
+  `ProcessLaunchInventoryTests` requires for every child; it was `CreateProcessW` directly at first,
+  which that test forbids since #501.
 
 **Causes, measured** (Windows runner, run 48264648038, before; Linux runner, same run):
 

@@ -2,6 +2,7 @@
   import Foundation
   import SwiftCrossUI
   import UWP
+  import VibeProcess
   import WinAppSDK
   import WinSDK
   import WinUI
@@ -213,28 +214,46 @@
       }
       proofLog("Windows App Runtime 1.5 missing: running its installer, quietly")
       let started = Date()
-      var commandLine = Array("\"\(installer)\" --quiet".utf16) + [0]
-      var startup = STARTUPINFOW()
-      startup.cb = DWORD(MemoryLayout<STARTUPINFOW>.size)
-      var process = PROCESS_INFORMATION()
-      guard
-        CreateProcessW(
-          nil, &commandLine, nil, nil, false, DWORD(CREATE_NO_WINDOW), nil, nil, &startup,
-          &process)
-      else {
-        return ["state": "missing; the installer did not start", "error": Int(GetLastError())]
+      // Through the application's launcher for every child (`ProcessLaunchInventoryTests`): no
+      // window, in a Job Object, stopped after five minutes rather than waited for forever. Before
+      // the window exists, so the start waits for it.
+      let request = BoundedProcessRequest(
+        executablePath: installer, arguments: ["--quiet"],
+        environment: ProcessInfo.processInfo.environment, timeout: .seconds(300))
+      let outcome = InstallerOutcome()
+      let done = DispatchSemaphore(value: 0)
+      Task.detached {
+        do {
+          outcome.result = .success(try await BoundedProcess.run(request))
+        } catch {
+          outcome.result = .failure(error)
+        }
+        done.signal()
       }
-      WaitForSingleObject(process.hProcess, INFINITE)
-      var exitCode: DWORD = 0
-      GetExitCodeProcess(process.hProcess, &exitCode)
-      CloseHandle(process.hProcess)
-      CloseHandle(process.hThread)
+      done.wait()
       let seconds = Date().timeIntervalSince(started)
-      proofLog("installer finished in \(seconds) s, exit code \(exitCode)")
-      return [
-        "state": "installed at this launch", "installerExitCode": Int(exitCode),
-        "installerSeconds": seconds,
-      ]
+      switch outcome.result {
+      case .success(let result) where result.didTimeOut:
+        proofLog("installer stopped after \(seconds) s")
+        return [
+          "state": "missing; the installer outlived five minutes", "installerSeconds": seconds,
+        ]
+      case .success(let result):
+        proofLog("installer finished in \(seconds) s, exit code \(result.exitCode)")
+        return [
+          "state": "installed at this launch", "installerExitCode": Int(result.exitCode),
+          "installerSeconds": seconds,
+        ]
+      case .failure(let error):
+        return ["state": "missing; the installer did not start", "error": "\(error)"]
+      case nil:
+        return ["state": "missing; the installer gave no outcome"]
+      }
+    }
+
+    /// What the installer's task hands back to the waiting start, once, before it signals.
+    private final class InstallerOutcome: @unchecked Sendable {
+      var result: Result<BoundedProcessResult, Error>?
     }
 
     /// The window's client area, in pixels, which are points at 100 %.

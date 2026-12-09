@@ -1,5 +1,5 @@
 {
-  "originHash" : "bda22bcf69a68631ee3704927e062b5eaf9c2f0a7e21bc4edc2f606252523b18",
+  "originHash" : "7cb8341d0adac1151b6a78e2f5f8ea97bb896ff678026996aef7e089b333b0d4",
   "pins" : [
     {
       "identity" : "androidkit",
@@ -56,6 +56,15 @@
       }
     },
     {
+      "identity" : "swift-asn1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-asn1.git",
+      "state" : {
+        "revision" : "917b472dbe53ba699cbb0495f9a95a084bc6364d",
+        "version" : "1.7.4"
+      }
+    },
+    {
       "identity" : "swift-collections",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections",
@@ -70,6 +79,15 @@
       "location" : "https://github.com/moreSwift/swift-cross-ui.git",
       "state" : {
         "revision" : "d624dcce32f7d9670d59cf87eb821fdc60c63a42"
+      }
+    },
+    {
+      "identity" : "swift-crypto",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-crypto.git",
+      "state" : {
+        "revision" : "3280a5f72874d2f73bf25551bbb64f524c76d834",
+        "version" : "5.1.2"
       }
     },
     {
