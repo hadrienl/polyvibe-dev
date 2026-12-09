@@ -820,7 +820,8 @@ the instance lock stay out of the build there, by the manifest; the Mac's build 
   to a view and what reads text in it (#502 and after) see that rendering. It is also slow: on the
   runner, `type` of a gigabyte file reached the session at about 0.8 MB/s — 984 MB received in the
   test's twenty minutes, the memory of the process grown by 1 MiB meanwhile, and the test stopped
-  by its time limit. The Windows step floods a quarter of a gigabyte instead; Linux floods the
+  by its time limit. The Windows step floods a quarter of a gigabyte instead: 268 MB written, 272 MB
+  received in 217 s, the memory grown by 2 MiB; Linux floods the
   whole gigabyte, in about a minute, the memory grown by some 23 MiB.
 - **Default shell:** `TerminalSpec.loginShell` opens `pwsh.exe` where `Path` finds it, else
   Windows PowerShell, else `ComSpec`, without banner; on Linux `SHELL`, else the account's shell,
