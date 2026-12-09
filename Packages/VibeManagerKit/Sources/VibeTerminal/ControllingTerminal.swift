@@ -1,5 +1,10 @@
-import Darwin
 import Foundation
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 /// Gives a side terminal's shell its terminal as its controlling terminal (#43).
 ///
@@ -18,8 +23,13 @@ import Foundation
 public enum ControllingTerminal {
   public static let argument = "--terminal-exec"
 
-  /// `TIOCSCTTY`, `_IO('t', 97)`: a macro Swift does not import.
-  private static let setControllingTerminalRequest: UInt = 0x2000_7461
+  #if canImport(Darwin)
+    /// `TIOCSCTTY`, `_IO('t', 97)`: a macro Swift does not import.
+    private static let setControllingTerminalRequest: UInt = 0x2000_7461
+  #else
+    /// A plain number on Linux, which Swift imports (#501).
+    private static let setControllingTerminalRequest = UInt(TIOCSCTTY)
+  #endif
 
   private final class Configuration: @unchecked Sendable {
     let lock = NSLock()

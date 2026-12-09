@@ -139,7 +139,7 @@
 
     /// The command line Windows hands to the child, each argument quoted the way the C runtime's
     /// `CommandLineToArgvW` reads it back.
-    static func commandLine(path: String, arguments: [String]) -> String {
+    package static func commandLine(path: String, arguments: [String]) -> String {
       ([path] + arguments).map(quoted).joined(separator: " ")
     }
 
@@ -174,7 +174,7 @@
 
     /// `KEY=value` strings, each ended by a nul, the block ended by another, sorted by name without
     /// regard to case as Windows requires.
-    static func environmentBlock(_ environment: [String: String]) -> [UInt16] {
+    package static func environmentBlock(_ environment: [String: String]) -> [UInt16] {
       let entries = environment.sorted { $0.key.uppercased() < $1.key.uppercased() }
       var block: [UInt16] = []
       for (key, value) in entries {
@@ -185,7 +185,7 @@
     }
 
     /// `cmd.exe` in the system's folder, never one a `PATH` or the working directory would find.
-    static func systemCommandShell() -> String {
+    package static func systemCommandShell() -> String {
       var buffer = [UInt16](repeating: 0, count: Int(MAX_PATH) + 1)
       let length = GetSystemDirectoryW(&buffer, UINT(buffer.count))
       guard length > 0, Int(length) < buffer.count else { return #"C:\Windows\System32\cmd.exe"# }

@@ -35,6 +35,7 @@ jobs:
           - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: true }
           - { target: VibePresentation, required: true }
+          - { target: VibeTerminal, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # GTK 4, WebKitGTK 6.0 and libsecret: the interface (#491), the web view (#506) and the
@@ -168,6 +169,36 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests
+
+  # VibeTerminal's tests (#501): the session in a pseudo terminal, its supervisor, a child killed
+  # from outside; then a gigabyte of output alone, whose test measures the whole process's memory.
+  terminal-tests:
+    name: VibeTerminalTests
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      # Tests kill children and their groups: an init reaps what they orphan (#485).
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
+      - name: System packages
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeTerminalTests
+      - name: A gigabyte of output
+        working-directory: Packages/VibeManagerKit
+        env:
+          VIBE_TERMINAL_OUTPUT_BYTES: "1073741824"
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter floodKeepsMemoryBounded
 
   # VibeAgents' tests (#487). Claude Code and Codex are installed as a Linux user installs them, npm
   # in nvm's node with nvm loaded from ~/.bashrc, so that a test finds them from the environment a

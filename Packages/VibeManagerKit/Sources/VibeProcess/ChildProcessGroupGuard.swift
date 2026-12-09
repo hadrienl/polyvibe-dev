@@ -115,7 +115,7 @@ public enum ChildProcessGroupGuard {
   #if os(Windows)
     /// Registers a child with the job it was put in before it ran. The guard owns the job from now
     /// on.
-    static func register(_ processIdentifier: pid_t, job: HANDLE) {
+    package static func register(_ processIdentifier: pid_t, job: HANDLE) {
       let previous = lock.withLock { jobs.updateValue(job, forKey: processIdentifier) }
       if let previous { _ = CloseHandle(previous) }
       installOnce()
@@ -123,7 +123,7 @@ public enum ChildProcessGroupGuard {
 
     /// Stops every process in the child's job at once. Windows has no `SIGTERM` for a process
     /// without a window, so there is no grace period.
-    static func terminate(_ processIdentifier: pid_t) {
+    package static func terminate(_ processIdentifier: pid_t) {
       // Under the lock: an `unregister` must not close the handle while it is used.
       lock.withLock {
         if let job = jobs[processIdentifier] {
@@ -133,7 +133,7 @@ public enum ChildProcessGroupGuard {
     }
 
     /// A job that kills every process in it once its last handle is closed.
-    static func makeKillOnCloseJob() -> HANDLE? {
+    package static func makeKillOnCloseJob() -> HANDLE? {
       guard let job = CreateJobObjectW(nil, nil) else { return nil }
       var limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
       limits.BasicLimitInformation.LimitFlags = DWORD(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)

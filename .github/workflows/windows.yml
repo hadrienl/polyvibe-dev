@@ -34,6 +34,7 @@ jobs:
           - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: true }
           - { target: VibePresentation, required: true }
+          - { target: VibeTerminal, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
@@ -180,6 +181,37 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests
+
+  # VibeTerminal's tests (#501): the session in a pseudo console (ConPTY), cmd.exe and PowerShell
+  # in it, its supervisor, a child killed from outside; then a gigabyte of output alone, whose test
+  # measures the whole process's memory.
+  terminal-tests:
+    name: VibeTerminalTests
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        timeout-minutes: 15
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeTerminalTests
+      - name: A gigabyte of output
+        working-directory: Packages/VibeManagerKit
+        timeout-minutes: 30
+        env:
+          VIBE_TERMINAL_OUTPUT_BYTES: "1073741824"
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter floodKeepsMemoryBounded
 
   # VibeAgents' tests (#487). Claude Code and Codex are installed by `npm install -g` into
   # %APPDATA%\npm, npm's default for a user, so that a test finds their `.cmd` and runs it.

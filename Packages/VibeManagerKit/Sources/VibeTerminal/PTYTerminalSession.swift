@@ -1,9 +1,18 @@
-import Darwin
 import Dispatch
 import Foundation
 import VibeApplication
 import VibeDomain
 import VibeProcess
+
+#if canImport(Darwin)
+  import Darwin
+
+  private let signalGroup = Darwin.kill
+#elseif canImport(Glibc)
+  import Glibc
+
+  private let signalGroup = Glibc.kill
+#endif
 
 public actor PTYTerminalSession: VibeApplication.TerminalSession {
   private static let forcedStopTimeout = Duration.seconds(2)
@@ -16,11 +25,15 @@ public actor PTYTerminalSession: VibeApplication.TerminalSession {
   private let reader: TerminalOutputReader
   private nonisolated let writer: TerminalInputWriter
   private let exitQueue: DispatchQueue
+  /// The thread that waits for the child on Linux; none on the Mac.
+  private let threads = DedicatedThreads()
 
   private var historyBuffer: TerminalHistory
   private var currentState: TerminalProcessState
   private let subscribers = TerminalSubscribers()
-  private var exitSource: DispatchSourceProcess?
+  #if canImport(Darwin)
+    private var exitSource: DispatchSourceProcess?
+  #endif
   private var lastSize: TerminalSize
   /// Counts the redraws, and the resizes that overtake one, so that only the last redraw gives
   /// the terminal its size back.
@@ -172,7 +185,7 @@ public actor PTYTerminalSession: VibeApplication.TerminalSession {
       // Every job is hung up on directly: a shell busy with a foreground command, or killed
       // before it could pass the hang-up on, would leave the others running.
       stoppedJobGroups = terminal.otherProcessGroupsOfSession()
-      for group in stoppedJobGroups { Darwin.kill(-group, SIGHUP) }
+      for group in stoppedJobGroups { signalGroup(-group, SIGHUP) }
       terminal.signalProcessGroup(SIGHUP)
       if await waitForCompletion(within: gracePeriod) { return sweepGroup() }
     }
@@ -211,15 +224,20 @@ public actor PTYTerminalSession: VibeApplication.TerminalSession {
   /// terminal and nobody to see it. The group outlives its leader only while it has members, and
   /// no process can be given its number meanwhile, so it is still this session's to kill.
   private func sweepGroup() {
-    for group in stoppedJobGroups where Darwin.kill(-group, 0) == 0 {
-      Darwin.kill(-group, SIGKILL)
+    for group in stoppedJobGroups where signalGroup(-group, 0) == 0 {
+      signalGroup(-group, SIGKILL)
     }
-    guard Darwin.kill(-terminal.processGroupIdentifier, 0) == 0 else { return }
+    guard signalGroup(-terminal.processGroupIdentifier, 0) == 0 else { return }
     terminal.signalProcessGroup(SIGKILL)
   }
 
   var processIdentifierForTesting: pid_t {
     terminal.processIdentifier
+  }
+
+  /// The threads this session started that have not returned yet.
+  nonisolated var dedicatedThreadCountForTesting: Int {
+    threads.live
   }
 
   private func consume(_ event: TerminalReadEvent) async {
@@ -235,19 +253,34 @@ public actor PTYTerminalSession: VibeApplication.TerminalSession {
   }
 
   private func observeProcessExit() {
-    let source = DispatchSource.makeProcessSource(
-      identifier: terminal.processIdentifier,
-      eventMask: .exit,
-      queue: exitQueue
-    )
-    // The session is bound strongly before the task is created: a task closure that captured the
-    // weak binding itself would capture a mutable variable, which Swift 6.1 rejects as sendable.
-    source.setEventHandler { [weak self] in
-      guard let self else { return }
-      Task { await self.handleProcessExit() }
-    }
-    exitSource = source
-    source.resume()
+    #if canImport(Darwin)
+      let source = DispatchSource.makeProcessSource(
+        identifier: terminal.processIdentifier,
+        eventMask: .exit,
+        queue: exitQueue
+      )
+      // The session is bound strongly before the task is created: a task closure that captured the
+      // weak binding itself would capture a mutable variable, which Swift 6.1 rejects as sendable.
+      source.setEventHandler { [weak self] in
+        guard let self else { return }
+        Task { await self.handleProcessExit() }
+      }
+      exitSource = source
+      source.resume()
+    #else
+      // libdispatch has no process source on Linux (#501). A thread of its own waits for the exit
+      // without collecting the status, which `reapProcess` collects as on the Mac; one that finds
+      // the child already collected says so too, and the session sees it is gone.
+      let processIdentifier = terminal.processIdentifier
+      threads.start { [weak self] in
+        var information = siginfo_t()
+        while waitid(P_PID, id_t(processIdentifier), &information, WEXITED | WNOWAIT) != 0,
+          errno == EINTR
+        {}
+        guard let self else { return }
+        Task { await self.handleProcessExit() }
+      }
+    #endif
   }
 
   private func handleProcessExit() async {
@@ -360,8 +393,10 @@ public actor PTYTerminalSession: VibeApplication.TerminalSession {
     isFinalized = true
     finalState = state
 
-    exitSource?.cancel()
-    exitSource = nil
+    #if canImport(Darwin)
+      exitSource?.cancel()
+      exitSource = nil
+    #endif
     // The writer is drained before the reader closes the descriptor it shares.
     writer.close()
     // Its last bytes are yielded before its stream ends; the consumer loop delivers them, then

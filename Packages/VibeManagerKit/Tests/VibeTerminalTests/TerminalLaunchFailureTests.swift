@@ -117,28 +117,31 @@ func missingTrampolineFallsBackToTheShell() throws {
   #expect(present.1 == ["/bin/sh", ControllingTerminal.argument, "/bin/zsh", "/bin/zsh", "-l"])
 }
 
-@Test("A side terminal started without its trampoline is said in the host's log, once per start")
-func missingTrampolineIsLogged() {
-  let log = RecordingDiagnosticLog()
-  let diagnostics = Diagnostics(log: log, pseudonym: .ephemeral())
-  let gone = "/tmp/vibe-manager-gone-\(UUID().uuidString)/Polyvibe"
-  var shell = TerminalSpec(
-    executableURL: URL(fileURLWithPath: "/bin/zsh"),
-    workingDirectoryURL: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true),
-    role: .auxiliary)
+// The terminal host is the Mac's alone until #502.
+#if canImport(Darwin)
+  @Test("A side terminal started without its trampoline is said in the host's log, once per start")
+  func missingTrampolineIsLogged() {
+    let log = RecordingDiagnosticLog()
+    let diagnostics = Diagnostics(log: log, pseudonym: .ephemeral())
+    let gone = "/tmp/vibe-manager-gone-\(UUID().uuidString)/Polyvibe"
+    var shell = TerminalSpec(
+      executableURL: URL(fileURLWithPath: "/bin/zsh"),
+      workingDirectoryURL: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true),
+      role: .auxiliary)
 
-  TerminalHostServer.noteMissingTrampoline(
-    for: shell, id: TerminalID(), trampoline: gone, diagnostics: diagnostics)
-  #expect(log.events(named: "host.trampolineMissing").count == 1)
-  #expect(log.events(named: "host.trampolineMissing").first?.fields.count == 1)
+    TerminalHostServer.noteMissingTrampoline(
+      for: shell, id: TerminalID(), trampoline: gone, diagnostics: diagnostics)
+    #expect(log.events(named: "host.trampolineMissing").count == 1)
+    #expect(log.events(named: "host.trampolineMissing").first?.fields.count == 1)
 
-  // Nothing to say with a trampoline that runs, with none at all, or for an agent.
-  TerminalHostServer.noteMissingTrampoline(
-    for: shell, id: TerminalID(), trampoline: "/bin/sh", diagnostics: diagnostics)
-  TerminalHostServer.noteMissingTrampoline(
-    for: shell, id: TerminalID(), trampoline: nil, diagnostics: diagnostics)
-  shell.role = .agent
-  TerminalHostServer.noteMissingTrampoline(
-    for: shell, id: TerminalID(), trampoline: gone, diagnostics: diagnostics)
-  #expect(log.events(named: "host.trampolineMissing").count == 1)
-}
+    // Nothing to say with a trampoline that runs, with none at all, or for an agent.
+    TerminalHostServer.noteMissingTrampoline(
+      for: shell, id: TerminalID(), trampoline: "/bin/sh", diagnostics: diagnostics)
+    TerminalHostServer.noteMissingTrampoline(
+      for: shell, id: TerminalID(), trampoline: nil, diagnostics: diagnostics)
+    shell.role = .agent
+    TerminalHostServer.noteMissingTrampoline(
+      for: shell, id: TerminalID(), trampoline: gone, diagnostics: diagnostics)
+    #expect(log.events(named: "host.trampolineMissing").count == 1)
+  }
+#endif

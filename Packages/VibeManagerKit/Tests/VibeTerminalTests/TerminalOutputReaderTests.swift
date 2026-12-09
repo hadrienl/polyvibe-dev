@@ -1,8 +1,13 @@
-import Darwin
 import Foundation
 import Testing
 
 @testable import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 @Test("Finishing hands over what the descriptor still holds before the stream ends")
 func finishingDrainsTheDescriptor() async throws {

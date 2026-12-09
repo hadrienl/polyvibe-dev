@@ -4,6 +4,10 @@ import VibeDomain
 
 @testable import VibeTerminal
 
+#if os(Windows)
+  import WinSDK
+#endif
+
 enum TerminalTestSupport {
   /// Whether the host a test starts answers for itself to TCC, as the application's does. A test
   /// run inside a sandbox that kills such a child — an agent's command sandbox — sets
@@ -29,6 +33,50 @@ enum TerminalTestSupport {
       scrollback: scrollback
     )
   }
+
+  /// A terminal running `executable` with `arguments`, as given: no shell between them.
+  static func spec(
+    executable: String,
+    arguments: [String],
+    size: TerminalSize = .default,
+    initialInput: String? = nil,
+    scrollback: TerminalScrollbackLimits = .default,
+    workingDirectory: URL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+  ) -> TerminalSpec {
+    TerminalSpec(
+      executableURL: URL(fileURLWithPath: executable),
+      arguments: arguments,
+      environment: TerminalEnvironment.make(),
+      workingDirectoryURL: workingDirectory,
+      initialSize: size,
+      initialInput: initialInput,
+      scrollback: scrollback
+    )
+  }
+
+  #if os(Windows)
+    /// A program of the system's folder: `cmd.exe`, `PING.EXE`, Windows PowerShell.
+    static func systemProgram(_ relativePath: String) -> String {
+      let root = ProcessInfo.processInfo.environment["SystemRoot"] ?? #"C:\Windows"#
+      return root + #"\System32\"# + relativePath
+    }
+
+    static var commandShell: String { systemProgram("cmd.exe") }
+    static var powerShell: String { systemProgram(#"WindowsPowerShell\v1.0\powershell.exe"#) }
+
+    /// Windows PowerShell running `script`, without a profile nor a banner.
+    static func powerShellSpec(
+      _ script: String,
+      size: TerminalSize = .default,
+      initialInput: String? = nil
+    ) -> TerminalSpec {
+      spec(
+        executable: powerShell,
+        arguments: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        size: size,
+        initialInput: initialInput)
+    }
+  #endif
 
   static func makeSession(
     script: String,
@@ -168,6 +216,47 @@ func sleepCountingRunTime(_ interval: Duration = .milliseconds(20)) async -> Dur
   return min(ContinuousClock.now - asleep, interval * 5)
 }
 
-func isProcessAlive(_ processIdentifier: pid_t) -> Bool {
-  kill(processIdentifier, 0) == 0 || errno == EPERM
+func eventually(
+  timeout: Duration = .seconds(10),
+  _ condition: () async -> Bool
+) async -> Bool {
+  var waited = Duration.zero
+  // A cancelled test stops waiting: its sleeps would no longer sleep, and the loop would spin.
+  while waited < timeout, !Task.isCancelled {
+    if await condition() { return true }
+    waited += await sleepCountingRunTime()
+  }
+  return await condition()
 }
+
+#if os(Windows)
+  func isProcessAlive(_ processIdentifier: Int32) -> Bool {
+    let access = DWORD(SYNCHRONIZE) | DWORD(PROCESS_QUERY_LIMITED_INFORMATION)
+    guard let process = OpenProcess(access, false, DWORD(bitPattern: processIdentifier)) else {
+      return false
+    }
+    defer { _ = CloseHandle(process) }
+    return WaitForSingleObject(process, 0) == DWORD(WAIT_TIMEOUT)
+  }
+
+  /// Ends a process from outside the session, as the Task Manager does.
+  @discardableResult
+  func killFromOutside(_ processIdentifier: Int32) -> Bool {
+    guard
+      let process = OpenProcess(
+        DWORD(PROCESS_TERMINATE), false, DWORD(bitPattern: processIdentifier))
+    else { return false }
+    defer { _ = CloseHandle(process) }
+    return TerminateProcess(process, 9)
+  }
+#else
+  func isProcessAlive(_ processIdentifier: pid_t) -> Bool {
+    kill(processIdentifier, 0) == 0 || errno == EPERM
+  }
+
+  /// Ends a process from outside the session, as `kill -9` does.
+  @discardableResult
+  func killFromOutside(_ processIdentifier: pid_t) -> Bool {
+    kill(processIdentifier, SIGKILL) == 0
+  }
+#endif

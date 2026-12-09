@@ -1,11 +1,19 @@
-import Darwin
 import Foundation
 import VibeApplication
 
-// _IOW('t', 103, struct winsize): the ioctl request macros are not imported into Swift, so the
-// encoding is reproduced here. 0x80000000 marks a write, 0x0008 is the size of `winsize`,
-// 0x74 is the 't' group and 0x67 is request 103.
-private let setWindowSizeRequest = UInt(0x8008_7467)
+#if canImport(Darwin)
+  import Darwin
+
+  // _IOW('t', 103, struct winsize): the ioctl request macros are not imported into Swift, so the
+  // encoding is reproduced here. 0x80000000 marks a write, 0x0008 is the size of `winsize`,
+  // 0x74 is the 't' group and 0x67 is request 103.
+  private let setWindowSizeRequest = UInt(0x8008_7467)
+#elseif canImport(Glibc)
+  import Glibc
+
+  // A plain number on Linux, which Swift imports (#501).
+  private let setWindowSizeRequest = UInt(TIOCSWINSZ)
+#endif
 
 private func setWindowSize(_ size: TerminalSize, on descriptor: Int32) {
   guard size.isUsable else { return }
@@ -68,25 +76,64 @@ struct PseudoTerminal: Sendable {
   func otherProcessGroupsOfSession() -> Set<pid_t> {
     var status = stat()
     guard fstat(slaveDescriptor, &status) == 0 else { return [] }
-    var name: [Int32] = [
-      CTL_KERN, KERN_PROC, KERN_PROC_TTY, Int32(bitPattern: UInt32(status.st_rdev)),
-    ]
-    var size = 0
-    guard sysctl(&name, 4, nil, &size, nil, 0) == 0, size > 0 else { return [] }
-    // Room for a few more, started between the two calls.
-    var processes = [kinfo_proc](
-      repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 8)
-    size = processes.count * MemoryLayout<kinfo_proc>.stride
-    guard sysctl(&name, 4, &processes, &size, nil, 0) == 0 else { return [] }
-    let count = size / MemoryLayout<kinfo_proc>.stride
-    var groups = Set<pid_t>()
-    for process in processes.prefix(count) {
-      let group = process.kp_eproc.e_pgid
-      if group > 0, group != processGroupIdentifier { groups.insert(group) }
-    }
-    return groups
+    return otherProcessGroups(onTerminal: status.st_rdev)
   }
+
+  #if canImport(Darwin)
+    private func otherProcessGroups(onTerminal device: dev_t) -> Set<pid_t> {
+      var name: [Int32] = [
+        CTL_KERN, KERN_PROC, KERN_PROC_TTY, Int32(bitPattern: UInt32(device)),
+      ]
+      var size = 0
+      guard sysctl(&name, 4, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+      // Room for a few more, started between the two calls.
+      var processes = [kinfo_proc](
+        repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 8)
+      size = processes.count * MemoryLayout<kinfo_proc>.stride
+      guard sysctl(&name, 4, &processes, &size, nil, 0) == 0 else { return [] }
+      let count = size / MemoryLayout<kinfo_proc>.stride
+      var groups = Set<pid_t>()
+      for process in processes.prefix(count) {
+        let group = process.kp_eproc.e_pgid
+        if group > 0, group != processGroupIdentifier { groups.insert(group) }
+      }
+      return groups
+    }
+  #else
+    /// The same question asked of `/proc` on Linux (#501): every process whose controlling
+    /// terminal is this one, by the terminal's device number in `/proc/<pid>/stat`.
+    private func otherProcessGroups(onTerminal device: dev_t) -> Set<pid_t> {
+      guard
+        let entries = try? FileManager.default.contentsOfDirectory(atPath: "/proc")
+      else { return [] }
+      var groups = Set<pid_t>()
+      for entry in entries where entry.allSatisfy(\.isNumber) {
+        guard
+          let stat = try? String(contentsOfFile: "/proc/\(entry)/stat", encoding: .utf8),
+          let fields = Self.statFields(stat), fields.count > 4,
+          let group = pid_t(fields[2]), let terminal = UInt64(fields[4]),
+          terminal == UInt64(device)
+        else { continue }
+        if group > 0, group != processGroupIdentifier { groups.insert(group) }
+      }
+      return groups
+    }
+
+    /// The fields of `/proc/<pid>/stat` after the command's name, which is in parentheses and may
+    /// hold spaces and parentheses itself: the state first, then the parent, the group, the
+    /// session and the terminal.
+    static func statFields(_ stat: String) -> [Substring]? {
+      guard let close = stat.lastIndex(of: ")") else { return nil }
+      return stat[stat.index(after: close)...].split(separator: " ")
+    }
+  #endif
 }
+
+#if canImport(Darwin)
+  typealias SpawnFileActions = posix_spawn_file_actions_t?
+#else
+  typealias SpawnFileActions = posix_spawn_file_actions_t
+#endif
 
 enum PseudoTerminalLauncher {
   static func launch(_ spec: TerminalSpec) throws -> PseudoTerminal {
@@ -132,11 +179,11 @@ enum PseudoTerminalLauncher {
 
     for attempt in 0..<attempts {
       errno = 0
-      let master = posix_openpt(O_RDWR | O_NOCTTY)
+      let master = openMaster()
       if master >= 0 {
         errno = 0
-        if grantpt(master) == 0, unlockpt(master) == 0, let name = ptsname(master) {
-          return (master, String(cString: name))
+        if let name = unlockedSlaveName(of: master) {
+          return (master, name)
         }
         lastCode = errno
         close(master)
@@ -153,6 +200,41 @@ enum PseudoTerminalLauncher {
     // than reporting none.
     throw TerminalError.pseudoTerminalUnavailable(code: max(0, lastCode))
   }
+
+  #if canImport(Darwin)
+    private static func openMaster() -> Int32 {
+      posix_openpt(O_RDWR | O_NOCTTY)
+    }
+
+    private static func unlockedSlaveName(of master: Int32) -> String? {
+      guard grantpt(master) == 0, unlockpt(master) == 0, let name = ptsname(master) else {
+        return nil
+      }
+      return String(cString: name)
+    }
+  #else
+    /// `_IOR('T', 0x30, unsigned int)` and `_IOW('T', 0x31, int)`: macros Swift does not import,
+    /// the same numbers on x86_64 and arm64.
+    private static let slaveNumberRequest = UInt(0x8004_5430)
+    private static let slaveLockRequest = UInt(0x4004_5431)
+
+    /// What glibc's `posix_openpt` does, which the Glibc module does not declare (#501).
+    private static func openMaster() -> Int32 {
+      open("/dev/ptmx", O_RDWR | O_NOCTTY)
+    }
+
+    /// `unlockpt` and `ptsname`, from the kernel's own requests; `grantpt` has nothing to do on
+    /// devpts, which gives the slave to its opener.
+    private static func unlockedSlaveName(of master: Int32) -> String? {
+      var unlock: Int32 = 0
+      var number: UInt32 = 0
+      guard
+        ioctl(master, slaveLockRequest, &unlock) == 0,
+        ioctl(master, slaveNumberRequest, &number) == 0
+      else { return nil }
+      return "/dev/pts/\(number)"
+    }
+  #endif
 
   private static func validate(_ spec: TerminalSpec) throws {
     let fileManager = FileManager.default
@@ -183,7 +265,11 @@ enum PseudoTerminalLauncher {
   private static func spawn(_ spec: TerminalSpec, slavePath: String) throws -> pid_t {
     // The posix_spawn family returns its error code directly and leaves errno untouched, so the
     // returned value is the only meaningful diagnostic.
-    var fileActions: posix_spawn_file_actions_t?
+    #if canImport(Darwin)
+      var fileActions: posix_spawn_file_actions_t?
+    #else
+      var fileActions = posix_spawn_file_actions_t()
+    #endif
     let fileActionsResult = posix_spawn_file_actions_init(&fileActions)
     guard fileActionsResult == 0 else {
       throw TerminalError.spawnFailed(code: fileActionsResult)
@@ -192,7 +278,11 @@ enum PseudoTerminalLauncher {
 
     try configureFileActions(&fileActions, spec: spec, slavePath: slavePath)
 
-    var attributes: posix_spawnattr_t?
+    #if canImport(Darwin)
+      var attributes: posix_spawnattr_t?
+    #else
+      var attributes = posix_spawnattr_t()
+    #endif
     let attributesResult = posix_spawnattr_init(&attributes)
     guard attributesResult == 0 else {
       throw TerminalError.spawnFailed(code: attributesResult)
@@ -207,10 +297,17 @@ enum PseudoTerminalLauncher {
     posix_spawnattr_setsigmask(&attributes, &unblockedSignals)
 
     // SETSID makes the child a session leader. CLOEXEC_DEFAULT closes every inherited
-    // descriptor that the file actions do not name, including the masters of other sessions.
-    let flags =
-      POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
-      | POSIX_SPAWN_SETSIGMASK
+    // descriptor that the file actions do not name, including the masters of other sessions;
+    // Linux has no such flag, and closes them with a file action instead (#501).
+    #if canImport(Darwin)
+      let flags =
+        POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
+        | POSIX_SPAWN_SETSIGMASK
+    #else
+      // glibc's POSIX_SPAWN_SETSID, declared for _GNU_SOURCE only, which the Glibc module is not.
+      let setSession: Int32 = 0x80
+      let flags = setSession | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+    #endif
     posix_spawnattr_setflags(&attributes, Int16(flags))
 
     let executablePath = spec.executableURL.path
@@ -246,7 +343,7 @@ enum PseudoTerminalLauncher {
   // POSIX_SPAWN_CLOEXEC_DEFAULT, and it would die with an opaque status instead of a usable error.
   // Every action is checked.
   private static func configureFileActions(
-    _ fileActions: inout posix_spawn_file_actions_t?,
+    _ fileActions: inout SpawnFileActions,
     spec: TerminalSpec,
     slavePath: String
   ) throws {
@@ -269,6 +366,15 @@ enum PseudoTerminalLauncher {
     guard chdirResult == 0 else {
       throw TerminalError.workingDirectoryUnavailable(path: workingDirectoryPath)
     }
+
+    #if !canImport(Darwin)
+      // What POSIX_SPAWN_CLOEXEC_DEFAULT does on the Mac: every other descriptor is closed, the
+      // masters of other sessions among them (#485).
+      let closeResult = posix_spawn_file_actions_addclosefrom_np(&fileActions, 3)
+      guard closeResult == 0 else {
+        throw TerminalError.spawnFailed(code: closeResult)
+      }
+    #endif
   }
 
   // posix_spawn reports the failure of the exec itself, so a missing or unrunnable binary is
@@ -293,7 +399,7 @@ enum PseudoTerminalLauncher {
 
   private static func withCStrings<Result>(
     _ strings: [String],
-    _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Result
+    _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Result
   ) -> Result {
     var pointers: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
     pointers.append(nil)
@@ -303,7 +409,9 @@ enum PseudoTerminalLauncher {
       }
     }
     return pointers.withUnsafeMutableBufferPointer { buffer in
-      body(buffer.baseAddress)
+      // Never empty: the list ends with its nil.
+      guard let base = buffer.baseAddress else { preconditionFailure("never empty") }
+      return body(base)
     }
   }
 }
