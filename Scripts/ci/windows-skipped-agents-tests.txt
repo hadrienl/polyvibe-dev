@@ -106,3 +106,8 @@ FileTranscriptTailTests/resumedOnAnotherFile
 MockAgentProviderTests/buildsPlan
 MockAgentProviderTests/isAvailableOutOfTheBox
 MockAgentProviderTests/scriptRunsEndToEnd
+
+# A process's arguments and folder, which Windows keeps in that process's own memory: the list of
+# agents running elsewhere knows them by the file they run alone (ADR 0047, the merge of main). The
+# test's stand-in `claude` is a `/bin/sh` script besides.
+ConversationImportScannerTests/findsRunningAgent

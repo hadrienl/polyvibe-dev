@@ -24,6 +24,8 @@ public final class OnboardingModel {
   @ObservationIgnored private var watchesForStart = true
 
   public var step: OnboardingStep? { tour.step }
+  /// Turned off for this launch, as the interface smoke test does.
+  var isSuppressed: Bool { preferences.isTourSuppressed }
   public var sessionID: SessionID? { tour.sessionID }
 
   public func send(_ event: OnboardingEvent) {
@@ -215,6 +217,7 @@ extension AppModel {
   var isTourHeldBack: Bool {
     permissions?.isPresentingStep == true || pendingRestart != nil || pendingSwitch != nil
       || diagnosticsExport != nil || hookConsentRequest != nil || quickOpen.isPresented
+      || conversationImport != nil || isLookingForConversationsToImport
   }
 
   /// The step whose bubble points at `target` now, if any. Whether the window is the active one is

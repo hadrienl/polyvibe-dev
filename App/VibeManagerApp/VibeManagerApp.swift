@@ -146,6 +146,15 @@ struct VibeManagerApp: App {
         .disabled(
           windowFocus.front == .sheet || !windowFocus.hasWorkspace
             || !environment.appModel.isLoaded)
+
+        // The conversations of Claude Code and Codex, to take up as sessions (#693).
+        Button("Import Conversations…") {
+          if windowFocus.front != .workspace { windowFocus.showWorkspace() }
+          environment.appModel.showConversationImport()
+        }
+        .disabled(
+          windowFocus.front == .sheet || !windowFocus.hasWorkspace
+            || !environment.appModel.canImportConversations)
       }
 
       // In the menus rather than bound to the views: a shortcut that only works while a

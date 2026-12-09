@@ -187,8 +187,10 @@ struct RestorationProvider: AgentProvider {
     if case .identifier = request.resume, let resumeFailure { throw resumeFailure }
 
     var arguments: [String] = []
-    if case .identifier(let identifier) = request.resume {
-      arguments.append(contentsOf: ["--resume", identifier])
+    switch request.resume {
+    case .identifier(let identifier): arguments.append(contentsOf: ["--resume", identifier])
+    case .copy(let identifier): arguments.append(contentsOf: ["--fork", identifier])
+    case .none: break
     }
     if let modelID = request.modelID {
       arguments.append(contentsOf: ["--model", modelID])

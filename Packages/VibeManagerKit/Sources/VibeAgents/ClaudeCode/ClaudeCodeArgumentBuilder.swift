@@ -9,6 +9,7 @@ import VibeApplication
 public struct ClaudeCodeArgumentBuilder: CommandLineAgentArgumentBuilder {
   public static let sessionIdentifierOption = "--session-id"
   public static let resumeOption = "--resume"
+  public static let forkOption = "--fork-session"
 
   private let makeIdentifier: @Sendable () -> UUID
 
@@ -27,6 +28,16 @@ public struct ClaudeCodeArgumentBuilder: CommandLineAgentArgumentBuilder {
     case .identifier(let identifier):
       arguments.append(
         contentsOf: [Self.resumeOption, try Self.validatedResumeIdentifier(identifier)])
+    case .copy(let identifier):
+      // The copy is named up front, as a new conversation is: the capture stores it once the CLI
+      // has written it, and the original, left as it was, is never resumed in place (#693).
+      // `--session-id` is accepted with `--resume` only alongside `--fork-session`.
+      arguments.append(
+        contentsOf: [
+          Self.resumeOption, try Self.validatedResumeIdentifier(identifier),
+          Self.forkOption,
+          Self.sessionIdentifierOption, makeIdentifier().uuidString.lowercased(),
+        ])
     case .none:
       // The conversation is named before it exists, so it stays resumable even if the process
       // dies in its first second.

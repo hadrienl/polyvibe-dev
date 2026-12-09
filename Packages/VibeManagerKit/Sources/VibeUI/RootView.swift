@@ -160,6 +160,15 @@ public struct RootView: View {
           HookConsentSheet(request: request, answer: { model.answerHookConsent($0) })
             .id(request.id)
         }
+      case .conversationImport:
+        if let importModel = model.conversationImport {
+          ConversationImportSheet(
+            model: importModel,
+            convert: { Task { await model.convertConversations() } },
+            dismiss: { model.dismissConversationImport() }
+          )
+          .id(importModel.id)
+        }
       }
     }
     // An answer finished while the window is out of sight is unread: minimised, hidden or
@@ -218,6 +227,7 @@ public struct RootView: View {
     if model.pendingSwitch != nil { return .agentSwitch }
     if model.diagnosticsExport != nil { return .diagnosticsExport }
     if model.hookConsentRequest != nil { return .hookConsent }
+    if model.conversationImport != nil { return .conversationImport }
     return nil
   }
 
@@ -238,6 +248,9 @@ public struct RootView: View {
     case .hookConsent:
       // Closed without a button: no answer, which nothing remembers.
       model.answerHookConsent(.undecided)
+    case .conversationImport:
+      // Escape is Skip: nothing is made.
+      model.dismissConversationImport()
     case nil:
       break
     }
@@ -258,6 +271,9 @@ public struct RootView: View {
     case diagnosticsExport
     /// A launch waits on it: asked before a CLI's hooks are approved.
     case hookConsent
+    /// The conversations of the agents' own CLIs to take up (#693): a first launch, or the File
+    /// menu.
+    case conversationImport
 
     var id: Self { self }
   }
