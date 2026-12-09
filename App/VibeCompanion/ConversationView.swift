@@ -177,6 +177,7 @@ struct ConversationView: View {
         .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
           following.read(geometry)
         }
+        .onScrollPhaseChange { _, phase in following.scrollPhaseChanged(to: phase) }
         // Keyed on the last entry alone: entries added at the end change it, nothing else does.
         .onChange(of: conversation?.entries.last?.id) { previousLast, _ in
           following.entriesChanged(
@@ -188,7 +189,7 @@ struct ConversationView: View {
             withAnimation {
               proxy.scrollTo(ConversationEnd.id, anchor: .bottom)
             } completion: {
-              following.endReached()
+              following.endAnimationCompleted(request.count)
             }
           } else {
             proxy.scrollTo(ConversationEnd.id, anchor: .bottom)

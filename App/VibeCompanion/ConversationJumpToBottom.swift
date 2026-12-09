@@ -75,10 +75,12 @@ final class ConversationFollowing {
   /// Bumped when the view should go to the end: a counter, so that twice in a row still moves.
   private(set) var endRequest = EndRequest(count: 0, animated: false)
   @ObservationIgnored private var follower = ConversationScrollFollower()
-  /// A scroll to the end under way, animated: the rows it reveals are measured as it goes, and
-  /// the content grows under it. Brought to the end at once meanwhile, the view would leap there
-  /// instead of scrolling; it is set right once the scroll has landed.
-  @ObservationIgnored private var scrollingToEnd = false
+  /// The animated scroll to the end under way, by its request: the rows it reveals are measured as
+  /// it goes, and the content grows under it. Brought to the end at once meanwhile, the view would
+  /// leap there instead of scrolling; it is set right once the scroll has landed.
+  @ObservationIgnored private var jumpInFlight: Int?
+  @ObservationIgnored private var phase = ScrollPhase.idle
+  private var scrollingToEnd: Bool { jumpInFlight != nil }
 
   struct EndRequest: Equatable {
     var count: Int
@@ -104,15 +106,34 @@ final class ConversationFollowing {
   /// The button, or a message sent: what the reader wrote is not counted as news.
   func jumpToEnd() {
     follower.jumpedToBottom()
-    scrollingToEnd = true
     requestEnd(animated: true)
+    jumpInFlight = endRequest.count
     publish()
   }
 
-  /// The animated scroll to the end landed: what the rows it revealed added below is caught up at
-  /// once, if the view is still followed.
-  func endReached() {
-    scrollingToEnd = false
+  /// Where the scroll view's motion is: an animated scroll lands when it comes back to rest, and
+  /// a finger on the view takes over from it.
+  func scrollPhaseChanged(to newPhase: ScrollPhase) {
+    phase = newPhase
+    guard scrollingToEnd else { return }
+    switch newPhase {
+    case .idle: landed()
+    case .tracking, .interacting: jumpInFlight = nil
+    default: break
+    }
+  }
+
+  /// The animation of a request completed: it lands there only if the view never moved — already
+  /// at the end —, the phases saying so otherwise. An earlier request, overtaken, says nothing.
+  func endAnimationCompleted(_ request: Int) {
+    guard jumpInFlight == request, phase == .idle else { return }
+    landed()
+  }
+
+  /// What the rows the scroll revealed added below is caught up at once, if the view is still
+  /// followed.
+  private func landed() {
+    jumpInFlight = nil
     if follower.state.isFollowing, let reading = follower.lastReading,
       reading.distanceToBottom > 0.5
     {
