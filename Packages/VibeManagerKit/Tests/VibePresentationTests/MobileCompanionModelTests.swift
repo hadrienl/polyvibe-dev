@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import VibeUI
+@testable import VibePresentation
 
 @MainActor
 @Suite("The iPhone companion's settings")

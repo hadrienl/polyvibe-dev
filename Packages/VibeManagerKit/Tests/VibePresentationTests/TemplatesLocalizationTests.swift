@@ -4,7 +4,7 @@ import VibeApplication
 import VibeDomain
 import VibeLocalizationTesting
 
-@testable import VibeUI
+@testable import VibePresentation
 
 @MainActor
 @Suite("The prompt templates' text, in English and in French")

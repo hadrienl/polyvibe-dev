@@ -3,8 +3,8 @@ import VibeApplication
 import VibeDomain
 
 /// How usage figures read. Pure, so the wording can be held to in tests.
-enum UsagePresentation {
-  static var tokensExplanation: String {
+package enum UsagePresentation {
+  package static var tokensExplanation: String {
     String(
       localized: """
         Tokens are read from the transcripts Claude Code and Codex write on this Mac. They are \
@@ -14,7 +14,7 @@ enum UsagePresentation {
         """,
       bundle: .module)
   }
-  static var costExplanation: String {
+  package static var costExplanation: String {
     String(
       localized: """
         The cost is an API equivalent: the tokens each model reported, at its public price per \
@@ -26,7 +26,7 @@ enum UsagePresentation {
         """,
       bundle: .module)
   }
-  static var runningTimeExplanation: String {
+  package static var runningTimeExplanation: String {
     String(
       localized: """
         The time the agent's process was running in Polyvibe, whether it was working or \
@@ -34,7 +34,7 @@ enum UsagePresentation {
         """,
       bundle: .module)
   }
-  static var privacyNote: String {
+  package static var privacyNote: String {
     String(
       localized:
         "Usage is recorded on this Mac only. Only the public lists of prices and exchange rates are downloaded.",
@@ -47,7 +47,7 @@ enum UsagePresentation {
   /// “≈ 4,82 $”: the cost in the currency chosen (#599), converted from the dollars the prices
   /// are in at the bank's rate — in dollars while no rate is known. A cost that rounds to nothing
   /// without being nothing is “< 0,01 $”, never a zero.
-  static func cost(
+  package static func cost(
     _ amount: Decimal, approximate: Bool = true, locale: Locale = .current,
     conversion: CostConversion = CostConversion.current
   ) -> String {
@@ -62,7 +62,7 @@ enum UsagePresentation {
   }
 
   /// Said of a model without a known price, whose tokens are left out of a cost.
-  static func unknownPrice(locale: Locale = .current) -> String {
+  package static func unknownPrice(locale: Locale = .current) -> String {
     String(
       localized: LocalizedStringResource(
         "Unknown price", locale: locale, bundle: .module,
@@ -70,7 +70,7 @@ enum UsagePresentation {
   }
 
   /// Under a cost some of whose models have no price.
-  static func unpricedModelsLeftOut(locale: Locale = .current) -> String {
+  package static func unpricedModelsLeftOut(locale: Locale = .current) -> String {
     String(
       localized: LocalizedStringResource(
         "Models without a known price are left out of the total.", locale: locale,
@@ -78,7 +78,7 @@ enum UsagePresentation {
   }
 
   /// “4.82 US dollars”: the cost as VoiceOver reads it.
-  static func spokenCost(
+  package static func spokenCost(
     _ amount: Decimal, locale: Locale = .current,
     conversion: CostConversion = CostConversion.current
   ) -> String {
@@ -87,7 +87,9 @@ enum UsagePresentation {
   }
 
   /// “1 $ = 0,86 € · ECB, 21/11”: the rate a cost was converted at, under it.
-  static func conversionNote(_ conversion: CostConversion, locale: Locale = .current) -> String? {
+  package static func conversionNote(_ conversion: CostConversion, locale: Locale = .current)
+    -> String?
+  {
     guard conversion.code != "USD", let day = conversion.day else { return nil }
     let one = Decimal(1).formatted(
       Decimal.FormatStyle.Currency(code: "USD", locale: locale).presentation(.narrow)
@@ -103,7 +105,7 @@ enum UsagePresentation {
       ))
   }
 
-  static func duration(_ seconds: TimeInterval) -> String {
+  package static func duration(_ seconds: TimeInterval) -> String {
     let minutes = Int((seconds / 60).rounded(.down))
     if minutes < 1 { return seconds > 0 ? "< 1 min" : "0 min" }
     let hours = minutes / 60
@@ -112,7 +114,7 @@ enum UsagePresentation {
     return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
   }
 
-  static func tokens(_ value: Int) -> String {
+  package static func tokens(_ value: Int) -> String {
     switch value {
     case ..<1_000: return "\(value)"
     case ..<1_000_000: return trimmed(Double(value) / 1_000) + " k"
@@ -125,12 +127,12 @@ enum UsagePresentation {
   }
 
   /// "2 starts · 5 resumes (2 after relaunch) · 1 new process · 1 switch".
-  static func runs(_ counts: UsageRunCounts, locale: Locale = .current) -> String {
+  package static func runs(_ counts: UsageRunCounts, locale: Locale = .current) -> String {
     runParts(counts, locale: locale).joined(separator: " · ")
   }
 
   /// The runs said in parts, each short enough for a line of its own in a narrow column.
-  static func runParts(_ counts: UsageRunCounts, locale: Locale = .current) -> [String] {
+  package static func runParts(_ counts: UsageRunCounts, locale: Locale = .current) -> [String] {
     guard counts.total > 0 else {
       return [
         String(
@@ -178,12 +180,12 @@ enum UsagePresentation {
     return parts
   }
 
-  static func tokenSummary(_ tokens: TokenCounts, locale: Locale = .current) -> String {
+  package static func tokenSummary(_ tokens: TokenCounts, locale: Locale = .current) -> String {
     tokenParts(tokens, locale: locale).joined(separator: " · ")
   }
 
   /// The tokens said in parts, each short enough for a line of its own in a narrow column.
-  static func tokenParts(_ tokens: TokenCounts, locale: Locale = .current) -> [String] {
+  package static func tokenParts(_ tokens: TokenCounts, locale: Locale = .current) -> [String] {
     var parts = [
       String(
         localized: LocalizedStringResource(
@@ -213,7 +215,7 @@ enum UsagePresentation {
 
   /// “≈ 92 k / 167 k · 55 %” — of the way to the automatic compaction, or to the end of the
   /// window when it is not known — or “≈ 92 k tokens” without either.
-  static func context(_ usage: ContextWindowUsage) -> String {
+  package static func context(_ usage: ContextWindowUsage) -> String {
     guard let window = usage.compactionThreshold ?? usage.windowSize,
       let percent = usage.percentUsed
     else {
@@ -225,7 +227,9 @@ enum UsagePresentation {
     return "≈ \(tokens(usage.usedTokens)) / \(tokens(window)) · \(percent)\u{00A0}%"
   }
 
-  static func unavailable(_ reason: UsageUnavailability, locale: Locale = .current) -> String {
+  package static func unavailable(_ reason: UsageUnavailability, locale: Locale = .current)
+    -> String
+  {
     switch reason {
     case .notReportedByAgent:
       return String(
@@ -245,7 +249,7 @@ enum UsagePresentation {
     }
   }
 
-  static func periodName(_ period: UsagePeriod) -> LocalizedStringResource {
+  package static func periodName(_ period: UsagePeriod) -> LocalizedStringResource {
     switch period {
     case .today:
       return LocalizedStringResource(
@@ -268,7 +272,7 @@ enum UsagePresentation {
     }
   }
 
-  static func groupingName(_ grouping: UsageGrouping) -> LocalizedStringResource {
+  package static func groupingName(_ grouping: UsageGrouping) -> LocalizedStringResource {
     switch grouping {
     case .session:
       return LocalizedStringResource(

@@ -17,25 +17,25 @@ public final class QuotaResumeModel {
     }
   }
 
-  @ObservationIgnored private(set) var waits: [SessionID: QuotaWait] = [:]
+  @ObservationIgnored package private(set) var waits: [SessionID: QuotaWait] = [:]
   /// The sessions resumed: how many times in a row, each refused again at once, and when last.
-  @ObservationIgnored var resumes: [SessionID: (count: Int, date: Date)] = [:]
+  @ObservationIgnored package var resumes: [SessionID: (count: Int, date: Date)] = [:]
   /// How many turns each session started in this run: one that starts while the quota is asked
   /// leaves nothing to wait for.
-  @ObservationIgnored var turns: [SessionID: Int] = [:]
+  @ObservationIgnored package var turns: [SessionID: Int] = [:]
   /// Since when each session waits, in this run: a key typed later is a draft it may hold.
-  @ObservationIgnored var since: [SessionID: ContinuousClock.Instant] = [:]
+  @ObservationIgnored package var since: [SessionID: ContinuousClock.Instant] = [:]
   /// The last turn that ended while the one before was still looked into: looked into next.
-  @ObservationIgnored var endsToLookInto: [SessionID: TurnEnd] = [:]
+  @ObservationIgnored package var endsToLookInto: [SessionID: TurnEnd] = [:]
   /// How long a quota that could not be read at the refusal is asked again after.
-  @ObservationIgnored var readingRetryDelay = Duration.seconds(35)
+  @ObservationIgnored package var readingRetryDelay = Duration.seconds(35)
   /// When each session was first tried.
-  @ObservationIgnored var firstTries: [SessionID: Date] = [:]
+  @ObservationIgnored package var firstTries: [SessionID: Date] = [:]
   /// When a session that could not be resumed is tried again.
-  @ObservationIgnored var retries: [SessionID: Date] = [:]
-  @ObservationIgnored var ticker: Task<Void, Never>?
+  @ObservationIgnored package var retries: [SessionID: Date] = [:]
+  @ObservationIgnored package var ticker: Task<Void, Never>?
   /// Called once the user turned it off: what waits is given up.
-  @ObservationIgnored var disabled: (() -> Void)?
+  @ObservationIgnored package var disabled: (() -> Void)?
   @ObservationIgnored private let store: (any QuotaResumeStore)?
   @ObservationIgnored private let defaults: UserDefaults?
   /// The writes to the store, one after the other.
@@ -50,18 +50,18 @@ public final class QuotaResumeModel {
   }
 
   /// Reads the waits kept from the previous run; one set meanwhile is newer.
-  func load() async {
+  package func load() async {
     guard let store else { return }
     waits = await store.waits().merging(waits) { _, current in current }
     for id in waits.keys where since[id] == nil { since[id] = .now }
   }
 
   /// When the session is next tried.
-  func dueDate(of id: SessionID) -> Date? {
+  package func dueDate(of id: SessionID) -> Date? {
     waits[id].map { max($0.resumesAt, retries[id] ?? .distantPast) }
   }
 
-  func setWait(_ wait: QuotaWait?, for id: SessionID) {
+  package func setWait(_ wait: QuotaWait?, for id: SessionID) {
     guard waits[id] != wait else { return }
     waits[id] = wait
     retries[id] = nil
@@ -77,13 +77,22 @@ public final class QuotaResumeModel {
 }
 
 /// A turn that ended, and may have been refused at the account's limit.
-struct TurnEnd {
-  let providerID: String
-  let date: Date
+package struct TurnEnd {
+  package let providerID: String
+  package let date: Date
   /// The session's own request says so.
-  let quotaSpent: Bool
+  package let quotaSpent: Bool
   /// The account is in the backup chain (#600).
-  let isChained: Bool
+  package let isChained: Bool
   /// How many turns the session had started.
-  let turn: Int?
+  package let turn: Int?
+
+  // The memberwise initialiser, for AppModel, which is in VibeUI (#492).
+  package init(providerID: String, date: Date, quotaSpent: Bool, isChained: Bool, turn: Int?) {
+    self.providerID = providerID
+    self.date = date
+    self.quotaSpent = quotaSpent
+    self.isChained = isChained
+    self.turn = turn
+  }
 }

@@ -23,7 +23,7 @@ public final class WorktreesModel {
   }
 
   /// The main repositories of `sessions`, each once, by name.
-  static func repositories(of sessions: [WorkSession]) -> [String] {
+  package static func repositories(of sessions: [WorkSession]) -> [String] {
     let paths = Set(sessions.compactMap(WorktreeInstructions.mainRepository(of:)))
     return paths.sorted {
       let names = (($0 as NSString).lastPathComponent, ($1 as NSString).lastPathComponent)
@@ -33,18 +33,18 @@ public final class WorktreesModel {
 }
 
 /// A repository and a task the preview resolves the path for.
-struct WorktreeLocationExample: Hashable {
+package struct WorktreeLocationExample: Hashable {
   let repository: String
   let branch: String
   let ticket: String
   let session: String
   let agent: String
 
-  var label: String {
+  package var label: String {
     "#\(ticket) · \((repository as NSString).lastPathComponent)"
   }
 
-  func values(on date: Date = Date()) -> [WorktreeLocation.Variable: String] {
+  package func values(on date: Date = Date()) -> [WorktreeLocation.Variable: String] {
     [
       .repository: Self.abbreviated(repository),
       .project: (repository as NSString).lastPathComponent,
@@ -54,7 +54,7 @@ struct WorktreeLocationExample: Hashable {
   }
 
   /// Two tasks: on the repositories given, the first two, or on made-up ones.
-  static func examples(repositories: [String]) -> [WorktreeLocationExample] {
+  package static func examples(repositories: [String]) -> [WorktreeLocationExample] {
     let first =
       repositories.first
       ?? (NSHomeDirectory() as NSString).appendingPathComponent(
@@ -72,7 +72,7 @@ struct WorktreeLocationExample: Hashable {
     ]
   }
 
-  static func abbreviated(_ path: String) -> String {
+  package static func abbreviated(_ path: String) -> String {
     let home = NSHomeDirectory()
     if path == home { return "~" }
     return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path

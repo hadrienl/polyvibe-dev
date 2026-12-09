@@ -729,3 +729,34 @@ Codex processes running outside Polyvibe asked the Mac's kernel (`proc_listallpi
   own, and finds it with its folder: on the Mac and Linux. Skipped on Windows, where the folder is
   not read (`Scripts/ci/windows-skipped-agents-tests.txt`, 90 tests from now on). The other tests
   `main` brought run on both platforms.
+
+## Presentation (#492)
+
+The models of the interface leave `VibeUI` for `VibePresentation`, which depends on
+`VibeApplication` and `VibeDomain` alone and imports neither SwiftUI nor AppKit
+(`Scripts/check-presentation-imports.sh`, run by `Scripts/ci.sh`, refuses any form of such an
+import). It is declared on the three platforms; its build and `VibePresentationTests` are required
+jobs of both workflows. The Mac's views use the same models as before.
+
+- **In groups, by `git mv`:** a file moves as it is, with the access its views need opened to
+  `package` (and a memberwise initialiser written out where another module builds the value); its
+  strings move to the catalog of `VibePresentation`, those the views still say stay in `VibeUI`'s
+  too. `VibeUI` re-exports `VibePresentation` (`Presentation.swift`), so that the views, the
+  application and the tests that import `VibeUI` find a model where it was, and `main`, which keeps
+  changing `VibeUI`, still merges into the epic. A test that tests a moved model alone moves with it
+  and imports `VibePresentation`; one that composes the workspace stays.
+- **First group:** the models that already depended on nothing of AppKit, SwiftUI or of another
+  model left behind — the settings of accounts, backup accounts, coordination, endpoints, the
+  mobile companion, templates, quota resume, updates, worktrees, and the wording of usage. The
+  ticket's ports (`Clipboard`, `SystemOpening`, `Beeper`) come with the first model that needs one:
+  none of these does.
+- **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
+  and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
+  `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
+  (`BrowserWorkspace`, WebKit), the launcher (`SessionLauncher`) and the conversation
+  (`ConversationWorkspace`, `ConversationModel` and the types of `VibeConversationUI` it uses);
+  other models reach AppKit for the key window and the first responder (Open Quickly, identity),
+  images (`NSImage`: avatars, a session's icon), sleep and wake (usage), the application's
+  activation (quotas, agent activity), a text storage (notes), and SwiftUI's `Color` (task status,
+  moments, the appearance palette). Each takes a port, or leaves its AppKit to the view, in the
+  group that moves it.

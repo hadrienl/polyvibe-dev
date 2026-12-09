@@ -3,7 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
-@testable import VibeUI
+@testable import VibePresentation
 
 /// #478: an extra account in a folder that is the agent's own would be the same account.
 @MainActor

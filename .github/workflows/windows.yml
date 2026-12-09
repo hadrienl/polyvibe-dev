@@ -33,6 +33,7 @@ jobs:
           - { target: VibeGit, required: true }
           - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: true }
+          - { target: VibePresentation, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
@@ -116,6 +117,33 @@ jobs:
             Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
             ForEach-Object { '--skip'; [regex]::Escape($_.Trim()) + '\(' }
           swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDomainTests|VibeApplicationTests|VibeApplicationPortableTests' @skips
+
+  # VibePresentation's tests (#492): the models of the interface, without a window, with their text
+  # read from the catalogs.
+  presentation-tests:
+    name: VibePresentationTests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      - name: Compile the string catalogs
+        run: |
+          $binPath = swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path
+          python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources $binPath
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibePresentationTests
 
   # VibeProcess's tests (#485): child processes, their Job Objects, output bounds and timeouts.
   process-tests:

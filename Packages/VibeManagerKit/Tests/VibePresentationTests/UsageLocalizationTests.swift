@@ -3,7 +3,7 @@ import Testing
 import VibeDomain
 import VibeLocalizationTesting
 
-@testable import VibeUI
+@testable import VibePresentation
 
 @Suite("The usage figures, in English and in French")
 struct UsageLocalizationTests {

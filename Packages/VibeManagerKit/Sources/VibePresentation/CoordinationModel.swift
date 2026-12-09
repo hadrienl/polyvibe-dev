@@ -11,7 +11,7 @@ import VibeDomain
 public final class CoordinationModel {
   @ObservationIgnored private let store: (any CoordinationStore)?
   @ObservationIgnored private let preferences: any CoordinationPreferences
-  @ObservationIgnored let now: @MainActor () -> Date
+  @ObservationIgnored package let now: @MainActor () -> Date
 
   /// How many children of one coordinator may run at once: Settings › Coordination.
   public var maximumRunningChildren: Int {
@@ -34,64 +34,65 @@ public final class CoordinationModel {
   }
 
   /// The coordinators that called the user, with what they said, until the user opens them.
-  public internal(set) var calls: [SessionID: String] = [:]
+  public package(set) var calls: [SessionID: String] = [:]
   /// The agents that can coordinate: those handed tools and instructions at launch. Read once the
   /// agents are known; until then, none.
-  public internal(set) var coordinatingAgents: Set<String> = []
+  public package(set) var coordinatingAgents: Set<String> = []
   /// The coordinators whose done children the user asked to see, for this run: otherwise they are
   /// left out of the sidebar, behind a row that counts them.
-  var showingDoneChildren: Set<SessionID> = []
+  package var showingDoneChildren: Set<SessionID> = []
 
   /// What the user's next message to a session says first: coordination turned on (`true`) or off
   /// while its agent runs. Turned back before it is sent, nothing is said.
-  @ObservationIgnored var notices: [SessionID: Bool] = [:]
+  @ObservationIgnored package var notices: [SessionID: Bool] = [:]
   /// The sessions coordination was turned on for while their agent ran, launched without the
   /// coordinator's instructions: the first answer of a tool gives them.
-  @ObservationIgnored var owedRules: Set<SessionID> = []
+  @ObservationIgnored package var owedRules: Set<SessionID> = []
   /// Whether each running agent was started with the coordination tools, read from its command
   /// line, for the terminal it runs in: an agent started by an earlier build has none until it is
   /// started again.
-  var serving: [SessionID: CoordinationServing] = [:]
-  @ObservationIgnored var readingServing: Set<SessionID> = []
+  package var serving: [SessionID: CoordinationServing] = [:]
+  @ObservationIgnored package var readingServing: Set<SessionID> = []
 
-  @ObservationIgnored var inbox = CoordinationInbox()
+  @ObservationIgnored package var inbox = CoordinationInbox()
   /// Messages a coordinator sent to a child busy with a turn, typed once it is at rest, in order.
-  @ObservationIgnored var outbox: [SessionID: [String]] = [:]
+  @ObservationIgnored package var outbox: [SessionID: [String]] = [:]
   /// Since when each outbox waits, and why its last message could not be typed (#464).
-  @ObservationIgnored var outboxWaits: [SessionID: OutboxWait] = [:]
+  @ObservationIgnored package var outboxWaits: [SessionID: OutboxWait] = [:]
   /// When each session's reason for not being typed into was last logged: once a minute at most.
-  @ObservationIgnored var deferralLogged: [SessionID: (TypingBlock, Date)] = [:]
+  @ObservationIgnored package var deferralLogged: [SessionID: (TypingBlock, Date)] = [:]
   /// The message typed into each session's prompt but not sent (#435): sent before the next one.
-  @ObservationIgnored var leftInInput: [SessionID: LeftMessage] = [:]
+  @ObservationIgnored package var leftInInput: [SessionID: LeftMessage] = [:]
   /// Sessions a message is being typed into: one at a time each, never two interleaved.
-  @ObservationIgnored var typing: Set<SessionID> = []
+  @ObservationIgnored package var typing: Set<SessionID> = []
   /// Children being created and started, per coordinator: counted against the limit before they
   /// run, so that two creations at once cannot both take the last place.
-  @ObservationIgnored var startingChildren: [SessionID: Int] = [:]
+  @ObservationIgnored package var startingChildren: [SessionID: Int] = [:]
   /// The folders of children being created or started, standardized, with the child's name: held
   /// until they run, so that two of them cannot both take one folder.
-  @ObservationIgnored var startingFolders: [String: String] = [:]
+  @ObservationIgnored package var startingFolders: [String: String] = [:]
   /// The writes to the store, one after the other: a wake-up taken away is never put back by an
   /// older write that lands after it.
   @ObservationIgnored private var writes: Task<Void, Never>?
-  @ObservationIgnored var wakes: [SessionID: CoordinationWake] = [:]
+  @ObservationIgnored package var wakes: [SessionID: CoordinationWake] = [:]
   /// The compactions asked for and not yet seen done: nothing is told to their coordinator
   /// meanwhile (#690).
-  @ObservationIgnored var compactions: [SessionID: CoordinationCompaction.Run] = [:]
+  @ObservationIgnored package var compactions: [SessionID: CoordinationCompaction.Run] = [:]
   /// When each coordinator was last asked to compact.
-  @ObservationIgnored var compactionAttempts: [SessionID: Date] = [:]
+  @ObservationIgnored package var compactionAttempts: [SessionID: Date] = [:]
   /// When each coordinator at rest was last looked at for a compaction: once a minute.
-  @ObservationIgnored var compactionChecks: [SessionID: Date] = [:]
+  @ObservationIgnored package var compactionChecks: [SessionID: Date] = [:]
   /// The coordinators compacted since they were last told anything: the next message says so.
-  @ObservationIgnored var compacted: Set<SessionID> = []
+  @ObservationIgnored package var compacted: Set<SessionID> = []
   /// A coordinator's context, in place of the usage's own reading: for the tests.
-  @ObservationIgnored var readContext: (@MainActor (WorkSession) async -> ContextWindowUsage?)?
-  @ObservationIgnored var compactionLimits = CoordinationCompaction.Limits()
+  @ObservationIgnored package var readContext:
+    (@MainActor (WorkSession) async -> ContextWindowUsage?)?
+  @ObservationIgnored package var compactionLimits = CoordinationCompaction.Limits()
   /// Runs while something waits to be told: an event, or a wake-up.
-  @ObservationIgnored var ticker: Task<Void, Never>?
+  @ObservationIgnored package var ticker: Task<Void, Never>?
   /// Whether the ticker sleeps until a wake-up rather than for a second: something new to type
   /// wakes it.
-  @ObservationIgnored var tickerSleepsLong = false
+  @ObservationIgnored package var tickerSleepsLong = false
 
   public init(
     store: (any CoordinationStore)? = nil,
@@ -106,18 +107,18 @@ public final class CoordinationModel {
   }
 
   /// Reads the wake-ups kept from the previous run: one past due is told at once.
-  func load() async {
+  package func load() async {
     guard let store else { return }
     wakes = await store.wakes()
   }
 
-  func setWake(_ wake: CoordinationWake?, for coordinator: SessionID) {
+  package func setWake(_ wake: CoordinationWake?, for coordinator: SessionID) {
     wakes[coordinator] = wake
     write { await $0.setWake(wake, for: coordinator) }
   }
 
   /// Forgets what was kept of a coordinator's compactions: it stopped, or no longer coordinates.
-  func forgetCompaction(of coordinator: SessionID) {
+  package func forgetCompaction(of coordinator: SessionID) {
     compactions[coordinator] = nil
     compactionAttempts[coordinator] = nil
     compactionChecks[coordinator] = nil
@@ -135,9 +136,15 @@ public final class CoordinationModel {
 }
 
 /// Whether the agent of one terminal was started with the coordination tools (#352).
-struct CoordinationServing: Equatable {
-  let terminal: ObjectIdentifier
-  let isServed: Bool
+package struct CoordinationServing: Equatable {
+  package let terminal: ObjectIdentifier
+  package let isServed: Bool
+
+  // The memberwise initialiser, for AppModel, which is in VibeUI (#492).
+  package init(terminal: ObjectIdentifier, isServed: Bool) {
+    self.terminal = terminal
+    self.isServed = isServed
+  }
 }
 
 /// The limit for a workspace assembled without the user defaults.
@@ -156,11 +163,18 @@ public final class InMemoryCoordinationPreferences: CoordinationPreferences {
 }
 
 /// A coordinator's message an agent at rest did not take, still in its prompt (#435).
-struct LeftMessage {
-  let text: String
-  let since: ContinuousClock.Instant
+package struct LeftMessage {
+  package let text: String
+  package let since: ContinuousClock.Instant
   /// Typed over a notice of the account's quota, which is no dialog (#681).
-  var overQuotaNotice = false
+  package var overQuotaNotice = false
   /// How long Return is given again to it: past that, the prompt is the user's.
-  static let lifetime = Duration.seconds(600)
+  package static let lifetime = Duration.seconds(600)
+
+  // The memberwise initialiser, for AppModel, which is in VibeUI (#492).
+  package init(text: String, since: ContinuousClock.Instant, overQuotaNotice: Bool = false) {
+    self.text = text
+    self.since = since
+    self.overQuotaNotice = overQuotaNotice
+  }
 }
