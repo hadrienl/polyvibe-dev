@@ -148,6 +148,11 @@ Set-AppTheme $true
 $env:POLYVIBE_PROOF_PAGE_SIZE = 'all'
 Measure-Run 'windows-all-messages'
 Remove-Item Env:POLYVIBE_PROOF_PAGE_SIZE
+# Paged, with 50 sessions rather than 500: what the sidebar's rows cost at each resize, which lays
+# them all out again.
+$env:POLYVIBE_PROOF_SESSIONS = '50'
+Measure-Run 'windows-50-sessions'
+Remove-Item Env:POLYVIBE_PROOF_SESSIONS
 Invoke-AutomationWalk
 
 if ($script:failed) { exit 1 }
