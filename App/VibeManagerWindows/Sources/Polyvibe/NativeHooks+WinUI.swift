@@ -146,8 +146,9 @@
     private static func findSplitView(in element: WinUI.UIElement?, depth: Int) -> WinUI.SplitView?
     {
       if let splitView = element as? WinUI.SplitView { return splitView }
-      guard depth > 0, let panel = element as? WinUI.Panel else { return nil }
-      let children = panel.children
+      guard depth > 0, let panel = element as? WinUI.Panel, let children = panel.children else {
+        return nil
+      }
       for index in 0..<children.count {
         if let found = findSplitView(in: children[index], depth: depth - 1) { return found }
       }
