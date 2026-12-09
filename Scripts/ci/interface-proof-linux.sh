@@ -95,6 +95,8 @@ measure x11-dark x11_shot DISPLAY=:99 GDK_BACKEND=x11 GTK_THEME=Adwaita:dark
 # The same window laying all 1,000 messages out, unpaged, as the first proof did: what paging
 # saves, the state kept as low as in the paged window.
 measure x11-all-messages x11_shot DISPLAY=:99 GDK_BACKEND=x11 POLYVIBE_PROOF_PAGE_SIZE=all
+# Layouts laid out again at every update, as before LayoutMemo: what keeping them saves.
+measure x11-layouts-not-kept x11_shot DISPLAY=:99 GDK_BACKEND=x11 POLYVIBE_PROOF_LAYOUT_MEMO=off
 
 # What Orca does first: walk the window's accessible tree, then check the window is still alive.
 if launch x11-atspi 20 DISPLAY=:99 GDK_BACKEND=x11; then

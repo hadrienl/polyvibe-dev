@@ -16,7 +16,9 @@ let package = Package(
   package.dependencies = [
     .package(
       url: "https://github.com/moreSwift/swift-cross-ui.git",
-      revision: "d624dcce32f7d9670d59cf87eb821fdc60c63a42")
+      revision: "d624dcce32f7d9670d59cf87eb821fdc60c63a42"),
+    // The application's launcher for every child, for the Windows App Runtime's installer.
+    .package(path: "../../Packages/VibeManagerKit"),
   ]
   package.products = [.executable(name: "Polyvibe", targets: ["Polyvibe"])]
   package.targets = [
@@ -28,6 +30,8 @@ let package = Package(
           name: "WinUIBackend", package: "swift-cross-ui", condition: .when(platforms: [.windows])),
         .product(
           name: "GtkBackend", package: "swift-cross-ui", condition: .when(platforms: [.linux])),
+        .product(
+          name: "VibeProcess", package: "VibeManagerKit", condition: .when(platforms: [.windows])),
       ],
       // swift-winui's generated bindings declare their events as mutable class properties, which
       // Swift 6's checks refuse to read; on Windows the target keeps Swift 5's, as WinUIBackend does.
