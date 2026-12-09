@@ -239,6 +239,11 @@ final class CompanionRemoteServer {
     } onChange: { [weak self] in
       Task { @MainActor in self?.readSessions() }
     }
+    sendSessions(sessions)
+  }
+
+  /// Sends the sessions to every phone, unless they are what was sent last.
+  private func sendSessions(_ sessions: [RemoteSession]) {
     guard sessions != lastSessions else { return }
     lastSessions = sessions
     for peer in peers.keys { send(peer, .sessions(sessions)) }
@@ -267,7 +272,8 @@ final class CompanionRemoteServer {
         id: session.id.rawValue.uuidString, name: session.name, folderPath: path,
         folderName: label, agentName: names[providerID] ?? providerID,
         status: RemoteTaskStatus(rawValue: session.taskStatus.rawValue) ?? .doing,
-        activity: activity(of: session, state: state),
+        activity: activity(
+          of: session, state: state, isLaunching: appModel.companionAgentRuns(session.id)),
         appearance: RemoteAppearance(
           symbol: session.appearance.symbolName, color: session.appearance.colorHex,
           iconID: session.appearance.iconID?.sha256),
@@ -278,10 +284,14 @@ final class CompanionRemoteServer {
     }
   }
 
-  private static func activity(of session: WorkSession, state: AgentActivityState?)
-    -> RemoteActivity
-  {
-    guard session.status == .active else { return .stopped }
+  /// - Parameter isLaunching: whether its agent runs or is being launched, which a session stored
+  ///   closed until its process exists can be (#697). Told stopped, the phone would offer to
+  ///   start it; told working, its field waits as for any agent at work, and no older phone needs
+  ///   to learn a new state.
+  private static func activity(
+    of session: WorkSession, state: AgentActivityState?, isLaunching: Bool
+  ) -> RemoteActivity {
+    guard session.status == .active else { return isLaunching ? .working : .stopped }
     switch state?.activity {
     case .working: return .working
     case .awaitingUser: return .needsAttention
@@ -671,6 +681,9 @@ final class CompanionRemoteServer {
         appearance: request.appearance.map {
           SessionAppearance(symbolName: $0.symbol, colorHex: $0.color)
         })
+      // The list with the session first, without waiting for the observation's next turn: the
+      // phone opens what it is told was created, and must find it there (#697).
+      sendSessions(Self.remoteSessions(of: appModel))
       send(peer, .created(sessionID: id.rawValue.uuidString))
     } catch CompanionCreationError.noAgent {
       send(peer, .failure(.noAgent))

@@ -161,8 +161,10 @@ struct SessionsView: View {
         guard let id else { return }
         channel.createdSessionID = nil
         // Someone who left the waiting screen, or cancelled the form, is not taken back; a form
-        // opened for another session stays.
-        let isReturned = newSessionForm?.returned != nil
+        // opened for another session stays, and so does one brought back for another request
+        // than the one this session was made of (#697).
+        let isReturned =
+          newSessionForm?.returned.map { $0.request == channel.createdRequest } ?? false
         let isWaiting = path.contains(CreatingSessionView.id) || isReturned
         if isReturned { newSessionForm = nil }
         var shown = path.filter { $0 != CreatingSessionView.id }

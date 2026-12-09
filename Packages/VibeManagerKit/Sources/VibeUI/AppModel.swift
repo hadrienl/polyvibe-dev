@@ -3347,6 +3347,18 @@ public final class AppModel {
   func publish(
     _ creation: SessionCreation, launching: Bool, tracked: Bool, follows: Bool = true
   ) async {
+    let isFollowed = showCreated(creation, launching: launching, tracked: tracked, follows: follows)
+    await launchCreated(creation, launching: launching, tracked: tracked, isFollowed: isFollowed)
+  }
+
+  /// The first half of `publish`, which never waits: the session in the list, selected if it is
+  /// followed. What a caller that cannot wait for the agent to start — the phone, which gives up
+  /// after a while (#697) — answers on, before `launchCreated`.
+  ///
+  /// - Returns: whether the session is still followed, asked again once launched.
+  func showCreated(
+    _ creation: SessionCreation, launching: Bool, tracked: Bool, follows: Bool
+  ) -> @MainActor () -> Bool {
     let id = creation.session.id
     // Before the insertion, which the tour then sees the session in To Do with (#338).
     onboarding.send(.created(id, launched: launching))
@@ -3358,7 +3370,7 @@ public final class AppModel {
       sessionInCreation?.phase = .starting
     }
     // Unless the user went elsewhere meanwhile.
-    let isFollowed = { [weak self] in
+    let isFollowed = { @MainActor [weak self] in
       tracked ? self?.sessionInCreation?.isFollowed != false : follows
     }
     // Under a draft begun meanwhile, if there is one: that one is the user's now.
@@ -3373,6 +3385,15 @@ public final class AppModel {
         "session": diagnostics.pseudonym(id),
         "provider": .token(AgentProviderID(creation.plan.providerID.rawValue).diagnosticToken),
       ])
+    return isFollowed
+  }
+
+  /// The second half of `publish`: the agent started, unless the session waits in To Do.
+  func launchCreated(
+    _ creation: SessionCreation, launching: Bool, tracked: Bool,
+    isFollowed: @MainActor () -> Bool
+  ) async {
+    let id = creation.session.id
     if launching, let launcher {
       await launcher.launch(session: creation.session, plan: creation.plan)
       await reload()
