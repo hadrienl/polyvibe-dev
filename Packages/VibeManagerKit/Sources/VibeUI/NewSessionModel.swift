@@ -11,7 +11,7 @@ public final class NewSessionModel {
   public var draftID: ObjectIdentifier { ObjectIdentifier(self) }
 
   /// Shared with the switch of agent: one list, one wording, whichever sheet shows it.
-  public typealias AgentOption = VibeUI.AgentOption
+  public typealias AgentOption = VibePresentation.AgentOption
 
   public private(set) var agents: [AgentOption] = []
   /// The agents that can coordinate other sessions (#352): their CLI is handed the tools and the

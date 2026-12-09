@@ -418,8 +418,7 @@ public final class AgentSwitchModel {
     // Another agent may be picked while this one's models load: its list is not this one's.
     let providerID = providerID
     let loaded: [AgentModel]
-    if let listed = catalogues[providerID]
-      ?? (providerID == current.providerID ? currentModels : nil),
+    if let listed = catalogues[providerID] ?? (providerID == current.providerID ? currentModels : nil),
       !listed.isEmpty
     {
       // Read with the list a moment ago.

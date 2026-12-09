@@ -743,8 +743,9 @@ jobs of both workflows. The Mac's views use the same models as before.
   strings move to the catalog of `VibePresentation`, those the views still say stay in `VibeUI`'s
   too. `VibeUI` re-exports `VibePresentation` (`Presentation.swift`), so that the views, the
   application and the tests that import `VibeUI` find a model where it was, and `main`, which keeps
-  changing `VibeUI`, still merges into the epic. A test that tests a moved model alone moves with it
-  and imports `VibePresentation`; one that composes the workspace stays.
+  changing `VibeUI`, still merges into the epic. A test file that tests a moved model alone moves with it
+  and imports `VibePresentation`; one that composes the workspace stays, with the suites it holds
+  of a moved model (`QuickOpenPresentationTests`, `NotesInSummaryTests`): a file is not split.
 - **First group:** the models that already depended on nothing of AppKit, SwiftUI or of another
   model left behind — the settings of accounts, backup accounts, coordination, endpoints, the
   mobile companion, templates, quota resume, updates, worktrees, and the wording of usage. The

@@ -58,7 +58,14 @@ public enum QuickOpenPresentation {
   }
 
   static func abbreviated(_ path: String) -> String {
-    (path as NSString).abbreviatingWithTildeInPath
+    #if canImport(Darwin)
+      (path as NSString).abbreviatingWithTildeInPath
+    #else
+      // Internal to Foundation outside Apple's platforms (#492): the same, by hand.
+      let home = FileManager.default.homeDirectoryForCurrentUser.path
+      guard !home.isEmpty, path == home || path.hasPrefix(home + "/") else { return path }
+      return "~" + path.dropFirst(home.count)
+    #endif
   }
 
   /// A whole row, for VoiceOver: "Quick open, In Progress, Pull request #62, o/r, created,
@@ -123,26 +130,5 @@ public enum QuickOpenPresentation {
     String(
       localized: "Reading journals… (\(done) of \(total))", bundle: .module,
       comment: "Open Quickly is still reading the sessions' journals at launch.")
-  }
-
-  /// `text` with the words typed set in bold, wherever they are, without case or accents.
-  package static func highlighted(_ text: String, words: [String]) -> AttributedString {
-    var attributed = AttributedString(text)
-    let options: String.CompareOptions = [
-      .caseInsensitive, .diacriticInsensitive, .widthInsensitive,
-    ]
-    for word in words where !word.isEmpty {
-      var searchRange = text.startIndex..<text.endIndex
-      while let found = text.range(of: word, options: options, range: searchRange) {
-        if let lower = AttributedString.Index(found.lowerBound, within: attributed),
-          let upper = AttributedString.Index(found.upperBound, within: attributed)
-        {
-          attributed[lower..<upper].inlinePresentationIntent = .stronglyEmphasized
-        }
-        guard found.upperBound < text.endIndex else { break }
-        searchRange = found.upperBound..<text.endIndex
-      }
-    }
-    return attributed
   }
 }
