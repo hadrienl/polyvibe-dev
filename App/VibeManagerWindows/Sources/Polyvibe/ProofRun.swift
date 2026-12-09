@@ -71,7 +71,13 @@ final class ProofRun {
   private(set) var textField: NativeTextField?
   private var started = false
 
+  /// How many session and message rows SwiftCrossUI has laid out (computed their body) so far.
+  static var sessionRowsLaidOut = 0
+  static var messageRowsLaidOut = 0
+
   private var pending: [InteractionKind: ContinuousClock.Instant] = [:]
+  private var rowsAtStart: [InteractionKind: (sessions: Int, messages: Int)] = [:]
+  private var rows: [InteractionKind: [(sessions: Int, messages: Int)]] = [:]
   private var samples: [InteractionKind: [Double]] = [:]
   private var writeScheduled = false
   private var driverReport: [String: Any]?
@@ -83,6 +89,10 @@ final class ProofRun {
   var selectSession: ((Int) -> Void)?
   /// Set by the window when it pages its conversation: loads older messages, as its button does.
   var loadEarlierMessages: (() -> Void)?
+
+  /// Set by the window: « New session », and the Terminal button.
+  var addSession: (() -> Void)?
+  var toggleTerminal: (() -> Void)?
 
   var isMeasuring: Bool { requestedPath != nil }
 
@@ -163,7 +173,10 @@ final class ProofRun {
   /// The native event that starts an interaction. In a burst — characters typed faster than the
   /// window updates — the first one's time is kept: what the person waited for.
   func began(_ kind: InteractionKind) {
-    if pending[kind] == nil { pending[kind] = clock.now }
+    if pending[kind] == nil {
+      pending[kind] = clock.now
+      rowsAtStart[kind] = (Self.sessionRowsLaidOut, Self.messageRowsLaidOut)
+    }
   }
 
   /// The update an interaction caused is committed: its end is the next idle moment.
@@ -172,6 +185,10 @@ final class ProofRun {
     NativeHooks.afterIdle { [weak self] in
       guard let self else { return }
       self.samples[kind, default: []].append(self.milliseconds(from: start, to: self.clock.now))
+      if let before = self.rowsAtStart.removeValue(forKey: kind) {
+        self.rows[kind, default: []].append(
+          (Self.sessionRowsLaidOut - before.sessions, Self.messageRowsLaidOut - before.messages))
+      }
       if !self.isMeasuring { self.scheduleWrite(after: 1) }
     }
   }
@@ -332,6 +349,10 @@ final class ProofRun {
       guard let values = samples[kind], !values.isEmpty else { continue }
       var entry = Statistics(values).report
       entry["lastMs"] = Array(values.suffix(50))
+      if let counts = rows[kind], let last = counts.last {
+        // Rows whose body SwiftCrossUI computed again for the interaction, the last time.
+        entry["rowsLaidOutLastTime"] = ["sessions": last.sessions, "messages": last.messages]
+      }
       interactions[kind.rawValue] = entry
     }
     report["interactionsMs"] = interactions
@@ -451,12 +472,21 @@ private final class ProofDriver: @unchecked Sendable {
       proofLog("earlier messages")
       report["earlierMessages"] = earlierMessages()
     }
+    proofLog("panel")
+    report["panel"] = interactions(.panel, count: 4, pause: 0.3) { _ in
+      self.run.toggleTerminal?()
+    }
     proofLog("scroll")
     report["scroll"] = scroll()
     proofLog("resize")
     report["resize"] = resize(sizes, settle: 0.3)
     proofLog("resize step by step")
     report["resizeSteps"] = resizeSteps()
+    // Last, as it changes the sidebar the other steps used.
+    proofLog("new session")
+    report["newSession"] = interactions(.newSession, count: 2, pause: 0.3) { _ in
+      self.run.addSession?()
+    }
     proofLog("done")
     // Left at the newest messages, as a conversation is read, for the screenshot.
     _ = onMain { self.run.scroll(to: 1) }

@@ -1,5 +1,13 @@
 import SwiftCrossUI
 
+/// The window's models, made once: the window's body is computed again at each update of its
+/// scene, and models made there would be new ones each time.
+@MainActor
+enum ProofModels {
+  static let sessions = ProofSessions()
+  static let selection = ProofSelection(session: ProofContent.sessions.first)
+}
+
 /// The sessions of the sidebar. Only the sidebar observes it: a session added redraws the sidebar,
 /// nothing else.
 final class ProofSessions: SwiftCrossUI.ObservableObject {

@@ -16,9 +16,13 @@ import SwiftCrossUI
 /// - the selection in a model the detail observes and the sidebar only writes to;
 /// - the sessions in a model only the sidebar observes;
 /// - the open panel in the detail.
+///
+/// The window holds its two models without observing them (a view observes what it holds in
+/// `@State`, and would lay everything out again at each change): they are made once, outside the
+/// views.
 struct ProofWindow: View {
-  @State var sessions = ProofSessions()
-  @State var selection = ProofSelection(session: ProofContent.sessions.first)
+  let sessions = ProofModels.sessions
+  let selection = ProofModels.selection
 
   var body: some View {
     NavigationSplitView {
@@ -26,6 +30,7 @@ struct ProofWindow: View {
     } detail: {
       ProofDetail(selection: selection, sessions: sessions)
     }
+    .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
     .inspectWindow { window in
       ProofRun.shared.attach(window: window)
     }
@@ -104,6 +109,10 @@ private struct ProofDetail: View {
       Composer(selection: selection)
       MeasuresLine()
     }
+    .onAppear {
+      ProofRun.shared.addSession = { addSession() }
+      ProofRun.shared.toggleTerminal = { setPanel(panel == .terminal ? nil : .terminal) }
+    }
     .inspect(.afterUpdate) { _ in
       ProofRun.shared.committed(.sessionChange)
       ProofRun.shared.committed(.earlierMessages)
@@ -128,15 +137,17 @@ private struct ProofDetail: View {
       Button(panel == .browser ? "Hide browser" : "Browser") {
         setPanel(panel == .browser ? nil : .browser)
       }
-      Button("New session") {
-        ProofRun.shared.began(.newSession)
-        // The sidebar shows it; the detail shows it once the sidebar has laid it out.
-        selection.select(sessions.add())
-      }
-      .proofSuggestedAction()
+      Button("New session") { addSession() }
+        .proofSuggestedAction()
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 10)
+  }
+
+  /// A session at the top of the sidebar, opened.
+  private func addSession() {
+    ProofRun.shared.began(.newSession)
+    selection.select(sessions.add())
   }
 
   private func setPanel(_ newPanel: ProofPanel?) {
@@ -258,7 +269,8 @@ private struct SessionRow: View {
   let session: ProofContent.Session
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
+    ProofRun.sessionRowsLaidOut += 1
+    return VStack(alignment: .leading, spacing: 2) {
       Text(session.title)
       Text("\(session.project) · \(session.state)").font(.caption).foregroundColor(.gray)
     }
@@ -270,7 +282,8 @@ private struct MessageRow: View {
   let message: ProofContent.Message
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
+    ProofRun.messageRowsLaidOut += 1
+    return VStack(alignment: .leading, spacing: 4) {
       Text(message.author).font(.caption).foregroundColor(.gray)
       Text(message.text)
     }

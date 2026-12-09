@@ -130,6 +130,11 @@
         GConnectFlags(0))
     }
 
+    /// Nothing on GTK: GtkBackend's paned takes the sidebar's width before the first layout.
+    static func prepareSplitView(_: Gtk.Widget) {
+      // The first image is laid out at the width it shows.
+    }
+
     /// Opens the measures' folder in the file manager.
     static func reveal(path: String) {
       let process = Process()

@@ -93,9 +93,9 @@ enum ProofLayout {
   static let panelWidth = 300
 
   /// The size the window opens at: the Mac's, made smaller where the screen's work area is. Asked
-  /// for a window larger than the screen, Windows makes it smaller, but SwiftCrossUI keeps the
-  /// layout of the size it asked for until the window is next resized (the first proof opened so
-  /// on a real Windows 11 machine: sidebar missing, content past the window's edges).
+  /// for a window larger than the screen, Windows makes it smaller and SwiftCrossUI lays the window
+  /// out again and again until it agrees: on the runner, asking for 1,400 × 900 on its 1,024 × 768
+  /// screen held the window 10 to 11 s, every row laid out each time.
   static let defaultSize: (width: Int, height: Int) = {
     guard let area = NativeHooks.workAreaInPoints() else { return (windowWidth, windowHeight) }
     // Room for the title bar and the frame, which the size asked for leaves out.

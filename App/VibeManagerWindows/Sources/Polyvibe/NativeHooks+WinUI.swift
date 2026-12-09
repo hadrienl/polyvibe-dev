@@ -126,6 +126,34 @@
       }
     }
 
+    /// Opens WinUI's split view at the sidebar's width before SwiftCrossUI first lays it out.
+    /// SwiftCrossUI lays the sidebar out at the split view's pane width, WinUI's default 320, then
+    /// sets that width to the sidebar's least width, 280, while it commits, and lays out again only
+    /// at the next resize: the first image showed the sidebar shifted out of its pane and the
+    /// detail out of the window. `element` is the split view, or a panel holding it.
+    static func prepareSplitView(_ element: WinUI.FrameworkElement) {
+      guard let splitView = findSplitView(in: element, depth: 4) else {
+        splitViewPreparation = "split view not found under \(type(of: element))"
+        return
+      }
+      splitView.openPaneLength = Double(ProofLayout.sidebarWidth)
+      splitViewPreparation = "pane width set to \(ProofLayout.sidebarWidth) before the first layout"
+    }
+
+    /// What `prepareSplitView` did, for the measures.
+    private(set) static var splitViewPreparation = "not tried"
+
+    private static func findSplitView(in element: WinUI.UIElement?, depth: Int) -> WinUI.SplitView?
+    {
+      if let splitView = element as? WinUI.SplitView { return splitView }
+      guard depth > 0, let panel = element as? WinUI.Panel else { return nil }
+      let children = panel.children
+      for index in 0..<children.count {
+        if let found = findSplitView(in: children[index], depth: depth - 1) { return found }
+      }
+      return nil
+    }
+
     /// Shows the file in Explorer, selected.
     static func reveal(path: String) {
       _ = "explorer.exe".withCString(encodedAs: UTF16.self) { file in
@@ -234,6 +262,7 @@
         "graphicsAdapters": graphicsAdapters(),
         "screen": "\(GetSystemMetrics(SM_CXSCREEN))x\(GetSystemMetrics(SM_CYSCREEN)) px",
         "accentButtonStyle": accentStyle,
+        "splitView": splitViewPreparation,
       ]
       if let processor = registryString(
         #"HARDWARE\DESCRIPTION\System\CentralProcessor\0"#, "ProcessorNameString")
