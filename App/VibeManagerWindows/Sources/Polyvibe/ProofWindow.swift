@@ -135,10 +135,10 @@ private struct ProofDetail: View {
         Text("\(selection.messageCount) messages").font(.caption).foregroundColor(.gray)
       }
       Spacer()
-      Button(panel == .terminal ? "Hide terminal" : "Terminal") {
+      Button(panel == .terminal ? "Fermer le terminal" : "Terminal") {
         setPanel(panel == .terminal ? nil : .terminal)
       }
-      Button(panel == .browser ? "Hide browser" : "Browser") {
+      Button(panel == .browser ? "Fermer le navigateur" : "Browser") {
         setPanel(panel == .browser ? nil : .browser)
       }
       Button("New session") { addSession() }
@@ -260,7 +260,7 @@ private struct PanelView: View {
       HStack {
         Text(panel.title).font(.headline)
         Spacer()
-        Button("Close") { close() }
+        Button("Fermer") { close() }
       }
       Text(panel.explanation).foregroundColor(.gray)
       Spacer()

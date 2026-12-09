@@ -611,13 +611,15 @@ cause, and fixes what can be fixed in the application.
 
 - **Measures written by themselves.** Every launch, with no option, writes
   `polyvibe-mesures.json` next to the executable, or in the temporary folder when that one takes
-  no file, a second after each change; the window shows its path, with a button that opens it in
-  Explorer. It records the start, and for every character typed, session chosen, `WM_SIZE`, page
-  of older messages, panel and new session, the time from the native event to the first idle task
-  of the lowest priority once the update is committed, and how many session and message rows
-  SwiftCrossUI laid out for it (their `body` computed). It names the machine: processor, display
-  adapters, screen, scale, Windows edition, so a runner (« Microsoft Hyper-V Video », no GPU) is
-  never taken for a person's computer. The CI run (`--measure`) drives the same interactions:
+  no file, a second after each change and when the window closes, the previous launch's kept as
+  `polyvibe-mesures-precedent.json`; the window shows its path, with a button that opens it in
+  Explorer. It records the start, and for every character typed, session chosen, page of older
+  messages, panel and new session, the time from the native event to the first idle task of the
+  lowest priority once the update is committed; for every `WM_SIZE`, the time WinUI takes to
+  handle it, SwiftCrossUI laying the window out inside; and, for the last of each kind, how many
+  session and message rows SwiftCrossUI laid out (their `body` computed). It names the machine:
+  processor, memory, display adapters, screen, scale, Windows edition — not the computer's name —
+  so a runner (« Microsoft Hyper-V Video », no GPU) is never taken for a person's computer. The CI run (`--measure`) drives the same interactions:
   20 characters, 8 sessions, 3 pages, 4 panel toggles, 10 resize steps of 10 px, 2 new sessions.
 - **The package** carries `LISEZMOI.txt`: three steps, the double-click included. The Windows App
   Runtime 1.5 is installed at the first launch when its package is missing, silently

@@ -98,6 +98,18 @@
       scrollView.extentHeight
     }
 
+    /// To the end: WinUI clamps the offset to the content it has measured by the time it scrolls.
+    static func scrollToEnd(_ scrollView: NativeScrollView) {
+      _ = try? scrollView.changeView(nil, Double(Int32.max), nil, true)
+    }
+
+    /// Calls `action` when the window closes: the measures' last write.
+    static func observeClose(of window: NativeWindow, _ action: @escaping @MainActor () -> Void) {
+      window.closed.addHandler { _, _ in
+        MainActor.assumeIsolated { action() }
+      }
+    }
+
     static func verticalOffset(of scrollView: NativeScrollView) -> Double {
       scrollView.verticalOffset
     }
@@ -257,7 +269,6 @@
         "backend": "WinUIBackend",
         "swiftCrossUI": ProofBuild.swiftCrossUICommit,
         "os": ProcessInfo.processInfo.operatingSystemVersionString,
-        "computerName": ProcessInfo.processInfo.hostName,
         "processorCount": ProcessInfo.processInfo.activeProcessorCount,
         "memoryGiB": Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824,
         "graphicsAdapters": graphicsAdapters(),

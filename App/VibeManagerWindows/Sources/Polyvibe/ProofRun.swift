@@ -27,8 +27,9 @@ enum InteractionKind: String, CaseIterable, Sendable {
 ///
 /// How an interaction is timed: its start is the native event (the field's or the list's change,
 /// `WM_SIZE`); its end is the first task of the lowest priority the main thread runs once the
-/// resulting update is committed (GLib idle, `DispatcherQueue` low), so after the layout and the
-/// drawing it asked for.
+/// resulting update is committed (GLib idle, `DispatcherQueue` low): after the layout and the
+/// commit, which SwiftCrossUI does in one main-thread task; the drawing may come after. A resize on
+/// Windows ends when `WM_SIZE` is handled, SwiftCrossUI laying the window out inside it.
 @MainActor
 final class ProofRun {
   static let shared = ProofRun()
@@ -129,7 +130,10 @@ final class ProofRun {
     NativeHooks.observeResizes(
       of: window,
       began: { [weak self] in self?.began(.resize) },
-      ended: { [weak self] in self?.committed(.resize) })
+      ended: { [weak self] in self?.finishedNow(.resize) })
+    NativeHooks.observeClose(of: window) { [weak self] in
+      if self?.isMeasuring == false { self?.write() }
+    }
     startIfReady()
   }
 
@@ -182,15 +186,29 @@ final class ProofRun {
   /// The update an interaction caused is committed: its end is the next idle moment.
   func committed(_ kind: InteractionKind) {
     guard let start = pending.removeValue(forKey: kind) else { return }
+    let before = rowsAtStart.removeValue(forKey: kind)
     NativeHooks.afterIdle { [weak self] in
-      guard let self else { return }
-      self.samples[kind, default: []].append(self.milliseconds(from: start, to: self.clock.now))
-      if let before = self.rowsAtStart.removeValue(forKey: kind) {
-        self.rows[kind, default: []].append(
-          (Self.sessionRowsLaidOut - before.sessions, Self.messageRowsLaidOut - before.messages))
-      }
-      if !self.isMeasuring { self.scheduleWrite(after: 1) }
+      self?.record(kind, from: start, rowsBefore: before)
     }
+  }
+
+  /// The interaction ended with the native event's handling: `WM_SIZE`, which WinUI handles, and
+  /// SwiftCrossUI lays out, before it returns. Each message of a live resize is its own sample.
+  func finishedNow(_ kind: InteractionKind) {
+    guard let start = pending.removeValue(forKey: kind) else { return }
+    record(kind, from: start, rowsBefore: rowsAtStart.removeValue(forKey: kind))
+  }
+
+  private func record(
+    _ kind: InteractionKind, from start: ContinuousClock.Instant,
+    rowsBefore before: (sessions: Int, messages: Int)?
+  ) {
+    samples[kind, default: []].append(milliseconds(from: start, to: clock.now))
+    if let before {
+      rows[kind, default: []].append(
+        (Self.sessionRowsLaidOut - before.sessions, Self.messageRowsLaidOut - before.messages))
+    }
+    if !isMeasuring { scheduleWrite(after: 1) }
   }
 
   func sampleCount(_ kind: InteractionKind) -> Int {
@@ -234,7 +252,7 @@ final class ProofRun {
     })
       ?? true
     {
-      NativeHooks.afterIdle { [weak self] in self?.scrollProgrammatically(toFraction: 1) }
+      NativeHooks.afterIdle { [weak self] in self?.scrollProgrammaticallyToEnd() }
     }
   }
 
@@ -243,6 +261,13 @@ final class ProofRun {
   var scrolledByProgramRecently: Bool {
     guard let lastProgrammaticScroll else { return false }
     return milliseconds(from: lastProgrammaticScroll, to: clock.now) < 500
+  }
+
+  /// To the end of the content, whatever height the native scroll view has measured so far.
+  private func scrollProgrammaticallyToEnd() {
+    guard let scrollView else { return }
+    lastProgrammaticScroll = clock.now
+    NativeHooks.scrollToEnd(scrollView)
   }
 
   private func scrollProgrammatically(toFraction fraction: Double) {
@@ -329,13 +354,16 @@ final class ProofRun {
     }
   }
 
+  /// The machine, described once the window is there (its scale is the window's).
+  private lazy var machine: [String: Any] = NativeHooks.machineDescription(window: window)
+
   private func report() -> [String: Any] {
     var report: [String: Any] = [
       "mode": isMeasuring ? "automatic run (--measure)" : "use by a person",
       "startedAt": ISO8601DateFormatter().string(from: launchDate),
       "writtenAt": ISO8601DateFormatter().string(from: Date()),
       "startup": startReport(),
-      "machine": NativeHooks.machineDescription(window: window),
+      "machine": machine,
       "content": [
         "sessions": ProofContent.sessionCount, "messages": ProofContent.messageCount,
         "conversation": ProofContent.pagingDescription,
@@ -390,11 +418,24 @@ enum MeasuresFile {
     let placeholder = Data("{\"mode\": \"starting\"}\n".utf8)
     for folder in folders {
       let file = folder.appendingPathComponent(name)
+      // The previous launch's measures are kept, once, next to it.
+      let previous = folder.appendingPathComponent(previousName)
+      if FileManager.default.fileExists(atPath: file.path) {
+        try? FileManager.default.removeItem(at: previous)
+        try? FileManager.default.moveItem(at: file, to: previous)
+      }
       if (try? placeholder.write(to: file, options: .atomic)) != nil {
-        return file.path
+        return nativePath(file)
       }
     }
-    return temporary.appendingPathComponent(name).path
+    return nativePath(temporary.appendingPathComponent(name))
+  }
+
+  static let previousName = "polyvibe-mesures-precedent.json"
+
+  /// The path as the system writes it: with backslashes on Windows, which Explorer needs.
+  static func nativePath(_ url: URL) -> String {
+    url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } } ?? url.path
   }
 }
 
@@ -468,10 +509,6 @@ private final class ProofDriver: @unchecked Sendable {
     report["typing"] = typing()
     proofLog("session changes")
     report["sessionChanges"] = sessionChanges()
-    if onMain({ self.run.loadEarlierMessages != nil }).value {
-      proofLog("earlier messages")
-      report["earlierMessages"] = earlierMessages()
-    }
     proofLog("panel")
     report["panel"] = interactions(.panel, count: 4, pause: 0.3) { _ in
       self.run.toggleTerminal?()
@@ -482,6 +519,11 @@ private final class ProofDriver: @unchecked Sendable {
     report["resize"] = resize(sizes, settle: 0.3)
     proofLog("resize step by step")
     report["resizeSteps"] = resizeSteps()
+    // After the resizes, which are thus measured with 50 messages laid out.
+    if onMain({ self.run.loadEarlierMessages != nil }).value {
+      proofLog("earlier messages")
+      report["earlierMessages"] = earlierMessages()
+    }
     // Last, as it changes the sidebar the other steps used.
     proofLog("new session")
     report["newSession"] = interactions(.newSession, count: 2, pause: 0.3) { _ in

@@ -89,6 +89,29 @@
       verticalAdjustment(scrollView).map(gtk_adjustment_get_upper) ?? 0
     }
 
+    /// To the end of the content, as the adjustment knows it when the main loop is idle.
+    static func scrollToEnd(_ scrollView: NativeScrollView) {
+      scroll(scrollView, to: 1)
+    }
+
+    /// Calls `action` when the window is destroyed, as it closes: the measures' last write.
+    static func observeClose(of window: NativeWindow, _ action: @escaping @MainActor () -> Void) {
+      let box = Unmanaged.passRetained(FrameHandler(action)).toOpaque()
+      let destroyed: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void =
+        { _, data in
+          guard let data else { return }
+          let handler = Unmanaged<FrameHandler>.fromOpaque(data).takeUnretainedValue()
+          MainActor.assumeIsolated { handler.call() }
+        }
+      g_signal_connect_data(
+        UnsafeMutableRawPointer(window.widgetPointer), "destroy",
+        unsafeBitCast(destroyed, to: GCallback.self), box,
+        { data, _ in
+          if let data { Unmanaged<FrameHandler>.fromOpaque(data).release() }
+        },
+        GConnectFlags(0))
+    }
+
     static func verticalOffset(of scrollView: NativeScrollView) -> Double {
       verticalAdjustment(scrollView).map(gtk_adjustment_get_value) ?? 0
     }
@@ -182,7 +205,6 @@
     /// a runner drawing in software is never taken for a person's computer.
     static func machineDescription(window: NativeWindow?) -> [String: Any] {
       var description: [String: Any] = [
-        "computerName": ProcessInfo.processInfo.hostName,
         "processorCount": ProcessInfo.processInfo.activeProcessorCount,
         "memoryGiB": Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824,
         "backend": "GtkBackend",
@@ -278,7 +300,7 @@
     }
   }
 
-  /// Only called on the main thread, from GTK's frame clock.
+  /// Only called on the main thread, from GTK's frame clock and signals.
   private final class FrameHandler: @unchecked Sendable {
     let call: @MainActor () -> Void
     init(_ call: @escaping @MainActor () -> Void) { self.call = call }

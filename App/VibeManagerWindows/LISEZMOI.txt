@@ -27,6 +27,8 @@ Trois étapes
    Polyvibe.exe (ou dans le dossier temporaire si ce dossier n'accepte pas
    d'écrire) : le chemin est affiché en bas de la fenêtre, et le bouton
    « Afficher le fichier » l'ouvre dans l'Explorateur. Envoyez ce fichier.
+   Un nouveau lancement garde les mesures du précédent dans
+   polyvibe-mesures-precedent.json, au même endroit.
 
 
 Ce que fait la fenêtre, et ce qu'elle ne fait pas
@@ -43,5 +45,6 @@ Ce que fait la fenêtre, et ce qu'elle ne fait pas
 - Les mesures notent le temps de démarrage et, pour chaque frappe, chaque
   changement de conversation, chaque redimensionnement et chaque chargement de
   messages, combien de temps la fenêtre est restée occupée. Le fichier dit
-  aussi sur quelle machine elles ont été prises (processeur, carte graphique,
-  écran, échelle). Il ne contient rien d'autre.
+  aussi sur quelle machine elles ont été prises (processeur, mémoire, carte
+  graphique, écran, échelle, édition de Windows). Il ne contient ni le nom de
+  l'ordinateur ni celui de l'utilisateur, ni rien d'autre.
