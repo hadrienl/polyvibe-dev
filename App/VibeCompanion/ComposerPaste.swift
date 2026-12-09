@@ -27,7 +27,20 @@ final class ComposerPaste: NSObject, UITextPasteDelegate {
     guard let field = UIResponder.reportedFirstResponder as? UITextView else { return }
     field.pasteDelegate = self
     field.allowsEditingTextAttributes = true
+    // What else editing attributes brings, which a plain message can't carry: Genmoji, sent as
+    // a stray character, the formatting panel, and Writing Tools' rich text.
+    field.supportsAdaptiveImageGlyph = false
+    field.textFormattingConfiguration = nil
+    field.allowedWritingToolsResultOptions = .plainText
   }
+
+  /// Numbers the items pasted, which come in the same second: never twice the same name.
+  func nextNumber() -> Int {
+    pasted += 1
+    return pasted
+  }
+
+  private var pasted = 0
 
   func textPasteConfigurationSupporting(
     _ textPasteConfigurationSupporting: any UITextPasteConfigurationSupporting,

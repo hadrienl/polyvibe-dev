@@ -176,6 +176,8 @@ struct ConversationView: View {
       // Still followed under a view pushed on top: coming back shows it at once, nothing reloads.
       .onDisappear {
         if !showsWeb, !showsDevices { channel.hide(sessionID) }
+        // It holds this view, which holds it: given again when the field is focused.
+        paste.receive = { _, _ in }
       }
   }
 
@@ -635,8 +637,7 @@ struct ConversationView: View {
   private func joinPasted(_ provider: NSItemProvider, _ kind: RemotePaste) {
     // Not while files go, as "+" is not: the paste of a file does nothing then.
     guard !isSendingFiles else { return }
-    // Numbered: the items of one paste come in the same second.
-    let name = "pasted-\(Self.stamp())-\(files.count + importing.count + 1)"
+    let name = "pasted-\(Self.stamp())-\(paste.nextNumber())"
     let unreadable = String(localized: "What was pasted couldn’t be read. Paste it again.")
     switch kind {
     case .text:
