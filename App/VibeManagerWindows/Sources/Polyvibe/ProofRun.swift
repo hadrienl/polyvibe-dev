@@ -1,25 +1,40 @@
 import Foundation
 
-/// The measuring mode of the proof window (#491). When it is asked for, the window measures its own
-/// start, scrolls through its 1,000 messages and resizes itself, writes what it measured as JSON,
-/// then quits; a CI job runs it so. Otherwise it only keeps the native objects it is handed.
+/// What a person waits for in the proof window (#491), timed from the event that starts it to the
+/// moment the main thread has nothing more to do for it.
+enum InteractionKind: String, CaseIterable, Sendable {
+  /// A character typed in the field to write in: from the field's change to the end of the update
+  /// it causes.
+  case keystroke
+  /// Another session chosen in the sidebar: from the list's selection to the end of the update.
+  case sessionChange
+  /// The window's size changed (`WM_SIZE` on Windows): from the message to the end of the layout.
+  case resize
+  /// Older messages loaded at the top of the conversation.
+  case earlierMessages
+  /// A session added by « New session ».
+  case newSession
+  /// The Terminal or Browser panel shown or hidden.
+  case panel
+}
+
+/// The proof window's measures (#491). At every launch, with no option, the window records how long
+/// it took to start and how long each thing a person does held its main thread, and writes it all
+/// to `polyvibe-mesures.json`, next to the executable (or in the temporary folder when that one is
+/// not writable), a second after each change. Launched with `--measure <file>` (or
+/// `POLYVIBE_PROOF_MEASURE=<file>`), it also drives itself — types, changes sessions, scrolls,
+/// resizes — writes to that file once done, and quits: the CI job runs it so.
 ///
-/// What it measures, and how:
-/// - **Start:** from the process's creation, as the system recorded it, and from `main`, to the
-///   first frame the window drew.
-/// - **Scrolling:** the messages' scroll view moved by program from top to bottom and back, a step
-///   every 1/60 s, while every frame the system draws is timed. Frames are counted when drawn
-///   (GTK's `after-paint`, WinUI's `Rendered`): a window with nothing to draw counts none.
-/// - **Resizing:** the window asked for a size, then the time until it has it, and how long the
-///   main thread was held meanwhile.
-/// - **Main thread:** every step is handed to the main thread from another one; the wait before it
-///   runs says how long the main thread was busy laying out and drawing.
+/// How an interaction is timed: its start is the native event (the field's or the list's change,
+/// `WM_SIZE`); its end is the first task of the lowest priority the main thread runs once the
+/// resulting update is committed (GLib idle, `DispatcherQueue` low), so after the layout and the
+/// drawing it asked for.
 @MainActor
 final class ProofRun {
   static let shared = ProofRun()
 
-  /// Where to write the measures: `--measure <file>`, or `POLYVIBE_PROOF_MEASURE`.
-  let outputPath: String? = {
+  /// `--measure <file>`, or `POLYVIBE_PROOF_MEASURE`: the automatic run.
+  private let requestedPath: String? = {
     let arguments = CommandLine.arguments
     if let index = arguments.firstIndex(of: "--measure"), index + 1 < arguments.count {
       return arguments[index + 1]
@@ -27,26 +42,58 @@ final class ProofRun {
     return ProcessInfo.processInfo.environment["POLYVIBE_PROOF_MEASURE"]
   }()
 
+  /// Where the measures are written, shown in the window.
+  let measuresPath: String
+
   /// How long the window stays open once measured, for a screenshot: `POLYVIBE_PROOF_HOLD`, in
   /// seconds.
   nonisolated let holdSeconds: Double =
     ProcessInfo.processInfo.environment["POLYVIBE_PROOF_HOLD"].flatMap(Double.init) ?? 0
 
+  /// How long the automatic run waits after the first frame before it starts, for a screenshot of
+  /// the window as it opened: `POLYVIBE_PROOF_SETTLE`, in seconds.
+  nonisolated let settleSeconds: Double =
+    ProcessInfo.processInfo.environment["POLYVIBE_PROOF_SETTLE"].flatMap(Double.init) ?? 1
+
   private let clock = ContinuousClock()
+  private let launchDate = Date()
   private var entry: ContinuousClock.Instant?
   private var appear: ContinuousClock.Instant?
   private var firstFrame: ContinuousClock.Instant?
   private var processAgeAtFirstFrame: Double?
+  private var sizeAtFirstFrame: WindowSize?
+  /// Every frame, while the automatic run measures; otherwise only their count and gaps.
   private(set) var frames: [ContinuousClock.Instant] = []
+  private var lastFrame: ContinuousClock.Instant?
+  private var frameCounts = FrameCounts()
   private var window: NativeWindow?
   private var scrollView: NativeScrollView?
+  private(set) var textField: NativeTextField?
   private var started = false
 
-  var isMeasuring: Bool { outputPath != nil }
+  private var pending: [InteractionKind: ContinuousClock.Instant] = [:]
+  private var samples: [InteractionKind: [Double]] = [:]
+  private var writeScheduled = false
+  private var driverReport: [String: Any]?
+
+  /// Set by the window: chooses a session as a click in the sidebar does, for the automatic run.
+  var selectSession: ((Int) -> Void)?
+  /// Set by the window when it pages its conversation: loads older messages, as its button does.
+  var loadEarlierMessages: (() -> Void)?
+
+  var isMeasuring: Bool { requestedPath != nil }
+
+  private init() {
+    if let requestedPath {
+      measuresPath = requestedPath
+    } else {
+      measuresPath = MeasuresFile.writablePath()
+    }
+  }
 
   func recordEntry() {
     entry = clock.now
-    proofLog("main")
+    proofLog("main; measures go to \(measuresPath)")
   }
 
   func recordAppear() {
@@ -65,9 +112,11 @@ final class ProofRun {
     if ProcessInfo.processInfo.environment["POLYVIBE_PROOF_PLAIN_TITLEBAR"] == nil {
       NativeHooks.decorate(window: window)
     }
-    if isMeasuring {
-      NativeHooks.observeFrames(of: window) { [weak self] in self?.recordFrame() }
-    }
+    NativeHooks.observeFrames(of: window) { [weak self] in self?.recordFrame() }
+    NativeHooks.observeResizes(
+      of: window,
+      began: { [weak self] in self?.began(.resize) },
+      ended: { [weak self] in self?.committed(.resize) })
     startIfReady()
   }
 
@@ -78,14 +127,23 @@ final class ProofRun {
     startIfReady()
   }
 
+  func attach(textField: NativeTextField) {
+    self.textField = textField
+  }
+
   private func recordFrame() {
     let now = clock.now
     if firstFrame == nil {
       firstFrame = now
       processAgeAtFirstFrame = NativeHooks.processAgeSeconds()
+      sizeAtFirstFrame = window.map(NativeHooks.size(of:))
       proofLog("first frame")
+      if !isMeasuring { scheduleWrite(after: 2) }
     }
-    frames.append(now)
+    if isMeasuring { frames.append(now) }
+    if let lastFrame { frameCounts.add(interval: milliseconds(from: lastFrame, to: now)) }
+    frameCounts.drawn += 1
+    lastFrame = now
   }
 
   private func startIfReady() {
@@ -95,6 +153,32 @@ final class ProofRun {
     let thread = Thread { driver.drive() }
     thread.name = "Polyvibe proof driver"
     thread.start()
+  }
+
+  // MARK: - Interactions
+
+  /// The native event that starts an interaction. In a burst — characters typed faster than the
+  /// window updates — the first one's time is kept: what the person waited for.
+  func began(_ kind: InteractionKind) {
+    if pending[kind] == nil { pending[kind] = clock.now }
+  }
+
+  /// The update an interaction caused is committed: its end is the next idle moment.
+  func committed(_ kind: InteractionKind) {
+    guard let start = pending.removeValue(forKey: kind) else { return }
+    NativeHooks.afterIdle { [weak self] in
+      guard let self else { return }
+      self.samples[kind, default: []].append(self.milliseconds(from: start, to: self.clock.now))
+      if !self.isMeasuring { self.scheduleWrite(after: 1) }
+    }
+  }
+
+  func sampleCount(_ kind: InteractionKind) -> Int {
+    samples[kind]?.count ?? 0
+  }
+
+  func lastSamples(_ kind: InteractionKind, count: Int) -> [Double] {
+    Array((samples[kind] ?? []).suffix(count))
   }
 
   // MARK: - What the driver reads and writes on the main thread
@@ -120,6 +204,9 @@ final class ProofRun {
     }
     if let processAgeAtFirstFrame {
       startup["processStartToFirstFrameMs"] = processAgeAtFirstFrame * 1_000
+    }
+    if let sizeAtFirstFrame {
+      startup["windowSizeAtFirstFrame"] = "\(sizeAtFirstFrame.width)x\(sizeAtFirstFrame.height)"
     }
     return startup
   }
@@ -147,23 +234,105 @@ final class ProofRun {
     return zip(inside, inside.dropFirst()).map { milliseconds(from: $0, to: $1) }
   }
 
+  // MARK: - The file
+
+  /// Writes the measures once the automatic run is over.
   func finish(report: [String: Any]) {
-    guard let outputPath else { return }
-    var report = report
-    report["startup"] = startReport()
-    report["system"] = NativeHooks.systemDescription(window: window)
-    report["content"] = [
-      "sessions": ProofContent.sessionCount, "messages": ProofContent.messageCount,
+    driverReport = report
+    write()
+  }
+
+  private func scheduleWrite(after seconds: Double) {
+    guard !writeScheduled else { return }
+    writeScheduled = true
+    DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+      NativeHooks.afterIdle {
+        ProofRun.shared.writeScheduled = false
+        ProofRun.shared.write()
+      }
+    }
+  }
+
+  private func report() -> [String: Any] {
+    var report: [String: Any] = [
+      "mode": isMeasuring ? "automatic run (--measure)" : "use by a person",
+      "startedAt": ISO8601DateFormatter().string(from: launchDate),
+      "writtenAt": ISO8601DateFormatter().string(from: Date()),
+      "startup": startReport(),
+      "machine": NativeHooks.machineDescription(window: window),
+      "content": [
+        "sessions": ProofContent.sessionCount, "messages": ProofContent.messageCount,
+        "conversation": ProofContent.pagingDescription,
+      ],
+      "frames": frameCounts.report,
     ]
+    var interactions: [String: Any] = [:]
+    for kind in InteractionKind.allCases {
+      guard let values = samples[kind], !values.isEmpty else { continue }
+      var entry = Statistics(values).report
+      entry["lastMs"] = Array(values.suffix(50))
+      interactions[kind.rawValue] = entry
+    }
+    report["interactionsMs"] = interactions
+    if let driverReport {
+      for (key, value) in driverReport { report[key] = value }
+    }
+    return report
+  }
+
+  private func write() {
     do {
       let data = try JSONSerialization.data(
-        withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
-      try data.write(to: URL(fileURLWithPath: outputPath))
-      print("Polyvibe proof: measures written to \(outputPath)")
+        withJSONObject: report(), options: [.prettyPrinted, .sortedKeys])
+      try data.write(to: URL(fileURLWithPath: measuresPath), options: .atomic)
+      if isMeasuring { print("Polyvibe proof: measures written to \(measuresPath)") }
     } catch {
-      print("Polyvibe proof: could not write \(outputPath): \(error)")
-      exit(2)
+      proofLog("could not write \(measuresPath): \(error)")
+      if isMeasuring { exit(2) }
     }
+  }
+}
+
+/// Where a person's launch writes its measures.
+enum MeasuresFile {
+  static let name = "polyvibe-mesures.json"
+
+  /// Next to the executable when that folder takes a file, otherwise in the temporary folder.
+  static func writablePath() -> String {
+    var folders: [URL] = []
+    if let executable = Bundle.main.executableURL {
+      folders.append(executable.deletingLastPathComponent())
+    }
+    folders.append(FileManager.default.temporaryDirectory)
+    let placeholder = Data("{\"mode\": \"starting\"}\n".utf8)
+    for folder in folders {
+      let file = folder.appendingPathComponent(name)
+      if (try? placeholder.write(to: file, options: .atomic)) != nil {
+        return file.path
+      }
+    }
+    return folders.last!.appendingPathComponent(name).path
+  }
+}
+
+/// Frames drawn, and how far apart: a gap over 100 ms is a pause with nothing to draw, not a late
+/// frame; between 25 ms (one and a half periods at 60 Hz) and 100 ms, a frame was missed while
+/// something moved.
+struct FrameCounts {
+  var drawn = 0
+  var whileMoving = 0
+  var late = 0
+
+  mutating func add(interval: Double) {
+    guard interval <= 100 else { return }
+    whileMoving += 1
+    if interval > 25 { late += 1 }
+  }
+
+  var report: [String: Any] {
+    [
+      "drawn": drawn, "intervalsUnder100Ms": whileMoving, "intervals25To100Ms": late,
+    ]
   }
 }
 
@@ -202,20 +371,30 @@ private final class ProofDriver: @unchecked Sendable {
   }
 
   func drive() {
-    // The first frame, then a second for the window to settle, as a person would wait.
+    // The first frame, then a pause for the window to settle, as a person would wait.
     let deadline = Date().addingTimeInterval(20)
     while !onMain({ self.run.hasDrawnFirstFrame }).value && Date() < deadline {
       Thread.sleep(forTimeInterval: 0.01)
     }
-    Thread.sleep(forTimeInterval: 1)
+    Thread.sleep(forTimeInterval: run.settleSeconds)
 
     var report: [String: Any] = [:]
     proofLog("idle")
     report["idle"] = idle()
+    proofLog("typing")
+    report["typing"] = typing()
+    proofLog("session changes")
+    report["sessionChanges"] = sessionChanges()
+    if onMain({ self.run.loadEarlierMessages != nil }).value {
+      proofLog("earlier messages")
+      report["earlierMessages"] = earlierMessages()
+    }
     proofLog("scroll")
     report["scroll"] = scroll()
     proofLog("resize")
-    report["resize"] = resize()
+    report["resize"] = resize(sizes, settle: 0.3)
+    proofLog("resize step by step")
+    report["resizeSteps"] = resizeSteps()
     proofLog("done")
     // Left at the newest messages, as a conversation is read, for the screenshot.
     _ = onMain { self.run.scroll(to: 1) }
@@ -241,6 +420,57 @@ private final class ProofDriver: @unchecked Sendable {
       "mainThreadWaitMs": Statistics(latencies).report,
       "frameIntervalMs": Statistics(intervals).report,
     ]
+  }
+
+  /// Twenty characters typed in the field, a little faster than a person types, each waited for.
+  private func typing() -> [String: Any] {
+    guard onMain({ self.run.textField != nil }).value else { return ["skipped": "no text field"] }
+    return interactions(.keystroke, count: 20, pause: 0.12) { index in
+      if let field = self.run.textField {
+        NativeHooks.setText(of: field, to: String(repeating: "a", count: index + 1))
+      }
+    }
+  }
+
+  /// Eight sessions chosen in turn, as clicks in the sidebar choose them.
+  private func sessionChanges() -> [String: Any] {
+    interactions(.sessionChange, count: 8, pause: 0.3) { index in
+      self.run.selectSession?((index + 1) % max(ProofContent.sessionCount, 1))
+    }
+  }
+
+  /// Three pages of older messages loaded.
+  private func earlierMessages() -> [String: Any] {
+    interactions(.earlierMessages, count: 3, pause: 0.3) { _ in
+      self.run.loadEarlierMessages?()
+    }
+  }
+
+  /// Runs `action` `count` times on the main thread, each time waiting until the interaction it
+  /// starts is measured (10 s at most), then `pause` seconds.
+  private func interactions(
+    _ kind: InteractionKind, count: Int, pause: Double,
+    _ action: @escaping @MainActor @Sendable (Int) -> Void
+  ) -> [String: Any] {
+    var unanswered = 0
+    for index in 0..<count {
+      let before = onMain { self.run.sampleCount(kind) }.value
+      _ = onMain { action(index) }
+      let deadline = Date().addingTimeInterval(10)
+      while onMain({ self.run.sampleCount(kind) }).value == before {
+        if Date() > deadline {
+          unanswered += 1
+          break
+        }
+        Thread.sleep(forTimeInterval: 0.005)
+      }
+      Thread.sleep(forTimeInterval: pause)
+    }
+    let values = onMain { self.run.lastSamples(kind, count: count) }.value
+    var report = Statistics(values).report
+    report["unansweredWithin10s"] = unanswered
+    report["valuesMs"] = values
+    return report
   }
 
   private func scroll() -> [String: Any] {
@@ -277,14 +507,27 @@ private final class ProofDriver: @unchecked Sendable {
     ]
   }
 
-  private func resize() -> [[String: Any]] {
+  /// The window narrowed ten pixels at a time, ten times, as a person drags its edge: each step's
+  /// time until the window has its size, laid out.
+  private func resizeSteps() -> [String: Any] {
+    let base = (width: 1_000, height: 700)
+    let steps = (0...10).map { (width: base.width - 10 * $0, height: base.height) }
+    let results = resize(steps, settle: 0.05)
+    // The first step only brings the window to its starting size.
+    let times = results.dropFirst().compactMap { $0["msUntilSize"] as? Double }
+    var report = Statistics(times).report
+    report["steps"] = Array(results.dropFirst())
+    return report
+  }
+
+  private func resize(_ sizes: [(width: Int, height: Int)], settle: Double) -> [[String: Any]] {
     sizes.map { size in
       proofLog("resize to \(size.width)x\(size.height)")
       let start = onMain { self.run.now }.value
       _ = onMain { self.run.resize(width: size.width, height: size.height) }
       var latencies: [Double] = []
       var reached = false
-      let deadline = Date().addingTimeInterval(5)
+      let deadline = Date().addingTimeInterval(10)
       while !reached && Date() < deadline {
         let poll = onMain { self.run.windowSize }
         latencies.append(poll.latency)
@@ -296,7 +539,7 @@ private final class ProofDriver: @unchecked Sendable {
       }
       let applied = onMain { self.run.now }.value
       // What the window drew next, the new size laid out.
-      Thread.sleep(forTimeInterval: 0.3)
+      Thread.sleep(forTimeInterval: settle)
       let end = onMain { self.run.now }.value
       let intervals = onMain { self.run.frameIntervals(from: start, to: end) }.value
       let finalSize = onMain { self.run.windowSize }.value

@@ -8,6 +8,7 @@
 
   typealias NativeWindow = Gtk.ApplicationWindow
   typealias NativeScrollView = Gtk.ScrolledWindow
+  typealias NativeTextField = Gtk.Entry
 
   /// What the proof window asks of GTK 4 directly, where SwiftCrossUI has no API for it.
   @MainActor
@@ -42,6 +43,26 @@
         box,
         nil
       )
+    }
+
+    /// Nothing on GTK: its resizes are timed by the automatic run only, from the size asked to the
+    /// size reached.
+    static func observeResizes(
+      of _: NativeWindow, began _: @escaping @MainActor () -> Void,
+      ended _: @escaping @MainActor () -> Void
+    ) {
+      // GtkBackend lays the window out from a size allocation it defers to the main loop.
+    }
+
+    /// Sets the entry's text as typing does: GTK emits `changed`, which SwiftCrossUI hands to the
+    /// field's binding.
+    static func setText(of field: NativeTextField, to text: String) {
+      gtk_editable_set_text(OpaquePointer(field.widgetPointer), text)
+    }
+
+    /// Runs `work` on GTK's main loop once it has nothing more urgent to do.
+    nonisolated static func afterIdle(_ work: @escaping @MainActor @Sendable () -> Void) {
+      postToMain(work)
     }
 
     /// Runs `work` on GTK's main loop once it has nothing more urgent, drawing included.
@@ -95,13 +116,25 @@
       return boot - ticks / Double(sysconf(Int32(_SC_CLK_TCK)))
     }
 
-    static func systemDescription(window: NativeWindow?) -> [String: Any] {
+    /// The machine the measures were taken on: its name, processor, display and renderer, so that
+    /// a runner drawing in software is never taken for a person's computer.
+    static func machineDescription(window: NativeWindow?) -> [String: Any] {
       var description: [String: Any] = [
+        "computerName": ProcessInfo.processInfo.hostName,
+        "processorCount": ProcessInfo.processInfo.activeProcessorCount,
+        "memoryGiB": Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824,
         "backend": "GtkBackend",
         "swiftCrossUI": ProofBuild.swiftCrossUICommit,
         "os": osRelease() ?? ProcessInfo.processInfo.operatingSystemVersionString,
         "gtk": "\(gtk_get_major_version()).\(gtk_get_minor_version()).\(gtk_get_micro_version())",
       ]
+      if let cpu = try? String(contentsOfFile: "/proc/cpuinfo", encoding: .utf8),
+        let line = cpu.split(separator: "\n").first(where: { $0.hasPrefix("model name") }),
+        let colon = line.firstIndex(of: ":")
+      {
+        description["processor"] = line[line.index(after: colon)...].trimmingCharacters(
+          in: .whitespaces)
+      }
       if let display = gdk_display_get_default() {
         description["display"] = typeName(UnsafeMutableRawPointer(display))
         description["displayName"] = gdk_display_get_name(display).map { String(cString: $0) }

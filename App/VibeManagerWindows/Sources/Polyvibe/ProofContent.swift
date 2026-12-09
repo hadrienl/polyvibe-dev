@@ -8,6 +8,9 @@ enum ProofContent {
   static let sessionCount = count("POLYVIBE_PROOF_SESSIONS", default: 500)
   static let messageCount = count("POLYVIBE_PROOF_MESSAGES", default: 1_000)
 
+  /// How the conversation is shown, for the measures.
+  static let pagingDescription = "every message laid out"
+
   private static func count(_ variable: String, default value: Int) -> Int {
     ProcessInfo.processInfo.environment[variable].flatMap(Int.init) ?? value
   }

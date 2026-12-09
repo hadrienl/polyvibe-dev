@@ -22,15 +22,36 @@ struct ProofWindow: View {
       ProofRun.shared.attach(window: window)
     }
     .onAppear {
+      ProofRun.shared.selectSession = { index in selectionBinding.wrappedValue = index }
       ProofRun.shared.recordAppear()
     }
+  }
+
+  /// The sidebar's selection, timed from the list's change to the update it causes.
+  private var selectionBinding: Binding<Int?> {
+    Binding(
+      get: { selection },
+      set: { newValue in
+        if newValue != selection { ProofRun.shared.began(.sessionChange) }
+        selection = newValue
+      })
+  }
+
+  /// The field's text, timed from each change to the update it causes.
+  private var draftBinding: Binding<String> {
+    Binding(
+      get: { draft },
+      set: { newValue in
+        if newValue != draft { ProofRun.shared.began(.keystroke) }
+        draft = newValue
+      })
   }
 
   /// SwiftCrossUI's List does not scroll by itself: without a scroll view, the window's least height
   /// would be every row's.
   private var sidebar: some View {
     ScrollView {
-      List(ProofContent.sessions, selection: $selection, rowContent: SessionRow.init)
+      List(ProofContent.sessions, selection: selectionBinding, rowContent: SessionRow.init)
     }
     .frame(minWidth: Double(ProofLayout.sidebarWidth))
   }
@@ -48,6 +69,8 @@ struct ProofWindow: View {
       .inspect { ProofRun.shared.attach(scrollView: $0) }
       Divider()
       composer
+      Text("Mesures : \(ProofRun.shared.measuresPath)").font(.caption).foregroundColor(.gray)
+        .padding(.horizontal, 12).padding(.bottom, 6)
     }
   }
 
@@ -60,6 +83,7 @@ struct ProofWindow: View {
     HStack(spacing: 8) {
       VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.headline)
+          .inspect(.afterUpdate) { _ in ProofRun.shared.committed(.sessionChange) }
         Text("\(ProofContent.messageCount) messages").font(.caption).foregroundColor(.gray)
       }
       Spacer()
@@ -75,7 +99,9 @@ struct ProofWindow: View {
 
   private var composer: some View {
     HStack(spacing: 8) {
-      TextField("Message the agent", text: $draft)
+      TextField("Message the agent", text: draftBinding)
+        .inspect(.onCreate) { ProofRun.shared.attach(textField: $0) }
+        .inspect(.afterUpdate) { _ in ProofRun.shared.committed(.keystroke) }
       Button("Send") { draft = "" }
         .proofSuggestedAction()
     }

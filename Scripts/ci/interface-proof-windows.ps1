@@ -41,10 +41,23 @@ function Measure-Run([string] $Name) {
   Remove-Item -Force $measures -ErrorAction SilentlyContinue
   $env:POLYVIBE_PROOF_MEASURE = $measures
   $env:POLYVIBE_PROOF_HOLD = '5'
+  # A pause after the first frame, for a screenshot of the window as it opened, before the run
+  # types, scrolls and resizes.
+  $env:POLYVIBE_PROOF_SETTLE = '4'
   "== $Name"
+  $errorLog = Join-Path $Output "run-$Name.err.log"
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output "run-$Name.log") `
-    -RedirectStandardError (Join-Path $Output "run-$Name.err.log")
+    -RedirectStandardError $errorLog
+  $deadline = (Get-Date).AddMinutes(1)
+  while (-not $process.HasExited -and (Get-Date) -lt $deadline -and
+    -not (Select-String -Path $errorLog -Pattern 'first frame' -Quiet -ErrorAction SilentlyContinue)) {
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $process.HasExited) {
+    Start-Sleep -Milliseconds 1500
+    Save-Screenshot (Join-Path $Output "screenshot-$Name-start.png")
+  }
   $deadline = (Get-Date).AddMinutes(4)
   while (-not (Test-Path $measures) -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 100
