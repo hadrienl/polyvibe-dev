@@ -46,12 +46,18 @@ public struct ProvideAgentTools {
   ///   tools on top of the web view's (#352), whether or not agents are given the web view: they
   ///   serve once the user turns coordination on, without a restart. A session it is on for is
   ///   given the coordinator's instructions as well. Every session is told where to create its
-  ///   worktrees (#432), in the same instructions: an agent takes them once.
+  ///   worktrees (#432), in the same instructions: an agent takes them once. A session kept
+  ///   without artifacts is started without the tool that publishes them (#725).
   public func callAsFunction(_ plan: AgentLaunchPlan, for session: WorkSession? = nil) async
     -> AgentLaunchPlan
   {
     var plan = plan
     var instructions: [String] = []
+    if let session, session.withoutArtifacts,
+      let limiting = await agents.provider(id: plan.providerID) as? any AgentArtifactLimiting
+    {
+      plan = limiting.withoutArtifacts(plan)
+    }
     if let session, CoordinationPolicy.mayCoordinate(session), let server = coordination() {
       let provider = await agents.provider(id: plan.providerID)
       if let serving = provider as? any AgentToolServing {

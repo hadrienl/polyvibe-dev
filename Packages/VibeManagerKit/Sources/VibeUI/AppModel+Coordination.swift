@@ -857,7 +857,10 @@ extension AppModel {
       workingDirectoryPath: folder,
       ticketText: arguments["ticket"]?.stringValue ?? "",
       palette: appearancePalette.offered,
-      coordination: .child(of: coordinator.id))
+      coordination: .child(of: coordinator.id),
+      // Unless asked for, or the user gives it to every child (#725).
+      withoutArtifacts: !(arguments["artifacts"]?.boolValue ?? false)
+        && !coordination.childrenPublishArtifacts)
     let create = CreateSession(
       repository: repository, agents: agents, ticketContext: readTicketContext,
       icons: iconStore, diagnostics: diagnostics)
@@ -891,6 +894,7 @@ extension AppModel {
         "status": .string(child.taskStatus.rawValue),
         "agent": .string(child.agent?.providerID ?? ""),
         "running": .bool(launcher?.isRunning(child.id) == true),
+        "artifacts": .bool(!child.withoutArtifacts),
       ]
       if let model = child.agent?.modelID { item["model"] = .string(model) }
       if let folder = child.repositories.first?.path { item["folder"] = .string(folder) }

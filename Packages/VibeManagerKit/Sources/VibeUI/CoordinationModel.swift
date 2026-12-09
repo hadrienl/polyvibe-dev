@@ -33,6 +33,12 @@ public final class CoordinationModel {
     didSet { preferences.compactsCoordinators = compactsCoordinators }
   }
 
+  /// Whether every child is given the tool that publishes artifacts (#725): Settings ›
+  /// Coordination. Off, a child gets it when its coordinator asks for it.
+  public var childrenPublishArtifacts: Bool {
+    didSet { preferences.childrenPublishArtifacts = childrenPublishArtifacts }
+  }
+
   /// The coordinators that called the user, with what they said, until the user opens them.
   public internal(set) var calls: [SessionID: String] = [:]
   /// The agents that can coordinate: those handed tools and instructions at launch. Read once the
@@ -103,6 +109,7 @@ public final class CoordinationModel {
     self.now = now
     maximumRunningChildren = preferences.maximumRunningChildren
     compactsCoordinators = preferences.compactsCoordinators
+    childrenPublishArtifacts = preferences.childrenPublishArtifacts
   }
 
   /// Reads the wake-ups kept from the previous run: one past due is told at once.
@@ -145,13 +152,15 @@ struct CoordinationServing: Equatable {
 public final class InMemoryCoordinationPreferences: CoordinationPreferences {
   public var maximumRunningChildren: Int
   public var compactsCoordinators: Bool
+  public var childrenPublishArtifacts: Bool
 
   public init(
     maximumRunningChildren: Int = CoordinationLimits.defaultRunningChildren,
-    compactsCoordinators: Bool = true
+    compactsCoordinators: Bool = true, childrenPublishArtifacts: Bool = false
   ) {
     self.maximumRunningChildren = maximumRunningChildren
     self.compactsCoordinators = compactsCoordinators
+    self.childrenPublishArtifacts = childrenPublishArtifacts
   }
 }
 

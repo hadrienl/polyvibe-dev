@@ -260,6 +260,8 @@ struct CoordinationToolsTests {
     #expect(created.coordination == .child(of: parent.id))
     #expect(created.taskStatus == .todo)
     #expect(created.initialPrompt == "[Coordinator “V2”] Implement #351.")
+    // Not asked for: its agent will be started without the tool that publishes artifacts (#725).
+    #expect(created.withoutArtifacts)
     // Listed under its coordinator, in the coordinator's column, not selected.
     #expect(model.visibleSessions.map(\.name).prefix(2) == ["V2", "#351 Dictation"])
     #expect(model.selectedSessionID != created.id)
@@ -311,6 +313,33 @@ struct CoordinationToolsTests {
 
     #expect(try await childAgent(of: mother, in: model, named: .string(account)) == account)
     #expect(try await childAgent(of: mother, in: model, named: .string(" \(account) ")) == account)
+  }
+
+  @Test("A child publishes artifacts when its coordinator asks, or when the user lets every one")
+  func artifacts() async throws {
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("coordination-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func create(_ name: String, in model: AppModel, artifacts: Bool?) async throws -> WorkSession {
+      let own = folder.appendingPathComponent(name, isDirectory: true)
+      try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+      var arguments: [String: JSONValue] = [
+        "name": .string(name), "folder": .string(own.path), "agent": "claude-code",
+        "mission": "Write the report.", "start": false,
+      ]
+      if let artifacts { arguments["artifacts"] = .bool(artifacts) }
+      let result = await call(model, "session_create", .object(arguments), as: parent.id)
+      #expect(!result.isError, "\(text(result))")
+      return try #require(model.sessions.first { $0.name == name })
+    }
+    let model = await makeModel()
+    #expect(try await create("asked", in: model, artifacts: true).withoutArtifacts == false)
+    #expect(try await create("refused", in: model, artifacts: false).withoutArtifacts)
+    let listed = text(await call(model, "sessions_list", [:], as: parent.id))
+    #expect(listed.contains(#""artifacts":true"#) || listed.contains(#""artifacts" : true"#))
+    // Settings › Coordination: every child, whatever its coordinator asked.
+    model.coordination.childrenPublishArtifacts = true
+    #expect(try await create("every", in: model, artifacts: nil).withoutArtifacts == false)
   }
 
   @Test("session_create tells a coordinator it can leave the agent out")

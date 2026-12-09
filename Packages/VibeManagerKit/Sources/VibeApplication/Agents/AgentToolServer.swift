@@ -36,6 +36,12 @@ public protocol AgentInstructing: Sendable {
   func instructing(_ instructions: String, to plan: AgentLaunchPlan) -> AgentLaunchPlan
 }
 
+/// An agent that can be started without its tool that publishes artifacts (#725), whose
+/// definition it would otherwise read at every call. For this launch alone, like the tools.
+public protocol AgentArtifactLimiting: Sendable {
+  func withoutArtifacts(_ plan: AgentLaunchPlan) -> AgentLaunchPlan
+}
+
 extension AgentLaunchPlan {
   /// The same plan with `options` placed before any `--`, where the CLI still reads options, and
   /// `environment` added to its own.

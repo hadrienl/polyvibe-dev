@@ -83,6 +83,16 @@ extension ClaudeCodeAgentProvider: AgentInstructing {
   }
 }
 
+/// Claude Code leaves a tool out of what the model is given with `--disallowedTools` (#725): the
+/// definition of `Artifact` is some 13 000 tokens, a quarter of what a session starts with.
+extension ClaudeCodeAgentProvider: AgentArtifactLimiting {
+  public static let artifactTool = "Artifact"
+
+  public func withoutArtifacts(_ plan: AgentLaunchPlan) -> AgentLaunchPlan {
+    plan.adding(options: ["--disallowedTools", Self.artifactTool])
+  }
+}
+
 /// Claude Code compacts on `/compact`, which takes what the summary must keep (#690).
 extension ClaudeCodeAgentProvider: AgentCompacting {
   public func compactCommand(keeping focus: String) -> String {

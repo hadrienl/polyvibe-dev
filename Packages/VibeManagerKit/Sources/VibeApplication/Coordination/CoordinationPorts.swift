@@ -8,6 +8,9 @@ public protocol CoordinationPreferences: AnyObject {
   var maximumRunningChildren: Int { get set }
   /// Whether the application compacts a coordinator's conversation at rest (#690).
   var compactsCoordinators: Bool { get set }
+  /// Whether every child is given the tool that publishes artifacts, whatever its coordinator
+  /// asked (#725). Off: a child gets it when its coordinator asks for it.
+  var childrenPublishArtifacts: Bool { get set }
 }
 
 public enum CoordinationLimits {

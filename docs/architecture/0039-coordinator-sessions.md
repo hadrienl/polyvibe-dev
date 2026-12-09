@@ -2,7 +2,8 @@
 
 - Status: accepted; amended by [#523](https://github.com/hadrienl/vibe-manager/issues/523): a child
   runs its coordinator's agent unless the user asks for another; and by
-  [#690](https://github.com/hadrienl/polyvibe-dev/issues/690): what a wake-up costs
+  [#690](https://github.com/hadrienl/polyvibe-dev/issues/690): what a wake-up costs; and by
+  [#725](https://github.com/hadrienl/polyvibe-dev/issues/725): a child without artifacts
 - Date: 2026-10-10
 - Issue: [#352](https://github.com/hadrienl/vibe-manager/issues/352)
 
@@ -224,6 +225,27 @@ Each message told is logged with the coordinator's context (`coordination.delive
 compaction (`coordination.compactionAsked`, `coordination.compacted`), so that the cost of a
 wake-up can be followed. The coordinator's own share of what its family costs is what its Usage
 popover already shows (#606).
+
+## Amendment — a child without artifacts (#725)
+
+A session starts with some 50 000 tokens of context, read again at every call, against 35 000
+for a subagent. Measured on sixty sessions: Polyvibe's own tool servers weigh nothing there —
+they are deferred, only their names are sent —, a quarter is the definition of one built-in tool
+of Claude Code, `Artifact` (13 000 tokens), and a fifth is the list of the user's skills. Taking
+tool servers away from children, the idea #690 left open, would spare nothing.
+
+**A child is started without `Artifact` unless its coordinator asks for it.** `session_create`
+takes `artifacts`, false by default: a coordinator passes true when publishing a page is the
+child's mission, and publishes itself what a child reports otherwise — its instructions say so.
+The choice is kept with the session (`WorkSession.withoutArtifacts`), so that a restart or a
+resume starts the agent the same way, and `sessions_list` tells it. Claude Code leaves the tool
+out with `--disallowedTools` (`AgentArtifactLimiting`); an agent without such a tool is started
+as it was. Settings › Coordination › Let every child publish artifacts gives the tool to every
+child created from then on, whatever its coordinator asked.
+
+Not done: starting children without their skills (`--disable-slash-commands` spares as much,
+but takes away the project's own skills, and the CLI filters none at launch), and leaving out
+the other built-in tools a child seldom uses, some 5 000 tokens.
 
 ## Note — an aside is not a child (#677)
 

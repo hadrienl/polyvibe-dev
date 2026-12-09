@@ -31,6 +31,21 @@ struct SessionCoordinationStoreTests {
     #expect(decoded.sessions.map(\.coordination) == [.coordinator, .child(of: parent), nil])
   }
 
+  @Test("A child kept without artifacts stays so, and nothing is written for the others (#725)")
+  func withoutArtifacts() throws {
+    let codec = SessionStoreCodec()
+    let parent = SessionID()
+    let lean = WorkSession(
+      name: "#351", createdAt: Date(timeIntervalSince1970: 0),
+      updatedAt: Date(timeIntervalSince1970: 100), coordination: .child(of: parent),
+      withoutArtifacts: true)
+    let data = try codec.encode(sessions: [lean, session("Alone")])
+    let decoded = try codec.decode(data)
+    #expect(decoded.sessions.map(\.withoutArtifacts) == [true, false])
+    let text = String(decoding: data, as: UTF8.self)
+    #expect(text.components(separatedBy: "withoutArtifacts").count - 1 == 1)
+  }
+
   @Test("A v9 store has ordinary sessions only, and is rewritten in v10")
   func v9IsMigrated() throws {
     let codec = SessionStoreCodec()
@@ -119,6 +134,16 @@ struct FileCoordinationStoreTests {
 @MainActor
 @Suite("Settings › Coordination, kept on this Mac")
 struct UserDefaultsCoordinationPreferencesTests {
+  @Test("A child publishes artifacts only when asked, until the user lets every one (#725)")
+  func childrenPublishArtifacts() {
+    let suite = "vibe.manager.tests.\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let preferences = UserDefaultsCoordinationPreferences(suiteName: suite)
+    #expect(!preferences.childrenPublishArtifacts)
+    preferences.childrenPublishArtifacts = true
+    #expect(UserDefaultsCoordinationPreferences(suiteName: suite).childrenPublishArtifacts)
+  }
+
   @Test("A coordinator is compacted at rest until the user turns it off (#690)")
   func compactsCoordinators() {
     let suite = "vibe.manager.tests.\(UUID().uuidString)"
