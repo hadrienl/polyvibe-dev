@@ -30,9 +30,11 @@ struct TemplatesLocalizationTests {
     ])
   func importedCount(count: Int, english: String, french: String) {
     #expect(
-      Localization.string("\(count) templates imported.", module: "VibeUI", in: "en") == english)
+      Localization.string("\(count) templates imported.", module: "VibePresentation", in: "en")
+        == english)
     #expect(
-      Localization.string("\(count) templates imported.", module: "VibeUI", in: "fr") == french)
+      Localization.string("\(count) templates imported.", module: "VibePresentation", in: "fr")
+        == french)
   }
 
   @Test("The editor's sentences read in French, with French typography")
