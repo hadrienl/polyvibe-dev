@@ -47,6 +47,13 @@ console's own ends are duplicated into its host by `CreatePseudoConsole`. Stoppi
 console first, the hang-up of a console (`CTRL_CLOSE_EVENT`), then after the grace period
 `TerminateJobObject`. A batch file goes through `cmd.exe` as `BoundedProcess` sends it, below.
 
+The terminal host on Windows (#502, ADR 0047) is started by `WindowsDetachedProcess`
+(`NamedPipe.swift`): the application's own executable, `CreateProcessW` with
+`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, `bInheritHandles`
+false, the system's few variables as its environment. It is the one child deliberately left out of
+a kill-on-close job, since it must outlive the application; it leaves by itself when idle, as on the
+Mac, and the agents it starts are each in the Job Object of their pseudo console, which it holds.
+
 A batch file — npm installs `claude.cmd` and `codex.cmd` — is never handed to `CreateProcessW`,
 which would run it through `cmd.exe` with the C runtime's quoting, which `cmd.exe` does not read: an
 argument holding `&` or `|` would run a command (CVE-2024-24576, "BatBadBut"). `BoundedProcess`
