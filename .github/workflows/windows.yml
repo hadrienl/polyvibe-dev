@@ -183,8 +183,9 @@ jobs:
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeProcessTests
 
   # VibeTerminal's tests (#501): the session in a pseudo console (ConPTY), cmd.exe and PowerShell
-  # in it, its supervisor, a child killed from outside; then a gigabyte of output alone, whose test
-  # measures the whole process's memory.
+  # in it, its supervisor, a child killed from outside; then a flood of output alone, whose test
+  # measures the whole process's memory. A quarter of a gigabyte: the console passes about 0.8 MB/s
+  # on the runner, and a whole gigabyte did not end in the test's twenty minutes (ADR 0047).
   terminal-tests:
     name: VibeTerminalTests
     runs-on: windows-latest
@@ -206,11 +207,11 @@ jobs:
         working-directory: Packages/VibeManagerKit
         timeout-minutes: 15
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeTerminalTests
-      - name: A gigabyte of output
+      - name: A quarter of a gigabyte of output
         working-directory: Packages/VibeManagerKit
         timeout-minutes: 30
         env:
-          VIBE_TERMINAL_OUTPUT_BYTES: "1073741824"
+          VIBE_TERMINAL_OUTPUT_BYTES: "268435456"
         run: swift test --skip-build --force-resolved-versions --build-system native --filter floodKeepsMemoryBounded
 
   # VibeAgents' tests (#487). Claude Code and Codex are installed by `npm install -g` into

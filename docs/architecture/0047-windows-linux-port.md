@@ -816,9 +816,12 @@ the instance lock stay out of the build there, by the manifest; the Mac's build 
   signal, as a command of `VibeProcess` does (#485), and what it left in its job goes when the
   session ends.
 - **What the console changes:** ConPTY does not pass the child's bytes on; it draws its screen as
-  VT sequences. Lines that scroll past between two of its frames are never sent, so a flood
-  arrives much smaller than written, and the text is the console's rendering, not the program's:
-  the history replayed to a view and what reads text in it (#502 and after) see that rendering.
+  VT sequences, and the text is the console's rendering, not the program's: the history replayed
+  to a view and what reads text in it (#502 and after) see that rendering. It is also slow: on the
+  runner, `type` of a gigabyte file reached the session at about 0.8 MB/s — 984 MB received in the
+  test's twenty minutes, the memory of the process grown by 1 MiB meanwhile, and the test stopped
+  by its time limit. The Windows step floods a quarter of a gigabyte instead; Linux floods the
+  whole gigabyte, in about a minute, the memory grown by some 23 MiB.
 - **Default shell:** `TerminalSpec.loginShell` opens `pwsh.exe` where `Path` finds it, else
   Windows PowerShell, else `ComSpec`, without banner; on Linux `SHELL`, else the account's shell,
   else `/bin/sh`, as a login shell. The Mac's is unchanged. `TerminalEnvironment` adds the keys the
@@ -831,7 +834,8 @@ the instance lock stay out of the build there, by the manifest; the Mac's build 
   Windows, `PseudoConsoleSessionTests` stands for the POSIX suites with `cmd.exe` and PowerShell:
   the size PowerShell reads from its console, then after a resize and a redraw, input, initial
   input, a batch file, a whole tree stopped, the supervisor. The flood test runs alone in a step of
-  its own, with `VIBE_TERMINAL_OUTPUT_BYTES` set to a gigabyte, because it measures the whole
+  its own, with `VIBE_TERMINAL_OUTPUT_BYTES` set to a gigabyte on Linux and a quarter of one on
+  Windows, because it measures the whole
   process's memory (`ProcessMetrics.physicalFootprint`). `VibeAgentsTests`' two suites that launch
   through the supervisor run again on Linux; on Windows their stand-ins are `/bin/sh` scripts, and
   they join `Scripts/ci/windows-skipped-agents-tests.txt` (94 tests, from 89).
