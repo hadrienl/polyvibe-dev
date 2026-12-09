@@ -63,7 +63,7 @@
     /// Closes the console, once: its host tells every program still attached that its console is
     /// closing (`CTRL_CLOSE_EVENT`, the hang-up of a console), writes its last frame, then exits,
     /// which breaks the output pipe. Waits for all of it, hence a thread of its own.
-    func close() {
+    func close(on threads: DedicatedThreads) {
       let console: HPCON? = lock.withLock {
         defer { self.console = nil }
         return self.console
@@ -71,7 +71,7 @@
       guard let console else { return }
       // Closed by that thread alone, once: nothing else holds the console any more.
       nonisolated(unsafe) let closing = console
-      Thread { ClosePseudoConsole(closing) }.start()
+      threads.start { ClosePseudoConsole(closing) }
     }
 
     /// The child's exit code, once it has exited. Asked of its handle's state rather than of the

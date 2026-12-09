@@ -148,7 +148,7 @@
         id: TerminalID(),
         spec: TerminalTestSupport.powerShellSpec(
           """
-          $child = Start-Process -FilePath ping -ArgumentList '-n','600','127.0.0.1' -PassThru -NoNewWindow
+          $child = Start-Process -FilePath ping -ArgumentList '-n','600','127.0.0.1' -PassThru -WindowStyle Hidden
           Write-Host "child:$($child.Id)"
           Start-Sleep -Seconds 120
           """))
@@ -187,8 +187,10 @@
       let stopped = ContinuousClock.now - stoppedAt
 
       print("[#501] PowerShell stopped in \(stopped), as \(await session.state())")
-      #expect(stopped < .seconds(10))
-      #expect(await session.state().isFinished)
+      // Within the grace period, and as a console's closing ends a program
+      // (`STATUS_CONTROL_C_EXIT`): the close did it, not the job killed after it.
+      #expect(stopped < .seconds(3))
+      #expect(await session.state() == .exited(code: Int32(bitPattern: 0xC000_013A)))
       #expect(await eventually(timeout: .seconds(30)) { !isProcessAlive(processIdentifier) })
     }
 

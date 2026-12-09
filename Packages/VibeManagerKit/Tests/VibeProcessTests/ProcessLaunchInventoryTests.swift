@@ -13,6 +13,9 @@ struct ProcessLaunchInventoryTests {
     "Packages/VibeManagerKit/Sources/VibeProcess/BoundedProcess.swift",
     // The same on Windows: `CreateProcessW`, the child suspended until it is in its Job Object.
     "Packages/VibeManagerKit/Sources/VibeProcess/BoundedProcess+Windows.swift",
+    // A terminal on Windows: `CreateProcessW` on a pseudo console, the child suspended until it is
+    // in its Job Object (#501).
+    "Packages/VibeManagerKit/Sources/VibeTerminal/PseudoConsole.swift",
     // A terminal: a session of its own, on a pseudo terminal.
     "Packages/VibeManagerKit/Sources/VibeTerminal/PseudoTerminal.swift",
     // The terminal host, the application's own binary in a session of its own.
@@ -27,7 +30,7 @@ struct ProcessLaunchInventoryTests {
   /// Each a whole identifier followed by its call: `reapProcess()` is not `Process()`.
   private static let forbidden = [
     "Process", "posix_spawn", "posix_spawnp", "NSTask", "system", "popen", "fork", "vfork",
-    "execv", "execve", "execvp",
+    "execv", "execve", "execvp", "CreateProcessW", "CreateProcessAsUserW",
   ]
 
   private static let pattern = try! NSRegularExpression(

@@ -44,6 +44,7 @@
     /// A stop or a kill is under way: the pipe breaking is its doing, not the host's failure.
     private var isStopping = false
     private var isFinalized = false
+    private var isReleased = false
 
     public static func start(id: TerminalID, spec: TerminalSpec) throws -> PTYTerminalSession {
       let console = try PseudoConsoleLauncher.launch(spec)
@@ -161,18 +162,12 @@
       isStopping = true
 
       // The hang-up: every program attached to the console is told it closes.
-      console.close()
+      console.close(on: threads)
       if await waitForCompletion(within: gracePeriod) { return }
 
       console.terminateTree()
       if await waitForCompletion(within: Self.forcedStopTimeout) { return }
-
-      // The process is unreachable. The session still reports an outcome, which says it is
-      // unknown rather than claiming a stop that was never confirmed; the job stays with the
-      // guard, which kills it when the application exits.
-      finalize(
-        with: .failed(.processOutcomeUnknown(processIdentifier: console.processIdentifier)),
-        didReap: false)
+      finalizeAfterForcedStop()
     }
 
     public func kill() async {
@@ -181,9 +176,21 @@
       isStopping = true
       console.terminateTree()
       if await waitForCompletion(within: Self.forcedStopTimeout) { return }
-      finalize(
-        with: .failed(.processOutcomeUnknown(processIdentifier: console.processIdentifier)),
-        didReap: false)
+      finalizeAfterForcedStop()
+    }
+
+    /// The output did not end in time. A child seen to have exited is reported so, even if the
+    /// host still draws; otherwise the outcome is unknown rather than a stop never confirmed, and
+    /// the job stays with the guard until the child is seen to exit, or the application does.
+    private func finalizeAfterForcedStop() {
+      if let code = console.exitCode() {
+        exitCode = code
+        finalize(with: .exited(code: code), didReap: true)
+      } else {
+        finalize(
+          with: .failed(.processOutcomeUnknown(processIdentifier: console.processIdentifier)),
+          didReap: false)
+      }
     }
 
     var processIdentifierForTesting: pid_t {
@@ -215,10 +222,11 @@
     }
 
     private func handleProcessExit() {
-      guard !isFinalized else { return }
+      // Ended without the child seen to exit: now that it has, its job and handle are let go of.
+      guard !isFinalized else { return releaseIfUnreaped() }
       exitCode = console.exitCode() ?? 1
       // The output ends only with the console: what it still holds is drawn, then the pipe breaks.
-      console.close()
+      console.close(on: threads)
       endIfComplete()
     }
 
@@ -244,13 +252,19 @@
 
     /// The job stays with the guard until the child has been seen to exit: a child whose end was
     /// never confirmed may still run, and the guard's `atexit` is then what stops it.
+    private func releaseIfUnreaped() {
+      guard !isReleased else { return }
+      isReleased = true
+      console.release()
+    }
+
     private func finalize(with state: TerminalProcessState, didReap: Bool) {
       guard !isFinalized else { return }
       isFinalized = true
       writer.close()
-      console.close()
+      console.close(on: threads)
       if didReap {
-        console.release()
+        releaseIfUnreaped()
       }
       transition(to: state)
       subscribers.finishAll()

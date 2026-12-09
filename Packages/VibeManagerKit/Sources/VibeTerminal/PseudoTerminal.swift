@@ -26,6 +26,14 @@ private func setWindowSize(_ size: TerminalSize, on descriptor: Int32) {
   _ = ioctl(descriptor, setWindowSizeRequest, &windowSize)
 }
 
+/// On Linux the slave is opened closed on `exec` at once, so that a process another thread spawns
+/// before `FD_CLOEXEC` is set does not inherit it (#501); the Mac keeps its own order.
+#if canImport(Darwin)
+  private let openedClosedOnExec: Int32 = 0
+#else
+  private let openedClosedOnExec: Int32 = O_CLOEXEC
+#endif
+
 struct PseudoTerminal: Sendable {
   let masterDescriptor: Int32
   /// The parent's own descriptor on the slave, held until the session has read everything.
@@ -150,7 +158,7 @@ enum PseudoTerminalLauncher {
       // Darwin rejects window-size ioctls on a master whose slave has never been opened, and the
       // child must already see its size when it starts. The parent therefore opens the slave and
       // sizes the terminal — and keeps it open: see `PseudoTerminal.slaveDescriptor`.
-      let slave = open(slavePath, O_RDWR | O_NOCTTY)
+      let slave = open(slavePath, O_RDWR | O_NOCTTY | openedClosedOnExec)
       guard slave >= 0 else {
         throw TerminalError.pseudoTerminalUnavailable(code: errno)
       }
@@ -218,9 +226,10 @@ enum PseudoTerminalLauncher {
     private static let slaveNumberRequest = UInt(0x8004_5430)
     private static let slaveLockRequest = UInt(0x4004_5431)
 
-    /// What glibc's `posix_openpt` does, which the Glibc module does not declare (#501).
+    /// What glibc's `posix_openpt` does, which the Glibc module does not declare (#501). Closed on
+    /// `exec` from the start: a process another thread spawns meanwhile does not inherit it.
     private static func openMaster() -> Int32 {
-      open("/dev/ptmx", O_RDWR | O_NOCTTY)
+      open("/dev/ptmx", O_RDWR | O_NOCTTY | O_CLOEXEC)
     }
 
     /// `unlockpt` and `ptsname`, from the kernel's own requests; `grantpt` has nothing to do on

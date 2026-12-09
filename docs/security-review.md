@@ -5,8 +5,8 @@ to date: a change that adds a way to start a process, reads a new secret-bearing
 environment updates this document in the same pull request.
 
 `ProcessLaunchInventoryTests` enforces the first table. It fails when `Process(`, `posix_spawn(`,
-`system(`, `popen(`, `fork(` or `exec*(` appears in a production source other than the four
-launchers listed below, and the `execv` of `ControllingTerminal`, which only turns a process one
+`system(`, `popen(`, `fork(`, `exec*(` or `CreateProcessW(` appears in a production source other than the four
+launchers listed below (`BoundedProcess+Windows` and `PseudoConsole` included), and the `execv` of `ControllingTerminal`, which only turns a process one
 of them started into the shell it was started for.
 
 ## Process launch inventory
@@ -39,6 +39,13 @@ other (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), gets no window and exactly the envi
 Stopping it is `TerminateJobObject`, at once, the whole tree with it: Windows has no `SIGTERM` for a
 process without a window. `ChildProcessGroupGuard` holds the only handle to each job, so the tree
 goes when its command is reaped, and with the application, even one that crashes.
+
+A terminal on Windows (#501, ADR 0047) is started by `PseudoConsole.swift` in the same way —
+suspended, in a kill-on-close Job Object registered with `ChildProcessGroupGuard`, then resumed —
+attached to a pseudo console (ConPTY) instead of three handles, with `bInheritHandles` false: the
+console's own ends are duplicated into its host by `CreatePseudoConsole`. Stopping it closes the
+console first, the hang-up of a console (`CTRL_CLOSE_EVENT`), then after the grace period
+`TerminateJobObject`. A batch file goes through `cmd.exe` as `BoundedProcess` sends it, below.
 
 A batch file — npm installs `claude.cmd` and `codex.cmd` — is never handed to `CreateProcessW`,
 which would run it through `cmd.exe` with the C runtime's quoting, which `cmd.exe` does not read: an
