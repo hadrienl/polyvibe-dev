@@ -11,6 +11,7 @@ struct DictationButton: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.openURL) private var openURL
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.isEnabled) private var isEnabled
 
   var body: some View {
     button
@@ -22,6 +23,9 @@ struct DictationButton: View {
       // The microphone is never left open behind the user: what was recognized stays.
       .onChange(of: scenePhase) { _, phase in if phase == .background { dictation.release() } }
       .onDisappear { dictation.release() }
+      // Disabled as the message goes: what is heard after is not written in what was sent, which
+      // the composer would then keep for an edit of the user's.
+      .onChange(of: isEnabled) { _, enabled in if !enabled { dictation.release() } }
       .alert(
         title, isPresented: problemShown, presenting: dictation.problem,
         actions: actions, message: message)
