@@ -1,8 +1,13 @@
-import Darwin
 import Foundation
 import Testing
 
 @testable import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 @Test("Finishing hands over what the descriptor still holds before the stream ends")
 func finishingDrainsTheDescriptor() async throws {
@@ -58,4 +63,43 @@ func smallChunksDoNotInheritBurstCapacity() async throws {
 
   let capacity = try #require(tailCapacity)
   #expect(capacity < 1_024)
+}
+
+@Test("A burst is handed over in chunks no larger than a read, the history's blocks")
+func burstsComeInBoundedChunks() async throws {
+  var descriptors: [Int32] = [0, 0]
+  #expect(pipe(&descriptors) == 0)
+  let (readEnd, writeEnd) = (descriptors[0], descriptors[1])
+  _ = fcntl(readEnd, F_SETFL, fcntl(readEnd, F_GETFL, 0) | O_NONBLOCK)
+
+  // Written faster than the flush timer runs, many reads' worth: before #501 they could come out
+  // as one chunk, which the history keeps whole whatever its budget.
+  let total = 512 * 1_024
+  let reader = TerminalOutputReader(descriptor: readEnd)
+  let writer = Thread {
+    let burst = [UInt8](repeating: UInt8(ascii: "y"), count: total)
+    var written = 0
+    while written < total {
+      let count = burst.withUnsafeBytes {
+        write(writeEnd, $0.baseAddress?.advanced(by: written), total - written)
+      }
+      if count > 0 { written += count } else if errno != EINTR { break }
+    }
+    close(writeEnd)
+  }
+  writer.start()
+
+  var received = 0
+  var largest = 0
+  for await event in reader.events {
+    guard case .bytes(let bytes) = event else { continue }
+    reader.didConsume(byteCount: bytes.count)
+    received += bytes.count
+    largest = max(largest, bytes.count)
+    if received >= total { break }
+  }
+  reader.finish()
+
+  #expect(received == total)
+  #expect(largest <= 64 * 1_024)
 }

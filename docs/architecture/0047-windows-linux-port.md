@@ -676,9 +676,9 @@ dropped into a session is typed for it as for sh.
       on Windows lets a program set.
   - Windows only:
     - `VibeAgentsTests`, the list `Scripts/ci/windows-skipped-agents-tests.txt` with its reasons:
-      90 tests, 89 after #490 and one more with the merge of main (#720, below), from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
+      95 tests, 89 after #490, one more with the merge of main (#720, below) and five with #501, from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
       their folders as Windows does, through `hostPath`, and run; three others ask a login shell and
-      are counted there), `/bin/sh` run for real (22, until the hooks take another form in #505), a
+      are counted there), `/bin/sh` run for real (27 with #501, until the hooks take another form in #505), a
       login shell (7), a file watcher not armed yet (2), a file's index after it is written
       again (1), the PowerShell mock agent (3), another process's folder (1, #720). Outside the list: the followers of appended lines,
       which wait for a source Windows does not arm yet (8), and the aside's answerer, whose CLI is a
@@ -769,3 +769,80 @@ jobs of both workflows. The Mac's views use the same models as before.
   images (`NSImage`: avatars, a session's icon), the application's activation (agent activity),
   a text storage (notes), and SwiftUI's `Color` (task status, moments). Each takes a port, or
   leaves its AppKit to the view, in the group that moves it.
+
+## Terminal session (#501)
+
+`VibeTerminal`'s local session and its supervisor, `PTYTerminalSession` and
+`PTYTerminalSupervisor`, build and run on Windows and Linux. The terminal host (`TerminalHost*`,
+`HostedTerminal*`, #502), Full Disk Access, the inspector of a shell's jobs through `sysctl` and
+the instance lock stay out of the build there, by the manifest; the Mac's build is unchanged.
+
+- **Linux:** the Mac's code, with `Glibc`. Not `forkpty`, which the Mac does not use either, as the
+  ticket said it did: the master is opened, the slave kept open by the parent, the child spawned
+  with `posix_spawn` leading a session of its own, every signal back to its default — which gives
+  it back the `SIGPIPE` the application ignores since #485. The `Glibc` module declares neither
+  `posix_openpt`, `grantpt`, `unlockpt`, `ptsname` nor `POSIX_SPAWN_SETSID`, which need
+  `_XOPEN_SOURCE` or `_GNU_SOURCE`: the master is `/dev/ptmx`, unlocked and named by its ioctls
+  (`TIOCSPTLCK`, `TIOCGPTN`) as glibc does it, and `POSIX_SPAWN_SETSID` is written out (`0x80`).
+  `POSIX_SPAWN_CLOEXEC_DEFAULT` is `posix_spawn_file_actions_addclosefrom_np(3)`, as in #485.
+  libdispatch has no process source there: a thread of the session waits for the child with
+  `waitid(WNOWAIT)`, and its status is collected with `waitpid` as on the Mac. The other process
+  groups of a shell's session, its jobs, which a side terminal's stop hangs up on, are read from
+  `/proc/<pid>/stat` by the terminal's device number, where the Mac asks `sysctl`. Opening the
+  slave in a new session makes it the child's controlling terminal on Linux, which the Mac gets
+  only through its trampoline (#43); the trampoline does no harm there.
+- **Windows:** `PTYTerminalSession` is the same type, with the same contract, over a pseudo
+  console (ConPTY, Windows 10 1809 and later), so that the supervisor and what is above it do not
+  know which one runs. Two pipes and `CreatePseudoConsole`; the child is created with
+  `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, suspended, put in a Job Object that kills every process in
+  it once closed, registered with `ChildProcessGroupGuard`, then resumed, as `VibeProcess` starts
+  its children (#485): the job stands for the group. `STARTF_USESTDHANDLES` with no handle: without
+  it, a child of an application whose own output is redirected — a test run — writes there rather
+  than to its console. A batch file goes through `BatchFileCommandLine`, as #487 asked. Each
+  blocking work has a thread of its own (`DedicatedThreads`): the read of the output, the write
+  of the input, the wait for the child.
+- **The end of a child on Windows:** the output does not end when the child exits, only when the
+  console is closed. The session closes it once the child has exited, from a thread of its own,
+  since `ClosePseudoConsole` waits for the host's last frame before Windows 11 24H2, while the
+  reader goes on draining the pipe; the session ends when the pipe breaks, every byte handed over
+  first, the exit after it, as on the Mac. Back pressure as on the Mac: past 4 MiB handed over and
+  not consumed, the reader stops reading until they fall to 1 MiB; the pipe fills, the host waits,
+  and the child with it. A resize is `ResizePseudoConsole`: the console tells its programs itself,
+  no signal is needed.
+- **Stopping on Windows:** the Mac's steps with what Windows has. The console is closed first,
+  which sends every program on it `CTRL_CLOSE_EVENT`, a console's hang-up, and lets it leave; after
+  the grace period the job is terminated; after two more seconds the outcome is unknown and the
+  job stays with the guard. A child stopped so reports its exit code — 1 from the job —, never a
+  signal, as a command of `VibeProcess` does (#485), and what it left in its job goes when the
+  session ends.
+- **What the console changes:** ConPTY does not pass the child's bytes on; it draws its screen as
+  VT sequences, and the text is the console's rendering, not the program's: the history replayed
+  to a view and what reads text in it (#502 and after) see that rendering. It is also slow: on the
+  runner, `type` of a gigabyte file reached the session at about 0.8 MB/s — 984 MB received in the
+  test's twenty minutes, the memory of the process grown by 1 MiB meanwhile, and the test stopped
+  by its time limit. The Windows step floods a quarter of a gigabyte instead: 268 MB written, 272 MB
+  received in 217 s, the memory grown by 2 MiB; Linux floods the
+  whole gigabyte, in about a minute, the memory grown by some 23 MiB.
+- **Default shell:** `TerminalSpec.loginShell` opens `pwsh.exe` where `Path` finds it, else
+  Windows PowerShell, else `ComSpec`, without banner; on Linux `SHELL`, else the account's shell,
+  else `/bin/sh`, as a login shell. The Mac's is unchanged. `TerminalEnvironment` adds the keys the
+  agents' allow list adds on each platform (#487), matched without regard to case on Windows,
+  whose fallback `Path` is the system's folders.
+- **Tests:** `VibeTerminalTests` run in a required job on each, but for the host's suites (#502)
+  and the Mac's own. `TerminalPortCriteriaTests` run on the three platforms: `/bin/echo` and
+  `cmd /c echo` with their output and code, an exit code, a child killed from outside and a session
+  killed, each ending at once and leaving no thread of it (`dedicatedThreadCountForTesting`). On
+  Windows, `PseudoConsoleSessionTests` stands for the POSIX suites with `cmd.exe` and PowerShell:
+  the size PowerShell reads from its console, then after a resize and a redraw, input, initial
+  input, a batch file, a whole tree stopped, the supervisor. The flood test runs alone in a step of
+  its own, with `VIBE_TERMINAL_OUTPUT_BYTES` set to a gigabyte on Linux and a quarter of one on
+  Windows, because it measures the whole
+  process's memory (`ProcessMetrics.physicalFootprint`). `VibeAgentsTests`' two suites that launch
+  through the supervisor run again on Linux; on Windows their stand-ins are `/bin/sh` scripts, and
+  they join `Scripts/ci/windows-skipped-agents-tests.txt` (95 tests, from 90).
+- **Output in chunks of a read at most:** the reader coalesces what it reads for 16 ms. A Linux
+  pty holds far more than the Mac's, and a shell wrote 264 KB there before the first flush: one
+  chunk, one block of the history, which never drops its last block, so the history held it all
+  against a 64 KB budget (seen once on the Linux runner). The reader now hands what it coalesced
+  over in chunks of 64 KiB at most, on every platform: on the Mac this changes only the size of the
+  chunks of such a burst, and bounds its history as it was meant to be.

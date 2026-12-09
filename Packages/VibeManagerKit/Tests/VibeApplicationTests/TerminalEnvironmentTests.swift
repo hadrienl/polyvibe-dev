@@ -56,3 +56,39 @@ func environmentAdditionsWin() {
   #expect(environment["PATH"] == "/opt/homebrew/bin:/usr/bin")
   #expect(environment["VIBE_SESSION"] == "1")
 }
+
+@Test("Linux's default shell is SHELL, else the account's, else /bin/sh, as a login shell (#501)")
+func posixDefaultShell() {
+  #expect(
+    DefaultShell.posix(environment: ["SHELL": "/usr/bin/fish"], accountShell: "/bin/bash")
+      == DefaultShell(path: "/usr/bin/fish", arguments: ["-l"]))
+  #expect(
+    DefaultShell.posix(environment: [:], accountShell: "/bin/bash")
+      == DefaultShell(path: "/bin/bash", arguments: ["-l"]))
+  #expect(
+    DefaultShell.posix(environment: ["SHELL": ""], accountShell: nil)
+      == DefaultShell(path: "/bin/sh", arguments: ["-l"]))
+}
+
+@Test("Windows' default shell is pwsh where Path finds it, else PowerShell, else cmd (#501)")
+func windowsDefaultShell() {
+  let environment = [
+    "Path": #"C:\Windows\System32;C:\Program Files\PowerShell\7\"#, "SystemRoot": #"C:\Windows"#,
+    "ComSpec": #"C:\Windows\System32\cmd.exe"#,
+  ]
+  let pwsh = #"C:\Program Files\PowerShell\7\pwsh.exe"#
+  let powerShell = #"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"#
+
+  #expect(
+    DefaultShell.windows(environment: environment) { [pwsh, powerShell].contains($0) }
+      == DefaultShell(path: pwsh, arguments: ["-NoLogo"]))
+  #expect(
+    DefaultShell.windows(environment: environment) { $0 == powerShell }
+      == DefaultShell(path: powerShell, arguments: ["-NoLogo"]))
+  #expect(
+    DefaultShell.windows(environment: environment) { _ in false }
+      == DefaultShell(path: #"C:\Windows\System32\cmd.exe"#, arguments: []))
+  #expect(
+    DefaultShell.windows(environment: [:]) { _ in false }
+      == DefaultShell(path: #"C:\Windows\System32\cmd.exe"#, arguments: []))
+}

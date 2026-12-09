@@ -131,19 +131,6 @@ actor Transcript {
   }
 }
 
-func eventually(
-  timeout: Duration = .seconds(10),
-  _ condition: () async -> Bool
-) async -> Bool {
-  var waited = Duration.zero
-  // A cancelled test stops waiting: its sleeps would no longer sleep, and the loop would spin.
-  while waited < timeout, !Task.isCancelled {
-    if await condition() { return true }
-    waited += await sleepCountingRunTime()
-  }
-  return await condition()
-}
-
 @Suite("The terminal host, in process", .timeLimit(.minutes(1)))
 struct TerminalHostTests {
   @Test("A terminal started through the host runs, is read, and reports how it ended")

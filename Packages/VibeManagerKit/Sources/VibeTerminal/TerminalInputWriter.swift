@@ -1,6 +1,15 @@
-import Darwin
 import Dispatch
 import Foundation
+
+#if canImport(Darwin)
+  import Darwin
+
+  private let writeDescriptor = Darwin.write
+#elseif canImport(Glibc)
+  import Glibc
+
+  private let writeDescriptor = Glibc.write
+#endif
 
 // Writes run on their own queue: sharing the read queue would let a full input buffer stall the
 // reader, and a child that stops reading its input because nobody drains its output deadlocks.
@@ -47,7 +56,7 @@ final class TerminalInputWriter: @unchecked Sendable {
     bytes.withUnsafeBytes { buffer in
       guard let base = buffer.baseAddress else { return }
       while offset < bytes.count {
-        let written = Darwin.write(descriptor, base + offset, bytes.count - offset)
+        let written = writeDescriptor(descriptor, base + offset, bytes.count - offset)
         if written > 0 {
           offset += written
           continue

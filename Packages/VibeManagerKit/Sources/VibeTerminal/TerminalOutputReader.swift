@@ -1,11 +1,11 @@
-import Darwin
 import Dispatch
 import Foundation
 
-enum TerminalReadEvent: Sendable {
-  case bytes([UInt8])
-  case endOfFile
-}
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 // Reads the pseudo terminal master off the main actor, coalesces bursts into window-sized
 // chunks and applies back pressure by suspending the read source rather than growing a buffer.
@@ -217,8 +217,15 @@ final class TerminalOutputReader: @unchecked Sendable {
     lock.unlock()
 
     guard !hasFinished else { return }
-    if !bytes.isEmpty {
-      continuation.yield(.bytes(bytes))
+    // At most a read's worth per chunk: each chunk is a block of the history, which never drops
+    // its last one. Coalesced whole, a burst read faster than the flush timer — a Linux pty holds
+    // far more than the Mac's — became one block larger than the history's whole budget (#501).
+    var start = 0
+    while start < bytes.count {
+      let end = min(start + Self.readBufferSize, bytes.count)
+      continuation.yield(
+        .bytes(start == 0 && end == bytes.count ? bytes : Array(bytes[start..<end])))
+      start = end
     }
     if endOfFile {
       continuation.yield(.endOfFile)

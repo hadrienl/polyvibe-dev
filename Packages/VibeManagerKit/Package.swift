@@ -249,8 +249,11 @@ let package = Package(
     ),
     .testTarget(
       name: "VibeTerminalTests",
-      // The fixture is listed so that it is built before the tests that spawn it.
-      dependencies: ["VibeTerminal", "VibeApplication", "VibeDomain", "VibeTerminalHostFixture"]
+      // The fixture is listed so that it is built before the tests that spawn it. VibeProcess
+      // measures the memory a terminal costs (#501).
+      dependencies: [
+        "VibeTerminal", "VibeApplication", "VibeDomain", "VibeProcess", "VibeTerminalHostFixture",
+      ]
     ),
     .testTarget(
       name: "VibeTerminalUITests",
@@ -316,6 +319,7 @@ let package = Package(
     "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests", "VibeAgentsTests",
     "VibeEndpointsTests", "VibePersistenceTests", "VibeDomainTests", "VibeApplicationTests",
     "VibePresentation", "VibePresentationTests",
+    "VibeTerminal", "VibeTerminalTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -327,13 +331,46 @@ let package = Package(
   for target in package.targets where ["VibeApplication", "VibeAgents"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
   }
-  // VibeAgents' tests without the two that run a launch through VibeTerminal's supervisor, which
-  // is not ported yet (#501): they come back with it (#487).
-  for target in package.targets where target.name == "VibeAgentsTests" {
-    target.dependencies = ["VibeAgents", "VibeApplication", "VibeDomain"]
-    target.exclude += [
-      "ClaudeCodeTerminalIntegrationTests.swift", "CodexTerminalIntegrationTests.swift",
+  // VibeTerminal (#501): the local session and its supervisor — a pseudo terminal on Linux as on
+  // the Mac, a pseudo console on Windows. The terminal host (#502) and what only the Mac has (Full
+  // Disk Access, the inspection of a shell's jobs through `sysctl`, the instance lock) stay out.
+  let terminalHostFiles = [
+    "ApplicationInstanceLock.swift", "CurrentFullDiskAccess.swift",
+    "DarwinShellProcessInspector.swift", "HostedTerminalSession.swift",
+    "HostedTerminalSupervisor.swift", "TerminalHost.swift", "TerminalHostCleanup.swift",
+    "TerminalHostConnection.swift", "TerminalHostPeerVerifier.swift", "TerminalHostServer.swift",
+    "TerminalHostWire.swift",
+  ]
+  // Windows has no file descriptor on its pseudo console: the session reads and writes its pipes
+  // from threads of its own (PseudoConsole.swift).
+  #if os(Windows)
+    let posixTerminalFiles = [
+      "PseudoTerminal.swift", "PTYTerminalSession.swift", "TerminalInputWriter.swift",
+      "TerminalOutputReader.swift", "ControllingTerminal.swift",
     ]
+  #else
+    let posixTerminalFiles: [String] = []
+  #endif
+  for target in package.targets where target.name == "VibeTerminal" {
+    target.exclude += terminalHostFiles + posixTerminalFiles
+  }
+  for target in package.targets where target.name == "VibeTerminalTests" {
+    target.dependencies = ["VibeTerminal", "VibeApplication", "VibeDomain", "VibeProcess"]
+    target.exclude += [
+      "ApplicationInstanceLockTests.swift", "HostFullDiskAccessTests.swift",
+      "HostTruncationNoticeTests.swift", "ShellProcessInspectorTests.swift",
+      "TerminalHostCleanupTests.swift", "TerminalHostCoreCompatibilityTests.swift",
+      "TerminalHostTests.swift", "TerminalHostWireTests.swift",
+    ]
+    #if os(Windows)
+      // Their scripts are `/bin/sh`'s; PseudoConsoleSessionTests checks the same with cmd.exe and
+      // PowerShell.
+      target.exclude += [
+        "LoginShellTests.swift", "PTYTerminalSessionTests.swift",
+        "PTYTerminalSupervisorTests.swift",
+        "TerminalLaunchFailureTests.swift", "TerminalOutputReaderTests.swift",
+      ]
+    #endif
   }
   // VibePersistence (#488): sounds, pictures and fonts are read by Apple's frameworks, behind ports
   // whose Windows and Linux implementations come with #509 and #510. Their tests go with them.
