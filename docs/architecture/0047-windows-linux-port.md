@@ -1200,6 +1200,9 @@ module first, then the Linux view, then the Windows one.
   48417121027), SwiftTerm reads 100 MiB of coloured lines in
   1.9 s on Linux (53 MiB/s) and 2.1 s on Windows (48 MiB/s). The tests' flood step feeds 100 MiB
   through `TerminalScreen` in 64 KiB slices, a frame read every sixteen, in the debug build the
-  tests run, and logs its rate, its slowest slice and its slowest frame.
+  tests run, and logs its rate, its slowest slice and its slowest frame. First runs (PR #736,
+  debug): Linux 100 MiB in 71.3 s, slowest slice 55 ms, slowest frame 9 ms; Windows 72.5 s, 114 ms
+  and 25 ms. The emulator is the cost, not the frame; a view reading output in slices of 64 KiB
+  between frames keeps the window answering, a release build about thirty times faster.
 - **Tests:** `VibeTerminalScreenTests` run on the three platforms, in a required job of each
   workflow, with a step of their own for the flood; `VibeTerminalScreen` joins the required builds.
