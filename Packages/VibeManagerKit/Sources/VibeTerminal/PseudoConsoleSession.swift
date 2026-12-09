@@ -277,6 +277,8 @@
 
     init(handle: HANDLE, threads: DedicatedThreads) {
       (events, continuation) = AsyncStream<TerminalReadEvent>.makeStream()
+      // The pipe's end is this thread's alone, which closes it.
+      nonisolated(unsafe) let handle = handle
       threads.start { [self] in
         read(handle)
       }
@@ -335,6 +337,8 @@
     private var isClosed = false
 
     init(handle: HANDLE, threads: DedicatedThreads) {
+      // The pipe's end is this thread's alone, which closes it.
+      nonisolated(unsafe) let handle = handle
       threads.start { [self] in
         run(handle)
       }

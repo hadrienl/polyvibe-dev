@@ -6,6 +6,8 @@
 
   /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, a macro Swift does not import.
   private let procThreadAttributePseudoConsole = DWORD_PTR(0x0002_0016)
+  /// `WAIT_OBJECT_0`: what a wait answers once the process has exited.
+  private let signalled = DWORD(0)
 
   /// A child run in a Windows pseudo console (ConPTY, #501): what `PseudoTerminal` is on the Mac
   /// and Linux.
@@ -67,15 +69,16 @@
         return self.console
       }
       guard let console else { return }
-      let closing = Thread { ClosePseudoConsole(console) }
-      closing.start()
+      // Closed by that thread alone, once: nothing else holds the console any more.
+      nonisolated(unsafe) let closing = console
+      Thread { ClosePseudoConsole(closing) }.start()
     }
 
     /// The child's exit code, once it has exited. Asked of its handle's state rather than of the
     /// code, which a program may set to `STILL_ACTIVE` itself.
     func exitCode() -> Int32? {
       var code: DWORD = 0
-      guard WaitForSingleObject(process, 0) == WAIT_OBJECT_0, GetExitCodeProcess(process, &code)
+      guard WaitForSingleObject(process, 0) == signalled, GetExitCodeProcess(process, &code)
       else { return nil }
       return Int32(bitPattern: code)
     }
@@ -132,7 +135,7 @@
       var console: HPCON?
       let size = spec.initialSize.isUsable ? spec.initialSize : .default
       let created = CreatePseudoConsole(coordinates(of: size), inputRead, outputWrite, 0, &console)
-      guard created == S_OK, let console else {
+      guard created >= 0, let console else {
         _ = CloseHandle(inputWrite)
         _ = CloseHandle(outputRead)
         throw TerminalError.pseudoTerminalUnavailable(code: created)
