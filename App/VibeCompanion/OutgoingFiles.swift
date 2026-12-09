@@ -39,6 +39,36 @@ enum OutgoingFiles {
     }
   }
 
+  /// What a paste handed over as a file (#728).
+  enum Pasted: Sendable {
+    case kept(RemoteOutgoingFile)
+    /// Heavier than a message carries: not copied.
+    case tooLarge(length: Int)
+    case unreadable
+  }
+
+  /// A copy, under `name`, of the file a paste hands over as `typeIdentifier`: made while the
+  /// clipboard's own copy is there, which goes once read. None above `limit` bytes. Asked from
+  /// the main actor, where the paste gave it; copied away from it.
+  @MainActor static func keep(
+    _ provider: NSItemProvider, as typeIdentifier: String, named name: String, upTo limit: Int
+  ) async -> Pasted {
+    await withCheckedContinuation { continuation in
+      _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, _ in
+        guard let url, let length = length(of: url) else {
+          continuation.resume(returning: .unreadable)
+          return
+        }
+        guard length <= limit else {
+          continuation.resume(returning: .tooLarge(length: length))
+          return
+        }
+        continuation.resume(
+          returning: (try? keep(url, named: name)).map { .kept($0) } ?? .unreadable)
+      }
+    }
+  }
+
   /// The size of a file the user picked, before it is copied.
   static func length(of url: URL) -> Int? {
     try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize

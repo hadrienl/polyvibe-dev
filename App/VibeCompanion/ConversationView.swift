@@ -45,6 +45,8 @@ struct ConversationView: View {
   /// without a network, may never come.
   @State private var importTasks: [UUID: Task<Void, Never>] = [:]
   @State private var photoItems: [PhotosPickerItem] = []
+  /// What the field does with an image or a file pasted in it (#728).
+  @State private var paste = ComposerPaste()
   @State private var showsPhotos = false
   @State private var showsCamera = false
   @State private var showsFiles = false
@@ -178,6 +180,8 @@ struct ConversationView: View {
       // Still followed under a view pushed on top: coming back shows it at once, nothing reloads.
       .onDisappear {
         if !showsWeb, !showsDevices { channel.hide(sessionID) }
+        // It holds this view, which holds it: given again when the field is focused.
+        paste.receive = { _, _ in }
       }
   }
 
@@ -550,6 +554,12 @@ struct ConversationView: View {
           refocusAfterUpload = false
           fieldFocused = true
         }
+        // Focused, the field is the first responder only after this change: given its paste then.
+        .onChange(of: fieldFocused) { _, focused in
+          guard focused else { return }
+          paste.receive = { provider, kind in joinPasted(provider, kind) }
+          Task { @MainActor in paste.attachToFocusedField() }
+        }
         DictationButton(draft: $draft, selection: $selection)
           .disabled(isUploadingFiles || sendingReply)
         Button {
@@ -666,6 +676,46 @@ struct ConversationView: View {
       importing.removeAll { $0 == id }
       importTasks[id] = nil
       if let file { join(file) }
+    }
+  }
+
+  /// Joins an image or a file pasted in the field (#728) as one picked with "+" would be: an image
+  /// as a JPEG, as a photo is, any other file under its own extension.
+  private func joinPasted(_ provider: NSItemProvider, _ kind: RemotePaste) {
+    // Not while files go, as "+" is not: the paste of a file does nothing then.
+    guard !isSendingFiles else { return }
+    let name = "pasted-\(Self.stamp())-\(paste.nextNumber())"
+    let unreadable = String(localized: "What was pasted couldn’t be read. Paste it again.")
+    switch kind {
+    case .text:
+      return
+    case .image:
+      importFile {
+        guard let jpeg = Self.jpeg(await ComposerPaste.image(from: provider)) else {
+          if !Task.isCancelled { channel.failure = .other(unreadable) }
+          return nil
+        }
+        return RemoteOutgoingFile(name: "\(name).jpg", data: jpeg)
+      }
+    case .file(let typeIdentifier):
+      let fileName = RemotePaste.fileName(
+        suggested: provider.suggestedName, typeIdentifier: typeIdentifier, fallback: name)
+      let limit = RemoteOutgoingFile.maximumTotalLength(forMac: channel.macProtocolVersion)
+      importFile {
+        switch await OutgoingFiles.keep(
+          provider, as: typeIdentifier, named: fileName, upTo: limit)
+        {
+        case .kept(let file):
+          return file
+        case .tooLarge(let length):
+          // Said to the user.
+          _ = canJoin(length, named: fileName)
+          return nil
+        case .unreadable:
+          if !Task.isCancelled { channel.failure = .other(unreadable) }
+          return nil
+        }
+      }
     }
   }
 

@@ -41,6 +41,7 @@
 		A0000000000000000000C00C /* ConversationReplies.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C00C /* ConversationReplies.swift */; };
 		A0000000000000000000C699 /* ConversationJumpToBottom.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C699 /* ConversationJumpToBottom.swift */; };
 		A00000000000000000C06980 /* OutgoingFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000C06980 /* OutgoingFiles.swift */; };
+		A00000000000000000C07280 /* ComposerPaste.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000C07280 /* ComposerPaste.swift */; };
 		A0000000000000000000C007 /* NewSessionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C007 /* NewSessionSheet.swift */; };
 		A0000000000000000000C006 /* StatusSwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C006 /* StatusSwipe.swift */; };
 		A0000000000000000000C005 /* SettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000C005 /* SettingsSheet.swift */; };
@@ -104,6 +105,7 @@
 		B0000000000000000000C00C /* ConversationReplies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationReplies.swift; sourceTree = "<group>"; };
 		B0000000000000000000C699 /* ConversationJumpToBottom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationJumpToBottom.swift; sourceTree = "<group>"; };
 		B00000000000000000C06980 /* OutgoingFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutgoingFiles.swift; sourceTree = "<group>"; };
+		B00000000000000000C07280 /* ComposerPaste.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerPaste.swift; sourceTree = "<group>"; };
 		B0000000000000000000C007 /* NewSessionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSessionSheet.swift; sourceTree = "<group>"; };
 		B0000000000000000000C006 /* StatusSwipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusSwipe.swift; sourceTree = "<group>"; };
 		B0000000000000000000C005 /* SettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheet.swift; sourceTree = "<group>"; };
@@ -349,6 +351,7 @@
 				B0000000000000000000C00C /* ConversationReplies.swift */,
 				B0000000000000000000C699 /* ConversationJumpToBottom.swift */,
 				B00000000000000000C06980 /* OutgoingFiles.swift */,
+				B00000000000000000C07280 /* ComposerPaste.swift */,
 				B0000000000000000000C007 /* NewSessionSheet.swift */,
 				B0000000000000000000C006 /* StatusSwipe.swift */,
 				B0000000000000000000C005 /* SettingsSheet.swift */,
@@ -710,6 +713,7 @@
 				A0000000000000000000C00C /* ConversationReplies.swift in Sources */,
 				A0000000000000000000C699 /* ConversationJumpToBottom.swift in Sources */,
 				A00000000000000000C06980 /* OutgoingFiles.swift in Sources */,
+				A00000000000000000C07280 /* ComposerPaste.swift in Sources */,
 				A0000000000000000000C007 /* NewSessionSheet.swift in Sources */,
 				A0000000000000000000C006 /* StatusSwipe.swift in Sources */,
 				A0000000000000000000C005 /* SettingsSheet.swift in Sources */,
