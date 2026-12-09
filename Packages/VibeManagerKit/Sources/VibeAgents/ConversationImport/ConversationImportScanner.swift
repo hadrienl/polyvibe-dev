@@ -42,7 +42,7 @@ public struct ConversationImportScanner: ConversationImportScanning {
 
   public init(
     sources: @escaping @Sendable () -> [Source],
-    processes: any RunningAgentListing = DarwinRunningAgents()
+    processes: any RunningAgentListing = SystemRunningAgents()
   ) {
     self.sources = sources
     self.processes = processes
@@ -50,7 +50,7 @@ public struct ConversationImportScanner: ConversationImportScanning {
 
   /// The agents' own folders, then their extra accounts'.
   public init(
-    locator: AgentTranscriptLocator, processes: any RunningAgentListing = DarwinRunningAgents()
+    locator: AgentTranscriptLocator, processes: any RunningAgentListing = SystemRunningAgents()
   ) {
     self.init(
       sources: {

@@ -302,14 +302,14 @@ struct ConversationImportScannerTests {
 
   @Test("Servers an editor runs and scripted runs are not conversations open in a terminal")
   func interactive() {
-    #expect(DarwinRunningAgents.isInteractive(["claude"]))
-    #expect(DarwinRunningAgents.isInteractive(["claude", "--resume", "x"]))
-    #expect(DarwinRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "resume"]))
-    #expect(!DarwinRunningAgents.isInteractive(["codex", "app-server"]))
-    #expect(!DarwinRunningAgents.isInteractive(["claude", "mcp", "serve"]))
-    #expect(!DarwinRunningAgents.isInteractive(["claude", "-p", "hello"]))
-    #expect(!DarwinRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "exec"]))
-    #expect(DarwinRunningAgents.isInteractive(["claude", "fix the exec path"]))
+    #expect(SystemRunningAgents.isInteractive(["claude"]))
+    #expect(SystemRunningAgents.isInteractive(["claude", "--resume", "x"]))
+    #expect(SystemRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "resume"]))
+    #expect(!SystemRunningAgents.isInteractive(["codex", "app-server"]))
+    #expect(!SystemRunningAgents.isInteractive(["claude", "mcp", "serve"]))
+    #expect(!SystemRunningAgents.isInteractive(["claude", "-p", "hello"]))
+    #expect(!SystemRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "exec"]))
+    #expect(SystemRunningAgents.isInteractive(["claude", "fix the exec path"]))
   }
 
   @Test("Reading a conversation leaves its file exactly as it was")
@@ -332,11 +332,55 @@ struct ConversationImportScannerTests {
 
   @Test("A command line is recognised as Claude Code's or Codex's")
   func recognisesAgents() {
-    #expect(DarwinRunningAgents.agent(of: ["/Users/me/.local/bin/claude"]) == "claude-code")
+    #expect(SystemRunningAgents.agent(of: ["/Users/me/.local/bin/claude"]) == "claude-code")
     #expect(
-      DarwinRunningAgents.agent(of: ["node", "/opt/lib/node_modules/@openai/codex/bin/codex.js"])
+      SystemRunningAgents.agent(of: ["node", "/opt/lib/node_modules/@openai/codex/bin/codex.js"])
         == "codex")
-    #expect(DarwinRunningAgents.agent(of: ["/usr/bin/vim", "claude.md"]) == nil)
+    #expect(SystemRunningAgents.agent(of: ["/usr/bin/vim", "claude.md"]) == nil)
+    #if os(Windows)
+      // Windows names a process by the file it runs, `.exe` included.
+      #expect(SystemRunningAgents.agent(of: [#"C:\Users\me\.local\bin\claude.exe"#]) == "claude-code")
+      #expect(SystemRunningAgents.agent(of: [#"C:\tools\Codex.EXE"#]) == "codex")
+    #endif
+  }
+
+  @Test("A conversation running outside Polyvibe is found with its folder")
+  func findsRunningAgent() async throws {
+    // A `claude` that only waits, started by a shell that leaves it at once: its parent is no
+    // longer this process, which would make it one of Polyvibe's own.
+    let folder = root.appendingPathComponent("elsewhere", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let cli = folder.appendingPathComponent("claude")
+    let pidFile = folder.appendingPathComponent("pid")
+    try Data("#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > '\(pidFile.path)'\nwait\n".utf8).write(to: cli)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+    let shell = Process()
+    shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+    shell.arguments = ["-c", "cd '\(folder.path)' && '\(cli.path)' >/dev/null 2>&1 </dev/null &"]
+    try shell.run()
+    shell.waitUntilExit()
+    defer {
+      // The script and its `sleep`.
+      let text = (try? String(contentsOf: pidFile, encoding: .utf8)) ?? ""
+      for pid in text.split(whereSeparator: \.isWhitespace).compactMap({ Int32($0) }) {
+        #if !os(Windows)
+          _ = kill(pid, SIGKILL)
+        #endif
+      }
+    }
+
+    var found: RunningAgent?
+    for _ in 0..<50 where found == nil {
+      found = SystemRunningAgents().runningAgents().first { $0.arguments.contains(cli.path) }
+      if found == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+    }
+
+    let agent = try #require(found)
+    #expect(agent.providerID == "claude-code")
+    // The Mac names the temporary folder through `/private`.
+    #expect(
+      agent.workingDirectory.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        == folder.resolvingSymlinksInPath().path)
   }
 
   @Test("A long text is cut on a word")
