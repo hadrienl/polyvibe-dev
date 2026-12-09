@@ -128,8 +128,8 @@
 
     @Test("A program that writes and leaves at once is read to its last line, every time")
     func shortProgramsKeepTheirLastLine() async throws {
-      // The console draws a frame at a time: closed as soon as the child left, it lost the line a
-      // batch file had just printed, now and then. Twenty in a row, each must keep it.
+      // The console draws a frame at a time, and is closed as soon as the child has left: its last
+      // frame must still bring the line. Twenty in a row, each must keep it.
       for index in 1...20 {
         let session = try PTYTerminalSession.start(
           id: TerminalID(),
