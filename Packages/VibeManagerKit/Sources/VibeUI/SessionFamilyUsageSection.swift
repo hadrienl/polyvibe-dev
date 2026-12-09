@@ -3,24 +3,6 @@ import VibeApplication
 import VibeConversationUI
 import VibeDomain
 
-/// A coordinator's usage together with every session under it (#606): its own children, closed,
-/// done or archived ones included, and theirs in turn.
-struct SessionFamilyUsage: Equatable {
-  struct Child: Identifiable, Equatable {
-    let id: SessionID
-    let name: String
-    /// 1 for the coordinator's own child, 2 for a child's child.
-    let depth: Int
-    /// `nil` while nothing was read for it.
-    let figures: SessionUsage?
-  }
-
-  /// The coordinator's figures and those of every session under it, added up.
-  let total: SessionUsage
-  /// Each session under it, followed by its own.
-  let children: [Child]
-}
-
 /// The line of a coordinator's Usage popover that adds its children (#606): what it and all of
 /// them cost together, opening a menu with each child and its own cost, each one opening the
 /// child's own figures.

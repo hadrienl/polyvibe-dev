@@ -64,6 +64,10 @@ echo "Checking what is handed to macOS to open"
 Scripts/test-check-external-opens.sh
 Scripts/check-external-opens.sh
 
+echo "Checking that the presentation imports no interface framework"
+Scripts/test-check-presentation-imports.sh
+Scripts/check-presentation-imports.sh
+
 echo "Testing the appcast generator"
 swift test --package-path "$repository_root/Packages/ReleaseTools"
 

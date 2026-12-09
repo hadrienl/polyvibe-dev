@@ -3,7 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
-@testable import VibeUI
+@testable import VibePresentation
 
 private let review = PromptTemplate(
   name: "Review", sessionNamePattern: "Review {{url}}", body: "Review {{url}}.\n\n{{focus?}}")

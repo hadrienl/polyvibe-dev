@@ -4,6 +4,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 @Suite("The quotas a phone watches (#630)", .timeLimit(.minutes(1)))

@@ -21,6 +21,7 @@ let package = Package(
     .library(name: "VibeDevices", targets: ["VibeDevices"]),
     .library(name: "VibeConversationUI", targets: ["VibeConversationUI"]),
     .library(name: "VibeAvatar", targets: ["VibeAvatar"]),
+    .library(name: "VibePresentation", targets: ["VibePresentation"]),
     .library(name: "VibeUI", targets: ["VibeUI"]),
     .library(name: "VibeComposition", targets: ["VibeComposition"]),
     .library(name: "VibeUpdates", targets: ["VibeUpdates"]),
@@ -121,11 +122,20 @@ let package = Package(
       dependencies: ["VibeApplication", "VibePersistence"],
       resources: [.copy("Resources/DefaultAvatar.zip")]
     ),
+    // What the windows show and do, without the windows (#492): the models of the interface, shared
+    // by the Mac's views and those of Windows and Linux. Neither SwiftUI nor AppKit: what they did
+    // for a model goes through a port of its own (`Ports/`), answered by each platform's views.
+    .target(
+      name: "VibePresentation",
+      dependencies: ["VibeApplication", "VibeDomain"],
+      resources: [.process("Localizable.xcstrings")]
+    ),
     .target(
       name: "VibeUI",
       dependencies: [
-        "VibeApplication", "VibeBrowser", "VibeDevices", "VibeDomain", "VibeTerminalUI",
-        "VibeConversationUI", .product(name: "CompanionCore", package: "CompanionKit"),
+        "VibeApplication", "VibeBrowser", "VibeDevices", "VibeDomain", "VibePresentation",
+        "VibeTerminalUI", "VibeConversationUI",
+        .product(name: "CompanionCore", package: "CompanionKit"),
       ],
       resources: [.process("Localizable.xcstrings")]
     ),
@@ -158,7 +168,7 @@ let package = Package(
         "VibeDictation", "VibeDomain",
         "VibeEndpoints", "VibeGit", "VibePersistence", "VibeProcess", "VibeTerminal",
         "VibeTerminalUI",
-        "VibeConversationUI", "VibeUI",
+        "VibeConversationUI", "VibePresentation", "VibeUI",
         .product(name: "CompanionCore", package: "CompanionKit"),
       ]
     ),
@@ -282,7 +292,14 @@ let package = Package(
     .testTarget(
       name: "VibeUITests",
       dependencies: [
-        "VibeUI", "VibeApplication", "VibeDomain", "VibeTerminalUI", "VibeLocalizationTesting",
+        "VibeUI", "VibeApplication", "VibeDomain", "VibePresentation", "VibeTerminalUI",
+        "VibeLocalizationTesting",
+      ]
+    ),
+    .testTarget(
+      name: "VibePresentationTests",
+      dependencies: [
+        "VibePresentation", "VibeApplication", "VibeDomain", "VibeLocalizationTesting",
       ]
     ),
   ]
@@ -298,6 +315,7 @@ let package = Package(
     "VibeEndpoints", "vibe-gateway", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
     "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests", "VibeAgentsTests",
     "VibeEndpointsTests", "VibePersistenceTests", "VibeDomainTests", "VibeApplicationTests",
+    "VibePresentation", "VibePresentationTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -349,7 +367,7 @@ let package = Package(
   // translated take the same API from VibeLocalizationCompat, which reads the catalogs that
   // Scripts/compile-xcstrings.py compiles next to the executable.
   let translatedOutsideMac: Set<String> = [
-    "VibeDomain", "VibeApplication", "VibePersistence", "VibeGit", "VibeAgents",
+    "VibeDomain", "VibeApplication", "VibePersistence", "VibeGit", "VibeAgents", "VibePresentation",
   ]
   for target in package.targets where translatedOutsideMac.contains(target.name) {
     target.dependencies.append("VibeLocalizationCompat")

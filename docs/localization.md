@@ -14,8 +14,8 @@ alone. There is no language setting in the application.
 
 Every target whose text reaches the user has its own catalog, `Localizable.xcstrings`, next to its
 sources: `VibeDomain`, `VibeApplication`, `VibePersistence`, `VibeAgents`, `VibeGit`,
-`VibeTerminal`, `VibeTerminalUI` and `VibeUI` in the package, and `App/VibeManagerApp` for the
-menus and alerts of the application. `App/VibeManagerApp/InfoPlist.xcstrings` holds the sentences
+`VibeTerminal`, `VibeTerminalUI`, `VibePresentation` and `VibeUI` in the package, and
+`App/VibeManagerApp` for the menus and alerts of the application. `App/VibeManagerApp/InfoPlist.xcstrings` holds the sentences
 macOS shows on the application's behalf, when it asks for access to a folder.
 
 The key of a string is its English text, as SwiftUI does it. A `comment:` tells the translator what

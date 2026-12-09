@@ -3,7 +3,7 @@ import Testing
 import VibeDomain
 import VibeLocalizationTesting
 
-@testable import VibeUI
+@testable import VibePresentation
 
 @Suite("The usage figures, in English and in French")
 struct UsageLocalizationTests {
@@ -32,8 +32,8 @@ struct UsageLocalizationTests {
       (1_000_000, "1,000,000 starts", "1\u{202F}000\u{202F}000 lancements"),
     ])
   func starts(count: Int, english: String, french: String) {
-    #expect(Localization.string("\(count) starts", module: "VibeUI", in: "en") == english)
-    #expect(Localization.string("\(count) starts", module: "VibeUI", in: "fr") == french)
+    #expect(Localization.string("\(count) starts", module: "VibePresentation", in: "en") == english)
+    #expect(Localization.string("\(count) starts", module: "VibePresentation", in: "fr") == french)
   }
 
   @Test(
@@ -63,9 +63,11 @@ struct UsageLocalizationTests {
   @Test("The token summary reads in French")
   func tokenSummary() {
     let value = "12.3 k"
-    #expect(Localization.string("\(value) in", module: "VibeUI", in: "fr") == "12.3 k en entrée")
     #expect(
-      Localization.string("\(value) cache read", module: "VibeUI", in: "fr")
+      Localization.string("\(value) in", module: "VibePresentation", in: "fr") == "12.3 k en entrée"
+    )
+    #expect(
+      Localization.string("\(value) cache read", module: "VibePresentation", in: "fr")
         == "12.3 k lus en cache")
   }
 }

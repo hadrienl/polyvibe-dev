@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -48,7 +47,7 @@ public final class QuotaModel {
   @ObservationIgnored private let service: AccountQuotaService
   @ObservationIgnored private let defaults: UserDefaults?
   @ObservationIgnored private var reporters: [String: any AgentQuotaReporting] = [:]
-  @ObservationIgnored var isTrackingEnabled: () -> Bool = { true }
+  @ObservationIgnored package var isTrackingEnabled: () -> Bool = { true }
   @ObservationIgnored var recentlyUsed: () -> Set<String> = { [] }
   /// What each popover open watches: its accounts, or every one for `nil`.
   @ObservationIgnored private var watches: [UUID: [String]?] = [:]
@@ -65,15 +64,21 @@ public final class QuotaModel {
   @ObservationIgnored private var backgroundTask: Task<Void, Never>?
   @ObservationIgnored private let watchInterval: Duration
   @ObservationIgnored private let backgroundInterval: Duration
+  /// Whether the application is in front, for the background reading.
+  @ObservationIgnored private let isApplicationActive: @MainActor () -> Bool
 
+  /// `isApplicationActive` tells whether the application is in front: the Mac's views give
+  /// `NSApplication` (`VibeUI`'s initialiser without it).
   public init(
     service: AccountQuotaService = AccountQuotaService(), defaults: UserDefaults? = nil,
-    watchInterval: Duration = .seconds(60), backgroundInterval: Duration = .seconds(600)
+    watchInterval: Duration = .seconds(60), backgroundInterval: Duration = .seconds(600),
+    isApplicationActive: @escaping @MainActor () -> Bool
   ) {
     self.service = service
     self.defaults = defaults
     self.watchInterval = watchInterval
     self.backgroundInterval = backgroundInterval
+    self.isApplicationActive = isApplicationActive
     display = defaults?.string(forKey: Self.displayKey).flatMap(Display.init(rawValue:)) ?? .used
   }
 
@@ -142,13 +147,13 @@ public final class QuotaModel {
 
   /// Whether a sign-in that failed at `date` is still what stands between the account and its
   /// quota (#678): measured since, the account was signed in some other way.
-  func isSignInFailureCurrent(of providerID: String, at date: Date) -> Bool {
+  package func isSignInFailureCurrent(of providerID: String, at date: Date) -> Bool {
     date > measuredAt[providerID] ?? .distantPast
   }
 
   /// The account was signed in again (#678): what was read before is no longer its quota, and it
   /// is asked now.
-  func signedIn(_ providerID: String) async {
+  package func signedIn(_ providerID: String) async {
     guard isTrackingEnabled(), reporters[providerID] != nil else { return }
     let count = signInCounts[providerID, default: 0] + 1
     signInCounts[providerID] = count
@@ -225,7 +230,7 @@ public final class QuotaModel {
       try? await Task.sleep(for: .seconds(5))
       while !Task.isCancelled {
         guard let self else { return }
-        if NSApplication.shared.isActive || !self.followers.isEmpty {
+        if self.isApplicationActive() || !self.followers.isEmpty {
           await self.refreshRecent()
         }
         try? await Task.sleep(for: interval)
