@@ -839,4 +839,10 @@ the instance lock stay out of the build there, by the manifest; the Mac's build 
   Windows, because it measures the whole
   process's memory (`ProcessMetrics.physicalFootprint`). `VibeAgentsTests`' two suites that launch
   through the supervisor run again on Linux; on Windows their stand-ins are `/bin/sh` scripts, and
-  they join `Scripts/ci/windows-skipped-agents-tests.txt` (94 tests, from 89).
+  they join `Scripts/ci/windows-skipped-agents-tests.txt` (95 tests, from 90).
+- **Output in chunks of a read at most:** the reader coalesces what it reads for 16 ms. A Linux
+  pty holds far more than the Mac's, and a shell wrote 264 KB there before the first flush: one
+  chunk, one block of the history, which never drops its last block, so the history held it all
+  against a 64 KB budget (seen once on the Linux runner). The reader now hands what it coalesced
+  over in chunks of 64 KiB at most, on every platform: on the Mac this changes only the size of the
+  chunks of such a burst, and bounds its history as it was meant to be.
