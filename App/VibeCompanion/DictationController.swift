@@ -16,6 +16,9 @@ final class DictationController {
   var problem: CompanionDictation.Problem? { state.problem }
   /// How far the language's model is downloaded, while the dictation waits for it.
   var download: Double? { state.download }
+  /// How loud the microphone hears, from 0 to 1, while it listens: the button shows the voice is
+  /// heard before the first words are recognized.
+  private(set) var level: Float = 0
 
   @ObservationIgnored private var recognition: SpeechRecognition?
   /// The dictation being prepared: cancelled, a download under way stops with it.
@@ -65,6 +68,7 @@ final class DictationController {
       preparation = Task { await start(attempt) }
     case .finish:
       let attempt = state.attempt
+      level = 0
       recognition?.finish()
       Task {
         try? await Task.sleep(for: finishingLimit)
@@ -97,6 +101,10 @@ final class DictationController {
       try recognition.listen(
         hearing: { [weak self] text, isFinal in
           self?.hear(text, isFinal: isFinal, attempt: attempt)
+        },
+        level: { [weak self] level in
+          guard let self, self.state.attempt == attempt else { return }
+          self.level = level
         },
         interrupted: { [weak self] in self?.interrupted(attempt) },
         ended: { [weak self] error in self?.ended(attempt, error: error) })
@@ -134,6 +142,7 @@ final class DictationController {
   }
 
   private func stopRecognition() {
+    level = 0
     recognition?.cancel()
     recognition = nil
     draft = nil
@@ -225,7 +234,7 @@ private final class SpeechRecognition {
     else { throw CompanionDictation.Problem.unsupportedLanguage }
     try await reserve(locale)
     let transcriber = SpeechTranscriber(
-      locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults],
+      locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults],
       attributeOptions: [])
     try await install(transcriber, downloading: downloading)
     guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
@@ -289,10 +298,12 @@ private final class SpeechRecognition {
   /// Opens the microphone and recognizes what it hears.
   /// - Parameters:
   ///   - hearing: each result, volatile or final.
+  ///   - level: how loud the microphone hears, from 0 to 1, about ten times a second.
   ///   - interrupted: the microphone taken away — a call, a headset gone, the audio reconfigured.
   ///   - ended: once the recognition is over, with the error that ended it, if any.
   func listen(
     hearing: @escaping @MainActor (String, Bool) -> Void,
+    level: @escaping @MainActor @Sendable (Float) -> Void,
     interrupted: @escaping @MainActor () -> Void,
     ended: @escaping @MainActor ((any Error)?) -> Void
   ) throws {
@@ -317,7 +328,7 @@ private final class SpeechRecognition {
     self.input = input
     audio.inputNode.installTap(
       onBus: 0, bufferSize: 4_096, format: microphone,
-      block: Self.tap(converting: converter, into: input))
+      block: Self.tap(converting: converter, into: input, level: level))
     audio.prepare()
     do {
       try audio.start()
@@ -437,13 +448,27 @@ private final class SpeechRecognition {
 
   /// The microphone's tap, made outside the main actor: it is called on the audio thread.
   private nonisolated static func tap(
-    converting converter: BufferConverter, into input: AsyncStream<AnalyzerInput>.Continuation
+    converting converter: BufferConverter, into input: AsyncStream<AnalyzerInput>.Continuation,
+    level: @escaping @MainActor @Sendable (Float) -> Void
   ) -> AVAudioNodeTapBlock {
     { buffer, _ in
+      if let loudness = loudness(of: buffer) { Task { @MainActor in level(loudness) } }
       guard let converted = converter.convert(buffer) else { return }
       input.yield(AnalyzerInput(buffer: converted))
     }
   }
+}
+
+/// How loud a buffer of the microphone is, from 0 (silence, -50 dB and below) to 1 (0 dB): its
+/// first channel's root mean square, on a scale of decibels, as the ear hears.
+private nonisolated func loudness(of buffer: AVAudioPCMBuffer) -> Float? {
+  guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
+  let count = Int(buffer.frameLength)
+  var sum: Float = 0
+  for index in 0..<count { sum += samples[index] * samples[index] }
+  let rms = (sum / Float(count)).squareRoot()
+  let decibels = 20 * log10(max(rms, 1e-7))
+  return min(1, max(0, (decibels + 50) / 50))
 }
 
 /// The microphone's buffers in the format the recognition reads. Used on the audio thread alone.

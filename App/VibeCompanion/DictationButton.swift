@@ -10,6 +10,7 @@ struct DictationButton: View {
   @State private var dictation = DictationController()
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.openURL) private var openURL
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     button
@@ -48,9 +49,22 @@ struct DictationButton: View {
     }
     if dictation.phase == .listening {
       button.buttonStyle(.glassProminent).tint(.red)
+        .background { voice }
     } else {
       button.buttonStyle(.glass)
     }
+  }
+
+  /// A halo that swells with the voice the microphone hears, from the moment it opens: the words
+  /// take a moment to be recognized, the listening shows at once. Without motion, it only brightens.
+  private var voice: some View {
+    let level = CGFloat(dictation.level)
+    return Circle()
+      .fill(.red.opacity(0.18 + 0.32 * level))
+      .scaleEffect(reduceMotion ? 1.25 : 1.1 + 0.6 * level)
+      .animation(.easeOut(duration: 0.12), value: dictation.level)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 
   private var label: Text {
