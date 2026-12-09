@@ -676,9 +676,9 @@ dropped into a session is typed for it as for sh.
       on Windows lets a program set.
   - Windows only:
     - `VibeAgentsTests`, the list `Scripts/ci/windows-skipped-agents-tests.txt` with its reasons:
-      90 tests, 89 after #490 and one more with the merge of main (#720, below), from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
+      95 tests, 89 after #490, one more with the merge of main (#720, below) and five with #501, from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
       their folders as Windows does, through `hostPath`, and run; three others ask a login shell and
-      are counted there), `/bin/sh` run for real (22, until the hooks take another form in #505), a
+      are counted there), `/bin/sh` run for real (27 with #501, until the hooks take another form in #505), a
       login shell (7), a file watcher not armed yet (2), a file's index after it is written
       again (1), the PowerShell mock agent (3), another process's folder (1, #720). Outside the list: the followers of appended lines,
       which wait for a source Windows does not arm yet (8), and the aside's answerer, whose CLI is a
