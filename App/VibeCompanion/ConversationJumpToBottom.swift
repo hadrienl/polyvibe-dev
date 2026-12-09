@@ -75,6 +75,10 @@ final class ConversationFollowing {
   /// Bumped when the view should go to the end: a counter, so that twice in a row still moves.
   private(set) var endRequest = EndRequest(count: 0, animated: false)
   @ObservationIgnored private var follower = ConversationScrollFollower()
+  /// A scroll to the end under way, animated: the rows it reveals are measured as it goes, and
+  /// the content grows under it. Brought to the end at once meanwhile, the view would leap there
+  /// instead of scrolling; it is set right once the scroll has landed.
+  @ObservationIgnored private var scrollingToEnd = false
 
   struct EndRequest: Equatable {
     var count: Int
@@ -86,12 +90,12 @@ final class ConversationFollowing {
     let reading = ConversationScrollFollower.Reading(
       contentHeight: geometry.contentSize.height, topInset: geometry.contentInsets.top,
       visibleHeight: geometry.containerSize.height, offset: geometry.contentOffset.y)
-    if follower.read(reading) { requestEnd(animated: false) }
+    if follower.read(reading), !scrollingToEnd { requestEnd(animated: false) }
     publish()
   }
 
   func entriesChanged(previousLast: String?, entries: [String]) {
-    if follower.entriesChanged(previousLast: previousLast, entries: entries) {
+    if follower.entriesChanged(previousLast: previousLast, entries: entries), !scrollingToEnd {
       requestEnd(animated: false)
     }
     publish()
@@ -100,8 +104,20 @@ final class ConversationFollowing {
   /// The button, or a message sent: what the reader wrote is not counted as news.
   func jumpToEnd() {
     follower.jumpedToBottom()
+    scrollingToEnd = true
     requestEnd(animated: true)
     publish()
+  }
+
+  /// The animated scroll to the end landed: what the rows it revealed added below is caught up at
+  /// once, if the view is still followed.
+  func endReached() {
+    scrollingToEnd = false
+    if follower.state.isFollowing, let reading = follower.lastReading,
+      reading.distanceToBottom > 0.5
+    {
+      requestEnd(animated: false)
+    }
   }
 
   func jumpedAway() {

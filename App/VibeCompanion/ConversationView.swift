@@ -185,7 +185,11 @@ struct ConversationView: View {
         // Below the last entry's margin: right at the end, where the anchor follows it again.
         .onChange(of: following.endRequest) { _, request in
           if request.animated {
-            withAnimation { proxy.scrollTo(ConversationEnd.id, anchor: .bottom) }
+            withAnimation {
+              proxy.scrollTo(ConversationEnd.id, anchor: .bottom)
+            } completion: {
+              following.endReached()
+            }
           } else {
             proxy.scrollTo(ConversationEnd.id, anchor: .bottom)
           }
