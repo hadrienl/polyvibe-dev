@@ -714,6 +714,60 @@ on a real Windows 11 machine: « Tout est ok sauf le redimensionnement de fenêt
 peu lent ». SwiftCrossUI with its WinUI backend is kept for Windows. The resize, the one cost left,
 is taken up apart, in a pull request of its own (a paged sidebar or a lazy list).
 
+### The resize, after the go (#491)
+
+The user's video (2 s, a phone filming the screen) shows a live resize on Windows 11: the frame
+follows the mouse while the content is drawn a few times a second at an older size, grey and white
+bands where it has not caught up.
+
+**Causes, from SwiftCrossUI's code (d624dcc) and the measures:**
+
+- **Every layout is forgotten at each commit.** `ViewGraphNode.commit` empties the node's cache, and
+  a node reuses a layout only within one update. Each step of a resize therefore lays out every row
+  of the window again, four passes over the 500 sessions, though a vertical scroll view proposes
+  its content the same size whatever the window's: its width, any height. Upstream design, not a
+  defect of the application; no upstream issue asks to keep layouts across updates.
+- **On GTK, the paned gives the sidebar part of every resize** (`resize-start-child` true by
+  default), so its width, and its rows' layout, changed at each step too. On the Mac and on WinUI
+  (`openPaneLength`) the sidebar keeps its width.
+
+**Fix, in the application, with SwiftCrossUI unmodified:** `LayoutMemo`, a view built only on the
+public `View` requirements (and the `onResize` of SwiftCrossUI's `Backends` SPI), wraps the content
+of the sidebar's and the conversation's scroll views. It keeps the content's layouts by proposal
+from one update to the next, the last eight, and skips its commit when nothing was laid out since
+the last one for the same proposal. It lays the content out again when its `version` changes (the
+session ids; the session, first message shown and message count), when the colour scheme changes,
+or when something inside changes size. The final pass is never answered from a probe's layout: the
+commit then lays the content out for the proposal committed, so SwiftCrossUI's nodes stay where
+its own rules expect them. On GTK the paned now keeps the sidebar's width. A kept layout sees
+neither a new content under the same `version` nor other environment values (font, window scale):
+right for the proof's fixed rows, and a rule to keep if the pattern goes into the product.
+
+Measured in one run, 48377275261, on the same machines, with and without kept layouts
+(`POLYVIBE_PROOF_LAYOUT_MEMO=off`); 500 sessions, conversation paged at 50 messages. The Windows
+runner of this run (AMD EPYC 7763) is slower than those of the runs above: compare within the run.
+
+| Runner, no GPU | Layouts not kept | Layouts kept |
+|---|---|---|
+| Windows, a 10 px step narrower, until the size is reached | 0.77 s | 0.11 s |
+| … of which WinUI handling `WM_SIZE` | 0.63 s | 0.08 s |
+| Windows, a 10 px step lower | 0.77 s | 0.03 s |
+| Windows, rows laid out per step, narrower | 2,000 sessions, 300 messages | 0 sessions, 200 messages |
+| Windows, rows laid out per step, lower | 2,000 sessions, 300 messages | none |
+| Linux X11, a 10 px step narrower | 0.27 s | 0.07 s |
+| Linux X11, a 10 px step lower | 0.25 s | 0.03 s |
+
+Windows: Windows Server 2025 Datacenter, AMD EPYC 7763, « Microsoft Hyper-V Video », 1,024 × 768.
+Linux: GTK 4.14, llvmpipe; under Wayland 0.06 s narrower, 0.03 s lower. The Linux run without kept
+layouts keeps the paned change: before both, a step narrower took 0.9 s on these runners (above).
+A character typed, a session chosen, older messages, a new session: unchanged within the run.
+
+**What is left:** a step narrower still lays the conversation out again, its text wrapping at the
+new width — 0.1 s for 50 messages on the runner, 1.6 s unpaged. Eight proposals are kept: with
+four (run 48372513587), WinUI laid the conversation out again at every step, even lower — its
+scroll bar has a width, so its content is asked more distinct proposals than under GTK.
+Not verified: the real machine, where the user judges a live resize by eye.
+
 ## Core tests required (#490)
 
 Every test target of the core — `VibeDomain`, `VibeApplication`, `VibeProcess`, `VibePersistence`,
