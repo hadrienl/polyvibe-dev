@@ -9,7 +9,7 @@ import VibeDomain
 @Observable
 public final class SessionJournalModel {
   /// One cell per session (#254): reading one session's journal is not told of another's.
-  @ObservationIgnored let journals = ObservedCells<SessionID, SessionJournal>()
+  @ObservationIgnored package let journals = ObservedCells<SessionID, SessionJournal>()
 
   @ObservationIgnored private let monitor: SessionJournalMonitor
   @ObservationIgnored private var updates: Task<Void, Never>?
@@ -17,10 +17,10 @@ public final class SessionJournalModel {
   /// list arriving after a newer one would follow a session just closed again.
   @ObservationIgnored private var tracking: Task<Void, Never>?
   /// Told of every journal that arrives, for Open Quickly's index (#37).
-  @ObservationIgnored var journalDidChange: ((SessionID, SessionJournal) -> Void)?
+  @ObservationIgnored package var journalDidChange: ((SessionID, SessionJournal) -> Void)?
 
   /// Reads the journal of any session, off the main thread: for the index of Open Quickly.
-  var reader: @Sendable (SessionID) async -> SessionJournal? {
+  package var reader: @Sendable (SessionID) async -> SessionJournal? {
     let monitor = monitor
     return { await monitor.journal(for: $0) }
   }
@@ -31,7 +31,7 @@ public final class SessionJournalModel {
 
   // MARK: - Following the monitor
 
-  func start() async {
+  package func start() async {
     guard updates == nil else { return }
     let stream = await monitor.updates()
     updates = Task { [weak self] in
@@ -47,7 +47,7 @@ public final class SessionJournalModel {
 
   /// Hands the monitor a list of sessions, after the lists handed before it. Chained here, on the
   /// main actor, so that the order the lists were made in is the order they arrive in.
-  func track(_ sessions: [WorkSession]) {
+  package func track(_ sessions: [WorkSession]) {
     let previous = tracking
     tracking = Task { [monitor] in
       await previous?.value
@@ -55,17 +55,17 @@ public final class SessionJournalModel {
     }
   }
 
-  func refresh() async {
+  package func refresh() async {
     await monitor.refresh()
   }
 
-  func stop() async {
+  package func stop() async {
     updates?.cancel()
     updates = nil
     await monitor.stop()
   }
 
-  func journal(for id: SessionID) -> SessionJournal? {
+  package func journal(for id: SessionID) -> SessionJournal? {
     journals.value(for: id)
   }
 }

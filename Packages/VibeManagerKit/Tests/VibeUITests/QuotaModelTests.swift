@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 import os
 
+@testable import VibePresentation
 @testable import VibeUI
 
 @Suite("Quotas: the gauge, the words and the accounts")

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -22,7 +21,7 @@ public final class UsageModel {
   }
   public private(set) var report = UsageReport()
   /// Only one folder popover is presented. A closed popover watches no transcripts.
-  var presentedFolder: SessionFolderKey? {
+  package var presentedFolder: SessionFolderKey? {
     didSet {
       guard presentedFolder != oldValue else { return }
       folderGeneration += 1
@@ -32,15 +31,15 @@ public final class UsageModel {
       if presentedFolder != nil { ensureWatching() } else { stopIfUnwatched() }
     }
   }
-  private(set) var folderUsage: UsageOverview.Folder?
-  private(set) var folderMembership: ProjectUsageMembership?
+  package private(set) var folderUsage: UsageOverview.Folder?
+  package private(set) var folderMembership: ProjectUsageMembership?
   private var folderSessions: [WorkSession] = []
   private var folderGeneration = 0
   private var computationGeneration = 0
   private var refreshPending = false
   @ObservationIgnored private var refreshTask: Task<Void, Never>?
   @ObservationIgnored private var pricingTask: Task<Void, Never>?
-  private(set) var hasTrackingGaps = false
+  package private(set) var hasTrackingGaps = false
   /// The whole usage of each session, for its status bar.
   public private(set) var sessionUsage: [SessionID: SessionUsage] = [:]
   /// A coordinator's whole usage with every session under it, for the coordinators shown that
@@ -91,12 +90,17 @@ public final class UsageModel {
   private var sessionWatchers: [SessionID: Int] = [:]
   private var watchTask: Task<Void, Never>?
   private var recomputeTask: Task<Void, Never>?
-  private var sleepObserver: SleepObserver?
+  /// Tells the recorder when the computer sleeps and wakes: kept for as long as the model.
+  private var sleepObserver: AnyObject?
   private let refreshInterval: Duration
 
+  /// `observingSleep` tells the recorder when the computer sleeps and wakes, for as long as what
+  /// it returns is kept: the Mac's views give `NSWorkspace`'s notifications (`VibeUI`'s
+  /// initialiser without it).
   public init(
     service: UsageService, refreshInterval: Duration = .seconds(30),
-    quotas: QuotaModel = QuotaModel(), defaults: UserDefaults? = nil
+    quotas: QuotaModel, defaults: UserDefaults? = nil,
+    observingSleep: (UsageRecorder) -> AnyObject?
   ) {
     self.service = service
     self.refreshInterval = refreshInterval
@@ -106,7 +110,7 @@ public final class UsageModel {
       defaults?.string(forKey: Self.currencyKey).flatMap {
         CostCurrency.codes.contains($0) ? $0 : nil
       } ?? CostCurrency.defaultCode()
-    sleepObserver = SleepObserver(recorder: service.recorder)
+    sleepObserver = observingSleep(service.recorder)
     quotas.isTrackingEnabled = { [weak self] in self?.isTrackingEnabled ?? false }
   }
 
@@ -265,7 +269,7 @@ public final class UsageModel {
   }
 
   /// Session metadata can change while a folder is open. Do not retain its previous attribution.
-  func folderSessionsChanged() {
+  package func folderSessionsChanged() {
     guard presentedFolder != nil else { return }
     folderGeneration += 1
     folderUsage = nil
@@ -295,7 +299,7 @@ public final class UsageModel {
 
   /// The context of a session read now, on screen or not: for a coordinator the application may
   /// compact (#690). `nil` while tracking is off.
-  func currentContext(of session: WorkSession) async -> ContextWindowUsage? {
+  package func currentContext(of session: WorkSession) async -> ContextWindowUsage? {
     await service.contextWindow(for: session)
   }
 
@@ -393,7 +397,7 @@ public final class UsageModel {
 
   /// A coordinator's figures with every session under it, and each one's own (#606): `nil`
   /// while it has no children, or nothing was read for them yet.
-  func family(of id: SessionID) -> SessionFamilyUsage? {
+  package func family(of id: SessionID) -> SessionFamilyUsage? {
     families[id]
   }
 
@@ -446,26 +450,5 @@ public final class UsageModel {
       return .notReportedByAgent
     }
     return contextWindows[session.id] == nil ? .noResponseYet : nil
-  }
-}
-
-/// Tells the recorder when the Mac sleeps and wakes: the time between is not running time.
-private final class SleepObserver: @unchecked Sendable {
-  private var tokens: [NSObjectProtocol] = []
-
-  init(recorder: UsageRecorder) {
-    let center = NSWorkspace.shared.notificationCenter
-    tokens.append(
-      center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) {
-        _ in Task { await recorder.systemWillSleep() }
-      })
-    tokens.append(
-      center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) {
-        _ in Task { await recorder.systemDidWake() }
-      })
-  }
-
-  deinit {
-    for token in tokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
   }
 }

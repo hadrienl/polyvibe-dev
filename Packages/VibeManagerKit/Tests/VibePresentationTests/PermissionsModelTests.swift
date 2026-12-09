@@ -3,7 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
-@testable import VibeUI
+@testable import VibePresentation
 
 @MainActor
 @Suite("The one-time file access step")

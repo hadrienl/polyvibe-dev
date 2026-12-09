@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import SwiftUI
 import VibeApplication
 import VibeDomain
 
@@ -14,10 +13,18 @@ public final class SessionAppearancePaletteModel {
   public private(set) var palette: SessionAppearancePalette
   @ObservationIgnored private let store: any SessionAppearancePaletteStore
   /// Told of every change, so that the drafts already open offer the lists as they now are.
-  @ObservationIgnored var changed: ((SessionAppearancePalette) -> Void)?
+  @ObservationIgnored package var changed: ((SessionAppearancePalette) -> Void)?
+  /// Whether the system can draw a symbol of that name.
+  @ObservationIgnored private let isDrawable: @MainActor (String) -> Bool
 
-  public init(store: any SessionAppearancePaletteStore = InMemorySessionAppearancePaletteStore()) {
+  /// `isDrawable` tells whether the system can draw a symbol: the Mac's views give the SF Symbols
+  /// of this Mac (`VibeUI`'s initialiser without it).
+  public init(
+    store: any SessionAppearancePaletteStore = InMemorySessionAppearancePaletteStore(),
+    isDrawable: @escaping @MainActor (String) -> Bool
+  ) {
     self.store = store
+    self.isDrawable = isDrawable
     palette = store.palette ?? .default
   }
 
@@ -25,7 +32,7 @@ public final class SessionAppearancePaletteModel {
   /// cannot draw — added on a later macOS, they would be an empty badge (ADR 0035). They stay in
   /// the lists, and the Settings still show them.
   public var offered: SessionAppearancePalette {
-    palette.keepingSymbols(where: SymbolCatalog.isDrawable)
+    palette.keepingSymbols(where: isDrawable)
   }
 
   /// Applies `change` to the palette and keeps it.
@@ -44,9 +51,4 @@ public final class SessionAppearancePaletteModel {
     store.palette = nil
     changed?(offered)
   }
-}
-
-extension EnvironmentValues {
-  /// The lists the pickers offer, for the views that are not handed a model (the templates).
-  @Entry public var sessionAppearancePalette: SessionAppearancePalette = .default
 }

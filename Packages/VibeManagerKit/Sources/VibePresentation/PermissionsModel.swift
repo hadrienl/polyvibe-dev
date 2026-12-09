@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -37,10 +36,10 @@ public final class PermissionsModel {
 
   /// Resumes the sessions "Restart Now" stopped, as a clean quit's next launch would. Given by the
   /// workspace, which owns the restoration and its banner.
-  var resumeSessions: (@MainActor (SessionRestoreIntent) async -> Void)?
+  package var resumeSessions: (@MainActor (SessionRestoreIntent) async -> Void)?
   /// Whether the workspace is resuming sessions. "Restart Now" waits for it: its own resume would
   /// call off that queue, and the sessions it had not reached yet would never come back.
-  var isRestoringSessions: (@MainActor () -> Bool)?
+  package var isRestoringSessions: (@MainActor () -> Bool)?
 
   /// Whether "Restart Now" can be asked for now.
   public var canRestartNow: Bool {
@@ -63,8 +62,9 @@ public final class PermissionsModel {
     gate: FullDiskAccessGate,
     control: (any AgentRunnerControl)? = nil,
     restartHost: RestartAgentHost? = nil,
-    // Opens outside: the constant address of System Settings' Full Disk Access.
-    openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
+    /// Opens the address of System Settings' Full Disk Access: the Mac's views give `NSWorkspace`
+    /// (`VibeUI`'s initialiser without it).
+    openURL: @escaping @MainActor (URL) -> Void,
     now: @escaping @MainActor () -> Date = Date.init
   ) {
     self.now = now

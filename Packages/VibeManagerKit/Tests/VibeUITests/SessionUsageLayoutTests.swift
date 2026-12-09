@@ -5,6 +5,7 @@ import VibeDomain
 import VibeLocalizationTesting
 
 @testable import VibeApplication
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The popover of the status bar's Usage button (#574), at its width: nothing cut (#130).

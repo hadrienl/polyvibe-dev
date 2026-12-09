@@ -750,6 +750,16 @@ jobs of both workflows. The Mac's views use the same models as before.
   mobile companion, templates, quota resume, updates, worktrees, and the wording of usage. The
   ticket's ports (`Clipboard`, `SystemOpening`, `Beeper`) come with the first model that needs one:
   none of these does.
+- **Second group:** the models whose AppKit was one call — the Full Disk Access step (System
+  Settings opened), quotas (whether the application is in front), usage (sleep and wake), the
+  appearance palette (whether this Mac draws a symbol) — and the journal with its observed cells.
+  Each takes that call as a parameter of its initialiser; `VibeUI` adds the initialiser the Mac
+  always called, which passes AppKit's (`AppKitPresentation.swift`), so that the composition and
+  the tests call it unchanged. Windows and Linux will pass theirs (#493). A piece of SwiftUI in a
+  model's file (the palette's environment entry) and a model's value in a view's file
+  (`SessionFamilyUsage`) change file.
+  These single calls are closures, not the ticket's ports: `Clipboard`, `SystemOpening` and
+  `Beeper` are shared by several models (notes, terminal, `AppModel`) and arrive with them.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
   `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
