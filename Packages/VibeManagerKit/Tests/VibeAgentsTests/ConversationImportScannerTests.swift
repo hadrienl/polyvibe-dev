@@ -375,10 +375,14 @@ struct ConversationImportScannerTests {
     }
 
     // Bounded generously: the other tests run beside this one, and Linux took 4.7 s under them.
+    // The script's numbers are awaited too, so that it is never left running.
     var found: RunningAgent?
-    for _ in 0..<300 where found == nil {
+    var written: Bool {
+      ((try? String(contentsOf: pidFile, encoding: .utf8)) ?? "").contains(" ")
+    }
+    for _ in 0..<300 where found == nil || !written {
       found = SystemRunningAgents().runningAgents().first { $0.arguments.contains(cli.path) }
-      if found == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+      if found == nil || !written { try await Task.sleep(nanoseconds: 100_000_000) }
     }
 
     let agent = try #require(found)

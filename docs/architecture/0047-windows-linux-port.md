@@ -676,11 +676,11 @@ dropped into a session is typed for it as for sh.
       on Windows lets a program set.
   - Windows only:
     - `VibeAgentsTests`, the list `Scripts/ci/windows-skipped-agents-tests.txt` with its reasons:
-      89 tests, from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
+      90 tests, 89 after #490 and one more with the merge of main (#720, below), from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
       their folders as Windows does, through `hostPath`, and run; three others ask a login shell and
       are counted there), `/bin/sh` run for real (22, until the hooks take another form in #505), a
       login shell (7), a file watcher not armed yet (2), a file's index after it is written
-      again (1), the PowerShell mock agent (3). Outside the list: the followers of appended lines,
+      again (1), the PowerShell mock agent (3), another process's folder (1, #720). Outside the list: the followers of appended lines,
       which wait for a source Windows does not arm yet (8), and the aside's answerer, whose CLI is a
       `/bin/sh` script (5).
     - `VibeProcessTests`: the POSIX suites, replaced by `WindowsProcessTests`; a signal, a
@@ -713,15 +713,18 @@ Codex processes running outside Polyvibe asked the Mac's kernel (`proc_listallpi
   agents by their ancestry (`ProcessAncestry`). Only the reading of the processes differs.
   - **Mac:** unchanged.
   - **Linux:** the numbered folders of `/proc`, the arguments from `/proc/<pid>/cmdline`
-    (`ProcessArguments`), the folder from the link `/proc/<pid>/cwd`, which only the process's owner
-    may follow, as `proc_pidinfo` answers only for one's own processes on the Mac.
+    (`ProcessArguments`), the folder from the link `/proc/<pid>/cwd`, which the kernel lets only
+    the process's owner follow (its ptrace check), as `proc_pidinfo` answers only for one's own
+    processes on the Mac; a folder since removed, which the link names with ` (deleted)`, is none.
   - **Windows:** a process's arguments and its folder live in that process's own memory; reading
     them would mean reading that memory (`NtQueryInformationProcess`, then `ReadProcessMemory`),
     which this list does not do. The processes come from a Toolhelp snapshot, and those whose file
     is `claude.exe` or `codex.exe` are known by their full path (`QueryFullProcessImageNameW`), with
     no folder: `nil`, the honest answer. Without arguments nor folder, no conversation is marked open
     elsewhere on Windows; a headless `codex app-server` cannot be told from a conversation either,
-    which changes nothing for the same reason. `agent(of:)` ignores the case and drops the `.exe` there, on Windows only.
+    which changes nothing for the same reason. On Windows only, `agent(of:)` ignores the case and
+    drops the `.exe`, and an ancestor's path is compared with Polyvibe's without regard to case or
+    slashes.
 - **Tests:** a test starts a `claude` that only waits, orphaned so that it is not one of the test's
   own, and finds it with its folder: on the Mac and Linux. Skipped on Windows, where the folder is
   not read (`Scripts/ci/windows-skipped-agents-tests.txt`, 90 tests from now on). The other tests

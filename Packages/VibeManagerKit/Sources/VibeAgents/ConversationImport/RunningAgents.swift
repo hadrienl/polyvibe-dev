@@ -41,7 +41,7 @@ public struct SystemRunningAgents: RunningAgentListing {
 
   public func runningAgents() -> [RunningAgent] {
     let own = pid_t(ProcessInfo.processInfo.processIdentifier)
-    let bundle = Bundle.main.bundlePath
+    let bundle = Self.comparable(Bundle.main.bundlePath)
     let commandLine = Self.commandLines()
     var result: [RunningAgent] = []
     for pid in Self.allProcessIdentifiers() where pid != own {
@@ -51,7 +51,8 @@ public struct SystemRunningAgents: RunningAgentListing {
       let ancestors = ProcessAncestry.lineage(of: pid).dropFirst()
       let isOwn = ancestors.contains { ancestor in
         ancestor.processIdentifier == own
-          || (commandLine(ancestor.processIdentifier)?.first?.hasPrefix(bundle) ?? false)
+          || (commandLine(ancestor.processIdentifier)?.first.map(Self.comparable)?.hasPrefix(bundle)
+            ?? false)
       }
       guard !isOwn else { continue }
       // The native CLI a Node wrapper started is the same conversation: counted once.
@@ -104,6 +105,16 @@ public struct SystemRunningAgents: RunningAgentListing {
       return lowered.hasSuffix(".exe") ? String(lowered.dropLast(4)) : lowered
     #else
       return name
+    #endif
+  }
+
+  /// A path as it is compared. On Windows, whose paths ignore case and take either slash, in lower
+  /// case with backslashes.
+  static func comparable(_ path: String) -> String {
+    #if os(Windows)
+      return path.lowercased().replacingOccurrences(of: "/", with: "\\")
+    #else
+      return path
     #endif
   }
 
@@ -184,7 +195,8 @@ public struct SystemRunningAgents: RunningAgentListing {
       guard length > 0 else { return nil }
       let path = String(
         decoding: buffer.prefix(length).map { UInt8(bitPattern: $0) }, as: UTF8.self)
-      return path.hasPrefix("/") ? path : nil
+      // A folder since removed reads `/path (deleted)`: it is no folder any more.
+      return path.hasPrefix("/") && !path.hasSuffix(" (deleted)") ? path : nil
     }
   #endif
 }
