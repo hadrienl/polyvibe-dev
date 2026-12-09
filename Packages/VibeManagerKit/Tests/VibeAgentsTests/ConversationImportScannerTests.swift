@@ -374,8 +374,9 @@ struct ConversationImportScannerTests {
       }
     }
 
+    // Bounded generously: the other tests run beside this one, and Linux took 4.7 s under them.
     var found: RunningAgent?
-    for _ in 0..<50 where found == nil {
+    for _ in 0..<300 where found == nil {
       found = SystemRunningAgents().runningAgents().first { $0.arguments.contains(cli.path) }
       if found == nil { try await Task.sleep(nanoseconds: 100_000_000) }
     }
