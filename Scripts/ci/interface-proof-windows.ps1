@@ -148,11 +148,11 @@ Set-AppTheme $true
 $env:POLYVIBE_PROOF_PAGE_SIZE = 'all'
 Measure-Run 'windows-all-messages'
 Remove-Item Env:POLYVIBE_PROOF_PAGE_SIZE
-# Paged, with 50 sessions rather than 500: what the sidebar's rows cost at each resize, which lays
-# them all out again.
-$env:POLYVIBE_PROOF_SESSIONS = '50'
-Measure-Run 'windows-50-sessions'
-Remove-Item Env:POLYVIBE_PROOF_SESSIONS
+# Paged, with the sidebar's and the conversation's layouts laid out again at every update, as
+# before LayoutMemo: what keeping them saves at each resize, on the same machine.
+$env:POLYVIBE_PROOF_LAYOUT_MEMO = 'off'
+Measure-Run 'windows-layouts-not-kept'
+Remove-Item Env:POLYVIBE_PROOF_LAYOUT_MEMO
 Invoke-AutomationWalk
 
 if ($script:failed) { exit 1 }

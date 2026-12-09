@@ -75,6 +75,8 @@ final class ProofRun {
   /// How many session and message rows SwiftCrossUI has laid out (computed their body) so far.
   static var sessionRowsLaidOut = 0
   static var messageRowsLaidOut = 0
+  /// How many layouts `LayoutMemo` gave back without laying its content out.
+  static var memoHits = 0
 
   private var pending: [InteractionKind: ContinuousClock.Instant] = [:]
   private var rowsAtStart: [InteractionKind: (sessions: Int, messages: Int)] = [:]
@@ -367,6 +369,8 @@ final class ProofRun {
       "content": [
         "sessions": ProofContent.sessionCount, "messages": ProofContent.messageCount,
         "conversation": ProofContent.pagingDescription,
+        "layoutsKept": ProofContent.layoutMemo,
+        "layoutsGivenBackWithoutLayingOut": Self.memoHits,
       ],
       "frames": frameCounts.report,
       "defaultWindowSize": "\(ProofLayout.defaultSize.width)x\(ProofLayout.defaultSize.height)",
@@ -519,6 +523,8 @@ private final class ProofDriver: @unchecked Sendable {
     report["resize"] = resize(sizes, settle: 0.3)
     proofLog("resize step by step")
     report["resizeSteps"] = resizeSteps()
+    proofLog("resize steps, heightwise")
+    report["resizeStepsHeightwise"] = resizeSteps(heightwise: true)
     // After the resizes, which are thus measured with 50 messages laid out.
     if onMain({ self.run.loadEarlierMessages != nil }).value {
       proofLog("earlier messages")
@@ -643,9 +649,15 @@ private final class ProofDriver: @unchecked Sendable {
 
   /// The window narrowed ten pixels at a time, ten times, as a person drags its edge: each step's
   /// time until the window has its size, laid out.
-  private func resizeSteps() -> [String: Any] {
+  /// Ten steps of 10 px, narrower (the detail's width changes, the sidebar's not) or, with
+  /// `heightwise`, lower (no width changes).
+  private func resizeSteps(heightwise: Bool = false) -> [String: Any] {
     let base = (width: 1_000, height: 700)
-    let steps = (0...10).map { (width: base.width - 10 * $0, height: base.height) }
+    let steps = (0...10).map {
+      heightwise
+        ? (width: base.width, height: base.height - 10 * $0)
+        : (width: base.width - 10 * $0, height: base.height)
+    }
     let results = resize(steps, settle: 0.05)
     // The first step only brings the window to its starting size.
     let times = results.dropFirst().compactMap { $0["msUntilSize"] as? Double }
@@ -658,6 +670,9 @@ private final class ProofDriver: @unchecked Sendable {
     sizes.map { size in
       proofLog("resize to \(size.width)x\(size.height)")
       let before = onMain { self.run.windowSize }.value
+      let rowsBefore = onMain {
+        (ProofRun.sessionRowsLaidOut, ProofRun.messageRowsLaidOut, ProofRun.memoHits)
+      }.value
       let start = onMain { self.run.now }.value
       _ = onMain { self.run.resize(width: size.width, height: size.height) }
       var latencies: [Double] = []
@@ -682,7 +697,14 @@ private final class ProofDriver: @unchecked Sendable {
       let end = onMain { self.run.now }.value
       let intervals = onMain { self.run.frameIntervals(from: start, to: end) }.value
       let finalSize = onMain { self.run.windowSize }.value
+      let rowsAfter = onMain {
+        (ProofRun.sessionRowsLaidOut, ProofRun.messageRowsLaidOut, ProofRun.memoHits)
+      }.value
       return [
+        "rowsLaidOut": [
+          "sessions": rowsAfter.0 - rowsBefore.0, "messages": rowsAfter.1 - rowsBefore.1,
+        ],
+        "layoutsGivenBack": rowsAfter.2 - rowsBefore.2,
         "asked": "\(size.width)x\(size.height)",
         "reached": reached,
         "got": "\(finalSize.width)x\(finalSize.height)",

@@ -17,6 +17,11 @@ enum ProofContent {
     return size
   }()
 
+  /// Whether the sidebar's and the conversation's layouts are kept from one update to the next
+  /// (`LayoutMemo`): `POLYVIBE_PROOF_LAYOUT_MEMO=off` lays them out at every update, as before, to
+  /// compare.
+  static let layoutMemo = ProcessInfo.processInfo.environment["POLYVIBE_PROOF_LAYOUT_MEMO"] != "off"
+
   /// How the conversation is shown, for the measures.
   static var pagingDescription: String {
     pageSize.map { "the last \($0) messages, \($0) more at each request" }

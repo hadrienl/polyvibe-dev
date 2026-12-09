@@ -58,7 +58,11 @@ private struct SessionSidebar: View {
   /// would be every row's.
   var body: some View {
     ScrollView {
-      List(sessions.all, selection: selectionBinding, rowContent: SessionRow.init)
+      // Proposed its width and any height, whatever the window's size: laid out again only when
+      // the sessions change, not at each step of a resize.
+      LayoutMemo(version: sessions.all.map(\.id)) {
+        List(sessions.all, selection: selectionBinding, rowContent: SessionRow.init)
+      }
     }
     .frame(minWidth: Double(ProofLayout.sidebarWidth))
     .inspect(.afterUpdate) { _ in ProofRun.shared.committed(.newSession) }
@@ -166,17 +170,22 @@ private struct ConversationView: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 12) {
-        if selection.hasEarlierMessages {
-          HStack {
-            Spacer()
-            Button("Messages précédents") { loadEarlier() }
-            Spacer()
+      // Laid out again when the conversation or its width changes, not when only its height does.
+      LayoutMemo(version: [
+        selection.session?.id ?? -1, selection.firstShown, selection.messageCount,
+      ]) {
+        VStack(alignment: .leading, spacing: 12) {
+          if selection.hasEarlierMessages {
+            HStack {
+              Spacer()
+              Button("Messages précédents") { loadEarlier() }
+              Spacer()
+            }
           }
+          ForEach(selection.shownMessages, MessageRow.init)
         }
-        ForEach(selection.shownMessages, MessageRow.init)
+        .padding(16)
       }
-      .padding(16)
     }
     .inspect(.onCreate) { scrollView in
       ProofRun.shared.attach(scrollView: scrollView)

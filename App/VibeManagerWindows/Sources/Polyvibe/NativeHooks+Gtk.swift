@@ -153,9 +153,34 @@
         GConnectFlags(0))
     }
 
-    /// Nothing on GTK: GtkBackend's paned takes the sidebar's width before the first layout.
-    static func prepareSplitView(_: Gtk.Widget) {
-      // The first image is laid out at the width it shows.
+    /// GtkBackend's paned takes the sidebar's width before the first layout, but gives it part of
+    /// every resize (`resize-start-child` is true by default): the sidebar keeps its width, as on
+    /// the Mac and on WinUI, and a resize no longer lays its rows out again (#491).
+    static func prepareSplitView(_ element: Gtk.Widget) {
+      guard let paned = firstPaned(in: element.widgetPointer, depth: 4) else {
+        splitViewPreparation = "no GtkPaned found"
+        return
+      }
+      gtk_paned_set_resize_start_child(OpaquePointer(paned), 0)
+      splitViewPreparation = "GtkPaned resize-start-child set to false"
+    }
+
+    private(set) static var splitViewPreparation = "not tried"
+
+    private static func firstPaned(
+      in widget: UnsafeMutablePointer<GtkWidget>, depth: Int
+    ) -> UnsafeMutablePointer<GtkWidget>? {
+      let isPaned = widget.withMemoryRebound(to: GTypeInstance.self, capacity: 1) {
+        g_type_check_instance_is_a($0, gtk_paned_get_type()) != 0
+      }
+      if isPaned { return widget }
+      guard depth > 0 else { return nil }
+      var child = gtk_widget_get_first_child(widget)
+      while let current = child {
+        if let found = firstPaned(in: current, depth: depth - 1) { return found }
+        child = gtk_widget_get_next_sibling(current)
+      }
+      return nil
     }
 
     /// Opens the measures' folder in the file manager, through GIO: the application starts no
@@ -207,6 +232,7 @@
         "processorCount": ProcessInfo.processInfo.activeProcessorCount,
         "memoryGiB": Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824,
         "backend": "GtkBackend",
+        "splitView": splitViewPreparation,
         "swiftCrossUI": ProofBuild.swiftCrossUICommit,
         "os": osRelease() ?? ProcessInfo.processInfo.operatingSystemVersionString,
         "gtk": "\(gtk_get_major_version()).\(gtk_get_minor_version()).\(gtk_get_micro_version())",
