@@ -7,11 +7,6 @@ import Foundation
   import Glibc
 #endif
 
-enum TerminalReadEvent: Sendable {
-  case bytes([UInt8])
-  case endOfFile
-}
-
 // Reads the pseudo terminal master off the main actor, coalesces bursts into window-sized
 // chunks and applies back pressure by suspending the read source rather than growing a buffer.
 final class TerminalOutputReader: @unchecked Sendable {
