@@ -172,10 +172,12 @@ final class LayoutMemoChildren: ViewGraphNodeChildren {
         forward(size)
       })
     ProofRun.memoLayouts += 1
-    // The last few proposals only: a long drag would keep one tree per width otherwise.
+    // The last few proposals only: a long drag would keep one tree per width otherwise. One update
+    // asks up to five (the stacks' least and greatest, the scroll view's probe and its final one,
+    // less the scroll bar on WinUI): fewer kept would throw each away before it is asked again.
     proposals.removeAll { $0 == proposal }
     proposals.append(proposal)
-    if proposals.count > 4 { layouts[proposals.removeFirst()] = nil }
+    if proposals.count > 8 { layouts[proposals.removeFirst()] = nil }
     layouts[proposal] = result
     contentProposal = proposal
     laidOutForLastAsk = true
