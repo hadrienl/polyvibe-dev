@@ -304,11 +304,13 @@ struct ConversationImportScannerTests {
   func interactive() {
     #expect(SystemRunningAgents.isInteractive(["claude"]))
     #expect(SystemRunningAgents.isInteractive(["claude", "--resume", "x"]))
-    #expect(SystemRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "resume"]))
+    #expect(
+      SystemRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "resume"]))
     #expect(!SystemRunningAgents.isInteractive(["codex", "app-server"]))
     #expect(!SystemRunningAgents.isInteractive(["claude", "mcp", "serve"]))
     #expect(!SystemRunningAgents.isInteractive(["claude", "-p", "hello"]))
-    #expect(!SystemRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "exec"]))
+    #expect(
+      !SystemRunningAgents.isInteractive(["node", "/lib/@openai/codex/bin/codex.js", "exec"]))
     #expect(SystemRunningAgents.isInteractive(["claude", "fix the exec path"]))
   }
 
@@ -339,7 +341,8 @@ struct ConversationImportScannerTests {
     #expect(SystemRunningAgents.agent(of: ["/usr/bin/vim", "claude.md"]) == nil)
     #if os(Windows)
       // Windows names a process by the file it runs, `.exe` included.
-      #expect(SystemRunningAgents.agent(of: [#"C:\Users\me\.local\bin\claude.exe"#]) == "claude-code")
+      #expect(
+        SystemRunningAgents.agent(of: [#"C:\Users\me\.local\bin\claude.exe"#]) == "claude-code")
       #expect(SystemRunningAgents.agent(of: [#"C:\tools\Codex.EXE"#]) == "codex")
     #endif
   }
@@ -352,13 +355,15 @@ struct ConversationImportScannerTests {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let cli = folder.appendingPathComponent("claude")
     let pidFile = folder.appendingPathComponent("pid")
-    try Data("#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > '\(pidFile.path)'\nwait\n".utf8).write(to: cli)
+    try Data("#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > '\(pidFile.path)'\nwait\n".utf8).write(
+      to: cli)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
     let shell = Process()
     shell.executableURL = URL(fileURLWithPath: "/bin/sh")
     shell.arguments = ["-c", "cd '\(folder.path)' && '\(cli.path)' >/dev/null 2>&1 </dev/null &"]
+    // Not waited for: outside Apple's platforms, Foundation learns that a child ended when a socket
+    // it gave it closes, and the `claude` left behind holds it until it is killed below.
     try shell.run()
-    shell.waitUntilExit()
     defer {
       // The script and its `sleep`.
       let text = (try? String(contentsOf: pidFile, encoding: .utf8)) ?? ""

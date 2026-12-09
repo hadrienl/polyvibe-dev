@@ -129,19 +129,18 @@ public struct SystemRunningAgents: RunningAgentListing {
       return path.isEmpty ? nil : path
     }
   #elseif os(Windows)
-    /// The file each process runs, from one Toolhelp snapshot: its full path when Windows gives it
-    /// to this user, its name otherwise. Its arguments are not read.
+    /// The file a process runs: its full path when Windows gives it to this user, the name a
+    /// Toolhelp snapshot gives otherwise. Its arguments are not read.
     static func commandLines() -> (pid_t) -> [String]? {
       let probe = SystemProcessLivenessProbe()
-      var files: [pid_t: String] = [:]
-      for (pid, name) in processSnapshot() {
-        files[pid] = probe.imagePath(of: pid) ?? name
-      }
-      return { pid in files[pid].map { [$0] } }
+      let names = Dictionary(
+        processSnapshot().map { ($0.pid, $0.name) }, uniquingKeysWith: { first, _ in first })
+      return { pid in (probe.imagePath(of: pid) ?? names[pid]).map { [$0] } }
     }
 
+    /// The processes whose file is Claude Code's or Codex's: only they are asked their path.
     static func allProcessIdentifiers() -> [pid_t] {
-      processSnapshot().map(\.pid)
+      processSnapshot().filter { agent(of: [$0.name]) != nil }.map(\.pid)
     }
 
     /// Every process and the name of the file it runs, in a Toolhelp snapshot.
@@ -180,7 +179,8 @@ public struct SystemRunningAgents: RunningAgentListing {
       var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
       let length = readlink("/proc/\(pid)/cwd", &buffer, buffer.count - 1)
       guard length > 0 else { return nil }
-      let path = String(decoding: buffer.prefix(length).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+      let path = String(
+        decoding: buffer.prefix(length).map { UInt8(bitPattern: $0) }, as: UTF8.self)
       return path.hasPrefix("/") ? path : nil
     }
   #endif

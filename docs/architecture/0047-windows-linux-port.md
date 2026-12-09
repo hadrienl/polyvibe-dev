@@ -700,3 +700,29 @@ dropped into a session is typed for it as for sh.
     - `VibePersistenceTests`: a store made unreadable by its mode, which no mode does there (1).
   - Linux only: none beyond the above. `VibePersistenceTests` and `VibeGitTests` run as a user who
     is not root, so that a mode refuses them.
+
+## Merging main (#720)
+
+`main` brought the import of conversations (#693, ADR 0052), whose list of the Claude Code and
+Codex processes running outside Polyvibe asked the Mac's kernel (`proc_listallpids`,
+`proc_pidinfo`): `VibeAgents` no longer built outside the Mac.
+
+- **The list of running agents:** `DarwinRunningAgents` is now `SystemRunningAgents`. Which CLI a
+  command line runs (`agent(of:)`) and whether it is a conversation someone types in
+  (`isInteractive`) are shared by the three platforms, as is the rule that leaves out Polyvibe's own
+  agents by their ancestry (`ProcessAncestry`). Only the reading of the processes differs.
+  - **Mac:** unchanged.
+  - **Linux:** the numbered folders of `/proc`, the arguments from `/proc/<pid>/cmdline`
+    (`ProcessArguments`), the folder from the link `/proc/<pid>/cwd`, which only the process's owner
+    may follow, as `proc_pidinfo` answers only for one's own processes on the Mac.
+  - **Windows:** a process's arguments and its folder live in that process's own memory; reading
+    them would mean reading that memory (`NtQueryInformationProcess`, then `ReadProcessMemory`),
+    which this list does not do. The processes come from a Toolhelp snapshot, and those whose file
+    is `claude.exe` or `codex.exe` are known by their full path (`QueryFullProcessImageNameW`), with
+    no folder: `nil`, the honest answer. Without arguments nor folder, no conversation is marked open
+    elsewhere on Windows; a headless `codex app-server` cannot be told from a conversation either,
+    which changes nothing for the same reason. `agent(of:)` drops the `.exe` there, on Windows only.
+- **Tests:** a test starts a `claude` that only waits, orphaned so that it is not one of the test's
+  own, and finds it with its folder: on the Mac and Linux. Skipped on Windows, where the folder is
+  not read (`Scripts/ci/windows-skipped-agents-tests.txt`, 90 tests from now on). The other tests
+  `main` brought run on both platforms.

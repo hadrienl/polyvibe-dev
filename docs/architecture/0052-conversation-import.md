@@ -43,7 +43,8 @@ The kernel's process list (`proc_listallpids`, `KERN_PROCARGS2`, `PROC_PIDVNODEP
 Claude Code and Codex processes run outside Polyvibe; those started by Polyvibe or its terminal
 host are left out by their ancestry. A conversation named on such a command line, or else the one
 written to last in such a process's folder, is marked open elsewhere and left unticked: taken up
-here as well, it would go on in two places. No process is started.
+here as well, it would go on in two places. No process is started. Linux reads the same in `/proc`;
+Windows knows another process by the file it runs alone, so marks nothing there (ADR 0047).
 
 ### The original stays as it was
 
