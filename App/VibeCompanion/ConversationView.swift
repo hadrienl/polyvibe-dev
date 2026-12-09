@@ -33,7 +33,10 @@ struct ConversationView: View {
   @State private var sendingFiles = false
   /// Files picked but still being read, a video copied out of the photo library for one: shown
   /// in the composer as soon as they are picked, and the message waits for them.
-  @State private var importingFiles = 0
+  @State private var importing: [UUID] = []
+  /// What reads each of them, cancelled with its capsule's ✕: a video in iCloud Photos, picked
+  /// without a network, may never come.
+  @State private var importTasks: [UUID: Task<Void, Never>] = [:]
   @State private var photoItems: [PhotosPickerItem] = []
   @State private var showsPhotos = false
   @State private var showsCamera = false
@@ -391,7 +394,7 @@ struct ConversationView: View {
   }
 
   private var canSend: Bool {
-    !preparingReply && !sendingReply && !isSendingFiles && importingFiles == 0
+    !preparingReply && !sendingReply && !isSendingFiles && importing.isEmpty
       && channel.phase == .connected
       && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty)
   }
@@ -421,7 +424,7 @@ struct ConversationView: View {
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
       }
-      if !files.isEmpty || importingFiles > 0 {
+      if !files.isEmpty || !importing.isEmpty {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 6) {
             ForEach(files) { file in
@@ -441,10 +444,15 @@ struct ConversationView: View {
               .padding(.vertical, 6)
               .glassEffect(.regular, in: Capsule())
             }
-            ForEach(0..<importingFiles, id: \.self) { _ in
-              HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text("Loading…")
+            ForEach(importing, id: \.self) { id in
+              HStack(spacing: 4) {
+                HStack(spacing: 6) {
+                  ProgressView().controlSize(.mini)
+                  Text("Loading…")
+                }
+                .accessibilityElement(children: .combine)
+                Button("Cancel", systemImage: "xmark.circle.fill") { cancelImport(id) }
+                  .labelStyle(.iconOnly)
               }
               .font(.caption)
               .foregroundStyle(.secondary)
@@ -517,24 +525,23 @@ struct ConversationView: View {
     .onChange(of: photoItems) { _, items in
       guard !items.isEmpty else { return }
       photoItems = []
-      importingFiles += items.count
-      Task {
-        for (index, item) in items.enumerated() {
-          defer { importingFiles -= 1 }
+      for (index, item) in items.enumerated() {
+        importFile {
           // A video as a file, under its own extension: never decoded, never whole in memory.
           if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
             guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else {
-              channel.failure = .other(
-                String(localized: "This video couldn’t be loaded from the photo library."))
-              continue
+              if !Task.isCancelled {
+                channel.failure = .other(
+                  String(localized: "This video couldn’t be loaded from the photo library."))
+              }
+              return nil
             }
-            join(movie.file)
-            continue
+            return movie.file
           }
           guard let data = try? await item.loadTransferable(type: Data.self),
             let jpeg = Self.jpeg(UIImage(data: data))
-          else { continue }
-          join(RemoteOutgoingFile(name: "photo-\(Self.stamp())-\(index + 1).jpg", data: jpeg))
+          else { return nil }
+          return RemoteOutgoingFile(name: "photo-\(Self.stamp())-\(index + 1).jpg", data: jpeg)
         }
       }
     }
@@ -557,10 +564,8 @@ struct ConversationView: View {
       isPresented: $showsFiles, allowedContentTypes: [.item], allowsMultipleSelection: true
     ) { result in
       guard case .success(let urls) = result else { return }
-      importingFiles += urls.count
-      Task {
-        for url in urls {
-          defer { importingFiles -= 1 }
+      for url in urls {
+        importFile {
           // Measured, then copied, away from the main actor: a document may weigh hundreds of
           // megabytes, and one too large is never copied.
           let length = await Task.detached {
@@ -568,7 +573,7 @@ struct ConversationView: View {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             return OutgoingFiles.length(of: url)
           }.value
-          guard canJoin(length ?? 0, named: url.lastPathComponent) else { continue }
+          guard canJoin(length ?? 0, named: url.lastPathComponent) else { return nil }
           let kept = await Task.detached { () -> RemoteOutgoingFile? in
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -577,12 +582,35 @@ struct ConversationView: View {
           guard let kept else {
             channel.failure = .other(
               String(localized: "“\(url.lastPathComponent)” couldn’t be read. Attach it again."))
-            continue
+            return nil
           }
-          join(kept)
+          return kept
         }
       }
     }
+  }
+
+  /// Reads a picked file under a "Loading…" capsule, then joins it to the next message, which
+  /// waits for it; each file on its own, so that one slow video holds up only itself.
+  private func importFile(_ read: @escaping @MainActor () async -> RemoteOutgoingFile?) {
+    let id = UUID()
+    importing.append(id)
+    importTasks[id] = Task { @MainActor in
+      let file = await read()
+      // Cancelled meanwhile: its copy, if it came all the same, is not kept.
+      guard importing.contains(id) else {
+        if let file { OutgoingFiles.discard([file]) }
+        return
+      }
+      importing.removeAll { $0 == id }
+      importTasks[id] = nil
+      if let file { join(file) }
+    }
+  }
+
+  private func cancelImport(_ id: UUID) {
+    importing.removeAll { $0 == id }
+    importTasks.removeValue(forKey: id)?.cancel()
   }
 
   /// Sends the message, its files ahead of it (#698): the composer keeps them, with how far they
@@ -597,10 +625,13 @@ struct ConversationView: View {
     }
     if reply != nil { sendingReply = true }
     sendingFiles = !sentFiles.isEmpty
+    // The field, locked while the files go, closes the keyboard: it comes back after.
+    let wasTyping = fieldFocused
     Task { @MainActor in
       defer {
         sendingReply = false
         sendingFiles = false
+        if wasTyping { Task { @MainActor in fieldFocused = true } }
       }
       // `nil`: the files never went, and the channel said why, or the user cancelled them.
       guard
