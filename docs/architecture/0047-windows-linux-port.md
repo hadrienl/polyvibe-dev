@@ -894,8 +894,9 @@ jobs of both workflows. The Mac's views use the same models as before.
 
 `VibeTerminal`'s local session and its supervisor, `PTYTerminalSession` and
 `PTYTerminalSupervisor`, build and run on Windows and Linux. The terminal host (`TerminalHost*`,
-`HostedTerminal*`, #502), Full Disk Access, the inspector of a shell's jobs through `sysctl` and
-the instance lock stay out of the build there, by the manifest; the Mac's build is unchanged.
+`HostedTerminal*`) and the instance lock came with #502 (below); Full Disk Access and the inspector
+of a shell's jobs through `sysctl` stay out of the build there, by the manifest; the Mac's build is
+unchanged.
 
 - **Linux:** the Mac's code, with `Glibc`. Not `forkpty`, which the Mac does not use either, as the
   ticket said it did: the master is opened, the slave kept open by the parent, the child spawned
@@ -966,3 +967,105 @@ the instance lock stay out of the build there, by the manifest; the Mac's build 
   against a 64 KB budget (seen once on the Linux runner). The reader now hands what it coalesced
   over in chunks of 64 KiB at most, on every platform: on the Mac this changes only the size of the
   chunks of such a burst, and bounds its history as it was meant to be.
+
+## Terminal host (#502)
+
+The terminal host of ADR 0017 runs on Windows and Linux: the same server, the same client
+(`HostedTerminalSupervisor`), the same frames (`TerminalHostWire`), the same rules — one client,
+left running only when asked, gone when idle. What changes is the transport, the check of the peer
+and the way the host is started. The Mac's code paths are unchanged.
+
+- **Linux, the transport:** the Mac's Unix socket. `sun_path` holds 108 bytes, there is no
+  `SO_NOSIGPIPE` (each write says `MSG_NOSIGNAL`), and the peer's identity is `SO_PEERCRED`. The
+  directory is `$XDG_RUNTIME_DIR/vibe-manager/<16 hex digits>/` — private to the user, on a memory
+  file system, emptied at logout —; for a launch that did not inherit the variable (SSH, a script),
+  `/run/user/<uid>/vibe-manager/` when that folder is the user's and private, so that it finds the
+  host a launch from the desktop left; and without either `/tmp/vibe-manager-<uid>/`,
+  whose owner and mode are checked (`lstat`: a directory, the user's, nothing for group or others)
+  before anything is put in it, since another user could have made it first.
+- **Windows, the transport:** a named pipe in byte mode, `\\.\pipe\vibe-manager-<SID>-<32 hex
+  digits>-host-v1`, local clients only (`PIPE_REJECT_REMOTE_CLIENTS`), owned by the current user and
+  whose access list holds one entry, theirs. The 32 digits are random, drawn once per data
+  directory and kept in its host folder (`pipe-name`), inside the user's temporary folder: pipe
+  names are public, and a name derived from the folder could be taken first by another user, which
+  would refuse the user's host every launch — the Mac's socket sits in a folder nobody else can
+  enter, and so, here, does the name. The first instance is created with
+  `FILE_FLAG_FIRST_PIPE_INSTANCE`: a name already taken — another host — fails there. The client
+  opens it with `SECURITY_IDENTIFICATION`: the host may learn who connects, never act as them. The
+  directory beside it (`%TEMP%\vibe-manager\<16 hex digits>\`) keeps the locks. Reads and writes
+  are overlapped, each waiting on its own event and on the connection's closing: a pipe handle
+  opened for plain I/O would serialise a pending read and a write, and the client could no longer
+  type while it waits for output.
+- **Names:** the Mac's folder is `vibe-manager`, under the product's new name as before it; the
+  pipe and the Linux folder follow it, rather than the ticket's `VibeManager-…`.
+- **Locks:** the host's, the owner's and the instance's are `flock` on the Mac and Linux, and
+  `LockFileEx` on one byte far past the end of the file on Windows (`RuntimeFileLock`), so that the
+  pid the instance lock holds can still be read by the second instance it refuses. The kernel lets
+  go of either when its holder dies. `TerminalHostCleanup` uses them on the three platforms.
+- **The peer, without a signature:** Windows and Linux builds are not signed (#514 has not
+  decided). Each end requires of the other the same user and the same executable
+  (`ExecutablePeerVerifier`): `/proc/<pid>/exe` on Linux, `QueryFullProcessImageNameW` on Windows
+  (case and slashes ignored). On Linux the peer's process is held through `SO_PEERPIDFD` (Linux 6.5,
+  Ubuntu 24.04's kernel is 6.8) while its file is read, and must still be running afterwards, so
+  that its number cannot have passed to another process. On an older kernel the process's start
+  time is read before and after its file: that narrows the window, it does not close it — a peer
+  gone and its number reused before the first read would pass — and only within the same user,
+  whom `SO_PEERCRED` gives reliably. On Windows the process is held open while it is looked at,
+  and the pipe must still be connected then. A number is not enough on the application's side:
+  the server's number is that of the process that created the instance, whose handle may since
+  live in another process. The application therefore first requires the pipe object itself to be
+  owned by the user and to admit them alone, which nobody else can make it, before it looks at the
+  process. The place where the signature
+  will be checked, once there is one, is marked in the verifier. What this does not cover, as on
+  a Mac's development build signed ad hoc (ADR 0017): a process of the same user can already read
+  and write what that user owns, the application's files among them.
+- **AppImage:** an AppImage mounts itself at a new folder at each launch (`/tmp/.mount_…`) and
+  unmounts it when the program it started exits. A host started from the application's binary in
+  that mount would lose its own code when the application quits: the host is started from the
+  image itself (`$APPIMAGE --terminal-host …`), and mounts it again for itself. Its file is then
+  known by its path inside the image, read from the `APPDIR` the runtime sets (from
+  `/proc/<pid>/environ` for the peer). Comparing `$APPIMAGE`'s path, or a hash, as the ticket
+  proposed, would refuse the next version run from another image, which its own criterion asks to
+  accept; the path inside the image accepts it, and refuses another program, or the same file
+  outside any image. Any program of the same user laid out as `<folder>/usr/bin/Polyvibe` with
+  `APPDIR=<folder>` passes too: as for a Mac's development build signed ad hoc, which is known by
+  its identifier alone, the signature (#514) is what will tell one build from another. Commented
+  on #502.
+- **Detached:** on Linux through `setsid`, as on the Mac (`POSIX_SPAWN_SETSID`, written out since
+  the Glibc module does not declare it), every other descriptor closed
+  (`posix_spawn_file_actions_addclosefrom_np`), and a thread collects its exit, Linux's libdispatch
+  having no process source. On Windows `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, and
+  `CREATE_BREAKAWAY_FROM_JOB` first: a job that does not allow it refuses the whole creation, and the
+  host is then started in it, as the best that can be done. Its environment is the system's few
+  variables (`SystemRoot`, `TEMP`, `Path`…); every agent gets the one its `TerminalSpec` carries.
+- **Stopped on purpose:** Windows sends a windowless process nothing it could catch, at a logout
+  as at `TerminateProcess`. The host writes no `stop-requested` there, and the next launch reads
+  its end as a crash: the sessions are offered rather than resumed, which ADR 0017 already does for
+  a host killed outright. The agents end with it: each runs in the Job Object of its pseudo console
+  (#501), which the host holds and which kills them once closed.
+- **Side terminals on Windows:** a pseudo console needs no trampoline, and the host offers them.
+- **Its crash, said:** what the interface shows comes from the model, unchanged: a session whose
+  host died reads `failed(hostStopped)`, or `processOutcomeUnknown` when its agent could not be
+  shown to be ours, and the launch after reads the verdicts of ADR 0017. The windows that show them
+  and offer to start them again come with the interface tickets (#493 and after).
+- **Tests, in the required `VibeTerminalTests` job of each workflow:** on Linux, every suite of the
+  host the Mac runs, but Full Disk Access's. `TerminalHostPortTests`, on both: an agent left
+  running is found again with its history by the next client; a host killed under its client is
+  said to have stopped its agents, and they are gone; a host, and a client, that do not run the
+  other's executable are refused while the fixture's own is accepted; another user is refused.
+  That user is made by the job: on Linux `useradd`, and the probe runs as them through `setpriv`
+  — refused at the socket's folder, and, with the socket opened to everyone, refused by the host on
+  `SO_PEERCRED` (and the host by them). On Windows `New-LocalUser` with a password of the moment,
+  masked in the log, and the test opens the pipe while impersonating them: `ERROR_ACCESS_DENIED`.
+  The pipe's access list is read back, one entry, the user's. Linux also: the next version from
+  another AppImage takes the host back — two folders laid out as the runtime mounts an image, with
+  their `APPDIR`, not a real AppImage —, the host leads its own session, the runtime folder. Windows
+  also: a pipe name cannot be taken twice; the host is out of the test's job when the job allows it.
+  On Windows the Mac's host suites stay out (`TerminalHostTests`: their agents are `/bin/sh`
+  scripts); the port suite stands for them.
+- **Not verified on a real machine:** closing and reopening a real window, a GNOME session (whether
+  the scope systemd gives an application started from the desktop stops what it left when its
+  window closes: a scope ends once its processes have, and is not stopped by its first one
+  exiting, but this was not tried), a real AppImage, a Windows logout, an update installed by
+  WinSparkle or Inno Setup (an installer that replaces `Polyvibe.exe` may ask to close the running
+  host, which holds the file open: to be settled with the updates' ticket).

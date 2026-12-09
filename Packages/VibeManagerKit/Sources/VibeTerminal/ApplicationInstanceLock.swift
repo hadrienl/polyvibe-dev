@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// The one application allowed on a data directory (#436).
@@ -11,41 +10,31 @@ public final class ApplicationInstanceLock: Sendable {
   public enum Outcome: Sendable {
     case acquired(ApplicationInstanceLock)
     /// Another application holds it: its process, when it said which one.
-    case held(by: pid_t?)
+    case held(by: Int32?)
   }
 
-  private let descriptor: Int32
+  private let lock: RuntimeFileLock
 
-  private init(descriptor: Int32) {
-    self.descriptor = descriptor
+  private init(lock: RuntimeFileLock) {
+    self.lock = lock
   }
 
   deinit {
-    close(descriptor)
+    lock.close()
   }
 
   /// Takes the lock of `location`, or says who holds it. `nil` when it could not be checked — a
   /// directory that cannot be made, a file that cannot be opened: the launch goes on regardless.
   public static func acquire(at location: TerminalHostLocation) -> Outcome? {
     guard (try? location.prepare()) != nil else { return nil }
-    let descriptor = open(location.instanceLockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-    guard descriptor >= 0 else { return nil }
-    guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-      let holder = Self.readHolder(descriptor)
-      close(descriptor)
+    guard let lock = RuntimeFileLock.open(location.instanceLockPath) else { return nil }
+    guard lock.tryLock() else {
+      let holder = lock.read(limit: 16).flatMap { Int32($0) }
+      lock.close()
       return .held(by: holder)
     }
-    let text = Data(String(getpid()).utf8)
-    ftruncate(descriptor, 0)
-    _ = text.withUnsafeBytes { pwrite(descriptor, $0.baseAddress, $0.count, 0) }
-    return .acquired(ApplicationInstanceLock(descriptor: descriptor))
-  }
-
-  private static func readHolder(_ descriptor: Int32) -> pid_t? {
-    var buffer = [UInt8](repeating: 0, count: 16)
-    let count = pread(descriptor, &buffer, buffer.count, 0)
-    guard count > 0 else { return nil }
-    return pid_t(String(decoding: buffer.prefix(count), as: UTF8.self))
+    lock.write(String(currentProcessIdentifier))
+    return .acquired(ApplicationInstanceLock(lock: lock))
   }
 }
 

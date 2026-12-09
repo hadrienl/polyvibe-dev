@@ -1,10 +1,15 @@
-import Darwin
 import Foundation
 import Testing
 import VibeApplication
 import VibeDomain
 
 @testable import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 @Suite("The terminal host's wire")
 struct TerminalHostWireTests {
@@ -99,33 +104,35 @@ struct TerminalHostWireTests {
     #expect(TerminalHostFrame.control(message).decode(TerminalHostMessage.self) == message)
   }
 
-  @Test("A peer whose binary was rebuilt, or deleted by an update, is asked of the kernel")
-  func codeGoneFromDisk() {
-    #expect(CodeSigningPeerVerifier.isGoneFromDisk(errSecCSStaticCodeChanged))
-    // What `SecCodeCopyGuestWithAttributes` answers once Sparkle has deleted the old bundle.
-    #expect(CodeSigningPeerVerifier.isGoneFromDisk(100_002))
-    #expect(CodeSigningPeerVerifier.isGoneFromDisk(errSecCSStaticCodeNotFound))
-    // A signature that does not satisfy the requirement is refused, whatever the kernel says.
-    #expect(!CodeSigningPeerVerifier.isGoneFromDisk(errSecCSReqFailed))
-    #expect(!CodeSigningPeerVerifier.isGoneFromDisk(errSecCSUnsigned))
-  }
-
-  @Test("The kernel says what a running process was signed as, whatever is on disk now")
-  func kernelIdentityOfThisProcess() throws {
-    var token = audit_token_t()
-    var count = mach_msg_type_number_t(
-      MemoryLayout<audit_token_t>.size / MemoryLayout<natural_t>.size)
-    let status = withUnsafeMutablePointer(to: &token) { pointer in
-      pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-        task_info(mach_task_self_, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
-      }
+  #if canImport(Darwin)
+    @Test("A peer whose binary was rebuilt, or deleted by an update, is asked of the kernel")
+    func codeGoneFromDisk() {
+      #expect(CodeSigningPeerVerifier.isGoneFromDisk(errSecCSStaticCodeChanged))
+      // What `SecCodeCopyGuestWithAttributes` answers once Sparkle has deleted the old bundle.
+      #expect(CodeSigningPeerVerifier.isGoneFromDisk(100_002))
+      #expect(CodeSigningPeerVerifier.isGoneFromDisk(errSecCSStaticCodeNotFound))
+      // A signature that does not satisfy the requirement is refused, whatever the kernel says.
+      #expect(!CodeSigningPeerVerifier.isGoneFromDisk(errSecCSReqFailed))
+      #expect(!CodeSigningPeerVerifier.isGoneFromDisk(errSecCSUnsigned))
     }
-    try #require(status == KERN_SUCCESS)
 
-    let identity = KernelCodeIdentity.read(token)
+    @Test("The kernel says what a running process was signed as, whatever is on disk now")
+    func kernelIdentityOfThisProcess() throws {
+      var token = audit_token_t()
+      var count = mach_msg_type_number_t(
+        MemoryLayout<audit_token_t>.size / MemoryLayout<natural_t>.size)
+      let status = withUnsafeMutablePointer(to: &token) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+          task_info(mach_task_self_, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
+        }
+      }
+      try #require(status == KERN_SUCCESS)
 
-    // The test binary is signed ad hoc by the linker: an identifier, and no team.
-    #expect(identity?.identifier.isEmpty == false)
-    #expect(identity?.team == nil)
-  }
+      let identity = KernelCodeIdentity.read(token)
+
+      // The test binary is signed ad hoc by the linker: an identifier, and no team.
+      #expect(identity?.identifier.isEmpty == false)
+      #expect(identity?.team == nil)
+    }
+  #endif
 }

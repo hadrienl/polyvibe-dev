@@ -1,6 +1,4 @@
-import Darwin
 import Foundation
-import os
 
 /// The runtime directories of `$TMPDIR/vibe-manager`, one per data directory, and what to do with
 /// the ones nobody lives in any more (#437). An application, a test run or a throwaway copy each
@@ -13,7 +11,7 @@ extension TerminalHostLocation {
     directory.appendingPathComponent("owner.lock").path
   }
 
-  private static let claims = OSAllocatedUnfairLock<[String: Int32]>(initialState: [:])
+  private static let claims = OwnerClaims()
 
   /// Declares this process the owner of the directory, for the rest of its life.
   @discardableResult
@@ -21,15 +19,24 @@ extension TerminalHostLocation {
     guard (try? prepare()) != nil else { return false }
     return Self.claims.withLock { claims in
       if claims[directory.path] != nil { return true }
-      let descriptor = open(ownerLockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-      guard descriptor >= 0 else { return false }
-      guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-        close(descriptor)
+      guard let lock = RuntimeFileLock.open(ownerLockPath) else { return false }
+      guard lock.tryLock() else {
+        lock.close()
         return false
       }
-      claims[directory.path] = descriptor
+      claims[directory.path] = lock
       return true
     }
+  }
+}
+
+/// The owner locks this process holds, one per directory, for the rest of its life.
+private final class OwnerClaims: @unchecked Sendable {
+  private let lock = NSLock()
+  private var claims: [String: RuntimeFileLock] = [:]
+
+  func withLock<Result>(_ body: (inout [String: RuntimeFileLock]) -> Result) -> Result {
+    lock.withLock { body(&claims) }
   }
 }
 
@@ -68,31 +75,22 @@ public enum TerminalHostCleanup {
 
   /// Whether a host or an application lives in `directory`.
   static func hasLiveOwner(_ directory: URL) -> Bool {
+    // Taken and let go at once when nobody holds it; a host starting at that very moment waits
+    // for it (`TerminalHost.run`).
     for lock in ["host.lock", "owner.lock"]
-    where isLocked(directory.appendingPathComponent(lock).path) {
+    where RuntimeFileLock.isHeld(at: directory.appendingPathComponent(lock).path) {
       return true
     }
-    let entries = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-    // The sockets of applications that predate `owner.lock`, and of the companion's link.
-    for entry in entries where entry.hasSuffix(".sock") {
-      if let descriptor = UnixSocket.connect(to: directory.appendingPathComponent(entry).path) {
-        close(descriptor)
-        return true
+    #if !os(Windows)
+      let entries = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+      // The sockets of applications that predate `owner.lock`, and of the companion's link.
+      for entry in entries where entry.hasSuffix(".sock") {
+        if let descriptor = UnixSocket.connect(to: directory.appendingPathComponent(entry).path) {
+          UnixSocket.close(descriptor)
+          return true
+        }
       }
-    }
+    #endif
     return false
-  }
-
-  /// Whether another process holds the lock. Taken and let go at once when nobody does; a host
-  /// starting at that very moment waits for it (`TerminalHost.run`).
-  private static func isLocked(_ path: String) -> Bool {
-    let descriptor = open(path, O_RDWR | O_CLOEXEC)
-    guard descriptor >= 0 else { return false }
-    defer { close(descriptor) }
-    if flock(descriptor, LOCK_EX | LOCK_NB) == 0 {
-      flock(descriptor, LOCK_UN)
-      return false
-    }
-    return errno == EWOULDBLOCK
   }
 }

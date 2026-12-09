@@ -321,7 +321,7 @@ let package = Package(
     "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests", "VibeAgentsTests",
     "VibeEndpointsTests", "VibePersistenceTests", "VibeDomainTests", "VibeApplicationTests",
     "VibePresentation", "VibePresentationTests",
-    "VibeTerminal", "VibeTerminalTests",
+    "VibeTerminal", "VibeTerminalTests", "VibeTerminalHostFixture",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -330,19 +330,15 @@ let package = Package(
   // every dependency of this package; the Mac keeps CryptoKit and never resolves it.
   package.dependencies.append(
     .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.1.2"))
-  for target in package.targets where ["VibeApplication", "VibeAgents"].contains(target.name) {
+  for target in package.targets
+  where ["VibeApplication", "VibeAgents", "VibeTerminal"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
   }
   // VibeTerminal (#501): the local session and its supervisor — a pseudo terminal on Linux as on
-  // the Mac, a pseudo console on Windows. The terminal host (#502) and what only the Mac has (Full
-  // Disk Access, the inspection of a shell's jobs through `sysctl`, the instance lock) stay out.
-  let terminalHostFiles = [
-    "ApplicationInstanceLock.swift", "CurrentFullDiskAccess.swift",
-    "DarwinShellProcessInspector.swift", "HostedTerminalSession.swift",
-    "HostedTerminalSupervisor.swift", "TerminalHost.swift", "TerminalHostCleanup.swift",
-    "TerminalHostConnection.swift", "TerminalHostPeerVerifier.swift", "TerminalHostServer.swift",
-    "TerminalHostWire.swift",
-  ]
+  // the Mac, a pseudo console on Windows — and the terminal host (#502), on a socket on Linux and a
+  // named pipe on Windows. What only the Mac has stays out: Full Disk Access, and the inspection of
+  // a shell's jobs through `sysctl`.
+  let macOnlyTerminalFiles = ["CurrentFullDiskAccess.swift", "DarwinShellProcessInspector.swift"]
   // Windows has no file descriptor on its pseudo console: the session reads and writes its pipes
   // from threads of its own (PseudoConsole.swift).
   #if os(Windows)
@@ -354,23 +350,19 @@ let package = Package(
     let posixTerminalFiles: [String] = []
   #endif
   for target in package.targets where target.name == "VibeTerminal" {
-    target.exclude += terminalHostFiles + posixTerminalFiles
+    target.exclude += macOnlyTerminalFiles + posixTerminalFiles
   }
   for target in package.targets where target.name == "VibeTerminalTests" {
-    target.dependencies = ["VibeTerminal", "VibeApplication", "VibeDomain", "VibeProcess"]
-    target.exclude += [
-      "ApplicationInstanceLockTests.swift", "HostFullDiskAccessTests.swift",
-      "HostTruncationNoticeTests.swift", "ShellProcessInspectorTests.swift",
-      "TerminalHostCleanupTests.swift", "TerminalHostCoreCompatibilityTests.swift",
-      "TerminalHostTests.swift", "TerminalHostWireTests.swift",
-    ]
+    // The Mac's TCC and `sysctl`.
+    target.exclude += ["HostFullDiskAccessTests.swift", "ShellProcessInspectorTests.swift"]
     #if os(Windows)
       // Their scripts are `/bin/sh`'s; PseudoConsoleSessionTests checks the same with cmd.exe and
-      // PowerShell.
+      // PowerShell, and WindowsTerminalHostTests the host (#502).
       target.exclude += [
         "LoginShellTests.swift", "PTYTerminalSessionTests.swift",
         "PTYTerminalSupervisorTests.swift",
         "TerminalLaunchFailureTests.swift", "TerminalOutputReaderTests.swift",
+        "TerminalHostTests.swift",
       ]
     #endif
   }
@@ -407,6 +399,7 @@ let package = Package(
   // Scripts/compile-xcstrings.py compiles next to the executable.
   let translatedOutsideMac: Set<String> = [
     "VibeDomain", "VibeApplication", "VibePersistence", "VibeGit", "VibeAgents", "VibePresentation",
+    "VibeTerminal",
   ]
   for target in package.targets where translatedOutsideMac.contains(target.name) {
     target.dependencies.append("VibeLocalizationCompat")

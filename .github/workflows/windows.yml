@@ -186,6 +186,8 @@ jobs:
   # in it, its supervisor, a child killed from outside; then a flood of output alone, whose test
   # measures the whole process's memory. A quarter of a gigabyte: the console passes about 0.8 MB/s
   # on the runner, and a whole gigabyte did not end in the test's twenty minutes (ADR 0047).
+  # The terminal host's (#502) as well, on its named pipe: another user of the machine, made here
+  # with a password of the moment that leaves with the runner, must not open it.
   terminal-tests:
     name: VibeTerminalTests
     runs-on: windows-latest
@@ -203,6 +205,15 @@ jobs:
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
         run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      - name: Another user, for the host's tests (#502)
+        shell: powershell
+        run: |
+          $password = [System.Guid]::NewGuid().ToString() + 'aA1!'
+          Write-Output "::add-mask::$password"
+          $secure = ConvertTo-SecureString $password -AsPlainText -Force
+          New-LocalUser -Name 'vibe-other' -Password $secure -AccountNeverExpires | Out-Null
+          "VIBE_TEST_OTHER_USER=vibe-other" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VIBE_TEST_OTHER_PASSWORD=$password" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Test
         working-directory: Packages/VibeManagerKit
         timeout-minutes: 15

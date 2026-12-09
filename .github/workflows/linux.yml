@@ -172,6 +172,7 @@ jobs:
 
   # VibeTerminal's tests (#501): the session in a pseudo terminal, its supervisor, a child killed
   # from outside; then a gigabyte of output alone, whose test measures the whole process's memory.
+  # The terminal host's (#502) as well: another user of the machine, made here, must not reach it.
   terminal-tests:
     name: VibeTerminalTests
     runs-on: ubuntu-24.04
@@ -191,8 +192,12 @@ jobs:
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
         run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Another user, for the host's tests (#502)
+        run: useradd --no-create-home vibe-other
       - name: Test
         working-directory: Packages/VibeManagerKit
+        env:
+          VIBE_TEST_OTHER_USER: vibe-other
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeTerminalTests
       - name: A gigabyte of output
         working-directory: Packages/VibeManagerKit

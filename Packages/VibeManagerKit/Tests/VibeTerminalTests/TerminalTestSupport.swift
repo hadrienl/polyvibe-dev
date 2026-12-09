@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 import VibeApplication
 import VibeDomain
 
@@ -259,5 +260,21 @@ func eventually(
   @discardableResult
   func killFromOutside(_ processIdentifier: pid_t) -> Bool {
     kill(processIdentifier, SIGKILL) == 0
+  }
+#endif
+
+#if !canImport(Darwin)
+  /// The host fixture, built next to the test executable (#502): Windows and Linux run the tests
+  /// from an executable, not from a bundle the Mac loads.
+  func hostFixtureURL() throws -> URL {
+    let executable = try #require(Bundle.main.executableURL)
+    #if os(Windows)
+      let name = "VibeTerminalHostFixture.exe"
+    #else
+      let name = "VibeTerminalHostFixture"
+    #endif
+    let fixture = executable.deletingLastPathComponent().appendingPathComponent(name)
+    try #require(FileManager.default.isExecutableFile(atPath: fixture.path))
+    return fixture
   }
 #endif
