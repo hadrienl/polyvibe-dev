@@ -1,6 +1,5 @@
 import Foundation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 /// A request waiting in a session that is not in front of the user, with what the palette needs
@@ -19,6 +18,24 @@ public struct PendingRequest: Identifiable, Equatable {
   public let branch: String?
   /// What the sub-agent that asked was started for, when its conversation shows it (#180).
   public var subagentDescription: String? = nil
+
+  // The memberwise initialiser, for AppModel, which is in VibeUI (#492).
+  package init(
+    request: AgentRequest, session: WorkSession, answering: AgentRequestAnswering, position: Int,
+    queueCount: Int, agentName: String?, folderName: String?, folderPath: String?,
+    branch: String?, subagentDescription: String? = nil
+  ) {
+    self.request = request
+    self.session = session
+    self.answering = answering
+    self.position = position
+    self.queueCount = queueCount
+    self.agentName = agentName
+    self.folderName = folderName
+    self.folderPath = folderPath
+    self.branch = branch
+    self.subagentDescription = subagentDescription
+  }
 
   public var id: AgentRequestID { request.id }
 

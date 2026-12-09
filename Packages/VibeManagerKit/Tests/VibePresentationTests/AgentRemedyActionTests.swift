@@ -3,7 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
-@testable import VibeUI
+@testable import VibePresentation
 
 /// An agent that cannot run says what to do, and the agent row lets it be done (#234).
 @Suite("The remedy of an agent, as something to do")

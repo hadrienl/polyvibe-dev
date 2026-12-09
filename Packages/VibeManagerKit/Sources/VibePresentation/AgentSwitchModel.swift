@@ -443,7 +443,7 @@ public final class AgentSwitchModel {
 
   // MARK: - Names
 
-  var agentNames: [String: String] {
+  package var agentNames: [String: String] {
     Dictionary(agents.map { ($0.id.rawValue, $0.name) }, uniquingKeysWith: { first, _ in first })
   }
 
