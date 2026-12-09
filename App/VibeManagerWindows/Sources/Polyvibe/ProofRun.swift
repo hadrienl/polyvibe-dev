@@ -585,6 +585,7 @@ private final class ProofDriver: @unchecked Sendable {
   private func resize(_ sizes: [(width: Int, height: Int)], settle: Double) -> [[String: Any]] {
     sizes.map { size in
       proofLog("resize to \(size.width)x\(size.height)")
+      let before = onMain { self.run.windowSize }.value
       let start = onMain { self.run.now }.value
       _ = onMain { self.run.resize(width: size.width, height: size.height) }
       var latencies: [Double] = []
@@ -595,8 +596,12 @@ private final class ProofDriver: @unchecked Sendable {
         latencies.append(poll.latency)
         // Within a frame's border: GTK counts its client-side frame in a window's default size
         // but not in its width, which is a few pixels less.
-        reached =
+        // A step smaller than that border is reached once the size has changed.
+        let near =
           abs(poll.value.width - size.width) <= 16 && abs(poll.value.height - size.height) <= 16
+        let wasNear =
+          abs(before.width - size.width) <= 16 && abs(before.height - size.height) <= 16
+        reached = near && (!wasNear || poll.value != before || isAlreadyThere(before, size))
         if !reached { Thread.sleep(forTimeInterval: 0.005) }
       }
       let applied = onMain { self.run.now }.value
@@ -614,6 +619,12 @@ private final class ProofDriver: @unchecked Sendable {
         "frameIntervalMs": Statistics(intervals).report,
       ]
     }
+  }
+
+  /// Whether the window had the size asked for, exactly or but for GTK's frame, before it was asked.
+  private func isAlreadyThere(_ size: WindowSize, _ asked: (width: Int, height: Int)) -> Bool {
+    (size.width == asked.width && size.height == asked.height)
+      || (size.width == asked.width - 10 && size.height == asked.height - 10)
   }
 
   /// Waits until `deadline` (in `DispatchTime` nanoseconds): asleep while it is far, then awake,
