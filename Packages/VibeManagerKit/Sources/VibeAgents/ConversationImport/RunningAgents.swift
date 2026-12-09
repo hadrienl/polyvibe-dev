@@ -95,13 +95,16 @@ public struct SystemRunningAgents: RunningAgentListing {
     return !headless.contains(arguments[cli + 1])
   }
 
-  /// The file a command line names, without the `.exe` Windows gives it.
+  /// The file a command line names. On Windows, whose names ignore case, in lower case and without
+  /// the `.exe` it gives it.
   static func commandName(_ argument: String) -> String {
     let name = URL(fileURLWithPath: argument).lastPathComponent
     #if os(Windows)
-      if name.lowercased().hasSuffix(".exe") { return String(name.dropLast(4)) }
+      let lowered = name.lowercased()
+      return lowered.hasSuffix(".exe") ? String(lowered.dropLast(4)) : lowered
+    #else
+      return name
     #endif
-    return name
   }
 
   #if canImport(Darwin)

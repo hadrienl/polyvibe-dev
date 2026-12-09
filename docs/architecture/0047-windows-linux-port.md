@@ -721,7 +721,7 @@ Codex processes running outside Polyvibe asked the Mac's kernel (`proc_listallpi
     is `claude.exe` or `codex.exe` are known by their full path (`QueryFullProcessImageNameW`), with
     no folder: `nil`, the honest answer. Without arguments nor folder, no conversation is marked open
     elsewhere on Windows; a headless `codex app-server` cannot be told from a conversation either,
-    which changes nothing for the same reason. `agent(of:)` drops the `.exe` there, on Windows only.
+    which changes nothing for the same reason. `agent(of:)` ignores the case and drops the `.exe` there, on Windows only.
 - **Tests:** a test starts a `claude` that only waits, orphaned so that it is not one of the test's
   own, and finds it with its folder: on the Mac and Linux. Skipped on Windows, where the folder is
   not read (`Scripts/ci/windows-skipped-agents-tests.txt`, 90 tests from now on). The other tests
