@@ -10,12 +10,27 @@ import UniformTypeIdentifiers
 /// SwiftUI has no paste hook for a `TextField` on iOS 26 — `pasteDestination` and
 /// `onPasteCommand` arrive with iOS 27 and do not reach a text field either — so the field's own
 /// `UITextView` is given a paste delegate when it is focused. A text view offers Paste for an image
-/// only when it edits text attributes; the delegate then takes the image away from the text and
-/// pastes the rest without attributes, as the message is plain text.
+/// or a file only when it edits text attributes — a `pasteConfiguration` naming them does not make
+/// it offer Paste — and editing attributes adds Format, bold and italic, to its edit menu, which no
+/// responder SwiftUI leaves to the application can take away. So the field edits attributes only
+/// while the clipboard holds an image or a file, as said by what UIPasteboard tells without the
+/// clipboard being read: Format shows only then. The delegate takes the image or the file away from
+/// the text, and pastes the rest without attributes, as the message is plain text.
 @MainActor
 final class ComposerPaste: NSObject, UITextPasteDelegate {
   /// An item of the clipboard that is an image or a file, with what it is.
   var receive: (NSItemProvider, RemotePaste) -> Void = { _, _ in }
+
+  private weak var field: UITextView?
+
+  override init() {
+    super.init()
+    // The clipboard changed in the application, or perhaps in another one while it was away.
+    for name in [UIPasteboard.changedNotification, UIApplication.didBecomeActiveNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(followClipboard), name: name, object: nil)
+    }
+  }
 
   /// Gives the focused field this paste: it is the first responder once focused. Nothing when it is
   /// not a text view, as a later SwiftUI may make it: Paste then takes text alone, as before.
@@ -26,12 +41,22 @@ final class ComposerPaste: NSObject, UITextPasteDelegate {
     defer { UIResponder.reportedFirstResponder = nil }
     guard let field = UIResponder.reportedFirstResponder as? UITextView else { return }
     field.pasteDelegate = self
-    field.allowsEditingTextAttributes = true
     // What else editing attributes brings, which a plain message can't carry: Genmoji, sent as
     // a stray character, the formatting panel, and Writing Tools' rich text.
     field.supportsAdaptiveImageGlyph = false
     field.textFormattingConfiguration = nil
     field.allowedWritingToolsResultOptions = .plainText
+    self.field = field
+    followClipboard()
+  }
+
+  /// Paste offered for an image or a file only when the clipboard holds one. Its kinds and count
+  /// alone are looked at: iOS asks the user only when its content is read.
+  @objc private func followClipboard() {
+    let clipboard = UIPasteboard.general
+    field?.allowsEditingTextAttributes =
+      clipboard.hasImages
+      || (clipboard.numberOfItems > 0 && !clipboard.hasStrings && !clipboard.hasURLs)
   }
 
   /// Numbers the items pasted, which come in the same second: never twice the same name.
