@@ -165,6 +165,6 @@ extension AgentToolServerDefinition {
       "Polyvibe is not open: child sessions can only be driven while the application is. "
       + "Ask the user to open Polyvibe, then try again.",
     refusal:
-      "This process cannot coordinate sessions: it does not run in the terminal of a Vibe "
-      + "Manager session, or runs in a child session.")
+      "This process cannot coordinate sessions: it does not run in the terminal of a Polyvibe "
+      + "session, or runs in a child session.")
 }
