@@ -109,6 +109,7 @@ function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]
   if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   Get-Content $log, $errorLog -Tail 20 -ErrorAction SilentlyContinue | Out-Host
   if (-not (Test-Path $measures)) {
+    if ($process.HasExited) { Write-Host ("$Name exited with 0x{0:X8}." -f $process.ExitCode) }
     if ($MayFail) {
       Write-Host "::warning title=Terminal::$Name wrote no measures."
     } else {
@@ -195,7 +196,7 @@ if (Invoke-Run 'windows-uia' $late 40) {
 }
 
 # A client of UI Automation outside the process, as Narrator is, asking only for the element that
-# has the keyboard and its text pattern — no walk of the tree. It may kill the window
+# has the keyboard and its text pattern, then a walk of the tree. Either may kill the window
 # (moreSwift/swift-cross-ui#787): what happens is reported, without failing the step.
 $uiaClient = {
   param($process)
@@ -222,6 +223,19 @@ $uiaClient = {
   Start-Sleep -Seconds 1
   $process.Refresh()
   $result.windowAlive = -not $process.HasExited
+  # Then the walk of the whole tree a screen reader makes next, as #787 reports it.
+  if ($result.windowAlive) {
+    try {
+      $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+      $result.walkElements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition).Count
+    } catch {
+      $result.walkError = $_.Exception.Message
+    }
+    Start-Sleep -Seconds 3
+    $process.Refresh()
+    $result.aliveAfterWalk = -not $process.HasExited
+  }
   if ($process.HasExited) { $result.exitCode = '0x{0:X8}' -f $process.ExitCode }
   $json = $result | ConvertTo-Json -Compress
   Set-Content -Path (Join-Path $Output 'uia-client.json') -Value $json
@@ -231,7 +245,7 @@ $clientInput = "cls; echo ('POLYVIBE-A11Y-' + 'LATE'); Start-Sleep 12; $end"
 $null = Invoke-Run 'windows-uia-client' $clientInput 40 -WhileRunning $uiaClient -MayFail
 $client = Get-Content -Raw (Join-Path $Output 'uia-client.json') -ErrorAction SilentlyContinue |
   ConvertFrom-Json
-if (-not $client -or -not $client.windowAlive -or -not $client.documentHasMarker) {
+if (-not $client -or -not $client.windowAlive -or -not $client.aliveAfterWalk -or -not $client.documentHasMarker) {
   Write-Host "::warning title=Terminal text (#744)::A UI Automation client outside the process could not read the terminal: $($client | ConvertTo-Json -Compress) (moreSwift/swift-cross-ui#787)."
 }
 Remove-Item Env:POLYVIBE_PROOF_TERMINAL_UIA -ErrorAction SilentlyContinue

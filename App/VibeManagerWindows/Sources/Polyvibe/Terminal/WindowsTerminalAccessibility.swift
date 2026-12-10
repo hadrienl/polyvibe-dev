@@ -6,6 +6,12 @@
   @_spi(WinRTInternal) import WinUI
   @_spi(WinRTInternal) import WindowsFoundation
 
+  /// Where the peer's making stops, in the proof's log (#744).
+  private let isUIAProof = ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL_UIA"] == "1"
+  private func uiaLog(_ message: @autoclosure () -> String) {
+    if isUIAProof { proofLog(message()) }
+  }
+
   /// The terminal's control: a content control whose automation peer has the text a screen
   /// reader reads (#744).
   final class TerminalRootControl: WinUI.ContentControl {
@@ -13,7 +19,9 @@
     var makePeer: ((WinUI.AutomationPeer?) -> WinUI.AutomationPeer?)?
 
     override func onCreateAutomationPeer() throws -> WinUI.AutomationPeer! {
+      uiaLog("uia: peer asked")
       let standard = try super.onCreateAutomationPeer()
+      uiaLog("uia: XAML's peer \(standard == nil ? "none" : "made")")
       return makePeer?(standard) ?? standard
     }
   }
@@ -151,8 +159,10 @@
     func makePeer(standard: WinUI.AutomationPeer?) -> WinUI.AutomationPeer? {
       if let peer { return peer }
       let peer = TerminalAutomationPeer(standard: standard)
+      uiaLog("uia: terminal's peer made")
       self.peer = peer
       mirror.refresh()
+      uiaLog("uia: text read")
       return peer
     }
 
@@ -172,12 +182,14 @@
       peer.update(
         units: Array(current.string.utf16), caret: current.insertionPoint,
         visible: visible.location..<(visible.location + visible.length))
+      uiaLog("uia: text given to the pattern")
       guard !edits.isEmpty else {
         try? peer.raiseAutomationEvent(.textPatternOnTextSelectionChanged)
         return
       }
       try? peer.raiseAutomationEvent(.textPatternOnTextChanged)
       try? peer.raiseAutomationEvent(.textPatternOnTextSelectionChanged)
+      uiaLog("uia: text events raised")
       // What was written, announced as Windows Terminal announces a program's output.
       var written = edits.map(\.inserted).joined()
       written = written.trimmingCharacters(in: .whitespacesAndNewlines)
