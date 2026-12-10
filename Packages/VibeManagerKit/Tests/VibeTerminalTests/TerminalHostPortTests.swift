@@ -189,8 +189,13 @@
       #expect(killFromOutside(host.processIdentifier))
 
       // What the interface reads to say so, and offer to start it again.
+      let saidStopped = await eventually(timeout: .seconds(20)) {
+        await session.state() == .failed(.hostStopped)
+      }
+      let state = await session.state()
       #expect(
-        await eventually(timeout: .seconds(20)) { await session.state() == .failed(.hostStopped) })
+        saidStopped,
+        "The session ended as \(state); the agent's stop: \(log.events(named: "host.agentStopped"))")
       #expect(await eventually(timeout: .seconds(20)) { !isProcessAlive(agent) })
       #expect(!log.events(named: "host.connectionLost").isEmpty)
       await application.relinquish(keepRunning: false)

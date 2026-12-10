@@ -134,6 +134,27 @@ import Foundation
     public func startTime(of processIdentifier: Int32) -> Date? {
       guard processIdentifier > 0, let process = Self.open(processIdentifier) else { return nil }
       defer { CloseHandle(process) }
+      return Self.creationTime(of: process)
+    }
+
+    /// The process's identity read through one handle: whether it still runs and when it was
+    /// created are answers about the same process, even as it ends — its job closed with the
+    /// host that ran it, say — where two openings could find it running and then gone, and call it
+    /// unknown.
+    public func identify(processGroup: Int32, startedAt: Date?) -> ProcessIdentity {
+      guard processGroup > 0 else { return .gone }
+      guard let process = Self.open(processGroup) else {
+        // A process we may not open still runs, as someone else's.
+        return GetLastError() == DWORD(ERROR_ACCESS_DENIED) ? .unknown : .gone
+      }
+      defer { CloseHandle(process) }
+      var code: DWORD = 0
+      guard GetExitCodeProcess(process, &code), code == Self.stillActive else { return .gone }
+      guard let startedAt, let actual = Self.creationTime(of: process) else { return .unknown }
+      return abs(actual.timeIntervalSince(startedAt)) < 1 ? .matches : .differs
+    }
+
+    private static func creationTime(of process: HANDLE) -> Date? {
       var creation = FILETIME()
       var exit = FILETIME()
       var kernel = FILETIME()
@@ -160,15 +181,22 @@ import Foundation
     }
 
     /// Stops the process that leads the group. Its children are not reached this way: the job
-    /// object a process is started in stops them (#485).
+    /// object a process is started in stops them (#485). A process already ending — its job
+    /// closed with the host that ran it — refuses to be terminated: it is stopped once it has
+    /// ended, which it is given a moment to do.
     @discardableResult
     public func terminate(processGroup: Int32) -> Bool {
       guard processGroup > 0,
-        let process = OpenProcess(DWORD(PROCESS_TERMINATE), false, DWORD(processGroup))
+        let process = OpenProcess(
+          DWORD(PROCESS_TERMINATE) | DWORD(SYNCHRONIZE), false, DWORD(processGroup))
       else { return false }
       defer { CloseHandle(process) }
-      return TerminateProcess(process, 1)
+      if TerminateProcess(process, 1) { return true }
+      return WaitForSingleObject(process, Self.endingWait) == WAIT_OBJECT_0
     }
+
+    /// How long a process already ending is waited for, in milliseconds.
+    private static let endingWait: DWORD = 2_000
 
     /// Now, less the milliseconds Windows has been running.
     public func bootTime() -> Date? {
