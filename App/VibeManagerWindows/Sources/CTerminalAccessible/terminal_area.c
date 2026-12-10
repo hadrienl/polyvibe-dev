@@ -17,6 +17,9 @@ struct _PolyvibeTerminalArea {
   // Characters, as GTK counts offsets: Unicode code points.
   guint length;
   guint caret;
+  // Whether the text changed since the caret was told: GTK's own text widgets tell the caret
+  // after each edit, even where it ends at the same offset.
+  gboolean edited;
 };
 
 static void polyvibe_terminal_area_accessible_text_init(GtkAccessibleTextInterface *iface);
@@ -175,6 +178,7 @@ void polyvibe_terminal_area_replace(void *widget, unsigned int start, unsigned i
                                     const char *inserted, size_t length) {
   g_return_if_fail(POLYVIBE_IS_TERMINAL_AREA(widget));
   PolyvibeTerminalArea *self = (PolyvibeTerminalArea *)widget;
+  self->edited = TRUE;
   if (start > self->length) start = self->length;
   if (removed > self->length - start) removed = self->length - start;
   gsize from = byte_at(self, start);
@@ -193,7 +197,8 @@ void polyvibe_terminal_area_replace(void *widget, unsigned int start, unsigned i
     }
   }
   if (inserted != NULL && length > 0) {
-    guint count = (guint)g_utf8_strlen(inserted, (gssize)length);
+    // Every byte counted, as every byte is inserted.
+    guint count = (guint)g_utf8_pointer_to_offset(inserted, inserted + length);
     g_string_insert_len(self->text, (gssize)from, inserted, (gssize)length);
     self->length += count;
     if (self->caret >= start) self->caret += count;
@@ -208,8 +213,9 @@ void polyvibe_terminal_area_set_caret(void *widget, unsigned int caret) {
   g_return_if_fail(POLYVIBE_IS_TERMINAL_AREA(widget));
   PolyvibeTerminalArea *self = (PolyvibeTerminalArea *)widget;
   if (caret > self->length) caret = self->length;
-  if (caret == self->caret) return;
+  if (caret == self->caret && !self->edited) return;
   self->caret = caret;
+  self->edited = FALSE;
   gtk_accessible_text_update_caret_position(GTK_ACCESSIBLE_TEXT(self));
 }
 

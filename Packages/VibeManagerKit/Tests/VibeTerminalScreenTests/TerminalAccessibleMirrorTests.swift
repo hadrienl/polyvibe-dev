@@ -68,11 +68,67 @@ struct TerminalAccessibleMirrorTests {
 
     screen.feed(ArraySlice(Array("echo hi\r\nhi\r\n$ ".utf8)))
     mirror.screenChanged()
-    // Within the interval of the last reading: read once it is over.
-    #expect(waits.first?.0 == .milliseconds(500))
-    clock += .milliseconds(500)
+    clock += .milliseconds(60)
+    // A change within the wait: read once the screen has been quiet for its delay.
+    mirror.screenChanged()
+    #expect(waits.count == 1)
+    clock += .milliseconds(40)
+    waits.removeFirst().1()
+    #expect(updates.count == 1)
+    #expect(waits.first?.0 == .milliseconds(60))
+    clock += .milliseconds(60)
     waits.removeFirst().1()
     #expect(updates.last?.0 == [TerminalTextEdit(start: 2, removed: 0, inserted: "echo hi\nhi\n$ ")])
     #expect(updates.last?.1 == mirror.text.unicodeScalars.count)
+  }
+
+  @Test("History trimmed by the emulator, applied as GTK applies the edits, gives the screen's text")
+  func trimmed() {
+    let screen = TerminalScreen(columns: 20, rows: 3, scrollback: 4)
+    let mirror = TerminalAccessibleMirror(screen: screen)
+    var told: [Unicode.Scalar] = []
+    var removedAtTop = 0
+    mirror.onUpdate = { edits, _ in
+      for edit in edits {
+        if edit.start == 0, edit.removed > 0, edit.inserted.isEmpty { removedAtTop += 1 }
+        told.replaceSubrange(
+          edit.start..<(edit.start + edit.removed), with: Array(edit.inserted.unicodeScalars))
+      }
+    }
+    for line in 1...30 {
+      screen.feed(ArraySlice(Array("line \(line)\r\n".utf8)))
+      mirror.refresh()
+      #expect(String(String.UnicodeScalarView(told)) == screen.accessibleText().string)
+    }
+    // Lines went from the top of the history, told as removals there.
+    #expect(removedAtTop > 0)
+    #expect(String(String.UnicodeScalarView(told)).contains("line 30"))
+    #expect(!String(String.UnicodeScalarView(told)).contains("line 1\n"))
+  }
+
+  @Test("Output that keeps coming is read at the longest wait, not at each short pause")
+  func flood() {
+    let screen = TerminalScreen(columns: 20, rows: 4, scrollback: 100)
+    let mirror = TerminalAccessibleMirror(screen: screen)
+    let start = ContinuousClock.now
+    var clock = start
+    var due: [(ContinuousClock.Instant, @MainActor () -> Void)] = []
+    mirror.schedule = { delay, work in due.append((clock + delay, work)) }
+    mirror.now = { clock }
+    var reads: [Duration] = []
+    mirror.onUpdate = { _, _ in reads.append(clock - start) }
+    // A line every 50 ms for 5 s, then quiet.
+    for step in 1...120 {
+      if step <= 100 {
+        screen.feed(ArraySlice(Array("x\r\n".utf8)))
+        mirror.screenChanged()
+      }
+      clock += .milliseconds(50)
+      while let index = due.firstIndex(where: { $0.0 <= clock }) {
+        due.remove(at: index).1()
+      }
+    }
+    // Every 2 s while it comes, then once it is quiet.
+    #expect(reads == [.seconds(2), .seconds(4), .milliseconds(5_050)])
   }
 }

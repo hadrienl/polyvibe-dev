@@ -20,8 +20,10 @@ public struct TerminalTextEdit: Equatable, Sendable {
 /// is told as an insertion at the end; history the emulator drops from the top as a removal there,
 /// so that the rest is not told again.
 ///
-/// Reading the whole history costs: it is read again `soon` after the screen changes, then at most
-/// once per `interval` while output keeps coming, as the Mac's view reads it at most once a second.
+/// Reading the whole history, and telling it, costs: it is read again once the screen has not
+/// changed for `soon`, or, while output keeps coming, `longest` after the first change — a flood is
+/// told every two seconds, not spoken line by line (the Mac's view reads it at most once a second,
+/// when VoiceOver asks; GTK is told whether a screen reader listens or not).
 @MainActor
 public final class TerminalAccessibleMirror {
   /// Runs work after a delay on the view's main loop, whose tasks the main actor's may not be.
@@ -35,7 +37,7 @@ public final class TerminalAccessibleMirror {
   /// The edits from the text told last, and the caret, in Unicode scalars.
   public var onUpdate: (([TerminalTextEdit], _ caret: Int) -> Void)?
   public var soon: Duration = .milliseconds(100)
-  public var interval: Duration = .milliseconds(500)
+  public var longest: Duration = .seconds(2)
 
   /// The text told last.
   public private(set) var text = ""
@@ -45,7 +47,8 @@ public final class TerminalAccessibleMirror {
   private var trimmed = 0
   private var buffer: ObjectIdentifier?
   private var isPending = false
-  private var lastUpdate: ContinuousClock.Instant?
+  private var firstChange: ContinuousClock.Instant?
+  private var lastChange: ContinuousClock.Instant?
 
   public convenience init(screen: TerminalScreen) {
     self.init {
@@ -63,25 +66,33 @@ public final class TerminalAccessibleMirror {
     self.read = read
   }
 
-  /// The screen changed: the text is read again soon, or once the interval is over.
+  /// The screen changed: the text is read again once it is quiet, or `longest` after this change.
   public func screenChanged() {
+    let time = now()
+    lastChange = time
     guard !isPending else { return }
     isPending = true
-    var wait = soon
-    if let lastUpdate {
-      let next = lastUpdate + interval - now()
-      if next > wait { wait = next }
-    }
-    schedule(wait) { [weak self] in
-      guard let self else { return }
-      self.isPending = false
+    firstChange = time
+    wait(soon)
+  }
+
+  private func wait(_ delay: Duration) {
+    schedule(delay) { [weak self] in
+      guard let self, self.isPending else { return }
+      let time = self.now()
+      let quietUntil = (self.lastChange ?? time) + self.soon
+      let deadline = (self.firstChange ?? time) + self.longest
+      if time < quietUntil, time < deadline {
+        self.wait(min(quietUntil, deadline) - time)
+        return
+      }
       self.refresh()
     }
   }
 
   /// Reads the text now and tells what changed.
   public func refresh() {
-    lastUpdate = now()
+    isPending = false
     let current = read()
     let string = current.text.string
     // Lines the emulator dropped from the top of its history: only within the same buffer — the

@@ -120,6 +120,9 @@ checks = [
     'r.get("markerInserted")',
     '"POLYVIBE-A11Y-LATE" in "\\n".join(r.get("lastLines", []))',
     'r.get("caretLineStart", -1) <= r.get("caretOffset", -2) <= r.get("caretLineEnd", -3)',
+    # The caret where the shell writes: on the text's last line, and told as it moved.
+    'r.get("caretLineEnd", -1) >= r.get("characterCount", 0) - 1',
+    'r.get("caretMoves", 0) > 0',
 ]
 failed = [c for c in checks if not eval(c, {"r": r})]
 for c in failed:
