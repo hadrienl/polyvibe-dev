@@ -1,6 +1,7 @@
 import SwiftUI
 import VibeApplication
 import VibeConversationUI
+import VibePresentation
 
 // Presentation of one terminal: the surface itself plus a readable lifecycle state. The view
 // knows nothing of process identifiers or descriptors.
@@ -300,14 +301,5 @@ extension TerminalPaneModel.Status {
   var isRunningProcess: Bool {
     if case .running = self { return true }
     return false
-  }
-
-  var isRunning: Bool {
-    switch self {
-    case .starting, .running:
-      return true
-    case .exited, .terminated, .failed:
-      return false
-    }
   }
 }

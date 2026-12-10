@@ -7,6 +7,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeTerminalUI
+import VibePresentation
 
 private actor SilentSupervisor: TerminalSupervisor {
   /// Never asked: the surfaces of these tests are given no session.

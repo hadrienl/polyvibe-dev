@@ -6,6 +6,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeTerminalUI
+import VibePresentation
 
 /// A process that writes what the test says, keeps it all in its history, and records what the
 /// terminal answers.

@@ -99,7 +99,8 @@ let package = Package(
       name: "VibeTerminalUI",
       dependencies: [
         // VibeConversationUI for its instant tooltip, on the status bar's icons (#575).
-        "VibeApplication", "VibeConversationUI", "VibeDomain", "VibeTerminalScreen",
+        "VibeApplication", "VibeConversationUI", "VibeDomain", "VibePresentation",
+        "VibeTerminalScreen",
         .product(name: "SwiftTerm", package: "SwiftTerm"),
       ],
       resources: [.process("Localizable.xcstrings")]

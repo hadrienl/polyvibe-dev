@@ -2,6 +2,7 @@ import SwiftTerm
 import SwiftUI
 import VibeApplication
 import VibeDomain
+import VibePresentation
 
 /// The terminal view, mounted before the process exists.
 ///

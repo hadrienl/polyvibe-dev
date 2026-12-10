@@ -3,6 +3,7 @@ import Testing
 import VibeLocalizationTesting
 
 @testable import VibeTerminalUI
+import VibePresentation
 
 @Suite("The terminal's text, in English and in French")
 struct LocalizationTests {
