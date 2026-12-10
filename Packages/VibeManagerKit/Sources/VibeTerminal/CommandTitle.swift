@@ -26,13 +26,17 @@ enum CommandTitle {
 
   /// The last component of a program's path. On Windows (#504), either slash separates folders,
   /// and `.exe` is left out as `cmd.exe` leaves it out of what is typed: `C:\Program Files\nodejs\
-  /// node.exe` is `node`.
+  /// node.exe` is `node`, and npm's `npm-cli.js` is `npm`.
   static func programName(_ path: String) -> String {
     #if os(Windows)
       let name =
         path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init)
         ?? path
-      return name.lowercased().hasSuffix(".exe") ? String(name.dropLast(4)) : name
+      let lowercased = name.lowercased()
+      if lowercased.hasSuffix(".exe") { return String(name.dropLast(4)) }
+      // `npm.cmd` runs `node …\npm\bin\npm-cli.js`: the user typed `npm`, as on the Mac.
+      if lowercased.hasSuffix("-cli.js") { return String(name.dropLast(7)) }
+      return name
     #else
       return (path as NSString).lastPathComponent
     #endif

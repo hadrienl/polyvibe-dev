@@ -82,28 +82,23 @@ public struct DefaultShell: Hashable, Sendable {
   }
 
   /// PowerShell's `cd` moves its own location, not its process's folder, which is what a side
-  /// terminal's inspector reads (#504), as the Mac reads a shell's from the kernel: before each
-  /// prompt, after its profile's, the process's folder follows the location, when it is one of the
-  /// file system. A prompt the profile set is kept and still drawn; a language mode that forbids
-  /// the call leaves the folder as it was, silently. Encoded, so that no quoting reaches the
-  /// command line.
-  public static let powerShellPromptHook = """
-    $__polyvibePrompt = $function:prompt
-    function global:prompt {
-      try {
-        if ($PWD.Provider.Name -eq 'FileSystem') {
-          [System.IO.Directory]::SetCurrentDirectory($PWD.ProviderPath)
-        }
-      } catch {}
-      & $__polyvibePrompt
-    }
-    """
+  /// terminal's inspector reads (#504), as the Mac reads a shell's from the kernel: at each prompt,
+  /// after its profile's, the process's folder follows the location, when it is one of the file
+  /// system. The prompt the profile set is drawn first, so that it still reads the last command's
+  /// `$?`, and its text is returned as it was; a language mode other than the full one (Constrained
+  /// Language) leaves the folder where it was, without an error. Plain text, one line and no double
+  /// quote: `-EncodedCommand` would spare the quoting, but is what security tools watch for.
+  public static let powerShellPromptHook =
+    "$__polyvibePrompt = $function:prompt; function global:prompt { "
+    + "$__polyvibeLine = & $__polyvibePrompt; "
+    + "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage' "
+    + "-and $PWD.Provider.Name -eq 'FileSystem') { "
+    + "try { [System.IO.Directory]::SetCurrentDirectory($PWD.ProviderPath) } "
+    + "catch { $global:Error.RemoveAt(0) } }; "
+    + "$__polyvibeLine }"
 
   public static var powerShellArguments: [String] {
-    let utf16LittleEndian = powerShellPromptHook.utf16.flatMap {
-      [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
-    }
-    return ["-NoLogo", "-NoExit", "-EncodedCommand", Data(utf16LittleEndian).base64EncodedString()]
+    ["-NoLogo", "-NoExit", "-Command", powerShellPromptHook]
   }
 
   /// A variable of the environment. Windows ignores the case of their names: `Path` is `PATH`.

@@ -30,7 +30,7 @@
       static let shells: [Shell] = [
         Shell(
           name: "bash", executable: "/bin/bash", arguments: ["--norc", "--noprofile", "-i"],
-          changeDirectory: { "cd '\($0)'" }, longCommand: "sleep 30", expectedTitle: "sleep 30")
+          changeDirectory: { "cd '\($0)'" }, longCommand: "sleep 300", expectedTitle: "sleep 300")
       ]
       static let wait = Duration.seconds(20)
       typealias Inspector = LinuxShellProcessInspector
@@ -46,7 +46,7 @@
       /// `cmd.exe`, 64-bit then the 32-bit one under WOW64, whose own folder is in a block of
       /// its own; then the PowerShells as the drawer starts them, with their prompt hook.
       static let shells: [Shell] = {
-        let ping = "ping -n 60 127.0.0.1"
+        let ping = "ping -n 300 127.0.0.1"
         let commandShell = { (name: String, path: String) in
           Shell(
             name: name, executable: path, arguments: [],
@@ -107,8 +107,23 @@
         Self.temporaryDirectory() + separator + "VibeInspector-\(UUID().uuidString)"
       try FileManager.default.createDirectory(
         atPath: destination, withIntermediateDirectories: true)
-      defer { try? FileManager.default.removeItem(atPath: destination) }
       let supervisor = PTYTerminalSupervisor()
+      // The shell is stopped before its folder is removed: Windows refuses to remove a folder a
+      // process is in. Waited for, even when the test ends early.
+      do {
+        try await follow(shell, into: destination, supervisor: supervisor)
+      } catch {
+        await supervisor.stopAll(gracePeriod: .milliseconds(500))
+        try? FileManager.default.removeItem(atPath: destination)
+        throw error
+      }
+      await supervisor.stopAll(gracePeriod: .milliseconds(500))
+      try? FileManager.default.removeItem(atPath: destination)
+    }
+
+    private func follow(
+      _ shell: Shell, into destination: String, supervisor: PTYTerminalSupervisor
+    ) async throws {
       let session = try await supervisor.start(
         TerminalSpec(
           executableURL: URL(fileURLWithPath: shell.executable),
@@ -117,7 +132,6 @@
           workingDirectoryURL: URL(fileURLWithPath: Self.temporaryDirectory(), isDirectory: true),
           role: .auxiliary),
         for: TerminalID())
-      defer { Task { await supervisor.stopAll(gracePeriod: .milliseconds(500)) } }
       var pid: Int32?
       _ = await eventually(timeout: Self.wait) {
         if case .running(let identifier) = await session.state() { pid = identifier }
@@ -142,9 +156,9 @@
       }
       #expect(busy, "last seen running \(last?.foregroundCommand ?? "nothing")")
 
-      // ⌃C: back at the prompt, in the same folder.
+      // ⌃C: back at the prompt, in the same folder, long before the command would have ended.
       await session.write([0x03])
-      let idle = await eventually(timeout: Self.wait) {
+      let idle = await eventually(timeout: .seconds(20)) {
         last = await inspector.inspect(processIdentifier: shellIdentifier)
         return last != nil && last?.foregroundCommand == nil
       }
@@ -176,6 +190,11 @@
             "--port", "3000",
           ]) == "vite.js --port 3000")
         #expect(CommandTitle.make(["C:/tools/rg.exe", "TODO"]) == "rg TODO")
+        #expect(
+          CommandTitle.make([
+            #"C:\Program Files\nodejs\node.exe"#,
+            #"C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js"#, "run", "dev",
+          ]) == "npm run dev")
         #expect(
           WindowsShellProcessInspector.arguments(of: #""C:\Program Files\x.exe" "a b" c"#)
             == [#"C:\Program Files\x.exe"#, "a b", "c"])

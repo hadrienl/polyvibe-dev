@@ -37,7 +37,10 @@
       guard GetExitCodeProcess(shell, &exitCode), exitCode == 259,
         let startedAt = WindowsProcessMemory.creationTime(of: shell)
       else { return nil }
-      let command = newestChild(of: processIdentifier, startedSince: startedAt).flatMap {
+      let command = newestChild(
+        of: processIdentifier, startedSince: startedAt,
+        settledBefore: WindowsProcessMemory.now() &- settlingTime
+      ).flatMap {
         commandTitle(of: $0.processIdentifier) ?? CommandTitle.make([$0.name])
       }
       return ShellProcessSnapshot(
@@ -45,13 +48,21 @@
         foregroundCommand: command)
     }
 
+    /// A child younger than this, in 100 ns units, is not yet taken for a command: the programs a
+    /// prompt runs to draw itself (`starship`, `oh-my-posh`, posh-git's `git`) live a fraction of
+    /// it, and would make a tab say "busy" between two commands. A command reads as running a
+    /// second late, two inspections at most.
+    static let settlingTime: UInt64 = 10_000_000
+
     /// The consoles' own hosts are no command of the shell's.
     static let consoleHosts: Set<String> = ["conhost.exe", "openconsole.exe"]
 
     /// The shell's newest child alive, from a Toolhelp snapshot. A process whose parent's number is
     /// the shell's but that started before it had a parent since gone, whose number the shell
-    /// took: it is left out.
-    static func newestChild(of processIdentifier: Int32, startedSince shellStart: UInt64) -> (
+    /// took: it is left out, and so is a child that started after `settledBefore`.
+    static func newestChild(
+      of processIdentifier: Int32, startedSince shellStart: UInt64, settledBefore: UInt64
+    ) -> (
       processIdentifier: Int32, name: String
     )? {
       let snapshot = CreateToolhelp32Snapshot(DWORD(TH32CS_SNAPPROCESS), 0)
@@ -68,7 +79,7 @@
           String(decoding: bytes.bindMemory(to: UInt16.self).prefix { $0 != 0 }, as: UTF16.self)
         }
         guard child > 0, !consoleHosts.contains(name.lowercased()),
-          let start = startTime(of: child), start >= shellStart
+          let start = startTime(of: child), start >= shellStart, start <= settledBefore
         else { continue }
         if newest.map({ start >= $0.start }) ?? true { newest = (child, name, start) }
       } while Process32NextW(snapshot, &entry)
@@ -112,11 +123,20 @@
   /// those every 64-bit Windows since XP has kept, and those of a 32-bit process under WOW64,
   /// whose own folder is in its 32-bit block alone.
   enum WindowsProcessMemory {
-    /// What is needed to read a process's memory: a process of the same user is allowed it.
+    /// What is needed to read a process's memory. Windows allows it for a process of the same
+    /// user, unless that process is elevated or protected and this one is not: then nothing is
+    /// read.
     static func open(_ processIdentifier: Int32) -> HANDLE? {
       OpenProcess(
         DWORD(PROCESS_QUERY_INFORMATION) | DWORD(PROCESS_VM_READ), false,
         DWORD(bitPattern: processIdentifier))
+    }
+
+    /// Now, in 100 ns units since 1601, as a process's start is given.
+    static func now() -> UInt64 {
+      var time = FILETIME()
+      GetSystemTimeAsFileTime(&time)
+      return UInt64(time.dwHighDateTime) << 32 | UInt64(time.dwLowDateTime)
     }
 
     /// When the process started, in 100 ns units since 1601.
@@ -129,12 +149,15 @@
       return UInt64(creation.dwHighDateTime) << 32 | UInt64(creation.dwLowDateTime)
     }
 
+    /// Read twice, without the lock the process takes to change it: a `cd` between the reads of
+    /// its length and of its characters would give half of each folder. Two reads that differ say
+    /// nothing; the next inspection reads it again.
     static func currentDirectory(of process: HANDLE) -> String? {
-      guard let layout = parameters(of: process),
-        let path = string(
-          in: process, at: layout.address + layout.currentDirectory,
-          is32Bit: layout.is32Bit), !path.isEmpty
-      else { return nil }
+      guard let layout = parameters(of: process) else { return nil }
+      let read = {
+        string(in: process, at: layout.address + layout.currentDirectory, is32Bit: layout.is32Bit)
+      }
+      guard let path = read(), !path.isEmpty, read() == path else { return nil }
       return trimmingSeparator(path)
     }
 

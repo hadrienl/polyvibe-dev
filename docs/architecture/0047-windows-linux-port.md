@@ -1409,19 +1409,23 @@ shell from the system rather than from the terminal: the folder it is in, and th
 The Mac's `DarwinShellProcessInspector` is unchanged; `CommandTitle`, which turns a command line
 into a tab's title, moved to a file of its own, shared, the Mac's behaviour with it. The drawer
 (`SessionTerminals`) and its assembly, which give the inspector to the drawer, come with the
-drawer's port (#504, after #493): until then the inspectors are built and tested, not yet used.
+drawer's own port (points 1 and 2 of #504, after #493): until then the inspectors are built and
+tested, not yet used.
 
 - **Linux:** `LinuxShellProcessInspector`, the Mac's reading through `/proc`. The folder is the link
-  `/proc/<pid>/cwd` (a folder since removed, `… (deleted)`, says nothing); the shell runs a command
-  when its terminal's foreground group (`tpgid`, field 8 of `/proc/<pid>/stat`) is not its own
-  (`pgrp`, field 5), and the command is that group's leader's `/proc/<pid>/cmdline`, else its
-  `comm`.
+  `/proc/<pid>/cwd` (a folder since removed, `… (deleted)`, says nothing); the shell runs a
+  command when its terminal's foreground group (`tpgid`, field 8 of `/proc/<pid>/stat`) is not
+  its own (`pgrp`, field 5), and the command is that group's leader's `/proc/<pid>/cmdline`, else
+  its `comm`.
 - **Windows:** `WindowsShellProcessInspector`. The ticket's Toolhelp32 finds the command, not the
   folder, and Windows has neither a terminal's foreground group nor a call that gives another
   process's folder or command line. What follows the Mac most closely:
   - *Command:* the shell's newest child alive in a Toolhelp snapshot, a console's own host
     (`conhost.exe`, `OpenConsole.exe`) left out, and so is a process older than the shell, whose
-    parent's number the shell took. Two differences with the Mac: a job the shell left in the
+    parent's number the shell took, and so is a child younger than a second: the programs a prompt
+    runs to draw itself (`starship`, `oh-my-posh`, posh-git's `git`) would otherwise make the tab
+    say "busy" between two commands, and a command reads as running a second late, where the Mac
+    reads it at once. Two more differences with the Mac: a job the shell left in the
     background (`start /b`, `Start-Job`) or a window it opened (`notepad`) reads as a command
     running, since Windows does not say which child the shell waits for; and what PowerShell runs
     in its own process (`Start-Sleep`, a script's cmdlets) reads as no command.
@@ -1431,23 +1435,36 @@ drawer's port (#504, after #493): until then the inspectors are built and tested
     whose `CurrentDirectory` and `CommandLine` are read with `ReadProcessMemory`. Neither structure
     is documented beyond its first fields; the offsets are those 64-bit Windows has kept since XP,
     and a 32-bit process under WOW64 is read in its own 32-bit block, where its folder is kept.
+    The process does not stop while it is read: the folder is read twice, and two reads that
+    differ (a `cd` in between) say nothing until the next inspection. An elevated or protected
+    process cannot be read by one that is not: its folder and command line are then unknown, and
+    a command reads as the name of its file.
     The command line is split as Windows splits it (`CommandLineToArgvW`), and the program's name
-    is left without its folder nor `.exe`; PowerShell starts a program by its path, so a command
-    it runs reads as the file is named (`PING -n 60 127.0.0.1`). The reader stays in
+    is left without its folder nor `.exe` (npm's `npm-cli.js`, which `npm.cmd` runs, is `npm`, as
+    the Mac shows it); PowerShell starts a program by its path, so a command
+    it runs reads as the file is named (`PING -n 300 127.0.0.1`). The reader stays in
     `VibeTerminal`; coordination, when ported, can move it next to `ProcessArguments`.
   - *PowerShell's folder:* `cd` in PowerShell moves its location, never its process's folder, so
     the inspector would have kept reading the folder the shell started in — PowerShell is the
-    default shell. `DefaultShell.windows` starts PowerShell with `-NoExit -EncodedCommand` and a
-    prompt hook (`DefaultShell.powerShellPromptHook`) run after the profile: before each prompt,
-    the process's folder follows the location when it is a folder of the file system. The prompt
-    the profile set is kept and drawn; a language mode that refuses the call (Constrained
-    Language) leaves the folder as it was, silently. The folder is read as of the last prompt:
-    `cd x; npm run dev` on one line shows the old folder until the next prompt. OSC 7, which the
-    drawer also reads, would need the same hook in the prompt, and would not reach the inspector.
-    `cmd.exe` moves its process's folder itself.
+    default shell. `DefaultShell.windows` starts PowerShell with `-NoExit -Command` and a prompt
+    hook (`DefaultShell.powerShellPromptHook`) run after the profile: at each prompt, the prompt
+    the profile set is drawn first — it still reads the last command's `$?`, as starship and
+    oh-my-posh do — then the process's folder follows the location when it is a folder of the
+    file system, and the prompt's text is returned. Outside the full language mode (Constrained
+    Language) the folder is left as it was, without an error. The hook is plain text on one line,
+    with no double quote: `-EncodedCommand` would have spared the quoting, but security tools
+    (Defender's attack surface reduction, AMSI) watch for it. Its limits: the folder is read as of
+    the last prompt (`cd x; npm run dev` on one line shows the old folder until the next prompt);
+    a prompt defined again later (`. $PROFILE`, `oh-my-posh init pwsh | iex` typed by hand) drops
+    the hook, and the folder stays where it was; and, as with `cmd.exe`, a folder the shell is in
+    cannot be removed or renamed by another program until the shell leaves it and draws its
+    prompt — PowerShell held its starting folder alone before. OSC 7, which the drawer also
+    reads, would need the same hook in the prompt, and would not reach the inspector. `cmd.exe`
+    moves its process's folder itself.
 - **Tests:** `PortedShellProcessInspectorTests`, in `VibeTerminalTests`, in the required terminal
   jobs of `linux.yml` and `windows.yml`, start real shells through `PTYTerminalSupervisor`: `bash`
   on Linux; `cmd.exe`, the 32-bit `cmd.exe` of `SysWOW64`, Windows PowerShell and `pwsh` (where the
   runner has it) with their hook on Windows. Each moves to a new folder, runs a long command
-  (`sleep 30`, `ping -n 60 127.0.0.1`), is stopped with ⌃C, and must read the folder, the command,
-  then none; a stopped shell reads nothing. The Mac keeps `ShellProcessInspectorTests`.
+  (`sleep 300`, `ping -n 300 127.0.0.1`), is stopped with ⌃C well before its end, and must read
+  the folder, the command, then none; a stopped shell reads nothing. The Mac keeps
+  `ShellProcessInspectorTests`.

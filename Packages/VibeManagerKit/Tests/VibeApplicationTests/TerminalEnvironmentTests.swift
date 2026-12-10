@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 import VibeApplication
 
@@ -94,13 +93,15 @@ func windowsDefaultShell() {
       == DefaultShell(path: #"C:\Windows\System32\cmd.exe"#, arguments: []))
 }
 
-@Test("PowerShell is started with its prompt hook, encoded as PowerShell decodes it (#504)")
-func powerShellPromptHook() throws {
-  let arguments = DefaultShell.powerShellArguments
-  #expect(Array(arguments.prefix(3)) == ["-NoLogo", "-NoExit", "-EncodedCommand"])
-  let encoded = try #require(arguments.count == 4 ? Data(base64Encoded: arguments[3]) : nil)
-  let units = stride(from: 0, to: encoded.count, by: 2).map {
-    UInt16(encoded[$0]) | UInt16(encoded[$0 + 1]) << 8
-  }
-  #expect(String(decoding: units, as: UTF16.self) == DefaultShell.powerShellPromptHook)
+@Test("PowerShell is started with its prompt hook, on one line and without a double quote (#504)")
+func powerShellPromptHook() {
+  #expect(
+    DefaultShell.powerShellArguments
+      == ["-NoLogo", "-NoExit", "-Command", DefaultShell.powerShellPromptHook])
+  let hook = DefaultShell.powerShellPromptHook
+  #expect(!hook.contains("\"") && !hook.contains("\n"))
+  // The user's prompt is drawn before anything else runs, so that it reads their command's `$?`.
+  let drawn = hook.range(of: "& $__polyvibePrompt")?.lowerBound
+  let moved = hook.range(of: "SetCurrentDirectory")?.lowerBound
+  #expect(drawn != nil && moved != nil && drawn.map { $0 < moved! } == true)
 }
