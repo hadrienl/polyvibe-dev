@@ -1010,10 +1010,17 @@ jobs of both workflows. The Mac's views use the same models as before.
   `selectedBrowser` and `activeWebTab` keep their WebKit types for the Mac's views, as `VibeUI`
   extensions. Until those views move, a web view other than WebKit's would be driven by the model
   without being drawn: the Windows and Linux ones come with their own views.
+- **Thirteenth group:** the tools an agent is given — the servers' definitions
+  (`AgentToolServerDefinition`, the coordinator's `CoordinationToolCatalog`), what a tool gives
+  back (`BrowserToolResult`, `BrowserToolRunning`) and `JSONValue` — out of `VibeBrowser`, into
+  `VibeAgentTools`, which has no web view: `AppModel` runs the coordinator's tools without
+  `VibeBrowser`. The web view's own server (`AgentToolServerDefinition.browser`, and the list of
+  servers it is in) stays in `VibeBrowser`, with `JSONValue(any:)`, which reads WebKit's
+  Objective-C objects through CoreFoundation; `VibeBrowser` re-exports `VibeAgentTools` for its
+  clients. `VibeAgentTools` is ported to Windows and Linux.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
-  and building: `AppModel` reaches the browser's tool types (`BrowserToolResult`,
-  `BrowserToolRunning`, in `VibeBrowser`) for the coordinator's tools;
-  other models reach AppKit for the key window and the first responder (Open Quickly, identity),
+  and building: `AppModel` still reaches AppKit (the application, its key window and first
+  responder, images) and `VibeTerminalUI`; other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
   (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves
   its AppKit to the view, in the group that moves it.
