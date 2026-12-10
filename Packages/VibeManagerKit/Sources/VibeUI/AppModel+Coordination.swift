@@ -1,6 +1,6 @@
 import Foundation
+import VibeAgentTools
 import VibeApplication
-import VibeBrowser
 import VibeConversationUI
 import VibeDomain
 

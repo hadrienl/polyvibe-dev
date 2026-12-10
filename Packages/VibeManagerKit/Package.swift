@@ -110,8 +110,14 @@ let package = Package(
     // user-facing sentence either — what it says is said to the agent, in English.
     .target(
       name: "VibeBrowser",
-      dependencies: ["VibeApplication", "VibeDevices", "VibeDomain", "VibeProcess", "VibeTerminal"]
+      dependencies: [
+        "VibeAgentTools", "VibeApplication", "VibeDevices", "VibeDomain", "VibeProcess",
+        "VibeTerminal",
+      ]
     ),
+    // The servers of tools an agent is given — the web view's, the coordinator's — and what their
+    // tools give back (#352, #492): no web view, for the models that run the coordinator's tools.
+    .target(name: "VibeAgentTools", dependencies: ["VibeDomain"]),
     // The simulators and emulators running on the Mac, and the bridges that show them (#480):
     // shared by the web view's tabs and the companion agent's mirror.
     .target(name: "VibeDevices", dependencies: ["VibeProcess"]),
@@ -145,8 +151,8 @@ let package = Package(
     .target(
       name: "VibeUI",
       dependencies: [
-        "VibeApplication", "VibeBrowser", "VibeDevices", "VibeDomain", "VibePresentation",
-        "VibeTerminalUI", "VibeConversationUI",
+        "VibeAgentTools", "VibeApplication", "VibeBrowser", "VibeDevices", "VibeDomain",
+        "VibePresentation", "VibeTerminalUI", "VibeConversationUI",
         .product(name: "CompanionCore", package: "CompanionKit"),
       ],
       resources: [.process("Localizable.xcstrings")]
@@ -334,7 +340,7 @@ let package = Package(
     "VibeEndpoints", "vibe-gateway", "VibeLocalizationTesting", "VibeAvatarLibraryTesting",
     "VibeProcessTests", "VibeApplicationPortableTests", "VibeGitTests", "VibeAgentsTests",
     "VibeEndpointsTests", "VibePersistenceTests", "VibeDomainTests", "VibeApplicationTests",
-    "VibePresentation", "VibePresentationTests",
+    "VibePresentation", "VibePresentationTests", "VibeAgentTools",
     "VibeTerminal", "VibeTerminalTests", "VibeTerminalHostFixture",
     "VibeTerminalScreen", "VibeTerminalScreenTests",
   ]

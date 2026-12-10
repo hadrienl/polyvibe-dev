@@ -35,6 +35,7 @@ jobs:
           - { target: VibeAgents, required: true }
           - { target: VibeEndpoints, required: true }
           - { target: VibePresentation, required: true }
+          - { target: VibeAgentTools, required: true }
           - { target: VibeTerminal, required: true }
           - { target: VibeTerminalScreen, required: true }
     steps:
