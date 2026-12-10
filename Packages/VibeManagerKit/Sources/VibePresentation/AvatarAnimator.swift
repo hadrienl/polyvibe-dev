@@ -1,4 +1,3 @@
-import AppKit
 import Observation
 import VibeApplication
 
@@ -16,7 +15,7 @@ public final class AvatarAnimator {
   @ObservationIgnored private var timer: Task<Void, Never>?
   @ObservationIgnored private var isRunning = false
 
-  public init(reducesMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+  public init(reducesMotion: Bool) {
     origin = clock.now
     animation = AvatarAnimation(
       reducesMotion: reducesMotion, seed: UInt64.random(in: 1...UInt64.max))

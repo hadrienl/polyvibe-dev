@@ -62,7 +62,7 @@ public enum AvatarPresentation {
     }
   }
 
-  public static func message(for problem: AvatarLibraryModel.Problem) -> LocalizedStringResource {
+  public static func message(for problem: AvatarLibraryProblem) -> LocalizedStringResource {
     switch problem {
     case .generation(let error):
       return message(for: error)
