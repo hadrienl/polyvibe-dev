@@ -998,10 +998,13 @@ jobs of both workflows. The Mac's views use the same models as before.
   its terminal between reads), and the beep of a refused link for the panes it makes.
   `VibeTerminalUI` gives SwiftTerm's (`TerminalScreenReading.swiftTerm`, `TerminalScreenFollower`),
   and `VibeUI` a convenience initialiser that keeps the former one.
+- **Tenth group:** the side terminals — `SessionTerminals`, out of `VibeUI`, with their drawers
+  and tabs. Their panes' beep for a refused link is given to them, as to the launcher's;
+  `VibeUI` gives the Mac's through a convenience initialiser that keeps the former one.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel` reaches SwiftTerm's screen reading (it makes
-  `TerminalScreenFollower`s and reads `TerminalText.lastLines`), the web view
-  (`BrowserWorkspace`, WebKit) and the side terminals (`SessionTerminals`);
+  `TerminalScreenFollower`s and reads `TerminalText.lastLines`) and the web view
+  (`BrowserWorkspace`, WebKit);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
   (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves

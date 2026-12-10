@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import VibeApplication
 import VibeDomain
-import VibeTerminalUI
 
 /// Whether a side terminal nobody is looking at has something to say.
 public enum DrawerAttention: Equatable, Sendable {
@@ -103,6 +102,8 @@ struct DrawerDependencies {
   let timing: SessionTerminals.Timing
   /// Where a link clicked in a side terminal goes: set by the workspace after assembly (#186).
   let links: LinkOpener
+  /// Says that a link was refused: the platform's alert sound (#492).
+  let refuseLink: @MainActor () -> Void
 }
 
 /// Where the links of the side terminals go, set once the workspace is assembled (#186). Unset,
@@ -171,7 +172,7 @@ public final class SessionTerminalDrawer {
   }
 
   /// Whether the user can see this terminal now.
-  func isSeen(_ terminal: DrawerTerminal) -> Bool {
+  package func isSeen(_ terminal: DrawerTerminal) -> Bool {
     isOnScreen && isVisible && terminal.id == activeTerminalID
   }
 
@@ -591,15 +592,18 @@ public final class SessionTerminalDrawer {
   // MARK: - Following a terminal
 
   private func makeTerminal(id: TerminalID, size: TerminalSize?) -> DrawerTerminal {
+    let refuseLink = dependencies.refuseLink
     let pane = TerminalPaneModel(
       terminalID: id, supervisor: dependencies.supervisor, spec: nil,
-      viewportTimeout: dependencies.viewportTimeout)
+      viewportTimeout: dependencies.viewportTimeout, refuseLink: refuseLink)
     let terminal = DrawerTerminal(id: id, pane: pane)
     // Read at each click: the workspace can be connected after the drawer made its terminals.
     let links = dependencies.links
     let sessionID = self.sessionID
     pane.onOpenLink = { url, gesture in
-      guard let open = links.open else { return TerminalPaneModel.openOutside(url) }
+      guard let open = links.open else {
+        return TerminalPaneModel.openOutside(url, refused: refuseLink)
+      }
       open(sessionID, url, gesture)
     }
     pane.hasWebView = { links.hasWebView?(sessionID) ?? false }
@@ -776,7 +780,7 @@ public final class SessionTerminals: SessionSideTerminals {
   /// Whether the side terminals' history is kept on disk (ADR 0030).
   public private(set) var keepsScrollback: Bool
 
-  public init(
+  package init(
     supervisor: any TerminalSupervisor,
     store: any SessionTerminalsStore = InMemorySessionTerminalsStore(),
     inspector: any ShellProcessInspector = NoShellInspection(),
@@ -787,13 +791,14 @@ public final class SessionTerminals: SessionSideTerminals {
     diagnostics: Diagnostics = .disabled,
     viewportTimeout: Duration = .milliseconds(500),
     timing: Timing = Timing(),
-    sessionFolder: @escaping @MainActor (SessionID) async -> String?
+    sessionFolder: @escaping @MainActor (SessionID) async -> String?,
+    refuseLink: @escaping @MainActor () -> Void
   ) {
     dependencies = DrawerDependencies(
       supervisor: supervisor, store: store, inspector: inspector, probe: probe,
       recorder: recorder, preferences: preferences, clock: clock, diagnostics: diagnostics,
       sessionFolder: sessionFolder, viewportTimeout: viewportTimeout, timing: timing,
-      links: LinkOpener())
+      links: LinkOpener(), refuseLink: refuseLink)
     keepsScrollback = preferences.keepsScrollback
   }
 

@@ -173,3 +173,26 @@ extension SessionLauncher {
       refuseLink: { NSSound.beep() })
   }
 }
+
+extension SessionTerminals {
+  /// The side terminals as the Mac runs them (#492): a refused link beeps.
+  public convenience init(
+    supervisor: any TerminalSupervisor,
+    store: any SessionTerminalsStore = InMemorySessionTerminalsStore(),
+    inspector: any ShellProcessInspector = NoShellInspection(),
+    probe: any WorkingDirectoryProbe = FileManagerWorkingDirectoryProbe(),
+    recorder: SessionRuntimeRecorder? = nil,
+    preferences: any TerminalPreferences = InMemoryTerminalPreferences(),
+    clock: any SessionClock = SystemSessionClock(),
+    diagnostics: Diagnostics = .disabled,
+    viewportTimeout: Duration = .milliseconds(500),
+    timing: Timing = Timing(),
+    sessionFolder: @escaping @MainActor (SessionID) async -> String?
+  ) {
+    self.init(
+      supervisor: supervisor, store: store, inspector: inspector, probe: probe,
+      recorder: recorder, preferences: preferences, clock: clock, diagnostics: diagnostics,
+      viewportTimeout: viewportTimeout, timing: timing, sessionFolder: sessionFolder,
+      refuseLink: { NSSound.beep() })
+  }
+}
