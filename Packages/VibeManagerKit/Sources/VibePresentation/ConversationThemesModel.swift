@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import SwiftUI
 import VibeApplication
 
 /// The user's own themes (#118): the ones kept, and the one being made — described to an agent,
@@ -95,9 +94,40 @@ public final class ConversationThemesModel {
     switch error {
     case .notATheme: LocalizedStringResource("not a theme file", bundle: .module)
     case .tooLarge: LocalizedStringResource("too large to be a theme", bundle: .module)
-    case .file(let problem): ThemeLoadProblemsView.reason(problem)
+    case .file(let problem): reason(problem)
     case .couldNotWrite:
       LocalizedStringResource("the theme could not be written", bundle: .module)
+    }
+  }
+
+  /// Why a theme file was refused, said after its name.
+  nonisolated package static func reason(_ problem: ThemeFileProblem) -> LocalizedStringResource {
+    switch problem {
+    case .tooLarge:
+      LocalizedStringResource("too large to be a theme", bundle: .module)
+    case .notJSON:
+      LocalizedStringResource("not a theme file", bundle: .module)
+    case .unknownFormat:
+      LocalizedStringResource("made by a later version of Polyvibe", bundle: .module)
+    case .missingKey(let key):
+      LocalizedStringResource("“\(key)” is missing", bundle: .module)
+    case .unknownKey(let key):
+      LocalizedStringResource("“\(key)” is unknown", bundle: .module)
+    case .invalidValue(let key):
+      LocalizedStringResource("“\(key)” is not valid", bundle: .module)
+    case .invalidName:
+      LocalizedStringResource("its name cannot be used", bundle: .module)
+    case .wrongMode:
+      LocalizedStringResource("not of the mode expected", bundle: .module)
+    case .illegible:
+      LocalizedStringResource("some of its colours cannot be read on each other", bundle: .module)
+    case .outOfRange(let key, _):
+      LocalizedStringResource("“\(key)” is out of range", bundle: .module)
+    case .unknownFont(_, let family):
+      LocalizedStringResource("the font “\(family)” cannot be found", bundle: .module)
+    case .inventedImageURL:
+      LocalizedStringResource(
+        "the address of its picture was not given by the user", bundle: .module)
     }
   }
 
@@ -162,17 +192,27 @@ public final class ConversationThemesModel {
   @ObservationIgnored private let language: String
   @ObservationIgnored private(set) var task: Task<Void, Never>?
   @ObservationIgnored private var currentRun: UUID?
-  @ObservationIgnored var announce: @MainActor (LocalizedStringResource) -> Void = {
-    AccessibilityNotification.Announcement(String(localized: $0)).post()
-  }
+  /// Says a sentence to VoiceOver: the platform's own (#492). The tests listen in its place.
+  @ObservationIgnored package var announce: @MainActor (LocalizedStringResource) -> Void
 
-  public init(
+  /// The platform's fonts (#492): whether a family is there to draw with, and that families were
+  /// just activated, so that the next question reads them again.
+  @ObservationIgnored private let isFontInstalled: @MainActor (String) -> Bool
+  @ObservationIgnored private let fontsDidChange: @MainActor () -> Void
+
+  package init(
     library: any ConversationThemeLibrary = InMemoryConversationThemeLibrary(),
     generators: (any ThemeGeneratorResolving)? = nil, fonts: (any ThemeFontResolving)? = nil,
     images: (any ThemeImageStoring)? = nil,
     pictureAgents: (any AvatarGeneratorResolving)? = nil, diagnostics: Diagnostics = .disabled,
-    language: String = Locale.preferredLanguages.first ?? "en"
+    language: String = Locale.preferredLanguages.first ?? "en",
+    isFontInstalled: @escaping @MainActor (String) -> Bool,
+    fontsDidChange: @escaping @MainActor () -> Void,
+    announce: @escaping @MainActor (LocalizedStringResource) -> Void
   ) {
+    self.announce = announce
+    self.isFontInstalled = isFontInstalled
+    self.fontsDidChange = fontsDidChange
     self.library = library
     self.generators = generators
     self.fonts = fonts
@@ -217,10 +257,10 @@ public final class ConversationThemesModel {
     }
     // A family the theme asks for that is not there — not fetched yet, or out of reach — gives
     // way to the system's family of its style.
-    if let family = theme.messageFontFamily, !ConversationFonts.isInstalled(family) {
+    if let family = theme.messageFontFamily, !isFontInstalled(family) {
       theme.messageFontFamily = nil
     }
-    if let family = theme.codeFontFamily, !ConversationFonts.isInstalled(family) {
+    if let family = theme.codeFontFamily, !isFontInstalled(family) {
       theme.codeFontFamily = nil
     }
     return theme.honoring(
@@ -238,7 +278,7 @@ public final class ConversationThemesModel {
   /// Reads the library again: when the tab appears, and after each change.
   public func load() async {
     let contents = await library.load()
-    ConversationFonts.familiesDidChange()
+    fontsDidChange()
     personal = contents.themes
     loadProblems = contents.problems
     fetchMissingFonts()
@@ -249,13 +289,13 @@ public final class ConversationThemesModel {
   private func fetchMissingFonts() {
     guard let fonts else { return }
     let families = Set(personal.flatMap { [$0.fonts.message, $0.fonts.code] }.compactMap { $0 })
-    let missing = families.filter { !ConversationFonts.isInstalled($0) }.sorted()
+    let missing = families.filter { !isFontInstalled($0) }.sorted()
     guard !missing.isEmpty else { return }
     Task { [weak self] in
       var found = false
       for family in missing where await fonts.prepare(family) == .available { found = true }
       guard found, let self else { return }
-      ConversationFonts.familiesDidChange()
+      fontsDidChange()
       self.fontsGeneration += 1
     }
   }
@@ -432,7 +472,7 @@ public final class ConversationThemesModel {
     case .success(let theme):
       outcome = currentRun == run ? .applied : .cancelled
       // Its families were fetched and activated while it was checked.
-      ConversationFonts.familiesDidChange()
+      fontsDidChange()
       if currentRun == run {
         versions.append(Version(request: description, agentName: agent, theme: theme))
         prompt = ""

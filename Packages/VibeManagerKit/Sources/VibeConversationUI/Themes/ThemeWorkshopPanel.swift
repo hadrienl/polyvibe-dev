@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import VibeApplication
+import VibePresentation
 
 /// The panel under the grid of themes that makes one (#118): what the user describes, a button
 /// per agent that can make it, the versions made so far, and saving.
@@ -415,7 +416,7 @@ struct ThemeLoadProblemsView: View {
       }
       ForEach(themes.loadProblems, id: \.fileName) { problem in
         Text(
-          "\(problem.fileName): \(Text(Self.reason(problem.problem)))", bundle: .module
+          "\(problem.fileName): \(Text(ConversationThemesModel.reason(problem.problem)))", bundle: .module
         )
         .foregroundStyle(.secondary)
       }
@@ -428,35 +429,5 @@ struct ThemeLoadProblemsView: View {
       .buttonStyle(.link)
     }
     .font(.caption)
-  }
-
-  nonisolated static func reason(_ problem: ThemeFileProblem) -> LocalizedStringResource {
-    switch problem {
-    case .tooLarge:
-      LocalizedStringResource("too large to be a theme", bundle: .module)
-    case .notJSON:
-      LocalizedStringResource("not a theme file", bundle: .module)
-    case .unknownFormat:
-      LocalizedStringResource("made by a later version of Polyvibe", bundle: .module)
-    case .missingKey(let key):
-      LocalizedStringResource("“\(key)” is missing", bundle: .module)
-    case .unknownKey(let key):
-      LocalizedStringResource("“\(key)” is unknown", bundle: .module)
-    case .invalidValue(let key):
-      LocalizedStringResource("“\(key)” is not valid", bundle: .module)
-    case .invalidName:
-      LocalizedStringResource("its name cannot be used", bundle: .module)
-    case .wrongMode:
-      LocalizedStringResource("not of the mode expected", bundle: .module)
-    case .illegible:
-      LocalizedStringResource("some of its colours cannot be read on each other", bundle: .module)
-    case .outOfRange(let key, _):
-      LocalizedStringResource("“\(key)” is out of range", bundle: .module)
-    case .unknownFont(_, let family):
-      LocalizedStringResource("the font “\(family)” cannot be found", bundle: .module)
-    case .inventedImageURL:
-      LocalizedStringResource(
-        "the address of its picture was not given by the user", bundle: .module)
-    }
   }
 }
