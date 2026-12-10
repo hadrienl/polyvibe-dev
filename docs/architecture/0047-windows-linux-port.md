@@ -1305,7 +1305,7 @@ module first, then the Linux view, then the Windows one.
   frame under Weston and sway paused it about 0.45 s, before the terminal's output.
 - **Not done here:** the text a screen reader reads — GTK's `GtkAccessibleText` is an interface a
   widget class implements in C — so the view is a labelled terminal with no text yet; the cursor
-  does not blink.
+  does not blink (both #744, below).
 
 ### The Windows view
 
@@ -1368,3 +1368,22 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   change without a new session); the cell is snapped to the scale's pixels for them.
 - **Accessibility:** the text blocks are UI Automation's text elements, which Narrator reads; the
   terminal is labelled. Not `TerminalAccessibleText`'s whole lines yet.
+
+### The cursor's blinking (#744)
+
+- **As on the Mac:** SwiftTerm's Mac view blinks the cursor while the program asks for it (a
+  blinking style, SwiftTerm's default; `DECSCUSR` 2, 4 or 6 makes it steady) and the view holds
+  the keyboard; without it the cursor is hollow and steady. `TerminalCursorBlink`
+  (VibeTerminalScreen, tested on the three platforms) does the same for the Windows and Linux
+  views; the Mac keeps SwiftTerm's.
+- **The system's rhythm:** Windows' `GetCaretBlinkTime`, each phase (`INFINITE`: steady), with no
+  timeout, as Windows Terminal blinks; GTK's `gtk-cursor-blink`, `gtk-cursor-blink-time` (shown
+  two thirds of it, hidden one, as GTK's text) and `gtk-cursor-blink-timeout` (steady after that
+  many seconds without moving, as GTK's text fields; the Mac has none, GTK's setting is the
+  system's). Read each time the blinking starts over, so a change in the settings is followed.
+  The cursor shows, and starts over, when it moves or changes shape and when a key is typed.
+- **Without drawing the screen again:** on Windows the cursor is a layer of its own, shown or
+  hidden by its opacity. GTK draws a drawing area whole: the Linux view keeps the screen it drew
+  last, without its cursor, as Cairo's recorded commands, and a change of phase replays them and
+  draws the cursor alone — no frame read from the emulator, no text shaped. The proof's measures
+  count the phases and the slowest of those drawings.

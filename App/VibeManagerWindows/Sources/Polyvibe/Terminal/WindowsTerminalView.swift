@@ -30,6 +30,10 @@
     private let model: TerminalPanelModel
     private var screen: TerminalScreen { model.screen }
     private let linkClicks = TerminalLinkClicks()
+    /// The cursor's blinking, at Windows' caret rhythm: the cursor's layer shown or hidden alone.
+    let blink = TerminalCursorBlink()
+    /// Changes of the cursor's phase shown.
+    private(set) var blinkPhases = 0
     private let font = WinUI.FontFamily("Cascadia Mono, Consolas")
     private let fontSize = 14.0
 
@@ -60,6 +64,14 @@
       linkClicks.interval = { .milliseconds(Int(GetDoubleClickTime())) }
       // The window's queue runs the wait; the main actor's tasks are not run by WinUI's loop.
       linkClicks.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
+      // Read at each start: the user can change it in Settings while the window is open.
+      blink.rhythm = { .windows(caretBlinkTime: GetCaretBlinkTime()) }
+      blink.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
+      blink.onChange = { [weak self] shown in
+        guard let self else { return }
+        self.cursorLayer.opacity = shown ? 1 : 0
+        self.blinkPhases += 1
+      }
       connectEvents()
     }
 
@@ -325,6 +337,7 @@
     }
 
     private func drawCursor(_ frame: TerminalFrame) {
+      blink.update(cursor: frame.cursor)
       cursorLayer.children.clear()
       guard let cursor = frame.cursor else { return }
       let left = Double(cursor.column) * cellWidth
@@ -524,6 +537,7 @@
     private func keyDown(_ virtualKey: Int, status: UWP.CorePhysicalKeyStatus) -> Bool {
       let modifiers = Self.currentModifiers()
       let isRepeat = !pressedKeys.insert(virtualKey).inserted || status.wasKeyDown
+      blink.restart()
       pendingKey = nil
       swallowsCharacter = false
 
