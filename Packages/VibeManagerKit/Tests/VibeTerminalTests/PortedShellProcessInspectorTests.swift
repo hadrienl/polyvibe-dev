@@ -107,6 +107,12 @@
         Self.temporaryDirectory() + separator + "VibeInspector-\(UUID().uuidString)"
       try FileManager.default.createDirectory(
         atPath: destination, withIntermediateDirectories: true)
+      #if os(Windows)
+        // Whether a process ignores Ctrl+C is passed down to the processes it starts: a runner
+        // that starts its steps ignoring it would leave ⌃C no effect on the shell's command. Not
+        // ignored here, as for an application started from the desktop.
+        _ = SetConsoleCtrlHandler(nil, false)
+      #endif
       let supervisor = PTYTerminalSupervisor()
       // The shell is stopped before its folder is removed: Windows refuses to remove a folder a
       // process is in. Waited for, even when the test ends early.
