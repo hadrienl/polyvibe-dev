@@ -1440,7 +1440,8 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   and the text is the AT-SPI contract the client checks.
 - **Its cost in a flood:** read every 500 ms, the mirror took the Linux flood from 15.1 to
   8.2 MiB/s on the runner — the whole history read, and nearly all of it told over D-Bus, each
-  time. Hence the wait for quiet and the two seconds; the figure with them is in PR #749.
+  time. Hence the wait for quiet and the two seconds: with them, 10.8 MiB/s and a longest
+  pause of the main loop of 0.085 s (0.028 s without the mirror), on the same runner.
 
 ## Shell inspector (#504)
 
