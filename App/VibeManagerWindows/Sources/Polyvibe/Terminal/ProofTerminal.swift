@@ -50,6 +50,8 @@
       var bytes = 0
       var slices = 0
       var slowestSlice = 0.0
+      var sliceSeconds = 0.0
+      var frameSeconds = 0.0
       var frames = 0
       var slowestFrame = 0.0
       var latestTick: ContinuousClock.Instant?
@@ -99,6 +101,7 @@
       measures.bytes += bytes
       measures.slices += 1
       measures.slowestSlice = max(measures.slowestSlice, seconds)
+      measures.sliceSeconds += seconds
     }
 
     /// All the output so far is on the screen: done if it shows the end's marker.
@@ -113,6 +116,7 @@
     private func frameDrawn(_ seconds: Double) {
       measures.frames += 1
       measures.slowestFrame = max(measures.slowestFrame, seconds)
+      measures.frameSeconds += seconds
     }
 
     /// A tick every 10 ms from the main loop, at the default priority: the longest gap between two
@@ -151,6 +155,9 @@
         "droppedBytes": measures.droppedBytes,
         "replays": measures.replays,
         "floodBytes": 0,
+        // The window's own work: what the screen took to read the output, and to draw it.
+        "totalSliceSeconds": measures.sliceSeconds,
+        "totalFrameSeconds": measures.frameSeconds,
       ]
       if let first = measures.firstByte, let last = measures.lastSlice {
         let seconds = (last - first).seconds

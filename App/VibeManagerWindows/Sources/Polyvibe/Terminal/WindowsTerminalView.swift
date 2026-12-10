@@ -54,6 +54,7 @@
       canvas.children.append(cursorLayer)
       Canvas.setZIndex(cursorLayer, 1)
       AutomationProperties.setName(root, "Terminal")
+      AutomationProperties.setAutomationId(root, "PolyvibeTerminal")
       model.requestDraw = { [weak self] in self?.setNeedsDisplay() }
       linkClicks.interval = { .milliseconds(Int(GetDoubleClickTime())) }
       // The window's queue runs the wait; the main actor's tasks are not run by WinUI's loop.
