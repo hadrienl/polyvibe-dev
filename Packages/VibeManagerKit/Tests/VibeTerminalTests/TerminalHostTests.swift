@@ -713,7 +713,7 @@ struct TerminalHostProcessTests {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     let installed = folder.appendingPathComponent("VibeTerminalHostFixture")
-    try FileManager.default.copyItem(at: try Self.fixtureURL(), to: installed)
+    try TerminalTestSupport.copyExecutable(from: try Self.fixtureURL(), to: installed)
     let location = TerminalHostLocation(directory: folder.appendingPathComponent("host"))
     let launcher = ExecutableTerminalHostLauncher(
       executableURL: installed,
@@ -731,7 +731,7 @@ struct TerminalHostProcessTests {
 
     // The new version, moved into place in one rename.
     let staged = folder.appendingPathComponent("staged")
-    try FileManager.default.copyItem(at: try Self.fixtureURL(), to: staged)
+    try TerminalTestSupport.copyExecutable(from: try Self.fixtureURL(), to: staged)
     #expect(rename(staged.path, installed.path) == 0)
 
     let updated = HostedTerminalSupervisor(

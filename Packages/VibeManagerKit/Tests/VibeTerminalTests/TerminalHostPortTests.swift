@@ -290,7 +290,7 @@
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         chmod(folder.path, 0o755)
         let copy = folder.appendingPathComponent("VibeTerminalHostFixture")
-        try FileManager.default.copyItem(at: fixture, to: copy)
+        try TerminalTestSupport.copyExecutable(from: fixture, to: copy)
         chmod(copy.path, 0o755)
         return copy
       }
@@ -311,8 +311,8 @@
           let mountPoint = root.appendingPathComponent(".mount_\(name)", isDirectory: true)
           let binaries = mountPoint.appendingPathComponent("usr/bin", isDirectory: true)
           try FileManager.default.createDirectory(at: binaries, withIntermediateDirectories: true)
-          try FileManager.default.copyItem(
-            at: try hostFixtureURL(), to: binaries.appendingPathComponent(executable))
+          try TerminalTestSupport.copyExecutable(
+            from: try hostFixtureURL(), to: binaries.appendingPathComponent(executable))
           return mountPoint
         }
         let previous = try mount("Polyvibe1")
