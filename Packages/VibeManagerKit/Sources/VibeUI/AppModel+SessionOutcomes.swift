@@ -1,7 +1,6 @@
 import Foundation
 import VibeApplication
 import VibeDomain
-import VibeTerminalUI
 
 /// A system notification: a session out of sight replied, or its process ended (#236).
 public struct SessionOutcomeNotification: Equatable, Sendable {

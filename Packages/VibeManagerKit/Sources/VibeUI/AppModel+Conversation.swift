@@ -1,9 +1,7 @@
-import AppKit
 import Foundation
 import VibeApplication
 import VibeConversationUI
 import VibeDomain
-import VibeTerminalUI
 
 extension AppModel {
   // MARK: Zoom (#229)
@@ -164,7 +162,8 @@ extension AppModel {
         }.value
       }
       if let drops = self?.dropStore {
-        model.reportLargePromptError = { error in NSApp.presentError(error) }
+        let presentError = self?.platform.presentError
+        model.reportLargePromptError = { error in presentError?(error) }
         model.saveLargePrompt = { text in
           try await drops.save(Data(text.utf8), suggestedName: "prompt.txt", for: id)
         }

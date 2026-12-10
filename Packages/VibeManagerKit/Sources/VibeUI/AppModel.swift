@@ -1,10 +1,8 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
 import VibeConversationUI
 import VibeDomain
-import VibeTerminalUI
 
 @MainActor
 @Observable
@@ -223,9 +221,9 @@ public final class AppModel {
   public var applicationName = "Polyvibe"
   /// Brings the application forward: "Open Session" from the floating panel, while another
   /// application is in front.
-  @ObservationIgnored public var activateApplication: @MainActor () -> Void = {
-    NSApp.activate()
-  }
+  @ObservationIgnored public var activateApplication: @MainActor () -> Void
+  /// The platform's application, for what the model asks of it (#492).
+  @ObservationIgnored let platform: AppModelPlatform
   /// Hands an address to macOS, once `LinkRouting` has let it out (`openOutside`, `openLink`).
   @ObservationIgnored var openOutsideHandler: @MainActor (URL) -> Void = {
     ExternalOpening.open($0)
@@ -912,9 +910,13 @@ public final class AppModel {
     asidePreferences: any AsidePreferences = InMemoryAsidePreferences(),
     /// Says that a gesture did nothing. Silent in a workspace assembled without it: the tests run
     /// while the user works, and are not to be heard.
-    beep: @escaping @MainActor () -> Void = {}
+    beep: @escaping @MainActor () -> Void = {},
+    /// The platform's application (#492): the Mac's by default.
+    platform: AppModelPlatform = .mac
   ) {
     self.beep = beep
+    self.platform = platform
+    activateApplication = platform.activate
     self.coordination = coordination
     self.worktrees = worktrees
     self.appearancePalette = SessionAppearancePaletteModel(store: appearancePalette)

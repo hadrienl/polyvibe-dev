@@ -1,9 +1,7 @@
-import AppKit
 import Foundation
 import VibeApplication
 import VibeConversationUI
 import VibeDomain
-import VibeTerminalUI
 
 /// Where a drop on a session goes (#42).
 public enum SessionDropRoute: Equatable, Sendable {
@@ -97,16 +95,6 @@ extension AppModel {
       composer: conversations.existingModel(for: id)?.composerState)
   }
 
-  /// A drop on the session, from its terminal, its conversation or its row of the sidebar, or on
-  /// one of its side terminals.
-  func deliverDrop(
-    _ providers: [NSItemProvider], to id: SessionID, target: SessionDropTarget = .session
-  ) async {
-    guard !announceRefusal(for: id, target: target) else { return }
-    let (items, unreadable) = await DropReader.read(providers)
-    await deliver(items, unreadable: unreadable, to: id, target: target)
-  }
-
   /// One of the session's side terminals, when its drawer has it.
   func sideTerminal(_ terminalID: TerminalID, of id: SessionID) -> DrawerTerminal? {
     terminals?.existingDrawer(for: id)?.terminals.first { $0.id == terminalID }
@@ -143,7 +131,7 @@ extension AppModel {
   // MARK: -
 
   /// Says why nothing can be dropped, when nothing can. Returns whether it refused.
-  private func announceRefusal(for id: SessionID, target: SessionDropTarget = .session) -> Bool {
+  func announceRefusal(for id: SessionID, target: SessionDropTarget = .session) -> Bool {
     guard case .refused(let refusal) = dropRoute(for: id, target: target) else { return false }
     Announcer.announce(
       Self.refusalAnnouncement(refusal, name: refusalName(for: id, target: target)))
@@ -283,7 +271,7 @@ extension AppModel {
     case .refused:
       return
     }
-    NSApp?.activate()
+    platform.activate()
 
     let guarded = protectedLocation(of: payloads)
     if let (location, file) = guarded {

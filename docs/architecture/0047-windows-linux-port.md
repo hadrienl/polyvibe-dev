@@ -1018,12 +1018,17 @@ jobs of both workflows. The Mac's views use the same models as before.
   servers it is in) stays in `VibeBrowser`, with `JSONValue(any:)`, which reads WebKit's
   Objective-C objects through CoreFoundation; `VibeBrowser` re-exports `VibeAgentTools` for its
   clients. `VibeAgentTools` is ported to Windows and Linux.
+- **Fourteenth group:** `AppModel`'s files without AppKit nor `VibeTerminalUI` — what it asked of
+  `NSApp` (coming forward, showing an error, the notifications of coming to the front and leaving
+  it, undoing the typing of the text being edited) goes through a port, `AppModelPlatform`, the
+  Mac's (`.mac`) given by `VibeUI` by default; the badge's `NSImage` and the drop's
+  `NSItemProvider` stay in `VibeUI`, as extensions.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
-  and building: `AppModel` still reaches AppKit (the application, its key window and first
-  responder, images) and `VibeTerminalUI`; other models reach AppKit for the key window and the first responder (Open Quickly, identity),
-  VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
-  (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves
-  its AppKit to the view, in the group that moves it.
+  and building: `AppModel` still reaches `VibeConversationUI`, whose views are SwiftUI's; models
+  reach AppKit for the key window and the first responder (Open Quickly), VoiceOver's
+  announcements (`Announcer`, asked by `AppModel` and several others), and SwiftUI's `Color`
+  (task status, moments). Each takes a port, or leaves its AppKit to the view, in the group that
+  moves it.
 
 ## Terminal session (#501)
 
