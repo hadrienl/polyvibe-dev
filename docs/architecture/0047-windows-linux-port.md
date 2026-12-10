@@ -1420,8 +1420,9 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   widget as an opaque pointer, so that Swift does not see GTK's types from two modules.
 - **Told, not asked:** VoiceOver asks the Mac's view for its text; AT-SPI is told of each change.
   `TerminalAccessibleMirror` (VibeTerminalScreen, tested on the three platforms) reads the text
-  again 100 ms after the screen changes, then at most every 500 ms while output keeps coming (the
-  Mac reads it at most once a second), and gives the view the edits from the text told last:
+  again once the screen has been quiet for 100 ms, or two seconds after the first change while
+  output keeps coming (the Mac reads it at most once a second, when VoiceOver asks; GTK is told
+  whether a screen reader listens or not), and gives the view the edits from the text told last:
   history the emulator dropped from the top is a removal there, the rest one replacement between
   what the two texts share at their start and at their end — output appended is an insertion at
   the end, which Orca speaks as new text in a terminal. Offsets count Unicode scalars, GTK's
@@ -1437,6 +1438,9 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   not in the text, or if the caret is not within its line.
 - **Not verified:** Orca itself speaking: a runner has no speech; what Orca does with the events
   and the text is the AT-SPI contract the client checks.
+- **Its cost in a flood:** read every 500 ms, the mirror took the Linux flood from 15.1 to
+  8.2 MiB/s on the runner — the whole history read, and nearly all of it told over D-Bus, each
+  time. Hence the wait for quiet and the two seconds; the figure with them is in PR #749.
 
 ## Shell inspector (#504)
 
