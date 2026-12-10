@@ -36,6 +36,20 @@
     private var buttonDown = false
     private var scrollRemainder = 0.0
     private let linkClicks = TerminalLinkClicks()
+    /// The cursor's blinking, at GTK's rhythm (#744).
+    let blink = TerminalCursorBlink()
+    /// Changes of the cursor's phase, as Windows counts them, and the slowest drawing of one
+    /// alone, in seconds.
+    private(set) var blinkPhases = 0
+    private(set) var slowestBlinkDraw = 0.0
+    /// The screen drawn last without its cursor, as Cairo's commands, and its frame: a change of
+    /// the cursor's phase replays it and draws the cursor alone, without reading the screen nor
+    /// shaping its text again. GTK draws a drawing area whole, so this is what a phase costs.
+    private var drawn:
+      (surface: OpaquePointer, frame: TerminalFrame, width: Int32, height: Int32, scale: Double)?
+    /// Whether the next drawing is only the cursor's phase changing; GTK draws the area on its
+    /// own too — a new size, a new style —, and those draw it whole.
+    private var drawsPhaseOnly = false
 
     init(model: TerminalPanelModel) {
       self.model = model
@@ -52,14 +66,39 @@
       // GTK's main loop does not run the main actor's tasks: the wait is GLib's.
       linkClicks.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
 
-      area.setDrawFunc { [weak self] cairo, _, _ in
-        MainActor.assumeIsolated { self?.draw(cairo) }
+      area.setDrawFunc { [weak self] cairo, width, height in
+        MainActor.assumeIsolated { self?.draw(cairo, width: Int32(width), height: Int32(height)) }
+      }
+      // GTK's settings, read at each start: the user can change them while the window is open.
+      blink.rhythm = {
+        .gtk(
+          blinks: Self.boolSetting(widget, "gtk-cursor-blink") ?? true,
+          time: Self.intSetting(widget, "gtk-cursor-blink-time") ?? 1200,
+          timeout: Self.intSetting(widget, "gtk-cursor-blink-timeout") ?? 10)
+      }
+      blink.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
+      blink.onChange = { [weak self] _ in
+        self?.blinkPhases += 1
+        self?.blinkPhaseChanged()
       }
       model.requestDraw = { [weak self] in self?.setNeedsDisplay() }
       connectSignals()
     }
 
     func setNeedsDisplay() {
+      drawsWhole = true
+      // What the view holds changed — what the input method composes, its focus —, not only the
+      // screen: a phase asked for before is drawn with the rest.
+      drawsPhaseOnly = false
+      gtk_widget_queue_draw(area.widgetPointer)
+    }
+
+    /// Whether a drawing of the whole screen is asked for: the cursor's phase is drawn with it.
+    private var drawsWhole = true
+
+    private func blinkPhaseChanged() {
+      guard !drawsWhole, !isDrawing, gtk_widget_get_mapped(area.widgetPointer) != 0 else { return }
+      drawsPhaseOnly = true
       gtk_widget_queue_draw(area.widgetPointer)
     }
 
@@ -128,11 +167,50 @@
 
     // MARK: - Drawing
 
-    private func draw(_ cairo: OpaquePointer) {
+    private func draw(_ cairo: OpaquePointer, width: Int32, height: Int32) {
       let began = ContinuousClock.now
+      let phaseOnly = drawsPhaseOnly
+      drawsPhaseOnly = false
+      drawsWhole = false
+      isDrawing = true
+      defer { isDrawing = false }
+      // A new scale or theme, which GTK draws on its own, changes the screen: drawn whole.
       measureCells()
       followTheme()
+      if phaseOnly, !screen.needsDisplay, let drawn, drawn.width == width, drawn.height == height,
+        drawn.scale == currentScale
+      {
+        cairo_set_source_surface(cairo, drawn.surface, 0, 0)
+        cairo_paint(cairo)
+        drawCursor(of: drawn.frame, on: cairo)
+        slowestBlinkDraw = max(slowestBlinkDraw, (ContinuousClock.now - began).seconds)
+        return
+      }
       let frame = screen.frame()
+      var bounds = cairo_rectangle_t(x: 0, y: 0, width: Double(width), height: Double(height))
+      guard let surface = cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &bounds)
+      else { return }
+      guard let content = cairo_create(surface) else {
+        cairo_surface_destroy(surface)
+        return
+      }
+      drawScreen(frame, on: content)
+      cairo_destroy(content)
+      if let previous = drawn { cairo_surface_destroy(previous.surface) }
+      drawn = (surface, frame, width, height, currentScale)
+      cairo_set_source_surface(cairo, surface, 0, 0)
+      cairo_paint(cairo)
+      // What the input method composes stands where the cursor is: no cursor then.
+      blink.update(cursor: preedit.isEmpty ? frame.cursor : nil)
+      drawCursor(of: frame, on: cairo)
+      onDraw?((ContinuousClock.now - began).seconds)
+    }
+
+    /// On while a frame is drawn: the cursor's phase changing then is drawn with it.
+    private var isDrawing = false
+
+    /// The screen without its cursor: backgrounds, text, lines, and what the input method composes.
+    private func drawScreen(_ frame: TerminalFrame, on cairo: OpaquePointer) {
       setColor(cairo, frame.background)
       cairo_paint(cairo)
 
@@ -160,10 +238,16 @@
         let location = screen.terminal.getCursorLocation()
         drawPreedit(
           column: location.x, row: location.y, frame: frame, layouts: layouts, cairo: cairo)
-      } else if let cursor = frame.cursor {
-        drawCursor(cursor, frame: frame, layouts: layouts, cairo: cairo)
       }
-      onDraw?((ContinuousClock.now - began).seconds)
+    }
+
+    /// The cursor over the screen, in the phase it blinks to.
+    private func drawCursor(of frame: TerminalFrame, on cairo: OpaquePointer) {
+      guard preedit.isEmpty, let cursor = frame.cursor, blink.isShown,
+        let layouts = StyleLayouts(cairo: cairo, font: font)
+      else { return }
+      defer { layouts.release() }
+      drawCursor(cursor, frame: frame, layouts: layouts, cairo: cairo)
     }
 
     private func drawText(
@@ -416,6 +500,11 @@
       GtkSignals.onIntInt(raw, "resize") { [unowned self] width, height in
         resized(width: width, height: height)
       }
+      // The recorded screen goes with the widget's window, as the terminal's panel closes.
+      GtkSignals.onVoid(raw, "unrealize") { [unowned self] in
+        if let drawn { cairo_surface_destroy(drawn.surface) }
+        drawn = nil
+      }
 
       keyController = keys
       GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-pressed") {
@@ -500,6 +589,7 @@
     private func keyPressed(keyval: UInt32, keycode: UInt32, state: GdkModifierType) -> Bool {
       let modifiers = Self.modifiers(state)
       let isRepeat = !pressedKeys.insert(keycode).inserted
+      blink.restart()
 
       // Copy and paste as the terminals of GNOME and KDE have them: with Shift, Ctrl's letters stay
       // the program's.
@@ -733,14 +823,33 @@
 
     /// GTK's `gtk-double-click-time`, the system's interval between the clicks of a double one.
     private static func doubleClickInterval(_ widget: UnsafeMutablePointer<GtkWidget>) -> Duration {
-      guard let settings = gtk_widget_get_settings(widget) else { return .milliseconds(400) }
+      .milliseconds(intSetting(widget, "gtk-double-click-time") ?? 400)
+    }
+
+    /// One of GTK's integer settings (`GtkSettings`), for the widget's display.
+    private static func intSetting(_ widget: UnsafeMutablePointer<GtkWidget>, _ name: String)
+      -> Int?
+    {
+      guard let settings = gtk_widget_get_settings(widget) else { return nil }
       var value = GValue()
       g_value_init(&value, GType(6 << 2))  // G_TYPE_INT
       defer { g_value_unset(&value) }
       g_object_get_property(
-        UnsafeMutableRawPointer(settings).assumingMemoryBound(to: GObject.self),
-        "gtk-double-click-time", &value)
-      return .milliseconds(Int(g_value_get_int(&value)))
+        UnsafeMutableRawPointer(settings).assumingMemoryBound(to: GObject.self), name, &value)
+      return Int(g_value_get_int(&value))
+    }
+
+    /// One of GTK's boolean settings (`GtkSettings`), for the widget's display.
+    private static func boolSetting(_ widget: UnsafeMutablePointer<GtkWidget>, _ name: String)
+      -> Bool?
+    {
+      guard let settings = gtk_widget_get_settings(widget) else { return nil }
+      var value = GValue()
+      g_value_init(&value, GType(5 << 2))  // G_TYPE_BOOLEAN
+      defer { g_value_unset(&value) }
+      g_object_get_property(
+        UnsafeMutableRawPointer(settings).assumingMemoryBound(to: GObject.self), name, &value)
+      return g_value_get_boolean(&value) != 0
     }
 
     private static func setAccessibleLabel(

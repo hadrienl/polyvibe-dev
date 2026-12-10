@@ -158,7 +158,16 @@
         // The window's own work: what the screen took to read the output, and to draw it.
         "totalSliceSeconds": measures.sliceSeconds,
         "totalFrameSeconds": measures.frameSeconds,
+        // The cursor's blinking (#744): whether it blinks as the measures are written, with the
+        // keyboard or without, and how many times it showed or hid.
+        "focused": model.screen.isFocused,
+        "cursorBlinks": frame.cursor?.blinks ?? false,
+        "cursorBlinking": view.blink.isBlinking,
+        "blinkPhases": view.blinkPhases,
       ]
+      #if os(Linux)
+        report["slowestBlinkDrawSeconds"] = view.slowestBlinkDraw
+      #endif
       if let first = measures.firstByte, let last = measures.lastSlice {
         let seconds = (last - first).seconds
         let flood = measures.bytes - measures.bytesBeforeFlood
