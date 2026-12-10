@@ -75,6 +75,15 @@
       if !model.isStarted { proofLog("terminal: shown") }
       model.start(input: Self.input)
       view.focus()
+      #if os(Windows)
+        // The terminal's peer from the start, as when a screen reader looks: what the program
+        // writes is then announced, and counted (#744).
+        if ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL_UIA"] == "1",
+          view.accessibility.peer == nil
+        {
+          _ = try? view.root.onCreateAutomationPeer()
+        }
+      #endif
       guard Self.measurePath != nil, measures.latestTick == nil else { return }
       measures.latestTick = .now
       startTicks()
@@ -167,6 +176,12 @@
       ]
       #if os(Linux)
         report["slowestBlinkDrawSeconds"] = view.slowestBlinkDraw
+      #endif
+      #if os(Windows)
+        // The terminal's text as UI Automation reads it (#744).
+        if ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL_UIA"] == "1" {
+          report.merge(view.accessibilityProbe()) { _, new in new }
+        }
       #endif
       if let first = measures.firstByte, let last = measures.lastSlice {
         let seconds = (last - first).seconds

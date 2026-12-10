@@ -1,0 +1,246 @@
+#if os(Windows)
+  import CTerminalUIA
+  import CWinRT
+  import Foundation
+  import VibeTerminalScreen
+  @_spi(WinRTInternal) import WinUI
+  @_spi(WinRTInternal) import WindowsFoundation
+
+  /// The terminal's control: a content control whose automation peer has the text a screen
+  /// reader reads (#744).
+  final class TerminalRootControl: WinUI.ContentControl {
+    /// Makes the peer from XAML's own for the control, which it wraps.
+    var makePeer: ((WinUI.AutomationPeer?) -> WinUI.AutomationPeer?)?
+
+    override func onCreateAutomationPeer() throws -> WinUI.AutomationPeer! {
+      let standard = try super.onCreateAutomationPeer()
+      return makePeer?(standard) ?? standard
+    }
+  }
+
+  /// What Narrator reads of the terminal, as VoiceOver reads it on the Mac
+  /// (`TerminalAccessibleText`): one text, the history then the screen, line by line, with the
+  /// caret at the cursor — UI Automation's text pattern — and what a program writes, announced.
+  ///
+  /// swift-winui projects neither `FrameworkElementAutomationPeer` nor the text pattern's
+  /// interfaces: the peer is a plain `AutomationPeer` that asks XAML's own peer for the control
+  /// what it knows (its place, its parent, the keyboard), and the pattern is written in C
+  /// (CTerminalUIA).
+  final class TerminalAutomationPeer: WinUI.AutomationPeer {
+    private let standard: WinUI.AutomationPeer?
+    /// Whether XAML has a peer of its own for the control, which this one asks.
+    var hasStandard: Bool { standard != nil }
+    private let text: OpaquePointer
+    private var hasElement = false
+
+    init(standard: WinUI.AutomationPeer?) {
+      self.standard = standard
+      text = polyvibe_uia_text_new()
+      super.init()
+    }
+
+    deinit {
+      polyvibe_uia_text_release(text)
+    }
+
+    /// The terminal's text now: `units` UTF-16, the caret and the lines shown in them.
+    func update(units: [UInt16], caret: Int, visible: Range<Int>) {
+      units.withUnsafeBufferPointer {
+        polyvibe_uia_text_update(
+          text, $0.baseAddress, UInt32($0.count), UInt32(max(0, caret)),
+          UInt32(max(0, visible.lowerBound)), UInt32(max(0, visible.upperBound)))
+      }
+    }
+
+    /// A new reference to the text pattern, as XAML receives it.
+    func textPattern() -> WindowsFoundation.IInspectable? {
+      if !hasElement, let element = try? providerFromPeer(self) {
+        let abi: UnsafeMutablePointer<
+          __x_ABI_CMicrosoft_CUI_CXaml_CAutomation_CProvider_CIIRawElementProviderSimple
+        >? = element._getABI()
+        if let abi {
+          polyvibe_uia_text_set_element(text, UnsafeMutableRawPointer(abi))
+          hasElement = true
+        }
+      }
+      guard let raw = polyvibe_uia_text_provider(text) else { return nil }
+      // The wrapper takes a reference of its own: the one the provider was made with goes.
+      let object = WindowsFoundation.IInspectable(
+        ComPtr(raw.assumingMemoryBound(to: C_IInspectable.self)))
+      object.Release()
+      return object
+    }
+
+    override func getPatternCore(_ patternInterface: WinUI.PatternInterface) throws -> Any! {
+      if patternInterface == .text { return textPattern() }
+      return try standard?.getPattern(patternInterface)
+    }
+
+    override func getAutomationControlTypeCore() throws -> WinUI.AutomationControlType {
+      // As Windows Terminal's control: text, which Narrator reads with the text pattern.
+      .text
+    }
+
+    override func getClassNameCore() throws -> String { "PolyvibeTerminal" }
+
+    override func getNameCore() throws -> String {
+      (try? standard?.getName()) ?? "Terminal"
+    }
+
+    override func getAutomationIdCore() throws -> String {
+      (try? standard?.getAutomationId()) ?? "PolyvibeTerminal"
+    }
+
+    override func getBoundingRectangleCore() throws -> WindowsFoundation.Rect {
+      (try? standard?.getBoundingRectangle()) ?? WindowsFoundation.Rect()
+    }
+
+    override func getClickablePointCore() throws -> WindowsFoundation.Point {
+      (try? standard?.getClickablePoint()) ?? WindowsFoundation.Point()
+    }
+
+    override func hasKeyboardFocusCore() throws -> Bool {
+      (try? standard?.hasKeyboardFocus()) ?? false
+    }
+
+    override func isKeyboardFocusableCore() throws -> Bool { true }
+    override func isEnabledCore() throws -> Bool { true }
+    override func isContentElementCore() throws -> Bool { true }
+    override func isControlElementCore() throws -> Bool { true }
+
+    override func isOffscreenCore() throws -> Bool {
+      (try? standard?.isOffscreen()) ?? false
+    }
+
+    override func setFocusCore() throws {
+      try standard?.setFocus()
+    }
+
+    /// The rows' text blocks are not the screen reader's: the text pattern reads the lines.
+    override func getChildrenCore() throws -> WindowsFoundation.AnyIVector<WinUI.AutomationPeer?>! {
+      nil
+    }
+
+    override func navigateCore(_ direction: WinUI.AutomationNavigationDirection) throws -> Any! {
+      if direction == .firstChild || direction == .lastChild { return nil }
+      return try standard?.navigate(direction)
+    }
+  }
+
+  /// Keeps the peer's text up to date and announces what a program writes (#744).
+  @MainActor
+  final class WindowsTerminalAccessibility {
+    private let mirror: TerminalAccessibleMirror
+    private(set) var peer: TerminalAutomationPeer?
+    /// When a key was typed last: a single character told just after is its echo, which Narrator
+    /// already speaks as the key.
+    var lastKey: ContinuousClock.Instant?
+    /// Announcements made, for the proof's measures.
+    private(set) var announcements = 0
+
+    init(screen: TerminalScreen) {
+      mirror = TerminalAccessibleMirror(screen: screen)
+      mirror.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
+      mirror.onUpdate = { [weak self] edits, _ in
+        MainActor.assumeIsolated { self?.updated(edits) }
+      }
+    }
+
+    /// The peer XAML asks for, made the first time a client of UI Automation looks: nothing is
+    /// read for it before.
+    func makePeer(standard: WinUI.AutomationPeer?) -> WinUI.AutomationPeer? {
+      if let peer { return peer }
+      let peer = TerminalAutomationPeer(standard: standard)
+      self.peer = peer
+      mirror.refresh()
+      return peer
+    }
+
+    func screenChanged() {
+      guard peer != nil else { return }
+      mirror.screenChanged()
+    }
+
+    /// Reads the text at once, for the proof.
+    func refresh() {
+      mirror.refresh()
+    }
+
+    private func updated(_ edits: [TerminalTextEdit]) {
+      guard let peer, let current = mirror.current else { return }
+      let visible = current.visibleRange
+      peer.update(
+        units: Array(current.string.utf16), caret: current.insertionPoint,
+        visible: visible.location..<(visible.location + visible.length))
+      guard !edits.isEmpty else {
+        try? peer.raiseAutomationEvent(.textPatternOnTextSelectionChanged)
+        return
+      }
+      try? peer.raiseAutomationEvent(.textPatternOnTextChanged)
+      try? peer.raiseAutomationEvent(.textPatternOnTextSelectionChanged)
+      // What was written, announced as Windows Terminal announces a program's output.
+      var written = edits.map(\.inserted).joined()
+      written = written.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !written.isEmpty else { return }
+      if written.count <= 1, let lastKey, (ContinuousClock.now - lastKey).seconds < 0.5 { return }
+      if written.count > 2000 { written = String(written.suffix(2000)) }
+      try? peer.raiseNotificationEvent(
+        .actionCompleted, .importantAll, written, "PolyvibeTerminalOutput")
+      announcements += 1
+    }
+  }
+
+  extension WindowsTerminalView {
+    /// For the proof (#744): the text pattern asked of the peer through XAML, then read through
+    /// its COM interfaces as UI Automation reads it — the document, the caret's line —, in the
+    /// process: a client of UI Automation outside it kills the window (swift-cross-ui#787). And
+    /// whether XAML's own text pattern, a text block's, answers the IID used for WinUI's.
+    func accessibilityProbe() -> [String: Any] {
+      var result: [String: Any] = ["uiaPeerMadeByXAML": accessibility.peer != nil]
+      if accessibility.peer == nil { _ = try? root.onCreateAutomationPeer() }
+      guard let peer = accessibility.peer else {
+        result["uiaError"] = "no peer"
+        return result
+      }
+      result["uiaStandardPeer"] = peer.hasStandard
+      result["uiaControlType"] = (try? peer.getAutomationControlType()).map { "\($0.rawValue)" }
+      accessibility.refresh()
+      let pattern = (try? peer.getPattern(.text)) as? WindowsFoundation.IInspectable
+      result["uiaTextPattern"] = pattern != nil
+      if let pattern {
+        var document: UnsafeMutablePointer<UInt16>?
+        var documentLength: UInt32 = 0
+        var line: UnsafeMutablePointer<UInt16>?
+        var lineLength: UInt32 = 0
+        let status = polyvibe_uia_probe(
+          UnsafeMutableRawPointer(pattern.pUnk.borrow), &document, &documentLength, &line,
+          &lineLength)
+        result["uiaStatus"] = Int(status)
+        func string(_ units: UnsafeMutablePointer<UInt16>?, _ count: UInt32) -> String {
+          guard let units else { return "" }
+          defer { free(units) }
+          return String(decoding: UnsafeBufferPointer(start: units, count: Int(count)), as: UTF16.self)
+        }
+        let text = string(document, documentLength)
+        result["uiaDocumentLength"] = text.utf16.count
+        result["uiaDocumentLastLines"] = Array(
+          text.split(separator: "\n").map(String.init).filter {
+            !$0.trimmingCharacters(in: .whitespaces).isEmpty
+          }.suffix(8))
+        result["uiaCaretLine"] = string(line, lineLength)
+      }
+      result["uiaAnnouncements"] = accessibility.announcements
+      let block = WinUI.TextBlock()
+      block.text = "IID"
+      if let blockPeer = try? block.onCreateAutomationPeer(),
+        let blockPattern = (try? blockPeer.getPattern(.text)) as? WindowsFoundation.IInspectable
+      {
+        result["uiaTextProviderIIDMatchesXAML"] =
+          polyvibe_uia_is_text_provider(UnsafeMutableRawPointer(blockPattern.pUnk.borrow)) != 0
+      } else {
+        result["uiaTextProviderIIDMatchesXAML"] = "no text pattern on a text block"
+      }
+      return result
+    }
+  }
+#endif

@@ -73,4 +73,12 @@ let package = Package(
       target.dependencies.append("CTerminalAccessible")
     }
   #endif
+  #if os(Windows)
+    // The terminal's text for UI Automation (#744): WinUI's text pattern, which swift-winui does
+    // not project to Swift, written in C on the Windows SDK's COM headers.
+    package.targets.append(.target(name: "CTerminalUIA"))
+    for target in package.targets where target.name == "Polyvibe" {
+      target.dependencies.append("CTerminalUIA")
+    }
+  #endif
 #endif
