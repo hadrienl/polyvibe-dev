@@ -1,7 +1,6 @@
 import Foundation
 import VibeApplication
 import VibeDomain
-import VibeTerminalUI
 
 /// What the status bar's menu of reasoning effort shows for a session (#411).
 public struct SessionEffortMenu: Equatable, Sendable {
@@ -124,8 +123,9 @@ extension AppModel {
       applied = await typeEffortCommand(command, into: id, begun: begun)
     case .panel(let opening, let driver):
       // The history is replayed while the panel opens: the first read waits for it.
-      let follower = TerminalScreenFollower()
-      if let launcher { Task { _ = await launcher.screen(of: id, following: follower) } }
+      guard let launcher else { return false }
+      let follower = launcher.makeScreenFollower()
+      Task { _ = await launcher.screen(of: id, following: follower) }
       let opened = await typeEffortCommand(opening, into: id, begun: begun)
       applied = opened ? await drive(driver, in: id, begun: begun, following: follower) : false
     }
@@ -198,7 +198,7 @@ extension AppModel {
   /// would leave it.
   private func drive(
     _ driver: any AgentEffortPanelDriving, in id: SessionID, begun: ContinuousClock.Instant,
-    following follower: TerminalScreenFollower
+    following follower: any TerminalScreenFollowing
   ) async -> Bool {
     guard let launcher, let pane = pane(for: id), let terminal = pane.session else { return false }
     let clock = ContinuousClock()

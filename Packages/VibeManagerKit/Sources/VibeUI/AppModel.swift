@@ -456,7 +456,7 @@ public final class AppModel {
   public internal(set) var restartsOnAgentUpdate: [AgentProviderID: Bool] = [:]
   /// The screen of each session waiting for an update restart, followed rather than replayed
   /// whole at each look (#601).
-  @ObservationIgnored var updateRestartScreens: [SessionID: TerminalScreenFollower] = [:]
+  @ObservationIgnored var updateRestartScreens: [SessionID: any TerminalScreenFollowing] = [:]
   /// The look at the CLIs on disk, every half minute while the application runs.
   var agentUpdateWatch: Task<Void, Never>?
   /// A detection the update asked for that a detection already under way kept from running.
@@ -3744,12 +3744,13 @@ extension AppModel {
       }
       return
     }
-    guard isSessionOnScreen, let id = selectedSessionID, let session = pane(for: id)?.session
+    guard isSessionOnScreen, let id = selectedSessionID, let launcher,
+      let session = pane(for: id)?.session
     else {
       Announcer.announce(LocalizedStringResource("No terminal is selected.", bundle: .module))
       return
     }
-    let lines = TerminalText.lastLines(of: await session.history().bytes, count: 5)
+    let lines = launcher.lastLines(of: await session.history().bytes, count: 5)
     if lines.isEmpty {
       Announcer.announce(
         LocalizedStringResource("The terminal has shown nothing yet.", bundle: .module))

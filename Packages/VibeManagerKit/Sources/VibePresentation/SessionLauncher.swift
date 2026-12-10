@@ -968,6 +968,16 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     return ContinuousClock.now - began < SynchronizedUpdate.wait
   }
 
+  /// A follower for `screen(of:following:)`, by the platform's terminal emulator (#492).
+  package func makeScreenFollower() -> any TerminalScreenFollowing {
+    screenReading.follower()
+  }
+
+  /// The last lines that say something, at most `count`, out of what a program wrote (#492).
+  package func lastLines(of bytes: [UInt8], count: Int) -> [String] {
+    screenReading.lastLines(bytes, count)
+  }
+
   /// The screen, as `screen(of:)` reads it, by a follower that replays only what is new: for a
   /// screen read again and again (#411).
   public func screen(of id: SessionID, following follower: any TerminalScreenFollowing) async
