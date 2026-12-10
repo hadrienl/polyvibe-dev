@@ -1259,6 +1259,10 @@ module first, then the Linux view, then the Windows one.
   100 MiB read through the panel while a 10 ms tick of the main loop measures its longest pause.
   The screen's text is checked, the background of light and dark, and for the flood that its end
   shows and that the pause stays under a second.
+- **Measured on the runner** (release, run 48461227795): a frame of the sample drawn in 3 to 5 ms;
+  in the flood, 52 MiB through the screen at 11.5 MiB/s, one replay from the history when the
+  stream lost output, the end shown, the main loop's longest pause 29 ms. The window's first
+  frame under Weston and sway paused it about 0.45 s, before the terminal's output.
 - **Not done here:** the text a screen reader reads — GTK's `GtkAccessibleText` is an interface a
   widget class implements in C — so the view is a labelled terminal with no text yet; the cursor
   does not blink.
