@@ -86,7 +86,8 @@ run x11-100 x11_shot "$sample" 30 DISPLAY=:99 GDK_BACKEND=x11 &&
 run x11-dark x11_shot "$sample" 30 DISPLAY=:99 GDK_BACKEND=x11 GTK_THEME=Adwaita:dark &&
   check x11-dark "${sample_checks[@]}" 'm["background"] == "#1e1e1e"'
 # vim and htop have no end to wait for: their screen is taken after a few seconds.
-run x11-vim x11_shot "vim -u NONE -c 'syntax on' $script_folder/interface-proof-linux-terminal.sh" 4 \
+# From its folder, the file's name short: a message wider than the screen makes vim ask for Enter.
+run x11-vim x11_shot "cd $script_folder && vim -u NONE -c 'syntax on' interface-proof-linux-terminal.sh" 4 \
   DISPLAY=:99 GDK_BACKEND=x11 &&
   check x11-vim '"#!/usr/bin/env bash" in screen' '"set -u" in screen'
 run x11-htop x11_shot "htop" 4 DISPLAY=:99 GDK_BACKEND=x11 && check x11-htop '"PID USER" in screen'
