@@ -1004,8 +1004,15 @@ jobs of both workflows. The Mac's views use the same models as before.
 - **Eleventh group:** `AppModel`'s screen reading — the follower it reads a panel or an agent at
   rest with, and the last lines it announces, are asked of the launcher's terminal emulator
   (`TerminalScreenReading` also gives `lastLines` and `follower`), no longer of SwiftTerm.
+- **Twelfth group:** `AppModel`'s web view — it drives every session's web view through ports
+  (`WebBrowsing`, `SessionWebBrowsing`, `WebTabDriving`), no longer through `BrowserWorkspace`,
+  `SessionBrowser` and `BrowserTabModel`, which take them on in `VibeUI`. `browser`,
+  `selectedBrowser` and `activeWebTab` keep their WebKit types for the Mac's views, as `VibeUI`
+  extensions. Until those views move, a web view other than WebKit's would be driven by the model
+  without being drawn: the Windows and Linux ones come with their own views.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
-  and building: `AppModel` reaches the web view (`BrowserWorkspace`, WebKit);
+  and building: `AppModel` reaches the browser's tool types (`BrowserToolResult`,
+  `BrowserToolRunning`, in `VibeBrowser`) for the coordinator's tools;
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
   (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves
