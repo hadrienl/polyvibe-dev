@@ -17,7 +17,7 @@ struct TerminalAccessibleMirrorTests {
   @Test("A line rewritten in the middle is replaced there alone")
   func rewritten() {
     #expect(
-      TerminalAccessibleMirror.edits(from: "one\n50%\nend", to: "one\n75%\nend", droppedLines: 0)
+      TerminalAccessibleMirror.edits(from: "one\n50%\nend", to: "one\n70%\nend", droppedLines: 0)
         == [TerminalTextEdit(start: 4, removed: 1, inserted: "7")])
   }
 
@@ -32,7 +32,7 @@ struct TerminalAccessibleMirrorTests {
       TerminalAccessibleMirror.edits(from: "1\n2\n3\n$ ", to: "2\n3\n4\n$ ", droppedLines: 1)
         == [
           TerminalTextEdit(start: 0, removed: 2, inserted: ""),
-          TerminalTextEdit(start: 4, removed: 2, inserted: "4\n$ "),
+          TerminalTextEdit(start: 4, removed: 0, inserted: "4\n"),
         ])
   }
 
@@ -62,9 +62,9 @@ struct TerminalAccessibleMirrorTests {
     clock += .milliseconds(100)
     waits.removeFirst().1()
     #expect(updates.count == 1)
-    // A line's trailing blanks are not read, as on the Mac: the caret stays at its end.
-    #expect(updates.last?.0 == [TerminalTextEdit(start: 0, removed: 0, inserted: "$")])
-    #expect(updates.last?.1 == 1)
+    // The caret's line keeps its blanks up to the caret, as on the Mac.
+    #expect(updates.last?.0 == [TerminalTextEdit(start: 0, removed: 0, inserted: "$ ")])
+    #expect(updates.last?.1 == 2)
 
     screen.feed(ArraySlice(Array("echo hi\r\nhi\r\n$ ".utf8)))
     mirror.screenChanged()
@@ -72,7 +72,7 @@ struct TerminalAccessibleMirrorTests {
     #expect(waits.first?.0 == .milliseconds(500))
     clock += .milliseconds(500)
     waits.removeFirst().1()
-    #expect(updates.last?.0 == [TerminalTextEdit(start: 1, removed: 0, inserted: " echo hi\nhi\n$")])
+    #expect(updates.last?.0 == [TerminalTextEdit(start: 2, removed: 0, inserted: "echo hi\nhi\n$ ")])
     #expect(updates.last?.1 == mirror.text.unicodeScalars.count)
   }
 }

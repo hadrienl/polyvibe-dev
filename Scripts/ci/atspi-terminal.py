@@ -47,10 +47,12 @@ def read(terminal):
     text = terminal.get_text_iface()
     if text is None:
         return {"textInterface": False}
-    count = text.get_character_count()
-    contents = text.get_text(0, -1)
-    caret = text.get_caret_offset()
-    line = text.get_string_at_offset(caret, Atspi.TextGranularity.LINE)
+    # PyGObject gives the interface as the same Accessible, whose own get_text shadows the
+    # Text interface's: its methods are called through Atspi.Text.
+    count = Atspi.Text.get_character_count(text)
+    contents = Atspi.Text.get_text(text, 0, count)
+    caret = Atspi.Text.get_caret_offset(text)
+    line = Atspi.Text.get_string_at_offset(text, caret, Atspi.TextGranularity.LINE)
     lines = contents.split("\n")
     return {
         "textInterface": True,
