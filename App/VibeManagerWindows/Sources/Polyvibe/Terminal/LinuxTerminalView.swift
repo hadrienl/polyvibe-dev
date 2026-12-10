@@ -3,6 +3,7 @@
   import Foundation
   import Gtk
   import SwiftTerm
+  import VibeApplication
   import VibeTerminalScreen
 
   /// The terminal drawn by GTK 4 (#503): a `GtkDrawingArea` that Cairo and Pango paint from the
@@ -213,62 +214,28 @@
     /// tees, light and heavy, and the full and half blocks.
     private func drawBoxCharacter(_ glyph: TerminalGlyph, top: Double, cairo: OpaquePointer) -> Bool
     {
-      guard glyph.width == 1, let scalar = glyph.text.unicodeScalars.first,
-        glyph.text.unicodeScalars.count == 1
-      else { return false }
+      guard let shape = TerminalBoxDrawing.shape(of: glyph) else { return false }
       let left = Double(glyph.column) * cellWidth
+      let arms: (left: Int, right: Int, up: Int, down: Int)
+      switch shape {
+      case .block(let blockTop, let height):
+        // A cell's edges stay where they are: at a fractional scale the cell is not whole pixels.
+        let at = { (fraction: Double) in
+          fraction == 0
+            ? 0 : fraction == 1 ? self.cellHeight : (self.cellHeight * fraction).rounded()
+        }
+        let y = top + at(blockTop)
+        let bottom = top + at(blockTop + height)
+        cairo_rectangle(cairo, left, y, cellWidth, bottom - y)
+        cairo_fill(cairo)
+        return true
+      case .lines(let toLeft, let toRight, let up, let down):
+        arms = (toLeft, toRight, up, down)
+      }
       let middleX = left + (cellWidth / 2).rounded(.down) + 0.5
       let middleY = top + (cellHeight / 2).rounded(.down) + 0.5
       let right = left + cellWidth
       let bottom = top + cellHeight
-      switch scalar.value {
-      case 0x2588:  // █
-        cairo_rectangle(cairo, left, top, cellWidth, cellHeight)
-        cairo_fill(cairo)
-        return true
-      case 0x2580:  // ▀
-        cairo_rectangle(cairo, left, top, cellWidth, (cellHeight / 2).rounded())
-        cairo_fill(cairo)
-        return true
-      case 0x2584:  // ▄
-        let half = (cellHeight / 2).rounded()
-        cairo_rectangle(cairo, left, top + half, cellWidth, cellHeight - half)
-        cairo_fill(cairo)
-        return true
-      default:
-        break
-      }
-      // Each line from the cell's centre: left, right, up, down; 1 light, 2 heavy.
-      let arms: (left: Int, right: Int, up: Int, down: Int)
-      switch scalar.value {
-      case 0x2500: arms = (1, 1, 0, 0)  // ─
-      case 0x2501: arms = (2, 2, 0, 0)  // ━
-      case 0x2502: arms = (0, 0, 1, 1)  // │
-      case 0x2503: arms = (0, 0, 2, 2)  // ┃
-      case 0x250C: arms = (0, 1, 0, 1)  // ┌
-      case 0x250F: arms = (0, 2, 0, 2)  // ┏
-      case 0x2510: arms = (1, 0, 0, 1)  // ┐
-      case 0x2513: arms = (2, 0, 0, 2)  // ┓
-      case 0x2514: arms = (0, 1, 1, 0)  // └
-      case 0x2517: arms = (0, 2, 2, 0)  // ┗
-      case 0x2518: arms = (1, 0, 1, 0)  // ┘
-      case 0x251B: arms = (2, 0, 2, 0)  // ┛
-      case 0x251C: arms = (0, 1, 1, 1)  // ├
-      case 0x2523: arms = (0, 2, 2, 2)  // ┣
-      case 0x2524: arms = (1, 0, 1, 1)  // ┤
-      case 0x252B: arms = (2, 0, 2, 2)  // ┫
-      case 0x252C: arms = (1, 1, 0, 1)  // ┬
-      case 0x2533: arms = (2, 2, 0, 2)  // ┳
-      case 0x2534: arms = (1, 1, 1, 0)  // ┴
-      case 0x253B: arms = (2, 2, 2, 0)  // ┻
-      case 0x253C: arms = (1, 1, 1, 1)  // ┼
-      case 0x254B: arms = (2, 2, 2, 2)  // ╋
-      case 0x2574: arms = (1, 0, 0, 0)  // ╴
-      case 0x2575: arms = (0, 0, 1, 0)  // ╵
-      case 0x2576: arms = (0, 1, 0, 0)  // ╶
-      case 0x2577: arms = (0, 0, 0, 1)  // ╷
-      default: return false
-      }
       func line(_ weight: Int, _ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) {
         guard weight > 0 else { return }
         cairo_set_line_width(cairo, weight == 2 ? 2 : 1)
@@ -283,6 +250,16 @@
       line(arms.down, middleX, middleY, middleX, bottom)
       cairo_set_line_cap(cairo, CAIRO_LINE_CAP_BUTT)
       return true
+    }
+
+    func focus() {
+      gtk_widget_grab_focus(area.widgetPointer)
+    }
+
+    /// The theme is read from GTK at each frame (`followTheme`): SwiftCrossUI's colour scheme
+    /// does not follow `GTK_THEME`.
+    func follow(dark _: Bool) {
+      setNeedsDisplay()
     }
 
     /// Light or dark as the theme is: GTK tells the colour of the widget's text, light on a dark
@@ -746,8 +723,12 @@
         box)
     }
 
+    /// Opens a link as the Mac does (`ExternalOpening`): a page or a mail address, nothing else.
     private static func open(_ url: String) {
-      g_app_info_launch_default_for_uri(url, nil, nil)
+      guard let address = URL(string: url), ExternalOpening.plan(for: address) != nil else {
+        return
+      }
+      g_app_info_launch_default_for_uri(address.absoluteString, nil, nil)
     }
 
     /// GTK's `gtk-double-click-time`, the system's interval between the clicks of a double one.

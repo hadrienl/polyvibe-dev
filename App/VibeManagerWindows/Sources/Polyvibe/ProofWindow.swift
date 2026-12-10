@@ -260,8 +260,8 @@ private struct MeasuresLine: View {
   }
 }
 
-/// The Terminal or Browser panel. The terminal is a shell on Linux (#503); the proof has no
-/// browser, nor yet a terminal on Windows, and says so.
+/// The Terminal or Browser panel. The terminal is a shell (#503); the proof has no browser, and
+/// says so.
 private struct PanelView: View {
   let panel: ProofPanel
   let close: () -> Void
@@ -273,7 +273,7 @@ private struct PanelView: View {
         Spacer()
         Button("Fermer") { close() }
       }
-      #if os(Linux)
+      #if os(Linux) || os(Windows)
         if panel == .terminal {
           TerminalPanelContent()
         } else {

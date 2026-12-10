@@ -100,14 +100,14 @@ enum ProofPanel: Equatable {
 
   var explanation: String {
     switch self {
-    case .terminal: "Preuve : pas encore de terminal sous Windows. Il viendra avec #503."
+    case .terminal: "Preuve : pas de terminal ici."
     case .browser: "Preuve : pas encore de vue web."
     }
   }
 
   /// Wide enough for 80 columns where the panel holds a terminal (#503).
   var width: Int {
-    #if os(Linux)
+    #if os(Linux) || os(Windows)
       self == .terminal ? ProofLayout.terminalPanelWidth : ProofLayout.panelWidth
     #else
       ProofLayout.panelWidth

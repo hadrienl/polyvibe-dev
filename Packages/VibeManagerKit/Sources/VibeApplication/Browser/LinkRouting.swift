@@ -94,7 +94,15 @@ public enum LinkRouting {
     /// Whether the file at `url`, once its links are followed, is a page (#484). Neither Windows
     /// nor Linux has aliases, and neither has a type system: the file's extension says what it is,
     /// as `FileTypeTable` writes down what the Mac's types say.
+    ///
+    /// A file on another machine is never one: on Windows `file://host/share/page.html`, or
+    /// `file:////host/share`, is a network share, which opening reaches with the user's
+    /// credentials, and its file is not looked at here.
     static func isPageFile(_ url: URL) -> Bool {
+      let host = url.host?.lowercased() ?? ""
+      guard host.isEmpty || host == "localhost", !url.path.hasPrefix("//"),
+        !url.path.contains("\\")
+      else { return false }
       let resolved = url.resolvingSymlinksInPath()
       var isDirectory: ObjCBool = false
       guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) else {

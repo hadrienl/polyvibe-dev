@@ -1,10 +1,20 @@
-#if os(Linux)
-  import CGtk
+#if os(Linux) || os(Windows)
   import Foundation
-  import Gtk
-  import GtkBackend
   import SwiftCrossUI
   import VibeTerminalScreen
+
+  #if os(Linux)
+    import CGtk
+    import Gtk
+    import GtkBackend
+
+    typealias PlatformTerminalView = LinuxTerminalView
+  #else
+    import WinUI
+    import WinUIBackend
+
+    typealias PlatformTerminalView = WindowsTerminalView
+  #endif
 
   /// The proof window's terminal (#503): one shell for the life of the window, shown in the
   /// Terminal panel each time it opens.
@@ -27,7 +37,7 @@
     static let endMarker = "POLYVIBE-END-OK"
 
     let model: TerminalPanelModel
-    let view: LinuxTerminalView
+    let view: PlatformTerminalView
     private var measures = Measures()
     private var written = false
 
@@ -40,6 +50,8 @@
       var bytes = 0
       var slices = 0
       var slowestSlice = 0.0
+      var sliceSeconds = 0.0
+      var frameSeconds = 0.0
       var frames = 0
       var slowestFrame = 0.0
       var latestTick: ContinuousClock.Instant?
@@ -48,7 +60,7 @@
 
     private init() {
       model = TerminalPanelModel(palette: .light)
-      view = LinuxTerminalView(model: model)
+      view = PlatformTerminalView(model: model)
       model.onSliceRead = { [weak self] bytes, seconds in self?.sliceRead(bytes, seconds) }
       model.onCaughtUp = { [weak self] in self?.caughtUp() }
       model.onReplay = { [weak self] dropped in
@@ -60,8 +72,9 @@
 
     /// The panel shows: the shell starts the first time.
     func shown() {
+      if !model.isStarted { proofLog("terminal: shown") }
       model.start(input: Self.input)
-      gtk_widget_grab_focus(view.area.widgetPointer)
+      view.focus()
       guard Self.measurePath != nil, measures.latestTick == nil else { return }
       measures.latestTick = .now
       startTicks()
@@ -70,10 +83,9 @@
       }
     }
 
-    /// The theme is read from GTK at each frame (`LinuxTerminalView.followTheme`): SwiftCrossUI's
-    /// colour scheme does not follow `GTK_THEME`.
-    func apply(colorScheme _: ColorScheme) {
-      view.setNeedsDisplay()
+    /// Light or dark as the system is, as the Mac's view follows its appearance.
+    func apply(colorScheme: ColorScheme) {
+      view.follow(dark: colorScheme == .dark)
     }
 
     // MARK: Measures
@@ -89,6 +101,7 @@
       measures.bytes += bytes
       measures.slices += 1
       measures.slowestSlice = max(measures.slowestSlice, seconds)
+      measures.sliceSeconds += seconds
     }
 
     /// All the output so far is on the screen: done if it shows the end's marker.
@@ -103,6 +116,7 @@
     private func frameDrawn(_ seconds: Double) {
       measures.frames += 1
       measures.slowestFrame = max(measures.slowestFrame, seconds)
+      measures.frameSeconds += seconds
     }
 
     /// A tick every 10 ms from the main loop, at the default priority: the longest gap between two
@@ -141,6 +155,9 @@
         "droppedBytes": measures.droppedBytes,
         "replays": measures.replays,
         "floodBytes": 0,
+        // The window's own work: what the screen took to read the output, and to draw it.
+        "totalSliceSeconds": measures.sliceSeconds,
+        "totalFrameSeconds": measures.frameSeconds,
       ]
       if let first = measures.firstByte, let last = measures.lastSlice {
         let seconds = (last - first).seconds
@@ -158,23 +175,56 @@
     }
   }
 
-  /// The Terminal panel's content on Linux: the terminal view, as large as the panel.
-  struct TerminalPanelContent: GtkWidgetRepresentable {
-    func makeGtkWidget(context: Context) -> Gtk.DrawingArea {
-      let terminal = ProofTerminal.shared
-      terminal.apply(colorScheme: context.environment.colorScheme)
-      NativeHooks.postToMain { ProofTerminal.shared.shown() }
-      return terminal.view.area
-    }
+  #if os(Linux)
+    /// The Terminal panel's content on Linux: the terminal view, as large as the panel.
+    struct TerminalPanelContent: GtkWidgetRepresentable {
+      func makeGtkWidget(context: Context) -> Gtk.DrawingArea {
+        let terminal = ProofTerminal.shared
+        terminal.apply(colorScheme: context.environment.colorScheme)
+        NativeHooks.postToMain { ProofTerminal.shared.shown() }
+        return terminal.view.area
+      }
 
-    func updateGtkWidget(_: Gtk.DrawingArea, context: Context) {
-      ProofTerminal.shared.apply(colorScheme: context.environment.colorScheme)
-    }
+      func updateGtkWidget(_: Gtk.DrawingArea, context: Context) {
+        ProofTerminal.shared.apply(colorScheme: context.environment.colorScheme)
+      }
 
-    func sizeThatFits(
-      _ proposal: ProposedViewSize, gtkWidget _: Gtk.DrawingArea, context _: Context
-    ) -> ViewSize {
-      ViewSize(proposal.width ?? 640, proposal.height ?? 400)
+      func sizeThatFits(
+        _ proposal: ProposedViewSize, gtkWidget _: Gtk.DrawingArea, context _: Context
+      ) -> ViewSize {
+        ViewSize(proposal.width ?? 640, proposal.height ?? 400)
+      }
     }
-  }
+  #else
+    /// The Terminal panel's content on Windows: the terminal view, as large as the panel.
+    struct TerminalPanelContent: WinUIElementRepresentable {
+      /// The host of the panel shown last, whose terminal the next one takes back: an element
+      /// has one parent, and appending it to another while it has one fails.
+      @MainActor private static weak var lastHost: WinUI.ContentControl?
+
+      func makeWinUIElement(context: Context) -> WinUI.ContentControl {
+        let terminal = ProofTerminal.shared
+        terminal.apply(colorScheme: context.environment.colorScheme)
+        NativeHooks.postToMain { ProofTerminal.shared.shown() }
+        Self.lastHost?.content = nil
+        let host = WinUI.ContentControl()
+        host.isTabStop = false
+        host.horizontalContentAlignment = .stretch
+        host.verticalContentAlignment = .stretch
+        host.content = terminal.view.root
+        Self.lastHost = host
+        return host
+      }
+
+      func updateWinUIElement(_: WinUI.ContentControl, context: Context) {
+        ProofTerminal.shared.apply(colorScheme: context.environment.colorScheme)
+      }
+
+      func sizeThatFits(
+        _ proposal: ProposedViewSize, winUIElement _: WinUI.ContentControl, context _: Context
+      ) -> ViewSize {
+        ViewSize(proposal.width ?? 640, proposal.height ?? 400)
+      }
+    }
+  #endif
 #endif

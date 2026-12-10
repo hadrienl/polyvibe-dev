@@ -38,9 +38,9 @@ Ce que fait la fenêtre, et ce qu'elle ne fait pas
   chargent par 50 quand on remonte tout en haut, ou avec le bouton
   « Messages précédents ».
 - « New session » ajoute une session en tête de la barre latérale et l'ouvre.
-- « Terminal » et « Browser » ouvrent un panneau à droite qui dit que la
-  preuve n'a ni terminal (sous Windows) ni vue web : c'est voulu. Sous Linux,
-  « Terminal » ouvre un vrai terminal, votre shell (ticket #503).
+- « Terminal » ouvre à droite un vrai terminal, votre shell (ticket #503) :
+  Windows PowerShell sous Windows. « Browser » ouvre un panneau qui dit que la
+  preuve n'a pas de vue web : c'est voulu.
 - « Send » ajoute le message tapé à la fin de la conversation. Aucun agent ne
   répond.
 - Les mesures notent le temps de démarrage et, pour chaque frappe, chaque

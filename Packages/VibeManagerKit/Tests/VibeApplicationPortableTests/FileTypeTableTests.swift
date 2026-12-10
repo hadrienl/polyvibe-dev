@@ -67,6 +67,26 @@ struct FileTypeTableTests {
     }
   #endif
 
+  #if !canImport(AppKit)
+    @Test(
+      "A page on another machine is not opened: on Windows it is a network share",
+      arguments: [
+        "file://attacker/share/page.html", "file:////attacker/share/page.html",
+        "file://192.0.2.1/share/page.pdf",
+      ])
+    func remotePage(address: String) throws {
+      let url = try #require(URL(string: address))
+      #expect(!LinkRouting.isPage(url))
+      #expect(ExternalOpening.plan(for: url) == nil)
+    }
+
+    @Test("A page on this machine still is one")
+    func localPage() throws {
+      let url = try #require(URL(string: "file://localhost/nowhere-\(UUID().uuidString).html"))
+      #expect(LinkRouting.isPage(url))
+    }
+  #endif
+
   @Test("Case does not matter")
   func caseIgnored() {
     #expect(FileTypeTable.entry(forExtension: "PNG") == FileTypeTable.entry(forExtension: "png"))
