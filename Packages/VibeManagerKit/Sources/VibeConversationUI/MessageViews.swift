@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// What the user sent: a bubble on the right, or a line with a mark, as the settings say. The
 /// files that came with it under it (#209).

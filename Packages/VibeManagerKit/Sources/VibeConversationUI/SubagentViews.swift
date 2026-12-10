@@ -1,5 +1,6 @@
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// A sub-agent the agent started (#180): what kind, what for, how it goes — then, unfolded, its
 /// mission, what it did and what it answered.

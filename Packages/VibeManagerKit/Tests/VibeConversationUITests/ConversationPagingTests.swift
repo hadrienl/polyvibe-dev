@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// Page Up and Page Down from the composer scroll the messages themselves (#227), in a window
 /// never put on screen, under a toolbar like the application's.

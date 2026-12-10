@@ -1,4 +1,5 @@
 import SwiftUI
+import VibePresentation
 
 /// Over the composer: the agent stopped because its CLI's sign-in expired (#410). Sign In opens
 /// the browser on the sign-in page, once for every session of that agent; signed in, each one is

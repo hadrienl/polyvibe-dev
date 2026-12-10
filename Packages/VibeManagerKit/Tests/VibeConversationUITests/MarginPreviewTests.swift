@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// The overview's preview, on the icons of the margin too (#608): the same words for a moment,
 /// for several, for a bookmark, shown while the pointer is on the icon and never while the

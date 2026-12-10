@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// The filters over the overview (#572): seven buttons on one row, or, narrower than that, one
 /// that opens a menu of the kinds — never two rows.

@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// What a segment of a message holds, which decides how it is copied.
 enum SegmentKind {

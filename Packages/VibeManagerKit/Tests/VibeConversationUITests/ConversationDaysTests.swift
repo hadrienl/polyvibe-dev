@@ -6,6 +6,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// The day separators of the conversation, and the time under its messages (#458).
 @Suite("The days of a conversation")

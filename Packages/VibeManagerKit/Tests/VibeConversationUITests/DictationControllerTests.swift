@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// A microphone that hears what the test says, and asks nobody.
 @MainActor

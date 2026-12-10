@@ -1,5 +1,6 @@
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// A message Polyvibe or the session's coordinator sent it, folded under who wrote it — and,
 /// for Polyvibe's news, the sessions it is about. Unfolded, what the agent read, in English as

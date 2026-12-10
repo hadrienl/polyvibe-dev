@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @MainActor
 @Suite("Semantic bookmark units (#594)")

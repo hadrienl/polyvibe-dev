@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VibePresentation
 
 /// Pages the conversation from the keyboard (#227). SwiftUI scrolls to an identifier only: a page
 /// is asked of the `NSScrollView` the messages sit in, found from inside it, as a scroll of the

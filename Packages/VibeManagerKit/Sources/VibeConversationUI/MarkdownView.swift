@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// A message's Markdown, block by block (#38).
 ///

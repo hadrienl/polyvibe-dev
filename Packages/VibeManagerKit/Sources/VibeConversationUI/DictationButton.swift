@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// The composer's microphone (#340): a click starts a dictation, a second one inserts what was
 /// said in the draft. What the dictation needs first — the model downloaded, the microphone

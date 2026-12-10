@@ -26,7 +26,7 @@ extension ConversationModel {
   }
 
   /// Asks about a passage in the session's aside (#677); `nil` where there is none.
-  func asideAction(author: ReplyQuote.Author, date: Date?) -> ((String) -> Void)? {
+  package func asideAction(author: ReplyQuote.Author, date: Date?) -> ((String) -> Void)? {
     guard offersAside else { return nil }
     return { [weak self] excerpt in
       let quote = ReplyQuote(excerpt: excerpt, author: author, date: date)
@@ -42,7 +42,7 @@ extension ConversationModel {
 
   /// Whether `draft` is a command of the CLI — `/compact`, `/review 12` —, not a message that
   /// starts with a path, as `/Users/me/Foo.swift still crashes`.
-  static func isCLICommand(_ draft: String) -> Bool {
+  package static func isCLICommand(_ draft: String) -> Bool {
     guard draft.hasPrefix("/") else { return false }
     let name = draft.dropFirst().prefix { !$0.isWhitespace }
     return !name.isEmpty
@@ -103,7 +103,7 @@ extension ConversationModel {
 
   /// Brings `blockID` into view, lit: only `passage` of it when one of its texts shows it — the
   /// paragraph, the selection replied to —, else all of it.
-  func reveal(_ blockID: String, passage: ReplyQuote? = nil) {
+  package func reveal(_ blockID: String, passage: ReplyQuote? = nil) {
     jumpAway()
     revealedBlockID = blockID
     revealRequest += 1
@@ -130,7 +130,7 @@ extension ConversationModel {
   static let passageSearchDuration = Duration.milliseconds(500)
 
   /// A text of its message shows the passage lit.
-  func passageShown(_ passage: LitPassage) {
+  package func passageShown(_ passage: LitPassage) {
     if litPassage == passage { litPassageShown = true }
   }
 }
@@ -141,6 +141,16 @@ public struct LitPassage: Hashable, Sendable {
   public var quote: ReplyQuote
   /// The request that brought it into view: shown again, it is lit and scrolled to again.
   public var request: Int
-  var segment: Int?
-  var range: NSRange?
+  package var segment: Int?
+  package var range: NSRange?
+
+  package init(
+    blockID: String, quote: ReplyQuote, request: Int, segment: Int? = nil, range: NSRange? = nil
+  ) {
+    self.blockID = blockID
+    self.quote = quote
+    self.request = request
+    self.segment = segment
+    self.range = range
+  }
 }

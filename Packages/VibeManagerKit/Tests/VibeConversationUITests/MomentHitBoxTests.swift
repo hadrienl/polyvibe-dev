@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// A moment's icon answers the pointer over its whole square, not only where its strokes are drawn
 /// (#572): the hollow of a question's ring, of a test's circle, the box around a bookmark's tag.

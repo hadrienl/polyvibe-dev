@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// How a key moment shows (#572): its icon, its colour, the name of its kind, what happened. The
 /// same in the overview, its filters, its preview and the margin of the messages.

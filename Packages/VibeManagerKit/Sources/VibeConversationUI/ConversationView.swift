@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import VibeApplication
+import VibePresentation
 
 /// A session shown as a conversation (#38): messages, the agent's tools folded under titles that
 /// say what they did, what it is doing now, and where to write to it.
