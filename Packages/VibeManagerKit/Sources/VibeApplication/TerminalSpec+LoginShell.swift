@@ -63,7 +63,8 @@ public struct DefaultShell: Hashable, Sendable {
 
   /// Windows: PowerShell 7 (`pwsh.exe`) where `Path` finds it, else Windows PowerShell, which every
   /// Windows since 7 has, else `cmd.exe`. Windows has no login shell: a PowerShell reads its
-  /// profile in any case, and is only asked not to print its banner.
+  /// profile in any case, and is only asked not to print its banner, and to keep its process's
+  /// folder where it is (`powerShellArguments`).
   public static func windows(
     environment: [String: String],
     isFile: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
@@ -71,13 +72,33 @@ public struct DefaultShell: Hashable, Sendable {
     let path = value(of: "PATH", in: environment) ?? ""
     for directory in path.split(separator: ";") where !directory.isEmpty {
       let candidate = joined(String(directory), "pwsh.exe")
-      if isFile(candidate) { return DefaultShell(path: candidate, arguments: ["-NoLogo"]) }
+      if isFile(candidate) { return DefaultShell(path: candidate, arguments: powerShellArguments) }
     }
     let root = value(of: "SystemRoot", in: environment) ?? #"C:\Windows"#
     let powerShell = joined(root, #"System32\WindowsPowerShell\v1.0\powershell.exe"#)
-    if isFile(powerShell) { return DefaultShell(path: powerShell, arguments: ["-NoLogo"]) }
+    if isFile(powerShell) { return DefaultShell(path: powerShell, arguments: powerShellArguments) }
     let commandShell = value(of: "ComSpec", in: environment) ?? joined(root, #"System32\cmd.exe"#)
     return DefaultShell(path: commandShell, arguments: [])
+  }
+
+  /// PowerShell's `cd` moves its own location, not its process's folder, which is what a side
+  /// terminal's inspector reads (#504), as the Mac reads a shell's from the kernel: at each prompt,
+  /// after its profile's, the process's folder follows the location, when it is one of the file
+  /// system. The prompt the profile set is drawn first, so that it still reads the last command's
+  /// `$?`, and its text is returned as it was; a language mode other than the full one (Constrained
+  /// Language) leaves the folder where it was, without an error. Plain text, one line and no double
+  /// quote: `-EncodedCommand` would spare the quoting, but is what security tools watch for.
+  public static let powerShellPromptHook =
+    "$__polyvibePrompt = $function:prompt; function global:prompt { "
+    + "$__polyvibeLine = & $__polyvibePrompt; "
+    + "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage' "
+    + "-and $PWD.Provider.Name -eq 'FileSystem') { "
+    + "try { [System.IO.Directory]::SetCurrentDirectory($PWD.ProviderPath) } "
+    + "catch { $global:Error.RemoveAt(0) } }; "
+    + "$__polyvibeLine }"
+
+  public static var powerShellArguments: [String] {
+    ["-NoLogo", "-NoExit", "-Command", powerShellPromptHook]
   }
 
   /// A variable of the environment. Windows ignores the case of their names: `Path` is `PATH`.

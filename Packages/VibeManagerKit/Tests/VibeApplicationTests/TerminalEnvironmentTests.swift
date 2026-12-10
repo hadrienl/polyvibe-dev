@@ -81,14 +81,27 @@ func windowsDefaultShell() {
 
   #expect(
     DefaultShell.windows(environment: environment) { [pwsh, powerShell].contains($0) }
-      == DefaultShell(path: pwsh, arguments: ["-NoLogo"]))
+      == DefaultShell(path: pwsh, arguments: DefaultShell.powerShellArguments))
   #expect(
     DefaultShell.windows(environment: environment) { $0 == powerShell }
-      == DefaultShell(path: powerShell, arguments: ["-NoLogo"]))
+      == DefaultShell(path: powerShell, arguments: DefaultShell.powerShellArguments))
   #expect(
     DefaultShell.windows(environment: environment) { _ in false }
       == DefaultShell(path: #"C:\Windows\System32\cmd.exe"#, arguments: []))
   #expect(
     DefaultShell.windows(environment: [:]) { _ in false }
       == DefaultShell(path: #"C:\Windows\System32\cmd.exe"#, arguments: []))
+}
+
+@Test("PowerShell is started with its prompt hook, on one line and without a double quote (#504)")
+func powerShellPromptHook() {
+  #expect(
+    DefaultShell.powerShellArguments
+      == ["-NoLogo", "-NoExit", "-Command", DefaultShell.powerShellPromptHook])
+  let hook = DefaultShell.powerShellPromptHook
+  #expect(!hook.contains("\"") && !hook.contains("\n"))
+  // The user's prompt is drawn before anything else runs, so that it reads their command's `$?`.
+  let drawn = hook.range(of: "& $__polyvibePrompt")?.lowerBound
+  let moved = hook.range(of: "SetCurrentDirectory")?.lowerBound
+  #expect(drawn != nil && moved != nil && drawn.map { $0 < moved! } == true)
 }

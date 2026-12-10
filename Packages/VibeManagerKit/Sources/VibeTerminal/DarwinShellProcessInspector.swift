@@ -69,27 +69,3 @@ public struct DarwinShellProcessInspector: ShellProcessInspector {
     ProcessArguments.of(processIdentifier)
   }
 }
-
-/// A short title for a command line, for a tab.
-enum CommandTitle {
-  /// Programs that run a script: the script is what the user asked for.
-  static let interpreters: Set<String> = [
-    "node", "python", "python3", "ruby", "perl", "php", "bash", "sh", "zsh", "deno", "bun",
-  ]
-  static let maximumLength = 40
-
-  static func make(_ arguments: [String]) -> String? {
-    var words = arguments
-    guard let first = words.first else { return nil }
-    words[0] = (first as NSString).lastPathComponent
-    // `node /usr/local/bin/npm run dev` is `npm run dev`; `python3 -m http.server` stays as it is.
-    if interpreters.contains(words[0]), words.count > 1, !words[1].hasPrefix("-") {
-      words.removeFirst()
-      words[0] = (words[0] as NSString).lastPathComponent
-    }
-    let title = words.joined(separator: " ").trimmingCharacters(in: .whitespaces)
-    guard !title.isEmpty else { return nil }
-    guard title.count > maximumLength else { return title }
-    return String(title.prefix(maximumLength - 1)) + "…"
-  }
-}

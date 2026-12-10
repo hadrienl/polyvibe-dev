@@ -217,7 +217,8 @@ jobs:
   # measures the whole process's memory. A quarter of a gigabyte: the console passes about 0.8 MB/s
   # on the runner, and a whole gigabyte did not end in the test's twenty minutes (ADR 0047).
   # The terminal host's (#502) as well, on its named pipe: another user of the machine, made here
-  # with a password of the moment that leaves with the runner, must not open it.
+  # with a password of the moment that leaves with the runner, must not open it. The shell's
+  # inspector (#504) too, on real shells: cmd.exe, 32-bit too, and both PowerShells.
   terminal-tests:
     name: VibeTerminalTests
     runs-on: windows-latest
