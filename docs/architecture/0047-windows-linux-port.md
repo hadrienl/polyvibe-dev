@@ -1451,12 +1451,17 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   single-threaded apartment set up before it makes its `RoInitialize` fail with
   `RPC_E_CHANGED_MODE`, which it turns into `fatalError`. The ticket's « Narrator reads » is
   therefore not reachable here; the text is written as the Mac's, to serve once #787 is fixed, and
-  verified as near as CI can.
+  verified as near as CI can. Measured on the runner with the terminal's window too: asking for
+  the focused element leaves it alive but sees only an empty pane; the walk of its descendants
+  fails with `E_UNEXPECTED` and the window dies with `0xC0000005`.
 - **The peer:** the terminal's control (`TerminalRootControl`, a `ContentControl`) makes its own
   automation peer. swift-winui projects neither `FrameworkElementAutomationPeer` nor the text
   pattern's interfaces: the peer is a plain `AutomationPeer` that asks XAML's own peer for the
   control what it knows — its place, its parent, the keyboard —, has the control type Windows
-  Terminal's has (text) and no children (the rows' text blocks are not read one by one any more).
+  Terminal's has (text) and no children (the rows' text blocks are not read one by one any more). XAML's
+  peer, asked from one of its own methods, can ask this one again: a question asked again on the
+  same thread is answered with a default, not passed on (unguarded, the stack overflowed,
+  `0xC00000FD`, on the runner).
 - **The text pattern, in C:** `CTerminalUIA` writes WinUI's `ITextProvider` and
   `ITextRangeProvider` as COM objects over a copy of `TerminalAccessibleText` (now public; its
   offsets are UTF-16, as UI Automation's): the document, one selection — the caret, degenerate —,

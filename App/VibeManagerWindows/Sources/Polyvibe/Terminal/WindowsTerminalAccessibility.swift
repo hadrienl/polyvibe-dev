@@ -79,9 +79,26 @@
       return object
     }
 
+    /// XAML's peer, asked on this thread unless it is already being asked: some of its answers ask
+    /// the control's peer — this one — again, which asked it, without end (the stack overflowed).
+    private func ask<T>(_ question: String, _ fallback: T, _ body: (WinUI.AutomationPeer) throws -> T?)
+      -> T
+    {
+      guard let standard else { return fallback }
+      let key = "PolyvibeTerminalPeerAsking"
+      let thread = Thread.current.threadDictionary
+      if let asking = thread[key] as? String {
+        uiaLog("uia: \(question) asked again while XAML's peer answers \(asking)")
+        return fallback
+      }
+      thread[key] = question
+      defer { thread[key] = nil }
+      return (try? body(standard)) ?? fallback
+    }
+
     override func getPatternCore(_ patternInterface: WinUI.PatternInterface) throws -> Any! {
       if patternInterface == .text { return textPattern() }
-      return try standard?.getPattern(patternInterface)
+      return ask("pattern", nil as Any?) { try $0.getPattern(patternInterface) }
     }
 
     override func getAutomationControlTypeCore() throws -> WinUI.AutomationControlType {
@@ -92,23 +109,23 @@
     override func getClassNameCore() throws -> String { "PolyvibeTerminal" }
 
     override func getNameCore() throws -> String {
-      (try? standard?.getName()) ?? "Terminal"
+      ask("name", "Terminal") { try $0.getName() }
     }
 
     override func getAutomationIdCore() throws -> String {
-      (try? standard?.getAutomationId()) ?? "PolyvibeTerminal"
+      ask("automation id", "PolyvibeTerminal") { try $0.getAutomationId() }
     }
 
     override func getBoundingRectangleCore() throws -> WindowsFoundation.Rect {
-      (try? standard?.getBoundingRectangle()) ?? WindowsFoundation.Rect()
+      ask("bounds", WindowsFoundation.Rect()) { try $0.getBoundingRectangle() }
     }
 
     override func getClickablePointCore() throws -> WindowsFoundation.Point {
-      (try? standard?.getClickablePoint()) ?? WindowsFoundation.Point()
+      ask("clickable point", WindowsFoundation.Point()) { try $0.getClickablePoint() }
     }
 
     override func hasKeyboardFocusCore() throws -> Bool {
-      (try? standard?.hasKeyboardFocus()) ?? false
+      ask("focus", false) { try $0.hasKeyboardFocus() }
     }
 
     override func isKeyboardFocusableCore() throws -> Bool { true }
@@ -117,11 +134,11 @@
     override func isControlElementCore() throws -> Bool { true }
 
     override func isOffscreenCore() throws -> Bool {
-      (try? standard?.isOffscreen()) ?? false
+      ask("offscreen", false) { try $0.isOffscreen() }
     }
 
     override func setFocusCore() throws {
-      try standard?.setFocus()
+      ask("set focus", ()) { try $0.setFocus() }
     }
 
     /// The rows' text blocks are not the screen reader's: the text pattern reads the lines.
@@ -131,7 +148,7 @@
 
     override func navigateCore(_ direction: WinUI.AutomationNavigationDirection) throws -> Any! {
       if direction == .firstChild || direction == .lastChild { return nil }
-      return try standard?.navigate(direction)
+      return ask("navigation", nil as Any?) { try $0.navigate(direction) }
     }
   }
 
