@@ -11,8 +11,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Proof -Name Mouse -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr window, out RECT rect);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
 '@
@@ -67,31 +69,26 @@ function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]
       -not (Select-String -Path $errorLog -Pattern 'terminal: shown' -Quiet -ErrorAction SilentlyContinue)) {
       Start-Sleep -Milliseconds 100
     }
-    # The shell's first prompt, then the window in front and a click in the terminal, as a
-    # person gives it the keyboard; found by the identifier it gives UI Automation.
+    # The shell's first prompt, then the window in front and a click in the terminal, as a person
+    # gives it the keyboard: 200 pixels in from the window's right edge, or the screen's, halfway
+    # down — the Terminal panel. Not found through UI Automation, which fails on this window
+    # (moreSwift/swift-cross-ui#787).
     Start-Sleep -Seconds 5
     $shell = New-Object -ComObject WScript.Shell
     $null = $shell.AppActivate($process.Id)
     Start-Sleep -Milliseconds 500
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $window = $root.FindFirst([System.Windows.Automation.TreeScope]::Children,
-      (New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)))
-    $terminal = $null
-    if ($window) {
-      $terminal = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        (New-Object System.Windows.Automation.PropertyCondition(
-          [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'PolyvibeTerminal')))
-    }
-    if ($terminal) {
-      $bounds = $terminal.Current.BoundingRectangle
-      Write-Host "Terminal found by UI Automation at $bounds"
-      [Proof.Mouse]::SetCursorPos([int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + $bounds.Height / 2)) | Out-Null
+    $process.Refresh()
+    $rect = New-Object Proof.Mouse+RECT
+    if ([Proof.Mouse]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+      $x = [Math]::Min($rect.Right, $screen.Width) - 200
+      $y = [int](([Math]::Max($rect.Top, 0) + [Math]::Min($rect.Bottom, $screen.Height)) / 2)
+      Write-Host "Window at $($rect.Left),$($rect.Top) - $($rect.Right),$($rect.Bottom); click at $x,$y"
+      [Proof.Mouse]::SetCursorPos($x, $y) | Out-Null
       [Proof.Mouse]::mouse_event(0x2, 0, 0, 0, [System.UIntPtr]::Zero)  # left down
       [Proof.Mouse]::mouse_event(0x4, 0, 0, 0, [System.UIntPtr]::Zero)  # left up
       Start-Sleep -Milliseconds 500
     } else {
-      Write-Host "::error title=Terminal (#503)::${Name}: no terminal for UI Automation."
+      Write-Host "::error title=Terminal (#503)::${Name}: the window was not found."
       $script:failed = $true
     }
     foreach ($line in $Keys) {
