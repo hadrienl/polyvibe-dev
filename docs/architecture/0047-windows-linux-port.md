@@ -1242,8 +1242,9 @@ module first, then the Linux view, then the Windows one.
   and the middle button paste, a selection becomes the primary one, as GNOME's and KDE's terminals
   do; Ctrl-click opens a link at once (`TerminalLinkClicks`, now public), with GTK's double-click
   time.
-- **Output:** read off the main thread, then handed to it in slices of 64 KiB, each followed by a
-  turn of GLib's main loop at idle priority, below drawing: a flood is drawn as it goes. Past 8 MiB
+- **Output:** read off the main thread, then handed to it in slices of 64 KiB, for 8 ms at most
+  per turn of GLib's main loop at idle priority, below drawing: a flood is drawn as it goes. One
+  slice a turn read 8.8 MiB/s on the runner, release, against the emulator's 53. Past 8 MiB
   read and not yet on the screen, the reader waits for the screen, as the Mac's view paces its
   reading by its feeding; the session's stream then buffers, and past its bound reports the bytes
   it lost: the screen starts over from the history, as `TerminalSurface` does on the Mac. The

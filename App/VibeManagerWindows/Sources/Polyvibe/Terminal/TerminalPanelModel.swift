@@ -9,12 +9,14 @@
   /// emulator its output goes through. All a native view needs that is not drawing — the view draws
   /// `screen.frame()` and hands its events to `screen`.
   ///
-  /// Output is read off the main thread and handed to it in slices of 64 KiB, each one followed by
-  /// a turn of the main loop at the lowest priority, below drawing: a flood of output is drawn as
-  /// it goes, and the window keeps answering.
+  /// Output is read off the main thread and handed to it in slices of 64 KiB, for 8 ms at most
+  /// per turn of the main loop at the lowest priority, below drawing: a flood of output is drawn
+  /// as it goes, and the window keeps answering.
   @MainActor
   final class TerminalPanelModel {
     static let sliceSize = 64 * 1024
+    /// How long one turn of the main loop reads output before it draws and handles events again.
+    static let turnBudget = Duration.milliseconds(8)
     /// Output read but not yet on the screen above which the reader waits for the screen, as the
     /// Mac's view paces its reading by its feeding: the session's stream then buffers, and past
     /// its bound reports what it lost, which the screen replays from the history.
@@ -198,14 +200,18 @@
         return
       }
       draining = true
-      let end = min(pendingStart + Self.sliceSize, pending.count)
-      let began = ContinuousClock.now
-      screen.feed(pending[pendingStart..<end])
-      let elapsed = ContinuousClock.now - began
-      onSliceRead?(end - pendingStart, elapsed.seconds)
-      let fed = end - pendingStart
-      pendingStart = end
-      inbox.withLock { $0.backlog = max(0, $0.backlog - fed) }
+      // Slices until the turn has taken its budget: the emulator's speed when output floods, and
+      // the main loop back between turns to draw and to answer.
+      let turnBegan = ContinuousClock.now
+      repeat {
+        let end = min(pendingStart + Self.sliceSize, pending.count)
+        let began = ContinuousClock.now
+        screen.feed(pending[pendingStart..<end])
+        onSliceRead?(end - pendingStart, (ContinuousClock.now - began).seconds)
+        let fed = end - pendingStart
+        pendingStart = end
+        inbox.withLock { $0.backlog = max(0, $0.backlog - fed) }
+      } while pendingStart < pending.count && ContinuousClock.now - turnBegan < Self.turnBudget
       // What was fed is let go of, so that a long flood does not keep it all.
       if pendingStart >= 4 * Self.sliceSize {
         pending.removeFirst(pendingStart)
