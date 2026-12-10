@@ -1335,6 +1335,9 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   The character is read from its COM interface: swift-winui makes a Swift `Character` of each
   UTF-16 unit, and fails on half of a surrogate pair. Copy and paste as Windows Terminal has them
   besides Ctrl+C and Ctrl+V, which stay the program's: with Shift, and Ctrl+Insert, Shift+Insert.
+  Keys are read before XAML's (`PreviewKeyDown`), and even so XAML's keyboard navigation takes
+  Tab, and could take the arrows, before any key event: the view cancels the focus's leaving when
+  keyboard navigation causes it, and gives the key to the program (CI showed Tab lost otherwise).
 - **Mouse:** as on Linux, with the system's double-click interval (`GetDoubleClickTime`) and three
   lines a notch. The clipboard is Win32's, read and written at once, with no asynchronous
   operation for WinUI's loop to complete.
@@ -1342,5 +1345,14 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   `DispatcherQueue` runs the output's slices, the frames and the link's wait (timers of the queue).
 - **Shell:** Windows PowerShell, as Windows' own terminal opens it, without its banner, in the
   user's folder.
+- **Measured on the runner** (release, runs 48480703923, 48491554908, 48503403029 — the same
+  machine type, 1024 × 768 at 100 %): a frame of the sample drawn in 3 to 6 ms; in the flood,
+  100 MiB through the screen at 0.5 to 0.8 MiB/s, nothing lost, the window's longest pause 50 to
+  72 ms. The bottleneck is not the view: building its frames and reading the output took 40 % of
+  the flood's time, and output was rarely waiting to be read (the view's frames, 20 a second while
+  it waits, stayed near 40 a second); the pseudo console delivers it no faster. Linux reads the
+  same flood at 11.5 MiB/s. Not measured here: 150 % and 200 % (the runner's screen is at 100 %,
+  and its scale cannot change without a new session); the cell is snapped to the scale's pixels
+  for them.
 - **Accessibility:** the text blocks are UI Automation's text elements, which Narrator reads; the
   terminal is labelled. Not `TerminalAccessibleText`'s whole lines yet.
