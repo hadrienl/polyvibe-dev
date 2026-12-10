@@ -1468,3 +1468,11 @@ tested, not yet used.
   (`sleep 300`, `ping -n 300 127.0.0.1`), is stopped with ⌃C well before its end, and must read
   the folder, the command, then none; a stopped shell reads nothing. The Mac keeps
   `ShellProcessInspectorTests`.
+- **⌃C and the runner:** on the Windows runner, ⌃C written to the pseudo console stopped no
+  command, in any of the four shells: whether a process ignores Ctrl+C is passed down to the
+  processes it starts, and the test process ignored it, as its runner started it. Once the test
+  stops ignoring it (`SetConsoleCtrlHandler(NULL, FALSE)`) ⌃C stops `ping` in all four (run
+  48625327295). An application started from the desktop does not ignore Ctrl+C; one started from
+  a process that does (a script, a service) would give its terminals the same deafness. The
+  terminal session (#501) could clear it before it starts a shell; not done here, as not measured
+  in the application.
