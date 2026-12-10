@@ -109,6 +109,9 @@ function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]
   if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   Get-Content $log, $errorLog -Tail 20 -ErrorAction SilentlyContinue | Out-Host
   if (-not (Test-Path $measures)) {
+    # The start of the log too: a loop fills its end (#744).
+    Write-Host "-- start of $Name's log"
+    Get-Content $log -TotalCount 40 -ErrorAction SilentlyContinue | Out-Host
     if ($process.HasExited) { Write-Host ("$Name exited with 0x{0:X8}." -f $process.ExitCode) }
     if ($MayFail) {
       Write-Host "::warning title=Terminal::$Name wrote no measures."

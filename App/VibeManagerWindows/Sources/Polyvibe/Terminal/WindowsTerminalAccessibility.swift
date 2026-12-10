@@ -40,6 +40,8 @@
     var hasStandard: Bool { standard != nil }
     private let text: OpaquePointer
     private var hasElement = false
+    /// Whether XAML is being asked for the peer's element: it asks for the pattern again meanwhile.
+    private var isMakingElement = false
 
     init(standard: WinUI.AutomationPeer?) {
       self.standard = standard
@@ -62,10 +64,15 @@
 
     /// A new reference to the text pattern, as XAML receives it.
     func textPattern() -> WindowsFoundation.IInspectable? {
-      if !hasElement, let element = try? providerFromPeer(self) {
+      if !hasElement, !isMakingElement {
+        uiaLog("uia: element asked")
+        isMakingElement = true
+        let element = try? providerFromPeer(self)
+        isMakingElement = false
+        uiaLog("uia: element \(element == nil ? "none" : "made")")
         let abi: UnsafeMutablePointer<
           __x_ABI_CMicrosoft_CUI_CXaml_CAutomation_CProvider_CIIRawElementProviderSimple
-        >? = element._getABI()
+        >? = element?._getABI()
         if let abi {
           polyvibe_uia_text_set_element(text, UnsafeMutableRawPointer(abi))
           hasElement = true
@@ -97,7 +104,10 @@
     }
 
     override func getPatternCore(_ patternInterface: WinUI.PatternInterface) throws -> Any! {
-      if patternInterface == .text { return textPattern() }
+      if patternInterface == .text {
+        uiaLog("uia: text pattern asked")
+        return textPattern()
+      }
       return ask("pattern", nil as Any?) { try $0.getPattern(patternInterface) }
     }
 
