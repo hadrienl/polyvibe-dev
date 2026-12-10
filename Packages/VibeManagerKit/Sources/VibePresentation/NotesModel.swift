@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -43,10 +42,24 @@ public struct NotesSaveTiming: Sendable {
 /// Waits out a delay. Injected so the timing can be tested without waiting for real.
 public typealias NotesSleep = @Sendable (Duration) async throws -> Void
 
+/// The text of a session's notes as the platform's editor holds it (#492): on the Mac, the text
+/// storage of the editor, in the style of the notes and with their links found.
+@MainActor
+package protocol NotesText: AnyObject {
+  /// The text, as typed.
+  var string: String { get }
+  /// Replaces the whole text: the notes as read from disk.
+  func setString(_ string: String)
+  /// Puts `string` at `location`, a position in UTF-16, in the style of the notes.
+  func insert(_ string: String, at location: Int)
+  /// Takes out `range`, in UTF-16.
+  func deleteCharacters(in range: NSRange)
+}
+
 /// The notes of one session for the length of the run: the text every editor shows, the undo
 /// history that goes with it, and the writes that take it to disk.
 ///
-/// One per session, never per view: two windows on the same session edit one text storage, and
+/// One per session, never per view: two windows on the same session edit one text, and
 /// ⌘Z in one session can never undo a keystroke typed in another.
 @MainActor
 @Observable
@@ -56,18 +69,22 @@ public final class NotesDocument {
   /// The weight of the text in UTF-8.
   public private(set) var byteCount = 0
 
-  @ObservationIgnored let storage = NSTextStorage()
-  @ObservationIgnored let undoManager = UndoManager()
+  /// What the editor shows and the user types into.
+  @ObservationIgnored package let content: any NotesText
+  #if canImport(Darwin)
+    /// The editor's undo history (the Foundation of Windows and Linux has none, #492).
+    @ObservationIgnored package let undoManager = UndoManager()
+  #endif
   /// Where the cursor was, so that coming back to the session finds it there.
-  @ObservationIgnored var selection = NSRange(location: 0, length: 0)
+  @ObservationIgnored package var selection = NSRange(location: 0, length: 0)
   /// Told of every change, with the new text: the search index keeps up with the typing.
   @ObservationIgnored var onChange: ((String) -> Void)?
   /// Set by the editor showing the notes: ends the typing its undo action is gathering, before a
   /// change made from elsewhere, which must be an undo action of its own.
-  @ObservationIgnored var breakTypingCoalescing: (() -> Void)?
+  @ObservationIgnored package var breakTypingCoalescing: (() -> Void)?
   /// The editor that shows the notes now, the one whose undo actions and closure are the
   /// document's. Detaching, an editor another one has already replaced leaves them alone.
-  @ObservationIgnored weak var editor: AnyObject?
+  @ObservationIgnored package weak var editor: AnyObject?
   /// The ticket lines inserted at the top, as they are there now (#89).
   @ObservationIgnored var ticketLines: TicketLineBlock?
 
@@ -90,9 +107,11 @@ public final class NotesDocument {
     store: any SessionNotesStore,
     timing: NotesSaveTiming,
     sleep: @escaping NotesSleep,
-    now: @escaping @MainActor () -> Date
+    now: @escaping @MainActor () -> Date,
+    content: any NotesText
   ) {
     self.sessionID = sessionID
+    self.content = content
     self.store = store
     self.timing = timing
     self.sleep = sleep
@@ -100,7 +119,7 @@ public final class NotesDocument {
     retryDelay = timing.firstRetry
   }
 
-  public var text: String { storage.string }
+  public var text: String { content.string }
 
   public var isLoaded: Bool {
     switch state {
@@ -111,14 +130,12 @@ public final class NotesDocument {
 
   public var hasUnsavedChanges: Bool { revision != savedRevision }
 
-  /// Reads the notes from disk into the text storage, once.
+  /// Reads the notes from disk into the text, once.
   func load() async {
     do {
       let notes = try await store.notes(for: sessionID)
       guard case .loading = state else { return }
-      storage.setAttributedString(
-        NSAttributedString(string: notes.text, attributes: NotesStyle.attributes))
-      NotesLinks.apply(to: storage, around: NSRange(location: 0, length: storage.length))
+      content.setString(notes.text)
       byteCount = notes.text.utf8.count
       state = .saved(at: notes.modifiedAt)
     } catch {
@@ -130,17 +147,17 @@ public final class NotesDocument {
 
   /// Whether the notes take changes: not before they are read, nor over a file that could not be.
   /// They have no size limit (#578).
-  var isEditable: Bool { isLoaded }
+  package var isEditable: Bool { isLoaded }
 
-  /// Called once the text storage holds the change.
-  func didChange() {
-    byteCount = storage.string.utf8.count
+  /// Called once the text holds the change.
+  package func didChange() {
+    byteCount = content.string.utf8.count
     revision += 1
     switch state {
     case .failed, .unreadable, .loading: break
     default: state = .edited
     }
-    onChange?(storage.string)
+    onChange?(content.string)
     scheduleSave()
   }
 
@@ -187,7 +204,7 @@ public final class NotesDocument {
   /// One write of the text as it is now. Writes never overlap: `save` waits for the one in flight.
   private func write() async -> Bool {
     let carried = revision
-    let text = storage.string
+    let text = content.string
     for task in [idleTask, maximumTask, retryTask] { task?.cancel() }
     idleTask = nil
     maximumTask = nil
@@ -256,20 +273,29 @@ public final class NotesModel {
   @ObservationIgnored let opener: (any FileOpening)?
   /// Opens a web or mail link of a session's notes as every link of the session is (#186). Unset,
   /// the default browser shows it.
-  @ObservationIgnored var route: ((URL, LinkGesture, SessionID) -> Void)?
+  @ObservationIgnored package var route: ((URL, LinkGesture, SessionID) -> Void)?
   /// Whether a session has a web view, for the menu of a link.
-  @ObservationIgnored var hasWebView: ((SessionID) -> Bool)?
+  @ObservationIgnored package var hasWebView: ((SessionID) -> Bool)?
   /// Whether ⌥ is held, read when a link is clicked.
-  @ObservationIgnored var isOptionKeyDown: () -> Bool = { NSEvent.modifierFlags.contains(.option) }
+  @ObservationIgnored var isOptionKeyDown: () -> Bool
   @ObservationIgnored private let fileLocation: (@Sendable (SessionID) -> URL)?
+  /// The platform's (#492): the text each document holds, the file manager that shows a file when
+  /// no opener was given, and the clipboard.
+  @ObservationIgnored private let makeContent: @MainActor () -> any NotesText
+  @ObservationIgnored private let showInFileManager: @MainActor (URL) -> Void
+  @ObservationIgnored private let copy: @MainActor (String) -> Void
 
-  init(
-    store: any SessionNotesStore = NoSessionNotes(),
-    fileLocation: (@Sendable (SessionID) -> URL)? = nil,
-    timing: NotesSaveTiming = NotesSaveTiming(),
-    sleep: @escaping NotesSleep = { try await Task.sleep(for: $0) },
-    now: @escaping @MainActor () -> Date = { Date() },
-    opener: (any FileOpening)? = nil
+  package init(
+    store: any SessionNotesStore,
+    fileLocation: (@Sendable (SessionID) -> URL)?,
+    timing: NotesSaveTiming,
+    sleep: @escaping NotesSleep,
+    now: @escaping @MainActor () -> Date,
+    opener: (any FileOpening)?,
+    makeContent: @escaping @MainActor () -> any NotesText,
+    isOptionKeyDown: @escaping () -> Bool,
+    showInFileManager: @escaping @MainActor (URL) -> Void,
+    copy: @escaping @MainActor (String) -> Void
   ) {
     self.store = store
     self.fileLocation = fileLocation
@@ -277,6 +303,10 @@ public final class NotesModel {
     self.sleep = sleep
     self.now = now
     self.opener = opener
+    self.makeContent = makeContent
+    self.isOptionKeyDown = isOptionKeyDown
+    self.showInFileManager = showInFileManager
+    self.copy = copy
   }
 
   /// Imports the notes an older store held inside its sessions, then reads every session's notes
@@ -286,7 +316,7 @@ public final class NotesModel {
   /// rather than reading the disk before the imported file is there — it would show no notes, and
   /// its first keystroke would write over the ones just imported.
   @discardableResult
-  func startPreparing(importing legacy: ImportLegacyNotes?) -> Task<Void, Never> {
+  package func startPreparing(importing legacy: ImportLegacyNotes?) -> Task<Void, Never> {
     let importing = Task { _ = await legacy?() }
     importTask = importing
     return Task { await self.readIndex(after: importing) }
@@ -311,7 +341,7 @@ public final class NotesModel {
   public func document(for id: SessionID) -> NotesDocument {
     if let document = documents[id] { return document }
     let document = NotesDocument(
-      sessionID: id, store: store, timing: timing, sleep: sleep, now: now)
+      sessionID: id, store: store, timing: timing, sleep: sleep, now: now, content: makeContent())
     document.onChange = { [weak self] text in
       self?.searchIndex[id] = text.isEmpty ? nil : text
     }
@@ -376,30 +406,30 @@ public final class NotesModel {
     documents.values.filter(\.hasUnsavedChanges)
   }
 
-  /// Where a session's notes are on disk, for Reveal in Finder. `nil` for a store with no files.
-  func fileURL(for id: SessionID) -> URL? {
+  /// Where a session's notes are on disk, for Reveal in Finder (the file manager). `nil` for a store with no files.
+  package func fileURL(for id: SessionID) -> URL? {
     fileLocation?(id)
   }
 
-  func reveal(_ url: URL) {
+  package func reveal(_ url: URL) {
     if let opener {
       opener.reveal(url)
     } else {
-      NSWorkspace.shared.activateFileViewerSelecting([url])
+      showInFileManager(url)
     }
   }
 
-  func requestFocus() {
+  package func requestFocus() {
     wantsFocus = true
   }
 
-  func focusTaken() {
+  package func focusTaken() {
     wantsFocus = false
   }
 
   /// Opens a link clicked in a session's notes. A file is revealed rather than opened: a click in a
   /// note must not launch whatever a document happens to be associated with.
-  func openLink(_ url: URL, in id: SessionID) {
+  package func openLink(_ url: URL, in id: SessionID) {
     openLink(url, in: id, gesture: .click(alternate: isOptionKeyDown()))
   }
 
@@ -425,17 +455,16 @@ public final class NotesModel {
 extension NotesModel {
   /// The actions of a link's menu, as every link has them (#186); none for a file, which a click
   /// reveals.
-  func linkActions(for url: URL, in id: SessionID) -> [LinkMenuAction] {
+  package func linkActions(for url: URL, in id: SessionID) -> [LinkMenuAction] {
     guard NotesLinks.isAllowed(url), !url.isFileURL else { return [] }
     return LinkMenuAction.actions(for: url, hasWebView: hasWebView?(id) ?? false)
   }
 
-  func perform(_ action: LinkMenuAction, on url: URL, in id: SessionID) {
+  package func perform(_ action: LinkMenuAction, on url: URL, in id: SessionID) {
     if let gesture = action.gesture {
       openLink(url, in: id, gesture: gesture)
     } else {
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(url.absoluteString, forType: .string)
+      copy(url.absoluteString)
     }
   }
 }
@@ -452,50 +481,13 @@ private final class Once {
   }
 }
 
-/// How notes look in the editor.
-enum NotesStyle {
-  static var font: NSFont { NSFont.preferredFont(forTextStyle: .callout) }
-
-  static var attributes: [NSAttributedString.Key: Any] {
-    [.font: font, .foregroundColor: NSColor.textColor]
-  }
-}
-
 /// Links in the notes: found where they are shown, never written to the file.
-enum NotesLinks {
+package enum NotesLinks {
   /// A click in a note must not launch an application through a custom scheme.
   static let allowedSchemes: Set<String> = ["http", "https", "mailto", "file"]
 
-  static func isAllowed(_ url: URL) -> Bool {
+  package static func isAllowed(_ url: URL) -> Bool {
     guard let scheme = url.scheme?.lowercased() else { return false }
     return allowedSchemes.contains(scheme)
-  }
-
-  /// The links of `text`, as ranges in its UTF-16 view.
-  static func links(in text: String) -> [(range: NSRange, url: URL)] {
-    guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-    else { return [] }
-    let whole = NSRange(location: 0, length: (text as NSString).length)
-    return detector.matches(in: text, range: whole).compactMap { match in
-      guard let url = match.url, isAllowed(url) else { return nil }
-      return (match.range, url)
-    }
-  }
-
-  /// Finds the links again in the paragraphs `range` touches.
-  static func apply(to storage: NSTextStorage, around range: NSRange) {
-    let string = storage.string as NSString
-    let location = min(range.location, string.length)
-    let length = min(range.length, string.length - location)
-    let paragraphs = string.paragraphRange(for: NSRange(location: location, length: length))
-    storage.beginEditing()
-    storage.removeAttribute(.link, range: paragraphs)
-    for link in links(in: string.substring(with: paragraphs)) {
-      storage.addAttribute(
-        .link, value: link.url,
-        range: NSRange(
-          location: paragraphs.location + link.range.location, length: link.range.length))
-    }
-    storage.endEditing()
   }
 }

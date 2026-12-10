@@ -25,14 +25,14 @@ public final class TicketTitlesModel {
     case interrupted
 
     /// Whether this ticket is done with, one way or another, and Retry has nothing to do for it.
-    var isSettled: Bool {
+    package var isSettled: Bool {
       switch self {
       case .inserted, .alreadyInNotes: return true
       default: return false
       }
     }
 
-    var isUnderWay: Bool {
+    package var isUnderWay: Bool {
       switch self {
       case .waiting, .reading, .signInRequired: return true
       default: return false

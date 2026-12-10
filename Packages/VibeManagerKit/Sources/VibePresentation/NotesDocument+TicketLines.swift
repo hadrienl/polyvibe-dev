@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VibeApplication
 import VibeDomain
@@ -37,7 +36,7 @@ extension NotesDocument {
   /// stays on the word it was on.
   func insertTicketLine(_ line: String, address: String, rank: Int) -> TicketLineInsertion {
     guard isLoaded else { return .unreadable }
-    let current = storage.string
+    let current = content.string
     if Self.contains(address, in: current) { return .alreadyThere }
 
     var block = ticketLines.flatMap { current.hasPrefix($0.text) ? $0 : nil }
@@ -56,21 +55,21 @@ extension NotesDocument {
     }
     breakTypingCoalescing?()
     let length = (insertion as NSString).length
-    storage.replaceCharacters(
-      in: NSRange(location: location, length: 0),
-      with: NSAttributedString(string: insertion, attributes: NotesStyle.attributes))
-    NotesLinks.apply(to: storage, around: NSRange(location: location, length: length))
+    content.insert(insertion, at: location)
     if selection.location >= location { selection.location += length }
     ticketLines = block
 
-    let inserted = NSRange(location: location, length: length)
-    undoManager.registerUndo(withTarget: self) { document in
-      MainActor.assumeIsolated { document.removeTicketLine(insertion, at: inserted) }
-    }
-    undoManager.setActionName(
-      String(
-        localized: "Insert Ticket Title", bundle: .module,
-        comment: "The undo action that takes back a ticket's line added to the notes."))
+    // The Foundation of Windows and Linux implements no undo (#492): their editors bring theirs.
+    #if canImport(Darwin)
+      let inserted = NSRange(location: location, length: length)
+      undoManager.registerUndo(withTarget: self) { document in
+        MainActor.assumeIsolated { document.removeTicketLine(insertion, at: inserted) }
+      }
+      undoManager.setActionName(
+        String(
+          localized: "Insert Ticket Title", bundle: .module,
+          comment: "The undo action that takes back a ticket's line added to the notes."))
+    #endif
     didChange()
     return .inserted
   }
@@ -95,9 +94,9 @@ extension NotesDocument {
 
   /// ⌘Z: the line goes, if it is still where it was put.
   private func removeTicketLine(_ text: String, at range: NSRange) {
-    let string = storage.string as NSString
+    let string = content.string as NSString
     guard NSMaxRange(range) <= string.length, string.substring(with: range) == text else { return }
-    storage.replaceCharacters(in: range, with: "")
+    content.deleteCharacters(in: range)
     if selection.location >= NSMaxRange(range) { selection.location -= range.length }
     ticketLines = nil
     didChange()

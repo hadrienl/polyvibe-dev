@@ -6,6 +6,7 @@ import VibeDomain
 import VibeGit
 import VibePersistence
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The acceptance criterion "no prompt, token or secret appears in the logs by default", proved
