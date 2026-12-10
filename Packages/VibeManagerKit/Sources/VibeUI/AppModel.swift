@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import Observation
 import VibeApplication
-import VibeBrowser
 import VibeConversationUI
 import VibeDomain
 import VibeTerminalUI
@@ -710,7 +709,7 @@ public final class AppModel {
   public let layout: WorkspaceLayoutController
   /// Every session's web view (#69). Absent in a workspace assembled without it: no web view is
   /// offered, and a link clicked in a terminal opens in the default browser.
-  public let browser: BrowserWorkspace?
+  let webBrowsing: (any WebBrowsing)?
   /// Each session's drawer of side terminals (#43). A workspace assembled without one offers none.
   public let terminals: SessionTerminals?
   /// A side terminal the user asked to close while a command runs in it.
@@ -872,7 +871,7 @@ public final class AppModel {
     agentUpdatePreferences: any AgentUpdatePreferences = InMemoryAgentUpdatePreferences(),
     approvalPreferences: any AgentApprovalPreferences = InMemoryAgentApprovalPreferences(),
     /// Every session's web view (#69). A workspace assembled without one offers none.
-    browser: BrowserWorkspace? = nil,
+    browser: (any WebBrowsing)? = nil,
     /// Every session's drawer of side terminals (#43). A workspace assembled without one offers
     /// none.
     terminals: SessionTerminals? = nil,
@@ -937,7 +936,7 @@ public final class AppModel {
     showsRequestDockBadge = requestPreferences.showsDockBadge
     reportsInteractionFailures = requestPreferences.reportsInteractionFailures
     expandsPaletteOnRequest = requestPreferences.expandsPaletteOnRequest
-    self.browser = browser
+    webBrowsing = browser
     self.terminals = terminals
     readTicketContext = ticketContext
     self.diagnostics = diagnostics
@@ -1685,7 +1684,7 @@ public final class AppModel {
     await activityTracker?.forget(id)
     ticketTitles.forget(id)
     asides.release(id)
-    browser?.release(id)
+    webBrowsing?.release(id)
     conversations.release(id)
     await dropStore?.remove(id)
     if dropNotice?.sessionID == id { dropNotice = nil }

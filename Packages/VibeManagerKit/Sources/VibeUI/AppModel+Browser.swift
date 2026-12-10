@@ -1,23 +1,24 @@
 import AppKit
 import Foundation
 import VibeApplication
-import VibeBrowser
 import VibeDomain
 
 /// The session's web view, as the workspace drives it (#69).
 extension AppModel {
   /// The selected session's web view, when there is one — and when it is on screen: under a new
   /// session's draft, the Web menu has no page to act on (#177).
-  public var selectedBrowser: SessionBrowser? {
-    guard let browser, let id = selectedSessionID, !isPresentingNewSession else { return nil }
-    return browser.browser(for: id)
+  var selectedSessionBrowser: (any SessionWebBrowsing)? {
+    guard let browser = webBrowsing, let id = selectedSessionID, !isPresentingNewSession else {
+      return nil
+    }
+    return browser.sessionBrowser(for: id)
   }
 
   /// Wires the web view to the workspace: what the layout shows follows the selected session's
   /// view, a page an agent opens can bring it forward, and a link from a terminal or from the
   /// summary lands in it.
   func connectBrowser() {
-    guard let browser else { return }
+    guard let browser = webBrowsing else { return }
     browser.selectedSessionID = { [weak self] in self?.selectedSessionID }
     browser.visibilityDidChange = { [weak self] id in
       guard let self, id == self.selectedSessionID else { return }
@@ -45,7 +46,7 @@ extension AppModel {
   }
 
   func selectionDidChange(to id: SessionID?) {
-    guard let browser else { return }
+    guard let browser = webBrowsing else { return }
     if let id {
       browser.sessionDidAppear(id)
       refreshTicket(of: id)
@@ -55,7 +56,7 @@ extension AppModel {
 
   /// The layout asks for the web view when the selected session has it open.
   func syncBrowserLayout() {
-    guard let browser, let id = selectedSessionID else {
+    guard let browser = webBrowsing, let id = selectedSessionID else {
       layout.setBrowserRequested(false)
       return
     }
@@ -64,20 +65,20 @@ extension AppModel {
 
   public var isWebViewAvailable: Bool {
     // Over a new session's draft, the session underneath is not the one on screen (#177).
-    browser != nil && !isPresentingNewSession
+    webBrowsing != nil && !isPresentingNewSession
       && selectedSession.map { $0.status != .archived } == true
   }
 
   /// Whether the selected session's web view is open, whatever room the window gives it.
   public var isWebViewOpen: Bool {
-    guard let browser, let id = selectedSessionID else { return false }
+    guard let browser = webBrowsing, let id = selectedSessionID else { return false }
     return browser.isVisible(id)
   }
 
   /// Show Web View / Hide Web View, ⌥⌘B. In a window where the terminal and the web view take
   /// turns, it swaps them rather than closing anything.
   public func toggleWebView() {
-    guard let browser, let id = selectedSessionID, isWebViewAvailable else { return }
+    guard let browser = webBrowsing, let id = selectedSessionID, isWebViewAvailable else { return }
     if layout.columns.browser == .alternating {
       layout.setShowsBrowserWhenAlternating(!layout.showsBrowserWhenAlternating)
       if !layout.showsBrowserWhenAlternating { focusSession() }
@@ -87,7 +88,7 @@ extension AppModel {
   }
 
   public func showWebView() {
-    guard let browser, let id = selectedSessionID, isWebViewAvailable else { return }
+    guard let browser = webBrowsing, let id = selectedSessionID, isWebViewAvailable else { return }
     browser.setVisible(true, for: id)
     layout.setShowsBrowserWhenAlternating(true)
   }
@@ -116,7 +117,7 @@ extension AppModel {
   public func closeTabSidebar(returningFocus: Bool = true) {
     guard isTabSidebarShown else { return }
     isTabSidebarShown = false
-    guard returningFocus, let tab = activeWebTab else { return }
+    guard returningFocus, let tab = activeTabDriving else { return }
     if tab.isBlank { addressBarFocusRequest += 1 } else { webViewFocusRequest += 1 }
   }
 
@@ -130,43 +131,43 @@ extension AppModel {
   /// empty tab opens after the one in front, and its address bar takes the keyboard. Only the
   /// field emptied, as before, showed nothing: the “+” seemed not to work.
   public func newWebTab() {
-    guard let browser, let id = selectedSessionID, isWebViewAvailable else { return }
-    browser.open(BrowserTabModel.blankPage, in: id, openedBy: .user)
+    guard let browser = webBrowsing, let id = selectedSessionID, isWebViewAvailable else { return }
+    browser.openBlankTab(in: id)
     showWebView()
     addressBarFocusRequest += 1
   }
 
   /// A simulator in a new tab.
   func openDeviceTab(_ url: URL, title: String) {
-    guard let browser, let id = selectedSessionID, isWebViewAvailable else { return }
-    browser.open(url, in: id, openedBy: .user)
-    activeWebTab?.nameDevice(title)
+    guard let browser = webBrowsing, let id = selectedSessionID, isWebViewAvailable else { return }
+    browser.openTab(url, in: id, openedBy: .user)
+    activeTabDriving?.nameDevice(title)
     showWebView()
   }
 
   /// The tab in front of the selected session.
-  public var activeWebTab: BrowserTabModel? {
-    selectedBrowser?.activeTab
+  var activeTabDriving: (any WebTabDriving)? {
+    selectedSessionBrowser?.activeTabDriving
   }
 
   public func reloadWebTab() {
-    activeWebTab?.reload()
+    activeTabDriving?.reload(ignoringCache: false)
   }
 
   public func goBackInWebTab() {
-    activeWebTab?.goBack()
+    activeTabDriving?.goBack()
   }
 
   public func goForwardInWebTab() {
-    activeWebTab?.goForward()
+    activeTabDriving?.goForward()
   }
 
   public func selectNextWebTab() {
-    selectedBrowser?.activateNeighbour(offset: 1)
+    selectedSessionBrowser?.activateNeighbour(offset: 1)
   }
 
   public func selectPreviousWebTab() {
-    selectedBrowser?.activateNeighbour(offset: -1)
+    selectedSessionBrowser?.activateNeighbour(offset: -1)
   }
 
   /// Whether ⌘W would close a web tab: the view — its page or its address bar — holds the keyboard.
@@ -182,7 +183,7 @@ extension AppModel {
   }
 
   public func closeWebTab() {
-    guard let browser, let id = selectedSessionID, let tab = activeWebTab else {
+    guard let browser = webBrowsing, let id = selectedSessionID, let tab = activeTabDriving else {
       beep()
       return
     }
@@ -195,21 +196,21 @@ extension AppModel {
 
   /// Opens an address in the selected session's web view, from the address bar or the empty view.
   public func openInWebView(_ text: String) {
-    guard let browser, let id = selectedSessionID else { return }
+    guard let browser = webBrowsing, let id = selectedSessionID else { return }
     let context = ticketContexts[id]
     if let url = TicketInput.url(from: text, repository: context?.repository),
       text.trimmingCharacters(in: .whitespaces).hasPrefix("#")
     {
-      browser.open(url, in: id, openedBy: .user)
+      browser.openTab(url, in: id, openedBy: .user)
       return
     }
     guard let url = Self.address(from: text) else { return }
-    browser.open(url, in: id, openedBy: .user)
+    browser.openTab(url, in: id, openedBy: .user)
   }
 
   /// Sends the tab in front to an address typed in the address bar.
   public func navigateWebTab(to text: String) {
-    guard let tab = activeWebTab else {
+    guard let tab = activeTabDriving else {
       openInWebView(text)
       return
     }
@@ -219,7 +220,7 @@ extension AppModel {
       openInWebView(text)
       return
     }
-    tab.ensureWebView()
+    tab.prepareWebView()
     tab.load(url)
   }
 
@@ -248,7 +249,7 @@ extension AppModel {
   /// A link of a session — clicked in its terminal, its conversation, its activity or its notes, or
   /// chosen from a link's menu — where `LinkRouting` sends it (#186).
   public func openLink(_ url: URL, from id: SessionID, gesture: LinkGesture) {
-    let preference = browser?.preferences.links ?? .webView
+    let preference = webBrowsing?.preferences.links ?? .webView
     switch LinkRouting.route(
       url, gesture: gesture, preference: preference, hasWebView: hasWebView(id))
     {
@@ -280,20 +281,20 @@ extension AppModel {
 
   /// Whether the session has a web view a link can open in: not when archived.
   func hasWebView(_ id: SessionID) -> Bool {
-    browser != nil && sessions.first(where: { $0.id == id })?.status != .archived
+    webBrowsing != nil && sessions.first(where: { $0.id == id })?.status != .archived
   }
 
   /// A new tab, even when another already shows the address, after the tab in front.
   private func openInNewTab(_ url: URL, from id: SessionID) {
-    guard let browser, hasWebView(id) else { return }
-    browser.open(url, in: id, openedBy: .user)
+    guard let browser = webBrowsing, hasWebView(id) else { return }
+    browser.openTab(url, in: id, openedBy: .user)
     if id == selectedSessionID { layout.setShowsBrowserWhenAlternating(true) }
   }
 
   /// The page in the session's web view, brought forward; false when the session has none — no
   /// web view, or archived.
   func openInWebView(_ url: URL, from id: SessionID) -> Bool {
-    guard let browser, hasWebView(id) else { return false }
+    guard let browser = webBrowsing, hasWebView(id) else { return false }
     browser.openLink(url, in: id)
     if id == selectedSessionID { layout.setShowsBrowserWhenAlternating(true) }
     return true
@@ -310,7 +311,7 @@ extension AppModel {
 
   /// Reads the session's branch and forge again, and the ticket they give.
   func refreshTicket(of id: SessionID) {
-    guard let browser, let session = sessions.first(where: { $0.id == id }) else { return }
+    guard let browser = webBrowsing, let session = sessions.first(where: { $0.id == id }) else { return }
     let stored = session.ticket
     browser.updateTicket(
       stored: stored, branch: ticketContexts[id]?.branch,
@@ -346,9 +347,9 @@ extension AppModel {
   /// Whether a session has something in its web view the user has not seen: a page an agent opened,
   /// or a question waiting.
   public func webViewAttention(for id: SessionID) -> WebViewAttention? {
-    guard let browser else { return nil }
-    if !browser.requests(for: id).isEmpty { return .waitingForApproval }
-    if browser.browser(for: id).hasUnseenAgentPage { return .agentOpenedPage }
+    guard let browser = webBrowsing else { return nil }
+    if browser.hasPermissionRequests(for: id) { return .waitingForApproval }
+    if browser.sessionBrowser(for: id).hasUnseenAgentPage { return .agentOpenedPage }
     return nil
   }
 }

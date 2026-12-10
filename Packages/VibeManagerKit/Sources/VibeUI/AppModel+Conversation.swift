@@ -175,11 +175,11 @@ extension AppModel {
         self.beginAttachingFiles()
       }
       model.openInWebView = { [weak self] url, automatically in
-        guard let self, let browser = self.browser,
+        guard let self, let browser = self.webBrowsing,
           self.sessions.first(where: { $0.id == id })?.status != .archived
         else { return }
         if automatically {
-          browser.open(url, in: id, openedBy: .agent)
+          browser.openTab(url, in: id, openedBy: .agent)
         } else {
           browser.openLink(url, in: id)
         }
