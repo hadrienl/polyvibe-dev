@@ -991,10 +991,17 @@ jobs of both workflows. The Mac's views use the same models as before.
   initialiser takes it, and `VibeTerminalUI` gives the Mac's through convenience initialisers and
   `openOutside(_:)` that keep the former ones (`TerminalPanePresentation.swift`). The terminal's
   screen and views (`VibeTerminalScreen`, the surface) stay where they are.
+- **Ninth group:** the launcher — `SessionLauncher`, out of `VibeUI`, with the protocol of the
+  side terminals it tells (`SessionSideTerminals`) and the screens it reads back
+  (`TerminalScreens`). Reading a history back as a screen takes a terminal emulator: the launcher
+  is given one (`TerminalScreenReading`, and `TerminalScreenFollowing` for the follower that keeps
+  its terminal between reads), and the beep of a refused link for the panes it makes.
+  `VibeTerminalUI` gives SwiftTerm's (`TerminalScreenReading.swiftTerm`, `TerminalScreenFollower`),
+  and `VibeUI` a convenience initialiser that keeps the former one.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
-  and building: `AppModel` reaches the terminal panes' surface (SwiftTerm's screen reading in
-  `TerminalText`), the web view
-  (`BrowserWorkspace`, WebKit) and the launcher (`SessionLauncher`);
+  and building: `AppModel` reaches SwiftTerm's screen reading (it makes
+  `TerminalScreenFollower`s and reads `TerminalText.lastLines`), the web view
+  (`BrowserWorkspace`, WebKit) and the side terminals (`SessionTerminals`);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
   (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves

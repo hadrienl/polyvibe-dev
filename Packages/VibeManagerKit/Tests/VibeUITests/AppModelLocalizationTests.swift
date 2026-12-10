@@ -70,7 +70,7 @@ struct AppModelLocalizationTests {
     #expect(line.contains("── Restart · "))
     #expect(line.contains(" · new process ──"))
     #expect(
-      Localization.string("new process, given a summary", module: "VibeUI", in: "fr")
+      Localization.string("new process, given a summary", module: "VibePresentation", in: "fr")
         == "nouveau processus, avec un résumé")
   }
 

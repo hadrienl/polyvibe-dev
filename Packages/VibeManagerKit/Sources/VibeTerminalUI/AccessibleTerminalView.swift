@@ -408,20 +408,12 @@ final class LinkMenuItem: NSMenuItem {
   }
 }
 
-/// A terminal's screen as text, as it shows and without its dim text (#464).
-public struct TerminalScreens: Sendable, Equatable {
-  public let shown: String
-  public let undimmed: String
-
-  public init(shown: String, undimmed: String) {
-    self.shown = shown
-    self.undimmed = undimmed
-  }
-
+extension TerminalScreens {
   init(of terminal: Terminal) {
-    shown = TerminalText.visibleScreen(of: terminal, keepingIndent: true)
-    undimmed = TerminalText.visibleScreen(
-      of: terminal, keepingIndent: true, droppingDimText: true)
+    self.init(
+      shown: TerminalText.visibleScreen(of: terminal, keepingIndent: true),
+      undimmed: TerminalText.visibleScreen(
+        of: terminal, keepingIndent: true, droppingDimText: true))
   }
 }
 

@@ -1,9 +1,7 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
 import VibeDomain
-import VibeTerminalUI
 
 /// Starts the terminal and the agent of a session, and keeps one pane per session alive.
 ///
@@ -130,7 +128,12 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// own size. Long enough for one layout pass, short enough never to feel like a delay.
   private let viewportTimeout: Duration
 
-  public init(
+  /// The platform's (#492): the terminal emulator that reads a screen back, and the sound a
+  /// refused link makes in a pane.
+  @ObservationIgnored private let screenReading: TerminalScreenReading
+  @ObservationIgnored private let refuseLink: @MainActor () -> Void
+
+  package init(
     supervisor: any TerminalSupervisor,
     repository: any SessionRepository,
     agents: any AgentProviderResolving,
@@ -142,8 +145,12 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     prepareLaunch: PrepareAgentLaunch? = nil,
     clock: any SessionClock = SystemSessionClock(),
     viewportTimeout: Duration = .milliseconds(500),
-    diagnostics: Diagnostics = .disabled
+    diagnostics: Diagnostics = .disabled,
+    screenReading: TerminalScreenReading,
+    refuseLink: @escaping @MainActor () -> Void
   ) {
+    self.screenReading = screenReading
+    self.refuseLink = refuseLink
     self.diagnostics = diagnostics
     self.supervisor = supervisor
     self.repository = repository
@@ -363,7 +370,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   static let commandReadinessLimit = Duration.seconds(600)
   /// Once the agent is ready, before its command is typed: Claude Code connects its MCP servers
   /// after it started.
-  static let commandSettleDelay = Duration.milliseconds(1_500)
+  package static let commandSettleDelay = Duration.milliseconds(1_500)
 
   /// Types a session's initial command once its agent is ready — its hooks have spoken — as the
   /// composer sends one (#219). Never before: until then the CLI may show a screen of its own — a
@@ -438,7 +445,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// An agent whose prompt the screen shows is given Return once the text is in it, and again if
   /// the text is still there once it was written (#370): one written too soon was lost, and the
   /// message stayed unsent in its prompt (#435). Still there after that, it was not taken.
-  static func submit(
+  package static func submit(
     _ text: String, keys: [UInt8], format: AgentPromptFormat, promptReturn: PromptReturn,
     readScreen: @escaping () async -> String?, write: ([UInt8]) async -> Bool,
     state: @MainActor () -> TypingState
@@ -483,7 +490,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
 
   /// Whether a session's agent runs, and shows its prompt if its screen is read for one: an agent
   /// started again draws it only once it is ready.
-  func showsPrompt(of id: SessionID) async -> Bool {
+  package func showsPrompt(of id: SessionID) async -> Bool {
     guard let agentInput = await agentInput(of: id) else { return false }
     guard agentInput.format.readsInputOnScreen else { return true }
     guard let screen = await screen(of: id) else { return false }
@@ -550,13 +557,13 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     }
   }
 
-  static var archivedReason: String {
+  package static var archivedReason: String {
     String(localized: "This session is archived.", bundle: .module)
   }
   static var preparationFailedReason: String {
     String(localized: "The agent could not be prepared to start.", bundle: .module)
   }
-  static var storeRefusedReason: String {
+  package static var storeRefusedReason: String {
     String(
       localized: "The session store would not put this session back to work.", bundle: .module)
   }
@@ -614,7 +621,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   }
 
   /// What a restart is, for the usage figures.
-  static func usageKind(for mode: SessionRestartMode) -> UsageRunKind {
+  package static func usageKind(for mode: SessionRestartMode) -> UsageRunKind {
     switch mode {
     case .firstLaunch: return .start
     case .native: return .resume
@@ -623,7 +630,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     }
   }
 
-  static func usageKind(for mode: AgentSwitchMode) -> UsageRunKind {
+  package static func usageKind(for mode: AgentSwitchMode) -> UsageRunKind {
     switch mode {
     case .firstLaunch: return .start
     case .resumeWithModel: return .resume
@@ -636,7 +643,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ///
   /// It names both agents: the output above it is the previous one's, and without the line the
   /// user would read it as the new agent's own.
-  static func switchSeparator(
+  package static func switchSeparator(
     for plan: AgentSwitchPlan,
     previous: String,
     at date: Date
@@ -679,7 +686,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ///
   /// Dim, on its own lines, and it says which of the three restarts this was: a user who reads
   /// "new process" knows the agent above has not been told any of it.
-  static func separator(for mode: SessionRestartMode, at date: Date) -> String {
+  package static func separator(for mode: SessionRestartMode, at date: Date) -> String {
     let stamp = date.formatted(date: .abbreviated, time: .shortened)
     let what: String
     switch mode {
@@ -709,7 +716,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
 
   /// The line written into the terminal above an agent restarted onto its updated CLI (#409):
   /// the output above it is the previous build's.
-  static func updateSeparator(for update: AgentUpdate, at date: Date) -> String {
+  package static func updateSeparator(for update: AgentUpdate, at date: Date) -> String {
     let stamp = date.formatted(date: .abbreviated, time: .shortened)
     let title = String(
       localized: "separator.update", defaultValue: "Update", bundle: .module,
@@ -860,10 +867,11 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
 
   private func makePane(for id: SessionID, spec: TerminalSpec?) -> TerminalPaneModel {
     let pane = TerminalPaneModel(
-      sessionID: id,
+      terminalID: id.agentTerminal,
       supervisor: supervisor,
       spec: spec,
-      viewportTimeout: viewportTimeout
+      viewportTimeout: viewportTimeout,
+      refuseLink: refuseLink
     )
     if let activity {
       pane.onUserInput = { bytes in
@@ -916,8 +924,9 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     let history = await terminal.history()
     let waiting = await Self.waitsOnFrame(of: terminal)
     let size = pane.viewportSize ?? TerminalSize(columns: 300, rows: 120)
+    let screen = screenReading.screen
     return await Task.detached(priority: .userInitiated) {
-      TerminalText.screen(replaying: history.bytes, size: size, waitingOnFrame: waiting)
+      screen(history.bytes, size, waiting)
     }.value
   }
 
@@ -944,8 +953,9 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     let history = await terminal.history()
     let waiting = await Self.waitsOnFrame(of: terminal)
     let size = pane.viewportSize ?? TerminalSize(columns: 300, rows: 120)
+    let screens = screenReading.screens
     return await Task.detached(priority: .userInitiated) {
-      TerminalText.screens(replaying: history.bytes, size: size, waitingOnFrame: waiting)
+      screens(history.bytes, size, waiting)
     }.value
   }
 
@@ -960,7 +970,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
 
   /// The screen, as `screen(of:)` reads it, by a follower that replays only what is new: for a
   /// screen read again and again (#411).
-  public func screen(of id: SessionID, following follower: TerminalScreenFollower) async -> String?
+  public func screen(of id: SessionID, following follower: any TerminalScreenFollowing) async
+    -> String?
   {
     guard let pane = panes[id], pane.status == .running, let terminal = pane.session else {
       return nil
@@ -1007,7 +1018,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   }
 
   /// Every session the launcher still holds process state for.
-  var trackedSessionIDs: Set<SessionID> {
+  package var trackedSessionIDs: Set<SessionID> {
     Set(outputTasks.keys).union(activityTasks.keys).union(observers.keys).union(startedAt.keys)
       .union(exitTasks.keys)
   }
@@ -1237,7 +1248,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Hands an observer the terminal's output for as long as it reads it, off the main actor, then
   /// waits for the process to end (#248). An observer that reads nothing — Claude Code's — is never
   /// handed a byte, and one that found what it looked for stops being handed any.
-  nonisolated static func feed(
+  package nonisolated static func feed(
     _ observer: any AgentLaunchObserver, from terminal: any TerminalSession
   ) async {
     if observer.readsOutput {

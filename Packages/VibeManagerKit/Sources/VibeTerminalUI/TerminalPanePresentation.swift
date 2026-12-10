@@ -35,3 +35,12 @@ extension TerminalPaneModel {
     openOutside(url, refused: { NSSound.beep() })
   }
 }
+
+extension TerminalScreenReading {
+  /// A screen read back by SwiftTerm, as the Mac's terminal draws it.
+  package static let swiftTerm = TerminalScreenReading(
+    screen: { TerminalText.screen(replaying: $0, size: $1, waitingOnFrame: $2) },
+    screens: { TerminalText.screens(replaying: $0, size: $1, waitingOnFrame: $2) })
+}
+
+extension TerminalScreenFollower: TerminalScreenFollowing {}
