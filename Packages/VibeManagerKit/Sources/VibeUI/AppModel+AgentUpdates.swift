@@ -2,7 +2,6 @@ import Foundation
 import VibeApplication
 import VibeConversationUI
 import VibeDomain
-import VibeTerminalUI
 
 /// A CLI updated on disk while sessions still run its previous build (#409): found by comparing
 /// the file each agent process runs with the one its executable resolves to now, offered in the
@@ -192,7 +191,7 @@ extension AppModel {
     guard let launcher, pendingUpdateRestarts.contains(id), isFreeForUpdateRestart(id),
       AgentUpdateRestartReadiness.agentRests(activity(for: id))
     else { return }
-    let follower = updateRestartScreens[id] ?? TerminalScreenFollower()
+    let follower = updateRestartScreens[id] ?? launcher.makeScreenFollower()
     updateRestartScreens[id] = follower
     let screen = await launcher.screen(of: id, following: follower)
     // Everything asked again after the screen was read: the user may have cancelled, closed the
