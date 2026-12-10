@@ -17,8 +17,11 @@ let package = Package(
     .package(
       url: "https://github.com/moreSwift/swift-cross-ui.git",
       revision: "d624dcce32f7d9670d59cf87eb821fdc60c63a42"),
-    // The application's launcher for every child, for the Windows App Runtime's installer.
+    // The application's launcher for every child, for the Windows App Runtime's installer; on
+    // Linux the terminal of the Terminal panel (#503).
     .package(path: "../../Packages/VibeManagerKit"),
+    // The terminal's cells are SwiftTerm's positions (#503), at the version VibeManagerKit pins.
+    .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.20.0"),
   ]
   package.products = [.executable(name: "Polyvibe", targets: ["Polyvibe"])]
   package.targets = [
@@ -32,6 +35,18 @@ let package = Package(
           name: "GtkBackend", package: "swift-cross-ui", condition: .when(platforms: [.linux])),
         .product(
           name: "VibeProcess", package: "VibeManagerKit", condition: .when(platforms: [.windows])),
+        // The Terminal panel's shell and its view, on Linux (#503).
+        .product(name: "Gtk", package: "swift-cross-ui", condition: .when(platforms: [.linux])),
+        .product(
+          name: "VibeApplication", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux])),
+        .product(
+          name: "VibeTerminal", package: "VibeManagerKit", condition: .when(platforms: [.linux])),
+        .product(
+          name: "VibeTerminalScreen", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux])),
+        .product(
+          name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.linux])),
       ],
       // swift-winui's generated bindings declare their events as mutable class properties, which
       // Swift 6's checks refuse to read; on Windows the target keeps Swift 5's, as WinUIBackend does.

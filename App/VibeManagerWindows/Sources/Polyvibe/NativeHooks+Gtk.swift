@@ -331,6 +331,39 @@
     init(_ call: @escaping @MainActor () -> Void) { self.call = call }
   }
 
+  extension NativeHooks {
+    /// Runs `work` on GTK's main loop in `seconds` (#503).
+    static func afterDelay(seconds: Double, _ work: @escaping @MainActor () -> Void) {
+      every(milliseconds: UInt32(max(0, seconds * 1000))) {
+        work()
+        return false
+      }
+    }
+
+    /// Runs `work` on GTK's main loop every `milliseconds`, at the default priority, while it
+    /// returns true (#503).
+    static func every(milliseconds: UInt32, _ work: @escaping @MainActor () -> Bool) {
+      let box = Unmanaged.passRetained(RepeatingWork(work)).toOpaque()
+      g_timeout_add_full(
+        G_PRIORITY_DEFAULT, milliseconds,
+        { data in
+          guard let data else { return 0 }
+          let work = Unmanaged<RepeatingWork>.fromOpaque(data).takeUnretainedValue()
+          return MainActor.assumeIsolated { work.call() } ? 1 : 0
+        },
+        box,
+        { data in
+          guard let data else { return }
+          Unmanaged<RepeatingWork>.fromOpaque(data).release()
+        })
+    }
+  }
+
+  private final class RepeatingWork {
+    let call: @MainActor () -> Bool
+    init(_ call: @escaping @MainActor () -> Bool) { self.call = call }
+  }
+
   private final class MainWork: Sendable {
     let call: @MainActor @Sendable () -> Void
     init(_ call: @escaping @MainActor @Sendable () -> Void) { self.call = call }

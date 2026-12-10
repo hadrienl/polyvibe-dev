@@ -1,3 +1,4 @@
+import Foundation
 import SwiftCrossUI
 
 /// The window's models, made once: the window's body is computed again at each update of its
@@ -99,8 +100,21 @@ enum ProofPanel: Equatable {
 
   var explanation: String {
     switch self {
-    case .terminal: "Preuve : pas encore de terminal. Il viendra avec #501."
+    case .terminal: "Preuve : pas encore de terminal sous Windows. Il viendra avec #503."
     case .browser: "Preuve : pas encore de vue web."
     }
   }
+
+  /// Wide enough for 80 columns where the panel holds a terminal (#503).
+  var width: Int {
+    #if os(Linux)
+      self == .terminal ? ProofLayout.terminalPanelWidth : ProofLayout.panelWidth
+    #else
+      ProofLayout.panelWidth
+    #endif
+  }
+
+  /// `POLYVIBE_PROOF_TERMINAL`: the terminal panel open at the launch, for the CI (#503).
+  static let terminalOpensAtLaunch =
+    ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL"] != nil
 }

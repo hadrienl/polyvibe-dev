@@ -1216,3 +1216,40 @@ module first, then the Linux view, then the Windows one.
   between frames keeps the window answering, a release build about thirty times faster.
 - **Tests:** `VibeTerminalScreenTests` run on the three platforms, in a required job of each
   workflow, with a step of their own for the flood; `VibeTerminalScreen` joins the required builds.
+
+### The Linux view
+
+- **Where:** in the interface proof (`App/VibeManagerWindows`, `Sources/Polyvibe/Terminal`), its
+  Terminal panel running the user's shell through `PTYTerminalSession` (#501). The view is
+  `LinuxTerminalView`, a `GtkDrawingArea` embedded with SwiftCrossUI's `GtkWidgetRepresentable`;
+  `TerminalPanelModel` holds the session and the screen and is what the Windows view will share.
+- **Drawing:** Cairo and Pango in the drawing area's function, from `TerminalScreen.frame()`.
+  GtkSnapshot was the other choice; Cairo and Pango are what SwiftCrossUI's GTK module already
+  links, and draw a frame of 80 × 26 cells in about 7 ms in a debug build. Each character sits at
+  its own cell — a CJK character or an emoji over two, centred, a letter and its marks over one —
+  and a run of plain ASCII is shaped at once, its pitch set to the cell's by letter spacing.
+  Lines and blocks (`─ │ ┌ ┼ █ ▀ ▄`, light and heavy) are drawn as the cell's own, so that they
+  meet from row to row whatever the font's line height, as VTE draws them. The cell is the width
+  of a digit and the height of a line of `Monospace 11`, rounded to whole pixels at the surface's
+  scale — fractional under Wayland (`gdk_surface_get_scale`), so that backgrounds side by side
+  leave no seam at 125 %.
+- **Theme:** light or dark from the colour GTK gives the widget's text (SwiftCrossUI's colour
+  scheme does not follow `GTK_THEME`), the palette's presets as on the Mac.
+- **Keys:** GTK's key controller, its result returned (SwiftCrossUI's wrapper drops it, which would
+  let Tab move the focus). Text typed with no modifier but Shift goes through the input method
+  (`GtkIMMulticontext`: IBus, Fcitx), which composes — shown underlined at the cursor — and commits;
+  other keys go to `TerminalKeyEncoder`. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Shift+Insert
+  and the middle button paste, a selection becomes the primary one, as GNOME's and KDE's terminals
+  do; Ctrl-click opens a link at once (`TerminalLinkClicks`, now public), with GTK's double-click
+  time.
+- **Output:** read off the main thread, then handed to it in slices of 64 KiB, each followed by a
+  turn of GLib's main loop at idle priority, below drawing: a flood is drawn as it goes.
+- **What CI shows** (`interface-proof.yml`, step « Terminal », artifact `proof-linux`, folder
+  `terminal`): the sample (`Scripts/ci/terminal-sample.sh` — styles, 256 and 24-bit colours, wide,
+  emoji and combining characters above rulers) under X11 at 100 % and 200 %, light and dark, under
+  Weston at 100 % and under sway at 125 % (Weston 13 has no fractional scale); vim and htop; and
+  100 MiB read through the panel while a 10 ms tick of the main loop measures its longest pause.
+  The screen's text is checked, and the pause must stay under a second.
+- **Not done here:** the text a screen reader reads — GTK's `GtkAccessibleText` is an interface a
+  widget class implements in C — so the view is a labelled terminal with no text yet; the cursor
+  does not blink.

@@ -10,7 +10,7 @@
 /// it. ⌘-click, which cannot be the start of a double click that selects, opens at once; Ctrl-click
 /// on Windows and Linux, as their terminals have it (#503).
 @MainActor
-package final class TerminalLinkClicks {
+public final class TerminalLinkClicks {
   package enum Decision: Equatable {
     case open
     case wait
@@ -24,7 +24,7 @@ package final class TerminalLinkClicks {
 
   /// Read at each click: the user can change it in System Settings while the app runs. Windows and
   /// Linux views set the system's own (`GetDoubleClickTime`, `gtk-double-click-time`).
-  package var interval: () -> Duration = { TerminalLinkClicks.systemInterval() }
+  public var interval: () -> Duration = { TerminalLinkClicks.systemInterval() }
   private let sleep: @Sendable (Duration) async throws -> Void
   private var pending: Task<Void, Never>?
 
@@ -35,15 +35,19 @@ package final class TerminalLinkClicks {
     package static func systemInterval() -> Duration { .milliseconds(500) }
   #endif
 
+  public convenience init() {
+    self.init(sleep: { try await Task.sleep(for: $0) })
+  }
+
   package init(
-    sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    sleep: @escaping @Sendable (Duration) async throws -> Void
   ) {
     self.sleep = sleep
   }
 
   package var isWaiting: Bool { pending != nil }
 
-  package func linkClicked(
+  public func linkClicked(
     clickCount: Int, command: Bool, open: @escaping @MainActor @Sendable () -> Void
   ) {
     cancel()
@@ -64,7 +68,7 @@ package final class TerminalLinkClicks {
   }
 
   /// A press: the start of a double click, or of anything else, and not the click that waited.
-  package func pointerDown() {
+  public func pointerDown() {
     cancel()
   }
 
