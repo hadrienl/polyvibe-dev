@@ -5,11 +5,11 @@
 /// terminal's version and attributes as soon as a command is typed at its prompt, and reports
 /// focus; Codex follows the mouse, which crosses the terminal on its way to the status bar's menu.
 /// Taken for the user's keys, they stopped the application from submitting what it typed.
-enum TerminalReply {
+package enum TerminalReply {
   private static let escape: UInt8 = 0x1B
 
   /// Whether every byte is one of those answers — never a key: `ESC [ A`, an arrow, is not one.
-  static func isReply(_ bytes: [UInt8]) -> Bool {
+  package static func isReply(_ bytes: [UInt8]) -> Bool {
     var index = 0
     while index < bytes.count {
       guard let end = replyEnd(in: bytes, from: index) else { return false }

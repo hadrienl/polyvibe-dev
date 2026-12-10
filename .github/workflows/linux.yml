@@ -36,6 +36,7 @@ jobs:
           - { target: VibeEndpoints, required: true }
           - { target: VibePresentation, required: true }
           - { target: VibeTerminal, required: true }
+          - { target: VibeTerminalScreen, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # GTK 4, WebKitGTK 6.0 and libsecret: the interface (#491), the web view (#506) and the
@@ -143,6 +144,33 @@ jobs:
       - name: Test
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter VibePresentationTests
+
+  # VibeTerminalScreen's tests (#503): SwiftTerm's emulator and what the terminal views share
+  # around it — the grid read out with its colours, keys, mouse, selection, links. Then a flood of
+  # a hundred mebibytes through it, as `cat` of a large file makes, whose figures the log keeps.
+  terminal-screen-tests:
+    name: VibeTerminalScreenTests
+    runs-on: ubuntu-24.04
+    container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeTerminalScreenTests
+      - name: A hundred mebibytes of output
+        working-directory: Packages/VibeManagerKit
+        env:
+          VIBE_TERMINAL_SCREEN_BYTES: "104857600"
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter TerminalThroughputTests
 
   # VibeProcess's tests (#485): child processes, their groups, output bounds and timeouts.
   process-tests:
