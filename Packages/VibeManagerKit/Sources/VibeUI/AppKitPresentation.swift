@@ -3,6 +3,7 @@ import Foundation
 import VibeApplication
 import VibeDomain
 import VibePresentation
+import VibeTerminalUI
 
 // What the models of VibePresentation are given on the Mac (#492): AppKit's answer to each port
 // they take, as the initialisers the views, the composition and the tests have always called.
@@ -144,5 +145,31 @@ private final class SleepObserver: @unchecked Sendable {
 
   deinit {
     for token in tokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+  }
+}
+
+extension SessionLauncher {
+  /// The launcher as the Mac runs it (#492): screens read back by SwiftTerm, and a refused link
+  /// that beeps.
+  public convenience init(
+    supervisor: any TerminalSupervisor,
+    repository: any SessionRepository,
+    agents: any AgentProviderResolving,
+    recorder: SessionRuntimeRecorder? = nil,
+    usage: UsageRecorder? = nil,
+    activity: TrackAgentActivity? = nil,
+    reportActivity: ReportAgentActivity? = nil,
+    provideTools: ProvideAgentTools? = nil,
+    prepareLaunch: PrepareAgentLaunch? = nil,
+    clock: any SessionClock = SystemSessionClock(),
+    viewportTimeout: Duration = .milliseconds(500),
+    diagnostics: Diagnostics = .disabled
+  ) {
+    self.init(
+      supervisor: supervisor, repository: repository, agents: agents, recorder: recorder,
+      usage: usage, activity: activity, reportActivity: reportActivity,
+      provideTools: provideTools, prepareLaunch: prepareLaunch, clock: clock,
+      viewportTimeout: viewportTimeout, diagnostics: diagnostics, screenReading: .swiftTerm,
+      refuseLink: { NSSound.beep() })
   }
 }
