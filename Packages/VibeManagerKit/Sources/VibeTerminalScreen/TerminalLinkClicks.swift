@@ -25,8 +25,15 @@ public final class TerminalLinkClicks {
   /// Read at each click: the user can change it in System Settings while the app runs. Windows and
   /// Linux views set the system's own (`GetDoubleClickTime`, `gtk-double-click-time`).
   public var interval: () -> Duration = { TerminalLinkClicks.systemInterval() }
+  /// Runs work after a delay on the main thread, for a view whose main loop does not run the main
+  /// actor's tasks — GTK's on Linux, which never drains Dispatch's main queue (#503). Nil: a task.
+  public var schedule: ((Duration, @escaping @MainActor () -> Void) -> Void)?
+
   private let sleep: @Sendable (Duration) async throws -> Void
   private var pending: Task<Void, Never>?
+  /// The scheduled wait's number, when `schedule` runs it: a later press or click outdates it.
+  private var scheduled: Int?
+  private var generation = 0
 
   #if canImport(AppKit)
     package static func systemInterval() -> Duration { .seconds(NSEvent.doubleClickInterval) }
@@ -45,7 +52,7 @@ public final class TerminalLinkClicks {
     self.sleep = sleep
   }
 
-  package var isWaiting: Bool { pending != nil }
+  package var isWaiting: Bool { pending != nil || scheduled != nil }
 
   public func linkClicked(
     clickCount: Int, command: Bool, open: @escaping @MainActor @Sendable () -> Void
@@ -58,6 +65,17 @@ public final class TerminalLinkClicks {
       break
     case .wait:
       let delay = interval()
+      if let schedule {
+        generation += 1
+        let number = generation
+        scheduled = number
+        schedule(delay) { [weak self] in
+          guard let self, self.scheduled == number else { return }
+          self.scheduled = nil
+          open()
+        }
+        return
+      }
       pending = Task { [weak self, sleep] in
         do { try await sleep(delay) } catch { return }
         guard !Task.isCancelled else { return }
@@ -75,5 +93,6 @@ public final class TerminalLinkClicks {
   private func cancel() {
     pending?.cancel()
     pending = nil
+    scheduled = nil
   }
 }

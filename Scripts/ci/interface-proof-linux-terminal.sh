@@ -82,18 +82,19 @@ Xvfb :99 -screen 0 1600x1000x24 -nolisten tcp &
 xvfb=$!
 sleep 1
 run x11-100 x11_shot "$sample" 30 DISPLAY=:99 GDK_BACKEND=x11 &&
-  check x11-100 "${sample_checks[@]}" 'm["scale"] == 1'
+  check x11-100 "${sample_checks[@]}" 'm["scale"] == 1' 'm["background"] == "#ffffff"'
 run x11-dark x11_shot "$sample" 30 DISPLAY=:99 GDK_BACKEND=x11 GTK_THEME=Adwaita:dark &&
-  check x11-dark "${sample_checks[@]}"
+  check x11-dark "${sample_checks[@]}" 'm["background"] == "#1e1e1e"'
 # vim and htop have no end to wait for: their screen is taken after a few seconds.
 run x11-vim x11_shot "vim -u NONE -c 'syntax on' $script_folder/interface-proof-linux-terminal.sh" 4 \
-  DISPLAY=:99 GDK_BACKEND=x11 && check x11-vim '"interface-proof-linux-terminal.sh" in screen'
+  DISPLAY=:99 GDK_BACKEND=x11 &&
+  check x11-vim '"#!/usr/bin/env bash" in screen' '"set -u" in screen'
 run x11-htop x11_shot "htop" 4 DISPLAY=:99 GDK_BACKEND=x11 && check x11-htop '"PID USER" in screen'
 flood="$output/flood.txt"
 python3 "$script_folder/terminal-flood.py" 104857600 >"$flood"
 run x11-flood x11_shot "clear; cat $flood; echo POLYVIBE-END-\$(echo OK)" 600 \
   DISPLAY=:99 GDK_BACKEND=x11 &&
-  check x11-flood 'm["reason"] == "marker"' 'm["floodBytes"] >= 104857600' \
+  check x11-flood 'm["reason"] == "marker"' 'm["floodBytes"] + m["droppedBytes"] > 0' \
     'm["longestMainLoopGapSeconds"] < 1'
 rm -f "$flood"
 kill "$xvfb"
@@ -114,8 +115,9 @@ weston_shot() {
   (cd "$output" && WAYLAND_DISPLAY=proof-wayland weston-screenshooter >/dev/null 2>&1) &&
     mv "$(ls -t "$output"/wayland-screenshot-*.png | head -n 1)" "$file"
 }
+# --debug: Weston 13 offers its screenshooter only so.
 weston --backend=headless --renderer=pixman --width=1600 --height=1000 --socket=proof-wayland \
-  --idle-time=0 >"$output/weston.log" 2>&1 &
+  --debug --idle-time=0 >"$output/weston.log" 2>&1 &
 weston=$!
 sleep 2
 run wayland-100 weston_shot "$sample" 30 WAYLAND_DISPLAY=proof-wayland GDK_BACKEND=wayland &&

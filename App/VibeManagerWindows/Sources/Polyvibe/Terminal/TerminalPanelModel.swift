@@ -15,12 +15,20 @@
   @MainActor
   final class TerminalPanelModel {
     static let sliceSize = 64 * 1024
+    /// Output read but not yet on the screen above which the reader waits for the screen, as the
+    /// Mac's view paces its reading by its feeding: the session's stream then buffers, and past
+    /// its bound reports what it lost, which the screen replays from the history.
+    nonisolated static let backlogLimit = 8 * 1024 * 1024
 
     let screen: TerminalScreen
     /// Called when the screen has something new to draw.
     var requestDraw: (() -> Void)?
     /// Called on the main thread after each slice read: the automatic run's measures.
     var onSliceRead: ((_ bytes: Int, _ seconds: Double) -> Void)?
+    /// Called once all the output received so far is on the screen.
+    var onCaughtUp: (() -> Void)?
+    /// Called when the screen fell behind, lost output, and was drawn again from the history.
+    var onReplay: ((_ droppedBytes: Int) -> Void)?
     private(set) var hasExited = false
 
     private let inbox = Inbox()
@@ -42,6 +50,10 @@
         var bytes: [UInt8] = []
         var exited = false
         var wakeScheduled = false
+        /// Bytes handed over and not yet fed to the screen.
+        var backlog = 0
+        /// The output was lost: the screen starts over from `bytes`, the history.
+        var replay: Int?
       }
       let state = Mutex(State())
       func withLock<Result>(_ body: (inout State) -> Result) -> Result {
@@ -91,18 +103,30 @@
       }
       let inbox = inbox
       Task.detached { [weak self] in
-        let attachment = await session.attach()
-        Self.deliver(attachment.history.bytes, to: inbox, model: self)
-        for await event in attachment.events {
-          switch event {
-          case .output(let bytes):
-            Self.deliver(bytes, to: inbox, model: self)
-          case .stateChanged(.exited), .stateChanged(.terminated), .stateChanged(.failed):
-            inbox.withLock { $0.exited = true }
-            Self.deliver([], to: inbox, model: self)
-          default:
-            break
+        var replayed: Int?
+        while true {
+          let attachment = await session.attach()
+          Self.deliver(attachment.history.bytes, to: inbox, model: self, replay: replayed)
+          replayed = nil
+          for await event in attachment.events {
+            switch event {
+            case .output(let bytes):
+              Self.deliver(bytes, to: inbox, model: self)
+              while inbox.withLock({ $0.backlog }) > Self.backlogLimit {
+                try? await Task.sleep(for: .milliseconds(5))
+              }
+            case .outputDropped(let byteCount):
+              // Fallen behind: the screen is drawn again from the history, as on the Mac.
+              replayed = byteCount
+            case .stateChanged(.exited), .stateChanged(.terminated), .stateChanged(.failed):
+              inbox.withLock { $0.exited = true }
+              Self.deliver([], to: inbox, model: self)
+            default:
+              break
+            }
+            if replayed != nil { break }
           }
+          guard replayed != nil else { return }
         }
       }
     }
@@ -124,10 +148,17 @@
     // MARK: Output, off the main thread then on it
 
     private nonisolated static func deliver(
-      _ bytes: [UInt8], to inbox: Inbox, model: TerminalPanelModel?
+      _ bytes: [UInt8], to inbox: Inbox, model: TerminalPanelModel?, replay: Int? = nil
     ) {
       let wake = inbox.withLock { inbox -> Bool in
-        inbox.bytes.append(contentsOf: bytes)
+        if let replay {
+          inbox.bytes = bytes
+          inbox.backlog = bytes.count
+          inbox.replay = replay
+        } else {
+          inbox.bytes.append(contentsOf: bytes)
+          inbox.backlog += bytes.count
+        }
         guard !inbox.wakeScheduled else { return false }
         inbox.wakeScheduled = true
         return true
@@ -137,12 +168,21 @@
     }
 
     private func takeInbox() {
-      let (bytes, exited) = inbox.withLock { inbox -> ([UInt8], Bool) in
+      let (bytes, exited, replay) = inbox.withLock { inbox -> ([UInt8], Bool, Int?) in
         inbox.wakeScheduled = false
-        defer { inbox.bytes.removeAll(keepingCapacity: true) }
-        return (inbox.bytes, inbox.exited)
+        defer {
+          inbox.bytes.removeAll(keepingCapacity: true)
+          inbox.replay = nil
+        }
+        return (inbox.bytes, inbox.exited, inbox.replay)
       }
       if exited { hasExited = true }
+      if let replay {
+        pending.removeAll(keepingCapacity: true)
+        pendingStart = 0
+        screen.reset()
+        onReplay?(replay)
+      }
       pending.append(contentsOf: bytes)
       if !draining { drain() }
     }
@@ -154,6 +194,7 @@
         pending.removeAll(keepingCapacity: true)
         pendingStart = 0
         draining = false
+        onCaughtUp?()
         return
       }
       draining = true
@@ -162,7 +203,14 @@
       screen.feed(pending[pendingStart..<end])
       let elapsed = ContinuousClock.now - began
       onSliceRead?(end - pendingStart, elapsed.seconds)
+      let fed = end - pendingStart
       pendingStart = end
+      inbox.withLock { $0.backlog = max(0, $0.backlog - fed) }
+      // What was fed is let go of, so that a long flood does not keep it all.
+      if pendingStart >= 4 * Self.sliceSize {
+        pending.removeFirst(pendingStart)
+        pendingStart = 0
+      }
       requestDraw?()
       NativeHooks.afterIdle { [weak self] in self?.drain() }
     }

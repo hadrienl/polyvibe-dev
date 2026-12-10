@@ -48,6 +48,8 @@
       gtk_widget_set_cursor_from_name(widget, "text")
       Self.setAccessibleLabel(of: widget, to: "Terminal")
       linkClicks.interval = { Self.doubleClickInterval(widget) }
+      // GTK's main loop does not run the main actor's tasks: the wait is GLib's.
+      linkClicks.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
 
       area.setDrawFunc { [weak self] cairo, _, _ in
         MainActor.assumeIsolated { self?.draw(cairo) }
@@ -68,6 +70,7 @@
       let widget = area.widgetPointer
       let scale = Self.scale(of: widget)
       guard scale != measuredFor else { return }
+      let isChange = measuredFor != 0
       measuredFor = scale
       currentScale = scale
       let context = gtk_widget_get_pango_context(widget)
@@ -82,6 +85,12 @@
       cellHeight = max(1, (max(height, ascent + descent) * scale).rounded(.up) / scale)
       baselineAdvance = digit
       asciiSpacing = Int32(((cellWidth - digit) * Double(PANGO_SCALE)).rounded())
+      // Another monitor, or Wayland's fractional scale arriving late: the grid follows the cell.
+      if isChange {
+        let width = Int(gtk_widget_get_width(widget))
+        let height = Int(gtk_widget_get_height(widget))
+        if width > 0, height > 0 { regrid(width: width, height: height) }
+      }
     }
 
     /// The window's scale, fractional on Wayland (125 %): cells are whole pixels at that scale, so
@@ -96,14 +105,21 @@
 
     private(set) var currentScale = 1.0
 
-    private func cell(atX x: Double, y: Double) -> Position {
+    /// The cell under a point. A drag passes `clampsRows: false`: a row above or below the view
+    /// scrolls the history, as on the Mac.
+    private func cell(atX x: Double, y: Double, clampsRows: Bool = true) -> Position {
       let column = min(max(0, Int(x / cellWidth)), max(0, screen.terminal.cols - 1))
-      let row = min(max(0, Int(y / cellHeight)), max(0, screen.terminal.rows - 1))
-      return Position(col: column, row: row)
+      let row = Int((y / cellHeight).rounded(.down))
+      return Position(
+        col: column, row: clampsRows ? min(max(0, row), max(0, screen.terminal.rows - 1)) : row)
     }
 
     private func resized(width: Int, height: Int) {
       measureCells()
+      regrid(width: width, height: height)
+    }
+
+    private func regrid(width: Int, height: Int) {
       let columns = max(2, Int(Double(width) / cellWidth))
       let rows = max(1, Int(Double(height) / cellHeight))
       model.resize(columns: columns, rows: rows)
@@ -138,7 +154,12 @@
           drawLines(of: run, left: left, top: top, width: runWidth, cairo: cairo)
         }
       }
-      if let cursor = frame.cursor {
+      if !preedit.isEmpty {
+        // Where the program writes, shown or hidden: an ink-drawn program hides its cursor.
+        let location = screen.terminal.getCursorLocation()
+        drawPreedit(
+          column: location.x, row: location.y, frame: frame, layouts: layouts, cairo: cairo)
+      } else if let cursor = frame.cursor {
         drawCursor(cursor, frame: frame, layouts: layouts, cairo: cairo)
       }
       onDraw?((ContinuousClock.now - began).seconds)
@@ -340,26 +361,6 @@
       let top = Double(cursor.row) * cellHeight
       let width = Double(cursor.glyph?.width ?? 1) * cellWidth
       setColor(cairo, cursor.color)
-      if !preedit.isEmpty {
-        // What the input method composes, underlined at the cursor until it commits.
-        let layout = layouts.layout(bold: false, italic: false)
-        layouts.setText(layout, preedit, spacing: 0)
-        var textWidth: Int32 = 0
-        var textHeight: Int32 = 0
-        pango_layout_get_pixel_size(layout, &textWidth, &textHeight)
-        setColor(cairo, frame.background)
-        cairo_rectangle(cairo, left, top, Double(textWidth), cellHeight)
-        cairo_fill(cairo)
-        setColor(cairo, frame.foreground)
-        cairo_move_to(cairo, left, top)
-        pango_cairo_show_layout(cairo, layout)
-        cairo_set_line_width(cairo, 1)
-        cairo_move_to(cairo, left, top + cellHeight - 1.5)
-        cairo_line_to(cairo, left + Double(textWidth), top + cellHeight - 1.5)
-        cairo_stroke(cairo)
-        updateInputMethodLocation(left: left, top: top)
-        return
-      }
       if cursor.isHollow {
         cairo_set_line_width(cairo, 1)
         cairo_rectangle(cairo, left + 0.5, top + 0.5, width - 1, cellHeight - 1)
@@ -384,6 +385,31 @@
           cairo_fill(cairo)
         }
       }
+      updateInputMethodLocation(left: left, top: top)
+    }
+
+    /// What the input method composes, underlined where the program writes until it commits; its
+    /// candidates are placed there.
+    private func drawPreedit(
+      column: Int, row: Int, frame: TerminalFrame, layouts: StyleLayouts, cairo: OpaquePointer
+    ) {
+      let left = Double(column) * cellWidth
+      let top = Double(row) * cellHeight
+      let layout = layouts.layout(bold: false, italic: false)
+      layouts.setText(layout, preedit, spacing: 0)
+      var textWidth: Int32 = 0
+      var textHeight: Int32 = 0
+      pango_layout_get_pixel_size(layout, &textWidth, &textHeight)
+      setColor(cairo, frame.background)
+      cairo_rectangle(cairo, left, top, Double(textWidth), cellHeight)
+      cairo_fill(cairo)
+      setColor(cairo, frame.foreground)
+      cairo_move_to(cairo, left, top)
+      pango_cairo_show_layout(cairo, layout)
+      cairo_set_line_width(cairo, 1)
+      cairo_move_to(cairo, left, top + cellHeight - 1.5)
+      cairo_line_to(cairo, left + Double(textWidth), top + cellHeight - 1.5)
+      cairo_stroke(cairo)
       updateInputMethodLocation(left: left, top: top)
     }
 
@@ -448,6 +474,8 @@
       GtkSignals.onVoid(UnsafeMutableRawPointer(focus), "leave") { [unowned self] in
         gtk_im_context_focus_out(imContext)
         screen.setFocused(false)
+        // A key held as the focus left is never released here.
+        pressedKeys.removeAll()
         setNeedsDisplay()
       }
       gtk_widget_add_controller(widget, focus)
@@ -523,7 +551,13 @@
         return true
       }
 
-      guard let key = Self.key(keyval: keyval) else { return false }
+      guard var key = Self.key(keyval: keyval) else { return false }
+      // The character unshifted on the layout — `/` for ⇧/ —, as the keyboard protocol names keys.
+      if case .character = key, let base = baseKeyval(keycode: keycode),
+        case .character(let character)? = Self.key(keyval: base)
+      {
+        key = .character(character)
+      }
       let unicode = gdk_keyval_to_unicode(keyval)
       let text = unicode >= 0x20 && unicode != 0x7F ? Unicode.Scalar(unicode).map(String.init) : nil
       let event = TerminalKeyEvent(
@@ -543,6 +577,18 @@
     }
 
     private var keyController: OpaquePointer?
+
+    /// The key's symbol with no modifier, on the layout the event was typed in.
+    private func baseKeyval(keycode: UInt32) -> UInt32? {
+      guard let event = currentKeyEvent(), let display = gdk_event_get_display(event) else {
+        return nil
+      }
+      var keyval: guint = 0
+      let found = gdk_display_translate_key(
+        display, keycode, GdkModifierType(rawValue: 0), Int32(gdk_key_event_get_layout(event)),
+        &keyval, nil, nil, nil)
+      return found != 0 ? keyval : nil
+    }
 
     private func currentKeyEvent() -> OpaquePointer? {
       keyController.flatMap { gtk_event_controller_get_current_event($0) }
@@ -623,7 +669,8 @@
       lastPointer = (x, y)
       let modifiers = currentModifiers(controller)
       if buttonDown {
-        screen.pointerDragged(to: cell(atX: x, y: y), pixel: (Int(x), Int(y)), modifiers: modifiers)
+        screen.pointerDragged(
+          to: cell(atX: x, y: y, clampsRows: false), pixel: (Int(x), Int(y)), modifiers: modifiers)
       } else {
         screen.pointerMoved(to: cell(atX: x, y: y), pixel: (Int(x), Int(y)), modifiers: modifiers)
       }
@@ -631,8 +678,13 @@
     }
 
     private func scrolled(dy: Double, controller: OpaquePointer) -> Bool {
-      // A notch is a delta of 1, three lines as GTK's own views scroll; a touchpad's are smaller.
-      scrollRemainder += dy * 3
+      // A wheel's notch is a delta of 1, three lines as GTK's own views scroll; a touchpad's
+      // deltas are pixels under Wayland, a line a cell's height, as VTE reads them.
+      if gtk_event_controller_scroll_get_unit(controller) == GDK_SCROLL_UNIT_SURFACE {
+        scrollRemainder += dy / cellHeight
+      } else {
+        scrollRemainder += dy * 3
+      }
       let lines = Int(scrollRemainder.rounded(.towardZero))
       guard lines != 0 else { return true }
       scrollRemainder -= Double(lines)

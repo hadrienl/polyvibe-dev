@@ -34,6 +34,8 @@
     private struct Measures {
       var firstByte: ContinuousClock.Instant?
       var bytesBeforeFlood = 0
+      var droppedBytes = 0
+      var replays = 0
       var lastSlice: ContinuousClock.Instant?
       var bytes = 0
       var slices = 0
@@ -48,6 +50,11 @@
       model = TerminalPanelModel(palette: .light)
       view = LinuxTerminalView(model: model)
       model.onSliceRead = { [weak self] bytes, seconds in self?.sliceRead(bytes, seconds) }
+      model.onCaughtUp = { [weak self] in self?.caughtUp() }
+      model.onReplay = { [weak self] dropped in
+        self?.measures.droppedBytes += dropped
+        self?.measures.replays += 1
+      }
       view.onDraw = { [weak self] seconds in self?.frameDrawn(seconds) }
     }
 
@@ -73,8 +80,8 @@
 
     private func sliceRead(_ bytes: Int, _ seconds: Double) {
       let now = ContinuousClock.now
-      // The flood starts with the first full slice: what came before is the shell's prompt.
-      if measures.firstByte == nil, bytes == TerminalPanelModel.sliceSize {
+      // The flood starts with the first slice of 16 KiB or more: before it, the shell's prompt.
+      if measures.firstByte == nil, bytes >= 16 * 1024 {
         measures.firstByte = now
       }
       measures.lastSlice = now
@@ -82,7 +89,11 @@
       measures.bytes += bytes
       measures.slices += 1
       measures.slowestSlice = max(measures.slowestSlice, seconds)
-      if Self.measurePath != nil, bytes < TerminalPanelModel.sliceSize,
+    }
+
+    /// All the output so far is on the screen: done if it shows the end's marker.
+    private func caughtUp() {
+      if Self.measurePath != nil,
         model.screen.frame().lines.contains(where: { $0.contains(Self.endMarker) })
       {
         writeMeasures(reason: "marker")
@@ -124,6 +135,12 @@
         "rows": frame.rows.count,
         "scale": view.currentScale,
         "screen": frame.lines,
+        "background": String(
+          format: "#%02x%02x%02x", frame.background.red, frame.background.green,
+          frame.background.blue),
+        "droppedBytes": measures.droppedBytes,
+        "replays": measures.replays,
+        "floodBytes": 0,
       ]
       if let first = measures.firstByte, let last = measures.lastSlice {
         let seconds = (last - first).seconds

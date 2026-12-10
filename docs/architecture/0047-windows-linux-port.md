@@ -1243,13 +1243,21 @@ module first, then the Linux view, then the Windows one.
   do; Ctrl-click opens a link at once (`TerminalLinkClicks`, now public), with GTK's double-click
   time.
 - **Output:** read off the main thread, then handed to it in slices of 64 KiB, each followed by a
-  turn of GLib's main loop at idle priority, below drawing: a flood is drawn as it goes.
+  turn of GLib's main loop at idle priority, below drawing: a flood is drawn as it goes. Past 8 MiB
+  read and not yet on the screen, the reader waits for the screen, as the Mac's view paces its
+  reading by its feeding; the session's stream then buffers, and past its bound reports the bytes
+  it lost: the screen starts over from the history, as `TerminalSurface` does on the Mac. The
+  flood's measures count those replays.
+- **Main loop:** GTK's never drains Dispatch's main queue, where the main actor's tasks go on
+  Linux: nothing in the view waits on a `Task` of the main actor. The wait of a plain click on a
+  link before it opens is GLib's (`TerminalLinkClicks.schedule`).
 - **What CI shows** (`interface-proof.yml`, step « Terminal », artifact `proof-linux`, folder
   `terminal`): the sample (`Scripts/ci/terminal-sample.sh` — styles, 256 and 24-bit colours, wide,
   emoji and combining characters above rulers) under X11 at 100 % and 200 %, light and dark, under
   Weston at 100 % and under sway at 125 % (Weston 13 has no fractional scale); vim and htop; and
   100 MiB read through the panel while a 10 ms tick of the main loop measures its longest pause.
-  The screen's text is checked, and the pause must stay under a second.
+  The screen's text is checked, the background of light and dark, and for the flood that its end
+  shows and that the pause stays under a second.
 - **Not done here:** the text a screen reader reads — GTK's `GtkAccessibleText` is an interface a
   widget class implements in C — so the view is a labelled terminal with no text yet; the cursor
   does not blink.
