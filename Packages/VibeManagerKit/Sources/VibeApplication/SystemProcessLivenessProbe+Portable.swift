@@ -144,7 +144,8 @@ import Foundation
     public func identify(processGroup: Int32, startedAt: Date?) -> ProcessIdentity {
       guard processGroup > 0 else { return .gone }
       guard let process = Self.open(processGroup) else {
-        // A process we may not open still runs, as someone else's.
+        // Refused: a process runs there, someone else's, which cannot be told ours. Any other
+        // failure: none does.
         return GetLastError() == DWORD(ERROR_ACCESS_DENIED) ? .unknown : .gone
       }
       defer { CloseHandle(process) }
@@ -181,22 +182,29 @@ import Foundation
     }
 
     /// Stops the process that leads the group. Its children are not reached this way: the job
-    /// object a process is started in stops them (#485). A process already ending — its job
-    /// closed with the host that ran it — refuses to be terminated: it is stopped once it has
-    /// ended, which it is given a moment to do.
+    /// object a process is started in stops them (#485). A process that ends meanwhile — its job
+    /// closed with the host that ran it — is stopped too: gone before it could be opened, the
+    /// way `isAlive` and `identify` read an absent process, or refusing to be terminated while it
+    /// ends, which it is given a moment to finish.
     @discardableResult
     public func terminate(processGroup: Int32) -> Bool {
-      guard processGroup > 0,
+      guard processGroup > 0 else { return false }
+      guard
         let process = OpenProcess(
           DWORD(PROCESS_TERMINATE) | DWORD(SYNCHRONIZE), false, DWORD(processGroup))
-      else { return false }
+      else {
+        // Refused is someone else's process, still running; anything else, none is left.
+        return GetLastError() != DWORD(ERROR_ACCESS_DENIED)
+      }
       defer { CloseHandle(process) }
       if TerminateProcess(process, 1) { return true }
-      return WaitForSingleObject(process, Self.endingWait) == WAIT_OBJECT_0
+      return WaitForSingleObject(process, Self.endingWait) == Self.signalled
     }
 
     /// How long a process already ending is waited for, in milliseconds.
-    private static let endingWait: DWORD = 2_000
+    private static let endingWait: DWORD = 1_000
+    /// `WAIT_OBJECT_0`, which Swift does not import.
+    private static let signalled: DWORD = 0
 
     /// Now, less the milliseconds Windows has been running.
     public func bootTime() -> Date? {
