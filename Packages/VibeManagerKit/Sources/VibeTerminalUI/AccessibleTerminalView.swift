@@ -1,6 +1,7 @@
 import AppKit
 import SwiftTerm
 import VibeApplication
+import VibePresentation
 
 /// SwiftTerm's view, readable by VoiceOver.
 ///

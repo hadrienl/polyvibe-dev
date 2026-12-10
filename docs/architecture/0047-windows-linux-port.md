@@ -986,9 +986,14 @@ jobs of both workflows. The Mac's views use the same models as before.
   (`ConversationThemesModel.reason`), its strings with it. `VibeConversationUI` gives the Mac's
   closures through convenience initialisers that keep the former ones
   (`ConversationPresentation.swift`).
+- **Eighth group:** the terminal pane's model — `TerminalPaneModel`, out of `VibeTerminalUI`,
+  with whether a status still runs. Its only AppKit was the beep of a refused link: the
+  initialiser takes it, and `VibeTerminalUI` gives the Mac's through convenience initialisers and
+  `openOutside(_:)` that keep the former ones (`TerminalPanePresentation.swift`). The terminal's
+  screen and views (`VibeTerminalScreen`, the surface) stay where they are.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
-  and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
-  `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
+  and building: `AppModel` reaches the terminal panes' surface (SwiftTerm's screen reading in
+  `TerminalText`), the web view
   (`BrowserWorkspace`, WebKit) and the launcher (`SessionLauncher`);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation

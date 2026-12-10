@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -54,9 +53,9 @@ public final class TerminalPaneModel {
 
   /// Whether the view is catching up on what its process wrote while it was put away, for longer
   /// than a glance (#248): the pane says so rather than show a terminal fast-forwarding.
-  public internal(set) var isCatchingUp = false
+  public package(set) var isCatchingUp = false
 
-  func setKeyboardFocus(_ focused: Bool) {
+  package func setKeyboardFocus(_ focused: Bool) {
     guard hasKeyboardFocus != focused else { return }
     hasKeyboardFocus = focused
   }
@@ -81,28 +80,21 @@ public final class TerminalPaneModel {
   /// What the current process is shown under, and which process that is.
   private var boundPrelude: (session: ObjectIdentifier, bytes: [UInt8])?
 
-  public init(
+  /// Says that a link was refused: the platform's alert sound (#492).
+  @ObservationIgnored private let refuseLink: @MainActor () -> Void
+
+  package init(
     terminalID: TerminalID,
     supervisor: any TerminalSupervisor,
     spec: TerminalSpec?,
-    viewportTimeout: Duration = .milliseconds(500)
+    viewportTimeout: Duration = .milliseconds(500),
+    refuseLink: @escaping @MainActor () -> Void
   ) {
+    self.refuseLink = refuseLink
     self.terminalID = terminalID
     self.supervisor = supervisor
     self.spec = spec
     self.viewportTimeout = viewportTimeout
-  }
-
-  /// The pane of a session's agent.
-  public convenience init(
-    sessionID: SessionID,
-    supervisor: any TerminalSupervisor,
-    spec: TerminalSpec?,
-    viewportTimeout: Duration = .milliseconds(500)
-  ) {
-    self.init(
-      terminalID: sessionID.agentTerminal, supervisor: supervisor, spec: spec,
-      viewportTimeout: viewportTimeout)
   }
 
   /// Asks the surface to take the keyboard, if it is the terminal on screen.
@@ -116,7 +108,7 @@ public final class TerminalPaneModel {
   /// it from the agent's terminal.
   @ObservationIgnored private var hasPendingFocusRequest = false
 
-  func takePendingFocusRequest() -> Bool {
+  package func takePendingFocusRequest() -> Bool {
     defer { hasPendingFocusRequest = false }
     return hasPendingFocusRequest
   }
@@ -305,7 +297,7 @@ public final class TerminalPaneModel {
   /// shells say nothing unless configured to, so the folder is also read from the kernel.
   @ObservationIgnored public var onReportedDirectory: ((String) -> Void)?
 
-  func reportDirectory(_ directory: String?) {
+  package func reportDirectory(_ directory: String?) {
     guard let directory, let path = Self.path(fromReportedDirectory: directory) else { return }
     onReportedDirectory?(path)
   }
@@ -325,35 +317,35 @@ public final class TerminalPaneModel {
   /// Whether the session has a web view, for the menu of a link: set with `onOpenLink`.
   @ObservationIgnored public var hasWebView: () -> Bool = { false }
 
-  func openLink(_ text: String, gesture: LinkGesture) {
+  package func openLink(_ text: String, gesture: LinkGesture) {
     guard let url = Self.url(fromLink: text) else { return }
     if let onOpenLink {
       onOpenLink(url, gesture)
     } else {
-      Self.openOutside(url)
+      Self.openOutside(url, refused: refuseLink)
     }
   }
 
   /// Where a terminal's link goes when nothing else is told of it: the default browser, or the mail
   /// application, and nothing that is neither a page nor a mail address.
-  public static func openOutside(_ url: URL) {
+  package static func openOutside(_ url: URL, refused: @MainActor () -> Void) {
     switch LinkRouting.route(url, gesture: .browser, preference: .defaultBrowser, hasWebView: false)
     {
     case .browser, .system: ExternalOpening.open(url)
-    case .refused: NSSound.beep()
+    case .refused: refused()
     case .webView, .newTab: break
     }
   }
 
   /// Whether a plain click may open the link: a page or a mail address. Another application's
   /// address still opens with ⌘-click, as it did — refused with a beep when it is not a page.
-  static func opensOnClick(_ link: String) -> Bool {
+  package static func opensOnClick(_ link: String) -> Bool {
     guard let url = url(fromLink: link) else { return false }
     return LinkRouting.isPage(url) || LinkRouting.isMail(url)
   }
 
   /// A link as the terminal gives it: an OSC 8 address, or text that looks like one.
-  static func url(fromLink text: String) -> URL? {
+  package static func url(fromLink text: String) -> URL? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let url = URL(string: trimmed), url.scheme != nil else { return nil }
     return url

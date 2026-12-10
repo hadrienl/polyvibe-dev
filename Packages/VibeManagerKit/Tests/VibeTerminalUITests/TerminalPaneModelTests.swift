@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeTerminalUI
+import VibePresentation
 
 private actor FakeTerminalSession: TerminalSession {
   nonisolated let id: TerminalID

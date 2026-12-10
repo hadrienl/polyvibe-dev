@@ -5,6 +5,7 @@ import Testing
 import VibeApplication
 
 @testable import VibeTerminalUI
+import VibePresentation
 
 @Suite("A click on a link in a terminal (#186)", .timeLimit(.minutes(1)))
 @MainActor

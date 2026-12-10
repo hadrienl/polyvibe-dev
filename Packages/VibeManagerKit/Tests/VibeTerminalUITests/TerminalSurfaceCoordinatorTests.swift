@@ -6,6 +6,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeTerminalUI
+import VibePresentation
 
 /// A session that records how many views asked it for its history and its stream.
 private actor CountingSession: TerminalSession {
