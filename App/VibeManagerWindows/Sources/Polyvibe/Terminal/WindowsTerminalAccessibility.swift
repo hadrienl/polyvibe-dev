@@ -17,12 +17,27 @@
   final class TerminalRootControl: WinUI.ContentControl {
     /// Makes the peer from XAML's own for the control, which it wraps.
     var makePeer: ((WinUI.AutomationPeer?) -> WinUI.AutomationPeer?)?
+    /// The peer given, given again: XAML's own is made once, and not asked again while it is made.
+    private var peer: WinUI.AutomationPeer?
+    private var isMaking = false
 
     override func onCreateAutomationPeer() throws -> WinUI.AutomationPeer! {
+      if let peer {
+        uiaLog("uia: peer given again")
+        return peer
+      }
+      if isMaking {
+        uiaLog("uia: peer asked while XAML's is made")
+        return nil
+      }
       uiaLog("uia: peer asked")
+      isMaking = true
+      defer { isMaking = false }
       let standard = try super.onCreateAutomationPeer()
       uiaLog("uia: XAML's peer \(standard == nil ? "none" : "made")")
-      return makePeer?(standard) ?? standard
+      let made = makePeer?(standard) ?? standard
+      if made !== standard { peer = made }
+      return made
     }
   }
 
@@ -241,9 +256,11 @@
         result["uiaError"] = "no peer"
         return result
       }
+      uiaLog("probe: peer")
       result["uiaStandardPeer"] = peer.hasStandard
       result["uiaControlType"] = (try? peer.getAutomationControlType()).map { "\($0.rawValue)" }
       accessibility.refresh()
+      uiaLog("probe: control type read, text pattern asked")
       let pattern = (try? peer.getPattern(.text)) as? WindowsFoundation.IInspectable
       result["uiaTextPattern"] = pattern != nil
       if let pattern {
@@ -251,6 +268,7 @@
         var documentLength: UInt32 = 0
         var line: UnsafeMutablePointer<UInt16>?
         var lineLength: UInt32 = 0
+        uiaLog("probe: pattern read through COM")
         let status = polyvibe_uia_probe(
           UnsafeMutableRawPointer(pattern.pUnk.borrow), &document, &documentLength, &line,
           &lineLength)
@@ -269,6 +287,7 @@
         result["uiaCaretLine"] = string(line, lineLength)
       }
       result["uiaAnnouncements"] = accessibility.announcements
+      uiaLog("probe: a text block's pattern asked")
       let block = WinUI.TextBlock()
       block.text = "IID"
       if let blockPeer = try? block.onCreateAutomationPeer(),
@@ -279,6 +298,7 @@
       } else {
         result["uiaTextProviderIIDMatchesXAML"] = "no text pattern on a text block"
       }
+      uiaLog("probe: done")
       return result
     }
   }
