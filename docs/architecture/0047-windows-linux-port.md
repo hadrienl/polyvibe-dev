@@ -1401,3 +1401,53 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   GTK 4 tells the view's focus controller when its window loses activation; XAML keeps its focus
   and says nothing, so the Windows view looks at `GetActiveWindow` twice a second while XAML's
   focus is in it: in an inactive window the cursor is hollow and steady, as on the Mac.
+
+## Shell inspector (#504)
+
+A side terminal's title and its "busy" state come from a `ShellProcessInspector`, which reads the
+shell from the system rather than from the terminal: the folder it is in, and the command it runs.
+The Mac's `DarwinShellProcessInspector` is unchanged; `CommandTitle`, which turns a command line
+into a tab's title, moved to a file of its own, shared, the Mac's behaviour with it. The drawer
+(`SessionTerminals`) and its assembly, which give the inspector to the drawer, come with the
+drawer's port (#504, after #493): until then the inspectors are built and tested, not yet used.
+
+- **Linux:** `LinuxShellProcessInspector`, the Mac's reading through `/proc`. The folder is the link
+  `/proc/<pid>/cwd` (a folder since removed, `… (deleted)`, says nothing); the shell runs a command
+  when its terminal's foreground group (`tpgid`, field 8 of `/proc/<pid>/stat`) is not its own
+  (`pgrp`, field 5), and the command is that group's leader's `/proc/<pid>/cmdline`, else its
+  `comm`.
+- **Windows:** `WindowsShellProcessInspector`. The ticket's Toolhelp32 finds the command, not the
+  folder, and Windows has neither a terminal's foreground group nor a call that gives another
+  process's folder or command line. What follows the Mac most closely:
+  - *Command:* the shell's newest child alive in a Toolhelp snapshot, a console's own host
+    (`conhost.exe`, `OpenConsole.exe`) left out, and so is a process older than the shell, whose
+    parent's number the shell took. Two differences with the Mac: a job the shell left in the
+    background (`start /b`, `Start-Job`) or a window it opened (`notepad`) reads as a command
+    running, since Windows does not say which child the shell waits for; and what PowerShell runs
+    in its own process (`Start-Sleep`, a script's cmdlets) reads as no command.
+  - *Folder and command line:* read from the process's memory, as `ProcessArguments`' note above
+    said they would have to be: `NtQueryInformationProcess` (found by name in `ntdll.dll`) gives the
+    address of its process environment block, which points to its `RTL_USER_PROCESS_PARAMETERS`,
+    whose `CurrentDirectory` and `CommandLine` are read with `ReadProcessMemory`. Neither structure
+    is documented beyond its first fields; the offsets are those 64-bit Windows has kept since XP,
+    and a 32-bit process under WOW64 is read in its own 32-bit block, where its folder is kept.
+    The command line is split as Windows splits it (`CommandLineToArgvW`), and the program's name
+    is left without its folder nor `.exe`; PowerShell starts a program by its path, so a command
+    it runs reads as the file is named (`PING -n 60 127.0.0.1`). The reader stays in
+    `VibeTerminal`; coordination, when ported, can move it next to `ProcessArguments`.
+  - *PowerShell's folder:* `cd` in PowerShell moves its location, never its process's folder, so
+    the inspector would have kept reading the folder the shell started in — PowerShell is the
+    default shell. `DefaultShell.windows` starts PowerShell with `-NoExit -EncodedCommand` and a
+    prompt hook (`DefaultShell.powerShellPromptHook`) run after the profile: before each prompt,
+    the process's folder follows the location when it is a folder of the file system. The prompt
+    the profile set is kept and drawn; a language mode that refuses the call (Constrained
+    Language) leaves the folder as it was, silently. The folder is read as of the last prompt:
+    `cd x; npm run dev` on one line shows the old folder until the next prompt. OSC 7, which the
+    drawer also reads, would need the same hook in the prompt, and would not reach the inspector.
+    `cmd.exe` moves its process's folder itself.
+- **Tests:** `PortedShellProcessInspectorTests`, in `VibeTerminalTests`, in the required terminal
+  jobs of `linux.yml` and `windows.yml`, start real shells through `PTYTerminalSupervisor`: `bash`
+  on Linux; `cmd.exe`, the 32-bit `cmd.exe` of `SysWOW64`, Windows PowerShell and `pwsh` (where the
+  runner has it) with their hook on Windows. Each moves to a new folder, runs a long command
+  (`sleep 30`, `ping -n 60 127.0.0.1`), is stopped with ⌃C, and must read the folder, the command,
+  then none; a stopped shell reads nothing. The Mac keeps `ShellProcessInspectorTests`.

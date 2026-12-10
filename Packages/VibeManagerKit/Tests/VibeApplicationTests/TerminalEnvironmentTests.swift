@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import VibeApplication
 
@@ -81,14 +82,25 @@ func windowsDefaultShell() {
 
   #expect(
     DefaultShell.windows(environment: environment) { [pwsh, powerShell].contains($0) }
-      == DefaultShell(path: pwsh, arguments: ["-NoLogo"]))
+      == DefaultShell(path: pwsh, arguments: DefaultShell.powerShellArguments))
   #expect(
     DefaultShell.windows(environment: environment) { $0 == powerShell }
-      == DefaultShell(path: powerShell, arguments: ["-NoLogo"]))
+      == DefaultShell(path: powerShell, arguments: DefaultShell.powerShellArguments))
   #expect(
     DefaultShell.windows(environment: environment) { _ in false }
       == DefaultShell(path: #"C:\Windows\System32\cmd.exe"#, arguments: []))
   #expect(
     DefaultShell.windows(environment: [:]) { _ in false }
       == DefaultShell(path: #"C:\Windows\System32\cmd.exe"#, arguments: []))
+}
+
+@Test("PowerShell is started with its prompt hook, encoded as PowerShell decodes it (#504)")
+func powerShellPromptHook() throws {
+  let arguments = DefaultShell.powerShellArguments
+  #expect(Array(arguments.prefix(3)) == ["-NoLogo", "-NoExit", "-EncodedCommand"])
+  let encoded = try #require(arguments.count == 4 ? Data(base64Encoded: arguments[3]) : nil)
+  let units = stride(from: 0, to: encoded.count, by: 2).map {
+    UInt16(encoded[$0]) | UInt16(encoded[$0 + 1]) << 8
+  }
+  #expect(String(decoding: units, as: UTF16.self) == DefaultShell.powerShellPromptHook)
 }

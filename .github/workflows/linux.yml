@@ -201,6 +201,7 @@ jobs:
   # VibeTerminal's tests (#501): the session in a pseudo terminal, its supervisor, a child killed
   # from outside; then a gigabyte of output alone, whose test measures the whole process's memory.
   # The terminal host's (#502) as well: another user of the machine, made here, must not reach it.
+  # The shell's inspector (#504) too, on a real bash.
   terminal-tests:
     name: VibeTerminalTests
     runs-on: ubuntu-24.04
