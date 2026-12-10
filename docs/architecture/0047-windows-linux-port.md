@@ -1338,6 +1338,11 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   Keys are read before XAML's (`PreviewKeyDown`), and even so XAML's keyboard navigation takes
   Tab, and could take the arrows, before any key event: the view cancels the focus's leaving when
   keyboard navigation causes it, and gives the key to the program (CI showed Tab lost otherwise).
+  As on the Mac, Tab and Shift+Tab therefore never leave the terminal; the pointer, or Ctrl+Tab
+  in the application, does. Ctrl with a letter is the key's Latin letter on any layout (Ctrl+C
+  stops on a Cyrillic keyboard, as in Windows Terminal), and Alt with a key goes at its key event.
+  A link opens only as the Mac allows (`ExternalOpening`): a web page or a mail address, never a
+  program or a file share named by a program's output — on Linux too.
 - **Mouse:** as on Linux, with the system's double-click interval (`GetDoubleClickTime`) and three
   lines a notch. The clipboard is Win32's, read and written at once, with no asynchronous
   operation for WinUI's loop to complete.

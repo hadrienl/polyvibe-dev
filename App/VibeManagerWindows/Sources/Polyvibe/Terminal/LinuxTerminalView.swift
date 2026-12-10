@@ -3,6 +3,7 @@
   import Foundation
   import Gtk
   import SwiftTerm
+  import VibeApplication
   import VibeTerminalScreen
 
   /// The terminal drawn by GTK 4 (#503): a `GtkDrawingArea` that Cairo and Pango paint from the
@@ -218,8 +219,13 @@
       let arms: (left: Int, right: Int, up: Int, down: Int)
       switch shape {
       case .block(let blockTop, let height):
-        let y = top + (cellHeight * blockTop).rounded()
-        let bottom = top + (cellHeight * (blockTop + height)).rounded()
+        // A cell's edges stay where they are: at a fractional scale the cell is not whole pixels.
+        let at = { (fraction: Double) in
+          fraction == 0
+            ? 0 : fraction == 1 ? self.cellHeight : (self.cellHeight * fraction).rounded()
+        }
+        let y = top + at(blockTop)
+        let bottom = top + at(blockTop + height)
         cairo_rectangle(cairo, left, y, cellWidth, bottom - y)
         cairo_fill(cairo)
         return true
@@ -717,8 +723,12 @@
         box)
     }
 
+    /// Opens a link as the Mac does (`ExternalOpening`): a page or a mail address, nothing else.
     private static func open(_ url: String) {
-      g_app_info_launch_default_for_uri(url, nil, nil)
+      guard let address = URL(string: url), ExternalOpening.plan(for: address) != nil else {
+        return
+      }
+      g_app_info_launch_default_for_uri(address.absoluteString, nil, nil)
     }
 
     /// GTK's `gtk-double-click-time`, the system's interval between the clicks of a double one.

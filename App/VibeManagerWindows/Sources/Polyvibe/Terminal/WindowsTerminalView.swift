@@ -3,6 +3,7 @@
   import Foundation
   import SwiftTerm
   import UWP
+  import VibeApplication
   import VibeTerminalScreen
   import WinAppSDK
   import WinSDK
@@ -131,13 +132,16 @@
     // MARK: - Drawing
 
     private var drawScheduled = false
+    private var scheduledAt: ContinuousClock.Instant?
     private var lastDraw: ContinuousClock.Instant?
 
     /// A frame at most every 16 ms, or every 50 ms while output waits to be read: a flood changes
     /// the screen far more often, and each frame is laid out again by XAML on this thread.
     func setNeedsDisplay() {
-      guard !drawScheduled else { return }
+      // A frame asked for and not drawn within a second was lost on the way: ask again.
+      if drawScheduled, let scheduledAt, (ContinuousClock.now - scheduledAt).seconds < 1 { return }
       drawScheduled = true
+      scheduledAt = .now
       let since = lastDraw.map { (ContinuousClock.now - $0).seconds } ?? 1
       let wait = max(0, (model.isBehind ? 0.05 : 0.016) - since)
       if wait > 0 {
@@ -162,7 +166,8 @@
       }
       for (index, row) in rowCanvases.enumerated() {
         guard index < frame.rows.count else {
-          if index < shownRows.count, !shownRows[index].isEmpty { row.children.clear() }
+          // Rows past the screen's, after the cell grew: the cache is gone, so ask the canvas.
+          if row.children.size > 0 { row.children.clear() }
           continue
         }
         let runs = frame.rows[index]
@@ -380,6 +385,8 @@
 
     // MARK: - Events
 
+    private var watchesXamlRoot = false
+
     private func connectEvents() {
       root.sizeChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.regrid() }
@@ -387,9 +394,13 @@
       root.loaded.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
           guard let self else { return }
-          // Another monitor, or its scale changed: the cell follows.
-          self.root.xamlRoot?.changed.addHandler { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.measureCells() }
+          // Another monitor, or its scale changed: the cell follows. Once, though the panel can
+          // be shown again.
+          if !self.watchesXamlRoot, let xamlRoot = self.root.xamlRoot {
+            self.watchesXamlRoot = true
+            xamlRoot.changed.addHandler { [weak self] _, _ in
+              MainActor.assumeIsolated { self?.measureCells() }
+            }
           }
           self.regrid()
           if self.wantsFocus { self.focus() }
@@ -410,6 +421,8 @@
           else { return }
           args.cancel = true
           args.handled = true
+          // Already given to the program by its key event, if it had one.
+          if self.pressedKeys.contains(Self.virtualKey(of: key)) { return }
           var modifiers = Self.currentModifiers()
           if args.direction == .previous { modifiers.insert(.shift) }
           _ = self.screen.key(TerminalKeyEvent(key: key, modifiers: modifiers))
@@ -466,6 +479,17 @@
           args.handled = true
         }
       }
+      // A drag cut short, by another window or a dialog: no release follows.
+      root.pointerCaptureLost.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.buttonDown = false }
+      }
+      root.pointerExited.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self, !self.buttonDown else { return }
+          self.screen.pointerMoved(to: nil)
+          self.setNeedsDisplay()
+        }
+      }
       root.pointerWheelChanged.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
           guard let self, let args else { return }
@@ -481,15 +505,15 @@
     /// A key that types, between its `KeyDown` and the character Windows then sends for it.
     private var pendingKey:
       (key: TerminalKeyEvent.Key, modifiers: TerminalModifiers, isRepeat: Bool)?
-    /// A key already told to the program, whose control character Windows sends anyway.
-    private var swallowsControlCharacter = false
+    /// A key already told to the program, whose character Windows sends anyway.
+    private var swallowsCharacter = false
     private var highSurrogate: UInt16?
 
     private func keyDown(_ virtualKey: Int, status: UWP.CorePhysicalKeyStatus) -> Bool {
       let modifiers = Self.currentModifiers()
       let isRepeat = !pressedKeys.insert(virtualKey).inserted || status.wasKeyDown
       pendingKey = nil
-      swallowsControlCharacter = false
+      swallowsCharacter = false
 
       // Copy and paste as Windows Terminal has them besides Ctrl+C and Ctrl+V, which stay the
       // program's: with Shift, and Ctrl+Insert and Shift+Insert.
@@ -515,16 +539,26 @@
         setNeedsDisplay()
         return used
       }
-      guard let base = Self.character(of: virtualKey, scanCode: status.scanCode, withState: false)
+      guard var base = Self.character(of: virtualKey, scanCode: status.scanCode, withState: false)
       else { return false }
       let typed = Self.character(of: virtualKey, scanCode: status.scanCode, withState: true)
       let typesText =
         typed.map { $0.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F } } ?? false
-      if modifiers.contains(.control) || modifiers.contains(.alt), !typesText {
-        // Ctrl or Alt with a key that types nothing so: the keyboard protocol's, now.
-        swallowsControlCharacter = true
+      let altAlone = modifiers.contains(.alt) && !modifiers.contains(.control)
+      if (modifiers.contains(.control) || modifiers.contains(.alt)) && !typesText || altAlone {
+        // Ctrl or Alt with a key that types nothing so, and Alt alone, whose character Windows
+        // sends as a menu's, if at all: the keyboard protocol's, now. On a Cyrillic or Greek
+        // layout, Ctrl's letter is the key's Latin one, as in Windows Terminal: Ctrl+C stops.
+        if !base.isASCII, (0x41...0x5A).contains(virtualKey),
+          let scalar = Unicode.Scalar(UInt32(virtualKey + 0x20))
+        {
+          base = Character(scalar)
+        }
+        swallowsCharacter = true
         let used = screen.key(
-          TerminalKeyEvent(key: .character(base), modifiers: modifiers, isRepeat: isRepeat))
+          TerminalKeyEvent(
+            key: .character(base), modifiers: modifiers, text: altAlone && typesText ? typed : nil,
+            isRepeat: isRepeat))
         setNeedsDisplay()
         return used
       }
@@ -565,9 +599,9 @@
       highSurrogate = nil
       let text = String(decoding: units, as: UTF16.self)
       let isControl = units.count == 1 && (unit < 0x20 || unit == 0x7F)
-      if isControl {
-        // Enter, Tab, Backspace, Escape and Ctrl's letters went with their key.
-        swallowsControlCharacter = false
+      if isControl || swallowsCharacter {
+        // Enter, Tab, Backspace, Escape, and Ctrl's and Alt's letters went with their key.
+        swallowsCharacter = false
         return
       }
       if let pending = pendingKey {
@@ -641,6 +675,16 @@
       }
     }
 
+    private static func virtualKey(of key: TerminalKeyEvent.Key) -> Int {
+      switch key {
+      case .up: Int(VK_UP)
+      case .down: Int(VK_DOWN)
+      case .left: Int(VK_LEFT)
+      case .right: Int(VK_RIGHT)
+      default: Int(VK_TAB)
+      }
+    }
+
     /// The keys that type nothing, by their virtual-key code.
     static func namedKey(_ virtualKey: Int) -> TerminalKeyEvent.Key? {
       switch virtualKey {
@@ -672,7 +716,6 @@
     private var buttonDown = false
     private var clickCount = 1
     private var lastPress: (time: UInt64, cell: Position)?
-    private var lastPointer = (x: 0.0, y: 0.0)
     private var wheelRemainder = 0.0
 
     private func pointerPressed(_ args: WinUI.PointerRoutedEventArgs) {
@@ -729,7 +772,6 @@
       guard let point = try? args.getCurrentPoint(root) else { return }
       let x = Double(point.position.x)
       let y = Double(point.position.y)
-      lastPointer = (x, y)
       let modifiers = Self.modifiers(args.keyModifiers)
       if buttonDown {
         screen.pointerDragged(
@@ -774,14 +816,16 @@
 
     private func pasteClipboard() {
       guard let text = Self.clipboardText() else { return }
-      screen.paste(text)
+      // Windows' lines end in CR LF; a terminal's Enter is CR alone, as Windows Terminal pastes.
+      screen.paste(text.replacingOccurrences(of: "\r\n", with: "\r"))
       setNeedsDisplay()
     }
 
     private static let unicodeText = UINT(13)  // CF_UNICODETEXT
 
     private static func setClipboard(_ text: String) {
-      guard OpenClipboard(nil) else { return }
+      // An owner, without which EmptyClipboard leaves SetClipboardData to fail.
+      guard OpenClipboard(GetActiveWindow()) else { return }
       defer { CloseClipboard() }
       EmptyClipboard()
       let units = Array(text.utf16) + [0]
@@ -810,8 +854,13 @@
       return String(decodingCString: source.assumingMemoryBound(to: UInt16.self), as: UTF16.self)
     }
 
+    /// Opens a link as the Mac does (`ExternalOpening`): a page or a mail address, nothing else —
+    /// never a program or a file share a link in a program's output names.
     private static func open(_ url: String) {
-      _ = url.withCString(encodedAs: UTF16.self) { target in
+      guard let address = URL(string: url), ExternalOpening.plan(for: address) != nil else {
+        return
+      }
+      _ = address.absoluteString.withCString(encodedAs: UTF16.self) { target in
         "open".withCString(encodedAs: UTF16.self) { verb in
           ShellExecuteW(nil, verb, target, nil, nil, SW_SHOWNORMAL)
         }
