@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @MainActor
 @Suite("The composer's shell mode (#188)")

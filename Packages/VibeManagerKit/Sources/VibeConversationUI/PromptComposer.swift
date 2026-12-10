@@ -3,6 +3,7 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 import VibeApplication
+import VibePresentation
 
 /// Where the user writes to the agent (#38): a field that grows up to eight lines, the files
 /// joined to the message, a "+" menu, and Send.

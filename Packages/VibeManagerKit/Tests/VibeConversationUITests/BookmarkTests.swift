@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// Bookmarks in the conversation, and the overview's way about it (#567).
 @MainActor

@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @MainActor
 @Suite("Return waits for the prompt to show the text, and is written again when not taken (#370)")

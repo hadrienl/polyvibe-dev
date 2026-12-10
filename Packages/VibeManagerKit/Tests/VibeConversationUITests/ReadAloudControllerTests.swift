@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// A voice that says nothing: it records what it was asked to read, and reads until cancelled.
 final class FakeSynthesizer: SpeechSynthesizing, @unchecked Sendable {

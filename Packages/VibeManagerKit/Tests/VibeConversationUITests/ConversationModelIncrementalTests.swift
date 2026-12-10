@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// A generator of fixed seed: the same conversations at every run.
 private struct Seeded: RandomNumberGenerator {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VibePresentation
 
 /// « Reply » over a message's text (#565): at the end of the paragraph under the pointer, or of
 /// the selection once it is made.

@@ -1,5 +1,6 @@
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// The skills and commands of the session's agent, above the composer while a `/` is typed first
 /// (#219): skills then commands, each with its name, where it comes from and what it does.

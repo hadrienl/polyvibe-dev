@@ -187,7 +187,7 @@ public struct ConversationRequest: Equatable, Sendable {
     return !questions[0].allowsMultipleChoices
   }
 
-  func canChoose(in question: AgentQuestion) -> Bool {
+  package func canChoose(in question: AgentQuestion) -> Bool {
     !isSending
       && answers.contains(question.allowsMultipleChoices ? .chooseOptions : .chooseOption)
   }
@@ -216,23 +216,23 @@ public struct PendingEcho: Identifiable, Hashable, Sendable {
   /// A command its agent writes to the transcript only once it ended — or once the turn it was
   /// queued behind ended: it is given ten minutes rather than ten seconds before it is said lost,
   /// and no longer holds back the echoes sent after it.
-  let waitsForEnd: Bool
+  package let waitsForEnd: Bool
   /// The turn a message was sent during, which the agent keeps for when that turn ends: it can be
   /// sent now instead (#341). `nil` for one sent at rest, and for a command.
-  let queuedInTurn: Int?
+  package let queuedInTurn: Int?
   public var state: State
   /// When Return was last written for it: the wait for the transcript runs from there, not from
   /// the time spent typing it and waiting for the agent to show it (#370).
   var submittedAt: Date? = nil
 
-  var confirmationDeadline: Date {
+  package var confirmationDeadline: Date {
     (submittedAt ?? sentAt).addingTimeInterval(waitsForEnd ? 600 : 10)
   }
 
   public var attachmentCount: Int { attachments.count }
 
   /// The files as attachments of the message.
-  var messageAttachments: [MessageAttachment] {
+  package var messageAttachments: [MessageAttachment] {
     attachments.enumerated().map { rank, file in
       MessageAttachment.file(file, id: "\(id.uuidString)/file-\(rank)")
     }
@@ -251,9 +251,9 @@ extension ConversationEntry {
 /// again only among the entries that changed (#250).
 struct EchoTallies {
   private(set) var promptIndices: [Int] = []
-  private(set) var commands: [(index: Int, command: String)] = []
+  package private(set) var commands: [(index: Int, command: String)] = []
 
-  mutating func update(_ entries: [ConversationEntry], changedFrom from: Int) {
+  mutating package func update(_ entries: [ConversationEntry], changedFrom from: Int) {
     while let last = promptIndices.last, last >= from { promptIndices.removeLast() }
     while let last = commands.last, last.index >= from { commands.removeLast() }
     for index in entries.indices.dropFirst(from) {
@@ -266,7 +266,7 @@ struct EchoTallies {
   }
 
   /// The prompts of the conversation, or its shell commands: what confirms an echo of that kind.
-  func count(of kind: PromptKind) -> Int {
+  package func count(of kind: PromptKind) -> Int {
     kind.isShell ? commands.count : promptIndices.count
   }
 }
@@ -276,19 +276,23 @@ struct EchoTallies {
 /// the answers count, the ones that show their time; a message without a date opens nothing.
 /// Brought up to date with the blocks, like the rotors.
 public struct ConversationDays: Equatable, Sendable {
-  struct Opening: Equatable, Sendable {
-    let index: Int
-    let id: String
-    let day: Date
+  package struct Opening: Equatable, Sendable {
+    package let index: Int
+    package let id: String
+    package let day: Date
   }
   private var openings: [Opening] = []
   private var days: [String: Date] = [:]
-  var calendar = Calendar.autoupdatingCurrent
+  package var calendar = Calendar.autoupdatingCurrent
+
+  package init() {
+    // Nothing read yet: `update` cuts the days.
+  }
 
   /// The start of the day the block opens, `nil` when it opens none.
   public func day(opening id: String) -> Date? { days[id] }
 
-  mutating func update(_ blocks: [ConversationBlock], from start: Int) {
+  mutating package func update(_ blocks: [ConversationBlock], from start: Int) {
     while let last = openings.last, last.index >= start {
       openings.removeLast()
       days[last.id] = nil
@@ -329,7 +333,7 @@ public struct ConversationRotor: Equatable, Sendable {
   public private(set) var failures: [Int] = []
   public private(set) var subagents: [Int] = []
 
-  mutating func update(_ blocks: [ConversationBlock], from start: Int) {
+  mutating package func update(_ blocks: [ConversationBlock], from start: Int) {
     for keyPath in [\Self.prompts, \Self.failures, \Self.subagents] {
       while let last = self[keyPath: keyPath].last, last >= start {
         self[keyPath: keyPath].removeLast()
@@ -352,7 +356,7 @@ public struct ConversationRotor: Equatable, Sendable {
     block.calls.contains { $0.kind == .subagent }
   }
 
-  static func isFailure(_ block: ConversationBlock) -> Bool {
+  static package func isFailure(_ block: ConversationBlock) -> Bool {
     if case .failed = block.toolState { return true }
     return false
   }
@@ -387,7 +391,7 @@ public final class ConversationModel {
   @ObservationIgnored private var lastGeometry: (contentFrame: CGRect, viewportHeight: Double)?
   /// Enough for rows measured one after the other as they come into view; few enough that
   /// measurements that never settle do not keep the view moving.
-  static let maxRepositionAttempts = 3
+  package static let maxRepositionAttempts = 3
 
   public var activity: AgentActivity? {
     didSet {
@@ -581,9 +585,16 @@ public final class ConversationModel {
   /// Today and the calendar the days are read in (#458).
   @ObservationIgnored public let clock: CalendarClock
 
-  public init(sessionID: SessionID, clock: CalendarClock = .shared) {
+  /// The units of a bookmarked block, as its text is drawn: the platform measures them (#492).
+  @ObservationIgnored private let measureUnits: @MainActor (ConversationBlock) -> [MarkdownUnit]
+
+  package init(
+    sessionID: SessionID, clock: CalendarClock = .shared,
+    measureUnits: @escaping @MainActor (ConversationBlock) -> [MarkdownUnit]
+  ) {
     self.sessionID = sessionID
     self.clock = clock
+    self.measureUnits = measureUnits
     days.calendar = clock.calendar
     clock.onTimeZoneChange(of: self) { $0.rereadDays() }
   }
@@ -610,7 +621,7 @@ public final class ConversationModel {
     }
   }
 
-  func received(_ snapshot: ConversationSnapshot) {
+  package func received(_ snapshot: ConversationSnapshot) {
     if isRereading {
       guard snapshot.availability != .loading else {
         // Passed over: the next one's changes are counted from this one, never seen here.
@@ -716,7 +727,7 @@ public final class ConversationModel {
     guard isShown else {
       heldSnapshot = snapshot
       rebuild(changedFrom: changedFrom)
-      Signposts.signposter.emitEvent("conversation.hiddenSnapshot")
+      Signposts.event("conversation.hiddenSnapshot")
       return
     }
     self.snapshot = snapshot
@@ -773,9 +784,9 @@ public final class ConversationModel {
 
   /// How much one layout did, counted rather than timed: a count does not depend on how busy the
   /// machine is, so that tests can hold it to a bound.
-  struct LayoutWork: Equatable {
-    var entries = 0
-    var blocks = 0
+  package struct LayoutWork: Equatable {
+    package var entries = 0
+    package var blocks = 0
   }
 
   /// The entries laid out again from there at the next layout, and whether sub-agents that left
@@ -787,11 +798,11 @@ public final class ConversationModel {
   /// The entries from which the images produced were not looked at yet.
   @ObservationIgnored private var imagesChangedFrom: Int?
   @ObservationIgnored private var echoTallies = EchoTallies()
-  @ObservationIgnored private(set) var layoutCount = 0
-  @ObservationIgnored private(set) var lastLayoutWork = LayoutWork()
+  @ObservationIgnored package private(set) var layoutCount = 0
+  @ObservationIgnored package private(set) var lastLayoutWork = LayoutWork()
   /// What the last update of the moments did: the blocks whose moments it read, and those it
   /// placed.
-  @ObservationIgnored private(set) var lastMomentsWork = (read: 0, placed: 0)
+  @ObservationIgnored package private(set) var lastMomentsWork = (read: 0, placed: 0)
 
   /// Lays out again what changed — the entries from `changedFrom`, nothing when `nil` — now if
   /// the conversation is on screen, once it is otherwise.
@@ -1043,7 +1054,7 @@ public final class ConversationModel {
   @ObservationIgnored public var unfoldSubagents: ((Set<String>) -> Void)?
   @ObservationIgnored private var unfoldedSubagents: Set<String> = []
   /// The block to bring into view, and a counter: the same one twice in a row still moves.
-  public internal(set) var revealedBlockID: String?
+  public package(set) var revealedBlockID: String?
   public internal(set) var revealRequest = 0
 
   /// - Parameter lingers: whether sub-agents that left the running stay a moment, dimmed.
@@ -1168,21 +1179,21 @@ public final class ConversationModel {
     return blocksChangedFrom
   }
   /// The block the selection of text is in, if one is: what Toggle Bookmark marks first.
-  @ObservationIgnored var accessibilityBookmarkPlace: (String) -> SelectionPlace? = { _ in nil }
-  @ObservationIgnored var visibleBookmarkPlace: () -> SelectionPlace? = { nil }
-  @ObservationIgnored var selectedBookmarkPlace: () -> SelectionPlace? = { nil }
+  @ObservationIgnored package var accessibilityBookmarkPlace: (String) -> SelectionPlace? = { _ in nil }
+  @ObservationIgnored package var visibleBookmarkPlace: () -> SelectionPlace? = { nil }
+  @ObservationIgnored package var selectedBookmarkPlace: () -> SelectionPlace? = { nil }
   private var bookmarkedUnitsByEntry: [String: Set<Int>] = [:]
-  @ObservationIgnored var bookmarkContentTops: [String: Double] = [:]
-  @ObservationIgnored private var bookmarkPositions: [String: [ParagraphBookmarkLayout.Position]] =
+  @ObservationIgnored package var bookmarkContentTops: [String: Double] = [:]
+  @ObservationIgnored private var bookmarkPositions: [String: [ParagraphBookmarkPosition]] =
     [:]
   @ObservationIgnored private var bookmarkUnitCache: [String: (String, [MarkdownUnit])] = [:]
   @ObservationIgnored private var lastRevealedUnit = 0
   @ObservationIgnored private var lastRevealedWasBookmark = false
-  @ObservationIgnored var selectedBlockID: () -> String? = { nil }
+  @ObservationIgnored package var selectedBlockID: () -> String? = { nil }
   /// Where the rows are as they are built: what the overview and the commands start from.
   @ObservationIgnored public let overview = ConversationOverviewTracker()
   /// The icon of the margin the pointer is on, which the preview over the messages shows (#608).
-  @ObservationIgnored let marginPreview = ConversationMarginPreview()
+  @ObservationIgnored package let marginPreview = ConversationMarginPreview()
   /// Where the overview asked to go: a block and how far into it, with a counter so that the
   /// same place twice still moves.
   public struct OverviewScroll: Hashable, Sendable {
@@ -1438,26 +1449,26 @@ public final class ConversationModel {
     }
   }
 
-  func units(in block: ConversationBlock) -> [MarkdownUnit] {
+  package func units(in block: ConversationBlock) -> [MarkdownUnit] {
     guard let text = block.bookmarkMarkdown else { return [] }
     if let cached = bookmarkUnitCache[block.id], cached.0 == text { return cached.1 }
-    let units = MarkdownUnits.units(in: block.bookmarkContents)
+    let units = measureUnits(block)
     if bookmarkUnitCache.count > 2_000 { bookmarkUnitCache.removeAll() }
     bookmarkUnitCache[block.id] = (text, units)
     return units
   }
 
-  func bookmarkUnits(in block: ConversationBlock) -> [Int] {
+  package func bookmarkUnits(in block: ConversationBlock) -> [Int] {
     Set(ConversationBookmarks.entryIDs(of: block).flatMap { bookmarkedUnitsByEntry[$0] ?? [] })
       .sorted()
   }
 
-  func forgetBookmarkPositions() {
+  package func forgetBookmarkPositions() {
     bookmarkPositions.removeAll()
     updateMoments(from: blocks.count, bookmarksChanged: true)
   }
 
-  func recordBookmarkPositions(_ positions: [ParagraphBookmarkLayout.Position], for id: String) {
+  package func recordBookmarkPositions(_ positions: [ParagraphBookmarkPosition], for id: String) {
     // A queued measurement from a disappearing text view must not restore an expanded
     // paragraph's offset after its disclosure was closed.
     let positions = toggles[id] == false ? [] : positions
@@ -1505,89 +1516,14 @@ public final class ConversationModel {
       blockID: blockID, offset: offset, top: top, count: (overviewScroll?.count ?? 0) + 1)
   }
 
-  /// What a bookmark says of its message, as the rotor reads it: the start of its text, or what
-  /// the tools did. A message Polyvibe or a coordinator sent (#568) says who wrote it, as it
-  /// does folded, before its words.
-  public static func bookmarkLabel(of block: ConversationBlock) -> String {
-    guard let relayed = relayedMessage(of: block) else { return bookmarkExcerpt(of: block) }
-    // Polyvibe's summary names the sessions already, when there are any.
-    let summary = RelayedMessageView.summary(of: relayed)
-    if case .application = relayed.sender, !relayed.children.isEmpty { return oneLine(summary) }
-    let words = bookmarkExcerpt(of: block)
-    return words.isEmpty ? summary : oneLine(summary + " · " + words)
-  }
-
-  /// The start of a bookmarked message, under who wrote it in its preview: for Polyvibe's
-  /// news, the sessions it is about, never their identifiers — its words when it names none —;
-  /// for a coordinator's message, its words as they read; for the user's, their words as the
-  /// conversation shows them.
-  public static func bookmarkExcerpt(of block: ConversationBlock) -> String {
-    if let relayed = relayedMessage(of: block) {
-      if case .application = relayed.sender, !relayed.children.isEmpty {
-        return oneLine(relayed.children.joined(separator: ", "))
-      }
-      return oneLine(plainText(ofMarkdown: relayed.body))
-    }
-    let text: String
-    switch block {
-    case .entry(let entry):
-      switch entry.content {
-      case .userPrompt(let prompt, let attachments):
-        // As its bubble shows it — a reply's own words (#565), without the paths that became
-        // attachments —, and without the note Polyvibe put in front once coordination was
-        // turned on or off (#352): the bubble keeps it, but it would name every such message
-        // alike.
-        let shown = ReplyLinks.shown(prompt, attachments: attachments).message
-        text = CoordinatorInstructions.userText(of: shown) ?? shown
-      case .agentText(let answer), .reasoning(let answer?):
-        // As it reads, without its Markdown: only its start is shown, only its start is read.
-        text = plainText(ofMarkdown: String(answer.prefix(2000)))
-      case .reasoning(nil):
-        text = String(localized: "Reasoning not shared by the agent", bundle: .module)
-      default: text = ToolBlockView.accessibilityTitle(of: block)
-      }
-    case .toolGroup, .subagentGroup:
-      text = ToolBlockView.accessibilityTitle(of: block)
-    }
-    return oneLine(text)
-  }
-
   /// A message Polyvibe or the session's coordinator sent it.
-  static func relayedMessage(of block: ConversationBlock) -> RelayedMessage? {
+  package static func relayedMessage(of block: ConversationBlock) -> RelayedMessage? {
     guard case .entry(let entry) = block,
       case .userPrompt(let text, let attachments) = entry.content
     else { return nil }
     return RelayedMessage(text, attachments: attachments)
   }
 
-  private static func oneLine(_ text: String) -> String {
-    let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-    return flat.count > 120 ? String(flat.prefix(119)) + "…" : flat
-  }
-
-  /// Markdown as it reads, without its marks — a list's, a heading's, a quote's included —, its
-  /// blocks one after the other.
-  static func plainText(ofMarkdown markdown: String) -> String {
-    guard let parsed = try? AttributedString(markdown: markdown) else { return markdown }
-    var text = ""
-    var block: PresentationIntent?
-    for run in parsed.runs {
-      let intent = run.presentationIntent
-      // A rule says nothing.
-      if intent?.components.contains(where: { $0.kind == .thematicBreak }) == true { continue }
-      var piece = Substring(String(parsed[run.range].characters))
-      if intent != block {
-        // Parsed whole, blocks lose what stood between them: one space between each, whatever
-        // a block of code ended with.
-        while text.last?.isWhitespace == true { text.removeLast() }
-        piece = piece.drop(while: \.isWhitespace)
-        if !text.isEmpty, !piece.isEmpty { text += " " }
-      }
-      block = intent
-      text += piece
-    }
-    return text.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
 
   /// Whether a sub-agent's block is unfolded, wherever it is shown: on its own, as a line of a
   /// group, inside another one's activity. Unfolded unasked when it failed and the settings say so,
@@ -1607,7 +1543,7 @@ public final class ConversationModel {
   public static func rowToggleID(_ callID: String) -> String { "sub:\(callID):row" }
 
   /// The sub-agents from the top of the conversation down to the one asked for.
-  static func path(to callID: String, in entries: [ConversationEntry]) -> [String]? {
+  static package func path(to callID: String, in entries: [ConversationEntry]) -> [String]? {
     for entry in entries {
       guard let call = entry.subagentCall else { continue }
       if call.callID == callID { return [callID] }
@@ -1787,29 +1723,18 @@ public final class ConversationModel {
 
   /// A page of the conversation to scroll, from the keyboard (#227): Page Up and Page Down in the
   /// composer, which has the keyboard while the messages are read.
-  enum Page: Hashable, Sendable { case up, down }
+  package enum Page: Hashable, Sendable { case up, down }
 
   /// The page asked for, and a counter: twice the same page in a row still moves.
-  struct PageRequest: Hashable, Sendable {
-    var page: Page
-    var count: Int
+  package struct PageRequest: Hashable, Sendable {
+    package var page: Page
+    package var count: Int
   }
 
-  private(set) var pageRequest = PageRequest(page: .down, count: 0)
+  package private(set) var pageRequest = PageRequest(page: .down, count: 0)
 
-  func scrollPage(_ page: Page) {
+  package func scrollPage(_ page: Page) {
     pageRequest = PageRequest(page: page, count: pageRequest.count + 1)
-  }
-
-  /// What the agent last said, as plain text: what Read Last Output (⌃⌥⌘O) reads in a
-  /// conversation (#227). `nil` before the agent has said anything.
-  public var lastAgentMessage: String? {
-    for entry in latestSnapshot.entries.reversed() {
-      guard case .agentText(let text) = entry.content else { continue }
-      let plain = MarkdownDocument.plainText(from: text)
-      if !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return plain }
-    }
-    return nil
   }
 
   // MARK: - Composer
@@ -2012,7 +1937,7 @@ public final class ConversationModel {
   }
 
   /// Whether a permission's subject is what `call` shows.
-  static func isAbout(_ call: ToolCall, _ subject: String) -> Bool {
+  package static func isAbout(_ call: ToolCall, _ subject: String) -> Bool {
     call.parameter(.command) == subject || call.parameter(.path) == subject
   }
 
@@ -2094,7 +2019,7 @@ public final class ConversationModel {
   public private(set) var pendingLargeInsertions = 0
 
   /// Refuses a large edit before TextKit sees it, then saves it through the session's drop store.
-  func acceptsInsertion(_ text: String, replacing range: NSRange? = nil) -> Bool {
+  package func acceptsInsertion(_ text: String, replacing range: NSRange? = nil) -> Bool {
     guard
       LargePromptPolicy.shouldAttach(
         text, in: draft, replacing: range ?? NSRange(location: draft.utf16.count, length: 0)),
@@ -2140,7 +2065,7 @@ public final class ConversationModel {
     hasPendingFocusRequest = true
   }
 
-  func takePendingFocusRequest() -> Bool {
+  package func takePendingFocusRequest() -> Bool {
     defer { hasPendingFocusRequest = false }
     return hasPendingFocusRequest
   }
@@ -2290,7 +2215,7 @@ public final class ConversationModel {
   // MARK: - Return, once the prompt shows the text (#370)
 
   /// How long Return waits for the prompt to show the text, and to be taken.
-  @ObservationIgnored var promptReturn = PromptReturn()
+  @ObservationIgnored package var promptReturn = PromptReturn()
 
   /// Return written, a prompt that still shows the text is sent again, once. Not when the
   /// transcript has the prompt already, nor into a request or a panel that came meanwhile (#319).
@@ -2323,6 +2248,11 @@ public final class ConversationModel {
     /// `/mcp`, without what follows it; `nil` for a dialog found on screen as a prompt was about to
     /// be typed into it (#319).
     public let command: String?
+
+    package init(echoID: UUID?, command: String?) {
+      self.echoID = echoID
+      self.command = command
+    }
   }
 
   public private(set) var terminalPanel: TerminalPanel? {
@@ -2354,10 +2284,10 @@ public final class ConversationModel {
   static let panelFirstSightLimit = Duration.seconds(4)
   /// A panel's hint gone this long is the panel closed, not a screen being redrawn — a new size
   /// makes the program draw it again.
-  static let panelGoneDelay = Duration.milliseconds(800)
+  package static let panelGoneDelay = Duration.milliseconds(800)
   /// How long a command may take to be written before its panel is looked for: a command that
   /// runs at once — `/compact`, a skill — never shows one.
-  static let terminalPanelDelay = Duration.milliseconds(600)
+  package static let terminalPanelDelay = Duration.milliseconds(600)
 
   private func watchForTerminalPanel(_ id: UUID, command text: String) {
     panelWatch?.cancel()
@@ -2596,7 +2526,7 @@ public final class ConversationModel {
 
   /// Counts the turns, for a message queued during one to be told from one left over from an
   /// earlier turn — put back in the agent's prompt by an Escape, and never sent.
-  private(set) var turn = 0
+  package private(set) var turn = 0
   /// The messages Send Now was clicked for: the key is not written twice for them.
   private var sentNow: Set<UUID> = []
   /// From the click on Send Now to its key written: a prompt typed meanwhile would be cut by it.

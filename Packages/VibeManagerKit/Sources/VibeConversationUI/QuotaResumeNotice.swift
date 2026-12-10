@@ -1,4 +1,5 @@
 import SwiftUI
+import VibePresentation
 
 /// Over the composer: the session stopped at its account's limit, and goes on by itself once the
 /// quota is back (#681).

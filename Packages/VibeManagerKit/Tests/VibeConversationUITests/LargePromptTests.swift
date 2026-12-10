@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @MainActor
 @Suite("Large conversation prompt insertions", .timeLimit(.minutes(1)))

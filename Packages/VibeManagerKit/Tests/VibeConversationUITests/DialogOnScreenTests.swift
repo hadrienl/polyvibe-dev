@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @MainActor
 @Suite("A prompt is not typed into a dialog its terminal shows (#319)")

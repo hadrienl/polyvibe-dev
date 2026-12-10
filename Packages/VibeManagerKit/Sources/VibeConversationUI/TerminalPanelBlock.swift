@@ -1,5 +1,6 @@
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// The agent's terminal, live, in its conversation, while a command sent from the composer waits
 /// in one of its panels — `/mcp` (#219) — or while a dialog no hook reported holds the prompt a

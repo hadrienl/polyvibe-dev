@@ -1,13 +1,6 @@
 import AppKit
 import VibeApplication
-
-/// A semantic paragraph, code line or whole table, in the continuous text's coordinates.
-struct MarkdownUnit: Equatable {
-  var index: Int
-  var segment: Int
-  var range: NSRange
-  var text: String
-}
+import VibePresentation
 
 enum MarkdownUnits {
   @MainActor
@@ -95,15 +88,5 @@ extension ConversationBlock {
     return bookmarkMarkdown.map {
       MarkdownBlocksView.contents(MarkdownCache.shared.blocks(for: $0))
     } ?? []
-  }
-
-  var bookmarkMarkdown: String? {
-    guard case .entry(let entry) = self else { return nil }
-    switch entry.content {
-    case .userPrompt(let text, _), .agentText(let text): return text
-    case .reasoning(let text): return text
-    case .tool(let call) where call.kind == .plan: return call.parameter(.plan)
-    default: return nil
-    }
   }
 }

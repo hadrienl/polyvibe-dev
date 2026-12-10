@@ -1,5 +1,6 @@
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// A shell command the user ran with `!` (#188), on the user's side of the conversation: the
 /// agent's own commands are tool blocks, on the other.

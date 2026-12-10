@@ -3,6 +3,7 @@ import CoreText
 import SwiftUI
 import VibeApplication
 import VibeDomain
+import VibePresentation
 
 /// The fonts a Mac has, as the Conversation settings offer them.
 public enum ConversationFonts {

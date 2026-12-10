@@ -1,6 +1,40 @@
 import Foundation
-import OSLog
 import Observation
+
+#if canImport(OSLog)
+  import OSLog
+#else
+  /// The unified log is the Mac's (#492): elsewhere the voice's notices are not kept.
+  private struct Logger {
+    init(subsystem: String, category: String) {}
+    func notice(_ message: LogMessage) {}
+  }
+
+  /// A notice as `OSLog` takes it, privacy included, kept nowhere.
+  private struct LogMessage: ExpressibleByStringInterpolation {
+    struct StringInterpolation: StringInterpolationProtocol {
+      init(literalCapacity: Int, interpolationCount: Int) {}
+      mutating func appendLiteral(_ literal: String) {}
+      mutating func appendInterpolation<T>(_ value: T, privacy: LogPrivacy = .private) {}
+      mutating func appendInterpolation<T>(
+        _ value: T, format: LogFormat, privacy: LogPrivacy = .private
+      ) {}
+    }
+
+    init(stringLiteral value: String) {}
+    init(stringInterpolation: StringInterpolation) {}
+  }
+
+  private enum LogPrivacy {
+    case `public`
+    case `private`
+  }
+
+  /// How `OSLog` writes a number: taken, and ignored with the rest.
+  private enum LogFormat {
+    case fixed(precision: Int)
+  }
+#endif
 import VibeApplication
 
 /// Dictation in the composer (#340): the microphone heard, Whisper run on this Mac, the text put in
@@ -145,12 +179,12 @@ public final class DictationController {
 
   /// Shorter, a press is a click: it starts or ends the discussion; longer, it dictates.
   /// Changed by the tests only, whose clock runs as the machine allows.
-  @ObservationIgnored var holdThreshold: TimeInterval = 0.3
+  @ObservationIgnored package var holdThreshold: TimeInterval = 0.3
   /// How often a discussion reads the microphone. Shortened by the tests only.
-  @ObservationIgnored var listenInterval = Duration.milliseconds(100)
+  @ObservationIgnored package var listenInterval = Duration.milliseconds(100)
   /// How long a transcription may take, once the model is loaded, before it is given up on.
   /// Shortened by the tests only.
-  @ObservationIgnored var transcriptionLimit = Duration.seconds(60)
+  @ObservationIgnored package var transcriptionLimit = Duration.seconds(60)
 
   public init(
     transcriber: any SpeechTranscribing, recorder: any AudioRecording,

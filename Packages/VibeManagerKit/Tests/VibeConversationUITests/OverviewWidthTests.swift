@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// The overview's width, whatever width the conversation was shown at before (#567): a width
 /// told before the web view came beside the messages once stayed, and the overview took half of

@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// The composer itself, in a window never put on screen, given ↑, ↓ and Escape as the keyboard
 /// gives them (#123).

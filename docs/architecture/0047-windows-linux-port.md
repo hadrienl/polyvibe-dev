@@ -960,11 +960,28 @@ jobs of both workflows. The Mac's views use the same models as before.
   and the Finder shown when no opener was given are parameters of the initialiser, as in the
   second group. The undo history (`UndoManager`, absent from the Foundation of Windows and Linux)
   stays the Mac's: the editors there will bring theirs.
+- **Sixth group:** the conversation's model — `ConversationModel` and its extensions, with what
+  it holds: `ComposerCommands`, `CalendarClock`, `LargePromptPolicy`, the dictation and the reading
+  aloud (`DictationController`, `ReadAloudController`, whose views leave its file), out of
+  `VibeConversationUI`. Values the model keeps but views declared move to files of their own:
+  `ComposerCoordination`, `SelectionPlace`, `ParagraphBookmarkPosition` (which
+  `ParagraphBookmarkLayout.Position` names), `MarkdownUnit`, the overview's tracker and the
+  margin's preview, and the Markdown a bookmark is set in. What the model said through the views'
+  wording — a bookmark's label and excerpt, the last answer as plain text — stays in
+  `VibeConversationUI` as an extension of the model (`ConversationModel+Wording.swift`), and the
+  units of a bookmarked block, measured as its text is drawn, are a parameter of the initialiser,
+  which `VibeConversationUI` gives as before. `VibeConversationUI` does not re-export
+  `VibePresentation`: its files and its tests import it, since a second re-export would make
+  `VibeUI`'s names for the generic models (`AvatarLibraryModel`) ambiguous. The dictation's
+  notices go to `OSLog` on the Mac, nowhere elsewhere. `CalendarClock` listens for the change of
+  day and of time zone the Mac posts; Windows and Linux will have to post them (#493).
+  `ConversationWorkspace` waits for the themes (`ConversationThemesModel`, SwiftUI and the fonts
+  of AppKit).
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
   `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
-  (`BrowserWorkspace`, WebKit), the launcher (`SessionLauncher`) and the conversation
-  (`ConversationWorkspace`, `ConversationModel` and the types of `VibeConversationUI` it uses);
+  (`BrowserWorkspace`, WebKit), the launcher (`SessionLauncher`) and the conversation's workspace
+  (`ConversationWorkspace`, through its themes);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
   (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves

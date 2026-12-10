@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// The conversations kept behind the one on screen are at zero opacity, still in the window for
 /// AppKit: their text put its I-beam over the buttons and the links of the one shown.

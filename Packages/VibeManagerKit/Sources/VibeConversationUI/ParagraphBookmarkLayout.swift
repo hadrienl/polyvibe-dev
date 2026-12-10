@@ -1,15 +1,12 @@
 import AppKit
 import Observation
 import SwiftUI
+import VibePresentation
 
 /// Created only for a hovered or bookmarked message. TextKit remains the source of geometry.
 @MainActor @Observable
 final class ParagraphBookmarkLayout {
-  struct Position: Equatable {
-    var unit: Int
-    var top: Double
-    var height: Double
-  }
+  typealias Position = ParagraphBookmarkPosition
   var positions: [Position] = []
   @ObservationIgnored weak var row: NSView?
   @ObservationIgnored var views: [WeakView] = []

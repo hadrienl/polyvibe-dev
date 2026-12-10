@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @Suite("The phone's quotation leaves the Mac's composer alone (#633)")
 @MainActor

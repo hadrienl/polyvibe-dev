@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
-
-/// A place in the conversation's text: a block of the conversation, one of the segments its
-/// message is drawn by, in reading order, and an offset in that segment's text.
-struct SelectionPlace: Equatable {
-  var block: String
-  var segment: Int
-  var offset: Int
-}
+import VibePresentation
 
 /// A place, its block numbered in the conversation's order: what places are compared by.
 struct SelectionKey: Comparable {

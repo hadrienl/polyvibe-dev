@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// An aside's messages and its field (#677), drawn in the session's theme: the same in the popover
 /// and in the floating window.

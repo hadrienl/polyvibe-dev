@@ -15,7 +15,7 @@ public final class CalendarClock {
   @ObservationIgnored private let currentCalendar: @Sendable () -> Calendar
   @ObservationIgnored private var timeZoneChanges: [TimeZoneChange] = []
 
-  init(
+  package init(
     center: NotificationCenter = .default, now: @escaping @Sendable () -> Date = { .now },
     calendar: @escaping @Sendable () -> Calendar = { .current }
   ) {
@@ -42,7 +42,7 @@ public final class CalendarClock {
   }
 
   /// The actions waiting for a change of time zone, their owners alive or not.
-  var timeZoneChangeCount: Int { timeZoneChanges.count }
+  package var timeZoneChangeCount: Int { timeZoneChanges.count }
 
   private struct TimeZoneChange {
     weak var owner: AnyObject?

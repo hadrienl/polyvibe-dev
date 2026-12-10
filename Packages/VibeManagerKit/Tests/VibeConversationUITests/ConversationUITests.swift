@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 extension ConversationTheme: CustomTestStringConvertible {
   public var testDescription: String { id }

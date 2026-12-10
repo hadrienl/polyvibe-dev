@@ -1,5 +1,6 @@
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// Above the composer's field: the passage the next message replies to, and ✕ to take it back
 /// (#565).

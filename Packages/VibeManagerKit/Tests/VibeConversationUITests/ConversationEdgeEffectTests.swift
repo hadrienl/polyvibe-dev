@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 /// The conversation under a toolbar, in a window never put on screen (#228). macOS 26 lays the
 /// toolbar's edge effect over the whole top inset of the scroll view: that inset must stay the

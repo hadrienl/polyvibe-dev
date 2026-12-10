@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// Over the overview, a button for each kind of moment, which shows or hides them (#572): in the
 /// overview and in the margin of the messages, in every session. On, a button takes its kind's

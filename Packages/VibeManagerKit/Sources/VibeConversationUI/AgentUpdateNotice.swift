@@ -1,4 +1,5 @@
 import SwiftUI
+import VibePresentation
 
 /// Over the composer: the agent's CLI was updated while the session ran (#409), and Restart puts
 /// it on the new build, its conversation resumed — this session, or every open one.

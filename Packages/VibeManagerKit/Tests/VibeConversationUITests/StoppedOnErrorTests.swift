@@ -3,6 +3,7 @@ import VibeDomain
 import VibeLocalizationTesting
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @Suite("A conversation whose agent stopped on an error")
 @MainActor

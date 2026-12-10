@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+import VibePresentation
 
 @MainActor
 @Suite("Paragraph bookmark geometry (#594)", .serialized, .timeLimit(.minutes(1)))
