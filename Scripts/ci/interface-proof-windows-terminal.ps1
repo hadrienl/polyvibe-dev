@@ -153,16 +153,18 @@ if (Invoke-Run 'windows-vim' $vimInput 8) {
   )
 }
 
-# Keys typed into the window: Tab completes a command, which must not move the focus away, then
-# a computed line and the marker. SendKeys spells ( ) as {(} {)}.
+# Keys typed into the window: Tab completes a path, which must not move the focus away, then a
+# computed line and the marker. A path, not a command: Windows PowerShell's first completion of a
+# command reads every module of the runner, for longer than the run. SendKeys spells ( ) as
+# {(} {)}.
 $keys = @(
-  'Get-Dat{TAB}{ENTER}',
+  'cd C:\Windows\System32\drivers\et{TAB}{ENTER}',
   'echo typed-${(}6*7{)}; echo ${(}''POLYVIBE-END-'' {+} ''OK''{)}{ENTER}'
 )
-if (Invoke-Run 'windows-keys' '' 30 $keys) {
+if (Invoke-Run 'windows-keys' '' 90 $keys) {
   Test-Run 'windows-keys' @(
     { $m.reason -eq 'marker' },
-    { $screen.Contains('Get-Date') },
+    { $screen.Contains('drivers\etc>') },
     { $screen.Contains('typed-42') }
   )
 }
