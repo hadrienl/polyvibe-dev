@@ -189,8 +189,13 @@
       #expect(killFromOutside(host.processIdentifier))
 
       // What the interface reads to say so, and offer to start it again.
+      let saidStopped = await eventually(timeout: .seconds(20)) {
+        await session.state() == .failed(.hostStopped)
+      }
+      let state = await session.state()
       #expect(
-        await eventually(timeout: .seconds(20)) { await session.state() == .failed(.hostStopped) })
+        saidStopped,
+        "The session ended as \(state); the agent's stop: \(log.events(named: "host.agentStopped"))")
       #expect(await eventually(timeout: .seconds(20)) { !isProcessAlive(agent) })
       #expect(!log.events(named: "host.connectionLost").isEmpty)
       await application.relinquish(keepRunning: false)
@@ -290,7 +295,7 @@
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         chmod(folder.path, 0o755)
         let copy = folder.appendingPathComponent("VibeTerminalHostFixture")
-        try FileManager.default.copyItem(at: fixture, to: copy)
+        try TerminalTestSupport.copyExecutable(from: fixture, to: copy)
         chmod(copy.path, 0o755)
         return copy
       }
@@ -311,8 +316,8 @@
           let mountPoint = root.appendingPathComponent(".mount_\(name)", isDirectory: true)
           let binaries = mountPoint.appendingPathComponent("usr/bin", isDirectory: true)
           try FileManager.default.createDirectory(at: binaries, withIntermediateDirectories: true)
-          try FileManager.default.copyItem(
-            at: try hostFixtureURL(), to: binaries.appendingPathComponent(executable))
+          try TerminalTestSupport.copyExecutable(
+            from: try hostFixtureURL(), to: binaries.appendingPathComponent(executable))
           return mountPoint
         }
         let previous = try mount("Polyvibe1")

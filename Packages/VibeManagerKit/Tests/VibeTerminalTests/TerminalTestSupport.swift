@@ -10,6 +10,26 @@ import VibeDomain
 #endif
 
 enum TerminalTestSupport {
+  /// Copies an executable a test is about to run. On Linux, a copy written by this process can't be
+  /// run while a descriptor open on it for writing exists anywhere: a test running alongside that
+  /// forks while the copy is being written gives its child that descriptor until the child's
+  /// `exec`, and running the copy then fails with `ETXTBSY` (Text file busy). `cp` writes it in a
+  /// process of its own, whose descriptors no fork of this one ever holds.
+  static func copyExecutable(from source: URL, to destination: URL) throws {
+    #if os(Windows)
+      try FileManager.default.copyItem(at: source, to: destination)
+    #else
+      let copy = Process()
+      copy.executableURL = URL(fileURLWithPath: "/bin/cp")
+      copy.arguments = [source.path, destination.path]
+      try copy.run()
+      copy.waitUntilExit()
+      guard copy.terminationStatus == 0 else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
+      }
+    #endif
+  }
+
   /// Whether the host a test starts answers for itself to TCC, as the application's does. A test
   /// run inside a sandbox that kills such a child — an agent's command sandbox — sets
   /// `VIBE_TESTS_WITHOUT_DISCLAIM` to run everything else about the host.
