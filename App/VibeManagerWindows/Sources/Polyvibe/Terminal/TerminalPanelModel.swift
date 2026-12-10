@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Windows)
   import Foundation
   import Synchronization
   import VibeApplication
@@ -39,7 +39,7 @@
     private var draining = false
     private let commands: AsyncStream<Command>.Continuation
     private let commandStream: AsyncStream<Command>
-    private var started = false
+    private(set) var isStarted = false
 
     private enum Command: Sendable {
       case write([UInt8])
@@ -70,19 +70,41 @@
     }
 
     /// Starts the user's shell at the screen's size, `input` typed into it once it runs.
-    /// The shell when `SHELL` names none, as login does.
-    static let fallbackShell = "/bin/bash"
+    #if os(Windows)
+      /// Windows PowerShell, which Windows' own terminal opens, without its banner.
+      static let shellInSystemFolder = #"System32\WindowsPowerShell\v1.0\powershell.exe"#
+    #else
+      /// The shell when `SHELL` names none, as login does.
+      static let fallbackShell = "/bin/bash"
+    #endif
+
+    /// The user's shell and the folder it starts in, as a new terminal opens them.
+    private static func shell(
+      in environment: [String: String]
+    ) -> (executable: URL, arguments: [String], home: URL) {
+      #if os(Windows)
+        let root = environment["SystemRoot"] ?? #"C:\Windows"#
+        let home = environment["USERPROFILE"] ?? FileManager.default.currentDirectoryPath
+        return (
+          URL(fileURLWithPath: root + #"\"# + shellInSystemFolder), ["-NoLogo"],
+          URL(fileURLWithPath: home)
+        )
+      #else
+        let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? fallbackShell
+        let home = environment["HOME"] ?? FileManager.default.currentDirectoryPath
+        return (URL(fileURLWithPath: shell), [], URL(fileURLWithPath: home))
+      #endif
+    }
 
     func start(input: String?) {
-      guard !started else { return }
-      started = true
+      guard !isStarted else { return }
+      isStarted = true
       let size = TerminalSize(columns: screen.terminal.cols, rows: screen.terminal.rows)
-      let environment = ProcessInfo.processInfo.environment
-      let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? Self.fallbackShell
-      let home = environment["HOME"] ?? FileManager.default.currentDirectoryPath
+      let shell = Self.shell(in: ProcessInfo.processInfo.environment)
       let spec = TerminalSpec(
-        executableURL: URL(fileURLWithPath: shell),
-        workingDirectoryURL: URL(fileURLWithPath: home),
+        executableURL: shell.executable,
+        arguments: shell.arguments,
+        workingDirectoryURL: shell.home,
         initialSize: size,
         initialInput: input,
         role: .agent)

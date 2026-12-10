@@ -7,6 +7,7 @@
   import WinSDK
   import WinUI
   import WinUIBackend
+  import WindowsFoundation
 
   typealias NativeWindow = WinUI.Window
   typealias NativeScrollView = WinUI.ScrollViewer
@@ -90,6 +91,39 @@
         exit(3)
       }
     }
+
+    /// Runs `work` on the window's thread in `seconds` (#503).
+    static func afterDelay(seconds: Double, _ work: @escaping @MainActor () -> Void) {
+      every(milliseconds: UInt32(max(0, seconds * 1000)), repeats: false) {
+        work()
+        return false
+      }
+    }
+
+    /// Runs `work` on the window's thread every `milliseconds` while it returns true (#503).
+    static func every(
+      milliseconds: UInt32, repeats: Bool = true, _ work: @escaping @MainActor () -> Bool
+    ) {
+      guard let timer = try? queue?.createTimer() else { return }
+      // A TimeSpan counts 100 ns.
+      timer.interval = WindowsFoundation.TimeSpan(duration: Int64(milliseconds) * 10_000)
+      timer.isRepeating = repeats
+      let id = ObjectIdentifier(timer)
+      timers[id] = timer
+      timer.tick.addHandler { timer, _ in
+        MainActor.assumeIsolated {
+          guard work(), repeats else {
+            try? timer?.stop()
+            NativeHooks.timers[id] = nil
+            return
+          }
+        }
+      }
+      try? timer.start()
+    }
+
+    /// The timers running, kept until they end.
+    private static var timers: [ObjectIdentifier: WinAppSDK.DispatcherQueueTimer] = [:]
 
     static func scroll(_ scrollView: NativeScrollView, to fraction: Double) {
       _ = try? scrollView.changeView(nil, scrollView.scrollableHeight * fraction, nil, true)

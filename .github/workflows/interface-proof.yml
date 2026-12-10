@@ -66,6 +66,11 @@ jobs:
         if: steps.proof.outcome == 'failure'
         shell: bash
         run: echo "::warning title=Interface proof (Windows)::The proof window did not run to its end on the runner; see the step's log and the proof-windows artifact (#491)."
+      # The Terminal panel (#503): PowerShell on a pseudo console in the view, light and dark, vim,
+      # keys typed into the window, 100 MiB read while the window's pauses are measured. Its checks
+      # fail the job.
+      - name: Terminal
+        run: Scripts/ci/interface-proof-windows-terminal.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\terminal"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

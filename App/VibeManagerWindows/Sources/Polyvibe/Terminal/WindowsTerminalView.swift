@@ -1,0 +1,789 @@
+#if os(Windows)
+  import CWinRT
+  import Foundation
+  import SwiftTerm
+  import UWP
+  import VibeTerminalScreen
+  import WinAppSDK
+  import WinSDK
+  @_spi(WinRTInternal) import WinUI
+  import WindowsFoundation
+
+  /// The terminal's view on Windows (#503): SwiftTerm's screen, through `TerminalScreen`, drawn as
+  /// XAML elements — a row of text blocks and rectangles per line, which XAML renders with
+  /// DirectWrite in its compositor — with the keyboard, the mouse, the selection, the clipboard and
+  /// the links of the Mac's view.
+  ///
+  /// A row is rebuilt only when its runs change; plain ASCII side by side is one text block,
+  /// spaced to the cell's pitch; any other glyph is a block of its own, centred in its cells; box
+  /// characters are rectangles, as `TerminalBoxDrawing` has them.
+  @MainActor
+  final class WindowsTerminalView {
+    /// What the panel holds: focusable, so that it receives the keyboard.
+    let root = WinUI.ContentControl()
+    private let canvas = WinUI.Canvas()
+    private let cursorLayer = WinUI.Canvas()
+    private var rowCanvases: [WinUI.Canvas] = []
+    private var shownRows: [[TerminalRun]] = []
+
+    private let model: TerminalPanelModel
+    private var screen: TerminalScreen { model.screen }
+    private let linkClicks = TerminalLinkClicks()
+    private let font = WinUI.FontFamily("Cascadia Mono, Consolas")
+    private let fontSize = 14.0
+
+    /// The cell's size in device-independent pixels, a whole number of the screen's.
+    private var cellWidth = 8.0
+    private var cellHeight = 17.0
+    /// What XAML adds between the letters of an ASCII text block, in thousandths of an em, for its
+    /// pitch to be the cell's.
+    private var asciiSpacing: Int32 = 0
+    private var measuredFor = 0.0
+    private(set) var currentScale = 1.0
+
+    /// Called after each frame, with how long it took.
+    var onDraw: ((Double) -> Void)?
+
+    init(model: TerminalPanelModel) {
+      self.model = model
+      root.isTabStop = true
+      root.useSystemFocusVisuals = false
+      root.horizontalContentAlignment = .stretch
+      root.verticalContentAlignment = .stretch
+      root.content = canvas
+      canvas.children.append(cursorLayer)
+      Canvas.setZIndex(cursorLayer, 1)
+      AutomationProperties.setName(root, "Terminal")
+      model.requestDraw = { [weak self] in self?.setNeedsDisplay() }
+      linkClicks.interval = { .milliseconds(Int(GetDoubleClickTime())) }
+      // The window's queue runs the wait; the main actor's tasks are not run by WinUI's loop.
+      linkClicks.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
+      connectEvents()
+    }
+
+    /// Takes the keyboard; again once the view is in the window, if it was not yet.
+    func focus() {
+      wantsFocus = true
+      _ = try? root.focus(.programmatic)
+    }
+
+    private var wantsFocus = false
+
+    /// Light or dark as the system is: SwiftCrossUI follows Windows' theme for applications.
+    func follow(dark: Bool) {
+      guard dark != isDark else { return }
+      isDark = dark
+      screen.setTheme(dark ? .dark : .light)
+      setNeedsDisplay()
+    }
+
+    private var isDark: Bool?
+
+    // MARK: - Cells
+
+    /// The cell's size from the font: the width of a digit and the height of a line, each rounded
+    /// to whole pixels of the screen, so that rows and columns meet without seams at 125 % or
+    /// 150 % as at 100 %.
+    private func measureCells() {
+      let scale = root.xamlRoot?.rasterizationScale ?? 1
+      guard scale != measuredFor else { return }
+      let isChange = measuredFor != 0
+      measuredFor = scale
+      currentScale = scale
+      let probe = WinUI.TextBlock()
+      probe.fontFamily = font
+      probe.fontSize = fontSize
+      probe.text = String(repeating: "0", count: 20)
+      _ = try? probe.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
+      let digit = Double(probe.desiredSize.width) / 20
+      let line = Double(probe.desiredSize.height)
+      cellWidth = max(1, (digit * scale).rounded(.up) / scale)
+      cellHeight = max(1, (line * scale).rounded(.up) / scale)
+      asciiSpacing = Int32(((cellWidth - digit) / fontSize * 1000).rounded())
+      shownRows = []
+      if isChange { regrid() }
+    }
+
+    private func regrid() {
+      let width = root.actualWidth
+      let height = root.actualHeight
+      guard width > 0, height > 0 else { return }
+      measureCells()
+      let columns = max(2, Int(width / cellWidth))
+      let rows = max(1, Int(height / cellHeight))
+      model.resize(columns: columns, rows: rows)
+      let clip = WinUI.RectangleGeometry()
+      clip.rect = WindowsFoundation.Rect(x: 0, y: 0, width: Float(width), height: Float(height))
+      canvas.clip = clip
+      setNeedsDisplay()
+    }
+
+    /// The cell under a point. A drag passes `clampsRows: false`: a row above or below the view
+    /// scrolls the history, as on the Mac.
+    private func cell(atX x: Double, y: Double, clampsRows: Bool = true) -> Position {
+      let column = min(max(0, Int(x / cellWidth)), max(0, screen.terminal.cols - 1))
+      let row = Int((y / cellHeight).rounded(.down))
+      return Position(
+        col: column, row: clampsRows ? min(max(0, row), max(0, screen.terminal.rows - 1)) : row)
+    }
+
+    // MARK: - Drawing
+
+    private var drawScheduled = false
+    private var lastDraw: ContinuousClock.Instant?
+
+    /// A frame at most every 16 ms: output in a flood changes the screen far more often.
+    func setNeedsDisplay() {
+      guard !drawScheduled else { return }
+      drawScheduled = true
+      let since = lastDraw.map { (ContinuousClock.now - $0).seconds } ?? 1
+      let wait = max(0, 0.016 - since)
+      if wait > 0 {
+        NativeHooks.afterDelay(seconds: wait) { [weak self] in self?.draw() }
+      } else {
+        NativeHooks.afterIdle { [weak self] in self?.draw() }
+      }
+    }
+
+    private func draw() {
+      drawScheduled = false
+      let began = ContinuousClock.now
+      lastDraw = began
+      measureCells()
+      let frame = screen.frame()
+      canvas.background = brush(frame.background)
+      while rowCanvases.count < frame.rows.count {
+        let row = WinUI.Canvas()
+        row.isHitTestVisible = false
+        canvas.children.append(row)
+        rowCanvases.append(row)
+      }
+      for (index, row) in rowCanvases.enumerated() {
+        guard index < frame.rows.count else {
+          if index < shownRows.count, !shownRows[index].isEmpty { row.children.clear() }
+          continue
+        }
+        let runs = frame.rows[index]
+        if index < shownRows.count, shownRows[index] == runs { continue }
+        Canvas.setTop(row, Double(index) * cellHeight)
+        build(row, runs: runs)
+      }
+      shownRows = frame.rows
+      drawCursor(frame)
+      onDraw?((ContinuousClock.now - began).seconds)
+    }
+
+    private func build(_ row: WinUI.Canvas, runs: [TerminalRun]) {
+      row.children.clear()
+      for run in runs {
+        let left = Double(run.column) * cellWidth
+        let width = Double(run.width) * cellWidth
+        if let background = run.style.background {
+          row.children.append(rectangle(left, 0, width, cellHeight, background))
+        }
+        addText(of: run, to: row, color: run.style.foreground)
+        addLines(of: run, to: row, left: left, width: width)
+      }
+    }
+
+    private func addText(of run: TerminalRun, to row: WinUI.Canvas, color: TerminalRGB) {
+      let glyphs = run.glyphs
+      var index = 0
+      while index < glyphs.count {
+        // Plain ASCII, one cell each and side by side: one block.
+        var end = index
+        while end < glyphs.count, Self.isPlainASCII(glyphs[end]),
+          glyphs[end].column == glyphs[index].column + (end - index)
+        {
+          end += 1
+        }
+        if end - index > 1 {
+          let block = textBlock(
+            glyphs[index..<end].map(\.text).joined(), style: run.style, color: color)
+          block.characterSpacing = asciiSpacing
+          Canvas.setLeft(block, Double(glyphs[index].column) * cellWidth)
+          row.children.append(block)
+          index = end
+          continue
+        }
+        let glyph = glyphs[index]
+        index += 1
+        if addBoxCharacter(glyph, to: row, color: color) { continue }
+        guard glyph.text != " " else { continue }
+        // A glyph wider or narrower than its cells is centred in them.
+        let block = textBlock(glyph.text, style: run.style, color: color)
+        block.width = Double(glyph.width) * cellWidth
+        block.textAlignment = .center
+        Canvas.setLeft(block, Double(glyph.column) * cellWidth)
+        row.children.append(block)
+      }
+    }
+
+    private func textBlock(_ text: String, style: TerminalCellStyle, color: TerminalRGB)
+      -> WinUI.TextBlock
+    {
+      let block = WinUI.TextBlock()
+      block.text = text
+      block.fontFamily = font
+      block.fontSize = fontSize
+      block.foreground = brush(color)
+      block.textWrapping = .noWrap
+      block.lineHeight = cellHeight
+      block.lineStackingStrategy = .blockLineHeight
+      block.isHitTestVisible = false
+      if style.bold { block.fontWeight = UWP.FontWeight(weight: 700) }
+      if style.italic { block.fontStyle = .italic }
+      return block
+    }
+
+    /// Lines and blocks as rectangles of the cell, so that they meet from one row to the next.
+    private func addBoxCharacter(
+      _ glyph: TerminalGlyph, to row: WinUI.Canvas, color: TerminalRGB
+    ) -> Bool {
+      guard let shape = TerminalBoxDrawing.shape(of: glyph) else { return false }
+      let left = Double(glyph.column) * cellWidth
+      switch shape {
+      case .block(let top, let height):
+        let y = (cellHeight * top * currentScale).rounded() / currentScale
+        let bottom = (cellHeight * (top + height) * currentScale).rounded() / currentScale
+        row.children.append(rectangle(left, y, cellWidth, bottom - y, color))
+      case .lines(let toLeft, let toRight, let up, let down):
+        let pixel = 1 / currentScale
+        let middleX = left + ((cellWidth / 2) * currentScale).rounded(.down) / currentScale
+        let middleY = ((cellHeight / 2) * currentScale).rounded(.down) / currentScale
+        func thickness(_ weight: Int) -> Double { weight == 2 ? 2 * pixel : pixel }
+        if toLeft > 0 {
+          let t = thickness(toLeft)
+          row.children.append(rectangle(left, middleY, middleX - left + t, t, color))
+        }
+        if toRight > 0 {
+          let t = thickness(toRight)
+          row.children.append(rectangle(middleX, middleY, left + cellWidth - middleX, t, color))
+        }
+        if up > 0 {
+          let t = thickness(up)
+          row.children.append(rectangle(middleX, 0, t, middleY + t, color))
+        }
+        if down > 0 {
+          let t = thickness(down)
+          row.children.append(rectangle(middleX, middleY, t, cellHeight - middleY, color))
+        }
+      }
+      return true
+    }
+
+    private func addLines(of run: TerminalRun, to row: WinUI.Canvas, left: Double, width: Double) {
+      let style = run.style
+      let pixel = 1 / currentScale
+      if let underline = style.underline ?? (run.isLink ? .single : nil) {
+        let color = style.underlineColor ?? style.foreground
+        let y = cellHeight - 2 * pixel
+        switch underline {
+        case .single:
+          row.children.append(rectangle(left, y, width, pixel, color))
+        case .double:
+          row.children.append(rectangle(left, y - 2 * pixel, width, pixel, color))
+          row.children.append(rectangle(left, y, width, pixel, color))
+        case .dotted, .dashed, .curly:
+          // Dashes of the line: dots of one pixel, dashes of three, and a curl as two steps.
+          let (on, off, step): (Double, Double, Double) =
+            switch underline {
+            case .dotted: (1, 2, 0)
+            case .dashed: (3, 2, 0)
+            default: (2, 0, 1.5)
+            }
+          var x = left
+          var high = false
+          while x < left + width {
+            let length = min(on * pixel, left + width - x)
+            let top = high ? y - step * pixel : y
+            row.children.append(rectangle(x, top, length, pixel, color))
+            x += (on + off) * pixel
+            if step > 0 { high.toggle() }
+          }
+        }
+      }
+      if style.strikethrough {
+        let y = ((cellHeight / 2) * currentScale).rounded() / currentScale
+        row.children.append(rectangle(left, y, width, pixel, style.foreground))
+      }
+    }
+
+    private func drawCursor(_ frame: TerminalFrame) {
+      cursorLayer.children.clear()
+      guard let cursor = frame.cursor else { return }
+      let left = Double(cursor.column) * cellWidth
+      let top = Double(cursor.row) * cellHeight
+      let width = Double(cursor.glyph?.width ?? 1) * cellWidth
+      let pixel = 1 / currentScale
+      if cursor.isHollow {
+        cursorLayer.children.append(rectangle(left, top, width, pixel, cursor.color))
+        cursorLayer.children.append(
+          rectangle(left, top + cellHeight - pixel, width, pixel, cursor.color))
+        cursorLayer.children.append(rectangle(left, top, pixel, cellHeight, cursor.color))
+        cursorLayer.children.append(
+          rectangle(left + width - pixel, top, pixel, cellHeight, cursor.color))
+        return
+      }
+      switch cursor.shape {
+      case .block:
+        cursorLayer.children.append(rectangle(left, top, width, cellHeight, cursor.color))
+        if let glyph = cursor.glyph, glyph.text != " " {
+          let block = textBlock(
+            glyph.text, style: TerminalCellStyle(foreground: frame.background),
+            color: frame.background)
+          block.width = width
+          block.textAlignment = .center
+          Canvas.setLeft(block, left)
+          Canvas.setTop(block, top)
+          cursorLayer.children.append(block)
+        }
+      case .underline:
+        cursorLayer.children.append(
+          rectangle(left, top + cellHeight - 2 * pixel, width, 2 * pixel, cursor.color))
+      case .bar:
+        cursorLayer.children.append(rectangle(left, top, 2 * pixel, cellHeight, cursor.color))
+      }
+    }
+
+    private func rectangle(
+      _ left: Double, _ top: Double, _ width: Double, _ height: Double, _ color: TerminalRGB
+    ) -> WinUI.Rectangle {
+      let shape = WinUI.Rectangle()
+      shape.width = max(0, width)
+      shape.height = max(0, height)
+      shape.fill = brush(color)
+      shape.isHitTestVisible = false
+      Canvas.setLeft(shape, left)
+      Canvas.setTop(shape, top)
+      return shape
+    }
+
+    private var brushes: [TerminalRGB: WinUI.SolidColorBrush] = [:]
+
+    private func brush(_ color: TerminalRGB) -> WinUI.SolidColorBrush {
+      if let brush = brushes[color] { return brush }
+      let brush = WinUI.SolidColorBrush(
+        UWP.Color(a: 255, r: color.red, g: color.green, b: color.blue))
+      brushes[color] = brush
+      return brush
+    }
+
+    private static func isPlainASCII(_ glyph: TerminalGlyph) -> Bool {
+      guard glyph.width == 1, glyph.text.utf8.count == 1, let byte = glyph.text.utf8.first else {
+        return false
+      }
+      return byte >= 0x20 && byte < 0x7F
+    }
+
+    // MARK: - Events
+
+    private func connectEvents() {
+      root.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.regrid() }
+      }
+      root.loaded.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          // Another monitor, or its scale changed: the cell follows.
+          self.root.xamlRoot?.changed.addHandler { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.measureCells() }
+          }
+          self.regrid()
+          if self.wantsFocus { self.focus() }
+        }
+      }
+      root.gotFocus.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          self?.screen.setFocused(true)
+          self?.setNeedsDisplay()
+        }
+      }
+      root.lostFocus.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.screen.setFocused(false)
+          // A key held as the focus left is never released here.
+          self.pressedKeys.removeAll()
+          self.pendingKey = nil
+          self.setNeedsDisplay()
+        }
+      }
+      root.keyDown.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          if self.keyDown(Int(args.key.rawValue), status: args.keyStatus) { args.handled = true }
+        }
+      }
+      root.keyUp.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          self.keyUp(Int(args.key.rawValue), status: args.keyStatus)
+        }
+      }
+      root.characterReceived.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          self.received(Self.unit(of: args))
+          args.handled = true
+        }
+      }
+      root.pointerPressed.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          self.pointerPressed(args)
+          args.handled = true
+        }
+      }
+      root.pointerMoved.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          self.pointerMoved(args)
+        }
+      }
+      root.pointerReleased.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          self.pointerReleased(args)
+          args.handled = true
+        }
+      }
+      root.pointerWheelChanged.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          self.wheel(args)
+          args.handled = true
+        }
+      }
+    }
+
+    // MARK: Keyboard
+
+    private var pressedKeys: Set<Int> = []
+    /// A key that types, between its `KeyDown` and the character Windows then sends for it.
+    private var pendingKey:
+      (key: TerminalKeyEvent.Key, modifiers: TerminalModifiers, isRepeat: Bool)?
+    /// A key already told to the program, whose control character Windows sends anyway.
+    private var swallowsControlCharacter = false
+    private var highSurrogate: UInt16?
+
+    private func keyDown(_ virtualKey: Int, status: UWP.CorePhysicalKeyStatus) -> Bool {
+      let modifiers = Self.currentModifiers()
+      let isRepeat = !pressedKeys.insert(virtualKey).inserted || status.wasKeyDown
+      pendingKey = nil
+      swallowsControlCharacter = false
+
+      // Copy and paste as Windows Terminal has them besides Ctrl+C and Ctrl+V, which stay the
+      // program's: with Shift, and Ctrl+Insert and Shift+Insert.
+      if modifiers == [.control, .shift], virtualKey == 0x43 {  // C
+        copySelection()
+        return true
+      }
+      if modifiers == [.control, .shift], virtualKey == 0x56 {  // V
+        pasteClipboard()
+        return true
+      }
+      if virtualKey == Int(VK_INSERT), modifiers == .shift {
+        pasteClipboard()
+        return true
+      }
+      if virtualKey == Int(VK_INSERT), modifiers == .control {
+        copySelection()
+        return true
+      }
+
+      if let key = Self.namedKey(virtualKey) {
+        let used = screen.key(TerminalKeyEvent(key: key, modifiers: modifiers, isRepeat: isRepeat))
+        setNeedsDisplay()
+        return used
+      }
+      guard let base = Self.character(of: virtualKey, scanCode: status.scanCode, withState: false)
+      else { return false }
+      let typed = Self.character(of: virtualKey, scanCode: status.scanCode, withState: true)
+      let typesText =
+        typed.map { $0.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F } } ?? false
+      if modifiers.contains(.control) || modifiers.contains(.alt), !typesText {
+        // Ctrl or Alt with a key that types nothing so: the keyboard protocol's, now.
+        swallowsControlCharacter = true
+        let used = screen.key(
+          TerminalKeyEvent(key: .character(base), modifiers: modifiers, isRepeat: isRepeat))
+        setNeedsDisplay()
+        return used
+      }
+      // The character follows, composed with a dead key or AltGr as the layout has it.
+      pendingKey = (.character(base), modifiers, isRepeat)
+      return false
+    }
+
+    private func keyUp(_ virtualKey: Int, status: UWP.CorePhysicalKeyStatus) {
+      pressedKeys.remove(virtualKey)
+      guard screen.terminal.keyboardEnhancementFlags.contains(.reportEvents) else { return }
+      let key: TerminalKeyEvent.Key
+      if let named = Self.namedKey(virtualKey) {
+        key = named
+      } else if let base = Self.character(
+        of: virtualKey, scanCode: status.scanCode, withState: false)
+      {
+        key = .character(base)
+      } else {
+        return
+      }
+      _ = screen.key(
+        TerminalKeyEvent(key: key, modifiers: Self.currentModifiers(), isRelease: true))
+    }
+
+    /// A UTF-16 unit Windows sends for what was typed: a key's, an input method's, or the emoji
+    /// panel's, a surrogate pair in two.
+    private func received(_ unit: UInt16) {
+      if UTF16.isLeadSurrogate(unit) {
+        highSurrogate = unit
+        return
+      }
+      var units = [unit]
+      if UTF16.isTrailSurrogate(unit) {
+        guard let high = highSurrogate else { return }
+        units = [high, unit]
+      }
+      highSurrogate = nil
+      let text = String(decoding: units, as: UTF16.self)
+      let isControl = units.count == 1 && (unit < 0x20 || unit == 0x7F)
+      if isControl {
+        // Enter, Tab, Backspace, Escape and Ctrl's letters went with their key.
+        swallowsControlCharacter = false
+        return
+      }
+      if let pending = pendingKey {
+        pendingKey = nil
+        var modifiers = pending.modifiers
+        // AltGr is Ctrl and Alt on Windows: what it types is text.
+        if modifiers.isSuperset(of: [.control, .alt]) { modifiers.subtract([.control, .alt]) }
+        _ = screen.key(
+          TerminalKeyEvent(
+            key: pending.key, modifiers: modifiers, text: text, isRepeat: pending.isRepeat))
+      } else {
+        // An input method's or the emoji panel's text, no key of its own.
+        screen.insert(text: text)
+      }
+      setNeedsDisplay()
+    }
+
+    /// The character's unit as Windows sent it. Read from the interface itself: its Swift
+    /// binding makes a `Character` of each unit, and fails on half of a surrogate pair.
+    private static func unit(of args: WinUI.CharacterReceivedRoutedEventArgs) -> UInt16 {
+      let abi:
+        UnsafeMutablePointer<
+          __x_ABI_CMicrosoft_CUI_CXaml_CInput_CICharacterReceivedRoutedEventArgs
+        >? =
+          args._getABI()
+      guard let abi else { return 0 }
+      var value: WCHAR = 0
+      _ = abi.pointee.lpVtbl.pointee.get_Character(abi, &value)
+      return value
+    }
+
+    private static func currentModifiers() -> TerminalModifiers {
+      func isDown(_ key: Int32) -> Bool { GetKeyState(key) < 0 }
+      var modifiers: TerminalModifiers = []
+      if isDown(VK_SHIFT) { modifiers.insert(.shift) }
+      if isDown(VK_CONTROL) { modifiers.insert(.control) }
+      if isDown(VK_MENU) { modifiers.insert(.alt) }
+      if isDown(VK_LWIN) || isDown(VK_RWIN) { modifiers.insert(.super) }
+      return modifiers
+    }
+
+    /// The character a key types on the layout: unmodified, or with the keys held now. Asked
+    /// without changing the keyboard's state, so that a dead key still composes.
+    private static func character(of virtualKey: Int, scanCode: UInt32, withState: Bool)
+      -> Character?
+    {
+      var state = [UInt8](repeating: 0, count: 256)
+      if withState { _ = GetKeyboardState(&state) }
+      var buffer = [WCHAR](repeating: 0, count: 8)
+      // 4: leave the keyboard's state as it is (Windows 10 1607).
+      let count = ToUnicodeEx(
+        UINT(virtualKey), scanCode, state, &buffer, Int32(buffer.count), 4, GetKeyboardLayout(0))
+      guard count > 0 else { return nil }
+      let text = String(decoding: buffer[0..<Int(count)], as: UTF16.self)
+      guard let character = text.first, text.count == 1 else { return nil }
+      if !withState, character.isLetter { return Character(character.lowercased()) }
+      return character
+    }
+
+    /// The keys that type nothing, by their virtual-key code.
+    static func namedKey(_ virtualKey: Int) -> TerminalKeyEvent.Key? {
+      switch virtualKey {
+      case Int(VK_ESCAPE): .escape
+      case Int(VK_RETURN): .enter
+      case Int(VK_TAB): .tab
+      case Int(VK_BACK): .backspace
+      case Int(VK_INSERT): .insert
+      case Int(VK_DELETE): .delete
+      case Int(VK_UP): .up
+      case Int(VK_DOWN): .down
+      case Int(VK_LEFT): .left
+      case Int(VK_RIGHT): .right
+      case Int(VK_HOME): .home
+      case Int(VK_END): .end
+      case Int(VK_PRIOR): .pageUp
+      case Int(VK_NEXT): .pageDown
+      case Int(VK_F1)...Int(VK_F24): .function(virtualKey - Int(VK_F1) + 1)
+      case Int(VK_SHIFT), Int(VK_LSHIFT), Int(VK_RSHIFT): .modifier(.shift)
+      case Int(VK_CONTROL), Int(VK_LCONTROL), Int(VK_RCONTROL): .modifier(.control)
+      case Int(VK_MENU), Int(VK_LMENU), Int(VK_RMENU): .modifier(.alt)
+      case Int(VK_LWIN), Int(VK_RWIN): .modifier(.super)
+      default: nil
+      }
+    }
+
+    // MARK: Mouse
+
+    private var buttonDown = false
+    private var clickCount = 1
+    private var lastPress: (time: UInt64, cell: Position)?
+    private var lastPointer = (x: 0.0, y: 0.0)
+    private var wheelRemainder = 0.0
+
+    private func pointerPressed(_ args: WinUI.PointerRoutedEventArgs) {
+      guard let point = try? args.getCurrentPoint(root), let properties = point.properties else {
+        return
+      }
+      focus()
+      _ = try? root.capturePointer(args.pointer)
+      linkClicks.pointerDown()
+      buttonDown = true
+      let x = Double(point.position.x)
+      let y = Double(point.position.y)
+      let at = cell(atX: x, y: y)
+      // The clicks of a double or triple one: within the system's interval, on the same cell.
+      let now = GetTickCount64()
+      if let last = lastPress, now - last.time <= UInt64(GetDoubleClickTime()),
+        last.cell == at
+      {
+        clickCount = clickCount % 3 + 1
+      } else {
+        clickCount = 1
+      }
+      lastPress = (now, at)
+      let button: TerminalMouseButton =
+        properties.isRightButtonPressed
+        ? .right : properties.isMiddleButtonPressed ? .middle : .left
+      screen.pointerDown(
+        at: at, pixel: (Int(x), Int(y)), button: button,
+        modifiers: Self.modifiers(args.keyModifiers), clickCount: clickCount)
+      setNeedsDisplay()
+    }
+
+    private func pointerReleased(_ args: WinUI.PointerRoutedEventArgs) {
+      guard let point = try? args.getCurrentPoint(root) else { return }
+      try? root.releasePointerCapture(args.pointer)
+      buttonDown = false
+      let x = Double(point.position.x)
+      let y = Double(point.position.y)
+      let kind = point.properties?.pointerUpdateKind
+      let button: TerminalMouseButton =
+        kind == .rightButtonReleased ? .right : kind == .middleButtonReleased ? .middle : .left
+      let outcome = screen.pointerUp(
+        at: cell(atX: x, y: y), pixel: (Int(x), Int(y)), button: button,
+        modifiers: Self.modifiers(args.keyModifiers))
+      if case .link(let url, let opensAtOnce) = outcome {
+        linkClicks.linkClicked(clickCount: clickCount, command: opensAtOnce) {
+          Self.open(url)
+        }
+      }
+      setNeedsDisplay()
+    }
+
+    private func pointerMoved(_ args: WinUI.PointerRoutedEventArgs) {
+      guard let point = try? args.getCurrentPoint(root) else { return }
+      let x = Double(point.position.x)
+      let y = Double(point.position.y)
+      lastPointer = (x, y)
+      let modifiers = Self.modifiers(args.keyModifiers)
+      if buttonDown {
+        screen.pointerDragged(
+          to: cell(atX: x, y: y, clampsRows: false), pixel: (Int(x), Int(y)), modifiers: modifiers)
+      } else {
+        screen.pointerMoved(to: cell(atX: x, y: y), pixel: (Int(x), Int(y)), modifiers: modifiers)
+      }
+      setNeedsDisplay()
+    }
+
+    private func wheel(_ args: WinUI.PointerRoutedEventArgs) {
+      guard let point = try? args.getCurrentPoint(root), let properties = point.properties,
+        !properties.isHorizontalMouseWheel
+      else { return }
+      // 120 a notch, three lines as Windows scrolls them; a touchpad sends parts of a notch.
+      wheelRemainder -= Double(properties.mouseWheelDelta) / 120 * 3
+      let lines = Int(wheelRemainder.rounded(.towardZero))
+      guard lines != 0 else { return }
+      wheelRemainder -= Double(lines)
+      screen.wheel(
+        lines: lines, at: cell(atX: Double(point.position.x), y: Double(point.position.y)),
+        modifiers: Self.modifiers(args.keyModifiers))
+      setNeedsDisplay()
+    }
+
+    private static func modifiers(_ keys: UWP.VirtualKeyModifiers) -> TerminalModifiers {
+      var modifiers: TerminalModifiers = []
+      let raw = keys.rawValue
+      if raw & 1 != 0 { modifiers.insert(.control) }
+      if raw & 2 != 0 { modifiers.insert(.alt) }
+      if raw & 4 != 0 { modifiers.insert(.shift) }
+      if raw & 8 != 0 { modifiers.insert(.super) }
+      return modifiers
+    }
+
+    // MARK: Clipboard and links
+
+    private func copySelection() {
+      guard let text = screen.selectedText, !text.isEmpty else { return }
+      Self.setClipboard(text)
+    }
+
+    private func pasteClipboard() {
+      guard let text = Self.clipboardText() else { return }
+      screen.paste(text)
+      setNeedsDisplay()
+    }
+
+    private static let unicodeText = UINT(13)  // CF_UNICODETEXT
+
+    private static func setClipboard(_ text: String) {
+      guard OpenClipboard(nil) else { return }
+      defer { CloseClipboard() }
+      EmptyClipboard()
+      let units = Array(text.utf16) + [0]
+      let bytes = units.count * MemoryLayout<UInt16>.size
+      guard let memory = GlobalAlloc(UINT(GMEM_MOVEABLE), SIZE_T(bytes)) else { return }
+      guard let destination = GlobalLock(memory) else {
+        GlobalFree(memory)
+        return
+      }
+      units.withUnsafeBytes { buffer in
+        if let source = buffer.baseAddress {
+          destination.copyMemory(from: source, byteCount: bytes)
+        }
+      }
+      GlobalUnlock(memory)
+      if SetClipboardData(unicodeText, memory) == nil { GlobalFree(memory) }
+    }
+
+    private static func clipboardText() -> String? {
+      guard OpenClipboard(nil) else { return nil }
+      defer { CloseClipboard() }
+      guard let memory = GetClipboardData(unicodeText), let source = GlobalLock(memory) else {
+        return nil
+      }
+      defer { GlobalUnlock(memory) }
+      return String(decodingCString: source.assumingMemoryBound(to: UInt16.self), as: UTF16.self)
+    }
+
+    private static func open(_ url: String) {
+      _ = url.withCString(encodedAs: UTF16.self) { target in
+        "open".withCString(encodedAs: UTF16.self) { verb in
+          ShellExecuteW(nil, verb, target, nil, nil, SW_SHOWNORMAL)
+        }
+      }
+    }
+  }
+#endif

@@ -1306,3 +1306,41 @@ module first, then the Linux view, then the Windows one.
 - **Not done here:** the text a screen reader reads — GTK's `GtkAccessibleText` is an interface a
   widget class implements in C — so the view is a labelled terminal with no text yet; the cursor
   does not blink.
+
+### The Windows view
+
+`WindowsTerminalView` (`App/VibeManagerWindows/Sources/Polyvibe/Terminal`) is the proof window's
+Terminal panel on Windows, as `LinuxTerminalView` is on Linux; both share the session and the
+pacing of the output (`TerminalPanelModel`), the measures of the proof (`ProofTerminal`) and the
+box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
+
+- **Drawing: XAML elements, not Win2D nor Direct2D.** The ticket asked for Win2D or Direct2D. The
+  bindings SwiftCrossUI builds on (swift-winui 0.2.2) have neither Win2D nor a `SwapChainPanel`:
+  Direct2D would mean a Direct3D device, a swap chain and the panel's native interface, all in COM
+  by hand from Swift. XAML's own text is DirectWrite's, composed by the same compositor as the
+  rest of the window. Each row is a canvas of text blocks and rectangles, rebuilt only when its
+  runs change: plain ASCII side by side is one text block, spaced to the cell's pitch
+  (`CharacterSpacing`); any other glyph is a block of its own, centred in its cells; box
+  characters, underlines and the cursor are rectangles. The cell is a whole number of the screen's
+  pixels at its scale (`XamlRoot.RasterizationScale`), so that rows and columns meet without seams
+  at 125 % and 150 %; another monitor, or another scale, measures it again. At most a frame every
+  16 ms.
+- **Font:** Cascadia Mono, Consolas where it is missing, at 14 device-independent pixels.
+- **Theme:** SwiftCrossUI's colour scheme, which follows Windows' theme for applications.
+- **Keys:** the virtual key, for what types nothing (`TerminalKeyEvent`'s named keys, the
+  modifiers alone); the character Windows then sends, for what types (dead keys and AltGr composed
+  by the layout); Ctrl or Alt with a key that types nothing so goes at once, with the key's
+  unmodified character on the layout (`ToUnicodeEx`, without changing the keyboard's state). The
+  text of an input method or of the emoji panel, which comes with no key of its own, is inserted.
+  The character is read from its COM interface: swift-winui makes a Swift `Character` of each
+  UTF-16 unit, and fails on half of a surrogate pair. Copy and paste as Windows Terminal has them
+  besides Ctrl+C and Ctrl+V, which stay the program's: with Shift, and Ctrl+Insert, Shift+Insert.
+- **Mouse:** as on Linux, with the system's double-click interval (`GetDoubleClickTime`) and three
+  lines a notch. The clipboard is Win32's, read and written at once, with no asynchronous
+  operation for WinUI's loop to complete.
+- **Main loop:** as on Linux, nothing waits on a `Task` of the main actor: the window's
+  `DispatcherQueue` runs the output's slices, the frames and the link's wait (timers of the queue).
+- **Shell:** Windows PowerShell, as Windows' own terminal opens it, without its banner, in the
+  user's folder.
+- **Accessibility:** the text blocks are UI Automation's text elements, which Narrator reads; the
+  terminal is labelled. Not `TerminalAccessibleText`'s whole lines yet.
