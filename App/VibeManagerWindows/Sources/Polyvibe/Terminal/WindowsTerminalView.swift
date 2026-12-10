@@ -32,7 +32,7 @@
     private let linkClicks = TerminalLinkClicks()
     /// The cursor's blinking, at Windows' caret rhythm: the cursor's layer shown or hidden alone.
     let blink = TerminalCursorBlink()
-    /// Changes of the cursor's phase shown.
+    /// Changes of the cursor's phase: shown or hidden, a restart's showing included.
     private(set) var blinkPhases = 0
     private let font = WinUI.FontFamily("Cascadia Mono, Consolas")
     private let fontSize = 14.0
@@ -410,6 +410,29 @@
 
     private var watchesXamlRoot = false
 
+    /// Whether XAML's focus is in the view. XAML keeps it when the window goes to the background,
+    /// and says nothing then: the view holds the keyboard only while its window is the active one
+    /// too, as the Mac's holds it only in the key window (#744).
+    private var hasXamlFocus = false
+    private var isWatchingActivation = false
+
+    /// The focus told to the screen — its cursor hollow and steady without it —, and, while XAML's
+    /// is in the view, the window's activation looked at twice a second.
+    private func followActivation() {
+      let focused = hasXamlFocus && GetActiveWindow() != nil
+      if focused != screen.isFocused {
+        screen.setFocused(focused)
+        setNeedsDisplay()
+      }
+      guard hasXamlFocus, !isWatchingActivation else { return }
+      isWatchingActivation = true
+      NativeHooks.afterDelay(seconds: 0.5) { [weak self] in
+        guard let self else { return }
+        self.isWatchingActivation = false
+        self.followActivation()
+      }
+    }
+
     private func connectEvents() {
       root.sizeChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.regrid() }
@@ -431,8 +454,9 @@
       }
       root.gotFocus.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
-          self?.screen.setFocused(true)
-          self?.setNeedsDisplay()
+          guard let self else { return }
+          self.hasXamlFocus = true
+          self.followActivation()
         }
       }
       // XAML's keyboard navigation takes Tab and the arrows before any key event reaches the
@@ -457,7 +481,8 @@
       root.lostFocus.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
           guard let self else { return }
-          self.screen.setFocused(false)
+          self.hasXamlFocus = false
+          self.followActivation()
           // A key held as the focus left is never released here.
           self.pressedKeys.removeAll()
           self.pendingKey = nil

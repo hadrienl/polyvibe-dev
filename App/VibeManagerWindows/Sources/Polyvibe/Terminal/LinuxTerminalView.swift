@@ -38,13 +38,15 @@
     private let linkClicks = TerminalLinkClicks()
     /// The cursor's blinking, at GTK's rhythm (#744).
     let blink = TerminalCursorBlink()
-    /// Changes of the cursor's phase drawn, and the slowest of them, in seconds.
+    /// Changes of the cursor's phase, as Windows counts them, and the slowest drawing of one
+    /// alone, in seconds.
     private(set) var blinkPhases = 0
     private(set) var slowestBlinkDraw = 0.0
     /// The screen drawn last without its cursor, as Cairo's commands, and its frame: a change of
     /// the cursor's phase replays it and draws the cursor alone, without reading the screen nor
     /// shaping its text again. GTK draws a drawing area whole, so this is what a phase costs.
-    private var drawn: (surface: OpaquePointer, frame: TerminalFrame, width: Int32, height: Int32)?
+    private var drawn:
+      (surface: OpaquePointer, frame: TerminalFrame, width: Int32, height: Int32, scale: Double)?
     /// Whether the next drawing is only the cursor's phase changing; GTK draws the area on its
     /// own too — a new size, a new style —, and those draw it whole.
     private var drawsPhaseOnly = false
@@ -75,13 +77,19 @@
           timeout: Self.intSetting(widget, "gtk-cursor-blink-timeout") ?? 10)
       }
       blink.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
-      blink.onChange = { [weak self] _ in self?.blinkPhaseChanged() }
+      blink.onChange = { [weak self] _ in
+        self?.blinkPhases += 1
+        self?.blinkPhaseChanged()
+      }
       model.requestDraw = { [weak self] in self?.setNeedsDisplay() }
       connectSignals()
     }
 
     func setNeedsDisplay() {
       drawsWhole = true
+      // What the view holds changed — what the input method composes, its focus —, not only the
+      // screen: a phase asked for before is drawn with the rest.
+      drawsPhaseOnly = false
       gtk_widget_queue_draw(area.widgetPointer)
     }
 
@@ -166,25 +174,30 @@
       drawsWhole = false
       isDrawing = true
       defer { isDrawing = false }
-      if phaseOnly, !screen.needsDisplay, let drawn, drawn.width == width, drawn.height == height {
+      // A new scale or theme, which GTK draws on its own, changes the screen: drawn whole.
+      measureCells()
+      followTheme()
+      if phaseOnly, !screen.needsDisplay, let drawn, drawn.width == width, drawn.height == height,
+        drawn.scale == currentScale
+      {
         cairo_set_source_surface(cairo, drawn.surface, 0, 0)
         cairo_paint(cairo)
         drawCursor(of: drawn.frame, on: cairo)
-        blinkPhases += 1
         slowestBlinkDraw = max(slowestBlinkDraw, (ContinuousClock.now - began).seconds)
         return
       }
-      measureCells()
-      followTheme()
       let frame = screen.frame()
       var bounds = cairo_rectangle_t(x: 0, y: 0, width: Double(width), height: Double(height))
-      guard let surface = cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &bounds),
-        let content = cairo_create(surface)
+      guard let surface = cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &bounds)
       else { return }
+      guard let content = cairo_create(surface) else {
+        cairo_surface_destroy(surface)
+        return
+      }
       drawScreen(frame, on: content)
       cairo_destroy(content)
       if let previous = drawn { cairo_surface_destroy(previous.surface) }
-      drawn = (surface, frame, width, height)
+      drawn = (surface, frame, width, height, currentScale)
       cairo_set_source_surface(cairo, surface, 0, 0)
       cairo_paint(cairo)
       // What the input method composes stands where the cursor is: no cursor then.
@@ -486,6 +499,11 @@
 
       GtkSignals.onIntInt(raw, "resize") { [unowned self] width, height in
         resized(width: width, height: height)
+      }
+      // The recorded screen goes with the widget's window, as the terminal's panel closes.
+      GtkSignals.onVoid(raw, "unrealize") { [unowned self] in
+        if let drawn { cairo_surface_destroy(drawn.surface) }
+        drawn = nil
       }
 
       keyController = keys

@@ -1387,3 +1387,9 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   last, without its cursor, as Cairo's recorded commands, and a change of phase replays them and
   draws the cursor alone — no frame read from the emulator, no text shaped. The proof's measures
   count the phases and the slowest of those drawings.
+  Measured on the runners: the Linux flood went from 15.1 to 14.6 MiB/s (each full frame is
+  recorded, then replayed), Windows' is unchanged (0.49 MiB/s).
+- **The window in the background:** the Mac's view holds the keyboard only in the key window.
+  GTK 4 tells the view's focus controller when its window loses activation; XAML keeps its focus
+  and says nothing, so the Windows view looks at `GetActiveWindow` twice a second while XAML's
+  focus is in it: in an inactive window the cursor is hollow and steady, as on the Mac.

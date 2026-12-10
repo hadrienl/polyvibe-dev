@@ -12,7 +12,7 @@ struct TerminalCursorBlinkTests {
     var waits: [(Duration, @MainActor () -> Void)] = []
     var changes: [Bool] = []
 
-    /// Runs the wait planned last, the clock moved by its delay.
+    /// Runs the oldest wait planned, the clock moved by its delay.
     @MainActor
     func fire() {
       guard !waits.isEmpty else { return }
