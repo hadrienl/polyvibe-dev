@@ -10,7 +10,7 @@
 /// it. ⌘-click, which cannot be the start of a double click that selects, opens at once; Ctrl-click
 /// on Windows and Linux, as their terminals have it (#503).
 @MainActor
-package final class TerminalLinkClicks {
+public final class TerminalLinkClicks {
   package enum Decision: Equatable {
     case open
     case wait
@@ -24,9 +24,16 @@ package final class TerminalLinkClicks {
 
   /// Read at each click: the user can change it in System Settings while the app runs. Windows and
   /// Linux views set the system's own (`GetDoubleClickTime`, `gtk-double-click-time`).
-  package var interval: () -> Duration = { TerminalLinkClicks.systemInterval() }
+  public var interval: () -> Duration = { TerminalLinkClicks.systemInterval() }
+  /// Runs work after a delay on the main thread, for a view whose main loop does not run the main
+  /// actor's tasks — GTK's on Linux, which never drains Dispatch's main queue (#503). Nil: a task.
+  public var schedule: ((Duration, @escaping @MainActor () -> Void) -> Void)?
+
   private let sleep: @Sendable (Duration) async throws -> Void
   private var pending: Task<Void, Never>?
+  /// The scheduled wait's number, when `schedule` runs it: a later press or click outdates it.
+  private var scheduled: Int?
+  private var generation = 0
 
   #if canImport(AppKit)
     package static func systemInterval() -> Duration { .seconds(NSEvent.doubleClickInterval) }
@@ -35,15 +42,19 @@ package final class TerminalLinkClicks {
     package static func systemInterval() -> Duration { .milliseconds(500) }
   #endif
 
+  public convenience init() {
+    self.init(sleep: { try await Task.sleep(for: $0) })
+  }
+
   package init(
-    sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    sleep: @escaping @Sendable (Duration) async throws -> Void
   ) {
     self.sleep = sleep
   }
 
-  package var isWaiting: Bool { pending != nil }
+  package var isWaiting: Bool { pending != nil || scheduled != nil }
 
-  package func linkClicked(
+  public func linkClicked(
     clickCount: Int, command: Bool, open: @escaping @MainActor @Sendable () -> Void
   ) {
     cancel()
@@ -54,6 +65,17 @@ package final class TerminalLinkClicks {
       break
     case .wait:
       let delay = interval()
+      if let schedule {
+        generation += 1
+        let number = generation
+        scheduled = number
+        schedule(delay) { [weak self] in
+          guard let self, self.scheduled == number else { return }
+          self.scheduled = nil
+          open()
+        }
+        return
+      }
       pending = Task { [weak self, sleep] in
         do { try await sleep(delay) } catch { return }
         guard !Task.isCancelled else { return }
@@ -64,12 +86,13 @@ package final class TerminalLinkClicks {
   }
 
   /// A press: the start of a double click, or of anything else, and not the click that waited.
-  package func pointerDown() {
+  public func pointerDown() {
     cancel()
   }
 
   private func cancel() {
     pending?.cancel()
     pending = nil
+    scheduled = nil
   }
 }

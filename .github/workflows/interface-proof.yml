@@ -81,12 +81,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # GTK 4 to build against; Xvfb, Weston and ImageMagick to launch and screenshot the window;
-      # the accessibility bus and its Python bindings to walk it as Orca would.
+      # the accessibility bus and its Python bindings to walk it as Orca would. For the terminal
+      # (#503): CJK and emoji fonts, sway and grim for Wayland's fractional scale, vim and htop.
       - name: System packages
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
-            at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme
+            at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
+            fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
@@ -119,6 +121,11 @@ jobs:
       - name: Launch failed
         if: steps.proof.outcome == 'failure'
         run: echo "::warning title=Interface proof (Linux)::The proof window did not run to its end on the runner; see the step's log and the proof-linux artifact (#491)."
+      # The terminal of the Terminal panel (#503): its screenshots and measures, and checks that
+      # fail the job — the screen's text, the scale, a hundred mebibytes read without a pause of a
+      # second.
+      - name: Terminal
+        run: Scripts/ci/interface-proof-linux-terminal.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/terminal"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

@@ -96,6 +96,8 @@ enum ProofLayout {
   static let windowHeight = 760
   static let sidebarWidth = 280
   static let panelWidth = 300
+  /// 80 columns of an 11-point monospace font and the panel's margins (#503).
+  static let terminalPanelWidth = 720
 
   /// The size the window opens at: the Mac's, made smaller where the screen's work area is. Asked
   /// for a window larger than the screen, Windows makes it smaller and SwiftCrossUI lays the window

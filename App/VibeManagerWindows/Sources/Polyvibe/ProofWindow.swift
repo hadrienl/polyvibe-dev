@@ -110,7 +110,7 @@ private struct ProofDetail: View {
         if let panel {
           Divider()
           PanelView(panel: panel) { setPanel(nil) }
-            .frame(width: Double(ProofLayout.panelWidth))
+            .frame(width: Double(panel.width))
         }
       }
       Divider()
@@ -120,6 +120,7 @@ private struct ProofDetail: View {
     .onAppear {
       ProofRun.shared.addSession = { addSession() }
       ProofRun.shared.toggleTerminal = { setPanel(panel == .terminal ? nil : .terminal) }
+      if ProofPanel.terminalOpensAtLaunch { setPanel(.terminal) }
     }
     .inspect(.afterUpdate) { _ in
       ProofRun.shared.committed(.sessionChange)
@@ -259,7 +260,8 @@ private struct MeasuresLine: View {
   }
 }
 
-/// The Terminal or Browser panel: the proof has neither, and says so.
+/// The Terminal or Browser panel. The terminal is a shell on Linux (#503); the proof has no
+/// browser, nor yet a terminal on Windows, and says so.
 private struct PanelView: View {
   let panel: ProofPanel
   let close: () -> Void
@@ -271,8 +273,17 @@ private struct PanelView: View {
         Spacer()
         Button("Fermer") { close() }
       }
-      Text(panel.explanation).foregroundColor(.gray)
-      Spacer()
+      #if os(Linux)
+        if panel == .terminal {
+          TerminalPanelContent()
+        } else {
+          Text(panel.explanation).foregroundColor(.gray)
+          Spacer()
+        }
+      #else
+        Text(panel.explanation).foregroundColor(.gray)
+        Spacer()
+      #endif
     }
     .padding(16)
   }
