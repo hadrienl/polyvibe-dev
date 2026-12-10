@@ -133,12 +133,13 @@
     private var drawScheduled = false
     private var lastDraw: ContinuousClock.Instant?
 
-    /// A frame at most every 16 ms: output in a flood changes the screen far more often.
+    /// A frame at most every 16 ms, or every 50 ms while output waits to be read: a flood changes
+    /// the screen far more often, and each frame is laid out again by XAML on this thread.
     func setNeedsDisplay() {
       guard !drawScheduled else { return }
       drawScheduled = true
       let since = lastDraw.map { (ContinuousClock.now - $0).seconds } ?? 1
-      let wait = max(0, 0.016 - since)
+      let wait = max(0, (model.isBehind ? 0.05 : 0.016) - since)
       if wait > 0 {
         NativeHooks.afterDelay(seconds: wait) { [weak self] in self?.draw() }
       } else {
@@ -410,13 +411,14 @@
           self.setNeedsDisplay()
         }
       }
-      root.keyDown.addHandler { [weak self] _, args in
+      // Before XAML's focus navigation, which would take Tab and the arrows away from the shell.
+      root.previewKeyDown.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
           guard let self, let args else { return }
           if self.keyDown(Int(args.key.rawValue), status: args.keyStatus) { args.handled = true }
         }
       }
-      root.keyUp.addHandler { [weak self] _, args in
+      root.previewKeyUp.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
           guard let self, let args else { return }
           self.keyUp(Int(args.key.rawValue), status: args.keyStatus)

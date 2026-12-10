@@ -36,6 +36,9 @@
     private let inbox = Inbox()
     private var pending: [UInt8] = []
     private var pendingStart = 0
+
+    /// Whether output received is still waiting to reach the screen.
+    var isBehind: Bool { pendingStart < pending.count }
     private var draining = false
     private let commands: AsyncStream<Command>.Continuation
     private let commandStream: AsyncStream<Command>
