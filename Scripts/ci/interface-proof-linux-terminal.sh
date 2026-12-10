@@ -87,7 +87,7 @@ run x11-vim x11_shot "vim -u NONE -c 'syntax on' $script_folder/interface-proof-
   DISPLAY=:99 GDK_BACKEND=x11 && check x11-vim '"interface-proof-linux-terminal.sh" in screen'
 run x11-htop x11_shot "htop" 4 DISPLAY=:99 GDK_BACKEND=x11 && check x11-htop '"PID USER" in screen'
 flood="$output/flood.txt"
-python3 "$script_folder/terminal-flood.py" 104857600 "$flood"
+python3 "$script_folder/terminal-flood.py" 104857600 >"$flood"
 run x11-flood x11_shot "clear; cat $flood; echo POLYVIBE-END-\$(echo OK)" 600 \
   DISPLAY=:99 GDK_BACKEND=x11 &&
   check x11-flood 'm["reason"] == "marker"' 'm["floodBytes"] >= 104857600' \
