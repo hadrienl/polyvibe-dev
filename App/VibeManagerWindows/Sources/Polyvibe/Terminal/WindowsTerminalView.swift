@@ -555,9 +555,11 @@
           base = Character(scalar)
         }
         swallowsCharacter = true
+        var text: String?
+        if altAlone, typesText, let typed { text = String(typed) }
         let used = screen.key(
           TerminalKeyEvent(
-            key: .character(base), modifiers: modifiers, text: altAlone && typesText ? typed : nil,
+            key: .character(base), modifiers: modifiers, text: text,
             isRepeat: isRepeat))
         setNeedsDisplay()
         return used
