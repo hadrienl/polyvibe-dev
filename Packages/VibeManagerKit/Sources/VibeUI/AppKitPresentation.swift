@@ -105,6 +105,27 @@ extension AvatarAnimator {
   }
 }
 
+extension NotesModel {
+  convenience init(
+    store: any SessionNotesStore = NoSessionNotes(),
+    fileLocation: (@Sendable (SessionID) -> URL)? = nil,
+    timing: NotesSaveTiming = NotesSaveTiming(),
+    sleep: @escaping NotesSleep = { try await Task.sleep(for: $0) },
+    now: @escaping @MainActor () -> Date = { Date() },
+    opener: (any FileOpening)? = nil
+  ) {
+    self.init(
+      store: store, fileLocation: fileLocation, timing: timing, sleep: sleep, now: now,
+      opener: opener, makeContent: { AppKitNotesText() },
+      isOptionKeyDown: { NSEvent.modifierFlags.contains(.option) },
+      showInFileManager: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
+      copy: { string in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(string, forType: .string)
+      })
+  }
+}
+
 /// Tells the recorder when the Mac sleeps and wakes: the time between is not running time.
 private final class SleepObserver: @unchecked Sendable {
   private var tokens: [NSObjectProtocol] = []

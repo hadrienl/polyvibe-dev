@@ -950,6 +950,16 @@ jobs of both workflows. The Mac's views use the same models as before.
   the speaker in the model. Two calls of Darwin's Foundation stay the Mac's: a duration said as a
   `Measurement` (Windows and Linux say it with `Duration`), and the access to a file chosen in the
   sandbox (none to open there).
+- **Fifth group:** the notes — `NotesModel` with its documents and the ticket lines it inserts
+  (`NotesDocument+TicketLines`) — and the ticket titles (`TicketTitlesModel`). A document's text
+  is a port, `NotesText`: on the Mac the editor's `NSTextStorage` (`AppKitNotesText`), in the
+  notes' style, with their links found by `NSDataDetector` where they are shown; `VibeUI` still
+  names it `storage` for the editor and the tests. `FileOpening`, the opening of what a note links
+  to, is the ticket's `SystemOpening`: its protocol joins the model, `NSWorkspace`'s opener stays
+  in `VibeUI`. The clipboard (the ticket's `Clipboard`, one call here), the ⌥ key read at a click
+  and the Finder shown when no opener was given are parameters of the initialiser, as in the
+  second group. The undo history (`UndoManager`, absent from the Foundation of Windows and Linux)
+  stays the Mac's: the editors there will bring theirs.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
   `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
@@ -957,8 +967,8 @@ jobs of both workflows. The Mac's views use the same models as before.
   (`ConversationWorkspace`, `ConversationModel` and the types of `VibeConversationUI` it uses);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
-  (agent activity), a text storage (notes), and SwiftUI's `Color` (task status, moments). Each
-  takes a port, or leaves its AppKit to the view, in the group that moves it.
+  (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves
+  its AppKit to the view, in the group that moves it.
 
 ## Terminal session (#501)
 

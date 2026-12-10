@@ -5,6 +5,7 @@ import VibeApplication
 import VibeDomain
 import VibeLocalizationTesting
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// Sleeps that only end when the test says so, so the timing is tested without waiting for it.

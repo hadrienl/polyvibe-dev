@@ -4,6 +4,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// A web view that answers what the test says, when the test says so.
