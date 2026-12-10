@@ -401,6 +401,21 @@
           self?.setNeedsDisplay()
         }
       }
+      // XAML's keyboard navigation takes Tab and the arrows before any key event reaches the
+      // view: the focus stays, and the key goes to the program, as in every terminal.
+      root.losingFocus.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args, args.focusState == .keyboard,
+            let key = Self.navigationKey(args.direction)
+          else { return }
+          args.cancel = true
+          args.handled = true
+          var modifiers = Self.currentModifiers()
+          if args.direction == .previous { modifiers.insert(.shift) }
+          _ = self.screen.key(TerminalKeyEvent(key: key, modifiers: modifiers))
+          self.setNeedsDisplay()
+        }
+      }
       root.lostFocus.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
           guard let self else { return }
@@ -610,6 +625,20 @@
       guard let character = text.first, text.count == 1 else { return nil }
       if !withState, character.isLetter { return Character(character.lowercased()) }
       return character
+    }
+
+    /// The key behind a move of XAML's keyboard navigation.
+    private static func navigationKey(_ direction: WinUI.FocusNavigationDirection)
+      -> TerminalKeyEvent.Key?
+    {
+      switch direction {
+      case .next, .previous: .tab
+      case .up: .up
+      case .down: .down
+      case .left: .left
+      case .right: .right
+      default: nil
+      }
     }
 
     /// The keys that type nothing, by their virtual-key code.
