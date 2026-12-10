@@ -294,7 +294,7 @@
 
     /// What the installer's task hands back to the waiting start, once, before it signals.
     private final class InstallerOutcome: @unchecked Sendable {
-      var result: Result<BoundedProcessResult, Error>?
+      var result: Result<BoundedProcessResult, Swift.Error>?
     }
 
     /// The window's client area, in pixels, which are points at 100 %.
