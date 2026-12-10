@@ -977,11 +977,19 @@ jobs of both workflows. The Mac's views use the same models as before.
   day and of time zone the Mac posts; Windows and Linux will have to post them (#493).
   `ConversationWorkspace` waits for the themes (`ConversationThemesModel`, SwiftUI and the fonts
   of AppKit).
+- **Seventh group:** the conversations' workspace and their themes — `ConversationWorkspace`, out
+  of `VibeUI`, and `ConversationThemesModel`, out of `VibeConversationUI`. The themes ask the
+  platform whether a font family is installed and say that families were activated, and
+  announce to VoiceOver, through closures; the workspace is given how to make a session's model
+  (whose bookmarks are measured as their text is drawn) and how to release the Markdown parsed.
+  Why a theme file was refused, said by the workshop's view, becomes the model's
+  (`ConversationThemesModel.reason`), its strings with it. `VibeConversationUI` gives the Mac's
+  closures through convenience initialisers that keep the former ones
+  (`ConversationPresentation.swift`).
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel` reaches the terminal panes (`TerminalPaneModel`, whose only AppKit is
   `NSSound.beep()`, and SwiftTerm's screen reading in `TerminalText`), the web view
-  (`BrowserWorkspace`, WebKit), the launcher (`SessionLauncher`) and the conversation's workspace
-  (`ConversationWorkspace`, through its themes);
+  (`BrowserWorkspace`, WebKit) and the launcher (`SessionLauncher`);
   other models reach AppKit for the key window and the first responder (Open Quickly, identity),
   VoiceOver's announcements (`Announcer`, asked by several models), the application's activation
   (agent activity), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves

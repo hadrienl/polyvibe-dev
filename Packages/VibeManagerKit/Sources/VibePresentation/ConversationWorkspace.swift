@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 /// The conversation views of the workspace (#38): the settings they share, and one model per
@@ -16,15 +15,23 @@ import VibeDomain
 @Observable
 public final class ConversationWorkspace {
   /// How many sessions keep their conversation read and laid out.
-  static let keptModelCount = 5
+  package static let keptModelCount = 5
   /// How many more keep what was read, no longer read nor laid out.
-  static let dormantModelCount = 20
+  package static let dormantModelCount = 20
 
   public struct Agent: Sendable {
     public let name: String
     public let format: AgentPromptFormat
     /// Lists what a prompt may invoke; `nil` for an agent that cannot (#219).
     public var commands: (any AgentCommandListing)? = nil
+
+    package init(
+      name: String, format: AgentPromptFormat, commands: (any AgentCommandListing)? = nil
+    ) {
+      self.name = name
+      self.format = format
+      self.commands = commands
+    }
   }
 
   @ObservationIgnored private let follow: FollowConversation?
@@ -35,7 +42,7 @@ public final class ConversationWorkspace {
   /// The last read or write of each session's bookmarks, which the next one waits for.
   @ObservationIgnored private var bookmarkAccesses: [SessionID: Task<Void, Never>] = [:]
   /// The skills and commands read from the agents, shared by the sessions of a folder (#219).
-  @ObservationIgnored let commands: AgentCommandCatalog
+  @ObservationIgnored package let commands: AgentCommandCatalog
   /// Which list each model reads: another agent or folder starts from an empty one.
   @ObservationIgnored private var commandKeys: [SessionID: AgentCommandCatalog.Key] = [:]
   /// Initial commands typed before their conversation was first shown.
@@ -52,7 +59,7 @@ public final class ConversationWorkspace {
   }
 
   /// The providers whose transcripts can be read, by provider identifier.
-  public internal(set) var readableAgents: [String: Agent] = [:]
+  public package(set) var readableAgents: [String: Agent] = [:]
   private var models: [SessionID: ConversationModel] = [:]
   /// Most recent last.
   public private(set) var mountedSessionIDs: [SessionID] = []
@@ -77,16 +84,24 @@ public final class ConversationWorkspace {
 
   /// Hooks the models up to the session's terminal: writing to it, reading whether it runs,
   /// bringing it forward.
-  @ObservationIgnored var connect: ((ConversationModel, WorkSession) -> Void)?
+  @ObservationIgnored package var connect: ((ConversationModel, WorkSession) -> Void)?
+  /// What the views give (#492): a session's model, its bookmarks measured as its text is drawn,
+  /// and the release of the Markdown parsed for the messages, once a model is let go of.
+  @ObservationIgnored private let makeModel: @MainActor (SessionID) -> ConversationModel
+  @ObservationIgnored private let releaseSaid: @MainActor () -> Void
 
-  public init(
+  package init(
     follow: FollowConversation? = nil,
     store: any ConversationAppearanceStore = InMemoryConversationAppearanceStore(),
     agents: (any AgentProviderResolving)? = nil,
-    themes: ConversationThemesModel = ConversationThemesModel(),
+    themes: ConversationThemesModel,
     commands: AgentCommandCatalog = AgentCommandCatalog(),
-    bookmarks: any ConversationBookmarkStore = NoConversationBookmarks()
+    bookmarks: any ConversationBookmarkStore = NoConversationBookmarks(),
+    makeModel: @escaping @MainActor (SessionID) -> ConversationModel,
+    releaseSaid: @escaping @MainActor () -> Void
   ) {
+    self.makeModel = makeModel
+    self.releaseSaid = releaseSaid
     self.follow = follow
     self.store = store
     self.agents = agents
@@ -184,7 +199,7 @@ public final class ConversationWorkspace {
   }
 
   /// What was last read of a conversation kept, however long ago.
-  func lastEntries(of id: SessionID) -> [ConversationEntry]? {
+  package func lastEntries(of id: SessionID) -> [ConversationEntry]? {
     guard let snapshot = models[id]?.latestSnapshot, snapshot.availability == .available else {
       return nil
     }
@@ -200,7 +215,7 @@ public final class ConversationWorkspace {
     if let existing = models[session.id] {
       model = existing
     } else {
-      model = ConversationModel(sessionID: session.id)
+      model = makeModel(session.id)
       model.appearance = appearance
       // The filters of the overview are the same for every session (#572).
       model.setMomentKindShown = { [weak self] kind, shown in
@@ -336,7 +351,7 @@ public final class ConversationWorkspace {
   }
 
   /// A request still waiting for a model is dropped once the user is elsewhere.
-  func cancelPendingComposerFocus(unless id: SessionID?) {
+  package func cancelPendingComposerFocus(unless id: SessionID?) {
     if pendingComposerFocus != id { pendingComposerFocus = nil }
   }
 
@@ -377,7 +392,7 @@ public final class ConversationWorkspace {
     }
   }
 
-  static func mayStartTranscript(from previous: AgentActivityState?, to state: AgentActivityState?)
+  package static func mayStartTranscript(from previous: AgentActivityState?, to state: AgentActivityState?)
     -> Bool
   {
     guard let state else { return false }
@@ -393,7 +408,7 @@ public final class ConversationWorkspace {
 
   /// Ready once the agent's hooks have spoken, or once the activity falls back on the terminal's
   /// output for an agent whose hooks never do.
-  static func isReady(_ state: AgentActivityState?) -> Bool {
+  package static func isReady(_ state: AgentActivityState?) -> Bool {
     guard let state else { return true }
     if case .unconfirmed = state.source { return false }
     return true
@@ -413,7 +428,7 @@ public final class ConversationWorkspace {
     dormantActivities[id] = nil
     if pendingComposerFocus == id { pendingComposerFocus = nil }
     // What was said lives only as long as a model holds it (ADR 0025).
-    MarkdownCache.shared.removeAll()
+    releaseSaid()
     mountedSessionIDs.removeAll { $0 == id }
   }
 

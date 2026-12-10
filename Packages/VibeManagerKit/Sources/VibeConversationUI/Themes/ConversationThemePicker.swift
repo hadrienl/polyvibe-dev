@@ -1,5 +1,6 @@
 import SwiftUI
 import VibeApplication
+import VibePresentation
 
 /// The theme of one session's conversation (#274): the settings' — `nil` —, or one of the themes
 /// built in or of the user's, drawn as the settings' cards are. Shared by the new session's draft,
