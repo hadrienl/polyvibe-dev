@@ -73,7 +73,10 @@ sample_checks=(
   '"POLYVIBE-END-OK" in screen'
 )
 
-x11_shot() { import -display :99 -window root "$1"; }
+x11_shot() {
+  local file=$1
+  import -display :99 -window root "$file"
+}
 
 Xvfb :99 -screen 0 1600x1000x24 -nolisten tcp &
 xvfb=$!
@@ -107,8 +110,9 @@ chmod 700 "$XDG_RUNTIME_DIR"
 
 # Weston's headless backend, drawn by pixman so that its screenshots hold pixels.
 weston_shot() {
+  local file=$1
   (cd "$output" && WAYLAND_DISPLAY=proof-wayland weston-screenshooter >/dev/null 2>&1) &&
-    mv "$(ls -t "$output"/wayland-screenshot-*.png | head -n 1)" "$1"
+    mv "$(ls -t "$output"/wayland-screenshot-*.png | head -n 1)" "$file"
 }
 weston --backend=headless --renderer=pixman --width=1600 --height=1000 --socket=proof-wayland \
   --idle-time=0 >"$output/weston.log" 2>&1 &
@@ -131,7 +135,10 @@ for _ in $(seq 1 50); do
   [[ -n "$socket" ]] && break
   sleep 0.1
 done
-sway_shot() { WAYLAND_DISPLAY="$socket" grim "$1"; }
+sway_shot() {
+  local file=$1
+  WAYLAND_DISPLAY="$socket" grim "$file"
+}
 run wayland-125 sway_shot "$sample" 30 WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland &&
   check wayland-125 "${sample_checks[@]}" 'm["scale"] == 1.25'
 kill "$sway"

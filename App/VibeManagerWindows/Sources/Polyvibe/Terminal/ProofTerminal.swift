@@ -150,12 +150,12 @@
       return terminal.view.area
     }
 
-    func updateGtkWidget(_ widget: Gtk.DrawingArea, context: Context) {
+    func updateGtkWidget(_: Gtk.DrawingArea, context: Context) {
       ProofTerminal.shared.apply(colorScheme: context.environment.colorScheme)
     }
 
     func sizeThatFits(
-      _ proposal: ProposedViewSize, gtkWidget: Gtk.DrawingArea, context: Context
+      _ proposal: ProposedViewSize, gtkWidget _: Gtk.DrawingArea, context _: Context
     ) -> ViewSize {
       ViewSize(proposal.width ?? 640, proposal.height ?? 400)
     }

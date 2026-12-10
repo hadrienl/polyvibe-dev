@@ -12,9 +12,9 @@ number = 0
 output = sys.stdout.buffer
 while written < size:
     line = (
-        b"\x1b[32m%08d\x1b[0m \x1b[1;34mlorem ipsum dolor sit amet\x1b[0m"
-        b" consectetur adipiscing elit, sed do eiusmod tempor\n" % number
-    )
+        f"\x1b[32m{number:08d}\x1b[0m \x1b[1;34mlorem ipsum dolor sit amet\x1b[0m"
+        " consectetur adipiscing elit, sed do eiusmod tempor\n"
+    ).encode()
     output.write(line)
     written += len(line)
     number += 1

@@ -49,8 +49,8 @@
       Self.setAccessibleLabel(of: widget, to: "Terminal")
       linkClicks.interval = { Self.doubleClickInterval(widget) }
 
-      area.setDrawFunc { [weak self] cairo, width, height in
-        MainActor.assumeIsolated { self?.draw(cairo, width: width, height: height) }
+      area.setDrawFunc { [weak self] cairo, _, _ in
+        MainActor.assumeIsolated { self?.draw(cairo) }
       }
       model.requestDraw = { [weak self] in self?.setNeedsDisplay() }
       connectSignals()
@@ -111,7 +111,7 @@
 
     // MARK: - Drawing
 
-    private func draw(_ cairo: OpaquePointer, width: Int, height: Int) {
+    private func draw(_ cairo: OpaquePointer) {
       let began = ContinuousClock.now
       measureCells()
       followTheme()

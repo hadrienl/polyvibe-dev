@@ -56,12 +56,15 @@
     }
 
     /// Starts the user's shell at the screen's size, `input` typed into it once it runs.
+    /// The shell when `SHELL` names none, as login does.
+    static let fallbackShell = "/bin/bash"
+
     func start(input: String?) {
       guard !started else { return }
       started = true
       let size = TerminalSize(columns: screen.terminal.cols, rows: screen.terminal.rows)
       let environment = ProcessInfo.processInfo.environment
-      let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/bash"
+      let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? Self.fallbackShell
       let home = environment["HOME"] ?? FileManager.default.currentDirectoryPath
       let spec = TerminalSpec(
         executableURL: URL(fileURLWithPath: shell),
