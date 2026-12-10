@@ -1320,7 +1320,7 @@ module first, then the Linux view, then the Windows one.
   frame under Weston and sway paused it about 0.45 s, before the terminal's output.
 - **Not done here:** the text a screen reader reads — GTK's `GtkAccessibleText` is an interface a
   widget class implements in C — so the view is a labelled terminal with no text yet; the cursor
-  does not blink (both #744, below).
+  does not blink (both done since, #744, below).
 
 ### The Windows view
 
@@ -1408,6 +1408,35 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   GTK 4 tells the view's focus controller when its window loses activation; XAML keeps its focus
   and says nothing, so the Windows view looks at `GetActiveWindow` twice a second while XAML's
   focus is in it: in an inactive window the cursor is hollow and steady, as on the Mac.
+
+### The terminal's text for Orca (#744)
+
+- **What Orca reads:** `TerminalAccessibleText`, VoiceOver's on the Mac — the history then the
+  screen, one line per row, the caret at the cursor. GTK's `GtkAccessibleText` (GTK 4.14, the
+  runner's and Ubuntu 24.04's) is an interface a GObject class implements in C: a small C target
+  (`CTerminalAccessible`, Linux only, GTK's flags from pkg-config through `CPolyvibeGtk`) declares
+  a final subclass of `GtkDrawingArea` with the role of a terminal that implements it over a copy
+  of the text; the view is created from it and Swift gives it the changes. Its header passes the
+  widget as an opaque pointer, so that Swift does not see GTK's types from two modules.
+- **Told, not asked:** VoiceOver asks the Mac's view for its text; AT-SPI is told of each change.
+  `TerminalAccessibleMirror` (VibeTerminalScreen, tested on the three platforms) reads the text
+  again 100 ms after the screen changes, then at most every 500 ms while output keeps coming (the
+  Mac reads it at most once a second), and gives the view the edits from the text told last:
+  history the emulator dropped from the top is a removal there, the rest one replacement between
+  what the two texts share at their start and at their end — output appended is an insertion at
+  the end, which Orca speaks as new text in a terminal. Offsets count Unicode scalars, GTK's
+  characters. Then the caret.
+- **Granularities:** a character; a word to the next one's start; a line with its newline, as a
+  text view reports it; a terminal's sentences and paragraphs are its lines. No attributes, no
+  selection (the Mac reports none either).
+- **What CI shows** (`interface-proof.yml`, step « Terminal », run `x11-a11y`): a client over
+  AT-SPI (`Scripts/ci/atspi-terminal.py`, PyGObject's Atspi, the requests and events Orca uses)
+  finds the terminal by its role, listens to `object:text-changed:insert` while the shell writes a
+  line six seconds after its start, then reads the text, the caret and the caret's line
+  (`GetStringAtOffset`, line). The check fails if the line written is not told as inserted, or
+  not in the text, or if the caret is not within its line.
+- **Not verified:** Orca itself speaking: a runner has no speech; what Orca does with the events
+  and the text is the AT-SPI contract the client checks.
 
 ## Shell inspector (#504)
 

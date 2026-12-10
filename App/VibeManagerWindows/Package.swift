@@ -61,4 +61,16 @@ let package = Package(
       ]
     )
   ]
+  #if os(Linux)
+    // The terminal's text for screen readers (#744): GTK's `GtkAccessibleText` is an interface a
+    // GObject class implements in C; GTK 4's flags come from pkg-config.
+    package.targets += [
+      .systemLibrary(
+        name: "CPolyvibeGtk", pkgConfig: "gtk4", providers: [.apt(["libgtk-4-dev"])]),
+      .target(name: "CTerminalAccessible", dependencies: ["CPolyvibeGtk"]),
+    ]
+    for target in package.targets where target.name == "Polyvibe" {
+      target.dependencies.append("CTerminalAccessible")
+    }
+  #endif
 #endif

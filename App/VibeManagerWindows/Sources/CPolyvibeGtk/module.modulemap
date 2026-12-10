@@ -1,0 +1,4 @@
+module CPolyvibeGtk [system] {
+  header "shim.h"
+  export *
+}
