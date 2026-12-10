@@ -1338,11 +1338,14 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   Keys are read before XAML's (`PreviewKeyDown`), and even so XAML's keyboard navigation takes
   Tab, and could take the arrows, before any key event: the view cancels the focus's leaving when
   keyboard navigation causes it, and gives the key to the program (CI showed Tab lost otherwise).
-  As on the Mac, Tab and Shift+Tab therefore never leave the terminal; the pointer, or Ctrl+Tab
-  in the application, does. Ctrl with a letter is the key's Latin letter on any layout (Ctrl+C
-  stops on a Cyrillic keyboard, as in Windows Terminal), and Alt with a key goes at its key event.
+  As on the Mac, Tab and Shift+Tab therefore never leave the terminal; the pointer, or Ctrl+Tab,
+  which the view leaves to XAML, does. Windows also keeps Alt+F4, Alt+Space, and Alt with the
+  keypad's digits (a character by its code). Ctrl with a letter is the key's Latin letter on any
+  layout (Ctrl+C stops on a Cyrillic keyboard, as in Windows Terminal), and Alt with a key goes
+  at its key event.
   A link opens only as the Mac allows (`ExternalOpening`): a web page or a mail address, never a
-  program or a file share named by a program's output — on Linux too.
+  program, and never a page on another machine (`file://host/…` is a network share on Windows,
+  reached with the user's credentials) — on Linux too.
 - **Mouse:** as on Linux, with the system's double-click interval (`GetDoubleClickTime`) and three
   lines a notch. The clipboard is Win32's, read and written at once, with no asynchronous
   operation for WinUI's loop to complete.
@@ -1350,14 +1353,18 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   `DispatcherQueue` runs the output's slices, the frames and the link's wait (timers of the queue).
 - **Shell:** Windows PowerShell, as Windows' own terminal opens it, without its banner, in the
   user's folder.
-- **Measured on the runner** (release, runs 48480703923, 48491554908, 48503403029 — the same
-  machine type, 1024 × 768 at 100 %): a frame of the sample drawn in 3 to 6 ms; in the flood,
-  100 MiB through the screen at 0.5 to 0.8 MiB/s, nothing lost, the window's longest pause 50 to
-  72 ms. The bottleneck is not the view: building its frames and reading the output took 40 % of
-  the flood's time, and output was rarely waiting to be read (the view's frames, 20 a second while
-  it waits, stayed near 40 a second); the pseudo console delivers it no faster. Linux reads the
-  same flood at 11.5 MiB/s. Not measured here: 150 % and 200 % (the runner's screen is at 100 %,
-  and its scale cannot change without a new session); the cell is snapped to the scale's pixels
-  for them.
+- **Measured on the runner** (release build, run 48524277916, c098d364 — every check green;
+  1024 × 768 at 100 %, a 76 × 25 terminal): a frame of the sample is built in 5 to 6 ms (the
+  slowest; most take under 2 ms). In the flood, the pseudo console's 108.5 MiB of output for a
+  100 MiB file reached the screen at 0.49 MiB/s, in 221 s, with nothing dropped and the window's
+  longest pause at 64 ms; earlier runs on the same machine type, before later fixes, ranged from
+  0.48 to 0.84 MiB/s. Building frames took 86 s of the 221 (6133 frames, 14 ms each on average,
+  28 a second), reading the output 6.7 s; XAML's own layout and rendering of those frames, on
+  the same thread, is not counted, so where the rest of the time goes — the pseudo console, or
+  XAML — is not measured. A frame rebuilds every row that scrolled: a larger panel costs more per
+  frame. Linux reads the same flood at 11.5 MiB/s; making the Windows view faster in a flood
+  (fewer elements per row, or one surface) is left for later, measured against these figures.
+  Not measured here: 150 % and 200 % (the runner's screen is at 100 %, and its scale cannot
+  change without a new session); the cell is snapped to the scale's pixels for them.
 - **Accessibility:** the text blocks are UI Automation's text elements, which Narrator reads; the
   terminal is labelled. Not `TerminalAccessibleText`'s whole lines yet.

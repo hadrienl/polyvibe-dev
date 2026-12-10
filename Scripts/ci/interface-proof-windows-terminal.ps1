@@ -177,7 +177,8 @@ $floodInput = "cmd /c `"$python $flood 104857600 > %TEMP%\flood.txt`"; cls; " +
 if (Invoke-Run 'windows-flood' $floodInput 900) {
   Test-Run 'windows-flood' @(
     { $m.reason -eq 'marker' },
-    { $m.floodBytes + $m.droppedBytes -gt 0 },
+    # The whole file reached the view: shown, or dropped by the backlog's limit if it ever had to.
+    { $m.floodBytes + $m.droppedBytes -ge 104857600 },
     { $m.longestMainLoopGapSeconds -lt 1 }
   )
 }

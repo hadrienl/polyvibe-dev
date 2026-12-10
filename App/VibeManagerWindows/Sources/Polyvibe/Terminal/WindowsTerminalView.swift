@@ -95,9 +95,12 @@
       let probe = WinUI.TextBlock()
       probe.fontFamily = font
       probe.fontSize = fontSize
-      probe.text = String(repeating: "0", count: 20)
+      // Unrounded, and long: a width rounded to whole pixels would put the glyphs a few pixels off
+      // the grid by the end of a line.
+      probe.useLayoutRounding = false
+      probe.text = String(repeating: "0", count: 200)
       _ = try? probe.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
-      let digit = Double(probe.desiredSize.width) / 20
+      let digit = Double(probe.desiredSize.width) / 200
       let line = Double(probe.desiredSize.height)
       cellWidth = max(1, (digit * scale).rounded(.up) / scale)
       cellHeight = max(1, (line * scale).rounded(.up) / scale)
@@ -133,6 +136,8 @@
 
     private var drawScheduled = false
     private var scheduledAt: ContinuousClock.Instant?
+    /// The frame asked for last: one asked for again, the first request no longer draws.
+    private var drawRequest = 0
     private var lastDraw: ContinuousClock.Instant?
 
     /// A frame at most every 16 ms, or every 50 ms while output waits to be read: a flood changes
@@ -142,16 +147,19 @@
       if drawScheduled, let scheduledAt, (ContinuousClock.now - scheduledAt).seconds < 1 { return }
       drawScheduled = true
       scheduledAt = .now
+      drawRequest &+= 1
+      let request = drawRequest
       let since = lastDraw.map { (ContinuousClock.now - $0).seconds } ?? 1
       let wait = max(0, (model.isBehind ? 0.05 : 0.016) - since)
       if wait > 0 {
-        NativeHooks.afterDelay(seconds: wait) { [weak self] in self?.draw() }
+        NativeHooks.afterDelay(seconds: wait) { [weak self] in self?.draw(request) }
       } else {
-        NativeHooks.afterIdle { [weak self] in self?.draw() }
+        NativeHooks.afterIdle { [weak self] in self?.draw(request) }
       }
     }
 
-    private func draw() {
+    private func draw(_ request: Int) {
+      guard request == drawRequest else { return }
       drawScheduled = false
       let began = ContinuousClock.now
       lastDraw = began
@@ -370,6 +378,8 @@
 
     private func brush(_ color: TerminalRGB) -> WinUI.SolidColorBrush {
       if let brush = brushes[color] { return brush }
+      // Pictures drawn in half blocks have thousands of colours: the cache starts over.
+      if brushes.count >= 4096 { brushes.removeAll(keepingCapacity: true) }
       let brush = WinUI.SolidColorBrush(
         UWP.Color(a: 255, r: color.red, g: color.green, b: color.blue))
       brushes[color] = brush
@@ -416,8 +426,10 @@
       // view: the focus stays, and the key goes to the program, as in every terminal.
       root.losingFocus.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
+          // Ctrl+Tab leaves the terminal: the only key that does.
           guard let self, let args, args.focusState == .keyboard,
-            let key = Self.navigationKey(args.direction)
+            let key = Self.navigationKey(args.direction),
+            !Self.currentModifiers().contains(.control)
           else { return }
           args.cancel = true
           args.handled = true
@@ -481,7 +493,7 @@
       }
       // A drag cut short, by another window or a dialog: no release follows.
       root.pointerCaptureLost.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.buttonDown = false }
+        MainActor.assumeIsolated { self?.pointerLost() }
       }
       root.pointerExited.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
@@ -519,21 +531,29 @@
       // program's: with Shift, and Ctrl+Insert and Shift+Insert.
       if modifiers == [.control, .shift], virtualKey == 0x43 {  // C
         copySelection()
+        pressedKeys.remove(virtualKey)
         return true
       }
       if modifiers == [.control, .shift], virtualKey == 0x56 {  // V
         pasteClipboard()
+        pressedKeys.remove(virtualKey)
         return true
       }
       if virtualKey == Int(VK_INSERT), modifiers == .shift {
         pasteClipboard()
+        pressedKeys.remove(virtualKey)
         return true
       }
       if virtualKey == Int(VK_INSERT), modifiers == .control {
         copySelection()
+        pressedKeys.remove(virtualKey)
         return true
       }
 
+      if Self.isLeftToWindows(virtualKey, modifiers: modifiers, status: status) {
+        pressedKeys.remove(virtualKey)
+        return false
+      }
       if let key = Self.namedKey(virtualKey) {
         let used = screen.key(TerminalKeyEvent(key: key, modifiers: modifiers, isRepeat: isRepeat))
         setNeedsDisplay()
@@ -570,7 +590,8 @@
     }
 
     private func keyUp(_ virtualKey: Int, status: UWP.CorePhysicalKeyStatus) {
-      pressedKeys.remove(virtualKey)
+      // Only a key whose press the program was told of is released to it.
+      guard pressedKeys.remove(virtualKey) != nil else { return }
       guard screen.terminal.keyboardEnhancementFlags.contains(.reportEvents) else { return }
       let key: TerminalKeyEvent.Key
       if let named = Self.namedKey(virtualKey) {
@@ -663,6 +684,24 @@
       return character
     }
 
+    /// The keys Windows keeps: Alt+F4 closes the window, Alt+Space opens its menu, Ctrl+Tab
+    /// leaves the terminal, and Alt with the numeric keypad types a character by its code.
+    private static func isLeftToWindows(
+      _ virtualKey: Int, modifiers: TerminalModifiers, status: UWP.CorePhysicalKeyStatus
+    ) -> Bool {
+      let alt = modifiers.contains(.alt) && !modifiers.contains(.control)
+      if alt, virtualKey == Int(VK_F4) { return true }
+      if modifiers == .alt, virtualKey == Int(VK_SPACE) { return true }
+      if modifiers.contains(.control), virtualKey == Int(VK_TAB) { return true }
+      guard modifiers == .alt else { return false }
+      if (Int(VK_NUMPAD0)...Int(VK_NUMPAD9)).contains(virtualKey) { return true }
+      // The keypad's digits with Num Lock off: the same keys as the arrows, but not extended.
+      let keypad = [
+        VK_INSERT, VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR,
+      ].map { Int($0) }
+      return !status.isExtendedKey && keypad.contains(virtualKey)
+    }
+
     /// The key behind a move of XAML's keyboard navigation.
     private static func navigationKey(_ direction: WinUI.FocusNavigationDirection)
       -> TerminalKeyEvent.Key?
@@ -736,7 +775,8 @@
       if let last = lastPress, now - last.time <= UInt64(GetDoubleClickTime()),
         last.cell == at
       {
-        clickCount = clickCount % 3 + 1
+        // A fourth click and beyond keep the line, as on the Mac.
+        clickCount = min(clickCount + 1, 3)
       } else {
         clickCount = 1
       }
@@ -750,10 +790,27 @@
       setNeedsDisplay()
     }
 
-    private func pointerReleased(_ args: WinUI.PointerRoutedEventArgs) {
-      guard let point = try? args.getCurrentPoint(root) else { return }
-      try? root.releasePointerCapture(args.pointer)
+    /// Where the pointer was last seen over the view.
+    private var lastPointer = (cell: Position(col: 0, row: 0), pixel: (x: 0, y: 0))
+
+    /// A drag cut short, by another window or a dialog: no release follows, so the program that
+    /// follows the mouse, and the selection, are told of one where the pointer was last.
+    private func pointerLost() {
+      guard buttonDown else { return }
       buttonDown = false
+      _ = screen.pointerUp(
+        at: lastPointer.cell, pixel: lastPointer.pixel, button: .left,
+        modifiers: Self.currentModifiers())
+      setNeedsDisplay()
+    }
+
+    private func pointerReleased(_ args: WinUI.PointerRoutedEventArgs) {
+      // Before the capture is released, which tells `pointerLost` of a capture lost.
+      let wasDown = buttonDown
+      buttonDown = false
+      try? root.releasePointerCapture(args.pointer)
+      // A press elsewhere, released here, is not a click: not on a link either.
+      guard wasDown, let point = try? args.getCurrentPoint(root) else { return }
       let x = Double(point.position.x)
       let y = Double(point.position.y)
       let kind = point.properties?.pointerUpdateKind
@@ -775,6 +832,7 @@
       let x = Double(point.position.x)
       let y = Double(point.position.y)
       let modifiers = Self.modifiers(args.keyModifiers)
+      lastPointer = (cell(atX: x, y: y), (Int(x), Int(y)))
       if buttonDown {
         screen.pointerDragged(
           to: cell(atX: x, y: y, clampsRows: false), pixel: (Int(x), Int(y)), modifiers: modifiers)
@@ -813,7 +871,8 @@
 
     private func copySelection() {
       guard let text = screen.selectedText, !text.isEmpty else { return }
-      Self.setClipboard(text)
+      // Windows' lines end in CR LF.
+      Self.setClipboard(text.replacingOccurrences(of: "\n", with: "\r\n"))
     }
 
     private func pasteClipboard() {

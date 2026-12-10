@@ -198,11 +198,22 @@
   #else
     /// The Terminal panel's content on Windows: the terminal view, as large as the panel.
     struct TerminalPanelContent: WinUIElementRepresentable {
+      /// The host of the panel shown last, whose terminal the next one takes back: an element
+      /// has one parent, and appending it to another while it has one fails.
+      @MainActor private static weak var lastHost: WinUI.ContentControl?
+
       func makeWinUIElement(context: Context) -> WinUI.ContentControl {
         let terminal = ProofTerminal.shared
         terminal.apply(colorScheme: context.environment.colorScheme)
         NativeHooks.postToMain { ProofTerminal.shared.shown() }
-        return terminal.view.root
+        Self.lastHost?.content = nil
+        let host = WinUI.ContentControl()
+        host.isTabStop = false
+        host.horizontalContentAlignment = .stretch
+        host.verticalContentAlignment = .stretch
+        host.content = terminal.view.root
+        Self.lastHost = host
+        return host
       }
 
       func updateWinUIElement(_: WinUI.ContentControl, context: Context) {
