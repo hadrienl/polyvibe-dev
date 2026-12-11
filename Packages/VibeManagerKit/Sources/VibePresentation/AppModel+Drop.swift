@@ -130,7 +130,7 @@ extension AppModel {
   // MARK: -
 
   /// Says why nothing can be dropped, when nothing can. Returns whether it refused.
-  func announceRefusal(for id: SessionID, target: SessionDropTarget = .session) -> Bool {
+  package func announceRefusal(for id: SessionID, target: SessionDropTarget = .session) -> Bool {
     guard case .refused(let refusal) = dropRoute(for: id, target: target) else { return false }
     Announcer.announce(
       Self.refusalAnnouncement(refusal, name: refusalName(for: id, target: target)))
@@ -163,7 +163,7 @@ extension AppModel {
     }
   }
 
-  func deliver(
+  package func deliver(
     _ items: [DroppedItem], unreadable: Int, to id: SessionID,
     target: SessionDropTarget = .session
   ) async {

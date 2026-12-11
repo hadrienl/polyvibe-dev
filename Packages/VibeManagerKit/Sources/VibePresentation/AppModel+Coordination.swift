@@ -1344,7 +1344,7 @@ struct CoordinationFamilies {
   let sessions: [SessionID: WorkSession]
   let children: [SessionID: [WorkSession]]
 
-  init(_ list: [WorkSession]) {
+  package init(_ list: [WorkSession]) {
     sessions = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     var children: [SessionID: [WorkSession]] = [:]
     for session in list {

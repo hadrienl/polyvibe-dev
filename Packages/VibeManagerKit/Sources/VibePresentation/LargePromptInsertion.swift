@@ -1,14 +1,13 @@
 import Foundation
 import VibeApplication
-import VibeConversationUI
 
 /// Keeps a pasted task out of TextKit and SwiftUI when laying it out would be expensive.
-enum LargePromptInsertion {
+package enum LargePromptInsertion {
   /// UTF-16 matches AppKit's text offsets and bounds work even for combining characters.
   static let threshold = LargePromptPolicy.threshold
 
   /// A refusal never falls back to inserting the text: the clipboard remains available to retry.
-  static func accept(
+  package static func accept(
     _ text: String, existing: String = "", replacing range: NSRange = NSRange(),
     attach: (String) throws -> Void, report: (any Error) -> Void
   ) -> Bool {

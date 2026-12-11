@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 import VibeApplication
 import VibeDomain
 
@@ -53,7 +53,7 @@ public enum SettingsPage: Hashable, Sendable {
   case updates
 
   /// The page this one is reached from, and goes back to; `nil` for a page of the sidebar.
-  var parent: SettingsPage? {
+  package var parent: SettingsPage? {
     switch self {
     case .avatars, .alertSounds: .requests
     case .ticketResolvers: .tickets
@@ -62,11 +62,11 @@ public enum SettingsPage: Hashable, Sendable {
   }
 
   /// The page of the sidebar this one belongs to: itself, or its parent.
-  var sidebarPage: SettingsPage { parent ?? self }
+  package var sidebarPage: SettingsPage { parent ?? self }
 
   /// The least width the page needs beside the sidebar. The window widens to it when the page
   /// is shown, and comes back when it is left.
-  var detailWidth: CGFloat {
+  package var detailWidth: CGFloat {
     switch self {
     // A list, an editor and a preview side by side.
     case .templates: 1_150
@@ -87,11 +87,11 @@ public enum SettingsPage: Hashable, Sendable {
   }
 
   /// The width of a page that is a single form.
-  nonisolated static let standardDetailWidth: CGFloat = 620
+  package nonisolated static let standardDetailWidth: CGFloat = 620
 
   /// The page's name, in the sidebar and in the window's title. An agent's or an endpoint's page
   /// is named after them, by the sidebar.
-  var title: LocalizedStringResource {
+  package var title: LocalizedStringResource {
     switch self {
     case .general:
       LocalizedStringResource("General", bundle: .module, comment: "A page of the Settings window.")
@@ -172,7 +172,7 @@ public enum SettingsPage: Hashable, Sendable {
   }
 
   /// The symbol of the page's icon in the sidebar.
-  var symbolName: String {
+  package var symbolName: String {
     switch self {
     case .general: "gearshape.fill"
     case .conversation: "bubble.left.and.text.bubble.right.fill"
@@ -195,48 +195,10 @@ public enum SettingsPage: Hashable, Sendable {
     }
   }
 
-  /// The colour of the square behind the symbol, as System Settings draws its own.
-  var tint: Color {
-    switch self {
-    case .general, .updates: .gray
-    case .conversation: .blue
-    case .sessionAppearance: .pink
-    case .requests, .avatars, .alertSounds: .red
-    case .agent: .orange
-    case .endpoint: .indigo
-    case .newEndpoint, .newAccount: .secondary
-    case .webView: .cyan
-    case .coordination: .teal
-    case .backupAccounts: .mint
-    case .worktrees: .brown
-    case .companion: .indigo
-    case .templates: .purple
-    case .dictation: .red
-    case .tickets, .ticketResolvers: .orange
-    case .archiveRules: .green
-    case .privacy: .blue
-    }
-  }
-
   /// `resource` in the language of `locale`.
-  static func string(_ resource: LocalizedStringResource, locale: Locale) -> String {
+  package static func string(_ resource: LocalizedStringResource, locale: Locale) -> String {
     var resource = resource
     resource.locale = locale
     return String(localized: resource)
-  }
-}
-
-/// The square icon of a page, a white symbol on a colour, as the sidebar of System Settings.
-struct SettingsPageIcon: View {
-  let symbolName: String
-  let tint: Color
-
-  var body: some View {
-    Image(systemName: symbolName)
-      .font(.system(size: 11, weight: .semibold))
-      .foregroundStyle(.white)
-      .frame(width: 20, height: 20)
-      .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tint.gradient))
-      .accessibilityHidden(true)
   }
 }

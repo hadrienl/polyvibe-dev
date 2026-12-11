@@ -1045,11 +1045,32 @@ jobs of both workflows. The Mac's views use the same models as before.
   presentations, which stay in `VibeUI` with the extensions of `AppModel` beside them.
   `ArchiveReportsModel` imported AppKit for nothing. The four move by `git mv`;
   `ArchiveCondition.readsGit` goes with the rules' model.
-- **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
-  and building: `AppModel`'s default `ConversationWorkspace` is the Mac's, measured as
-  `VibeConversationUI` draws; the models that sit beside an extension of `AppModel`
-  (`NotesPresentation`, `AsidePresentation`, `DevicesPresentation`), or that the views of
-  `VibeUI` build, move with it.
+- **Eighteenth group:** `AppModel` and its 27 files in `VibePresentation`, with what it holds
+  and nothing of `VibeUI` held: the new session's model, the notes', the aside's and the devices'
+  presentations, the aside and its conversation (from `VibeConversationUI`), the floating panel's
+  model, the tour, the conversations' import, the diagnostics' export, the layout, the window's
+  title, the status of the sessions and of their groups, the settings' pages, the agents' names.
+  What the views draw of them stays in `VibeUI`: a settings page's colour and icon, the symbols'
+  `Text`, a zoom read from a key press, the drop read from `NSItemProvider`.
+  - The platform takes more of `AppModelPlatform`: the symbols' names macOS gives
+    (`describeSymbol`) and those it draws (`isSymbolDrawable`), the project icons
+    (`makeIcons`, `SessionIconInserting`), the keyboard's owner for Open Quickly
+    (`keyboardFocus`), the notes with their text and their file manager (`makeNotes`), the
+    agent's last words as plain text (`lastAgentMessage`).
+  - `AppModel` keeps the icons and the avatars as the platform's objects; `VibeUI` reads them as
+    `SessionIconLibrary` and `AvatarLibraryModel` of `NSImage` (`icons`, `avatars`).
+  - The initialiser of `VibePresentation` takes the platform and the conversations. `VibeUI`'s
+    convenience initialiser keeps the former signature, the Mac's platform and the conversations
+    as `VibeConversationUI` draws them by default: the application and the tests build the same
+    model as before. The web view names the aside's tab group through `WebBrowsing`.
+  - Tests: the files that reach what moved import `VibePresentation` as testable, and nothing
+    else changes; one of them, which reads a string of `VibeUI`'s catalog, stays without and
+    `package` opens what it reaches.
+- **What holds the rest back:** nothing of `AppModel`. What remains in `VibeUI` and
+  `VibeConversationUI` is views, their AppKit and SwiftUI adapters, presentations only views
+  read (`MomentPresentation`), and two models of the archive rules' sheet that nothing outside
+  `VibeUI` holds and that use no AppKit (`ArchiveRuleSheetModel`, `ArchiveRuleBenchModel`): they
+  move with their strings in the last group.
 
 ## Terminal session (#501)
 

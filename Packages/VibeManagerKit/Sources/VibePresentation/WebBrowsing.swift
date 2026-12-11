@@ -7,6 +7,8 @@ import VibeDomain
 @MainActor
 public protocol WebBrowsing: TicketPageReading {
   var preferences: any BrowserPreferences { get }
+  /// The name of the tab group an aside's pages gather in (#677), in the user's language.
+  var asideGroupName: String { get set }
   /// The session on screen, asked by the web view when an agent opens a page.
   var selectedSessionID: (@MainActor () -> SessionID?)? { get set }
   var agentDidOpenPage: (@MainActor (SessionID) -> Void)? { get set }

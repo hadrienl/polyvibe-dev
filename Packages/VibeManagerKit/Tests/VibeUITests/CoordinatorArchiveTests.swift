@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The sessions in memory, each one written handed to `written` before the write returns.

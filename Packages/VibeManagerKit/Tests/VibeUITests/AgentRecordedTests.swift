@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The identifier an agent's launch records reaches the list on screen at once (#574). The capture

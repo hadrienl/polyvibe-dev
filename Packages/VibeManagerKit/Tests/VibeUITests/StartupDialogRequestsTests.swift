@@ -4,6 +4,7 @@ import VibeApplication
 import VibeConversationUI
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The cards of a dialog guessed at a start, as a restoration resumes sessions.

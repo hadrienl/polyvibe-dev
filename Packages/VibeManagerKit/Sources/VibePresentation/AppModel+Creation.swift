@@ -24,7 +24,7 @@ public struct SessionInCreation: Equatable, Sendable {
   /// chose to be: the new one is not brought on screen over it once it is ready.
   public internal(set) var isFollowed = true
 
-  init(draft: SessionDraft) {
+  package init(draft: SessionDraft) {
     name = draft.trimmedName
     appearance = draft.effectiveAppearance
     iconData = draft.usesProjectIcon ? draft.projectIcon?.pngData : nil
@@ -135,41 +135,44 @@ extension AppModel {
     }
   }
 
-  /// Escape in the draft, or its Discard button (#293): the draft goes, and the session underneath
-  /// comes back with the keyboard. One with something of the user's in it can be brought back with
-  /// ⌘Z, as it was. A draft on its way to becoming a session stays where it is.
-  ///
-  /// - Parameter undoManager: the window's, where ⌘Z finds the discarded draft.
-  public func discardNewSessionDraft(undoManager: UndoManager?) {
-    guard isPresentingNewSession, let draft = newSessionModel, !draft.isSubmitting else { return }
-    cancelNewSession()
-    focusSession()
-    guard !draft.isPristine, let undoManager else { return }
-    undoManager.registerUndo(withTarget: self) { model in
-      MainActor.assumeIsolated { model.restoreDiscardedDraft(draft, undoManager: undoManager) }
-    }
-    undoManager.setActionName(
-      String(
-        localized: "Discard Draft", bundle: .module,
-        comment: "The undo action that brings back a new session's discarded draft."))
-  }
-
-  /// ⌘Z after a discard: the draft is the current one again, on screen, as it was left. One begun
-  /// meanwhile is put aside, or dropped if nothing was changed in it. ⇧⌘Z discards it again —
-  /// that draft only, never another one brought on screen since.
-  func restoreDiscardedDraft(_ draft: NewSessionModel, undoManager: UndoManager) {
-    showNewSessionDraft(draft)
-    undoManager.registerUndo(withTarget: self) { model in
-      MainActor.assumeIsolated {
-        guard model.newSessionModel === draft else { return }
-        model.discardNewSessionDraft(undoManager: undoManager)
+  #if canImport(Darwin)
+    // The Foundation of Windows and Linux has no `UndoManager` (#492): no ⌘Z for a draft there.
+    /// Escape in the draft, or its Discard button (#293): the draft goes, and the session underneath
+    /// comes back with the keyboard. One with something of the user's in it can be brought back with
+    /// ⌘Z, as it was. A draft on its way to becoming a session stays where it is.
+    ///
+    /// - Parameter undoManager: the window's, where ⌘Z finds the discarded draft.
+    public func discardNewSessionDraft(undoManager: UndoManager?) {
+      guard isPresentingNewSession, let draft = newSessionModel, !draft.isSubmitting else { return }
+      cancelNewSession()
+      focusSession()
+      guard !draft.isPristine, let undoManager else { return }
+      undoManager.registerUndo(withTarget: self) { model in
+        MainActor.assumeIsolated { model.restoreDiscardedDraft(draft, undoManager: undoManager) }
       }
+      undoManager.setActionName(
+        String(
+          localized: "Discard Draft", bundle: .module,
+          comment: "The undo action that brings back a new session's discarded draft."))
     }
-    undoManager.setActionName(
-      String(
-        localized: "Discard Draft", bundle: .module,
-        comment: "The undo action that brings back a new session's discarded draft."))
-  }
+
+    /// ⌘Z after a discard: the draft is the current one again, on screen, as it was left. One begun
+    /// meanwhile is put aside, or dropped if nothing was changed in it. ⇧⌘Z discards it again —
+    /// that draft only, never another one brought on screen since.
+    func restoreDiscardedDraft(_ draft: NewSessionModel, undoManager: UndoManager) {
+      showNewSessionDraft(draft)
+      undoManager.registerUndo(withTarget: self) { model in
+        MainActor.assumeIsolated {
+          guard model.newSessionModel === draft else { return }
+          model.discardNewSessionDraft(undoManager: undoManager)
+        }
+      }
+      undoManager.setActionName(
+        String(
+          localized: "Discard Draft", bundle: .module,
+          comment: "The undo action that brings back a new session's discarded draft."))
+    }
+  #endif
 
   func creationWasLeft(for id: SessionID?) {
     guard let creation = sessionInCreation, creation.isFollowed else { return }

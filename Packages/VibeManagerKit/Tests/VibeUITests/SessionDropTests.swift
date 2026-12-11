@@ -6,6 +6,7 @@ import VibeApplication
 import VibeConversationUI
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// What drops wrote, and what was removed.

@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 /// Every session's aside (#677): one each, made when it is first shown, gone when it is erased,
@@ -68,7 +67,7 @@ public final class AsideModel {
     if offeringProviderIDs != identifiers { offeringProviderIDs = identifiers }
   }
 
-  func availability(for session: WorkSession) -> Availability {
+  package func availability(for session: WorkSession) -> Availability {
     guard session.status != .archived else { return .archived }
     guard let agent = session.agent, offeringProviderIDs.contains(agent.providerID) else {
       return .unsupported
@@ -77,9 +76,9 @@ public final class AsideModel {
   }
 
   /// The session's aside if there is one: the toolbar asks without making it.
-  func existing(_ id: SessionID) -> AsideConversation? { conversations[id] }
+  package func existing(_ id: SessionID) -> AsideConversation? { conversations[id] }
 
-  func conversation(for id: SessionID) -> AsideConversation {
+  package func conversation(for id: SessionID) -> AsideConversation {
     if let conversation = conversations[id] { return conversation }
     let conversation = AsideConversation()
     conversation.ask = { [weak self, weak conversation] question in
@@ -97,7 +96,7 @@ public final class AsideModel {
     return conversation
   }
 
-  func erase(_ id: SessionID) {
+  package func erase(_ id: SessionID) {
     conversations[id]?.erase()
   }
 
@@ -112,7 +111,7 @@ public final class AsideModel {
 /// Where the session's aside is on screen (#677), as its notes are.
 @MainActor
 public final class AsidePresentation: SessionWidgetPresentation {
-  init(layout: WorkspaceLayoutController) {
+  package init(layout: WorkspaceLayoutController) {
     super.init(
       placement: { layout.asidePlacement }, keep: { layout.setAsidePlacement($0) },
       size: { layout.asidePopoverSize }, keepSize: { layout.setAsidePopoverSize($0) })
@@ -126,7 +125,7 @@ extension AppModel {
     return offersAside(session)
   }
 
-  func offersAside(_ session: WorkSession) -> Bool {
+  package func offersAside(_ session: WorkSession) -> Bool {
     asides.availability(for: session) == .offered
   }
 
@@ -183,7 +182,7 @@ extension AppModel {
         .map(\.content)
     }
     asides.isOnScreen = { [weak self] in self?.asidePresentation.active?.sessionID == $0 }
-    browser?.asideGroupName = String(
+    webBrowsing?.asideGroupName = String(
       localized: "Aside", bundle: .module,
       comment: "A conversation beside the session's, which nothing of goes back to it (#677).")
   }

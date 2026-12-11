@@ -3,20 +3,6 @@ import Foundation
 import UniformTypeIdentifiers
 import VibeApplication
 
-/// One element of a drop, as read from the pasteboard (#42).
-enum DroppedItem: Equatable, Sendable {
-  /// A file or a folder on disk. `isTemporary` when it lives in a temporary folder that will not
-  /// outlive the drop — a floating screenshot — and has to be kept.
-  case file(URL, isTemporary: Bool)
-  /// An image with no file of its own: dragged out of a web page, copied bytes.
-  case data(Data, suggestedName: String)
-  /// A file received for the drop — a promise kept by Mail or Photos — staged where it will be
-  /// deleted once kept.
-  case staged(URL, suggestedName: String)
-  /// Selected text, or a web address.
-  case text(String)
-}
-
 /// Reads what was dropped, in the order it was dropped (#42).
 ///
 /// Each element is looked at on its own: a file first, then an image, then a web address, then

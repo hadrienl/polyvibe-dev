@@ -5,7 +5,7 @@ import VibeDomain
 /// Where the session's notes are on screen (#578).
 @MainActor
 public final class NotesPresentation: SessionWidgetPresentation {
-  init(layout: WorkspaceLayoutController, notes: NotesModel) {
+  package init(layout: WorkspaceLayoutController, notes: NotesModel) {
     super.init(
       placement: { layout.notesPlacement }, keep: { layout.setNotesPlacement($0) },
       size: { layout.notesPopoverSize }, keepSize: { layout.setNotesPopoverSize($0) })

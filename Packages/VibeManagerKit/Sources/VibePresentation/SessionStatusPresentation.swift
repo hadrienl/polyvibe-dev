@@ -1,7 +1,6 @@
 import Foundation
 import VibeApplication
 import VibeDomain
-import VibeTerminalUI
 
 /// How much attention a state deserves. The view turns it into a colour; the colour is never
 /// the only thing that carries it, because the sidebar also shows the symbol and the words.
@@ -15,7 +14,7 @@ public enum SessionStatusSeverity: Equatable, Sendable {
   /// Whether the words of the state are drawn in the label colour rather than in the state's own:
   /// a small orange or red caption reads at about 2:1 on the sidebar, under the 4.5:1 a reader
   /// needs (#231). The colour stays on the symbol beside them.
-  var wordsInLabelColour: Bool { self != .normal }
+  package var wordsInLabelColour: Bool { self != .normal }
 }
 
 /// What a session looks like in the sidebar, resolved from three sources that disagree.
@@ -140,7 +139,7 @@ public struct SessionStatusPresentation: Equatable, Sendable {
   }
 
   /// The label read out by VoiceOver, where the symbol and the colour say nothing.
-  static func accessibilityLabel(
+  package static func accessibilityLabel(
     for session: WorkSession,
     status: SessionStatusPresentation,
     labels: AgentLabels = AgentLabels(names: [:])

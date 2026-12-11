@@ -1,7 +1,33 @@
 import Foundation
 import VibeApplication
 import VibeDomain
-import os
+
+#if canImport(OSLog)
+  import OSLog
+#else
+  /// The unified log is the Mac's (#492): elsewhere the companion's notices are not kept.
+  private struct Logger {
+    init(subsystem: String, category: String) {}
+    func notice(_ message: LogMessage) {}
+  }
+
+  /// A notice as `OSLog` takes it, privacy included, kept nowhere.
+  private struct LogMessage: ExpressibleByStringInterpolation {
+    struct StringInterpolation: StringInterpolationProtocol {
+      init(literalCapacity: Int, interpolationCount: Int) {}
+      mutating func appendLiteral(_ literal: String) {}
+      mutating func appendInterpolation<T>(_ value: T, privacy: LogPrivacy = .private) {}
+    }
+
+    init(stringLiteral value: String) {}
+    init(stringInterpolation: StringInterpolation) {}
+  }
+
+  private enum LogPrivacy {
+    case `public`
+    case `private`
+  }
+#endif
 
 private let companionLogger = Logger(
   subsystem: "eu.hadrien.VibeManager.companion", category: "remote")

@@ -25,7 +25,7 @@ public enum AgentSignInProgress: Equatable, Sendable {
   case sameAccount(as: String)
 
   /// How an account the CLI did not name is told.
-  static func label(of account: AgentSignedInAccount?) -> String {
+  package static func label(of account: AgentSignedInAccount?) -> String {
     account?.label
       ?? String(
         localized: "an account that cannot be read", bundle: .module,
@@ -72,7 +72,7 @@ public final class SignedInAccountMemory: @unchecked Sendable {
 extension AppModel {
   /// The agents whose page of the settings offers the sign-in, whatever their state: a CLI can say
   /// it is signed in with a token that expired, and an account may be changed at will.
-  func loadSigningAgents() async {
+  package func loadSigningAgents() async {
     agentsSigningIn = await signingAgents { _ in true }
   }
 
@@ -436,7 +436,7 @@ extension AppModel {
 
   /// Asks the CLI how its account is signed in again, once per expiry: the account may have
   /// changed since the last one.
-  func lookUpSignInRoute(of provider: AgentProviderID, after expiry: Date) {
+  package func lookUpSignInRoute(of provider: AgentProviderID, after expiry: Date) {
     guard (signInRoutes[provider]?.at ?? .distantPast) < expiry,
       signInRouteLookups.insert(provider).inserted, let agents
     else { return }

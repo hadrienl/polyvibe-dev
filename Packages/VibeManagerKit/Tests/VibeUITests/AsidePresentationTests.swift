@@ -5,6 +5,7 @@ import VibeApplication
 import VibeConversationUI
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// Answers when its test says so, for the sessions of one agent.

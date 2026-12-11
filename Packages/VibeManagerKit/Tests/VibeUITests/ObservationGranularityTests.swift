@@ -4,6 +4,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// Whether a change reached a reader, as SwiftUI would be told of it.

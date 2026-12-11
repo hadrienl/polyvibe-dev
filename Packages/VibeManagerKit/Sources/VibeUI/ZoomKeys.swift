@@ -1,9 +1,8 @@
 import AppKit
+import VibePresentation
 
 /// View › Zoom In, Zoom Out and Actual Size, read from a key press (#229).
-public enum ZoomCommand: Equatable, Sendable {
-  case zoomIn, zoomOut, actualSize
-
+extension ZoomCommand {
   /// The zoom a key press asks for, whatever the keyboard layout: ⌘+ and ⌘= zoom in — the
   /// unshifted key of US keyboards, as in Apple's applications — ⌘− zooms out, ⌘0 comes back.
   /// The 0 is also read from its key: on a French keyboard it is ⇧à, and ⌘à means it too.

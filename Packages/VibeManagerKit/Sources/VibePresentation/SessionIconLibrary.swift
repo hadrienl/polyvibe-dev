@@ -43,3 +43,13 @@ public final class SessionIconLibrary<Image> {
     images[icon.id] = image
   }
 }
+
+/// What the models do with the project icons (#492): show one found for a draft before it is
+/// stored. The views read the images themselves, of the platform's own type (`VibeUI`'s
+/// `SessionIconLibrary`).
+@MainActor
+public protocol SessionIconInserting: AnyObject {
+  func insert(_ icon: ProjectIcon)
+}
+
+extension SessionIconLibrary: SessionIconInserting {}

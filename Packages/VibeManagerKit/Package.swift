@@ -145,7 +145,7 @@ let package = Package(
     // for a model goes through a port of its own (`Ports/`), answered by each platform's views.
     .target(
       name: "VibePresentation",
-      dependencies: ["VibeApplication", "VibeDomain"],
+      dependencies: ["VibeAgentTools", "VibeApplication", "VibeDomain"],
       resources: [.process("Localizable.xcstrings")]
     ),
     .target(
@@ -305,6 +305,7 @@ let package = Package(
       name: "VibeConversationUITests",
       dependencies: [
         "VibeConversationUI", "VibeApplication", "VibeDomain", "VibeLocalizationTesting",
+        "VibePresentation",
       ]
     ),
     .testTarget(

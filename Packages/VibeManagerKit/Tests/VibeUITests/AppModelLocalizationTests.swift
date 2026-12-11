@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VibeLocalizationTesting
 
+@testable import VibePresentation
 @testable import VibeUI
 
 @Suite("The workspace's sentences, in English and in French")

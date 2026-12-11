@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 @MainActor
@@ -21,6 +20,11 @@ public final class AppModel {
   public struct RefreshFailure: Equatable {
     public let message: String
     public let canRestoreBackup: Bool
+
+    package init(message: String, canRestoreBackup: Bool) {
+      self.message = message
+      self.canRestoreBackup = canRestoreBackup
+    }
   }
 
   /// What failed — the action and the session it was about — and how to run it again.
@@ -177,8 +181,9 @@ public final class AppModel {
   var isLookingForConversationsToImport = false
   /// Brings the workspace window forward, from another window. Set by the application.
   @ObservationIgnored public var showWorkspaceWindow: (@MainActor () -> Void)?
-  /// The library of avatars: the one in use, and those being made (#41, #154).
-  public var avatars: AvatarLibraryModel?
+  /// The library of avatars: the one in use, and those being made (#41, #154). Of the
+  /// platform's images: `VibeUI` reads it as its `AvatarLibraryModel` (`avatars`).
+  package var avatarLibrary: AnyObject?
   /// The alert sound, and the sounds it is chosen from (#393). Set by the composition: a
   /// workspace assembled without it plays no sound of its own.
   public var alertSounds: AlertSoundLibraryModel?
@@ -282,7 +287,7 @@ public final class AppModel {
   var activityUpdates: Task<Void, Never>?
   /// The last session in front of the user told to the tracker: each waits for the one before, so
   /// that they reach it in order.
-  var visibleSessionUpdate: Task<Void, Never>?
+  package var visibleSessionUpdate: Task<Void, Never>?
   var isApplicationActive = true
   var isMainWindowVisible = true
   /// The application's own notifications of coming to the front and leaving it (#417).
@@ -359,7 +364,7 @@ public final class AppModel {
   /// assembled without it.
   public let journal: SessionJournalModel?
   /// Open Quickly, ⌘P (#37): every session, found by a ticket, a request, a branch or a folder.
-  public let quickOpen = QuickOpenModel(focus: .appKit)
+  public let quickOpen: QuickOpenModel
   /// The prompt templates, shared by their settings tab and the New Session sheet.
   public let templates: PromptTemplateLibraryModel
   /// The usage figures (#18). Absent in a workspace assembled without them.
@@ -481,7 +486,7 @@ public final class AppModel {
   /// Sessions the sign-in left alone: text waited in their prompt, or work behind it.
   var signInWaiting: [SessionID: ConversationSignIn.Waiting] = [:]
   /// How each agent's account is signed in again, and when that was asked (#419).
-  var signInRoutes: [AgentProviderID: (route: AgentSignInRoute, at: Date)] = [:]
+  package var signInRoutes: [AgentProviderID: (route: AgentSignInRoute, at: Date)] = [:]
   var signInRouteLookups: Set<AgentProviderID> = []
 
   /// When each resumed conversation was handed to its agent, kept only for as long as it takes
@@ -707,7 +712,7 @@ public final class AppModel {
   public let layout: WorkspaceLayoutController
   /// Every session's web view (#69). Absent in a workspace assembled without it: no web view is
   /// offered, and a link clicked in a terminal opens in the default browser.
-  let webBrowsing: (any WebBrowsing)?
+  package let webBrowsing: (any WebBrowsing)?
   /// Each session's drawer of side terminals (#43). A workspace assembled without one offers none.
   public let terminals: SessionTerminals?
   /// A side terminal the user asked to close while a command runs in it.
@@ -731,12 +736,12 @@ public final class AppModel {
   private let loadSessions: LoadSessions
   private let recovery: (any SessionStoreRecovery)?
   let agents: (any AgentProviderResolving)?
-  let launcher: SessionLauncher?
+  package let launcher: SessionLauncher?
   /// The folders sessions were created in, offered again by the New Session sheet (#39).
-  let recentFolderStore: any RecentFolderStore
+  package let recentFolderStore: any RecentFolderStore
   public internal(set) var recentFolders = RecentFolders()
   /// The folder of a session being started, offered before it joins `recentFolders`.
-  var notedFolder: RecentFolder?
+  package var notedFolder: RecentFolder?
   var recentFolderHistory = RecentFolderHistory.unread
   private let closeSession: CloseSession
   private let closePreferences: any SessionClosePreferences
@@ -788,7 +793,7 @@ public final class AppModel {
   // MARK: Groups (#27)
 
   /// The project icons the badges draw.
-  public let icons: SessionIconLibrary
+  package let iconLibrary: any SessionIconInserting
   let folderLabelStore: any FolderLabelStore
   let projectIcons: any ProjectIconFinding
   let iconStore: any SessionIconStore
@@ -883,7 +888,7 @@ public final class AppModel {
     /// Gathers what an export holds. Absent, Export Diagnostics is not offered.
     collectDiagnostics: (@MainActor (AppModel) async -> DiagnosticSnapshot)? = nil,
     /// The conversation views (#38). A workspace assembled without transcripts shows terminals.
-    conversations: ConversationWorkspace = ConversationWorkspace(),
+    conversations: ConversationWorkspace,
     /// Writes the archive of an export.
     archiveDiagnostics: @escaping @Sendable ([DiagnosticFile], Date) -> Data = { _, _ in Data() },
     /// Keeps each session's journal. Absent, there are no resources to read.
@@ -911,21 +916,23 @@ public final class AppModel {
     /// Says that a gesture did nothing. Silent in a workspace assembled without it: the tests run
     /// while the user works, and are not to be heard.
     beep: @escaping @MainActor () -> Void = {},
-    /// The platform's application (#492): the Mac's by default.
-    platform: AppModelPlatform = .mac
+    /// The platform's application (#492). `VibeUI`'s convenience initialiser passes the Mac's.
+    platform: AppModelPlatform
   ) {
     self.beep = beep
     self.platform = platform
+    quickOpen = QuickOpenModel(focus: platform.keyboardFocus)
     activateApplication = platform.activate
     self.coordination = coordination
     self.worktrees = worktrees
-    self.appearancePalette = SessionAppearancePaletteModel(store: appearancePalette)
+    self.appearancePalette = SessionAppearancePaletteModel(
+      store: appearancePalette, isDrawable: platform.isSymbolDrawable)
     self.dropStore = dropStore
     self.journal = journal
     folderLabelStore = folderLabels
     self.projectIcons = projectIcons
     self.iconStore = iconStore
-    icons = SessionIconLibrary(store: iconStore)
+    iconLibrary = platform.makeIcons(iconStore)
     self.activityTracker = activityTracker
     self.conversations = conversations
     self.hookConsents = hookConsents
@@ -947,8 +954,7 @@ public final class AppModel {
     self.usage = usage
     templates = PromptTemplateLibraryModel(
       repository: templateRepository, exchange: templateExchange, clock: clock)
-    notes = NotesModel(
-      store: notesStore, fileLocation: notesFileLocation, opener: WorkspaceFileOpener())
+    notes = platform.makeNotes(notesStore, notesFileLocation)
     importLegacyNotes = ImportLegacyNotes(repository: repository, notes: notesStore)
     ticketTitles = TicketTitlesModel(
       repository: ticketResolvers, preferences: ticketTitlePreferences, notes: notes,
@@ -2976,7 +2982,7 @@ public final class AppModel {
 
   /// How a session's agent and model are named (#575) — "Claude Code · Opus 5.5" — wherever one
   /// is: the sidebar, the session's header, the archive card, the status bar and its menu.
-  var agentLabels: AgentLabels {
+  package var agentLabels: AgentLabels {
     AgentLabels(names: agentNames, models: agentModelNames)
   }
 
@@ -3295,7 +3301,7 @@ public final class AppModel {
       fullDiskAccess: permissions?.agentAccess,
       templates: templates.all,
       projectIcons: projectIcons,
-      icons: icons,
+      icons: iconLibrary,
       recentFolders: offeredRecentFolders,
       forgetRecentFolder: { [weak self] folder in self?.forgetRecentFolder(folder) },
       rememberedAgent: { [weak self] folder in self?.rememberedAgent(forFolder: folder) },
@@ -3737,7 +3743,7 @@ extension AppModel {
       presentation(of: shown) == .conversation,
       let conversation = conversations.existingModel(for: id)
     {
-      if let message = conversation.lastAgentMessage {
+      if let message = platform.lastAgentMessage(conversation) {
         Announcer.announce(message)
       } else {
         Announcer.announce(

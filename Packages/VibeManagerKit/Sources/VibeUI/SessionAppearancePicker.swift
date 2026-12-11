@@ -174,9 +174,7 @@ extension View {
   }
 }
 
-/// What the symbols of the catalogue are called, for VoiceOver and their help tags: an SF Symbol's
-/// own name says nothing to a person.
-enum SessionSymbolName {
+extension SessionSymbolName {
   /// Its name, or that this Mac cannot draw it — a symbol of a later macOS, or a name that is
   /// none, written in a template's file.
   @MainActor
@@ -191,26 +189,6 @@ enum SessionSymbolName {
 
   @MainActor
   static func label(for symbol: String) -> LocalizedStringResource {
-    switch symbol {
-    case "terminal":
-      LocalizedStringResource("Terminal", bundle: .module, comment: "A session's symbol.")
-    case "wrench.and.screwdriver":
-      LocalizedStringResource("Tools", bundle: .module, comment: "A session's symbol.")
-    case "doc.text":
-      LocalizedStringResource("Document", bundle: .module, comment: "A session's symbol.")
-    case "bolt":
-      LocalizedStringResource("Lightning", bundle: .module, comment: "A session's symbol.")
-    case "ladybug":
-      LocalizedStringResource("Bug", bundle: .module, comment: "A session's symbol.")
-    case "flask":
-      LocalizedStringResource("Flask", bundle: .module, comment: "A session's symbol.")
-    case "shippingbox":
-      LocalizedStringResource("Package", bundle: .module, comment: "A session's symbol.")
-    case "point.3.connected.trianglepath.dotted":
-      LocalizedStringResource("Network", bundle: .module, comment: "A session's symbol.")
-    default:
-      // Added in the Settings (#199): what macOS itself says of it, else its SF name as words.
-      LocalizedStringResource(stringLiteral: SymbolCatalog.systemDescription(of: symbol))
-    }
+    label(for: symbol, describing: SymbolCatalog.systemDescription(of:))
   }
 }

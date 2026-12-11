@@ -7,6 +7,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+@testable import VibePresentation
 @testable import VibeUI
 
 /// A Finder drag let go on the composer's text field, in a real window: the conversation's own

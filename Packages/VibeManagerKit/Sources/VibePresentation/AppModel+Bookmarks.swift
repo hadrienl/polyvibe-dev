@@ -1,7 +1,6 @@
 import Foundation
 import VibeApplication
 import VibeDomain
-import VibePresentation
 
 extension AppModel {
   // MARK: Bookmarks (#567)

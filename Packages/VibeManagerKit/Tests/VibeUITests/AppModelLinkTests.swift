@@ -5,6 +5,7 @@ import VibeApplication
 import VibeBrowser
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 @Suite("A session's links, in its web view (#186)")
