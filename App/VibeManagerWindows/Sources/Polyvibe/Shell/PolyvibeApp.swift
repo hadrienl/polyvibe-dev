@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
+  import VibePresentation
 
   #if os(Windows)
     import WinUIBackend
@@ -19,6 +20,10 @@
         ShellWindow(shell: Shell.shared)
       }
       .defaultSize(width: Shell.shared.initialSize.width, height: Shell.shared.initialSize.height)
+      Window(SettingsForm.windowTitle.string, id: "settings") {
+        SettingsWindow(shell: Shell.shared)
+      }
+      .defaultSize(width: 960, height: 760)
     }
   }
 #endif

@@ -201,89 +201,55 @@ struct SettingsSidebarContent {
         page: page, name: SettingsPage.string(page.title, locale: locale),
         symbolName: page.symbolName, tint: page.tint)
     }
-    var groups = [
+    // The pages and their groups are the model's, shared with Windows and Linux (#499); the
+    // sidebar names them and gives them their colour.
+    func entry(in model: AppModel, _ page: SettingsPage) -> Entry {
+      switch page {
+      case .agent(let id):
+        guard let agent = model.settingsAgents.first(where: { $0.id == id }) else {
+          return entry(page)
+        }
+        return Entry(
+          page: page, name: agent.displayName, symbolName: agent.symbolName,
+          tint: page.tint,
+          status: AgentSettingsPage.color(
+            of: model.agentDiagnostics.first { $0.providerID == agent.id }?.state))
+      case .newAccount:
+        return Entry(
+          page: page,
+          name: SettingsPage.string(
+            LocalizedStringResource(
+              "Add an Account…", bundle: .module,
+              comment: "The last line of the agents in the Settings window's sidebar."),
+            locale: locale),
+          symbolName: page.symbolName, tint: page.tint)
+      case .endpoint(let id):
+        guard let endpoint = model.endpoints?.endpoints.first(where: { $0.id == id }) else {
+          return entry(page)
+        }
+        return Entry(
+          page: page,
+          name: endpoint.name.isEmpty ? " " : endpoint.name,
+          symbolName: page.symbolName, tint: page.tint,
+          status: EndpointsSettingsView.color(of: endpoint.lastTest?.verdict))
+      case .newEndpoint:
+        return Entry(
+          page: page,
+          name: SettingsPage.string(
+            LocalizedStringResource(
+              "Add an Endpoint…", bundle: .module,
+              comment: "The last line of the endpoints in the Settings window's sidebar."),
+            locale: locale),
+          symbolName: page.symbolName, tint: page.tint)
+      default:
+        return entry(page)
+      }
+    }
+    groups = model.settingsGroups(hasPermissions: permissions != nil).map { group in
       Group(
-        id: "application", title: nil,
-        entries: [.general, .conversation, .sessionAppearance, .requests].map(entry))
-    ]
-    let agents = model.settingsAgents
-    if !agents.isEmpty {
-      groups.append(
-        Group(
-          id: "agents",
-          title: LocalizedStringResource(
-            "Agents", bundle: .module, comment: "A group of the Settings window's sidebar."),
-          entries: agents.map { agent in
-            Entry(
-              page: .agent(agent.id), name: agent.displayName, symbolName: agent.symbolName,
-              tint: SettingsPage.agent(agent.id).tint,
-              status: AgentSettingsPage.color(
-                of: model.agentDiagnostics.first { $0.providerID == agent.id }?.state))
-          }
-            + (model.agentAccounts == nil
-              ? []
-              : [
-                Entry(
-                  page: .newAccount,
-                  name: SettingsPage.string(
-                    LocalizedStringResource(
-                      "Add an Account…", bundle: .module,
-                      comment: "The last line of the agents in the Settings window's sidebar."),
-                    locale: locale),
-                  symbolName: SettingsPage.newAccount.symbolName, tint: SettingsPage.newAccount.tint
-                )
-              ])))
+        id: group.id, title: group.title,
+        entries: group.pages.map { entry(in: model, $0) })
     }
-    if let endpoints = model.endpoints {
-      let page = SettingsPage.newEndpoint
-      groups.append(
-        Group(
-          id: "endpoints",
-          title: LocalizedStringResource(
-            "Endpoints", bundle: .module, comment: "A group of the Settings window's sidebar."),
-          entries: endpoints.endpoints.map { endpoint in
-            Entry(
-              page: .endpoint(endpoint.id),
-              name: endpoint.name.isEmpty ? " " : endpoint.name,
-              symbolName: SettingsPage.endpoint(endpoint.id).symbolName,
-              tint: SettingsPage.endpoint(endpoint.id).tint,
-              status: EndpointsSettingsView.color(of: endpoint.lastTest?.verdict))
-          } + [
-            Entry(
-              page: page,
-              name: SettingsPage.string(
-                LocalizedStringResource(
-                  "Add an Endpoint…", bundle: .module,
-                  comment: "The last line of the endpoints in the Settings window's sidebar."),
-                locale: locale),
-              symbolName: page.symbolName, tint: page.tint)
-          ]))
-    }
-    var tools: [SettingsPage] = []
-    if model.browser != nil { tools.append(.webView) }
-    tools.append(.templates)
-    tools.append(.coordination)
-    if model.usage != nil { tools.append(.backupAccounts) }
-    tools.append(.worktrees)
-    if model.companion != nil { tools.append(.companion) }
-    if model.dictation != nil { tools.append(.dictation) }
-    if model.ticketTitles.canReadPages { tools.append(.tickets) }
-    if model.archiveRules != nil { tools.append(.archiveRules) }
-    groups.append(
-      Group(
-        id: "tools",
-        title: LocalizedStringResource(
-          "Tools", bundle: .module, comment: "A group of the Settings window's sidebar."),
-        entries: tools.map(entry)))
-    var system: [SettingsPage] = []
-    if permissions != nil || model.usage != nil || model.canExportDiagnostics {
-      system.append(.privacy)
-    }
-    if model.updates != nil { system.append(.updates) }
-    if !system.isEmpty {
-      groups.append(Group(id: "system", title: nil, entries: system.map(entry)))
-    }
-    self.groups = groups
   }
 
   /// The page to show for `page`: itself when this workspace has it, General otherwise — an

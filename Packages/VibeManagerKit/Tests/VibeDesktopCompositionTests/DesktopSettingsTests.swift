@@ -1,0 +1,241 @@
+import Foundation
+import Testing
+import VibeApplication
+import VibeDomain
+import VibeLocalizationTesting
+import VibePresentation
+
+@testable import VibeDesktopComposition
+
+/// The settings window of Windows and Linux (#499), on the application composed for real: each
+/// setting changed reads back at once, and again after a relaunch; nothing it says names macOS,
+/// the Finder, iCloud, or the other system.
+@MainActor
+@Suite("The settings outside the Mac")
+struct DesktopSettingsTests {
+  private static func configuration(data: URL, suite: String) -> DesktopEnvironment.Configuration {
+    DesktopEnvironment.Configuration(
+      environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],
+      hostLaunch: .none, providers: { _ in [] }, defaultsSuite: suite)
+  }
+
+  private static func temporaryData() throws -> URL {
+    let data = FileManager.default.temporaryDirectory
+      .appendingPathComponent("VibeDesktopSettings-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+    return data
+  }
+
+  /// What a row shows of its value, for comparing two readings.
+  private static func value(of control: SettingsRow.Control) -> String? {
+    switch control {
+    case .toggle(let isOn, _): "\(isOn)"
+    case .choice(let selection, _, _): selection
+    case .stepper(let value, _, _): "\(value)"
+    case .field(let text, _): text
+    case .value(let text): text.string
+    case .swatch(let hex): hex
+    case .entry, .text: nil
+    }
+  }
+
+  private static func values(_ model: AppModel) -> [String: String] {
+    var values: [String: String] = [:]
+    for page in model.settingsGroups(hasPermissions: true, scope: .desktop).flatMap(\.pages) {
+      for section in SettingsForm.sections(of: page, model: model) {
+        for row in section.rows {
+          if let value = value(of: row.control) {
+            values["\(page)/\(section.id)/\(row.id)"] = value
+          }
+        }
+      }
+    }
+    return values
+  }
+
+  /// The row `id` of `page`, read now.
+  private static func row(_ id: String, of page: SettingsPage, in model: AppModel) -> SettingsRow? {
+    SettingsForm.sections(of: page, model: model).flatMap(\.rows).first { $0.id == id }
+  }
+
+  /// Waits for what a setting started in a task — the usage's tracking, the side terminals'
+  /// history — to read back.
+  private static func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
+    for _ in 0..<200 {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+  }
+
+  @Test("The window offers the pages whose model is composed, and not those it cannot show")
+  func pages() throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    let pages = environment.appModel.settingsGroups(hasPermissions: true, scope: .desktop)
+      .flatMap(\.pages)
+    #expect(
+      pages == [.general, .conversation, .sessionAppearance, .coordination, .worktrees, .privacy])
+    for page in pages {
+      #expect(
+        !SettingsForm.sections(of: page, model: environment.appModel).isEmpty,
+        "\(page) has nothing to show")
+    }
+  }
+
+  @Test(
+    "Each setting changed reads back at once, and again after a relaunch",
+    .timeLimit(.minutes(2)))
+  func settingsSurviveRelaunch() async throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+    let first = DesktopEnvironment(configuration: Self.configuration(data: data, suite: suite))
+    let model = first.appModel
+    await model.load()
+    let before = Self.values(model)
+    var changed: [String] = []
+    for page in model.settingsGroups(hasPermissions: true, scope: .desktop).flatMap(\.pages) {
+      // Read the page again after each change: a setting may show or hide another one, as
+      // following light and dark mode shows a theme for each mode.
+      let ids = SettingsForm.sections(of: page, model: model).flatMap(\.rows).map(\.id)
+      for id in ids {
+        guard let row = Self.row(id, of: page, in: model), row.isEnabled else { continue }
+        let key = "\(page)/\(id)"
+        switch row.control {
+        case .toggle(let isOn, let set):
+          set(!isOn)
+          #expect(
+            await Self.eventually {
+              if case .toggle(let now, _)? = Self.row(id, of: page, in: model)?.control {
+                return now == !isOn
+              }
+              return false
+            }, "\(key) did not change")
+          changed.append(key)
+        case .choice(let selection, let options, let set):
+          guard let other = options.first(where: { $0.id != selection }) else { continue }
+          set(other.id)
+          if case .choice(let now, _, _)? = Self.row(id, of: page, in: model)?.control {
+            #expect(now == other.id, "\(key) did not change")
+          }
+          changed.append(key)
+        case .stepper(let value, let range, let set):
+          let next = value < range.upperBound ? value + 1 : value - 1
+          set(next)
+          if case .stepper(let now, _, _)? = Self.row(id, of: page, in: model)?.control {
+            #expect(now == next, "\(key) did not change")
+          }
+          changed.append(key)
+        case .field(_, let set):
+          set("~/Elsewhere/{project}/{branch}")
+          if case .field(let now, _)? = Self.row(id, of: page, in: model)?.control {
+            #expect(now == "~/Elsewhere/{project}/{branch}", "\(key) did not change")
+          }
+          changed.append(key)
+        case .entry(_, _, let perform):
+          // A colour dark enough for the white symbol, which the palette does not have.
+          #expect(perform("#123A5C"), "\(key) refused a legible colour")
+          changed.append(key)
+        default:
+          continue
+        }
+      }
+    }
+    // Every kind of control was tried, on every page that has one.
+    #expect(changed.count >= 20, "only \(changed.count) settings were changed")
+    #expect(model.appearancePalette.palette.containsColor("#123A5C"))
+    let after = Self.values(model)
+    #expect(after != before)
+    await first.shutdown(keepingAgentsRunning: false)
+
+    let second = DesktopEnvironment(configuration: Self.configuration(data: data, suite: suite))
+    await second.appModel.load()
+    let relaunched = Self.values(second.appModel)
+    for (key, value) in after {
+      #expect(
+        relaunched[key] == value, "\(key): \(value) before, \(relaunched[key] ?? "nil") after")
+    }
+    await second.shutdown(keepingAgentsRunning: false)
+  }
+
+  /// The words that must not be on screen here: macOS's and its applications', and the other
+  /// system's (#499).
+  private static var forbidden: [String] {
+    var words = ["macOS", "Mac", "Finder", "iCloud", "Dock", "System Settings"]
+    #if os(Linux)
+      words.append("Windows")
+    #elseif os(Windows)
+      words.append("Linux")
+    #endif
+    return words
+  }
+
+  private static let languages = [
+    "en", "ar", "de", "es", "fr", "hi", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "tr", "uk",
+    "zh-Hans", "zh-Hant",
+  ]
+
+  private static func resolved(_ text: SettingsText, in language: String) -> String {
+    switch text {
+    case .localized(let resource): Localization.string(resource, in: language)
+    case .verbatim(let string): string
+    }
+  }
+
+  @Test("Nothing the window says names macOS, the Finder or iCloud, nor the other system")
+  func noOtherSystem() throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    let model = environment.appModel
+    // Both states of what shows or hides a row: the theme of each mode, the quota's warning.
+    model.conversations.appearance.followsSystemAppearance = false
+    var texts: [SettingsText] = []
+    for group in model.settingsGroups(hasPermissions: true, scope: .desktop) {
+      if let title = group.title { texts.append(.localized(title)) }
+      for page in group.pages {
+        texts.append(.localized(page.title))
+        texts += SettingsForm.sections(of: page, model: model).flatMap(\.texts)
+      }
+    }
+    model.conversations.appearance.followsSystemAppearance = true
+    texts += SettingsForm.sections(of: .conversation, model: model).flatMap(\.texts)
+    #expect(texts.count > 80)
+    for language in Self.languages {
+      for text in texts {
+        let string = Self.resolved(text, in: language)
+        #expect(!string.isEmpty)
+        for word in Self.forbidden {
+          let words = string.split { !$0.isLetter }.map(String.init)
+          let found = word.contains(" ") ? string.contains(word) : words.contains(word)
+          #expect(!found, "\(language): “\(string)” says \(word)")
+        }
+      }
+    }
+  }
+
+  @Test("A French window reads in French")
+  func french() throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    let privacy = SettingsForm.sections(of: .privacy, model: environment.appModel)
+    #expect(privacy.first?.title.map { Self.resolved($0, in: "fr") } == "Données de cet ordinateur")
+    let general = SettingsForm.sections(of: .general, model: environment.appModel)
+    #expect(general.first?.title.map { Self.resolved($0, in: "fr") } == "Sessions")
+    #expect(Localization.string(SettingsPage.general.title, in: "fr") == "Général")
+  }
+}

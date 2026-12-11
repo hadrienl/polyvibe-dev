@@ -1812,3 +1812,36 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
   session not archived, so no other can be picked on screen: that a selection changed just before
   the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.
+
+## Settings (#499)
+
+Windows and Linux have a separate, reusable Settings window, with a sidebar grouped like the
+Mac's. `SettingsSidebarGroup` shares the order and composition conditions with the Mac;
+`SettingsForm` describes the desktop controls, reading and writing the existing `AppModel`,
+conversation appearance, badge palette, coordination, worktree and usage models. No second
+preference store is introduced. `ModelMirror` follows the page and its values through native
+Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
+
+The window offers General, Conversation, Badges, each composed agent, Coordination, Worktrees,
+and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
+absent. Notifications, the floating panel, avatars and alert sounds await their platform views
+(#509, #510); backup accounts await their composition. Templates' editor is not yet ported.
+Other pages disappear when their model is absent: web view (#506), additional accounts and
+endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
+updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
+can remove and restore them, and add, remove and restore colours. Theme import, font selection,
+symbol additions/reordering and per-project worktree creation/editing still need their editors.
+Existing project worktree overrides can be read and removed. These omissions are explicit;
+there are no placeholder switches for unimplemented platform services.
+
+The pinned SwiftCrossUI backends already read system appearance and notify their root environment:
+WinUI uses `UISettings` and `ColorValuesChanged`; GTK reads the session portal's
+`org.freedesktop.appearance` / `color-scheme` and subscribes to `SettingChanged`. Views use this
+native environment rather than storing a second system appearance preference. The conversation's
+follow-system preference and both theme identifiers remain in the shared appearance store.
+
+`DesktopSettingsTests`, in the existing required Windows/Linux VibePresentationTests jobs,
+exercise controls against a real DesktopEnvironment, shut it down and reconstruct it to check
+persistence. They also inspect visible wording in all 17 languages. Real GNOME/KDE sessions and
+Windows appearance changes, screen readers and multiple monitors remain to be checked on actual
+machines; a headless runner is not evidence for those desktop configurations.
