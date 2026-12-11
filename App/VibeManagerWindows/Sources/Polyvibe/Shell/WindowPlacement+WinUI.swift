@@ -35,17 +35,37 @@
         isMaximized: placement.showCmd == UINT(SW_SHOWMAXIMIZED))
     }
 
-    /// Holds the window's closing back (`AppWindow.Closing`, cancelled) and calls `closing` with
-    /// its placement while it is still there: the application quits once its models have
-    /// stopped, and ends the process itself — WinUI's own close would end it first.
+    /// Holds the window's closing back and calls `closing` with its placement while it is still
+    /// there: the application quits once its models have stopped, and ends the process itself —
+    /// WinUI's own close would end it first. `WM_CLOSE` is held in the window's procedure, which
+    /// every close goes through — its button, Alt+F4, the taskbar, another program asking —:
+    /// WinUI raises `AppWindow.Closing` for some of them only, and closes the window on the others
+    /// (measured in the CI: a `WM_CLOSE` sent to the window ended the process without it).
+    /// `AppWindow.Closing` is cancelled too, for a close that would not go through `WM_CLOSE`.
     static func interceptClose(
       of window: NativeWindow, _ closing: @escaping @MainActor (WindowFrame?) -> Void
     ) {
+      closeRequested = { closing(current(of: window)) }
+      if previousProcedure == nil, let hwnd = window.getHWND() {
+        let procedure: WNDPROC = { hwnd, message, wParam, lParam in
+          if message == UINT(WM_CLOSE), let requested = WindowPlacement.closeRequested {
+            MainActor.assumeIsolated { requested() }
+            return 0
+          }
+          return CallWindowProcW(WindowPlacement.previousProcedure, hwnd, message, wParam, lParam)
+        }
+        let previous = SetWindowLongPtrW(
+          hwnd, GWLP_WNDPROC, unsafeBitCast(procedure, to: LONG_PTR.self))
+        previousProcedure = unsafeBitCast(previous, to: WNDPROC.self)
+      }
       window.appWindow.closing.addHandler { _, arguments in
         arguments?.cancel = true
         MainActor.assumeIsolated { closing(current(of: window)) }
       }
     }
+
+    nonisolated(unsafe) private static var previousProcedure: WNDPROC?
+    nonisolated(unsafe) private static var closeRequested: (@MainActor () -> Void)?
 
     /// The size the scene opens the window at when only a size was kept — a place on a screen
     /// that is gone is dropped, its size is not; a kept place brings its size with it, from

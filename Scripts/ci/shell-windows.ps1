@@ -94,6 +94,8 @@ function Close-Shell($Process, [string] $Name) {
     "Still running 30 s after its window was closed: stopped."
     Stop-Process -Id $Process.Id -Force
     $script:failed = $true
+  } else {
+    "Ended with exit code $($Process.ExitCode)."
   }
   Get-Content (Join-Path $Output "run-$Name.log"), (Join-Path $Output "run-$Name.err.log") -Tail 20 -ErrorAction SilentlyContinue
   Get-Content (Join-Path $Output "report-$Name.json") -ErrorAction SilentlyContinue
