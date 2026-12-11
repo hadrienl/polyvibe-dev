@@ -143,6 +143,7 @@
       switch row.control {
       case .toggle(let isOn, let set):
         Toggle(row.title.string, isOn: Binding(get: { isOn }, set: set))
+          .toggleStyle(.checkbox)
       case .choice(let selection, let options, let set):
         VStack(alignment: .leading, spacing: 4) {
           Text(row.title.string)
