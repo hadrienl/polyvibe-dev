@@ -71,6 +71,14 @@ jobs:
       # fail the job.
       - name: Terminal
         run: Scripts/ci/interface-proof-windows-terminal.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\terminal"
+      # A UI Automation client outside the process, as Narrator, voice access or any program
+      # reading the accessibility tree (#756): one request per launch, in each COM apartment and
+      # with each window; what happened goes to the job's summary and the artifact. Fails the job
+      # if the application's apartment (STA) lets a request kill the window or a second instance
+      # hang; swift-winui's (MTA) is measured only.
+      - name: UI Automation client
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/uia-probe-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\uia" -Check
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

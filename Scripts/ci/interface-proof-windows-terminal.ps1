@@ -74,8 +74,8 @@ function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]
     }
     # The shell's first prompt, then the window in front and a click in the terminal, as a person
     # gives it the keyboard: 200 pixels in from the window's right edge, or the screen's, halfway
-    # down — the Terminal panel. Not found through UI Automation, which fails on this window
-    # (moreSwift/swift-cross-ui#787).
+    # down — the Terminal panel. A click rather than UI Automation, which
+    # killed this window before #756 (moreSwift/swift-cross-ui#787).
     Start-Sleep -Seconds 5
     $shell = New-Object -ComObject WScript.Shell
     $null = $shell.AppActivate($process.Id)
@@ -202,9 +202,11 @@ if (Invoke-Run 'windows-uia' $late 40) {
   )
 }
 
-# A client of UI Automation outside the process, as Narrator is, asking only for the element that
-# has the keyboard and its text pattern, then a walk of the tree. Either may kill the window
-# (moreSwift/swift-cross-ui#787): what happens is reported, without failing the step.
+# A client of UI Automation outside the process, as Narrator is: the element that has the keyboard
+# and its text pattern — or, if the keyboard is elsewhere, the terminal's element found in the
+# window — then a walk of the tree. In swift-winui's multi-threaded apartment either killed the
+# window (moreSwift/swift-cross-ui#787); in the single-threaded one the application now starts
+# (#756) both must leave it alive and the terminal's text must be read.
 $uiaClient = {
   param($process)
   $result = [ordered]@{}
@@ -212,10 +214,20 @@ $uiaClient = {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     Start-Sleep -Seconds 6
     $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-    $result.automationId = $focused.Current.AutomationId
+    $result.focusedClass = $focused.Current.ClassName
     $result.controlType = $focused.Current.ControlType.ProgrammaticName
     $pattern = $null
-    if ($focused.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {
+    if (-not $focused.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {
+      $terminal = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle).FindFirst(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition (
+          [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'PolyvibeTerminal')))
+      if ($terminal) {
+        $result.foundInWindow = $true
+        $null = $terminal.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref] $pattern)
+      }
+    }
+    if ($pattern) {
       $document = $pattern.DocumentRange.GetText(-1)
       $result.documentHasMarker = $document.Contains('POLYVIBE-A11Y-LATE')
       $line = $pattern.GetSelection()[0]
@@ -253,7 +265,8 @@ $null = Invoke-Run 'windows-uia-client' $clientInput 40 -WhileRunning $uiaClient
 $client = Get-Content -Raw (Join-Path $Output 'uia-client.json') -ErrorAction SilentlyContinue |
   ConvertFrom-Json
 if (-not $client -or -not $client.windowAlive -or -not $client.aliveAfterWalk -or -not $client.documentHasMarker) {
-  Write-Host "::warning title=Terminal text (#744)::A UI Automation client outside the process could not read the terminal: $($client | ConvertTo-Json -Compress) (moreSwift/swift-cross-ui#787)."
+  Write-Host "::error title=Terminal text (#744, #756)::A UI Automation client outside the process could not read the terminal: $($client | ConvertTo-Json -Compress)."
+  $script:failed = $true
 }
 Remove-Item Env:POLYVIBE_PROOF_TERMINAL_UIA -ErrorAction SilentlyContinue
 

@@ -1,3 +1,4 @@
+import Foundation
 import SwiftCrossUI
 
 #if os(Windows)
@@ -15,13 +16,28 @@ import SwiftCrossUI
 struct PolyvibeProofApp: App {
   init() {
     ProofRun.shared.recordEntry()
+    #if os(Windows)
+      // Before WinUI starts its apartment (#756).
+      WinUIApartment.choose()
+    #endif
     // Before WinUI starts, which needs it.
     ProofRun.shared.runtime = NativeHooks.ensureWindowsAppRuntime()
   }
 
+  static let minimal = ProcessInfo.processInfo.environment["POLYVIBE_PROOF_MINIMAL"] == "1"
+
   var body: some Scene {
     WindowGroup("Polyvibe") {
-      ProofWindow()
+      if Self.minimal {
+        // A window of a text and a button only, for UI Automation's probe (#756).
+        VStack {
+          Text("Polyvibe")
+          Button("OK") {}
+        }
+        .padding(20)
+      } else {
+        ProofWindow()
+      }
     }
     .defaultSize(width: ProofLayout.defaultSize.width, height: ProofLayout.defaultSize.height)
   }

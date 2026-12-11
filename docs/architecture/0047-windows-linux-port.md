@@ -552,7 +552,9 @@ the Windows Runtime in the multi-threaded apartment (`WindowsAppRuntimeInitializ
 from worker threads; a single-threaded apartment fixed it in a plain swift-winui application, not
 yet tried with SwiftCrossUI. Nothing was reported upstream from here: the issue already holds the
 reproduction and its cause. Without that fix, Narrator cannot be used with the application, which
-blocks #500. No run crashed without an automation client.
+blocks #500. No run crashed without an automation client. **Since #756 the application starts
+WinUI in the single-threaded apartment and no request of a client kills it** (« UI Automation
+without killing the window (#756) », below).
 
 ### Not verified
 
@@ -704,7 +706,8 @@ Under Wayland (Weston headless) a resize step went from 3.0 s to 0.83 – 0.86 s
   window 0.36 s on the Windows runner (0.9 s on Linux's): a live resize still stutters. The
   sidebar's rows are most of it — 0.09 s with 50 sessions; a sidebar paged too, or a lazy list in
   SwiftCrossUI, would be needed. No upstream issue asks for a lazy stack.
-- **Narrator:** the UI Automation walk still kills the window (`0xC0000005`), #787.
+- **Narrator:** the UI Automation walk still kills the window (`0xC0000005`), #787 — fixed in the
+  application by #756, below.
 - The two WinUIBackend defects above are worked around in the application; neither is reported
   upstream.
 
@@ -1510,13 +1513,13 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
 
 ### The terminal's text for Narrator (#744)
 
-- **Narrator cannot use the window yet, whatever the peer:** any client of UI Automation that
-  walks the window kills it (moreSwift/swift-cross-ui#787, above; followed here by #756). Its cause, the multi-threaded
-  apartment, is swift-winui's `SwiftApplication.main()`, which the application cannot change: a
-  single-threaded apartment set up before it makes its `RoInitialize` fail with
-  `RPC_E_CHANGED_MODE`, which it turns into `fatalError`. The ticket's « Narrator reads » is
-  therefore not reachable here; the text is written as the Mac's, to serve once #787 is fixed (#756), and
-  verified as near as CI can. Measured on the runner with the terminal's window too: asking for
+- **Narrator could not use the window, whatever the peer** (until #756, below): any client of
+  UI Automation that walks the window killed it (moreSwift/swift-cross-ui#787, above; followed here by #756). Its cause, the multi-threaded
+  apartment, is swift-winui's `SwiftApplication.main()`: a single-threaded apartment set up
+  before it makes its `RoInitialize` fail with `RPC_E_CHANGED_MODE`, which it turns into
+  `fatalError`. Until #756 the ticket's « Narrator reads » was therefore not reachable; the text
+  was written as the Mac's and verified as near as CI could. Since #756 the application answers
+  swift-winui's call itself and the text is read from outside the process (below). Measured on the runner with the terminal's window too: asking for
   the focused element leaves it alive but sees only an empty pane; the walk of its descendants
   fails with `E_UNEXPECTED` and the window dies with `0xC0000005`.
 - **The peer:** the terminal's control (`TerminalRootControl`, a `ContentControl`) makes its own
@@ -1552,9 +1555,79 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   the pattern and of its ranges answered by a text block's (out of the tree, selectable, then in
   the tree: the first that gives one). Run `windows-uia-client`, a client of UI Automation
   outside the process asking only for the element with the keyboard and its text pattern, as
-  Narrator first does, reported as a warning whatever happens (#787, #756).
+  Narrator first does, reported as a warning whatever happens (#787) — a check since #756.
 - **Not verified:** Narrator itself; a client outside the process reading the text, as long as
-  #787 kills the window (#756).
+  #787 killed the window (read since #756).
+
+### UI Automation without killing the window (#756)
+
+**Measured** on the runner (`interface-proof.yml`, step « UI Automation client »,
+`Scripts/ci/uia-probe-windows.ps1`): the proof executable launched once per request, a client in
+Windows PowerShell 5.1 outside the process making one request, three windows (a text and a
+button alone; the proof window, with its list, scroll views and text field; the same with its
+terminal), in swift-winui's apartment (MTA) and in the single-threaded one (STA).
+
+| Request (MTA, as swift-winui starts it) | Text and button | Proof window | With the terminal |
+|---|---|---|---|
+| `FromHandle`, the focused element, the window's children | alive (1 element: an empty pane) | alive | alive |
+| `FromPoint` at the window's centre | **dies**, `0xC000027B` | **dies**, `0xC000027B` | **dies**, `0xC000027B` |
+| The descendants (`FindAll`), the terminal's text | alive (1 element) | **dies**, `0xC0000005` | **dies**, `0xC0000005` |
+
+- **Where:** the dumps, read by cdb, put the fault on a thread of `uiautomationcore.dll`'s own
+  (`OverlappedIOManager::IoThreadProc` → `ProcessIncomingRequest` →
+  `InvokeElementMethodOnCorrectContext_Callback`) calling XAML directly, while the main thread
+  waits in `GetMessageW`: the walk faults in `DXamlCore::GetPeer` (a read at `0x80`, offset
+  `0xf59da` of `Microsoft.UI.Xaml.dll` 3.1.5, #787's), the point in
+  `CXamlIslandRoot::GetScreenOffset` (`FailFastWithStowedExceptions`). In the multi-threaded
+  apartment the « correct context » of a call is any thread; XAML expects its own.
+- **Who it touches.** Measured: any client of UI Automation outside the process, not a screen
+  reader only, and a request as plain as the element under a point; without a client the window
+  ran as before. *Supposed, not measured* (no runner runs them): that Narrator (its mouse and
+  touch reading, its scan of the window), voice access (its labels on the controls), the
+  magnifier following the focus, Inspect, password managers and test tools make these requests,
+  and so would have killed the window on an ordinary machine; and that the touch keyboard, which
+  asks for the focused element, would not have.
+- **The application's own apartment.** swift-winui 0.2.2 asks for the multi-threaded apartment in
+  `SwiftApplication.main()` (since moreSwift/swift-winui@ef1550f), which WinUIBackend calls; no
+  newer swift-winui or SwiftCrossUI changes that, and neither has an option for it. The
+  application answers that one call itself: `CWinUIApartment` points the executable's import slot
+  of `RoInitialize` (swift-winui is linked into it) at a function that asks for the
+  single-threaded apartment, on the main thread, before WinUI starts; should the thread already
+  be in the other apartment (`RPC_E_CHANGED_MODE`, ef1550f's error), it asks for what
+  swift-winui asked, as before. Measured: the main thread had no apartment at the launch
+  (`CO_E_NOTINITIALIZED`), one slot was changed, the single-threaded `RoInitialize` succeeded
+  and the window's thread is the main STA.
+- **In the single-threaded apartment** every request above leaves the three windows alive: the
+  walk finds 5 elements in the small window, about 1,620 in the proof window (its text blocks,
+  list items, buttons), and the terminal's element (`PolyvibeTerminal`, text), whose text
+  pattern gives the shell's output (#744's peer, read from outside the process at last). The
+  whole walk of the proof window takes about 32 s: each element is a call into the window's
+  thread; a screen reader asks for what it shows, not the whole tree.
+- **A second instance.** WinUIBackend hands a second launch's activation to the first and waits
+  for it on the main thread with a semaphore. Measured: in the single-threaded apartment that
+  wait never ends (the second process stays, without a window); in the multi-threaded one it
+  quits at once. *Supposed:* the completion handler, not agile, is sent back to the blocked
+  thread. So a launch that finds another running (a named mutex, `Local\Polyvibe-first-instance-…`,
+  taken before WinUI starts) keeps the multi-threaded apartment: it shows no window, hands its
+  activation and quits, as before. Two launches at the same instant may still leave the window
+  to the one that kept the multi-threaded apartment, as before #756. So may a relaunch while
+  the previous process is still ending (its mutex goes only with its last handle). A mutex that
+  cannot be created (an elevated instance's, `ERROR_ACCESS_DENIED`) counts as another instance.
+- **Other waits of the same kind (not measured).** WinUIBackend's `openExternalURL` waits the
+  same way, on the main thread, for `Launcher.launchUriAsync`. If the supposition above holds, a
+  SwiftCrossUI `Link` or `OpenURLAction` would freeze the window in the single-threaded
+  apartment. Nothing in `Polyvibe` calls it today; whoever wires `openURL` on Windows opens the
+  address with `ShellExecuteW` instead, or first adds a probe for it to the step below.
+- **CI:** the step fails the job if, in the application's apartment, a request kills a window, is
+  not answered, answers with another process's element (the focused element, the point), the
+  main thread of the proof and terminal windows is not the main STA (the small window does not
+  log it), the terminal's text is not read, or a second instance does not quit; the multi-threaded runs are kept as measures, to see whether
+  swift-winui ever changes. `windows-uia-client` (step « Terminal ») is a check too.
+  `POLYVIBE_APARTMENT=mta` launches the window as swift-winui starts it.
+- **Upstream:** the lasting fix belongs in swift-winui (`.single`, with ef1550f's case kept);
+  the redirection is removed once a version with it is pinned. Nothing was reported or proposed
+  upstream from here.
+- **Not verified:** Narrator, voice access and the touch keyboard themselves, on a real machine.
 
 ## Shell inspector (#504)
 

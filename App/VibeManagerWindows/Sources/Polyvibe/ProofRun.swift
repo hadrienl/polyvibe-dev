@@ -125,6 +125,9 @@ final class ProofRun {
     guard self.window == nil else { return }
     self.window = window
     proofLog("window attached")
+    #if os(Windows)
+      WinUIApartment.started()
+    #endif
     NativeHooks.prepare(window: window)
     if ProcessInfo.processInfo.environment["POLYVIBE_PROOF_PLAIN_TITLEBAR"] == nil {
       NativeHooks.decorate(window: window)
@@ -378,6 +381,10 @@ final class ProofRun {
       "defaultWindowSize": "\(ProofLayout.defaultSize.width)x\(ProofLayout.defaultSize.height)",
     ]
     if let runtime { report["windowsAppRuntime"] = runtime }
+    #if os(Windows)
+      // The main thread's COM apartment, before WinUI starts and once it runs (#756).
+      report["apartment"] = WinUIApartment.report
+    #endif
     var interactions: [String: Any] = [:]
     for kind in InteractionKind.allCases {
       guard let values = samples[kind], !values.isEmpty else { continue }
