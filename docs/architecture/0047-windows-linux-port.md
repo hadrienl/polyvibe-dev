@@ -941,7 +941,7 @@ jobs of both workflows. The Mac's views use the same models as before.
 - **Fourth group:** alert sounds and avatars — `AlertSoundLibraryModel`, `AlertSoundPresentation`,
   `AvatarLibraryModel`, `AvatarPresentation`, `AvatarAnimator` — and a session's icon
   (`SessionIconLibrary`). VoiceOver's announcements are a parameter of the initialiser, as in the
-  second group: `VibeUI` passes `Announcer`, which stays there. The models that held `NSImage` are
+  second group: `VibeUI` passes `Announcer`, which stays there (until the fifteenth group). The models that held `NSImage` are
   generic over the image and take the decoding of a PNG; `VibeUI` names `AvatarLibraryModel` and
   `SessionIconLibrary` for `NSImage`, so that the views, the composition and the tests use them
   unchanged. A problem of the avatars no longer depends on the image (`AvatarLibraryProblem`, which
@@ -1023,12 +1023,16 @@ jobs of both workflows. The Mac's views use the same models as before.
   it, undoing the typing of the text being edited) goes through a port, `AppModelPlatform`, the
   Mac's (`.mac`) given by `VibeUI` by default; the badge's `NSImage` and the drop's
   `NSItemProvider` stay in `VibeUI`, as extensions.
+- **Fifteenth group:** `Announcer` in `VibePresentation` — it keeps the last announcement and
+  hands the text to `Announcer.speak`, with a priority of its own (`AnnouncementPriority`); the
+  Mac's VoiceOver (`VoiceOverAnnouncer`, with the floating panel it speaks from) is installed by
+  `AppEnvironment` at launch. `AppModel`'s files no longer import `VibeConversationUI`, but for
+  the default value of `conversations:` that the tests rely on.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
-  and building: `AppModel` still reaches `VibeConversationUI`, whose views are SwiftUI's; models
-  reach AppKit for the key window and the first responder (Open Quickly), VoiceOver's
-  announcements (`Announcer`, asked by `AppModel` and several others), and SwiftUI's `Color`
-  (task status, moments). Each takes a port, or leaves its AppKit to the view, in the group that
-  moves it.
+  and building: `AppModel`'s default `ConversationWorkspace` is the Mac's, measured as
+  `VibeConversationUI` draws; models reach AppKit for the key window and the first responder
+  (Open Quickly), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves its
+  AppKit to the view, in the group that moves it.
 
 ## Terminal session (#501)
 

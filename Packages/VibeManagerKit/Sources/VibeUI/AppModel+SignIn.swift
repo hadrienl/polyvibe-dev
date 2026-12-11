@@ -1,6 +1,5 @@
 import Foundation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 /// Where a sign-in started from a conversation stands (#410).

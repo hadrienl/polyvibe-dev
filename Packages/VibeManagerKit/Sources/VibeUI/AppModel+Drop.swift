@@ -1,6 +1,5 @@
 import Foundation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 /// Where a drop on a session goes (#42).

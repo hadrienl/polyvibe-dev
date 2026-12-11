@@ -121,6 +121,8 @@ public final class AppEnvironment {
   private var companion: CompanionComposition?
 
   public init(configuration: Configuration = Configuration()) {
+    // VoiceOver speaks what the models announce, from the first one on.
+    VoiceOverAnnouncer.install()
     let data = Self.dataLocation(
       environment: configuration.environment,
       defaultsSuite: configuration.defaultsSuite
