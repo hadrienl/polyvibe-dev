@@ -112,6 +112,9 @@
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
+      #if os(Linux)
+        ShellMenusGtk.install(on: window, menus: menus)
+      #endif
     }
 
     /// The application's one window closing is the application quitting, as on Windows and GNOME:
@@ -152,9 +155,6 @@
       case .keepRunning, .ask: return true
       case .stopAll: return false
       }
-      #if os(Linux)
-        ShellMenusGtk.install(on: window, menus: menus)
-      #endif
     }
 
     func select(_ id: SessionID?) {
