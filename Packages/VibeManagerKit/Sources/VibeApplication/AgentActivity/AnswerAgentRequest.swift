@@ -236,7 +236,8 @@ public struct AnswerAgentRequest: Sendable {
             : (dialog?.options != original?.options
               || dialog?.confirmation?.server != original?.confirmation?.server
               || dialog?.confirmation?.message != original?.confirmation?.message
-              || dialog?.folderTrust?.folder != original?.folderTrust?.folder)
+              || dialog?.folderTrust?.folder != original?.folderTrust?.folder
+              || dialog?.externalImports?.files != original?.externalImports?.files)
           changedReadings =
             changed && !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? changedReadings + 1 : 0
@@ -301,7 +302,7 @@ public struct AnswerAgentRequest: Sendable {
   /// — an update offered — takes the place of the request that only guessed one is there.
   ///
   /// Whether the screen shows a dialog: options numbered, one pointed at, near the bottom — or an
-  /// MCP server's confirmation, or a folder to trust. Anything else is an agent still starting:
+  /// MCP server's confirmation, a folder to trust, or external imports to allow. Anything else is an agent still starting:
   /// Claude Code draws its banner before its hooks run, and on a busy Mac, dozens of sessions
   /// resumed together take far longer than the guess waits to draw their prompt (#474).
   @discardableResult
@@ -434,6 +435,8 @@ extension AgentAnswer {
     case .skipUpdate: return "skipUpdate"
     case .chatAboutThis: return "chatAboutThis"
     case .trustFolder: return "trustFolder"
+    case .allowImports: return "allowImports"
+    case .disableImports: return "disableImports"
     }
   }
 }

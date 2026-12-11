@@ -637,10 +637,12 @@ public actor TrackAgentActivity {
     return Self.startupKinds.contains(prompt.kind)
   }
 
-  private static let startupKinds: Set<AgentTerminalPrompt.Kind> = [.startup, .update, .trust]
+  private static let startupKinds: Set<AgentTerminalPrompt.Kind> = [
+    .startup, .update, .trust, .imports,
+  ]
 
   /// The dialog a session's start waits on, read off its screen: one the keymap answers —
-  /// an update offered, a folder to trust — takes the place of the request that only guessed a dialog is there; the
+  /// an update offered, a folder to trust, external imports to allow — takes the place of the request that only guessed a dialog is there; the
   /// prompt at rest says there is none, or none any more — a resumed session restores its
   /// conversation, a dialog answered in the terminal goes.
   public func startupDialogOnScreen(_ text: String, isFor id: AgentRequestID) {

@@ -194,6 +194,27 @@ enum DialogScreens {
 
      Enter to confirm · Esc to cancel
     """
+  /// The imports of a `CLAUDE.md` from outside the folder, as Claude Code asks about them before
+  /// anything else: no digit.
+  static let claudeImports = """
+    ────────────────────────────────────────────────────────────────
+     Allow external CLAUDE.md file imports?
+
+     This project's CLAUDE.md or .claude/rules imports files outside the current working
+     directory. Never allow this for third-party repositories.
+
+     External imports:
+       /Users/hadrien/.claude/RTK.md
+       /Users/hadrien/.claude/rules/git.md
+
+     Important: Only use Claude Code with files you trust. Accessing untrusted files may pose
+     security risks https://code.claude.com/docs/en/security
+
+     ❯ No, disable external imports
+       Yes, allow external imports
+
+     enter to confirm · esc to disable
+    """
   /// Two questions, as Claude Code 2.1.296 draws the first: "Chat about this" past a rule.
   static let claudeChatAboutThis = """
     ←  ☐ Color  ☐ Pets  ✔ Submit  →
@@ -584,6 +605,51 @@ struct DialogScreenKeymapTests {
       claude.answers(for: .inTerminal(AgentTerminalPrompt(kind: .startup, message: nil))).isEmpty)
     #expect(codex.startupDialog(onScreen: DialogScreens.claudeTrust) == nil)
     #expect(claude.startupDialog(onScreen: DialogScreens.codexUpdate) == nil)
+  }
+
+  @Test("Claude Code's external imports, read off the screen: allowed by the arrow and Return")
+  func claudeImports() throws {
+    let files = "/Users/hadrien/.claude/RTK.md\n/Users/hadrien/.claude/rules/git.md"
+    let prompt = try #require(claude.startupDialog(onScreen: DialogScreens.claudeImports))
+    #expect(prompt == AgentTerminalPrompt(kind: .imports, message: files))
+    let imports = AgentRequestContent.inTerminal(prompt)
+    #expect(claude.answers(for: imports) == [.allowImports, .disableImports])
+    let screen = try #require(DialogScreens.dialog(DialogScreens.claudeImports))
+    #expect(screen.options.isEmpty && screen.folderTrust == nil)
+    #expect(
+      claude.keystrokes(for: .allowImports, to: imports, screen: screen)
+        == [TerminalKeys.downArrow, TerminalKeys.enter])
+    #expect(claude.rereadsScreen(beforeStep: 1, of: .allowImports, to: imports))
+    #expect(
+      claude.keystrokes(for: .disableImports, to: imports, screen: screen)
+        == [TerminalKeys.escape])
+    // Already pointed at: Return alone.
+    let pointed = DialogScreens.claudeImports
+      .replacingOccurrences(of: "❯ No, disable", with: "  No, disable")
+      .replacingOccurrences(of: "  Yes, allow", with: "❯ Yes, allow")
+    #expect(
+      claude.keystrokes(for: .allowImports, to: imports, screen: DialogScreens.dialog(pointed))
+        == [TerminalKeys.enter])
+    // A narrower terminal wraps a path: the same files still.
+    let wrapped = DialogScreens.claudeImports
+      .replacingOccurrences(of: ".claude/rules/git.md", with: ".claude/rules/g\n   it.md")
+    #expect(
+      claude.keystrokes(for: .allowImports, to: imports, screen: DialogScreens.dialog(wrapped))
+        == [TerminalKeys.downArrow, TerminalKeys.enter])
+    // Other files, or no dialog read: nothing typed, not even Escape.
+    let other = AgentRequestContent.inTerminal(AgentTerminalPrompt(kind: .imports, message: "/x"))
+    #expect(claude.keystrokes(for: .allowImports, to: other, screen: screen) == nil)
+    #expect(claude.keystrokes(for: .disableImports, to: other, screen: screen) == nil)
+    #expect(claude.keystrokes(for: .allowImports, to: imports) == nil)
+    #expect(claude.keystrokes(for: .disableImports, to: imports) == nil)
+    // Neither both options pointed at, nor the options alone, is that dialog.
+    let both = DialogScreens.claudeImports
+      .replacingOccurrences(of: "  Yes, allow", with: "❯ Yes, allow")
+    #expect(DialogScreens.dialog(both) == nil)
+    let bare = " ❯ No, disable external imports\n   Yes, allow external imports"
+    #expect(DialogScreens.dialog(bare) == nil)
+    #expect(!claude.showsPromptAtRest(onScreen: DialogScreens.claudeImports))
+    #expect(codex.startupDialog(onScreen: DialogScreens.claudeImports) == nil)
   }
 
   @Test("Claude Code's questions set aside: Chat about this's digit, read on screen, then the text")

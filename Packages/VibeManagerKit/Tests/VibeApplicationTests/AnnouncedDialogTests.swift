@@ -461,6 +461,13 @@ struct SettledRequestsTests {
     #expect(reduce(.userInput([0x0D]), trust).requests.isEmpty)
     #expect(reduce(.userInput([0x1B, 0x5B, 0x42]), trust).requests.count == 1)
     #expect(feed(.channelConfirmed, to: trust).requests.isEmpty)
+    // External imports to allow: Return or Escape answers them, and the hooks' first word.
+    var imports = drawn
+    imports.requests[0].content = .inTerminal(AgentTerminalPrompt(kind: .imports, message: "/f"))
+    #expect(reduce(.userInput([0x0D]), imports).requests.isEmpty)
+    #expect(reduce(.userInput([0x1B]), imports).requests.isEmpty)
+    #expect(reduce(.userInput([0x1B, 0x5B, 0x42]), imports).requests.count == 1)
+    #expect(feed(.channelConfirmed, to: imports).requests.isEmpty)
     // Without hooks, nothing is waited for.
     let bare = AgentActivityMachine.reduce(
       AgentActivityState(activity: .idle, source: .inferred), .tick,

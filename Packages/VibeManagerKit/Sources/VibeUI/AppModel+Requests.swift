@@ -75,7 +75,7 @@ extension AppModel {
   /// the queue reaches them.
   private func showsStartupDialog(_ request: AgentRequest) -> Bool {
     guard case .inTerminal(let prompt) = request.content,
-      [.startup, .update, .trust].contains(prompt.kind)
+      [.startup, .update, .trust, .imports].contains(prompt.kind)
     else { return true }
     guard restoration == nil else { return false }
     return prompt.kind != .startup || readStartupGuesses.contains(request.id)
@@ -245,7 +245,7 @@ extension AppModel {
       return LocalizedStringResource(
         "Refused · \(sessionName)", bundle: .module,
         comment: "Said once an agent's request was refused from the palette.")
-    case .answers, .skipUpdate, .chatAboutThis, .trustFolder:
+    case .answers, .skipUpdate, .chatAboutThis, .trustFolder, .allowImports, .disableImports:
       return LocalizedStringResource(
         "Answered · \(sessionName)", bundle: .module,
         comment: "Said once an agent's question was answered from the palette.")
