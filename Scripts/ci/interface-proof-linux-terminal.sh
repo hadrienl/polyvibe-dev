@@ -91,6 +91,46 @@ run x11-vim x11_shot "cd $script_folder && vim -u NONE -c 'syntax on' interface-
   DISPLAY=:99 GDK_BACKEND=x11 &&
   check x11-vim '"#!/usr/bin/env bash" in screen' '"set -u" in screen'
 run x11-htop x11_shot "htop" 4 DISPLAY=:99 GDK_BACKEND=x11 && check x11-htop '"PID USER" in screen'
+
+# The terminal's text over AT-SPI, as Orca reads it (#744): a client listens while the shell
+# writes a line a few seconds after the start, then reads the text and the caret's line.
+a11y() {
+  local name=x11-a11y measures="$output/x11-a11y.json"
+  rm -f "$measures"
+  echo "== $name"
+  env DISPLAY=:99 GDK_BACKEND=x11 POLYVIBE_PROOF_TERMINAL=1 POLYVIBE_PROOF_TERMINAL_MEASURE="$measures" \
+    POLYVIBE_PROOF_TERMINAL_INPUT="clear; sleep 6; echo POLYVIBE-A11Y-\$(echo LATE); sleep 2; echo POLYVIBE-END-\$(echo OK)"$'\n' \
+    POLYVIBE_PROOF_TERMINAL_WAIT=40 "$executable" >"$output/$name.log" 2>&1 &
+  local pid=$!
+  python3 "$script_folder/atspi-terminal.py" "$pid" 30 POLYVIBE-A11Y-LATE >"$output/atspi-terminal.json" ||
+    echo "The AT-SPI client failed."
+  cat "$output/atspi-terminal.json"
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  python3 - "$output/atspi-terminal.json" <<'PY' || status=1
+import json, sys
+try:
+    r = json.load(open(sys.argv[1]))
+except Exception as error:  # noqa: BLE001 - the error is the finding
+    print(f"::error title=Terminal text (#744)::no result from the AT-SPI client: {error}")
+    sys.exit(1)
+checks = [
+    'r.get("terminalFound")',
+    'r.get("textInterface")',
+    'r.get("markerInserted")',
+    '"POLYVIBE-A11Y-LATE" in "\\n".join(r.get("lastLines", []))',
+    'r.get("caretLineStart", -1) <= r.get("caretOffset", -2) <= r.get("caretLineEnd", -3)',
+    # The caret where the shell writes: on the text's last line, and told as it moved.
+    'r.get("caretLineEnd", -1) >= r.get("characterCount", 0) - 1',
+    'r.get("caretMoves", 0) > 0',
+]
+failed = [c for c in checks if not eval(c, {"r": r})]
+for c in failed:
+    print(f"::error title=Terminal text (#744)::{c}")
+sys.exit(1 if failed else 0)
+PY
+}
+a11y
 flood="$output/flood.txt"
 python3 "$script_folder/terminal-flood.py" 104857600 >"$flood"
 run x11-flood x11_shot "clear; cat $flood; echo POLYVIBE-END-\$(echo OK)" 600 \

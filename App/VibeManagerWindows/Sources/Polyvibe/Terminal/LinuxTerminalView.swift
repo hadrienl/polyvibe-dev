@@ -1,5 +1,6 @@
 #if os(Linux)
   import CGtk
+  import CTerminalAccessible
   import Foundation
   import Gtk
   import SwiftTerm
@@ -50,10 +51,16 @@
     /// Whether the next drawing is only the cursor's phase changing; GTK draws the area on its
     /// own too — a new size, a new style —, and those draw it whole.
     private var drawsPhaseOnly = false
+    /// The text Orca reads (#744): the history then the screen, as VoiceOver reads it on the Mac,
+    /// given to the drawing area, whose class implements `GtkAccessibleText`, change by change.
+    let accessibleText: TerminalAccessibleMirror
 
     init(model: TerminalPanelModel) {
       self.model = model
-      area = Gtk.DrawingArea()
+      // A drawing area whose class implements GTK's accessible text (CTerminalAccessible).
+      area = Gtk.DrawingArea(
+        polyvibe_terminal_area_new().assumingMemoryBound(to: GtkWidget.self))
+      accessibleText = TerminalAccessibleMirror(screen: model.screen)
       font = pango_font_description_from_string("Monospace 11")
       imContext = gtk_im_multicontext_new()
       let widget = area.widgetPointer
@@ -82,6 +89,22 @@
         self?.blinkPhaseChanged()
       }
       model.requestDraw = { [weak self] in self?.setNeedsDisplay() }
+      accessibleText.schedule = { delay, work in
+        NativeHooks.afterDelay(seconds: delay.seconds, work)
+      }
+      accessibleText.onUpdate = { edits, caret in
+        let raw = UnsafeMutableRawPointer(widget)
+        for edit in edits {
+          var inserted = edit.inserted
+          inserted.withUTF8 { bytes in
+            bytes.withMemoryRebound(to: CChar.self) {
+              polyvibe_terminal_area_replace(
+                raw, UInt32(edit.start), UInt32(edit.removed), $0.baseAddress, $0.count)
+            }
+          }
+        }
+        polyvibe_terminal_area_set_caret(raw, UInt32(caret))
+      }
       connectSignals()
     }
 
@@ -91,6 +114,8 @@
       // screen: a phase asked for before is drawn with the rest.
       drawsPhaseOnly = false
       gtk_widget_queue_draw(area.widgetPointer)
+      // Output, a key, a scroll: what a screen reader reads may have changed.
+      accessibleText.screenChanged()
     }
 
     /// Whether a drawing of the whole screen is asked for: the cursor's phase is drawn with it.
