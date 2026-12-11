@@ -1,0 +1,198 @@
+import Foundation
+import Testing
+import VibeApplication
+import VibeDomain
+import VibePresentation
+
+@testable import VibeConversationDocument
+
+/// The page of a conversation written into a text view on Windows and Linux (#495), and what
+/// changes in it, checked against a model fed as a transcript feeds it.
+@MainActor
+@Suite("The conversation's page and its changes")
+struct ConversationReaderTests {
+  /// A text view that keeps what it is given, as the native ones do.
+  @MainActor
+  private final class TextView: ConversationTextView {
+    var blocks: [ConversationTextBlock] = []
+    var changes: [ConversationTextChange] = []
+
+    func apply(_ change: ConversationTextChange) {
+      blocks.replaceSubrange(change.range, with: change.blocks)
+      changes.append(change)
+    }
+  }
+
+  private static func messages(_ count: Int) -> [ConversationEntry] {
+    (0..<count).map { index in
+      ConversationEntry(
+        id: "m\(index)",
+        content: index.isMultiple(of: 2)
+          ? .userPrompt("Question \(index)", attachments: [])
+          : .agentText("Answer **\(index)**, with `code` and a [link](https://example.com)."))
+    }
+  }
+
+  private static func model(_ entries: [ConversationEntry]) -> ConversationModel {
+    let model = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
+    model.apply(snapshot(entries, revision: 1))
+    return model
+  }
+
+  private static func snapshot(_ entries: [ConversationEntry], revision: Int)
+    -> ConversationSnapshot
+  {
+    var snapshot = ConversationSnapshot(entries: entries, availability: .available)
+    snapshot.revision = revision
+    snapshot.unchangedPrefix = 0
+    return snapshot
+  }
+
+  /// Lets the reader see the model's change, which it reads on the next turn of the main actor.
+  private func settle(until condition: () -> Bool) async {
+    for _ in 0..<200 where !condition() {
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+  }
+
+  @Test("A long conversation opens on its last page, with a line over it for the earlier ones")
+  func lastPage() {
+    let view = TextView()
+    let reader = ConversationReader(pageSize: 60)
+    reader.view = view
+    reader.show(Self.model(Self.messages(2_000)))
+
+    #expect(view.blocks.count == 61)
+    #expect(view.blocks.first?.id == "earlier")
+    #expect(view.blocks.first?.paragraphs.first?.spans.first?.action == .showEarlier)
+    #expect(view.blocks[1].id == "m1940")
+    #expect(view.blocks.last?.id == "m1999")
+    #expect(view.blocks == reader.shown)
+  }
+
+  @Test("2,000 messages are read and their page written well under two seconds")
+  func twoThousandMessages() {
+    let entries = Self.messages(2_000)
+    let clock = ContinuousClock()
+    let elapsed = clock.measure {
+      let view = TextView()
+      let reader = ConversationReader()
+      reader.view = view
+      reader.show(Self.model(entries))
+    }
+    // The model's grouping and a page of 60 blocks written; on the runners this takes tens of
+    // milliseconds. The bound is the ticket's, for the whole opening.
+    print("2,000 messages read and their page written in \(elapsed)")
+    #expect(elapsed < .seconds(2))
+  }
+
+  @Test("Earlier messages come a page at a time, at the start, and the line goes at the first")
+  func earlier() {
+    let view = TextView()
+    let reader = ConversationReader(pageSize: 60)
+    reader.view = view
+    reader.show(Self.model(Self.messages(100)))
+
+    reader.perform(.showEarlier)
+
+    #expect(view.changes.last?.kind == .start)
+    #expect(view.blocks.count == 100)
+    #expect(view.blocks.first?.id == "m0")
+    #expect(view.blocks == reader.shown)
+  }
+
+  @Test("A message being written changes the last block alone, at the end")
+  func streaming() async {
+    var entries = Self.messages(10)
+    let model = Self.model(entries)
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    reader.show(model)
+    let before = view.changes.count
+
+    entries[9] = ConversationEntry(id: "m9", content: .agentText("Answer 9, longer now"))
+    model.apply(Self.snapshot(entries, revision: 2))
+    await settle { view.changes.count > before }
+
+    #expect(
+      view.changes.last
+        == ConversationTextChange(range: 9..<10, blocks: [view.blocks[9]], kind: .end))
+    #expect(view.blocks[9].text.contains("longer now"))
+
+    entries.append(ConversationEntry(id: "m10", content: .agentText("A new one")))
+    model.apply(Self.snapshot(entries, revision: 3))
+    await settle { view.blocks.count == 11 }
+
+    #expect(view.changes.last?.range == 10..<10)
+    #expect(view.changes.last?.kind == .end)
+    #expect(view.blocks == reader.shown)
+  }
+
+  @Test("A click on a tool's title unfolds it in the model, and only its block is written again")
+  func fold() async throws {
+    let entries =
+      Self.messages(4) + [
+        ConversationEntry(
+          id: "t",
+          content: .tool(
+            ToolCall(
+              callID: "t", kind: .shell, state: .succeeded,
+              parameters: [ToolParameter(.command, "ls")], output: ToolOutput(text: "a")))),
+        ConversationEntry(id: "after", content: .agentText("Done.")),
+      ]
+    let model = Self.model(entries)
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    reader.show(model)
+    let tool = try #require(view.blocks.firstIndex { $0.id == "t" })
+    let action = try #require(view.blocks[tool].paragraphs[0].spans[0].action)
+
+    #expect(action == .fold(ConversationFold(.toggle("t"), expands: true)))
+    reader.perform(action)
+    await settle { view.changes.count > 1 }
+
+    #expect(model.isExpanded(id: "t", default: false))
+    #expect(view.changes.last?.range == tool..<(tool + 1))
+    #expect(view.changes.last?.kind == .middle)
+    #expect(view.blocks[tool].paragraphs.contains { $0.text == "a" })
+  }
+
+  @Test("Links open only web and mail addresses; files are revealed")
+  func links() {
+    let reader = ConversationReader()
+    var opened: [URL] = []
+    var revealed: [String] = []
+    reader.openURL = { opened.append($0) }
+    reader.reveal = { revealed.append($0) }
+
+    reader.perform(.open(URL(string: "https://example.com")!))
+    reader.perform(.open(URL(string: "file:///etc/passwd")!))
+    reader.perform(.reveal("/tmp/App.swift"))
+
+    #expect(opened == [URL(string: "https://example.com")!])
+    #expect(revealed == ["/tmp/App.swift"])
+  }
+
+  @Test("The replacement between two pages keeps what they share at both ends")
+  func change() {
+    func block(_ id: String, _ text: String = "x") -> ConversationTextBlock {
+      ConversationTextBlock(
+        id: id, paragraphs: [ConversationParagraph(spans: [ConversationSpan(text)])])
+    }
+    let page = [block("a"), block("b"), block("c")]
+
+    #expect(ConversationTextChange.between(page, page) == nil)
+    #expect(
+      ConversationTextChange.between(page, page + [block("d")])
+        == ConversationTextChange(range: 3..<3, blocks: [block("d")], kind: .end))
+    #expect(
+      ConversationTextChange.between(page, [block("z")] + page)
+        == ConversationTextChange(range: 0..<0, blocks: [block("z")], kind: .start))
+    #expect(
+      ConversationTextChange.between(page, [block("a"), block("b", "y"), block("c")])
+        == ConversationTextChange(range: 1..<2, blocks: [block("b", "y")], kind: .middle))
+    #expect(ConversationTextChange.between([], page)?.range == 0..<0)
+  }
+}

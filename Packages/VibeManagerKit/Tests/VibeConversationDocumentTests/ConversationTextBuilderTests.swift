@@ -1,0 +1,204 @@
+import Foundation
+import Testing
+import VibeApplication
+import VibeMarkdown
+
+@testable import VibeConversationDocument
+
+/// The conversation written as text for Windows and Linux (#495), checked on the three platforms.
+@MainActor
+@Suite("The conversation written as text")
+struct ConversationTextBuilderTests {
+  private func builder(expanded: Bool = false) -> ConversationTextBuilder {
+    ConversationTextBuilder(
+      isExpanded: { _ in expanded }, isToggled: { _, fallback in expanded || fallback },
+      isSubagentExpanded: { _ in expanded })
+  }
+
+  private func text(_ paragraphs: [ConversationParagraph]) -> [String] {
+    paragraphs.map(\.text)
+  }
+
+  @Test("The user's message is on the bubble's band, under « You »")
+  func userPrompt() {
+    let block = builder().block(
+      .entry(ConversationEntry(id: "p", content: .userPrompt("Fix **it**", attachments: []))))
+
+    #expect(block.id == "p")
+    #expect(text(block.paragraphs) == ["You", "Fix it", ""])
+    #expect(block.paragraphs.dropLast().allSatisfy { $0.style.background == .bubble })
+    #expect(block.paragraphs[1].spans.last?.style.isBold == true)
+    #expect(block.text == "You\nFix it\n\n")
+  }
+
+  @Test("An answer's headings, lists, code, table and links are written as the Mac shows them")
+  func answer() {
+    let markdown = """
+      ## Plan
+
+      - first
+      - second
+
+      ```swift
+      let a = 1
+      let b = 2
+      ```
+
+      | Name | Size |
+      | ---- | ---- |
+      | long name | 1 |
+
+      See [the docs](https://example.com/docs).
+      """
+    let block = builder().block(.entry(ConversationEntry(id: "a", content: .agentText(markdown))))
+    let lines = text(block.paragraphs)
+
+    #expect(lines.first == "Plan")
+    #expect(block.paragraphs[0].spans[0].style.isBold)
+    #expect(block.paragraphs[0].spans[0].style.scale > 1)
+    #expect(lines.contains("• first"))
+    #expect(lines.contains("let a = 1"))
+    let code = block.paragraphs.filter { $0.style.background == .code }
+    #expect(code.map(\.text) == ["let a = 1", "let b = 2"])
+    #expect(code[0].spans.first?.style.color == .keyword)
+    #expect(code[0].spans.allSatisfy(\.style.isMonospaced))
+    #expect(lines.contains("Name      │ Size"))
+    #expect(lines.contains("long name │ 1   "))
+    let link = block.paragraphs.flatMap(\.spans).first { $0.text == "the docs" }
+    #expect(link?.action == .open(URL(string: "https://example.com/docs")!))
+    #expect(link?.style.color == .accent)
+  }
+
+  @Test("A diff in a code block has its added and removed lines on their bands")
+  func diffCode() {
+    let block = builder().block(
+      .entry(
+        ConversationEntry(
+          id: "d", content: .agentText("```diff\n@@ -1 +1 @@\n-old\n+new\n same\n```"))))
+
+    #expect(
+      block.paragraphs.dropLast().map(\.style.background) == [.code, .removed, .added, .code])
+    #expect(text(block.paragraphs).dropLast() == ["@@ -1 +1 @@", "-old", "+new", " same"])
+  }
+
+  @Test("A tool's block is its title, which a click unfolds; unfolded, its diff with numbers")
+  func toolBlock() {
+    let call = ToolCall(
+      callID: "c", kind: .edit, state: .succeeded,
+      parameters: [ToolParameter(.path, "/tmp/App.swift")],
+      changes: [
+        FileDiff(
+          path: "/tmp/App.swift", kind: .modified,
+          hunks: [
+            DiffHunk(
+              oldStart: 9, newStart: 9,
+              lines: [
+                DiffLine(kind: .context, text: "a", oldNumber: 9, newNumber: 9),
+                DiffLine(kind: .removed, text: "b", oldNumber: 10, newNumber: nil),
+                DiffLine(kind: .added, text: "c", oldNumber: nil, newNumber: 10),
+              ])
+          ])
+      ],
+      facts: ToolFacts(addedLines: 1, removedLines: 1))
+    let entry = ConversationBlock.entry(ConversationEntry(id: "t", content: .tool(call)))
+
+    let folded = builder().block(entry)
+    #expect(folded.paragraphs.count == 2)
+    #expect(folded.paragraphs[0].style.background == .surface)
+    #expect(folded.paragraphs[0].text.hasPrefix("▸ "))
+    #expect(
+      folded.paragraphs[0].spans.first?.action
+        == .fold(ConversationFold(.toggle("t"), expands: true)))
+    #expect(folded.paragraphs[0].text.contains("+1"))
+
+    let unfolded = builder(expanded: true).block(entry)
+    #expect(unfolded.paragraphs[0].text.hasPrefix("▾ "))
+    let lines = text(unfolded.paragraphs)
+    #expect(lines.contains("/tmp/App.swift  +1 −1"))
+    #expect(lines.contains(" 9  9   a"))
+    #expect(lines.contains("10    − b"))
+    #expect(lines.contains("   10 + c"))
+    #expect(unfolded.paragraphs.map(\.style.background).contains(.removed))
+    #expect(unfolded.paragraphs.map(\.style.background).contains(.added))
+    #expect(
+      unfolded.paragraphs.flatMap(\.spans).contains { $0.action == .reveal("/tmp/App.swift") })
+  }
+
+  @Test("A group of tools unfolds into each of its calls")
+  func toolGroup() {
+    let calls = (1...3).map { index in
+      ConversationEntry(
+        id: "r\(index)",
+        content: .tool(
+          ToolCall(
+            callID: "r\(index)", kind: .read, parameters: [ToolParameter(.path, "/f\(index)")])))
+    }
+    let group = ConversationBlock.toolGroup(id: "r1", calls: calls)
+
+    #expect(builder().block(group).paragraphs.count == 2)
+    let unfolded = builder(expanded: true).block(group)
+    #expect(
+      unfolded.paragraphs.filter { $0.style.indent == 1 && $0.text.hasPrefix("▾ ") }.count == 3)
+  }
+
+  @Test("A sub-agent shows what it was asked; unfolded, its mission and its answer")
+  func subagent() {
+    var run = SubagentRun(type: "Explore", result: "Found **it**.")
+    run.activity = .read([
+      ConversationEntry(
+        id: "inner", content: .tool(ToolCall(callID: "inner", kind: .read)))
+    ])
+    let call = ToolCall(
+      callID: "s", kind: .subagent, state: .succeeded,
+      parameters: [ToolParameter(.description, "Look around"), ToolParameter(.prompt, "Look")],
+      subagent: run)
+    let entry = ConversationBlock.entry(ConversationEntry(id: "s", content: .tool(call)))
+
+    let folded = builder().block(entry)
+    #expect(folded.paragraphs[0].text.hasPrefix("▸ Look around  Explore"))
+    #expect(
+      folded.paragraphs[0].spans.first?.action
+        == .fold(ConversationFold(.subagent(callID: "s"), expands: true)))
+
+    let lines = text(builder(expanded: true).block(entry).paragraphs)
+    #expect(lines.contains("Found it."))
+    #expect(lines.contains("Look"))
+  }
+
+  @Test("Reasoning folded, then unfolded in the secondary colour")
+  func reasoning() {
+    let entry = ConversationBlock.entry(
+      ConversationEntry(id: "r", content: .reasoning("Thinking about it")))
+
+    let folded = builder().block(entry)
+    #expect(folded.paragraphs.count == 2)
+    #expect(
+      folded.paragraphs[0].spans[0].action == .fold(ConversationFold(.toggle("r"), expands: true)))
+    let unfolded = builder(expanded: true).block(entry)
+    #expect(unfolded.paragraphs[1].text == "Thinking about it")
+    #expect(unfolded.paragraphs[1].spans.allSatisfy { $0.style.color == .secondary })
+  }
+
+  @Test("A command's output keeps its lines, and an error its colour")
+  func shellOutput() {
+    let run = ShellRun(
+      command: "ls", state: .succeeded, output: ToolOutput(text: "a\nb"),
+      errorOutput: ToolOutput(text: "nope", isError: true))
+    let block = builder().block(.entry(ConversationEntry(id: "sh", content: .notice(.shell(run)))))
+
+    #expect(text(block.paragraphs) == ["! ls", "a", "b", "nope", ""])
+    #expect(block.paragraphs[3].spans.first?.style.color == .failure)
+  }
+
+  @Test("No span holds a line break: a view writes one after each paragraph")
+  func noLineBreakInSpans() {
+    let block = builder(expanded: true).block(
+      .entry(
+        ConversationEntry(
+          id: "x",
+          content: .agentText(
+            "Line one\nline two  \nhard break\n\n```\na\n\nb\n```\n> quote\n> more"))))
+
+    #expect(block.paragraphs.flatMap(\.spans).allSatisfy { !$0.text.contains("\n") })
+  }
+}

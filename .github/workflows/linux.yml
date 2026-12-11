@@ -39,6 +39,8 @@ jobs:
           - { target: VibeTerminal, required: true }
           - { target: VibeTerminalScreen, required: true }
           - { target: VibeTerminalReading, required: true }
+          - { target: VibeMarkdown, required: true }
+          - { target: VibeConversationDocument, required: true }
           - { target: VibeDesktopComposition, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,7 +149,7 @@ jobs:
           python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibePresentationTests|VibeDesktopCompositionTests'
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibePresentationTests|VibeDesktopCompositionTests|VibeMarkdownTests|VibeConversationDocumentTests'
 
   # VibeTerminalScreen's tests (#503): SwiftTerm's emulator and what the terminal views share
   # around it — the grid read out with its colours, keys, mouse, selection, links. Then a flood of

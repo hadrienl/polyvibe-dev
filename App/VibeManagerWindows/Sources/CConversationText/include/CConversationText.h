@@ -1,0 +1,21 @@
+// The conversation's text view on Linux (#495): the styles of its text, made in C because GTK
+// sets a tag's properties through variadic functions Swift cannot call. Widgets and tags are
+// passed as opaque pointers: GTK's types are SwiftCrossUI's module's to Swift, not this one's.
+#ifndef C_CONVERSATION_TEXT_H
+#define C_CONVERSATION_TEXT_H
+
+/// A new `GtkTextTag *` named `name`, added to `table` (a `GtkTextTagTable *`), which owns it.
+/// `family`, `foreground` and `paragraph_background` may be NULL: left as the view's. Colours are
+/// CSS colours (`#rrggbb`); `scale` multiplies the view's font size; `left_margin` and
+/// `pixels_above` are in pixels.
+void *polyvibe_text_tag_new(void *table, const char *name, int bold, int italic,
+                            int strikethrough, int underline, double scale, const char *family,
+                            const char *foreground, const char *paragraph_background,
+                            int left_margin, int pixels_above);
+
+/// The family of the monospaced font the desktop chose (`org.gnome.desktop.interface
+/// monospace-font-name`, Adwaita Mono on GNOME 47+), or NULL when no desktop says: to free with
+/// `g_free`.
+char *polyvibe_monospace_family(void);
+
+#endif
