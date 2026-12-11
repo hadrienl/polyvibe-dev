@@ -12,8 +12,21 @@
   /// that is gone back onto one that is there.
   @MainActor
   enum WindowPlacement {
+    /// Applied at once, then again once the window's queue is idle: SwiftCrossUI sizes the window
+    /// to its scene's default size after it is created (`resizeClient`), which would keep the
+    /// place but not the size (measured in the CI).
     static func restore(_ frame: WindowFrame?, on window: NativeWindow) {
-      guard let frame, let x = frame.x, let y = frame.y, let hwnd = window.getHWND() else { return }
+      guard let frame, frame.x != nil, frame.y != nil else { return }
+      apply(frame, on: window)
+      // Run on the window's own thread, the main one.
+      nonisolated(unsafe) let target = window
+      _ = try? window.dispatcherQueue.tryEnqueue(.low) {
+        MainActor.assumeIsolated { apply(frame, on: target) }
+      }
+    }
+
+    private static func apply(_ frame: WindowFrame, on window: NativeWindow) {
+      guard let x = frame.x, let y = frame.y, let hwnd = window.getHWND() else { return }
       var placement = WINDOWPLACEMENT()
       placement.length = UINT(MemoryLayout<WINDOWPLACEMENT>.size)
       placement.showCmd = UINT(frame.isMaximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL)
