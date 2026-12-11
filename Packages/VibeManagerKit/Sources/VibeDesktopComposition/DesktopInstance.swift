@@ -18,8 +18,18 @@ extension DesktopEnvironment {
   ) -> String {
     let location = dataLocation(environment: environment, defaultsSuite: nil)
     guard location.defaultsSuite != nil else { return applicationIdentifier }
-    let folder = location.folder.standardizedFileURL.path
+    // The folder as the lock sees it — a link followed —, so that two launches the lock takes for
+    // one have one identifier; and the application's own folder, named, is the application's.
+    var usual = environment
+    usual["VIBE_DATA_DIRECTORY"] = nil
+    let folder = canonicalPath(location.folder)
+    guard folder != canonicalPath(dataLocation(environment: usual, defaultsSuite: nil).folder)
+    else { return applicationIdentifier }
     return applicationIdentifier + ".Isolated.d" + stableHash(folder)
+  }
+
+  private static func canonicalPath(_ folder: URL) -> String {
+    folder.resolvingSymlinksInPath().standardizedFileURL.path
   }
 
   /// Takes the lock of this process's data folder, or says which process holds it; `nil` when it

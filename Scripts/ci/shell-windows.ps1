@@ -168,6 +168,9 @@ if ($process) {
   $again = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output 'run-again.log') `
     -RedirectStandardError (Join-Path $Output 'run-again.err.log')
+  # Its handle opened now: a process that ends within the instant would otherwise have no exit
+  # code to read.
+  $null = $again.Handle
   $left = $again.WaitForExit(30000)
   if (-not $left) { Stop-Process -Id $again.Id -Force }
   Start-Sleep -Seconds 2
