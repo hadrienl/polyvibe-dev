@@ -59,6 +59,8 @@ launch() {
     if ! kill -0 "$pid" 2>/dev/null || [[ "$waited" -ge 1200 ]]; then
       echo "No sessions loaded after $((waited / 10)) s."
       tail -n 40 "$output/run-$name.log"
+      # Never left behind: the next launch would run beside it, on the same data.
+      kill -9 "$pid" 2>/dev/null
       status=1
       return 1
     fi
@@ -120,6 +122,7 @@ if launch first; then
   check "the sessions a Mac wrote are shown" \
     '"Persistance hors Mac — données, droits, secrets 🗝️" in first["sessions"]' one first
   check "a session is selected" 'first["selected"] is not None' one first
+  check "closing the window stops the models before the process ends" 'first["shutDown"]' one first
   check "the size the window was left at is kept" \
     'abs(first["savedFrame"]["width"] - 900) <= 40 and abs(first["savedFrame"]["height"] - 640) <= 40' \
     one first
@@ -130,6 +133,7 @@ if launch second; then
   window_size >"$output/size-second.json"
   WAYLAND_DISPLAY="$socket" grim "$output/screenshot-second.png" || echo "No screenshot."
   close second
+  check "closing it again stops the models again" 'second["shutDown"]' both second
   check "the kept size is read back at the next launch" \
     'second["restoredFrame"] == first["savedFrame"]' both second
   check "the window opens at the kept size" \

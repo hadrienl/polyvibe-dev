@@ -1,6 +1,7 @@
 #if os(Windows)
   import Foundation
   import VibePersistence
+  import WinAppSDK
   import WinSDK
   import WinUI
   import WinUIBackend
@@ -34,20 +35,24 @@
         isMaximized: placement.showCmd == UINT(SW_SHOWMAXIMIZED))
     }
 
-    /// Calls `save` with the window's placement as it closes, before WinUI takes it down.
-    static func observeClose(
-      of window: NativeWindow, _ save: @escaping @MainActor (WindowFrame) -> Void
+    /// Holds the window's closing back (`AppWindow.Closing`, cancelled) and calls `closing` with
+    /// its placement while it is still there: the application quits once its models have
+    /// stopped, and ends the process itself — WinUI's own close would end it first.
+    static func interceptClose(
+      of window: NativeWindow, _ closing: @escaping @MainActor (WindowFrame?) -> Void
     ) {
-      window.closed.addHandler { _, _ in
-        MainActor.assumeIsolated {
-          if let frame = current(of: window) { save(frame) }
-        }
+      window.appWindow.closing.addHandler { _, arguments in
+        arguments?.cancel = true
+        MainActor.assumeIsolated { closing(current(of: window)) }
       }
     }
 
-    /// WinUI's window takes the size the scene asks for; the place comes after, from `restore`.
-    static func defaultSize(restoring _: WindowFrame?) -> (width: Int, height: Int)? {
-      nil
+    /// The size the scene opens the window at when only a size was kept — a place on a screen
+    /// that is gone is dropped, its size is not; a kept place brings its size with it, from
+    /// `restore`.
+    static func defaultSize(restoring frame: WindowFrame?) -> (width: Int, height: Int)? {
+      guard let frame, frame.x == nil || frame.y == nil else { return nil }
+      return (frame.width, frame.height)
     }
   }
 #endif

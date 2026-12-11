@@ -13,10 +13,10 @@ import VibeTerminalReading
 ///
 /// The same stores, in the same files, as the Mac: the sessions, their notes, the layout and its
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
-/// from the application's own executable (ADR 0017, #502). Not composed yet, each with its own
-/// ticket of #481: the web view (#506), the extra accounts and the endpoints, dictation and read
-/// aloud (#511), avatars and alert sounds (#509, #510), the mobile companion (#512), and the
-/// diagnostics' hang detector and memory sampler, which live in the Mac's composition.
+/// from the application's own executable (ADR 0017, #502). What is not composed yet — the web
+/// view, the extra accounts and the endpoints, the archive rules, the onboarding's preferences,
+/// the import of the agents' conversations, dictation, avatars, the companion, and more — is
+/// listed in ADR 0047, "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
   /// What differs between the application and a test that composes it.

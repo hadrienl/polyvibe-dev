@@ -16,6 +16,9 @@
       var storedSelectionAtLaunch: String?
       var restoredFrame: WindowFrame?
       var savedFrame: WindowFrame?
+      /// Set once the models have stopped, the window closed: the quit went the whole way.
+      var shutDown = false
+      var keptAgentsRunning: Bool?
     }
 
     private let url: URL
@@ -26,23 +29,30 @@
       url = URL(fileURLWithPath: path)
     }
 
+    /// `shown` is what the sidebar lists: the sessions reported are those, not the model's.
     func loaded(
-      sessions: [WorkSession], selected: SessionID?, stored: SessionID?,
+      sessions: [WorkSession], shown: [SessionID], selected: SessionID?, stored: SessionID?,
       restoredFrame: WindowFrame?
     ) {
       func name(_ id: SessionID?) -> String? {
         id.flatMap { id in sessions.first { $0.id == id }?.name }
       }
       content.loaded = true
-      content.sessions = sessions.map(\.name)
+      content.sessions = shown.compactMap { name($0) }
       content.selected = name(selected)
       content.storedSelectionAtLaunch = name(stored)
       content.restoredFrame = restoredFrame
       write()
     }
 
-    func closed(savedFrame: WindowFrame) {
+    func closed(savedFrame: WindowFrame?) {
       content.savedFrame = savedFrame
+      write()
+    }
+
+    func shutDown(keepingAgentsRunning: Bool) {
+      content.shutDown = true
+      content.keptAgentsRunning = keepingAgentsRunning
       write()
     }
 
