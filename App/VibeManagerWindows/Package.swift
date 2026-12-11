@@ -2,9 +2,10 @@
 
 import PackageDescription
 
-// The proof window of #491: SwiftCrossUI on WinUI 3 (Windows) and on GTK 4 (Linux), one executable
-// whose backend follows the system. The Mac neither builds nor resolves it: its interface is
-// SwiftUI, in App/VibeManagerApp, and Xcode never sees this package.
+// Polyvibe on Windows and Linux (#493), and the proof window of #491 it grew from: SwiftCrossUI on
+// WinUI 3 (Windows) and on GTK 4 (Linux), one executable whose backend follows the system. The Mac
+// neither builds nor resolves it: its interface is SwiftUI, in App/VibeManagerApp, and Xcode never
+// sees this package.
 let package = Package(
   name: "VibeManagerWindows",
   products: [],
@@ -48,6 +49,19 @@ let package = Package(
           condition: .when(platforms: [.linux, .windows])),
         .product(
           name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.linux, .windows])),
+        // The application itself (#493): its models, composed as the Mac composes them.
+        .product(
+          name: "VibeDesktopComposition", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
+        .product(
+          name: "VibePresentation", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
+        .product(
+          name: "VibePersistence", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
+        .product(
+          name: "VibeDomain", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
       ],
       // swift-winui's generated bindings declare their events as mutable class properties, which
       // Swift 6's checks refuse to read; on Windows the target keeps Swift 5's, as WinUIBackend does.

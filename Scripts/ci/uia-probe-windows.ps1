@@ -68,7 +68,9 @@ function Set-WindowEnvironment([string] $Apartment, [string] $Window) {
 function Start-Window([string] $Name, [string] $Window) {
   $log = Join-Path $Output "$Name.log"
   $errorLog = Join-Path $Output "$Name.err.log"
-  $process = Start-Process -FilePath $Executable -PassThru -RedirectStandardOutput $log -RedirectStandardError $errorLog
+  # `--proof`: the proof window, which the `proof` kind names by no variable of its own; without
+  # it the executable is the application (#493).
+  $process = Start-Process -FilePath $Executable -ArgumentList '--proof' -PassThru -RedirectStandardOutput $log -RedirectStandardError $errorLog
   $ready = switch ($Window) { 'minimal' { 'main;' } 'proof' { 'content built' } 'terminal' { 'terminal: shown' } }
   $deadline = (Get-Date).AddSeconds(90)
   while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
@@ -186,7 +188,7 @@ foreach ($apartment in $Apartments) {
   Write-Host "== $name"
   Set-WindowEnvironment $apartment 'minimal'
   $first = Start-Window "$name-first" 'minimal'
-  $second = Start-Process -FilePath $Executable -PassThru `
+  $second = Start-Process -FilePath $Executable -ArgumentList '--proof' -PassThru `
     -RedirectStandardOutput (Join-Path $Output "$name-second.log") -RedirectStandardError (Join-Path $Output "$name-second.err.log")
   $quit = $second.WaitForExit(45000)
   $first.Refresh()

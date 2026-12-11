@@ -372,6 +372,23 @@ let package = Package(
   where ["VibeApplication", "VibeAgents", "VibeTerminal"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
   }
+  // The application of Windows and Linux, composed (#493), as VibeComposition composes the Mac's:
+  // declared here alone, the Mac never builds it.
+  package.targets += [
+    .target(
+      name: "VibeDesktopComposition",
+      dependencies: [
+        "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
+        "VibePresentation", "VibeTerminal", "VibeTerminalReading",
+      ]),
+    .testTarget(
+      name: "VibeDesktopCompositionTests",
+      dependencies: [
+        "VibeDesktopComposition", "VibeApplication", "VibeDomain", "VibePresentation",
+      ]),
+  ]
+  package.products.append(
+    .library(name: "VibeDesktopComposition", targets: ["VibeDesktopComposition"]))
   // VibeTerminal (#501): the local session and its supervisor — a pseudo terminal on Linux as on
   // the Mac, a pseudo console on Windows — and the terminal host (#502), on a socket on Linux and a
   // named pipe on Windows. What only the Mac has stays out: Full Disk Access, and the inspection of
