@@ -38,6 +38,7 @@ jobs:
           - { target: VibeTerminal, required: true }
           - { target: VibeTerminalScreen, required: true }
           - { target: VibeTerminalReading, required: true }
+          - { target: VibeDesktopComposition, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
@@ -123,7 +124,8 @@ jobs:
           swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDomainTests|VibeApplicationTests|VibeApplicationPortableTests' @skips
 
   # VibePresentation's tests (#492): the models of the interface, without a window, with their text
-  # read from the catalogs.
+  # read from the catalogs. And the application of Windows and Linux composed against a folder of
+  # its own (#493): the sessions a Mac wrote, shown, and the selection restored.
   presentation-tests:
     name: VibePresentationTests
     runs-on: windows-latest
@@ -147,7 +149,7 @@ jobs:
           python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources $binPath
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibePresentationTests
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibePresentationTests|VibeDesktopCompositionTests'
 
   # VibeTerminalScreen's tests (#503): SwiftTerm's emulator — built with the native build system,
   # whose plugin the new one fails to run here — and what the terminal views share around it. Then
