@@ -96,7 +96,7 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
     finishFading()
     self.popover = nil
     // Put away by its owner while a click begins: that click may end on the button too.
-    if isClicking() { closedByClick(at: ProcessInfo.processInfo.systemUptime) }
+    if isClicking() { closedByClick(at: clickTime()) }
     if animated && popover.isShown {
       fading.append(popover)
       popover.close()
@@ -180,6 +180,13 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
     }
   }
 
+  /// When the click under way began: its mouse down's own time while that is the event handled —
+  /// a later mouse down, already waiting, is then another click — and now otherwise.
+  private func clickTime() -> TimeInterval {
+    if let event = NSApp.currentEvent, event.type == .leftMouseDown { return event.timestamp }
+    return ProcessInfo.processInfo.systemUptime
+  }
+
   /// Another click began: the one that closed the popover is over, and the button acts again.
   func clickBegan(at timestamp: TimeInterval) {
     guard let closed = closedByClickAt, timestamp > closed else { return }
@@ -198,12 +205,8 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
   /// once rather than after the fade: in between, the popover is no longer shown.
   func popoverWillClose(_ notification: Notification) {
     guard let closing = notification.object as? NSPopover, closing === popover else { return }
-    if let event = NSApp.currentEvent, event.type == .leftMouseDown {
-      closedByClick(at: event.timestamp)
-    } else if isClicking() {
-      // Closed a moment after the mouse down, its button still held.
-      closedByClick(at: ProcessInfo.processInfo.systemUptime)
-    }
+    // On its mouse down, or a moment after, its button still held.
+    if isClicking() { closedByClick(at: clickTime()) }
     popover = nil
     fading.append(closing)
     didClose()
