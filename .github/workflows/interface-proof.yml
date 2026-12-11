@@ -129,6 +129,7 @@ jobs:
           package="$RUNNER_TEMP/Polyvibe-linux-x86_64"
           mkdir -p "$package"
           cp "$bin_path/Polyvibe" "$package/"
+          cp "$bin_path"/Vibe*.json "$package/"
           # Resource bundles of the dependencies, if any, sit next to the executable.
           find "$bin_path" -maxdepth 1 -name '*.resources' -exec cp -R {} "$package/" \;
           echo "Libraries it needs:"
