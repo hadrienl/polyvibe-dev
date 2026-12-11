@@ -202,3 +202,13 @@ public enum SettingsPage: Hashable, Sendable {
     return String(localized: resource)
   }
 }
+
+extension AppModel {
+  /// The agents the settings have a page for: those of this build, but the endpoints', which
+  /// have pages of their own, and the mock agent of the tests.
+  package var settingsAgents: [AgentDescriptor] {
+    agentDescriptors.filter {
+      !$0.id.rawValue.hasPrefix(EndpointID.providerPrefix) && $0.id.rawValue != "mock"
+    }
+  }
+}

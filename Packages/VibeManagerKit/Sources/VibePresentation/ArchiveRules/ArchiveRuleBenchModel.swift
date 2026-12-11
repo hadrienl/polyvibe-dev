@@ -19,7 +19,7 @@ public final class ArchiveRuleBenchModel: Identifiable {
     public var id: String { rawValue }
 
     /// Points a day takes on the timeline.
-    var dayWidth: Double {
+    package var dayWidth: Double {
       switch self {
       case .day: 64
       case .week: 14
@@ -55,10 +55,10 @@ public final class ArchiveRuleBenchModel: Identifiable {
   /// whose fate is not the same are pointed out.
   public private(set) var earlierArchivals: [SessionID: BenchOutcome.Archival]?
 
-  @ObservationIgnored let rules: ArchiveRulesModel
+  @ObservationIgnored package let rules: ArchiveRulesModel
   @ObservationIgnored let palette: [ArchiveRuleContext.Color]
 
-  init(
+  package init(
     document: ArchiveRuleDocument, origin: Origin, rules: ArchiveRulesModel,
     palette: [ArchiveRuleContext.Color], sessions: [BenchSession]? = nil,
     earlier: ArchiveRuleBenchModel? = nil
