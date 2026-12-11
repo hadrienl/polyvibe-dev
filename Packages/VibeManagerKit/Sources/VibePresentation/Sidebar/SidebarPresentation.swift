@@ -1,0 +1,593 @@
+import Foundation
+import Observation
+import VibeApplication
+import VibeDomain
+
+/// The sidebar of Windows and Linux (#494), read from `AppModel` as values its views draw and
+/// commands they run: the Mac's `SessionSidebar`, `SessionRow`, `SessionGroupHeader` and their
+/// menus, without SwiftUI. The order, the groups, the columns, the filter and the selection are the
+/// model's; nothing here keeps a copy of them.
+///
+/// What it offers is what Windows and Linux can show today. A command whose effect another part of
+/// the window would show — Restart and Switch Agent (the session, #495), Change Icon and Change
+/// Theme (#509), New Session in This Folder (#497), the folder's usage (#498), Reveal in Finder —
+/// is not offered. A command on one session that would ask the Mac's own question first (Archive
+/// or Close while its agent works, a move that closes it) is shown disabled, its name ending in
+/// "…": that question comes with the dialogs. The question a command on several sessions asks is
+/// the model's own sentence (`SessionBatchConfirmation`), and is asked (`question`).
+@MainActor
+@Observable
+public final class SidebarPresentation {
+  public let model: AppModel
+  /// The shortcut that selects the session at a position, 1 to 9, when the window has one.
+  private let shortcut: (Int) -> String?
+  /// The group whose name is being edited. A session's is the model's (`renaming`).
+  public private(set) var renamingGroup: SessionFolderKey?
+
+  public init(model: AppModel, shortcut: @escaping (Int) -> String? = { _ in nil }) {
+    self.model = model
+    self.shortcut = shortcut
+  }
+
+  // MARK: - Lines
+
+  /// The column on screen as the list draws it: the sessions, cut into groups when the user asked
+  /// for them, each header followed by its sessions unless it is folded, and after a coordinator's
+  /// children the line that shows its done ones.
+  public var lines: [SidebarLine] {
+    let positions = Dictionary(
+      uniqueKeysWithValues: model.displayedSessions.prefix(AppModel.shortcutPositionLimit)
+        .enumerated().map { ($0.element.id, $0.offset + 1) })
+    let parents = Set(model.sessions.compactMap { $0.coordination?.coordinatorID })
+    func rows(_ sessions: [WorkSession]) -> [SidebarLine] {
+      SidebarItem.items(of: sessions) {
+        parents.contains($0) ? model.doneChildren(ofCoordinator: $0) : nil
+      }.map { item in
+        switch item {
+        case .session(let session):
+          return SidebarLine(
+            id: .session(session.id),
+            content: .session(row(session, position: positions[session.id])))
+        case .doneChildren(let coordinator, let done):
+          return SidebarLine(
+            id: .doneChildren(coordinator),
+            content: .doneChildren(
+              SidebarDoneChildrenRow(
+                coordinator: coordinator,
+                title: SidebarWording.doneChildren(done.count, isShown: done.isShown),
+                isShown: done.isShown)))
+        }
+      }
+    }
+    switch model.sidebarContent {
+    case .flat(let sessions):
+      return rows(sessions)
+    case .grouped(let groups):
+      return groups.flatMap { group -> [SidebarLine] in
+        let isExpanded = model.isExpanded(group)
+        let line = SidebarLine(
+          id: .group(group.foldKey), content: .group(header(group, isExpanded: isExpanded)))
+        return [line] + (isExpanded ? rows(group.sessions) : [])
+      }
+    }
+  }
+
+  private func row(_ session: WorkSession, position: Int?) -> SidebarSessionRow {
+    let status =
+      model.isRestoring(session.id) ? .restoring : model.statusPresentation(for: session)
+    let appearance = model.displayedAppearance(of: session)
+    var detail = session.agent.map { AgentNaming.name(of: $0.providerID, names: model.agentNames) }
+    // A child is listed in its coordinator's column: its own is said here (#352).
+    let parent = model.coordinator(of: session)
+    if let parent, parent.taskStatus != session.taskStatus {
+      let own = String(localized: session.taskStatus.label)
+      detail = detail.map { "\($0) · \(own)" } ?? own
+    }
+    return SidebarSessionRow(
+      id: session.id,
+      name: session.name,
+      detail: detail ?? "",
+      status: String(localized: status.label),
+      tone: model.isRestoring(session.id) ? .secondary : SidebarTone(status.severity),
+      needsAttention: status.needsAttention,
+      colorHex: appearance.colorHex,
+      monogram: Self.monogram(of: session.name),
+      shortcut: position.flatMap(shortcut),
+      isChild: parent != nil,
+      accessibilityLabel: SessionStatusPresentation.accessibilityLabel(
+        for: session, status: status, labels: model.agentLabels))
+  }
+
+  private func header(_ group: SessionGroup, isExpanded: Bool) -> SidebarGroupRow {
+    let summary = model.summary(of: group)
+    let containsSelection =
+      !isExpanded && group.sessions.contains { $0.id == model.selectedSessionID }
+    return SidebarGroupRow(
+      key: group.foldKey,
+      title: group.id == nil ? SidebarWording.noFolder : group.title,
+      count: group.sessions.count,
+      isExpanded: isExpanded,
+      canFold: model.canFold,
+      isMissing: group.isMissing,
+      headline: summary.headline.map { String(localized: $0.label) },
+      headlineTone: summary.headline.map { SidebarTone($0.severity) },
+      accessibilityLabel: SessionGroupStatus.accessibilityLabel(
+        for: group, summary: summary, isExpanded: isExpanded,
+        containsSelection: containsSelection))
+  }
+
+  /// The first letter of the name, the badge's mark where the Mac draws a symbol.
+  static func monogram(of name: String) -> String {
+    let letter = name.first { $0.isLetter || $0.isNumber }
+    return letter.map { String($0).uppercased() } ?? "•"
+  }
+
+  /// The archived sessions, last archived first, as the list at the foot of the sidebar shows
+  /// them: the search and the facets narrow it like a column.
+  public var archivedLines: [SidebarLine] {
+    model.archivedSessions.map { session in
+      let base = row(session, position: nil)
+      let date = session.archivedAt.map { $0.formatted(date: .abbreviated, time: .omitted) }
+      return SidebarLine(
+        id: .session(session.id),
+        content: .session(
+          SidebarSessionRow(
+            id: base.id, name: base.name, detail: date ?? base.detail,
+            status: String(localized: SessionTaskStatus.archived.label), tone: .secondary,
+            needsAttention: false, colorHex: base.colorHex, monogram: base.monogram,
+            shortcut: nil, isChild: false, accessibilityLabel: base.accessibilityLabel)))
+    }
+  }
+
+  // MARK: - Around the list
+
+  public var tabs: [SidebarColumnTab] {
+    let current = model.filter.column
+    return SessionTaskStatus.columns.map { column in
+      let summary = model.summary(of: column)
+      let title = String(localized: column.label)
+      return SidebarColumnTab(
+        column: column, title: title, count: summary.count,
+        needsAttention: summary.needsAttention, isSelected: column == current,
+        accessibilityLabel: SidebarWording.tab(
+          title, count: summary.count, needsAttention: summary.needsAttention))
+    }
+  }
+
+  public var footer: SidebarFooter {
+    let filter = model.filter
+    return SidebarFooter(
+      sortTitle: String(localized: filter.sort.label),
+      isGrouped: model.sidebarMode == .byFolder,
+      isNarrowing: filter.isNarrowing,
+      groupingTitle: SidebarWording.groupByFolder,
+      clearFilterTitle: SidebarWording.clearFilter,
+      archivedTitle: SidebarWording.archived(model.archivedSessions.count))
+  }
+
+  public var searchText: String { model.filter.searchText }
+  public var searchPlaceholder: String { SidebarWording.searchSessions }
+  public var listName: String { SidebarWording.sessions }
+  public var noArchivedSession: String { SidebarWording.noArchivedSession }
+
+  public var emptyState: SidebarEmptyState? {
+    guard model.visibleSessions.isEmpty, model.creationRow == nil,
+      model.newSessionDrafts.isEmpty
+    else { return nil }
+    let column = model.filter.column
+    let name = String(localized: column.label)
+    if model.filter.isNarrowing {
+      return SidebarEmptyState(
+        title: SidebarWording.noMatchingSession, message: SidebarWording.noMatch(in: name),
+        clearFilterTitle: SidebarWording.clearFilter)
+    }
+    return SidebarEmptyState(
+      title: name, message: SidebarWording.empty(column), clearFilterTitle: nil)
+  }
+
+  /// The sort, the agents and the folders to filter on, as the Mac's foot menu lists them.
+  public var footerMenu: [SidebarMenuItem] {
+    let filter = model.filter
+    var items = [SidebarMenuItem(title: SidebarWording.sortBy, kind: .submenu(
+      SessionSort.allCases.map { sort in
+        SidebarMenuItem(
+          title: String(localized: sort.label),
+          kind: .toggle(.sort(sort), isOn: filter.sort == sort))
+      }))]
+    let providers = model.availableProviderIDs
+    if !providers.isEmpty {
+      items.append(
+        SidebarMenuItem(
+          title: SidebarWording.agent,
+          kind: .submenu(
+            providers.map { id in
+              SidebarMenuItem(
+                title: AgentNaming.name(of: id, names: model.agentNames),
+                kind: .toggle(.agentFacet(id), isOn: filter.agentProviderIDs.contains(id)))
+            })))
+    }
+    let folders = model.availableRepositoryPaths
+    if !folders.isEmpty {
+      let any = SidebarMenuItem(
+        title: SidebarWording.anyFolder,
+        kind: .toggle(.folderFacet(nil), isOn: filter.repositoryPath == nil))
+      items.append(
+        SidebarMenuItem(
+          title: SidebarWording.folder,
+          kind: .submenu(
+            [any]
+              + folders.map { path in
+                SidebarMenuItem(
+                  title: QuickOpenPresentation.abbreviated(path),
+                  kind: .toggle(.folderFacet(path), isOn: filter.repositoryPath == path))
+              })))
+    }
+    items.append(
+      SidebarMenuItem(
+        title: SidebarWording.groupByFolder,
+        kind: .toggle(.toggleGrouping, isOn: model.sidebarMode == .byFolder)))
+    if filter.isNarrowing {
+      items += [.separator, SidebarMenuItem(title: SidebarWording.clearFilter, kind: .action(.clearFilter))]
+    }
+    return items
+  }
+
+  public func choose(_ column: SessionTaskStatus) {
+    model.chooseColumn(column)
+  }
+
+  public func setSearchText(_ text: String) {
+    guard text != model.filter.searchText else { return }
+    model.setSearchText(text)
+  }
+
+  // MARK: - Selection
+
+  /// What the list draws as selected: the sessions selected, or the one on screen.
+  public var selection: Set<SidebarLineID> {
+    Set(model.selectedSessionIDs.map { SidebarLineID.session($0) })
+  }
+
+  /// What the list asks for after a click, a Ctrl-click, a Shift-click, Ctrl+A, or an arrow key
+  /// (`byKeyboard`). Headers and folds are never selected: only the sessions among the lines count.
+  public func select(_ lines: [SidebarLineID], byKeyboard: Bool) {
+    let ids = Set(lines.compactMap(\.sessionID))
+    guard !ids.isEmpty, ids != model.selectedSessionIDs else { return }
+    model.selectFromList(ids, byKeyboard: byKeyboard)
+  }
+
+  /// Return or a double-click: a header folds or unfolds, a fold shows or hides the done children,
+  /// a session takes the keyboard when it can.
+  public func activate(_ line: SidebarLineID) {
+    switch line {
+    case .group(let key):
+      guard let group = groupFor(key), model.canFold else { return }
+      model.setExpanded(!model.isExpanded(group), group: group)
+    case .doneChildren(let coordinator):
+      let isShown = model.doneChildren(ofCoordinator: coordinator)?.isShown ?? false
+      model.setShowingDoneChildren(!isShown, coordinator: coordinator)
+    case .session:
+      _ = model.focusSession()
+    }
+  }
+
+  /// Escape: back to the session on screen alone.
+  public func collapseSelection() {
+    model.collapseSelection()
+  }
+
+  private func groupFor(_ key: SessionFolderKey) -> SessionGroup? {
+    model.groups.first { $0.foldKey == key }
+  }
+
+  private func sessionFor(_ id: SessionID) -> WorkSession? {
+    model.sessions.first { $0.id == id }
+  }
+
+  // MARK: - Menus
+
+  /// The menu of the lines a right click, Shift+F10 or the menu key reached: a header's, one
+  /// session's, or the commands on several (#77).
+  public func menu(for lines: [SidebarLineID]) -> [SidebarMenuItem] {
+    if lines.count == 1, case .group(let key) = lines[0], let group = groupFor(key) {
+      return groupMenu(group)
+    }
+    let ids = lines.compactMap(\.sessionID)
+    if ids.count == 1, let session = sessionFor(ids[0]) {
+      return sessionMenu(session)
+    }
+    if ids.count > 1 {
+      return batchMenu(ordered(ids))
+    }
+    return []
+  }
+
+  /// In the order the sidebar draws them, which is the order the commands go through them.
+  private func ordered(_ ids: [SessionID]) -> [SessionID] {
+    let wanted = Set(ids)
+    let drawn = model.displayedSessions.map(\.id).filter { wanted.contains($0) }
+    return drawn + ids.filter { !drawn.contains($0) }
+  }
+
+  private func sessionMenu(_ session: WorkSession) -> [SidebarMenuItem] {
+    var items: [SidebarMenuItem] = []
+    if model.canEditIdentity(of: session.id) {
+      items += [SidebarMenuItem(title: SidebarWording.rename, kind: .action(.rename)), .separator]
+    }
+    if session.taskStatus != .archived {
+      let statuses = SessionTaskStatus.columns.map { status in
+        SidebarMenuItem(
+          title: String(localized: status.label),
+          kind: .toggle(.setStatus(status), isOn: session.taskStatus == status),
+          isEnabled: status == session.taskStatus || !moveAsks(session, to: status))
+      }
+      items += [SidebarMenuItem(title: SidebarWording.status, kind: .submenu(statuses)), .separator]
+    }
+    if model.canReorder {
+      items += [
+        SidebarMenuItem(
+          title: SidebarWording.moveUp, kind: .action(.moveUp),
+          isEnabled: model.canMove(session.id, by: -1)),
+        SidebarMenuItem(
+          title: SidebarWording.moveDown, kind: .action(.moveDown),
+          isEnabled: model.canMove(session.id, by: 1)),
+        .separator,
+      ]
+    }
+    if model.showsAsCoordinator(session), !model.children(of: session.id).isEmpty {
+      items.append(
+        SidebarMenuItem(
+          title: SidebarWording.toggleChildren(
+            isExpanded: model.isExpanded(coordinator: session.id)),
+          kind: .action(.toggleChildren)))
+    }
+    let stopsChildren = !model.runningChildren(ofCoordinator: session).isEmpty
+    if model.canClose(session) {
+      items.append(
+        SidebarMenuItem(
+          title: SidebarWording.closeSession, kind: .action(.close),
+          isEnabled: !model.interruptsWork(session) && !stopsChildren))
+    }
+    if model.canArchive(session) {
+      let asks = model.archiveAsks(session) || stopsChildren
+      items.append(
+        SidebarMenuItem(
+          title: SidebarWording.archive(asks: asks), kind: .action(.archive), isEnabled: !asks))
+    }
+    if model.canRestore(session) {
+      items.append(SidebarMenuItem(title: SidebarWording.unarchive, kind: .action(.unarchive)))
+    }
+    return Self.tidy(items)
+  }
+
+  /// Whether moving one session there asks the Mac's own question first (#353): a question the
+  /// window of Windows and Linux does not show yet.
+  private func moveAsks(_ session: WorkSession, to status: SessionTaskStatus) -> Bool {
+    switch model.closeOnMove(of: session, to: status) {
+    case .keepOpen: return false
+    case .ask: return true
+    case .close:
+      return model.moveCloseAsks(session, to: status)
+        || !model.runningChildren(ofCoordinator: session).isEmpty
+    }
+  }
+
+  private func batchMenu(_ ids: [SessionID]) -> [SidebarMenuItem] {
+    var items: [SidebarMenuItem] = []
+    let moves = SessionTaskStatus.columns
+      .map { model.batchPlan(.move(to: $0), for: ids) }
+      .filter { !$0.isEmpty }
+      .map { plan in
+        SidebarMenuItem(
+          title: model.batchTitle(for: plan), kind: .action(.batch(plan.action)),
+          isEnabled: !singleMoveAsks(plan))
+      }
+    if !moves.isEmpty {
+      items += [SidebarMenuItem(title: SidebarWording.status, kind: .submenu(moves)), .separator]
+    }
+    for action in [SessionBatchAction.close, .archive, .unarchive] {
+      let plan = model.batchPlan(action, for: ids)
+      if !plan.isEmpty {
+        items.append(SidebarMenuItem(title: model.batchTitle(for: plan), kind: .action(.batch(action))))
+      }
+    }
+    return Self.tidy(items)
+  }
+
+  /// A move of several that reaches one session only asks that session's own question (#353).
+  private func singleMoveAsks(_ plan: SessionBatchPlan) -> Bool {
+    guard case .move(let status) = plan.action, plan.eligible.count == 1,
+      let session = sessionFor(plan.eligible[0])
+    else { return false }
+    return model.closeOnMove(of: session, to: status) != .keepOpen
+  }
+
+  private func groupMenu(_ group: SessionGroup) -> [SidebarMenuItem] {
+    var items: [SidebarMenuItem] = []
+    if group.id != nil {
+      items.append(SidebarMenuItem(title: SidebarWording.renameGroup, kind: .action(.renameGroup)))
+      if group.isRenamed {
+        items.append(
+          SidebarMenuItem(title: SidebarWording.useFolderName, kind: .action(.useFolderName)))
+      }
+    }
+    items.append(
+      SidebarMenuItem(
+        title: SidebarWording.toggleGroup(isExpanded: model.isExpanded(group)),
+        kind: .action(.toggleGroup), isEnabled: model.canFold))
+    if group.id != nil, model.canReorder {
+      items += [
+        .separator,
+        SidebarMenuItem(
+          title: SidebarWording.moveGroupUp, kind: .action(.moveGroupUp),
+          isEnabled: model.canMoveGroup(group, by: -1)),
+        SidebarMenuItem(
+          title: SidebarWording.moveGroupDown, kind: .action(.moveGroupDown),
+          isEnabled: model.canMoveGroup(group, by: 1)),
+      ]
+    }
+    return Self.tidy(items)
+  }
+
+  /// No separator first, last, or twice in a row.
+  static func tidy(_ items: [SidebarMenuItem]) -> [SidebarMenuItem] {
+    var result: [SidebarMenuItem] = []
+    for item in items {
+      if item.kind == .separator, result.last.map({ $0.kind == .separator }) ?? true { continue }
+      result.append(item)
+    }
+    while result.last?.kind == .separator { result.removeLast() }
+    return result
+  }
+
+  // MARK: - Commands
+
+  /// Runs a command of a menu on the lines it was opened for. Asynchronous ones go on as tasks,
+  /// as the Mac's menus run them.
+  public func perform(_ command: SidebarCommand, on lines: [SidebarLineID]) {
+    let ids = lines.compactMap(\.sessionID)
+    let first = ids.first
+    let model = model
+    switch command {
+    case .rename:
+      guard let first else { return }
+      renamingGroup = nil
+      model.beginRename(first, in: .sidebar)
+    case .renameGroup:
+      guard let key = groupKey(lines), groupFor(key)?.id != nil else { return }
+      model.cancelRename()
+      renamingGroup = key
+    case .useFolderName:
+      guard let key = groupKey(lines), let group = groupFor(key) else { return }
+      Task { await model.rename(group, to: "") }
+    case .toggleGroup:
+      if let key = groupKey(lines) { activate(.group(key)) }
+    case .toggleChildren:
+      guard let first else { return }
+      model.setExpanded(!model.isExpanded(coordinator: first), coordinator: first)
+    case .moveUp, .moveDown:
+      guard let first else { return }
+      let offset = command == .moveUp ? -1 : 1
+      Task { await model.move(first, by: offset) }
+    case .moveGroupUp, .moveGroupDown:
+      guard let key = groupKey(lines), let group = groupFor(key) else { return }
+      let offset = command == .moveGroupUp ? -1 : 1
+      Task { await model.moveGroup(group, by: offset) }
+    case .setStatus(let status):
+      guard let first, let session = sessionFor(first), session.taskStatus != status,
+        !moveAsks(session, to: status)
+      else { return }
+      Task { await model.setTaskStatus(status, for: first) }
+    case .close:
+      guard let first else { return }
+      Task { await model.requestClose(first) }
+    case .archive:
+      guard let first else { return }
+      Task { await model.requestArchive(first) }
+    case .unarchive:
+      guard let first else { return }
+      Task { await model.restore(first) }
+    case .batch(let action):
+      let plan = model.batchPlan(action, for: ordered(ids))
+      guard !plan.isEmpty, !singleMoveAsks(plan) else { return }
+      Task { await model.requestBatch(plan) }
+    case .sort(let sort):
+      model.setSort(sort)
+    case .agentFacet(let id):
+      model.toggleProviderFacet(id)
+    case .folderFacet(let path):
+      model.setRepositoryFacet(path)
+    case .clearFilter:
+      model.clearNarrowing()
+    case .toggleGrouping:
+      model.toggleGrouping()
+    }
+  }
+
+  private func groupKey(_ lines: [SidebarLineID]) -> SessionFolderKey? {
+    for line in lines {
+      if case .group(let key) = line { return key }
+    }
+    return nil
+  }
+
+  // MARK: - Renaming
+
+  /// The name being edited, in the bar above the list.
+  public var rename: SidebarRename? {
+    if let key = renamingGroup, let group = groupFor(key) {
+      return SidebarRename(
+        target: .group(key), name: group.title, placeholder: SidebarWording.groupName,
+        confirmTitle: SidebarWording.rename, cancelTitle: SidebarWording.cancel)
+    }
+    guard let editing = model.renaming, let session = sessionFor(editing.sessionID) else {
+      return nil
+    }
+    return SidebarRename(
+      target: .session(session.id), name: session.name, placeholder: SidebarWording.name,
+      confirmTitle: SidebarWording.rename, cancelTitle: SidebarWording.cancel)
+  }
+
+  /// Return: the name typed is kept. Returns why it is refused, the field staying open; `nil`
+  /// once it is written. A group given an empty name, or its folder's, takes its folder's back.
+  public func commitRename(_ text: String) async -> String? {
+    guard let rename else { return nil }
+    switch rename.target {
+    case .session(let id):
+      return await model.commitRename(id, to: text)?.errorDescription
+    case .group(let key):
+      renamingGroup = nil
+      guard let group = groupFor(key), FolderLabel.normalized(text) != group.customName else {
+        return nil
+      }
+      await model.rename(group, to: text == group.folderName ? "" : text)
+      return model.folderLabelFailure
+    }
+  }
+
+  /// Escape: the name stays as it was.
+  public func cancelRename() {
+    renamingGroup = nil
+    model.cancelRename()
+  }
+
+  // MARK: - The question of a batch
+
+  /// The question a command on several sessions asks, worded by the model (#77).
+  public var question: SidebarQuestion? {
+    guard let confirmation = model.pendingBatch else { return nil }
+    var answers: [SidebarQuestion.Answer] = []
+    if let title = confirmation.withoutRestartTitle {
+      answers.append(.init(kind: .withoutRestart, title: title))
+    }
+    answers.append(.init(kind: .confirm, title: confirmation.confirmTitle))
+    if let title = confirmation.keepOpenTitle {
+      answers.append(.init(kind: .keepOpen, title: title))
+    }
+    if let title = confirmation.summarizeTitle {
+      answers.append(.init(kind: .summarize, title: title))
+    }
+    answers.append(.init(kind: .cancel, title: SidebarWording.cancel))
+    return SidebarQuestion(
+      title: confirmation.title, message: confirmation.message, answers: answers)
+  }
+
+  /// The answer given. The question is taken from the model before anything runs, as the Mac's
+  /// dialogs take it (`confirmBatch`).
+  public func answer(_ kind: SidebarQuestion.Answer.Kind) {
+    guard let confirmation = model.pendingBatch else { return }
+    let model = model
+    switch kind {
+    case .cancel:
+      model.cancelBatch()
+    case .confirm:
+      Task { await model.confirmBatch(confirmation) }
+    case .withoutRestart:
+      Task { await model.confirmBatch(confirmation, restarting: false) }
+    case .keepOpen:
+      Task { await model.confirmBatch(confirmation, closing: false) }
+    case .summarize:
+      Task { await model.confirmBatch(confirmation, summarizing: true) }
+    }
+  }
+}
