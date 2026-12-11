@@ -1703,3 +1703,18 @@ tested, not yet used.
   a process that does (a script, a service) would give its terminals the same deafness. The
   terminal session (#501) could clear it before it starts a shell; not done here, as not measured
   in the application.
+
+## Application shell (#493)
+
+The Windows and Linux application composes the real models, as `App/VibeManagerApp` and
+`VibeComposition` do on the Mac, in the executable of `App/VibeManagerWindows`.
+
+- **Reading a terminal without a view:** the launcher reads an agent's screen before it types an
+  answer (#273), and Read Last Output reads its last lines, through `TerminalScreenReading`. Its
+  SwiftTerm implementation — `TerminalText`, `TerminalScreenFollower` and `.swiftTerm` — used no
+  AppKit but lived in `VibeTerminalUI`, the Mac's views. It moves, unchanged, to
+  `VibeTerminalReading`, which builds on the three platforms; `VibeTerminalUI` re-exports it, so
+  the Mac's callers do not change. `drawnThrough` and `longestFrame` become `package`, for the
+  tests that reached them through `@testable`. `SynchronizedFrameReplayTests` and
+  `TerminalScreenReplayTests` move with it and run in the terminal screen jobs of `linux.yml` and
+  `windows.yml`; `TerminalTextTests`, which reads the Mac's view, stays.

@@ -38,6 +38,7 @@ jobs:
           - { target: VibeAgentTools, required: true }
           - { target: VibeTerminal, required: true }
           - { target: VibeTerminalScreen, required: true }
+          - { target: VibeTerminalReading, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # GTK 4, WebKitGTK 6.0 and libsecret: the interface (#491), the web view (#506) and the
@@ -149,6 +150,8 @@ jobs:
   # VibeTerminalScreen's tests (#503): SwiftTerm's emulator and what the terminal views share
   # around it — the grid read out with its colours, keys, mouse, selection, links. Then a flood of
   # a hundred mebibytes through it, as `cat` of a large file makes, whose figures the log keeps.
+  # VibeTerminalReading's too (#493): an agent's screen read back without a view, as the launcher
+  # reads it before typing an answer.
   terminal-screen-tests:
     name: VibeTerminalScreenTests
     runs-on: ubuntu-24.04
@@ -166,7 +169,7 @@ jobs:
         run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeTerminalScreenTests
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeTerminalScreenTests|VibeTerminalReadingTests'
       - name: A hundred mebibytes of output
         working-directory: Packages/VibeManagerKit
         env:
