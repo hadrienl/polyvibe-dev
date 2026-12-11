@@ -10,7 +10,9 @@
 #      the session selected, and F10 is pressed for a screenshot of the main menu; then
 #      Polyvibe is launched a fourth time on the same data while it runs: that process hands its
 #      launch to the first over the session bus and leaves, and the first one's window presents
-#      itself (#436).
+#      itself (#436);
+#   4. installed from the package into a home of its own and launched from there, its window's
+#      Wayland app_id is its menu entry's name and StartupWMClass (#493).
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-linux.sh <Polyvibe executable> <output folder>
@@ -232,6 +234,62 @@ if launch running; then
   else echo "FAILED: the first process still runs beside it"; status=1; fi
   pid=$first_pid
   close running
+fi
+
+# 4. Installed as a user installs it, from the package (`install.sh`), into a home of its own, and
+# launched from there on its own data: its menu entry and its icon are where GNOME and KDE look,
+# and its window's identifier (Wayland's app_id) is the entry's name and StartupWMClass — what
+# makes the dock show the entry's icon for the open window.
+package=$(dirname "$executable")
+if [[ -x "$package/install.sh" ]]; then
+  echo "== installed"
+  home=$(mktemp -d)
+  in_home() { env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u VIBE_DATA_DIRECTORY HOME="$home" "$@"; }
+  in_home "$package/install.sh"
+  entry="$home/.local/share/applications/com.hadrienl.VibeManager.desktop"
+  installed="$home/.local/lib/polyvibe/Polyvibe"
+  if [[ -f "$entry" ]] && desktop-file-validate "$entry"; then
+    echo "OK: the menu entry is installed, and valid"
+  else echo "FAILED: the menu entry is installed, and valid"; status=1; fi
+  if grep -qx "Exec=\"$installed\"" "$entry" && grep -qx 'StartupWMClass=com.hadrienl.VibeManager' "$entry"; then
+    echo "OK: the entry starts the installed program, and names its windows' class"
+  else echo "FAILED: the entry starts the installed program, and names its windows' class"; status=1; fi
+  icons="$home/.local/share/icons/hicolor"
+  if [[ -f "$icons/scalable/apps/com.hadrienl.VibeManager.svg" &&
+    -f "$icons/48x48/apps/com.hadrienl.VibeManager.png" &&
+    -f "$icons/256x256/apps/com.hadrienl.VibeManager.png" ]]; then
+    echo "OK: the icon is in the hicolor theme"
+  else echo "FAILED: the icon is in the hicolor theme"; status=1; fi
+  report="$output/report-installed.json"
+  in_home POLYVIBE_SHELL_REPORT="$report" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
+    "$installed" >"$output/run-installed.log" 2>&1 &
+  pid=$!
+  app_id=""
+  for _ in $(seq 1 600); do
+    app_id=$(swaymsg -t get_tree | python3 -c '
+import json, sys
+def find(node):
+    if node.get("name") == "Polyvibe" and node.get("pid"):
+        return node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        found = find(child)
+        if found:
+            return found
+window = find(json.load(sys.stdin))
+print(window.get("app_id") or "" if window else "")')
+    [[ -n "$app_id" ]] && break
+    sleep 0.1
+  done
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-installed.png" || echo "No screenshot."
+  echo "Window's app_id: $app_id"
+  if [[ "$app_id" == com.hadrienl.VibeManager ]]; then
+    echo "OK: the installed program's window is the entry's (app_id = StartupWMClass)"
+  else echo "FAILED: the installed program's window is the entry's (app_id = StartupWMClass)"; status=1; fi
+  if kill -0 "$pid" 2>/dev/null; then close installed; else status=1; fi
+  in_home "$package/install.sh" --uninstall
+  if [[ ! -e "$entry" && ! -e "$installed" ]]; then echo "OK: --uninstall removes it"
+  else echo "FAILED: --uninstall removes it"; status=1; fi
+  rm -rf "$home"
 fi
 
 kill "$sway"

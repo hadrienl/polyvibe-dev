@@ -95,15 +95,15 @@ jobs:
       # GTK 4 to build against; Xvfb, Weston and ImageMagick to launch and screenshot the window;
       # the accessibility bus and its Python bindings to walk it as Orca would. For the terminal
       # (#503): CJK and emoji fonts, sway and grim for Wayland's fractional scale, vim and htop. For
-      # the application (#493): the Secret Service's library, which VibePersistence links, and
-      # wtype, which types its shortcuts on Wayland.
+      # the application (#493): the Secret Service's library, which VibePersistence links, wtype,
+      # which types its shortcuts on Wayland, and what draws its icon and checks its menu entry.
       - name: System packages
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
-            wtype
+            wtype librsvg2-bin desktop-file-utils
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
@@ -113,6 +113,7 @@ jobs:
         working-directory: App/VibeManagerWindows
         run: swift build -c release --force-resolved-versions --build-system native --static-swift-stdlib --product Polyvibe
       - name: Package
+        shell: bash
         run: |
           bin_path="$(swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native --static-swift-stdlib --show-bin-path)"
           package="$RUNNER_TEMP/Polyvibe-linux-x86_64"
@@ -123,6 +124,20 @@ jobs:
           # The text in every language, read next to the executable (#483).
           python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources catalogs
           cp catalogs/*.json "$package/"
+          # Its menu entry, its icon and what installs them for the user (#493): the icon drawn from
+          # Design's at each size of the hicolor theme, the small drawing below 48 pixels.
+          cp App/VibeManagerWindows/Linux/com.hadrienl.VibeManager.desktop \
+            App/VibeManagerWindows/Linux/install.sh "$package/"
+          desktop-file-validate "$package/com.hadrienl.VibeManager.desktop"
+          for size in 16 24 32 48 64 128 256 512; do
+            drawing=Design/AppIcon.svg
+            [[ "$size" -lt 48 ]] && drawing=Design/AppIcon-small.svg
+            mkdir -p "$package/icons/${size}x${size}"
+            rsvg-convert -w "$size" -h "$size" "$drawing" \
+              -o "$package/icons/${size}x${size}/com.hadrienl.VibeManager.png"
+          done
+          mkdir -p "$package/icons/scalable"
+          cp Design/AppIcon.svg "$package/icons/scalable/com.hadrienl.VibeManager.svg"
           echo "Libraries it needs:"
           ldd "$package/Polyvibe"
           # A tarball keeps the executable bit, which an artifact's zip drops.

@@ -1816,3 +1816,15 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   between input languages, xkb's `grp:alt_shift_toggle` on Linux — and whether Alt+Shift with a key
   switches the layout as well is to be tried there; on Windows, the menu writes the keys' English
   names (Ctrl, Shift), which German keyboards print Strg and Umschalt.
+- **The menu entry and the icon on Linux:** the package carries `com.hadrienl.VibeManager.desktop`
+  — named after the application's identifier, as GNOME and KDE match a Wayland window's `app_id`
+  to an entry of that name, `StartupWMClass` saying the same for X11 —, the icon drawn from
+  `Design/AppIcon.svg` (the small drawing below 48 pixels) at each size of the hicolor theme and as
+  a scalable one, and `install.sh`, which installs the three for the user (`~/.local/lib/polyvibe`,
+  `~/.local/share/applications`, `~/.local/share/icons/hicolor`), the entry starting the program
+  where it was put; `--uninstall` removes them. No `DBusActivatable`: Polyvibe does not install a
+  D-Bus service, and a second launch reaches the first through its application on the bus. A copy
+  on a folder of its own has an identifier of its own and no entry: it is a test copy. The interface
+  proof installs the package into an empty home, validates the entry (`desktop-file-validate`),
+  launches the installed program on its own data, and checks its window's `app_id` under sway;
+  that the dock of GNOME and the panel of KDE show the icon for it is left to a real machine.
