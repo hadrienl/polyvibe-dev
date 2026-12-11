@@ -25,14 +25,19 @@ public struct AgentToolServerDefinition: Sendable {
   /// Given to the agent at `initialize`.
   public let instructions: String
   public let tools: [Tool]
+  /// Tools the server no longer lists and still answers: an agent started before one moved to
+  /// another server keeps the list it was given.
+  public let formerTools: Set<String>
   /// What a call answers while the application is closed.
   public let closedMessage: String
   /// What a process the server does not let in is told.
   public let refusal: String
 
   public init(
-    name: String, instructions: String, tools: [Tool], closedMessage: String, refusal: String
+    name: String, instructions: String, tools: [Tool], formerTools: Set<String> = [],
+    closedMessage: String, refusal: String
   ) {
+    self.formerTools = formerTools
     self.name = name
     self.instructions = instructions
     self.tools = tools
@@ -41,7 +46,7 @@ public struct AgentToolServerDefinition: Sendable {
   }
 
   public func knows(tool name: String) -> Bool {
-    tools.contains { $0.name == name }
+    formerTools.contains(name) || tools.contains { $0.name == name }
   }
 
   /// `tools/list`'s answer.

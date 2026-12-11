@@ -773,6 +773,9 @@ extension AppModel {
   private func coordinationToolResult(_ tool: String, arguments: JSONValue, caller: SessionID)
     async -> BrowserToolResult
   {
+    // On this server until #777: an agent started then still calls it here, coordination on or
+    // off.
+    if tool == "speak" { return await runVoiceTool(tool, arguments: arguments) }
     do {
       let coordinator = try CoordinationPolicy.coordinator(caller, among: sessions)
       switch tool {

@@ -161,6 +161,8 @@ extension AgentToolServerDefinition {
       a child finishes a turn, waits for the user, or stops: you do not need to poll.
       """,
     tools: CoordinationToolCatalog.tools,
+    // On this server until #777: an agent started then still calls it here.
+    formerTools: ["speak"],
     closedMessage:
       "Polyvibe is not open: child sessions can only be driven while the application is. "
       + "Ask the user to open Polyvibe, then try again.",

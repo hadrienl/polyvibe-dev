@@ -474,13 +474,17 @@ struct CoordinationToolsTests {
   @Test("The voice has a server of its own, and vibe-sessions no speak (#777)")
   func voiceServer() async {
     #expect(AgentToolServerDefinition.voice.tools.map(\.name) == ["speak"])
-    #expect(!AgentToolServerDefinition.coordination.knows(tool: "speak"))
+    // No longer listed there, still answered: an agent started before it moved calls it there.
+    #expect(!AgentToolServerDefinition.coordination.tools.contains { $0.name == "speak" })
+    #expect(AgentToolServerDefinition.coordination.knows(tool: "speak"))
     #expect(AgentToolServerDefinition.named("vibe-voice")?.name == "vibe-voice")
     let model = await makeModel()
     let other = await model.runVoiceTool("session_create", arguments: [:])
     #expect(other.isError)
-    let viaSessions = await call(model, "speak", ["text": "Hello."], as: parent.id)
-    #expect(viaSessions.isError)
+    model.readAloud = ReadAloudController(
+      synthesizer: SilentVoice(installed: true), store: InMemorySpeechSettingsStore())
+    let viaSessions = await call(model, "speak", ["text": "Hello."], as: alone.id)
+    #expect(!viaSessions.isError, "\(text(viaSessions))")
   }
 
   @Test("Calling the user marks the coordinator until it is shown")
