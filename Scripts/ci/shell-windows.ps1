@@ -51,11 +51,12 @@ function Read-Report([string] $Path) {
 }
 
 # Starts the window and waits for its report to say the sessions are loaded, and for its window.
+# Returns the process alone: what it says goes to the host, not into its result.
 function Start-Shell([string] $Name) {
   $report = Join-Path $Output "report-$Name.json"
   Remove-Item -Force $report -ErrorAction SilentlyContinue
   $env:POLYVIBE_SHELL_REPORT = $report
-  "== $Name"
+  Write-Host "== $Name"
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output "run-$Name.log") `
     -RedirectStandardError (Join-Path $Output "run-$Name.err.log")
@@ -68,9 +69,9 @@ function Start-Shell([string] $Name) {
     Start-Sleep -Milliseconds 200
   }
   if ($process.HasExited -or $process.MainWindowHandle -eq [IntPtr]::Zero) {
-    "No window with its sessions loaded."
+    Write-Host "No window with its sessions loaded."
     Save-Screenshot (Join-Path $Output "screenshot-$Name-not-loaded.png")
-    Get-Content (Join-Path $Output "run-$Name.log"), (Join-Path $Output "run-$Name.err.log") -Tail 40 -ErrorAction SilentlyContinue
+    Get-Content (Join-Path $Output "run-$Name.log"), (Join-Path $Output "run-$Name.err.log") -Tail 40 -ErrorAction SilentlyContinue | Out-Host
     $script:failed = $true
     return $null
   }

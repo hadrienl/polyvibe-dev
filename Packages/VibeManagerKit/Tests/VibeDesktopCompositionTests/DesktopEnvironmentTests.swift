@@ -44,14 +44,18 @@ struct DesktopEnvironmentTests {
     let names = first.appModel.sessions.map(\.name)
     #expect(names.contains("Persistance hors Mac — données, droits, secrets 🗝️"))
     #expect(names.contains("Ancienne session"))
+    // The fixture's other session is archived, and an archived selection is not restored, as on
+    // the Mac: it is unarchived first, by the model's own command, then selected.
     let initial = first.appModel.selectedSessionID
-    let candidates = first.appModel.sessions.filter { $0.id != initial }
-    let target = try #require(candidates.first { $0.status != .archived } ?? candidates.first)
+    let target = try #require(first.appModel.sessions.first { $0.id != initial })
+    if target.status == .archived { await first.appModel.restore(target.id) }
+    #expect(first.appModel.displayedSessions.contains { $0.id == target.id })
     first.appModel.select(target.id)
     #expect(first.appModel.selectedSessionID == target.id)
     await first.shutdown(keepingAgentsRunning: false)
 
     let second = DesktopEnvironment(configuration: Self.configuration(data: data, suite: suite))
+    #expect(await second.storedSelection() == target.id)
     await second.appModel.load()
     #expect(second.appModel.selectedSessionID == target.id)
     #expect(Set(second.appModel.sessions.map(\.id)) == Set(first.appModel.sessions.map(\.id)))

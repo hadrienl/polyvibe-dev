@@ -4,9 +4,9 @@ import VibeDomain
 import VibePersistence
 
 /// Where this copy of the application keeps what it writes: the Mac's names, in the folder
-/// Foundation gives each system (#488) — `%LOCALAPPDATA%` on Windows, `$XDG_DATA_HOME` on Linux.
+/// Foundation gives each platform (#488) — `%LOCALAPPDATA%` on Windows, `$XDG_DATA_HOME` on Linux.
 ///
-/// `VIBE_DATA_DIRECTORY`, an absolute path of the system, points a second copy at a folder of its
+/// `VIBE_DATA_DIRECTORY`, an absolute path of the platform, points a second copy at a folder of its
 /// own, as on the Mac.
 struct DesktopDataLocation {
   let store: URL
