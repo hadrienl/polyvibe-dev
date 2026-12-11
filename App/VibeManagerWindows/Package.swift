@@ -77,8 +77,12 @@ let package = Package(
     // The terminal's text for UI Automation (#744): WinUI's text pattern, which swift-winui does
     // not project to Swift, written in C on the Windows SDK's COM headers.
     package.targets.append(.target(name: "CTerminalUIA"))
+    // The single-threaded apartment WinUI expects, which swift-winui does not start in (#756).
+    package.targets.append(
+      .target(name: "CWinUIApartment", linkerSettings: [.linkedLibrary("ole32")]))
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalUIA")
+      target.dependencies.append("CWinUIApartment")
     }
   #endif
 #endif

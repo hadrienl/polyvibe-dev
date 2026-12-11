@@ -89,6 +89,9 @@ final class ProofRun {
   /// What was done about the Windows App Runtime at the launch.
   var runtime: [String: Any]?
 
+  /// The main thread's COM apartment, before WinUI starts and once it runs (#756).
+  var apartment: [String: Any]?
+
   /// Set by the window: chooses a session as a click in the sidebar does, for the automatic run.
   var selectSession: ((Int) -> Void)?
   /// Set by the window when it pages its conversation: loads older messages, as its button does.
@@ -125,6 +128,9 @@ final class ProofRun {
     guard self.window == nil else { return }
     self.window = window
     proofLog("window attached")
+    #if os(Windows)
+      apartment = WinUIApartment.started(apartment)
+    #endif
     NativeHooks.prepare(window: window)
     if ProcessInfo.processInfo.environment["POLYVIBE_PROOF_PLAIN_TITLEBAR"] == nil {
       NativeHooks.decorate(window: window)
@@ -378,6 +384,7 @@ final class ProofRun {
       "defaultWindowSize": "\(ProofLayout.defaultSize.width)x\(ProofLayout.defaultSize.height)",
     ]
     if let runtime { report["windowsAppRuntime"] = runtime }
+    if let apartment { report["apartment"] = apartment }
     var interactions: [String: Any] = [:]
     for kind in InteractionKind.allCases {
       guard let values = samples[kind], !values.isEmpty else { continue }

@@ -1,0 +1,68 @@
+#if os(Windows)
+  import CWinUIApartment
+  import Foundation
+
+  /// The COM apartment WinUI runs in (#756): swift-winui 0.2.2 starts it in the multi-threaded one,
+  /// where a UI Automation client walking the window kills it (moreSwift/swift-cross-ui#787).
+  /// `POLYVIBE_APARTMENT=sta` makes swift-winui's `RoInitialize` ask for the single-threaded
+  /// apartment instead (see CWinUIApartment.h); `mta`, or nothing, leaves it as swift-winui does.
+  enum WinUIApartment {
+    static var requested: String {
+      let asked = ProcessInfo.processInfo.environment["POLYVIBE_APARTMENT"]?.lowercased()
+      return asked == "sta" ? "sta" : "mta"
+    }
+
+    /// Before WinUI starts, on the main thread: the main thread's apartment then, and the
+    /// redirection if it is asked for.
+    static func choose() -> [String: Any] {
+      var report: [String: Any] = ["requested": requested, "atEntry": current()]
+      if requested == "sta" {
+        report["patchedSlots"] = Int(polyvibe_apartment_redirect_ro_initialize())
+      }
+      proofLog("apartment: \(describe(report))")
+      return report
+    }
+
+    /// Once WinUI runs: the main thread's apartment, and what the redirection did.
+    static func started(_ report: [String: Any]?) -> [String: Any] {
+      var report = report ?? [:]
+      report["atWindow"] = current()
+      let hook = polyvibe_apartment_hook_report()
+      if hook.requested != 0 {
+        report["redirection"] = [
+          "patchedSlots": Int(hook.patchedSlots),
+          "mainThreadCalls": Int(hook.mainThreadCalls),
+          "firstRequest": Int(hook.firstRequest),
+          "singleThreadedResult": hex(hook.singleThreadedResult),
+          "fellBack": hook.fellBack != 0,
+          "returnedResult": hex(hook.returnedResult),
+        ]
+      }
+      proofLog("apartment: \(describe(report))")
+      return report
+    }
+
+    /// The calling thread's apartment, as `CoGetApartmentType` names it.
+    static func current() -> String {
+      var type: Int32 = 0
+      var qualifier: Int32 = 0
+      let result = polyvibe_apartment_current(&type, &qualifier)
+      guard result == 0 else { return "none (\(hex(result)))" }
+      let types = [-1: "current", 0: "STA", 1: "MTA", 2: "NA", 3: "MainSTA"]
+      let qualifiers = [
+        0: "", 1: " implicit MTA", 2: " NA on MTA", 3: " NA on STA", 4: " NA on implicit MTA",
+        5: " NA on MainSTA", 6: " application STA", 7: " reserved",
+      ]
+      return (types[Int(type)] ?? "\(type)") + (qualifiers[Int(qualifier)] ?? " \(qualifier)")
+    }
+
+    private static func hex(_ value: Int32) -> String {
+      String(format: "0x%08X", UInt32(bitPattern: value))
+    }
+
+    private static func describe(_ report: [String: Any]) -> String {
+      let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
+      return data.flatMap { String(data: $0, encoding: .utf8) } ?? "\(report)"
+    }
+  }
+#endif
