@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VibeApplication
 import VibeDomain
@@ -30,8 +29,6 @@ public struct SessionInCreation: Equatable, Sendable {
     appearance = draft.effectiveAppearance
     iconData = draft.usesProjectIcon ? draft.projectIcon?.pngData : nil
   }
-
-  public var icon: NSImage? { iconData.flatMap(NSImage.init(data:)) }
 }
 
 extension AppModel {

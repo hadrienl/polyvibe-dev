@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VibeApplication
 import VibeDomain
@@ -239,13 +238,9 @@ extension AppModel {
   /// down to the text's undo manager.
   public func sidebarUndoAction(redo: Bool, keyboardHere: Bool = true) -> (() -> Void)? {
     guard keyboardHere, redo ? canRedoSidebarChange : canUndoSidebarChange else { return nil }
+    let undoTextEditing = platform.undoTextEditing
     return { [weak self] in
-      let responder = (NSApp.keyWindow ?? NSApp.mainWindow)?.firstResponder
-      if Self.isEditingText(responder) {
-        let manager = responder?.undoManager
-        if redo { manager?.redo() } else { manager?.undo() }
-        return
-      }
+      if undoTextEditing(redo) { return }
       Task { [weak self] in
         if redo {
           await self?.redoSidebarChange()
@@ -254,11 +249,6 @@ extension AppModel {
         }
       }
     }
-  }
-
-  /// Whether the keyboard is in a text being edited: a field's editor, the notes.
-  static func isEditingText(_ responder: NSResponder?) -> Bool {
-    responder is NSText
   }
 
   /// ⌘Z in the sidebar, or the bar above the session: the last rename, badge change, archive or status change,

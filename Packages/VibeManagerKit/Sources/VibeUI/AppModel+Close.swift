@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// What ⌘W closes in the workspace (#165): the element inside the session that holds the keyboard,

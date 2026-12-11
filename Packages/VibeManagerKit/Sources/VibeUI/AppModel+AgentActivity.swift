@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VibeApplication
 import VibeDomain
@@ -123,12 +122,12 @@ extension AppModel {
     guard activationObservers.isEmpty else { return }
     activationObservers = [
       center.addObserver(
-        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil
+        forName: platform.didBecomeActive, object: nil, queue: nil
       ) { [weak self] _ in
         MainActor.assumeIsolated { self?.applicationDidBecomeActive() }
       },
       center.addObserver(
-        forName: NSApplication.willResignActiveNotification, object: nil, queue: nil
+        forName: platform.willResignActive, object: nil, queue: nil
       ) { [weak self] _ in
         MainActor.assumeIsolated { self?.applicationWillResignActive() }
       },
