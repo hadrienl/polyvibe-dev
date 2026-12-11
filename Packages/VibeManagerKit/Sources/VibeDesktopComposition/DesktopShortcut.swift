@@ -7,8 +7,10 @@ import Foundation
 /// the agent in it (Ctrl+W, Ctrl+R, Ctrl+O, Ctrl+T…), and Ctrl+Shift with a letter is what terminal
 /// emulators keep for themselves. The Mac's ⌥⌘ and ⇧⌘ are Alt+Shift. None is Ctrl+Alt, which is
 /// AltGr on Windows and types `{`, `[`, `@` or `ą` on European keyboards; nor Ctrl+Shift+C or V,
-/// the terminal's copy and paste; nor Ctrl+Shift+U, GTK's Unicode entry. The full table, with what
-/// each Mac shortcut became and why, is in ADR 0047.
+/// the terminal's copy and paste; nor Ctrl+Shift+U, GTK's Unicode entry. A key the terminal would
+/// receive alone — a function key, Ctrl+PgUp, Alt+arrow — is not taken for the whole window either:
+/// htop, mc, vim and the shell use them. The full table, with what each Mac shortcut became and why,
+/// is in ADR 0047.
 public struct DesktopShortcut: Hashable, Sendable, CustomStringConvertible {
   public struct Modifiers: OptionSet, Hashable, Sendable {
     public let rawValue: Int
@@ -30,12 +32,28 @@ public struct DesktopShortcut: Hashable, Sendable, CustomStringConvertible {
     case function(Int)
   }
 
+  /// Where the shortcut applies.
+  public enum Scope: Hashable, Sendable {
+    /// Anywhere in the window: the menu bar's accelerators on Windows, the application's on Linux.
+    case window
+    /// Only while the web view has the focus, as a browser's own keys (F5, Alt+Left, Ctrl+Tab):
+    /// the web view registers them when it is ported (#506); the menu only writes them.
+    case webView
+  }
+
   public let key: Key
   public let modifiers: Modifiers
+  public let scope: Scope
 
-  public init(_ key: Key, _ modifiers: Modifiers = []) {
+  public init(_ key: Key, _ modifiers: Modifiers = [], scope: Scope = .window) {
     self.key = key
     self.modifiers = modifiers
+    self.scope = scope
+  }
+
+  /// The same keys, only while the web view has the focus.
+  public var inWebView: DesktopShortcut {
+    DesktopShortcut(key, modifiers, scope: .webView)
   }
 
   /// Ctrl+Shift with a letter: the Mac's ⌘ with it.
@@ -91,6 +109,22 @@ public struct DesktopShortcut: Hashable, Sendable, CustomStringConvertible {
     return parts.joined(separator: "+")
   }
 
+  /// Whether a terminal with the focus would receive these keys, were the window not to take them:
+  /// anything but Ctrl+Shift or Alt+Shift with a key. The exceptions are the terminal emulators' own
+  /// — Ctrl with a digit, Ctrl+=, Ctrl+- and Ctrl+0, the sessions and the zoom, as Windows Terminal
+  /// and GNOME Terminal take them from their tabs and their text.
+  public var reachesTerminal: Bool {
+    let control = modifiers.contains(.control)
+    let alt = modifiers.contains(.alt)
+    if modifiers.contains(.shift) && (control || alt) { return false }
+    if control && !alt && modifiers.subtracting(.control).isEmpty,
+      case .character(let character) = key, character.isNumber || "=-".contains(character)
+    {
+      return false
+    }
+    return true
+  }
+
   /// A shortcut the system or the terminal keeps for itself, which no command may take: what the
   /// tests check the whole table against.
   public var isReserved: Bool {
@@ -109,11 +143,15 @@ public struct DesktopShortcut: Hashable, Sendable, CustomStringConvertible {
       }
       return false
     case .tab:
-      // Alt+Tab and Alt+Shift+Tab switch windows on every desktop.
-      return alt
+      // Alt+Tab and Alt+Shift+Tab switch windows on every desktop; Ctrl+Tab leaves a terminal or a
+      // text view for the next control, which a keyboard alone needs — a browser's in a web view.
+      return alt || (control && scope == .window)
     case .function(4):
       // Alt+F4 closes the window, Ctrl+F4 a document.
       return alt
+    case .function(10):
+      // F10 opens GTK's menu, Shift+F10 the context menu, everywhere.
+      return true
     case .function(let number):
       // GNOME's and KDE's Alt+F1, F2, F7, F8, F10.
       return alt && [1, 2, 7, 8, 10].contains(number)
