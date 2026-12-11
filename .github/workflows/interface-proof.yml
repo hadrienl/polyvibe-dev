@@ -102,13 +102,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # GTK 4 to build against; Xvfb, Weston and ImageMagick to launch and screenshot the window;
       # the accessibility bus and its Python bindings to walk it as Orca would. For the terminal
-      # (#503): CJK and emoji fonts, sway and grim for Wayland's fractional scale, vim and htop.
+      # (#503): CJK and emoji fonts, sway and grim for Wayland's fractional scale, vim and htop. For
+      # the application (#493): the Secret Service's library, which VibePersistence links.
       - name: System packages
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
-            fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop
+            fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
