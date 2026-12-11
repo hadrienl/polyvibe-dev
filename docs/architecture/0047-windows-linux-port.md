@@ -1812,3 +1812,41 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
   session not archived, so no other can be picked on screen: that a selection changed just before
   the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.
+- **One application per data folder:** the Mac's lock (`ApplicationInstanceLock`, #436), taken by
+  `SingleInstance` before anything is composed; a second launch on the same data leaves without a
+  word, and brings the first one's window forward — what launching an open application does on
+  Windows, GNOME and KDE, where the Mac shows an alert first. On Windows, the holder's top-level
+  window is found by its process (`EnumWindows`), restored if minimized, and put in the foreground
+  (`SetForegroundWindow`, which Windows grants a process just started by the one in the
+  foreground). On Linux, GTK's application takes Polyvibe's identifier, `com.hadrienl.VibeManager`
+  — SwiftCrossUI would take it from Swift Bundler's metadata, or a placeholder —, and a copy on a
+  folder of its own (`VIBE_DATA_DIRECTORY`) one of that folder's
+  (`com.hadrienl.VibeManager.Isolated.d<FNV-1a of the path>`), so that copies on different data
+  run side by side as the lock lets them. The second launch registers the identifier on the
+  session bus, finds the first there, and hands it its activation with the launch's token
+  (`XDG_ACTIVATION_TOKEN`), as GNOME and KDE launch an application already open; the first
+  presents its window, which Wayland lets come forward with that token — GTK reads it from its
+  display, which the second launch opens without a window (`gtk_init_check`), and the second launch
+  is a launcher only (`G_APPLICATION_IS_LAUNCHER`), never taking the name in the instant the first
+  has the lock but not yet the name. The CI counts the activations; that the token raises the
+  window under Mutter or KWin is left to a real machine. SwiftCrossUI opens a
+  window on the first `activate` only: the shell presents it on each. The lock stays the rule
+  where there is no session bus: the second launch then leaves without reaching the first.
+- **One decision at Windows' start:** three mechanisms met there — the lock above, WinUIBackend's
+  own single instance (`AppInstance.findOrRegisterForKey` on the process's name, which hands a
+  second launch's activation to the first), and the named mutex of #756, which keeps a second
+  instance out of the single-threaded apartment because that hand-over never ends there. The lock
+  decides, before WinUI: a second launch on the same data brings the first forward and quits
+  without starting WinUI; the process that holds it names itself after its data folder's
+  identifier (`ProcessInfo.processName`), the key WinUIBackend registers, so WinUI finds no other
+  instance and never redirects. A copy on a folder of its own runs beside the first, as on the
+  Mac, and every process that reaches WinUI is the first on its data, so the single-threaded
+  apartment of #756 applies to it without a hand-over to fear. The name is set whatever the
+  lock answered, a lock that could not be checked included. Foundation reads it too — the URL
+  cache's folder, the default User-Agent —, which nothing of Polyvibe relies on.
+  `PolyvibeEntry.main()` calls `WinUIApartment.choose()` once, after `SingleInstance.claim()`
+  and before WinUI starts: its mutex, keyed on the process's name, is then per data folder too,
+  and the application, not only the proof, runs in the single-threaded apartment. The proof
+  takes the same call before its own start, under the executable's name. CI: the window reports
+  `MainSTA`, survives a UI Automation client walking its whole tree, and a copy on another data
+  folder opens its own window.
