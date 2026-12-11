@@ -773,9 +773,10 @@ extension AppModel {
   private func coordinationToolResult(_ tool: String, arguments: JSONValue, caller: SessionID)
     async -> BrowserToolResult
   {
+    // On this server until #777: an agent started then still calls it here, coordination on or
+    // off.
+    if tool == "speak" { return await runVoiceTool(tool, arguments: arguments) }
     do {
-      // The voice touches no session: it needs no coordination (#771).
-      if tool == "speak" { return .text(try await speak(arguments)) }
       let coordinator = try CoordinationPolicy.coordinator(caller, among: sessions)
       switch tool {
       case "agents_list": return .text(await listAgents(for: coordinator))
@@ -1094,49 +1095,6 @@ extension AppModel {
     return "The user was called."
   }
 
-  /// Says a short text with the user's voice (#771), and answers once it is heard to its end:
-  /// the agent is not told it was said before it is.
-  private func speak(_ arguments: JSONValue) async throws -> String {
-    let text = try Self.string("text", in: arguments)
-    let limit = CoordinationToolCatalog.speakLimit
-    guard text.count <= limit else {
-      throw CoordinationRefusal.invalidArgument(
-        "text is \(text.count) characters long: \(limit) at most, one or two sentences.")
-    }
-    guard let readAloud else {
-      throw CoordinationRefusal.failed(
-        "Polyvibe reads nothing aloud on this Mac: its voice needs macOS 15. Tell the user in "
-          + "writing.")
-    }
-    let language = readAloud.settings.language.rawValue.capitalized
-    switch await readAloud.say(text) {
-    case .said:
-      return "Read aloud in \(language), to its end."
-    case .stopped:
-      throw CoordinationRefusal.failed(
-        "The voice was stopped before the end of the text: the user stopped it, or asked for "
-          + "something else to be read. Tell them in writing.")
-    case .failed:
-      throw CoordinationRefusal.failed(
-        "The voice could not say the text. Tell the user in writing.")
-    case .notInstalled:
-      throw CoordinationRefusal.failed(
-        "The voice model is not installed. The user installs it in Polyvibe's Settings; until "
-          + "then, tell them in writing.")
-    case .installing:
-      throw CoordinationRefusal.failed(
-        "The voice model is being installed. Try again later, or tell the user in writing.")
-    case .dictating:
-      throw CoordinationRefusal.failed(
-        "The user is dictating: the microphone would hear the voice. Try again in a moment, or "
-          + "tell them in writing.")
-    case .nothingToSay:
-      throw CoordinationRefusal.invalidArgument(
-        "There is nothing a voice can say in text: give plain sentences, without code or "
-          + "Markdown.")
-    }
-  }
-
   // MARK: Helpers
 
   private static func string(_ key: String, in arguments: JSONValue) throws -> String {
@@ -1391,6 +1349,82 @@ extension AppModel {
 }
 
 // MARK: - The runner
+
+// MARK: - The voice
+
+extension AppModel {
+  /// Runs the voice's tool (#777), for any session: it touches none.
+  func runVoiceTool(_ tool: String, arguments: JSONValue) async -> BrowserToolResult {
+    guard tool == "speak" else { return .error("Unknown tool: \(tool)") }
+    do {
+      return .text(try await speak(arguments))
+    } catch let refusal as CoordinationRefusal {
+      return .error(refusal.message)
+    } catch {
+      return .error(Self.message(for: error))
+    }
+  }
+
+  /// Says a short text with the user's voice (#771), and answers once it is heard to its end:
+  /// the agent is not told it was said before it is.
+  fileprivate func speak(_ arguments: JSONValue) async throws -> String {
+    let text = try Self.string("text", in: arguments)
+    let limit = VoiceToolCatalog.speakLimit
+    guard text.count <= limit else {
+      throw CoordinationRefusal.invalidArgument(
+        "text is \(text.count) characters long: \(limit) at most, one or two sentences.")
+    }
+    guard let readAloud else {
+      throw CoordinationRefusal.failed(
+        "Polyvibe reads nothing aloud on this Mac: its voice needs macOS 15. Tell the user in "
+          + "writing.")
+    }
+    let language = readAloud.settings.language.rawValue.capitalized
+    switch await readAloud.say(text) {
+    case .said:
+      return "Read aloud in \(language), to its end."
+    case .stopped:
+      throw CoordinationRefusal.failed(
+        "The voice was stopped before the end of the text: the user stopped it, or asked for "
+          + "something else to be read. Tell them in writing.")
+    case .failed:
+      throw CoordinationRefusal.failed(
+        "The voice could not say the text. Tell the user in writing.")
+    case .notInstalled:
+      throw CoordinationRefusal.failed(
+        "The voice model is not installed. The user installs it in Polyvibe's Settings; until "
+          + "then, tell them in writing.")
+    case .installing:
+      throw CoordinationRefusal.failed(
+        "The voice model is being installed. Try again later, or tell the user in writing.")
+    case .dictating:
+      throw CoordinationRefusal.failed(
+        "The user is dictating: the microphone would hear the voice. Try again in a moment, or "
+          + "tell them in writing.")
+    case .nothingToSay:
+      throw CoordinationRefusal.invalidArgument(
+        "There is nothing a voice can say in text: give plain sentences, without code or "
+          + "Markdown.")
+    }
+  }
+}
+
+/// Runs the voice's tool for the channel (#777), on the workspace it was given.
+@MainActor
+public final class VoiceToolRunner: BrowserToolRunning {
+  private weak var model: AppModel?
+
+  public init(model: AppModel) {
+    self.model = model
+  }
+
+  public func run(tool: String, arguments: JSONValue, session _: SessionID) async
+    -> BrowserToolResult
+  {
+    guard let model else { return .error(AgentToolServerDefinition.voice.closedMessage) }
+    return await model.runVoiceTool(tool, arguments: arguments)
+  }
+}
 
 /// Runs a coordinator's tools for the channel (#352), on the workspace it was given.
 @MainActor

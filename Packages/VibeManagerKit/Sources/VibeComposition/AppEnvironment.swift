@@ -339,6 +339,14 @@ public final class AppEnvironment {
             arguments: BrowserBridge.arguments(socketPath: socketPath, server: .coordination))
         }
       },
+      // The voice (#777), for every session.
+      voice: {
+        bridge.map {
+          AgentToolServer(
+            name: VoiceToolCatalog.serverName, executablePath: $0,
+            arguments: BrowserBridge.arguments(socketPath: socketPath, server: .voice))
+        }
+      },
       worktrees: { worktreeLocations.worktreeLocations },
       everyChildPublishesArtifacts: { coordinationPreferences.childrenPublishArtifacts })
     let launcher = SessionLauncher(
@@ -573,6 +581,16 @@ public final class AppEnvironment {
           let admitted = coordinationTools.admittedSessions()
           return await launcher.runningProcessIdentifiers().compactMap { id, pid in
             admitted.contains(id) ? agentProcesses.process(id, pid) : nil
+          }
+        }))
+    // The voice is answered on the same channel (#777), for the processes of every session.
+    browserChannel.serve(
+      BrowserChannelListener.Server(
+        definition: .voice, runner: VoiceToolRunner(model: appModel),
+        sessions: { [weak launcher] in
+          guard let launcher else { return [] }
+          return await launcher.runningProcessIdentifiers().compactMap { id, pid in
+            agentProcesses.process(id, pid)
           }
         }))
     // The backup chain of #600, beside the other preferences.
