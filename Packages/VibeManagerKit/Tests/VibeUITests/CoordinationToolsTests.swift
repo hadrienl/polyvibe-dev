@@ -426,7 +426,7 @@ struct CoordinationToolsTests {
     #expect(archived.isError)
   }
 
-  @Test("speak says a short text with the user's voice, coordination on or off (#771)")
+  @Test("speak says a short text with the user's voice, and answers once it is heard (#771)")
   func speak() async {
     let model = await makeModel()
     let voice = SilentVoice(installed: true)
@@ -438,8 +438,8 @@ struct CoordinationToolsTests {
     let result = await call(
       model, "speak", ["text": "Je voudrais utiliser votre Mac."], as: alone.id)
     #expect(!result.isError, "\(text(result))")
-    #expect(text(result) == "Being read aloud in French.")
-    for _ in 0..<10_000 where voice.spoken.isEmpty { await Task.yield() }
+    // Answered once the text is heard to its end.
+    #expect(text(result) == "Read aloud in French, to its end.")
     #expect(voice.spoken == ["Je voudrais utiliser votre Mac."])
     model.readAloud?.stop()
   }

@@ -150,8 +150,9 @@ public enum CoordinationToolCatalog {
         Says a short text aloud to the user, with the voice they chose in Polyvibe: to be heard \
         when they may not be looking, before you need them. One or two plain sentences, \
         \(speakLimit) characters at most, in the language the answer names: the voice reads one \
-        language, the user's choice. It answers at once, while the text is read; a text said while \
-        another is said waits for it. It works with “Coordinate” off. Refused without the voice \
+        language, the user's choice. It answers once the text has been heard to its end, a few seconds \
+        later, or up to a minute when the voice has to load first; a text said while another is \
+        said waits for it. It works with “Coordinate” off. Refused without the voice \
         model, which the user installs in Settings, and while the user dictates.
         """,
       inputSchema: schema(["text": ["type": "string"]], required: ["text"])),

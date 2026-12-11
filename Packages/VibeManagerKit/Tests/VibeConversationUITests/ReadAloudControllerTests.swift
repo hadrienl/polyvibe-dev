@@ -76,6 +76,14 @@ final class FakeSynthesizer: SpeechSynthesizing, @unchecked Sendable {
   }
 }
 
+/// What a text said became, read from outside the task that waits for it.
+private final class LockedOutcome: @unchecked Sendable {
+  private let lock = NSLock()
+  private var outcome: ReadAloudController.SayOutcome?
+  var value: ReadAloudController.SayOutcome? { lock.withLock { outcome } }
+  func set(_ outcome: ReadAloudController.SayOutcome) { lock.withLock { self.outcome = outcome } }
+}
+
 @MainActor
 private func until(_ condition: () -> Bool) async {
   for _ in 0..<10_000 where !condition() { await Task.yield() }
@@ -110,23 +118,25 @@ struct ReadAloudControllerTests {
     readAloud.read("An answer.", id: "a")
     await until { synthesizer.spoken.count == 1 }
 
-    #expect(readAloud.say("Je voudrais utiliser votre Mac.") == .said)
+    let said = Task { await readAloud.say("Je voudrais utiliser votre Mac.") }
     await until { synthesizer.spoken.count == 2 }
     #expect(synthesizer.stopped == 1)
     #expect(synthesizer.spoken.last?.text == "Je voudrais utiliser votre Mac.")
     #expect(synthesizer.spoken.last?.language == .french)
+    // The agent hears of it once the voice is done with it: here, stopped by the user.
     readAloud.stop()
+    #expect(await said.value == .stopped)
   }
 
   @Test("Without the model nothing is said, and Settings stays closed (#771)")
-  func saysNothingWithoutTheModel() {
+  func saysNothingWithoutTheModel() async {
     let synthesizer = FakeSynthesizer(installed: false)
     let readAloud = ReadAloudController(
       synthesizer: synthesizer, store: InMemorySpeechSettingsStore())
     var opened = 0
     readAloud.showSettings = { opened += 1 }
 
-    #expect(readAloud.say("Hello.") == .notInstalled)
+    #expect(await readAloud.say("Hello.") == .notInstalled)
     #expect(opened == 0)
     #expect(readAloud.phase == .idle)
   }
@@ -137,10 +147,35 @@ struct ReadAloudControllerTests {
     let readAloud = ReadAloudController(
       synthesizer: synthesizer, store: InMemorySpeechSettingsStore())
 
-    #expect(readAloud.say("First.") == .said)
-    #expect(readAloud.say("Second.") == .said)
-    await until { synthesizer.spoken.count == 2 && readAloud.phase == .idle }
+    let first = Task { await readAloud.say("First.") }
+    await until { readAloud.isReading || synthesizer.spoken.count == 1 }
+    let second = Task { await readAloud.say("Second.") }
+    #expect(await first.value == .said)
+    #expect(await second.value == .said)
     #expect(synthesizer.spoken.map(\.text) == ["First.", "Second."])
+  }
+
+  @Test("A text is said to be heard only once it is, and a voice that fails is told (#771)")
+  func saysWhatBecameOfIt() async {
+    let synthesizer = FakeSynthesizer(installed: true)
+    let readAloud = ReadAloudController(
+      synthesizer: synthesizer, store: InMemorySpeechSettingsStore())
+    let outcome = LockedOutcome()
+    let said = Task {
+      let result = await readAloud.say("Hello.")
+      outcome.set(result)
+      return result
+    }
+    await until { synthesizer.spoken.count == 1 }
+    for _ in 0..<100 { await Task.yield() }
+    // Still being said: nothing is answered yet.
+    #expect(outcome.value == nil)
+    readAloud.stop()
+    #expect(await said.value == .stopped)
+
+    synthesizer.speakingFails = true
+    #expect(await readAloud.say("Hello.") == .failed)
+    #expect(readAloud.problem == nil)
   }
 
   @Test("Nothing is said into a dictation, nor of code alone (#771)")
@@ -149,9 +184,9 @@ struct ReadAloudControllerTests {
     let readAloud = ReadAloudController(
       synthesizer: synthesizer, store: InMemorySpeechSettingsStore())
 
-    #expect(readAloud.say("```\nnpm test\n```") == .nothingToSay)
+    #expect(await readAloud.say("```\nnpm test\n```") == .nothingToSay)
     readAloud.isSuspended = true
-    #expect(readAloud.say("Hello.") == .dictating)
+    #expect(await readAloud.say("Hello.") == .dictating)
     #expect(readAloud.phase == .idle)
     #expect(synthesizer.spoken.isEmpty)
   }

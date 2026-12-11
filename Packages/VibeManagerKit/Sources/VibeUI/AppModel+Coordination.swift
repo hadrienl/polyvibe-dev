@@ -775,7 +775,7 @@ extension AppModel {
   {
     do {
       // The voice touches no session: it needs no coordination (#771).
-      if tool == "speak" { return .text(try speak(arguments)) }
+      if tool == "speak" { return .text(try await speak(arguments)) }
       let coordinator = try CoordinationPolicy.coordinator(caller, among: sessions)
       switch tool {
       case "agents_list": return .text(await listAgents(for: coordinator))
@@ -1094,8 +1094,9 @@ extension AppModel {
     return "The user was called."
   }
 
-  /// Says a short text with the user's voice (#771), and answers while it is read.
-  private func speak(_ arguments: JSONValue) throws -> String {
+  /// Says a short text with the user's voice (#771), and answers once it is heard to its end:
+  /// the agent is not told it was said before it is.
+  private func speak(_ arguments: JSONValue) async throws -> String {
     let text = try Self.string("text", in: arguments)
     let limit = CoordinationToolCatalog.speakLimit
     guard text.count <= limit else {
@@ -1107,9 +1108,17 @@ extension AppModel {
         "Polyvibe reads nothing aloud on this Mac: its voice needs macOS 15. Tell the user in "
           + "writing.")
     }
-    switch readAloud.say(text) {
+    let language = readAloud.settings.language.rawValue.capitalized
+    switch await readAloud.say(text) {
     case .said:
-      return "Being read aloud in \(readAloud.settings.language.rawValue.capitalized)."
+      return "Read aloud in \(language), to its end."
+    case .stopped:
+      throw CoordinationRefusal.failed(
+        "The voice was stopped before the end of the text: the user stopped it, or asked for "
+          + "something else to be read. Tell them in writing.")
+    case .failed:
+      throw CoordinationRefusal.failed(
+        "The voice could not say the text. Tell the user in writing.")
     case .notInstalled:
       throw CoordinationRefusal.failed(
         "The voice model is not installed. The user installs it in Polyvibe's Settings; until "

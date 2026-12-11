@@ -84,7 +84,9 @@ public final class ReadAloudController {
     [(id: String, text: String, conversation: ObjectIdentifier)] = []
   /// The texts agents asked to be said while another was said (#771), in their order: said
   /// before the answers that wait.
-  @ObservationIgnored private var said: [String] = []
+  @ObservationIgnored private var said: [(id: String, text: String)] = []
+  /// The agents that wait to know what became of a text they asked to be said, by its id.
+  @ObservationIgnored private var saying: [String: CheckedContinuation<SayOutcome, Never>] = [:]
   /// The answers each conversation already had: only the ones after are new.
   @ObservationIgnored private var seen: [ObjectIdentifier: Set<String>] = [:]
   /// When each conversation came on screen: an answer written before, while it was out of sight,
@@ -204,8 +206,12 @@ public final class ReadAloudController {
 
   /// What became of a text an agent asked to be said.
   public enum SayOutcome: Equatable, Sendable {
-    /// Being said, or about to be, after the texts said before it.
+    /// Heard to its end.
     case said
+    /// Cut before its end: the user stopped the voice, or asked for an answer to be read.
+    case stopped
+    /// The voice could not say it.
+    case failed
     case notInstalled
     /// The model is being downloaded or prepared.
     case installing
@@ -215,11 +221,13 @@ public final class ReadAloudController {
     case nothingToSay
   }
 
-  /// Says a short text an agent asks to be heard (#771), in place of the answer being read; the
-  /// answers the audio mode waits to read are read after it, and a text said while another is
-  /// said waits for it. Settings is not opened without the model: the user asked for nothing.
+  /// Says a short text an agent asks to be heard (#771), in place of the answer being read, and
+  /// returns once it is heard to its end, or will not be: the agent is not told it was said
+  /// before it is. The answers the audio mode waits to read are read after it, and a text said
+  /// while another is said waits for it. Settings is not opened without the model: the user
+  /// asked for nothing.
   @discardableResult
-  public func say(_ text: String) -> SayOutcome {
+  public func say(_ text: String) async -> SayOutcome {
     switch phase {
     case .downloading, .preparing: return .installing
     case .idle, .reading, .loading: break
@@ -228,12 +236,21 @@ public final class ReadAloudController {
     guard !isSuspended else { return .dictating }
     let prose = SpeechText.readable(fromMarkdown: text)
     guard !prose.isEmpty else { return .nothingToSay }
-    if isSaying {
-      said.append(prose)
-    } else {
-      start(prose, id: Self.saidID(), for: nil)
+    let id = Self.saidID()
+    return await withCheckedContinuation { heard in
+      saying[id] = heard
+      if isSaying {
+        said.append((id, prose))
+      } else {
+        start(prose, id: id, for: nil)
+      }
     }
-    return .said
+  }
+
+  /// Tells the agent that waits for it what became of the text `id` named. Nothing for an
+  /// answer's id.
+  private func finishSaying(_ id: String, _ outcome: SayOutcome) {
+    saying.removeValue(forKey: id)?.resume(returning: outcome)
   }
 
   /// A text said for an agent is no answer of a conversation: its id names none.
@@ -250,7 +267,7 @@ public final class ReadAloudController {
   /// - Parameter conversation: the one the audio mode reads for; `nil` for an answer read by hand.
   private func start(_ markdown: String, id: String, for conversation: ObjectIdentifier?) {
     switch phase {
-    case .downloading, .preparing: return
+    case .downloading, .preparing: return finishSaying(id, .stopped)
     case .idle, .reading, .loading: break
     }
     task?.cancel()
@@ -258,6 +275,7 @@ public final class ReadAloudController {
     let text = SpeechText.readable(fromMarkdown: markdown)
     guard !text.isEmpty else {
       // Nothing to read in it, code alone: the answer read before stops all the same.
+      finishSaying(id, .stopped)
       task = nil
       readsFor = nil
       phase = .idle
@@ -268,16 +286,19 @@ public final class ReadAloudController {
     isWarm = true
     let settings = settings
     task = Task {
+      var failed = false
       do {
         try await synthesizer.prepare()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return finishSaying(id, .stopped) }
         phase = .reading(id: id)
         try await synthesizer.speak(text, voice: settings.voice, language: settings.language)
       } catch {
-        // A text said for an agent is no answer the user asked to hear: its failure is not
-        // shown in the conversation.
-        if !Task.isCancelled, !id.hasPrefix(Self.saidPrefix) { problem = .readingFailed }
+        failed = !Task.isCancelled
+        // A text said for an agent is no answer the user asked to hear: its failure is told to
+        // the agent, not shown in the conversation.
+        if failed, !id.hasPrefix(Self.saidPrefix) { problem = .readingFailed }
       }
+      finishSaying(id, Task.isCancelled ? .stopped : failed ? .failed : .said)
       // A reading stopped for another one leaves its place to it.
       guard !Task.isCancelled, isReading(id) else { return }
       phase = .idle
@@ -289,7 +310,10 @@ public final class ReadAloudController {
   /// The next answer the audio mode waits to read, if any.
   private func readNext() {
     guard !isSuspended else { return }
-    if !said.isEmpty { return start(said.removeFirst(), id: Self.saidID(), for: nil) }
+    if !said.isEmpty {
+      let next = said.removeFirst()
+      return start(next.text, id: next.id, for: nil)
+    }
     guard !queue.isEmpty else { return }
     let next = queue.removeFirst()
     start(next.text, id: next.id, for: next.conversation)
@@ -298,7 +322,9 @@ public final class ReadAloudController {
   /// Stops the voice at once, and what the audio mode was going to read with it.
   public func stop() {
     queue = []
+    let waiting = said
     said = []
+    for text in waiting { finishSaying(text.id, .stopped) }
     stopReading()
   }
 
