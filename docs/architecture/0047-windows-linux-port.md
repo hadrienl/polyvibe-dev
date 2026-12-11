@@ -1391,7 +1391,7 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   Not measured here: 150 % and 200 % (the runner's screen is at 100 %, and its scale cannot
   change without a new session); the cell is snapped to the scale's pixels for them.
 - **Accessibility:** the text blocks are UI Automation's text elements, which Narrator reads; the
-  terminal is labelled. Not `TerminalAccessibleText`'s whole lines yet.
+  terminal is labelled. Not `TerminalAccessibleText`'s whole lines yet (#744, below).
 
 ### The cursor's blinking (#744)
 
@@ -1451,6 +1451,54 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   8.2 MiB/s on the runner — the whole history read, and nearly all of it told over D-Bus, each
   time. Hence the wait for quiet and the two seconds: with them, 10.8 MiB/s and a longest
   pause of the main loop of 0.085 s (0.028 s without the mirror), on the same runner.
+
+### The terminal's text for Narrator (#744)
+
+- **Narrator cannot use the window yet, whatever the peer:** any client of UI Automation that
+  walks the window kills it (moreSwift/swift-cross-ui#787, above; followed here by #756). Its cause, the multi-threaded
+  apartment, is swift-winui's `SwiftApplication.main()`, which the application cannot change: a
+  single-threaded apartment set up before it makes its `RoInitialize` fail with
+  `RPC_E_CHANGED_MODE`, which it turns into `fatalError`. The ticket's « Narrator reads » is
+  therefore not reachable here; the text is written as the Mac's, to serve once #787 is fixed (#756), and
+  verified as near as CI can. Measured on the runner with the terminal's window too: asking for
+  the focused element leaves it alive but sees only an empty pane; the walk of its descendants
+  fails with `E_UNEXPECTED` and the window dies with `0xC0000005`.
+- **The peer:** the terminal's control (`TerminalRootControl`, a `ContentControl`) makes its own
+  automation peer. swift-winui projects neither `FrameworkElementAutomationPeer` nor the text
+  pattern's interfaces: the peer is a plain `AutomationPeer` that asks XAML's own peer for the
+  control what it knows — its place, its parent, the keyboard —, has the control type Windows
+  Terminal's has (text) and no children (the rows' text blocks are not read one by one any more). XAML's
+  peer, asked from one of its own methods, can ask this one again: a question asked again on the
+  same thread is answered with a default, not passed on (unguarded, the stack overflowed,
+  `0xC00000FD`, on the runner). XAML also asks the control for its peer again and again: the
+  peer made is given again as it is, XAML's own made only once, and the text pattern does not ask
+  XAML for the peer's element while it is already asking (each, unguarded, looped on the
+  runner).
+- **The text pattern, in C:** `CTerminalUIA` writes WinUI's `ITextProvider` and
+  `ITextRangeProvider` as COM objects over a copy of `TerminalAccessibleText` (now public; its
+  offsets are UTF-16, as UI Automation's): the document, one selection — the caret, degenerate —,
+  the lines shown, ranges by character, word, line (a paragraph is a line, a page the document),
+  text search; no attributes nor bounding rectangles. Their vtables are declared in the file, as
+  swift-winui's C headers declare them, rather than taken from swift-winui's `CWinRT`, which would
+  have made the application's manifest depend on swift-winui itself. Their IIDs are WinUI's;
+  CI checks the first against XAML's own text pattern. A lock guards the text: UI Automation
+  calls from its own threads.
+- **Changes:** `TerminalAccessibleMirror`, as on Linux, once a client made the peer: the text
+  given to the pattern, `TextPatternOnTextChanged` and `…TextSelectionChanged` raised, and what a
+  program wrote announced with `RaiseNotificationEvent` as Windows Terminal announces its output —
+  but the text already there when the peer is made (a first look is not news), and the echo of
+  the keys just typed, which Narrator speaks as the keys. Ranges are written under the text's
+  lock held exclusively.
+- **What CI shows** (`interface-proof.yml`, step « Terminal »): run `windows-uia`, in the process,
+  the text pattern asked of the peer through XAML and read through its COM interfaces, the
+  document and the caret's line — which must be the line the Mac's text has at the cursor, empty
+  after a last newline —, while the shell writes a line, which must be announced; the IIDs of
+  the pattern and of its ranges answered by a text block's (out of the tree, selectable, then in
+  the tree: the first that gives one). Run `windows-uia-client`, a client of UI Automation
+  outside the process asking only for the element with the keyboard and its text pattern, as
+  Narrator first does, reported as a warning whatever happens (#787, #756).
+- **Not verified:** Narrator itself; a client outside the process reading the text, as long as
+  #787 kills the window (#756).
 
 ## Shell inspector (#504)
 

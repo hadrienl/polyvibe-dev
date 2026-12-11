@@ -42,6 +42,8 @@ public final class TerminalAccessibleMirror {
   /// The text told last.
   public private(set) var text = ""
   public private(set) var caret = 0
+  /// The text told last, as the Mac reads it: its offsets count UTF-16 units.
+  public private(set) var current: TerminalAccessibleText?
 
   private let read: () -> (text: TerminalAccessibleText, trimmed: Int, buffer: ObjectIdentifier?)
   private var trimmed = 0
@@ -93,20 +95,23 @@ public final class TerminalAccessibleMirror {
   /// Reads the text now and tells what changed.
   public func refresh() {
     isPending = false
-    let current = read()
-    let string = current.text.string
+    let reading = read()
+    let string = reading.text.string
     // Lines the emulator dropped from the top of its history: only within the same buffer — the
     // full-screen programs' has none.
-    let dropped = current.buffer == buffer ? max(0, current.trimmed - trimmed) : 0
-    trimmed = current.trimmed
-    buffer = current.buffer
+    let dropped = reading.buffer == buffer ? max(0, reading.trimmed - trimmed) : 0
+    trimmed = reading.trimmed
+    buffer = reading.buffer
     let edits = Self.edits(from: text, to: string, droppedLines: dropped)
     let utf16 = string.utf16
     let point = utf16.index(
-      utf16.startIndex, offsetBy: min(current.text.insertionPoint, utf16.count))
+      utf16.startIndex, offsetBy: min(reading.text.insertionPoint, utf16.count))
     let newCaret = string.unicodeScalars.distance(
       from: string.unicodeScalars.startIndex, to: point)
-    guard !edits.isEmpty || newCaret != caret else { return }
+    // The lines shown matter too where the system asks for them (UI Automation's visible ranges).
+    let scrolled = current?.visibleLines != reading.text.visibleLines
+    current = reading.text
+    guard !edits.isEmpty || newCaret != caret || scrolled else { return }
     text = string
     caret = newCaret
     onUpdate?(edits, newCaret)

@@ -50,7 +50,10 @@ function Set-AppTheme([bool] $Light) {
 # Runs the window with its terminal, `ShellInput` typed into the shell; `Keys`, if any, typed into
 # the window once the terminal shows, as SendKeys spells them. Says whether it wrote its measures;
 # everything else goes to the log.
-function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]] $Keys = @()) {
+# `WhileRunning`, if any, runs once the window has the keyboard, after the keys; with `MayFail`, a
+# run that writes no measures is reported without failing the step.
+function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]] $Keys = @(),
+  [scriptblock] $WhileRunning = $null, [switch] $MayFail) {
   $measures = Join-Path $Output "$Name.json"
   Remove-Item -Force $measures -ErrorAction SilentlyContinue
   Write-Host "== $Name"
@@ -63,7 +66,7 @@ function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]
   $errorLog = Join-Path $Output "$Name.err.log"
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError $errorLog
-  if ($Keys.Count -gt 0) {
+  if ($Keys.Count -gt 0 -or $WhileRunning) {
     $deadline = (Get-Date).AddMinutes(2)
     while (-not $process.HasExited -and (Get-Date) -lt $deadline -and
       -not (Select-String -Path $errorLog -Pattern 'terminal: shown' -Quiet -ErrorAction SilentlyContinue)) {
@@ -95,6 +98,7 @@ function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]
       [System.Windows.Forms.SendKeys]::SendWait($line)
       Start-Sleep -Seconds 2
     }
+    if ($WhileRunning) { & $WhileRunning $process }
   }
   $deadline = (Get-Date).AddSeconds($Wait + 120)
   while (-not (Test-Path $measures) -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
@@ -105,8 +109,16 @@ function Invoke-Run([string] $Name, [string] $ShellInput, [int] $Wait, [string[]
   if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   Get-Content $log, $errorLog -Tail 20 -ErrorAction SilentlyContinue | Out-Host
   if (-not (Test-Path $measures)) {
-    Write-Host "::error title=Terminal (#503)::$Name wrote no measures."
-    $script:failed = $true
+    # The start of the log too: a loop fills its end (#744).
+    Write-Host "-- start of $Name's log"
+    Get-Content $errorLog -TotalCount 60 -ErrorAction SilentlyContinue | Out-Host
+    if ($process.HasExited) { Write-Host ("$Name exited with 0x{0:X8}." -f $process.ExitCode) }
+    if ($MayFail) {
+      Write-Host "::warning title=Terminal::$Name wrote no measures."
+    } else {
+      Write-Host "::error title=Terminal (#503)::$Name wrote no measures."
+      $script:failed = $true
+    }
     return $false
   }
   return $true
@@ -118,7 +130,10 @@ function Test-Run([string] $Name, [scriptblock[]] $Checks) {
   $screen = $m.screen -join "`n"
   $m | Select-Object * -ExcludeProperty screen | ConvertTo-Json -Compress
   foreach ($check in $Checks) {
-    if (-not (& $check)) {
+    # A check that throws (a measure missing) fails as the others do, without stopping the step.
+    $passed = $false
+    try { $passed = [bool](& $check) } catch { "${Name}: $($_.Exception.Message)" }
+    if (-not $passed) {
       "::error title=Terminal (#503)::${Name}: $check"
       $script:failed = $true
     }
@@ -168,6 +183,79 @@ if (Invoke-Run 'windows-keys' '' 90 $keys) {
     { $screen.Contains('typed-42') }
   )
 }
+
+# The terminal's text as UI Automation reads it (#744), in the process: the text pattern asked of
+# the terminal's peer through XAML, then read through its COM interfaces — the document and the
+# caret's line — while the shell writes a line a few seconds after the start.
+$late = "cls; Start-Sleep 4; echo ('POLYVIBE-A11Y-' + 'LATE'); Start-Sleep 2; $end"
+$env:POLYVIBE_PROOF_TERMINAL_UIA = '1'
+if (Invoke-Run 'windows-uia' $late 40) {
+  Test-Run 'windows-uia' @(
+    { $m.reason -eq 'marker' },
+    { $m.uiaTextPattern -eq $true },
+    { $m.uiaStatus -eq 0 },
+    { ($m.uiaDocumentLastLines -join "`n").Contains('POLYVIBE-A11Y-LATE') },
+    # The caret's line read through the pattern is the one the Mac's text has at the cursor.
+    { $null -ne $m.uiaExpectedCaretLine -and "$($m.uiaCaretLine)".TrimEnd("`r", "`n") -eq "$($m.uiaExpectedCaretLine)" },
+    { (@($m.uiaLastAnnouncements) -join "`n").Contains('POLYVIBE-A11Y-LATE') },
+    { $m.uiaTextProviderIIDMatchesXAML -eq $true }
+  )
+}
+
+# A client of UI Automation outside the process, as Narrator is, asking only for the element that
+# has the keyboard and its text pattern, then a walk of the tree. Either may kill the window
+# (moreSwift/swift-cross-ui#787): what happens is reported, without failing the step.
+$uiaClient = {
+  param($process)
+  $result = [ordered]@{}
+  try {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Start-Sleep -Seconds 6
+    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+    $result.automationId = $focused.Current.AutomationId
+    $result.controlType = $focused.Current.ControlType.ProgrammaticName
+    $pattern = $null
+    if ($focused.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {
+      $document = $pattern.DocumentRange.GetText(-1)
+      $result.documentHasMarker = $document.Contains('POLYVIBE-A11Y-LATE')
+      $line = $pattern.GetSelection()[0]
+      $line.ExpandToEnclosingUnit([System.Windows.Automation.Text.TextUnit]::Line)
+      $result.caretLine = $line.GetText(-1)
+    } else {
+      $result.textPattern = $false
+    }
+  } catch {
+    $result.error = "$_"
+  }
+  Start-Sleep -Seconds 1
+  $process.Refresh()
+  $result.windowAlive = -not $process.HasExited
+  # Then the walk of the whole tree a screen reader makes next, as #787 reports it.
+  if ($result.windowAlive) {
+    try {
+      $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+      $result.walkElements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition).Count
+    } catch {
+      $result.walkError = $_.Exception.Message
+    }
+    Start-Sleep -Seconds 3
+    $process.Refresh()
+    $result.aliveAfterWalk = -not $process.HasExited
+  }
+  if ($process.HasExited) { $result.exitCode = '0x{0:X8}' -f $process.ExitCode }
+  $json = $result | ConvertTo-Json -Compress
+  Set-Content -Path (Join-Path $Output 'uia-client.json') -Value $json
+  Write-Host "UI Automation client: $json"
+}
+$clientInput = "cls; echo ('POLYVIBE-A11Y-' + 'LATE'); Start-Sleep 12; $end"
+$null = Invoke-Run 'windows-uia-client' $clientInput 40 -WhileRunning $uiaClient -MayFail
+$client = Get-Content -Raw (Join-Path $Output 'uia-client.json') -ErrorAction SilentlyContinue |
+  ConvertFrom-Json
+if (-not $client -or -not $client.windowAlive -or -not $client.aliveAfterWalk -or -not $client.documentHasMarker) {
+  Write-Host "::warning title=Terminal text (#744)::A UI Automation client outside the process could not read the terminal: $($client | ConvertTo-Json -Compress) (moreSwift/swift-cross-ui#787)."
+}
+Remove-Item Env:POLYVIBE_PROOF_TERMINAL_UIA -ErrorAction SilentlyContinue
 
 # A hundred mebibytes written to a file by cmd, whose redirection keeps the bytes as they are,
 # then read through the terminal.

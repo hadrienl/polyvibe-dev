@@ -21,8 +21,11 @@
   @MainActor
   final class WindowsTerminalView {
     /// What the panel holds: focusable, so that it receives the keyboard.
-    let root = WinUI.ContentControl()
-    private let canvas = WinUI.Canvas()
+    let root = TerminalRootControl()
+    /// The text Narrator reads, and what a program writes announced (#744).
+    let accessibility: WindowsTerminalAccessibility
+    /// The terminal's rows and cursor; the accessibility probe borrows it (#744).
+    let canvas = WinUI.Canvas()
     private let cursorLayer = WinUI.Canvas()
     private var rowCanvases: [WinUI.Canvas] = []
     private var shownRows: [[TerminalRun]] = []
@@ -51,6 +54,7 @@
 
     init(model: TerminalPanelModel) {
       self.model = model
+      accessibility = WindowsTerminalAccessibility(screen: model.screen)
       root.isTabStop = true
       root.useSystemFocusVisuals = false
       root.horizontalContentAlignment = .stretch
@@ -60,6 +64,11 @@
       Canvas.setZIndex(cursorLayer, 1)
       AutomationProperties.setName(root, "Terminal")
       AutomationProperties.setAutomationId(root, "PolyvibeTerminal")
+      root.makePeer = { [weak self] standard in
+        // XAML makes peers on its thread; elsewhere, XAML's own.
+        guard Thread.isMainThread else { return nil }
+        return MainActor.assumeIsolated { self?.accessibility.makePeer(standard: standard) }
+      }
       model.requestDraw = { [weak self] in self?.setNeedsDisplay() }
       linkClicks.interval = { .milliseconds(Int(GetDoubleClickTime())) }
       // The window's queue runs the wait; the main actor's tasks are not run by WinUI's loop.
@@ -155,6 +164,7 @@
     /// A frame at most every 16 ms, or every 50 ms while output waits to be read: a flood changes
     /// the screen far more often, and each frame is laid out again by XAML on this thread.
     func setNeedsDisplay() {
+      accessibility.screenChanged()
       // A frame asked for and not drawn within a second was lost on the way: ask again.
       if drawScheduled, let scheduledAt, (ContinuousClock.now - scheduledAt).seconds < 1 { return }
       drawScheduled = true
@@ -563,6 +573,8 @@
       let modifiers = Self.currentModifiers()
       let isRepeat = !pressedKeys.insert(virtualKey).inserted || status.wasKeyDown
       blink.restart()
+      accessibility.lastKey = .now
+      accessibility.keysSinceUpdate += 1
       pendingKey = nil
       swallowsCharacter = false
 

@@ -3,13 +3,14 @@ import SwiftTerm
 
 /// What VoiceOver reads of a terminal: its history, then its screen, one line per row, with the
 /// insertion point at the cursor. Ranges count UTF-16 units, as the accessibility API does.
-package struct TerminalAccessibleText {
-  package let string: String
+/// Public for the Windows view, whose UI Automation counts them so too (#744).
+public struct TerminalAccessibleText {
+  public let string: String
   /// The first character of each line; a line runs to the next one, its newline included.
   private let lineStarts: [Int]
   /// The lines the view shows: the screen, or the part of the history scrolled back to.
-  package let visibleLines: Range<Int>
-  package let insertionPoint: Int
+  public let visibleLines: Range<Int>
+  public let insertionPoint: Int
 
   package init(lines: [String], visibleLines: Range<Int>, cursor: (line: Int, column: Int)) {
     let lines = lines.isEmpty ? [""] : lines
@@ -66,7 +67,7 @@ package struct TerminalAccessibleText {
     .replacingOccurrences(of: "\u{0}", with: " ")
   }
 
-  package var length: Int { string.utf16.count }
+  public var length: Int { string.utf16.count }
 
   package var lineCount: Int { lineStarts.count }
 
@@ -97,7 +98,7 @@ package struct TerminalAccessibleText {
     return (string as NSString).substring(with: range)
   }
 
-  package var visibleRange: NSRange {
+  public var visibleRange: NSRange {
     let start = range(forLine: visibleLines.lowerBound).location
     let last = range(forLine: visibleLines.upperBound - 1)
     return NSRange(location: start, length: last.location + last.length - start)
