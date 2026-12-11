@@ -23,6 +23,8 @@
       /// Launches on the same data that reached this one (Linux; on Windows the second launch
       /// brings the window forward itself).
       var activations = 0
+      /// The main thread's COM apartment once the window is attached (Windows, #756).
+      var apartment: String?
     }
 
     private let url: URL
@@ -46,6 +48,11 @@
       content.selected = name(selected)
       content.storedSelectionAtLaunch = name(stored)
       content.restoredFrame = restoredFrame
+      write()
+    }
+
+    func started(apartment: String?) {
+      content.apartment = apartment
       write()
     }
 
