@@ -1,5 +1,6 @@
 #if os(Linux)
   import CGtk
+  import CTerminalAccessible
   import Foundation
   import Gtk
   import VibeDesktopComposition
@@ -20,9 +21,12 @@
       gtk_menu_button_set_icon_name(OpaquePointer(button), "open-menu-symbolic")
       gtk_menu_button_set_primary(OpaquePointer(button), 1)
       gtk_widget_set_tooltip_text(button, DesktopMenus.mainMenuTitle)
+      // A button with an icon only: its name, for Orca, is the menu's.
+      polyvibe_widget_set_accessible_label(
+        UnsafeMutableRawPointer(button), DesktopMenus.mainMenuTitle)
       gtk_header_bar_pack_end(OpaquePointer(header), button)
       let state = MenuState(application: application, button: button, menus: menus)
-      menus.render { items in state.build(items) }
+      menus.render("gtk") { items in state.build(items) }
     }
   }
 
@@ -33,6 +37,7 @@
     let button: UnsafeMutablePointer<GtkWidget>
     let menus: ShellMenus
     private var actionNames: [String] = []
+    private var outline: [DesktopMenuItem]?
 
     init(
       application: UnsafeMutablePointer<GtkApplication>, button: UnsafeMutablePointer<GtkWidget>,
@@ -44,6 +49,14 @@
     }
 
     func build(_ items: [DesktopMenuItem]) {
+      // The same menus, enabled or checked otherwise: their actions are updated, and a menu open
+      // stays open.
+      let outline = items.map(\.outline)
+      if outline == self.outline {
+        update(items)
+        return
+      }
+      self.outline = outline
       for name in actionNames {
         g_action_map_remove_action(OpaquePointer(application), name)
         setAccelerators([], for: name)
@@ -51,10 +64,30 @@
       actionNames = []
       let menu = g_menu_new()
       for item in items {
-        g_menu_append_submenu(menu, label(item.title), UnsafeMutablePointer(section(item.children)))
+        let content = section(item.children)
+        g_menu_append_submenu(menu, label(item.title), UnsafeMutablePointer(content))
+        g_object_unref(UnsafeMutableRawPointer(content))
       }
       gtk_menu_button_set_menu_model(OpaquePointer(button), UnsafeMutablePointer(menu))
       g_object_unref(UnsafeMutableRawPointer(menu))
+    }
+
+    private func update(_ items: [DesktopMenuItem]) {
+      for item in items {
+        switch item.kind {
+        case .submenu(let children):
+          update(children)
+        case .action, .toggle:
+          guard let action = g_action_map_lookup_action(OpaquePointer(application), item.id)
+          else { continue }
+          g_simple_action_set_enabled(action, item.isEnabled ? 1 : 0)
+          if case .toggle(let isOn) = item.kind {
+            g_simple_action_set_state(action, g_variant_new_boolean(isOn ? 1 : 0))
+          }
+        case .separator:
+          break
+        }
+      }
     }
 
     /// A menu's items, its separators as GTK draws them: sections.
@@ -112,10 +145,11 @@
       g_action_map_add_action(OpaquePointer(application), action)
       g_object_unref(UnsafeMutableRawPointer(action))
       actionNames.append(id)
-      if let shortcut = item.shortcut {
+      // A web view's shortcut is the web view's, registered with it (#506): written, not taken here.
+      if let shortcut = item.shortcut, shortcut.scope == .window {
         var accelerators = [shortcut.gtkAccelerator]
         // `Ctrl+=` also as `Ctrl++`, as GNOME's applications zoom.
-        if shortcut.key == .character("=") {
+        if shortcut.key == .character("="), shortcut.modifiers == .control {
           accelerators.append(DesktopShortcut(.character("+"), shortcut.modifiers).gtkAccelerator)
         }
         setAccelerators(accelerators, for: id)

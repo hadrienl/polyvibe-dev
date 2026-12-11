@@ -5,8 +5,9 @@
 #      the compositor, then closed as a desktop closes it (xdg_toplevel.close);
 #   2. launched again, the window opens at the size it was left at, and the selection the layout
 #      kept is read back by the new process;
-#   3. launched a third time, its main menu's shortcuts are typed for real (Alt+Shift+Right and
-#      Alt+Shift+Left) and change the session's status, and F10 opens the main menu; then
+#   3. launched a third time, on a derived copy that brings the archived session back, its main
+#      menu's shortcuts are typed for real (Ctrl+2, Ctrl+1, Alt+Shift+Down, Alt+Shift+Up) and change
+#      the session selected, and F10 is pressed for a screenshot of the main menu; then
 #      Polyvibe is launched a fourth time on the same data while it runs: that process hands its
 #      launch to the first over the session bus and leaves, and the first one's window presents
 #      itself (#436).
@@ -150,29 +151,44 @@ if launch second; then
   check "the same session is selected again" 'second["selected"] == first["selected"]' both second
 fi
 
+# The fixture shows one session, the other archived: for the shortcuts that go from one to the
+# other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
+python3 "$repository/Scripts/ci/shell-unarchive.py" "$data/sessions.json"
 if launch running; then
   first_pid=$pid
   sleep 2
-  # The fixture has one session shown (the other is archived): the shortcuts tried are those
-  # that change it, Alt+Shift+Right and Alt+Shift+Left, its next status and back.
-  selected_status() {
-    python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("selectedStatus"))' \
-      "$output/report-running.json"
+  # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
+  # one to the next and back, as the report of the selection says.
+  report_field() {
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v[int(sys.argv[3])] if len(sys.argv) > 3 else v)' \
+      "$output/report-running.json" "$@"
   }
   shortcut() {
-    WAYLAND_DISPLAY="$socket" wtype -M alt -M shift -k "$1" -m shift -m alt
+    WAYLAND_DISPLAY="$socket" wtype "$@"
     sleep 0.8
-    selected_status
+    report_field selected
   }
-  before=$(selected_status)
-  next=$(shortcut Right)
-  back=$(shortcut Left)
-  echo "Status before: $before; after Alt+Shift+Right: $next; after Alt+Shift+Left: $back"
-  if [[ "$before" != None && "$next" != None && "$next" != "$before" ]]; then
-    echo "OK: Alt+Shift+Right moves the session to its next status"
-  else echo "FAILED: Alt+Shift+Right moves the session to its next status"; status=1; fi
-  if [[ "$back" == "$before" ]]; then echo "OK: Alt+Shift+Left moves it back"
-  else echo "FAILED: Alt+Shift+Left moves it back"; status=1; fi
+  shown_first=$(report_field sessions 0)
+  shown_second=$(report_field sessions 1 2>/dev/null)
+  second=$(shortcut -M ctrl -k 2 -m ctrl)
+  first=$(shortcut -M ctrl -k 1 -m ctrl)
+  next=$(shortcut -M alt -M shift -k Down -m shift -m alt)
+  previous=$(shortcut -M alt -M shift -k Up -m shift -m alt)
+  echo "Shown: $shown_first, $shown_second; Ctrl+2: $second; Ctrl+1: $first;" \
+    "Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
+  expect() {
+    if [[ "$2" == "$3" && -n "$2" ]]; then echo "OK: $1"; else echo "FAILED: $1"; status=1; fi
+  }
+  expect "two sessions are shown" "$([[ -n "$shown_second" ]] && echo yes)" yes
+  # In the sidebar's order, which the report does not give: Ctrl+1 and Ctrl+2 each select one of
+  # the two, not the same; the next after the first is the second, and back.
+  each=no
+  if [[ -n "$first" && -n "$second" && "$first" != "$second" ]] &&
+    [[ "$first" == "$shown_first" || "$first" == "$shown_second" ]] &&
+    [[ "$second" == "$shown_first" || "$second" == "$shown_second" ]]; then each=yes; fi
+  expect "Ctrl+2 and Ctrl+1 select each of the two sessions" "$each" yes
+  expect "Alt+Shift+Down selects the next" "$next" "$second"
+  expect "Alt+Shift+Up selects the previous" "$previous" "$first"
   WAYLAND_DISPLAY="$socket" wtype -k F10
   sleep 1
   WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."

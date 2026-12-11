@@ -25,7 +25,12 @@
           }
         }
       #elseif os(Linux)
-        g_app_info_launch_default_for_uri(url.absoluteString, nil, nil)
+        // The display's launch context hands the browser an activation token: under Wayland, a
+        // browser already open comes forward instead of opening behind the window.
+        let context = gdk_display_get_default().flatMap { gdk_display_get_app_launch_context($0) }
+        g_app_info_launch_default_for_uri(
+          url.absoluteString, context.map { UnsafeMutablePointer<GAppLaunchContext>($0) }, nil)
+        if let context { g_object_unref(UnsafeMutableRawPointer(context)) }
       #endif
     }
   }

@@ -7,16 +7,17 @@
   final class ShellMenus {
     let menus: DesktopMenus
     private var watch: ModelWatch<[DesktopMenuItem]>?
-    private var renderers: [@MainActor ([DesktopMenuItem]) -> Void] = []
+    private var renderers: [String: @MainActor ([DesktopMenuItem]) -> Void] = [:]
     private var items: [DesktopMenuItem] = []
 
     init(menus: DesktopMenus) {
       self.menus = menus
     }
 
-    /// Calls `renderer` with the menus now, and again each time they change.
-    func render(_ renderer: @escaping @MainActor ([DesktopMenuItem]) -> Void) {
-      renderers.append(renderer)
+    /// Calls `renderer` with the menus now, and again each time they change. One renderer per
+    /// `key`: a native menu made again replaces the one before, which is let go.
+    func render(_ key: String, _ renderer: @escaping @MainActor ([DesktopMenuItem]) -> Void) {
+      renderers[key] = renderer
       guard watch == nil else {
         renderer(items)
         return
@@ -24,7 +25,7 @@
       watch = ModelWatch({ [menus] in menus.resolve() }) { [weak self] items in
         guard let self else { return }
         self.items = items
-        for renderer in self.renderers { renderer(items) }
+        for renderer in self.renderers.values { renderer(items) }
       }
     }
 
