@@ -32,6 +32,20 @@
     /// Called when the screen fell behind, lost output, and was drawn again from the history.
     var onReplay: ((_ droppedBytes: Int) -> Void)?
     private(set) var hasExited = false
+    /// What the proof measures of the output's way to the screen (#763).
+    private(set) var counters = Counters()
+    private var behindSince: ContinuousClock.Instant?
+
+    struct Counters {
+      /// How long output read waited for the main thread to feed it to the screen.
+      var behindSeconds = 0.0
+      /// The reader's hand-overs to the main thread.
+      var wakes = 0
+      /// How long the reader waited for the screen, its backlog over `backlogLimit`.
+      var throttledSeconds = 0.0
+      /// The largest backlog, in bytes.
+      var largestBacklog = 0
+    }
 
     private let inbox = Inbox()
     private var pending: [UInt8] = []
@@ -59,6 +73,8 @@
         var backlog = 0
         /// The output was lost: the screen starts over from `bytes`, the history.
         var replay: Int?
+        var throttledSeconds = 0.0
+        var largestBacklog = 0
       }
       let state = Mutex(State())
       func withLock<Result>(_ body: (inout State) -> Result) -> Result {
@@ -139,9 +155,7 @@
             switch event {
             case .output(let bytes):
               Self.deliver(bytes, to: inbox, model: self)
-              while inbox.withLock({ $0.backlog }) > Self.backlogLimit {
-                try? await Task.sleep(for: .milliseconds(5))
-              }
+              await Self.waitForScreen(inbox)
             case .outputDropped(let byteCount):
               // Fallen behind: the screen is drawn again from the history, as on the Mac.
               replayed = byteCount
@@ -156,6 +170,54 @@
           guard replayed != nil else { return }
         }
       }
+    }
+
+    /// Output made in the process instead of a shell's, for the proof (#763): the coloured lines
+    /// of `terminal-flood.py` up to `bytes`, then the end's marker, handed over in reads of 64 KiB
+    /// as the pseudo console's are — the screen's and the view's own speed, the pseudo console's
+    /// left out.
+    func startSynthetic(bytes: Int) {
+      guard !isStarted else { return }
+      isStarted = true
+      let inbox = inbox
+      Task.detached { [weak self] in
+        var written = 0
+        var number = 0
+        var chunk: [UInt8] = []
+        while written < bytes {
+          chunk.removeAll(keepingCapacity: true)
+          while chunk.count < 64 * 1024, written + chunk.count < bytes {
+            chunk.append(contentsOf: Self.floodLine(number))
+            number += 1
+          }
+          written += chunk.count
+          Self.deliver(chunk, to: inbox, model: self)
+          await Self.waitForScreen(inbox)
+        }
+        Self.deliver(Array("\r\nPOLYVIBE-END-OK\r\n".utf8), to: inbox, model: self)
+      }
+    }
+
+    /// A line of `terminal-flood.py`, as the pseudo console hands it over: CR LF.
+    private nonisolated static func floodLine(_ number: Int) -> [UInt8] {
+      let digits = String(number)
+      let padded = String(repeating: "0", count: max(0, 8 - digits.count)) + digits
+      return Array(
+        ("\u{1B}[32m\(padded)\u{1B}[0m \u{1B}[1;34mlorem ipsum dolor sit amet\u{1B}[0m"
+          + " consectetur adipiscing elit, sed do eiusmod tempor\r\n").utf8)
+    }
+
+    /// The reader waits while the screen is more than `backlogLimit` behind.
+    private nonisolated static func waitForScreen(_ inbox: Inbox) async {
+      let began = ContinuousClock.now
+      var waited = false
+      while inbox.withLock({ $0.backlog }) > Self.backlogLimit {
+        waited = true
+        try? await Task.sleep(for: .milliseconds(5))
+      }
+      guard waited else { return }
+      let seconds = (ContinuousClock.now - began).seconds
+      inbox.withLock { $0.throttledSeconds += seconds }
     }
 
     /// The view's size in cells changed.
@@ -186,6 +248,7 @@
           inbox.bytes.append(contentsOf: bytes)
           inbox.backlog += bytes.count
         }
+        inbox.largestBacklog = max(inbox.largestBacklog, inbox.backlog)
         guard !inbox.wakeScheduled else { return false }
         inbox.wakeScheduled = true
         return true
@@ -204,6 +267,7 @@
         return (inbox.bytes, inbox.exited, inbox.replay)
       }
       if exited { hasExited = true }
+      counters.wakes += 1
       if let replay {
         pending.removeAll(keepingCapacity: true)
         pendingStart = 0
@@ -211,6 +275,7 @@
         onReplay?(replay)
       }
       pending.append(contentsOf: bytes)
+      if behindSince == nil, pendingStart < pending.count { behindSince = .now }
       if !draining { drain() }
     }
 
@@ -221,6 +286,13 @@
         pending.removeAll(keepingCapacity: true)
         pendingStart = 0
         draining = false
+        if let behindSince {
+          counters.behindSeconds += (ContinuousClock.now - behindSince).seconds
+          self.behindSince = nil
+        }
+        let reader = inbox.withLock { ($0.throttledSeconds, $0.largestBacklog) }
+        counters.throttledSeconds = reader.0
+        counters.largestBacklog = reader.1
         onCaughtUp?()
         return
       }

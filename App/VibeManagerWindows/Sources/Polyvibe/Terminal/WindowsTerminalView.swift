@@ -52,6 +52,21 @@
     /// Called after each frame, with how long it took.
     var onDraw: ((Double) -> Void)?
 
+    /// What the proof counts of the view's work (#763).
+    struct Counters {
+      /// Rows whose elements were made again.
+      var rowsBuilt = 0
+      /// Text blocks and rectangles made.
+      var elementsMade = 0
+      /// `SizeChanged` events of the view.
+      var sizeEvents = 0
+      /// Changes of the grid's columns or rows, each a reflow of the screen and its history.
+      var gridChanges = 0
+      /// Time spent fitting the grid to the view's size, reflow included.
+      var regridSeconds = 0.0
+    }
+    private(set) var counters = Counters()
+
     init(model: TerminalPanelModel) {
       self.model = model
       accessibility = WindowsTerminalAccessibility(screen: model.screen)
@@ -130,13 +145,26 @@
       if isChange { regrid() }
     }
 
+    /// The grid the view's size holds at the cell's size.
+    var fittedGrid: (columns: Int, rows: Int)? {
+      let width = root.actualWidth
+      let height = root.actualHeight
+      guard width > 0, height > 0 else { return nil }
+      return (max(2, Int(width / cellWidth)), max(1, Int(height / cellHeight)))
+    }
+
     private func regrid() {
       let width = root.actualWidth
       let height = root.actualHeight
       guard width > 0, height > 0 else { return }
+      let began = ContinuousClock.now
+      defer { counters.regridSeconds += (ContinuousClock.now - began).seconds }
       measureCells()
       let columns = max(2, Int(width / cellWidth))
       let rows = max(1, Int(height / cellHeight))
+      if columns != screen.terminal.cols || rows != screen.terminal.rows {
+        counters.gridChanges += 1
+      }
       model.resize(columns: columns, rows: rows)
       let clip = WinUI.RectangleGeometry()
       clip.rect = WindowsFoundation.Rect(x: 0, y: 0, width: Float(width), height: Float(height))
@@ -211,6 +239,7 @@
     }
 
     private func build(_ row: WinUI.Canvas, runs: [TerminalRun]) {
+      counters.rowsBuilt += 1
       row.children.clear()
       for run in runs {
         let left = Double(run.column) * cellWidth
@@ -259,6 +288,7 @@
     private func textBlock(_ text: String, style: TerminalCellStyle, color: TerminalRGB)
       -> WinUI.TextBlock
     {
+      counters.elementsMade += 1
       let block = WinUI.TextBlock()
       block.text = text
       block.fontFamily = font
@@ -387,6 +417,7 @@
     private func rectangle(
       _ left: Double, _ top: Double, _ width: Double, _ height: Double, _ color: TerminalRGB
     ) -> WinUI.Rectangle {
+      counters.elementsMade += 1
       let shape = WinUI.Rectangle()
       shape.width = max(0, width)
       shape.height = max(0, height)
@@ -445,7 +476,10 @@
 
     private func connectEvents() {
       root.sizeChanged.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.regrid() }
+        MainActor.assumeIsolated {
+          self?.counters.sizeEvents += 1
+          self?.regrid()
+        }
       }
       root.loaded.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {

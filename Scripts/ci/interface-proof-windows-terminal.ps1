@@ -271,4 +271,114 @@ if (Invoke-Run 'windows-flood' $floodInput 900) {
   )
 }
 
+# The view's own speed (#763): the same lines made in the process, no pseudo console between.
+$env:POLYVIBE_PROOF_TERMINAL_SYNTHETIC = '104857600'
+if (Invoke-Run 'windows-synthetic' '' 900) {
+  Test-Run 'windows-synthetic' @(
+    { $m.reason -eq 'marker' },
+    { $m.synthetic -eq $true },
+    { $m.floodBytes + $m.droppedBytes -ge 104857600 },
+    { $m.longestMainLoopGapSeconds -lt 1 }
+  )
+}
+Remove-Item Env:POLYVIBE_PROOF_TERMINAL_SYNTHETIC -ErrorAction SilentlyContinue
+
+# The window's edge dragged in and out (#763), the history full: 30 steps of 8 pixels each way,
+# one every 16 ms. The grid must fit the view once the drag is over.
+$env:POLYVIBE_PROOF_TERMINAL_RESIZE = '30'
+$history = "cls; 1..12000 | % { `"`$_ lorem ipsum dolor sit amet consectetur adipiscing elit`" }; $end"
+if (Invoke-Run 'windows-resize' $history 180) {
+  Test-Run 'windows-resize' @(
+    { $m.reason -eq 'marker' },
+    { $m.resizeSteps -eq 60 },
+    { $m.resizeGridFits -eq $true }
+  )
+}
+Remove-Item Env:POLYVIBE_PROOF_TERMINAL_RESIZE -ErrorAction SilentlyContinue
+
+# 150 % and 200 % (#763), if the runner lets its screen change: a larger mode of the virtual
+# display, then the scale as Settings sets it (SPI_SETLOGICALDPIOVERRIDE, relative to the
+# recommended 100 %). The sample is run at each; what the window got is its `scale`. Reported,
+# never failing the step: the runner may refuse either.
+Add-Type -Namespace Proof -Name Display -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct DEVMODE {
+  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+  public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+  public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation;
+  public int dmDisplayFixedOutput; public short dmColor; public short dmDuplex; public short dmYResolution;
+  public short dmTTOption; public short dmCollate;
+  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+  public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+  public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+  public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2;
+  public int dmPanningWidth; public int dmPanningHeight;
+}
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, System.IntPtr value, uint update);
+'@
+function New-DevMode {
+  $mode = New-Object Proof.Display+DEVMODE
+  $mode.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($mode)
+  $mode
+}
+$modes = @()
+for ($index = 0; ; $index++) {
+  $mode = New-DevMode
+  if (-not [Proof.Display]::EnumDisplaySettings($null, $index, [ref] $mode)) { break }
+  $modes += [pscustomobject]@{ Width = $mode.dmPelsWidth; Height = $mode.dmPelsHeight }
+}
+$sizes = $modes | Sort-Object Width, Height -Unique
+"Display modes: $(($sizes | ForEach-Object { "$($_.Width)x$($_.Height)" }) -join ', ')"
+$largest = $sizes | Sort-Object { $_.Width * $_.Height } | Select-Object -Last 1
+$original = New-DevMode
+$null = [Proof.Display]::EnumDisplaySettings($null, -1, [ref] $original)
+if ($largest -and $largest.Width -gt $original.dmPelsWidth) {
+  $wanted = New-DevMode
+  $wanted.dmPelsWidth = $largest.Width
+  $wanted.dmPelsHeight = $largest.Height
+  $wanted.dmFields = 0x80000 -bor 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
+  "Display set to $($largest.Width)x$($largest.Height): $([Proof.Display]::ChangeDisplaySettings([ref] $wanted, 0))"
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+}
+$scaled = @()
+foreach ($scale in @(150, 200)) {
+  # 100, 125, 150, 175, 200 %: steps of the override from the recommended scale.
+  $step = ($scale - 100) / 25
+  $set = [Proof.Display]::SystemParametersInfo(0x9F, [uint32] $step, [System.IntPtr]::Zero, 1)
+  "Scale ${scale} %: set $set"
+  Start-Sleep -Seconds 3
+  $name = "windows-scale-$scale"
+  if (Invoke-Run $name $sample 60 -MayFail) {
+    $m = Get-Content -Raw (Join-Path $Output "$name.json") | ConvertFrom-Json
+    $text = $m.screen -join "`n"
+    $shown = $text.Contains('|abcd|efgh|ijkl|') -and $text.Contains('POLYVIBE-END-OK')
+    $scaled += "${scale} %: the window's scale $($m.scale), $($m.columns) x $($m.rows), sample shown $shown"
+    if ([math]::Abs($m.scale * 100 - $scale) -gt 1 -or -not $shown) {
+      Write-Host "::warning title=Terminal scale (#763)::$name : the window's scale $($m.scale), sample shown $shown."
+    }
+  }
+}
+$null = [Proof.Display]::SystemParametersInfo(0x9F, 0, [System.IntPtr]::Zero, 1)
+$null = [Proof.Display]::ChangeDisplaySettings([ref] $original, 0)
+$scaled | Out-Host
+
+# The figures of #763, side by side.
+foreach ($name in @('windows-flood', 'windows-synthetic', 'windows-resize')) {
+  $path = Join-Path $Output "$name.json"
+  if (-not (Test-Path $path)) { continue }
+  $m = Get-Content -Raw $path | ConvertFrom-Json
+  "{0}: {1:N2} MiB/s, {2:N1} s; frames {3} ({4:N1} s), XAML frames {5} ({6:N1} s), feed {7:N1} s, behind {8:N1} s, throttled {9:N1} s, rows built {10}, elements {11}" -f $name,
+    $m.floodMebibytesPerSecond, $m.floodSeconds, $m.frames, $m.totalFrameSeconds, $m.xamlFrames,
+    $m.xamlFrameSeconds, $m.totalSliceSeconds, $m.behindSeconds, $m.throttledSeconds, $m.rowsBuilt,
+    $m.elementsMade
+  if ($m.resizeSteps) {
+    "  resize: {0} steps in {1:N2} s, longest step {2:N0} ms; size events {3}, grid changes {4} ({5:N2} s), frames {6} ({7:N2} s), XAML {8:N2} s, rows built {9}, fits {10}" -f $m.resizeSteps,
+      $m.resizeSeconds, ($m.resizeLongestStepGapSeconds * 1000), $m.resizeSizeEvents,
+      $m.resizeGridChanges, $m.resizeRegridSeconds, $m.resizeFrames, $m.resizeFrameSeconds,
+      $m.resizeXamlFrameSeconds, $m.resizeRowsBuilt, $m.resizeGridFits
+  }
+}
+
 if ($script:failed) { exit 1 }
