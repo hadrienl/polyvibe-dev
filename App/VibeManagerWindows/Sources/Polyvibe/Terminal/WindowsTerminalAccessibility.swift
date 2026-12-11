@@ -342,14 +342,21 @@
             tries.append("\(variant): no peer")
             continue
           }
-          guard let blockPattern = try blockPeer.getPattern(.text) as? WindowsFoundation.IInspectable
-          else {
+          guard let blockPattern = try blockPeer.getPattern(.text) else {
             tries.append("\(variant): no text pattern")
             continue
           }
-          matches =
-            polyvibe_uia_is_text_provider(UnsafeMutableRawPointer(blockPattern.pUnk.borrow)) != 0
-          tries.append("\(variant): \(matches == true ? "matches" : "differs")")
+          // swift-winui gives the pattern as a projected class when it knows the runtime class.
+          let object: WindowsFoundation.IInspectable? =
+            (blockPattern as? WindowsFoundation.IInspectable)
+            ?? (blockPattern as? WindowsFoundation.WinRTClass)?._inner
+          guard let object else {
+            tries.append("\(variant): a pattern as \(type(of: blockPattern)), not COM")
+            continue
+          }
+          matches = polyvibe_uia_is_text_provider(UnsafeMutableRawPointer(object.pUnk.borrow)) != 0
+          tries.append(
+            "\(variant): \(type(of: blockPattern)) \(matches == true ? "matches" : "differs")")
         } catch {
           tries.append("\(variant): \(error)")
         }
