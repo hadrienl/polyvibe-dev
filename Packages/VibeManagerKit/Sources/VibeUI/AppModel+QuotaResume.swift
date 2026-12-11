@@ -153,6 +153,13 @@ extension AppModel {
     // Claude Code's menu of the limit takes the prompt's place, and stays until it is answered:
     // it is closed once the quota is back, rather than waited on.
     let showsLimitMenu = await showsLimitMenu(id)
+    // A turn a notice opened, which the CLI runs after all: nothing is typed over it (#779).
+    if !showsLimitMenu, activity(for: id)?.isTurnUnprompted == true,
+      let screens = await launcher?.screens(of: id),
+      AgentPanelRecognition.showsTurnUnderWay(screen: screens.shown)
+    {
+      return postpone(wait, of: id, by: QuotaResumeRules.busyDelay)
+    }
     if !showsLimitMenu, await launcher?.showsPrompt(of: id) != true {
       return postpone(wait, of: id, by: QuotaResumeRules.busyDelay)
     }

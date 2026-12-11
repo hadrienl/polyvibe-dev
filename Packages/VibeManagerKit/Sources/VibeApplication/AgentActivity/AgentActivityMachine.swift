@@ -257,8 +257,9 @@ public enum AgentActivityMachine {
     context: AgentActivityContext
   ) -> AgentActivityState {
     var next = state
-    // Anything else the agent says is the turn at work.
-    next.isTurnUnprompted = false
+    // What the main agent says of its turn shows it at work; a sub-agent's, a dialog announced or
+    // the hooks confirmed say nothing of it.
+    if signal.showsMainTurn { next.isTurnUnprompted = false }
     // Anything the hooks say proves they are wired, even when their `SessionStart` came late —
     // after the fallback already took over. Whatever start held them back is behind the agent.
     next.source = .structured
@@ -472,6 +473,7 @@ extension AgentActivityState {
       && requests == other.requests && isFirstRequestUncertain == other.isFirstRequestUncertain
       && drawnCandidates == other.drawnCandidates
       && isTurnOverBesideSubagents == other.isTurnOverBesideSubagents
+      && isTurnUnprompted == other.isTurnUnprompted
   }
 
   /// What the main agent's prompt does (#532): at rest once its turn is over, while sub-agents
@@ -709,6 +711,25 @@ extension AgentActivityState {
       }
     } else if let first = requests.first, first.reference.match(reference) == .likely {
       settleFirstRequest(isKnownAnswered: false)
+    }
+  }
+}
+
+extension AgentSignal {
+  /// Whether the signal is the main agent's turn going on, or ending (#779): a turn a notice
+  /// opened at the account's limit never sends one.
+  var showsMainTurn: Bool {
+    switch self {
+    case .promptSubmitted(let byUser): byUser
+    case .questionAsked(_, _, let notice): notice?.reference.agentID == nil
+    case .toolFinished(_, let agentID, _): agentID == nil
+    case .batchResolved(let agentID): agentID == nil
+    case .turnEnded, .turnEndedBesideSubagents, .turnFailed, .interrupted, .waitingForInput,
+      .agentEnded:
+      true
+    case .channelConfirmed, .questionResolved, .dialogAnnounced, .dialogDrawn, .subagentStarted,
+      .subagentEnded:
+      false
     }
   }
 }

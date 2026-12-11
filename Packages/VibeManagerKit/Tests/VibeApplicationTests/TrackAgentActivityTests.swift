@@ -288,6 +288,20 @@ struct TrackAgentActivityTests {
     #expect(await eventually(tracker, id) { $0?.unreadSince == t0 })
   }
 
+  @Test("A turn a notice opened is still told apart once its process is adopted (#779)")
+  func adoptionKeepsUnpromptedTurn() async {
+    let id = SessionID()
+    let store = MemoryActivityStore([
+      id: PersistedAgentActivity(
+        activity: .working, log: AgentActivityLogPosition(fileIdentifier: 7, offset: 40),
+        isConfirmed: true, isTurnUnprompted: true)
+    ])
+    let tracker = makeTracker(
+      logs: ScriptedActivityLogs(), store: store, clock: TestClock(t0.addingTimeInterval(600)))
+    await tracker.processAdopted(id, decoder: NamedDecoder())
+    #expect(await tracker.state(for: id)?.isTurnUnprompted == true)
+  }
+
   @Test("What an adopted agent wrote while the application was closed is published as replayed")
   func adoptionReplayIsMarked() async {
     let id = SessionID()

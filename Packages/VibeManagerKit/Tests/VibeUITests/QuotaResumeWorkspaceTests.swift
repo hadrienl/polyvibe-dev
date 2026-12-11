@@ -349,6 +349,24 @@ struct QuotaResumeWorkspaceTests {
     #expect(model.quotaResume.waits.isEmpty)
   }
 
+  @Test("A notice's turn the CLI runs after all is not typed over (#779)")
+  func noticeTurnRuns() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    await terminal.print("● Working…\r\n\r\n❯ \r\n  esc to interrupt\r\n")
+    let notice = AgentActivityMachine.reduce(
+      AgentActivityState(source: .structured), .signal(.promptSubmitted(byUser: false)),
+      context: AgentActivityContext(now: Date(), isVisible: false))
+    model.activityCells.set(notice, for: id)
+    workspace.reporter.reading = quota(spent: false)
+    await model.usage?.quotas.signedIn("stub")
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(try #require(model.quotaResume.dueDate(of: id)) > Date())
+  }
+
   @Test("Two turns refused in a row: the session waits, for the second")
   func refusedTwice() async throws {
     let workspace = try await makeWorkspace()
