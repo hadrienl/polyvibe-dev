@@ -120,12 +120,16 @@
 
     private func sliceRead(_ bytes: Int, _ seconds: Double) {
       let now = ContinuousClock.now
-      // The flood starts with the first slice of 16 KiB or more: before it, the shell's prompt.
-      if measures.firstByte == nil, bytes >= 16 * 1024 {
-        measures.firstByte = now
+      // The flood starts once 16 KiB came: before it, the shell's prompt and the command. A screen
+      // that keeps up reads the flood in slices smaller than that, as the console sends them.
+      if measures.firstByte == nil {
+        if measures.bytes + bytes >= 16 * 1024 {
+          measures.firstByte = now - .seconds(seconds)
+        } else {
+          measures.bytesBeforeFlood += bytes
+        }
       }
       measures.lastSlice = now
-      if measures.firstByte == nil { measures.bytesBeforeFlood += bytes }
       measures.bytes += bytes
       measures.slices += 1
       measures.slowestSlice = max(measures.slowestSlice, seconds)
@@ -182,12 +186,14 @@
       private var resize: ResizeMeasure?
       private var resizeReport: [String: Any] = [:]
 
-      /// `steps` of 8 pixels narrower, one every 16 ms as a mouse moves, then as many back.
+      /// `steps` of 8 pixels narrower and lower, one every 16 ms as a mouse drags the window's
+      /// corner, then as many back. The terminal's panel keeps its width: the height is what
+      /// changes its grid, the width the conversation beside it.
       private func startResize(steps: Int) {
         let base = ProofRun.shared.windowSize
         let offsets = Array(1...steps) + Array((0..<steps).reversed())
-        let widths = offsets.map { base.width - 8 * $0 }
-        proofLog("terminal: resize from \(base.width)x\(base.height), \(widths.count) steps")
+        let sizes = offsets.map { (width: base.width - 8 * $0, height: base.height - 8 * $0) }
+        proofLog("terminal: resize from \(base.width)x\(base.height), \(sizes.count) steps")
         resize = ResizeMeasure(
           began: .now, lastStep: .now, view: view.counters, frames: measures.frames,
           frameSeconds: measures.frameSeconds, xamlFrames: measures.xamlFrames,
@@ -198,14 +204,14 @@
           let now = ContinuousClock.now
           measure.longestStepGap = max(measure.longestStepGap, (now - measure.lastStep).seconds)
           measure.lastStep = now
-          if index >= widths.count { measure.stepsEnded = now }
+          if index >= sizes.count { measure.stepsEnded = now }
           self.resize = measure
-          guard index < widths.count else {
+          guard index < sizes.count else {
             // The last step's grid and frame, then the measures.
             NativeHooks.afterDelay(seconds: 1.5) { [weak self] in self?.finishResize() }
             return false
           }
-          ProofRun.shared.resize(width: widths[index], height: base.height)
+          ProofRun.shared.resize(width: sizes[index].width, height: sizes[index].height)
           index += 1
           return true
         }

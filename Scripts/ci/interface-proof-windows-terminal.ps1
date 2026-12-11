@@ -291,14 +291,15 @@ if (Invoke-Run 'windows-resize' $history 180) {
   Test-Run 'windows-resize' @(
     { $m.reason -eq 'marker' },
     { $m.resizeSteps -eq 60 },
+    { $m.resizeGridChanges -gt 0 },
     { $m.resizeGridFits -eq $true }
   )
 }
 Remove-Item Env:POLYVIBE_PROOF_TERMINAL_RESIZE -ErrorAction SilentlyContinue
 
-# 150 % and 200 % (#763), if the runner lets its screen change: a larger mode of the virtual
-# display, then the scale as Settings sets it (SPI_SETLOGICALDPIOVERRIDE, relative to the
-# recommended 100 %). The sample is run at each; what the window got is its `scale`. Reported,
+# 125 %, 150 % and 200 % (#763), as far as the runner lets its screen change: a larger mode of
+# the virtual display, then the scale as Settings sets it (SPI_SETLOGICALDPIOVERRIDE, relative to
+# the recommended 100 %). The sample is run at each; what the window got is its `scale`. Reported,
 # never failing the step: the runner may refuse either.
 Add-Type -Namespace Proof -Name Display -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -340,10 +341,9 @@ if ($largest -and $largest.Width -gt $original.dmPelsWidth) {
   $wanted.dmPelsHeight = $largest.Height
   $wanted.dmFields = 0x80000 -bor 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
   "Display set to $($largest.Width)x$($largest.Height): $([Proof.Display]::ChangeDisplaySettings([ref] $wanted, 0))"
-  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 }
 $scaled = @()
-foreach ($scale in @(150, 200)) {
+foreach ($scale in @(125, 150, 200)) {
   # 100, 125, 150, 175, 200 %: steps of the override from the recommended scale.
   $step = ($scale - 100) / 25
   $set = [Proof.Display]::SystemParametersInfo(0x9F, [uint32] $step, [System.IntPtr]::Zero, 1)
@@ -355,8 +355,10 @@ foreach ($scale in @(150, 200)) {
     $text = $m.screen -join "`n"
     $shown = $text.Contains('|abcd|efgh|ijkl|') -and $text.Contains('POLYVIBE-END-OK')
     $scaled += "${scale} %: the window's scale $($m.scale), $($m.columns) x $($m.rows), sample shown $shown"
-    if ([math]::Abs($m.scale * 100 - $scale) -gt 1 -or -not $shown) {
-      Write-Host "::warning title=Terminal scale (#763)::$name : the window's scale $($m.scale), sample shown $shown."
+    # Windows caps the scale by the screen's size: what the window got is reported, a sample
+    # drawn wrong is not.
+    if (-not $shown) {
+      Write-Host "::warning title=Terminal scale (#763)::$name : the window's scale $($m.scale), sample not shown."
     }
   }
 }
