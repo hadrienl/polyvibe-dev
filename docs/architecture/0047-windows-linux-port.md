@@ -1386,7 +1386,7 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   characters, underlines and the cursor are rectangles. The cell is a whole number of the screen's
   pixels at its scale (`XamlRoot.RasterizationScale`), so that rows and columns meet without seams
   at 125 % and 150 %; another monitor, or another scale, measures it again. At most a frame every
-  16 ms.
+  16 ms, every 50 ms in a flood; the rows and their elements are kept and moved (#763, below).
 - **Font:** Cascadia Mono, Consolas where it is missing, at 14 device-independent pixels.
 - **Theme:** SwiftCrossUI's colour scheme, which follows Windows' theme for applications.
 - **Keys:** the virtual key, for what types nothing (`TerminalKeyEvent`'s named keys, the
@@ -1424,12 +1424,43 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   28 a second), reading the output 6.7 s; XAML's own layout and rendering of those frames, on
   the same thread, is not counted, so where the rest of the time goes — the pseudo console, or
   XAML — is not measured. A frame rebuilds every row that scrolled: a larger panel costs more per
-  frame. Linux reads the same flood at 11.5 MiB/s; making the Windows view faster in a flood
-  (fewer elements per row, or one surface) is left for later, measured against these figures.
+  frame. Linux reads the same flood at 11.5 MiB/s. That flood's 0.49 MiB/s turned out to be
+  `cmd /c type`'s, not the view's (#763, below).
   Not measured here: 150 % and 200 % (the runner's screen is at 100 %, and its scale cannot
   change without a new session); the cell is snapped to the scale's pixels for them.
 - **Accessibility:** the text blocks are UI Automation's text elements, which Narrator reads; the
   terminal is labelled. Not `TerminalAccessibleText`'s whole lines yet (#744, below).
+
+### The Windows view's speed (#763)
+
+- **Measured first.** The proof counts what the window does with the output: Swift's frames,
+  XAML's own frames (`CompositionTarget.Rendering`/`Rendered`), SwiftTerm's reading, the time the
+  screen is behind, the rows rebuilt and the elements made. A flood made in the process
+  (`POLYVIBE_PROOF_TERMINAL_SYNTHETIC`) measures the view without the pseudo console, and a drag of
+  the window's corner (`POLYVIBE_PROOF_TERMINAL_RESIZE`: 60 steps of 8 px, one every 16 ms, with
+  12 000 lines of history) measures the resize.
+- **The ticket's flood was `type`'s.** A probe without the app, on the runner (Windows Server 2025,
+  conhost 10.0.26100.1): `cmd /c type` of a file writes about 100 bytes at a time and goes through
+  the console at about 1 MiB/s, through conhost and through Windows Terminal's OpenConsole alike.
+  A program writing 8 KiB at a time gets 9.1 MiB/s through conhost, 53 MiB/s through OpenConsole.
+  The proof's flood is now written by the program straight to the console.
+- **What changed:** a row keeps its canvas, its text blocks, their runs and its rectangles, and
+  sets only the properties that changed; rows that scrolled are moved, not rebuilt
+  (`TerminalRowLayout`, VibeTerminalScreen, tested); ASCII goes on across runs and blank cells, so
+  that a row is a text block or a few; frames are 50 ms apart while the screen is behind; a resize
+  clips at once and changes the grid at most every 100 ms (or four times its last cost), then once
+  more at the end.
+- **Measured on the runner** (same flood, run 48754549674 before, 48754538744 after): through
+  ConPTY 11.41 → 14.00 MiB/s; made in the process 19.77 → 27.80 MiB/s; frames during the flood
+  1.7 s (Swift) and 1.2 s (XAML) → 0.1 s and 0.2 s; elements made 42 871 → 38; resize's longest
+  step 45 → 33 ms, rows rebuilt 183 → 14. The ticket's ×5 is not reached: what is left is the
+  system's pseudo console and SwiftTerm's reading (3.1 to 3.5 s per 100 MiB), not the view.
+  Shipping OpenConsole with `conpty.dll` (NuGet Microsoft.Windows.Console.ConPTY, MIT) would be the
+  next step, a packaging choice outside the view. CI fails if the flood's frames take 1.5 s or
+  more, if it makes 1000 elements or more, or if the flood made in the process falls under
+  8 MiB/s.
+- **Scale:** the runner's 1024 × 768 screen goes no further than 125 %: the sample is drawn right
+  there; 150 % and 200 %, and how a resize feels, remain to be seen on a real machine.
 
 ### The cursor's blinking (#744)
 
