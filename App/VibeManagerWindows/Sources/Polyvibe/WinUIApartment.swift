@@ -3,20 +3,29 @@
   import Foundation
 
   /// The COM apartment WinUI runs in (#756): swift-winui 0.2.2 starts it in the multi-threaded one,
-  /// where a UI Automation client walking the window kills it (moreSwift/swift-cross-ui#787).
-  /// `POLYVIBE_APARTMENT=sta` makes swift-winui's `RoInitialize` ask for the single-threaded
-  /// apartment instead (see CWinUIApartment.h); `mta`, or nothing, leaves it as swift-winui does.
+  /// where a UI Automation client walking the window kills it (moreSwift/swift-cross-ui#787), so
+  /// swift-winui's `RoInitialize` is made to ask for the single-threaded apartment XAML expects
+  /// (see CWinUIApartment.h). A second instance, which only hands its activation to the first and
+  /// quits, keeps the multi-threaded one. `POLYVIBE_APARTMENT=mta` leaves every launch as
+  /// swift-winui starts it, for the CI's comparison.
   enum WinUIApartment {
     static var requested: String {
       let asked = ProcessInfo.processInfo.environment["POLYVIBE_APARTMENT"]?.lowercased()
-      return asked == "sta" ? "sta" : "mta"
+      return asked == "mta" ? "mta" : "sta"
     }
 
     /// Before WinUI starts, on the main thread: the main thread's apartment then, and the
-    /// redirection if it is asked for.
+    /// redirection unless the multi-threaded apartment is asked for or another instance runs.
     static func choose() -> [String: Any] {
-      var report: [String: Any] = ["requested": requested, "atEntry": current()]
-      if requested == "sta" {
+      // Taken in either apartment, so that the first launch is seen whatever it asked for.
+      let name = "Local\\Polyvibe-first-instance-\(ProcessInfo.processInfo.processName)"
+      let first = name.withCString(encodedAs: UTF16.self) {
+        polyvibe_apartment_first_instance($0) != 0
+      }
+      var report: [String: Any] = [
+        "requested": requested, "atEntry": current(), "firstInstance": first,
+      ]
+      if requested == "sta", first {
         report["patchedSlots"] = Int(polyvibe_apartment_redirect_ro_initialize())
       }
       proofLog("apartment: \(describe(report))")

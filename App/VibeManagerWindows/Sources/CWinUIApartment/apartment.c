@@ -81,6 +81,17 @@ int32_t polyvibe_apartment_redirect_ro_initialize(void) {
 
 PolyvibeApartmentHook polyvibe_apartment_hook_report(void) { return hook; }
 
+int32_t polyvibe_apartment_first_instance(const uint16_t *name) {
+  HANDLE mutex = CreateMutexW(NULL, FALSE, (LPCWSTR)name);
+  if (mutex == NULL) return 1;  // Unknown: as the first, the window's usual case.
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    CloseHandle(mutex);
+    return 0;
+  }
+  // Kept open for the life of the process: the next launches see it.
+  return 1;
+}
+
 int32_t polyvibe_apartment_current(int32_t *type, int32_t *qualifier) {
   APTTYPE apartment = APTTYPE_CURRENT;
   APTTYPEQUALIFIER detail = APTTYPEQUALIFIER_NONE;

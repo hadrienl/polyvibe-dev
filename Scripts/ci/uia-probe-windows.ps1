@@ -6,17 +6,22 @@
 # window survived, its exit code, the client's answer, the apartment the window reported and
 # Windows' crash report (Application Error). A crash dump is read with cdb when Windows' debugger
 # is installed. A second instance is launched too, which must hand its activation to the first and
-# quit. Writes uia-probe.json and a table in the job's summary; fails only on its own errors, the
-# checks are the caller's.
+# quit. Writes uia-probe.json and a table in the job's summary.
 #
-# Usage: uia-probe-windows.ps1 -Executable <Polyvibe.exe> -Output <folder>
+# With -Check, the step fails unless, in the single-threaded apartment (the application's own
+# since #756), every request was answered and left the window alive, the main thread was an STA,
+# the terminal's text was read through its text pattern, and a second instance quit. The
+# multi-threaded runs are measured only: they show swift-winui's apartment still kills the window.
+#
+# Usage: uia-probe-windows.ps1 -Executable <Polyvibe.exe> -Output <folder> [-Check]
 #          [-Apartments mta,sta] [-Windows minimal,proof,terminal] [-Requests handle,...]
 param(
   [Parameter(Mandatory)] [string] $Executable,
   [Parameter(Mandatory)] [string] $Output,
   [string[]] $Apartments = @('mta', 'sta'),
   [string[]] $Windows = @('minimal', 'proof', 'terminal'),
-  [string[]] $Requests = @('handle', 'focused', 'point', 'children', 'descendants', 'text')
+  [string[]] $Requests = @('handle', 'focused', 'point', 'children', 'descendants', 'text'),
+  [switch] $Check
 )
 
 $ErrorActionPreference = 'Stop'
@@ -226,3 +231,26 @@ foreach ($instance in $instances) {
 }
 $table | Out-Host
 if ($env:GITHUB_STEP_SUMMARY) { $table | Add-Content -Path $env:GITHUB_STEP_SUMMARY }
+
+if (-not $Check) { exit 0 }
+$failures = @()
+foreach ($run in @($runs | Where-Object { $_.apartment -eq 'sta' })) {
+  $label = "sta $($run.window) $($run.request)"
+  if (-not $run.started) { $failures += "${label}: the window did not start" ; continue }
+  if (-not $run.alive) { $failures += "${label}: the window died ($($run.exitCode))" }
+  if (-not $run.client.ok) { $failures += "${label}: $($run.client.error)" }
+  if ($run.window -ne 'minimal' -and "$($run.apartmentReported)" -notmatch '"atWindow":"MainSTA"') {
+    $failures += "${label}: the main thread was not the main STA: $($run.apartmentReported)"
+  }
+  if ($run.request -eq 'text' -and
+    -not ($run.client.documentHasMarker -and "$($run.client.markerLine)".Contains($marker))) {
+    $failures += "${label}: the terminal's text was not read through its text pattern"
+  }
+}
+foreach ($instance in @($instances | Where-Object { $_.apartment -eq 'sta' })) {
+  if (-not $instance.secondQuit -or $instance.secondExitCode -ne '0x00000000' -or -not $instance.firstAlive) {
+    $failures += "second instance: $($instance | ConvertTo-Json -Compress)"
+  }
+}
+foreach ($failure in $failures) { Write-Host "::error title=UI Automation (#756)::$failure" }
+if ($failures.Count -gt 0) { exit 1 }

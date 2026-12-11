@@ -38,6 +38,13 @@ int32_t polyvibe_apartment_redirect_ro_initialize(void);
 /// What the redirection has done so far.
 PolyvibeApartmentHook polyvibe_apartment_hook_report(void);
 
+/// Whether this process is the first of the user's session to hold the named mutex `name`
+/// (UTF-16, NUL-terminated), which it then keeps until it ends. A second instance only hands its
+/// activation to the first and quits; WinUIBackend waits for that on the main thread, a wait seen
+/// never to end in the single-threaded apartment (its completion, presumably, is sent back to the
+/// blocked thread), so a second instance stays in the multi-threaded one, where it ends.
+int32_t polyvibe_apartment_first_instance(const uint16_t *name);
+
 /// `CoGetApartmentType` for the calling thread: its `HRESULT`, the type and its qualifier.
 int32_t polyvibe_apartment_current(int32_t *type, int32_t *qualifier);
 
