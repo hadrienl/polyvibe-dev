@@ -34,6 +34,8 @@ enum PolyvibeEntry {
       // The application and the terminal host start side terminals through this very executable.
       ControllingTerminal.useTrampoline(at: Bundle.main.executablePath)
     #endif
+    // Before anything is composed: a second launch on the same data leaves here (#436).
+    SingleInstance.claim()
     PolyvibeApp.main()
   }
 
