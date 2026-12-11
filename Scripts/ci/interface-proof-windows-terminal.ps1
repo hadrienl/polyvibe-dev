@@ -268,7 +268,11 @@ if (Invoke-Run 'windows-flood' $floodInput 900) {
     { $m.reason -eq 'marker' },
     # The whole file reached the view: shown, or dropped by the backlog's limit if it ever had to.
     { $m.floodBytes + $m.droppedBytes -ge 104857600 },
-    { $m.longestMainLoopGapSeconds -lt 1 }
+    { $m.longestMainLoopGapSeconds -lt 1 },
+    # Regressions of the view (#763), with room for a slow runner: measured 0.3 s of frames
+    # (Swift and XAML) and 38 elements made for the flood, against 2.9 s and 42 871 before.
+    { $m.totalFrameSeconds + $m.xamlFrameSeconds -lt 1.5 },
+    { $m.elementsMade -lt 1000 }
   )
 }
 
@@ -279,7 +283,9 @@ if (Invoke-Run 'windows-synthetic' '' 900) {
     { $m.reason -eq 'marker' },
     { $m.synthetic -eq $true },
     { $m.floodBytes + $m.droppedBytes -ge 104857600 },
-    { $m.longestMainLoopGapSeconds -lt 1 }
+    { $m.longestMainLoopGapSeconds -lt 1 },
+    # Measured 27.8 MiB/s (19.8 before), SwiftTerm's reading most of it: a floor, not a target.
+    { $m.floodMebibytesPerSecond -ge 8 }
   )
 }
 Remove-Item Env:POLYVIBE_PROOF_TERMINAL_SYNTHETIC -ErrorAction SilentlyContinue
