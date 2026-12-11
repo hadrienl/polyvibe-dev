@@ -19,7 +19,8 @@
       let bar = WinUI.MenuBar()
       // The shortcut is written in the items; a tooltip on the bar would repeat it.
       bar.keyboardAcceleratorPlacementMode = .hidden
-      menus.render { [menus] items in Self.build(bar, items, menus: menus) }
+      let state = MenuBarState(bar: bar, menus: menus)
+      menus.render("winui") { items in state.build(items) }
       return bar
     }
 
@@ -33,25 +34,65 @@
       try? winUIElement.measure(allocation)
       return ViewSize(proposal.width ?? 640, Double(max(winUIElement.desiredSize.height, 32)))
     }
+  }
 
-    @MainActor
-    private static func build(_ bar: WinUI.MenuBar, _ items: [DesktopMenuItem], menus: ShellMenus) {
+  /// The menu bar's items and accelerators as last built: built again when the menus change, and
+  /// otherwise only enabled or checked in place — a menu the user has open stays open.
+  @MainActor
+  private final class MenuBarState {
+    let bar: WinUI.MenuBar
+    let menus: ShellMenus
+    private var outline: [DesktopMenuItem]?
+    private var elements: [String: WinUI.MenuFlyoutItem] = [:]
+    private var submenus: [String: WinUI.MenuFlyoutSubItem] = [:]
+    private var accelerators: [String: [WinUI.KeyboardAccelerator]] = [:]
+
+    init(bar: WinUI.MenuBar, menus: ShellMenus) {
+      self.bar = bar
+      self.menus = menus
+    }
+
+    func build(_ items: [DesktopMenuItem]) {
+      let outline = items.map(\.outline)
+      if outline == self.outline {
+        update(items)
+        return
+      }
+      self.outline = outline
+      elements = [:]
+      submenus = [:]
+      accelerators = [:]
       bar.items.clear()
       bar.keyboardAccelerators.clear()
       for menu in items {
         let barItem = WinUI.MenuBarItem()
         barItem.title = menu.title
         for child in menu.children {
-          barItem.items.append(element(child, bar: bar, menus: menus))
+          barItem.items.append(element(child))
         }
         bar.items.append(barItem)
       }
     }
 
-    @MainActor
-    private static func element(
-      _ item: DesktopMenuItem, bar: WinUI.MenuBar, menus: ShellMenus
-    ) -> WinUI.MenuFlyoutItemBase {
+    private func update(_ items: [DesktopMenuItem]) {
+      for item in items {
+        switch item.kind {
+        case .submenu(let children):
+          submenus[item.id]?.isEnabled = item.isEnabled
+          update(children)
+        case .action, .toggle:
+          elements[item.id]?.isEnabled = item.isEnabled
+          if case .toggle(let isOn) = item.kind {
+            (elements[item.id] as? WinUI.ToggleMenuFlyoutItem)?.isChecked = isOn
+          }
+          for accelerator in accelerators[item.id] ?? [] { accelerator.isEnabled = item.isEnabled }
+        case .separator:
+          break
+        }
+      }
+    }
+
+    private func element(_ item: DesktopMenuItem) -> WinUI.MenuFlyoutItemBase {
       switch item.kind {
       case .separator:
         return WinUI.MenuFlyoutSeparator()
@@ -60,8 +101,9 @@
         submenu.text = item.title
         submenu.isEnabled = item.isEnabled
         for child in children {
-          submenu.items.append(element(child, bar: bar, menus: menus))
+          submenu.items.append(element(child))
         }
+        submenus[item.id] = submenu
         return submenu
       case .action, .toggle:
         let element: WinUI.MenuFlyoutItem
@@ -75,37 +117,41 @@
         element.text = item.title
         element.isEnabled = item.isEnabled
         let id = item.id
-        element.click.addHandler { _, _ in
+        element.click.addHandler { [menus] _, _ in
           MainActor.assumeIsolated { menus.perform(id) }
         }
+        elements[id] = element
         if let shortcut = item.shortcut {
           element.keyboardAcceleratorTextOverride = shortcut.description
-          if item.isEnabled, let accelerator = accelerator(shortcut) {
-            accelerator.invoked.addHandler { _, arguments in
-              arguments?.handled = true
-              MainActor.assumeIsolated { menus.perform(id) }
-            }
-            bar.keyboardAccelerators.append(accelerator)
+          // A web view's shortcut is the web view's, registered with it (#506): written only.
+          if shortcut.scope == .window {
+            var keys = [shortcut]
             // `Ctrl+=` also as `Ctrl++` on the numeric keypad, as Windows' applications zoom.
-            if shortcut.key == .character("="),
-              let keypad = Self.accelerator(DesktopShortcut(.character("+"), shortcut.modifiers))
-            {
-              keypad.invoked.addHandler { _, arguments in
+            if shortcut.key == .character("="), shortcut.modifiers == .control {
+              keys.append(DesktopShortcut(.character("+"), shortcut.modifiers))
+            }
+            for key in keys {
+              guard let accelerator = ShellMenuBar.accelerator(key) else { continue }
+              accelerator.isEnabled = item.isEnabled
+              accelerator.invoked.addHandler { [menus] _, arguments in
                 arguments?.handled = true
                 MainActor.assumeIsolated { menus.perform(id) }
               }
-              bar.keyboardAccelerators.append(keypad)
+              bar.keyboardAccelerators.append(accelerator)
+              accelerators[id, default: []].append(accelerator)
             }
           }
         }
         return element
       }
     }
+  }
 
+  extension ShellMenuBar {
     /// The accelerator of a shortcut: Windows' virtual key, which is the key's place and not the
     /// character it types — `Ctrl+1` is the same key on a French keyboard.
     @MainActor
-    private static func accelerator(_ shortcut: DesktopShortcut) -> WinUI.KeyboardAccelerator? {
+    fileprivate static func accelerator(_ shortcut: DesktopShortcut) -> WinUI.KeyboardAccelerator? {
       guard let key = virtualKey(shortcut.key) else { return nil }
       let accelerator = WinUI.KeyboardAccelerator()
       accelerator.key = key

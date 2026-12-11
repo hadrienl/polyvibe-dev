@@ -1756,8 +1756,16 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   Windows, which types `{`, `[`, `@` or `ą` on European keyboards, and Ctrl+Alt+T or
   Ctrl+Alt+arrows are GNOME's. So the Mac's ⌘ is **Ctrl+Shift**, as in Windows Terminal, GNOME
   Terminal and Konsole, and ⌥⌘ or ⇧⌘ is **Alt+Shift**; Ctrl+Shift+C and V stay the terminal's copy
-  and paste, Ctrl+Shift+U GTK's Unicode entry. Where Windows and GNOME have a convention, it wins.
-  The tests check every item's shortcut against this table, and none against the system's.
+  and paste, Ctrl+Shift+U GTK's Unicode entry. A key a terminal receives alone is not taken for the
+  whole window either, Windows' or GNOME's conventions though it be: F1, F2, F5, F6 are htop's and
+  mc's, Ctrl+PgUp vim's, Alt+arrows the shell's words, Ctrl+Tab the way a keyboard leaves a
+  terminal. Every shortcut of the window is Ctrl+Shift or Alt+Shift with a key, but Ctrl with a
+  digit and the zoom (Ctrl+=, Ctrl+-, Ctrl+0), which terminal emulators take for themselves too.
+  A browser's keys (F5, Alt+Left, Alt+Right, Ctrl+Tab) are the web view's, applying only while it
+  has the focus: the menu writes them, the web view registers them when #506 ports it. The tests
+  check every item's shortcut against this table, against what the system keeps
+  (`DesktopShortcut.isReserved`: Ctrl+Alt, Alt+Tab, Alt+F4, F10…) and against what a terminal
+  would receive (`reachesTerminal`).
 
   | Mac | Command | Windows and Linux |
   |---|---|---|
@@ -1772,14 +1780,14 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   | ⌥⌘T | Show Terminal/Conversation | Alt+Shift+T |
   | ⌘J | Show/Hide Terminals | Ctrl+Shift+J |
   | ⌘T | New Terminal / New Tab | Ctrl+Shift+T |
-  | ⌥⌘↓ / ⌥⌘↑ | Next / Previous Session | Ctrl+PgDn / Ctrl+PgUp, as tabs |
+  | ⌥⌘↓ / ⌥⌘↑ | Next / Previous Session | Alt+Shift+Down / Alt+Shift+Up |
   | ⌘B | Toggle Bookmark | Ctrl+Shift+B |
   | ⌥⌘J / ⌥⌘K | Next / Previous Moment | Alt+Shift+J / Alt+Shift+K |
   | ⌃⌘↑ / ⌃⌘↓ | Move Up / Down | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn, as tabs are moved |
   | ⌘1…⌘9 | Session 1…9 | Ctrl+1…Ctrl+9 |
   | ⌃⌘G | Group Sessions by Folder | Ctrl+Shift+G |
-  | ⌃⌥⌘← / ⌃⌥⌘→ | Collapse / Expand Group | Alt+Shift+Up / Alt+Shift+Down |
-  | ⌥⌘→ / ⌥⌘← | Next / Previous Column | F6 / Shift+F6, the panes' key on Windows and GTK |
+  | ⌃⌥⌘← / ⌃⌥⌘→ | Collapse / Expand Group | Alt+Shift+- / Alt+Shift+=, as a tree's − and + |
+  | ⌥⌘→ / ⌥⌘← | Next / Previous Column | Alt+Shift+Right / Alt+Shift+Left |
   | ⌥⌘1 ⌥⌘2 ⌥⌘4 ⌥⌘5 | Focus Sidebar, Session, Web View, Side Terminals | Alt+Shift+1, 2, 4, 5 |
   | ⌥⌘A | Show Archived Sessions | Ctrl+Shift+H (Alt+Shift+A is Unarchive's) |
   | ⌥⌘P | Focus Pending Requests | Alt+Shift+P |
@@ -1787,17 +1795,24 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   | ⌥⌘U | Usage | Alt+Shift+U |
   | ⌃⌘R | Restart Session | Ctrl+Shift+R |
   | ⌃⌘M | Switch Agent | Ctrl+Shift+M |
-  | ⌃⌘E | Rename | F2, the rename key on Windows and GNOME |
+  | ⌃⌘E | Rename | Ctrl+Shift+E (F2 is htop's and mc's) |
   | ⌃⌘I | Change Icon | Ctrl+Shift+I |
-  | ⌃⌘→ / ⌃⌘← | Move to Next / Previous Status | Alt+Shift+Right / Alt+Shift+Left |
+  | ⌃⌘→ / ⌃⌘← | Move to Next / Previous Status | Alt+Shift+PgDn / Alt+Shift+PgUp |
   | ⌃⌘A / ⌃⇧⌘A | Archive / Unarchive | Ctrl+Shift+A / Alt+Shift+A |
   | ⇧⌘S | Show/Hide Tabs | Alt+Shift+S |
   | ⌘L | Open Location | Ctrl+Shift+L |
-  | ⌘R | Reload Page | F5 |
-  | ⌘[ / ⌘] | Back / Forward | Alt+Left / Alt+Right, the browsers' |
-  | ⌃Tab / ⌃⇧Tab | Show Next / Previous Tab | Ctrl+Tab / Ctrl+Shift+Tab |
-  | ⌘? | Polyvibe Help | F1 |
+  | ⌘R | Reload Page | F5, in the web view |
+  | ⌘[ / ⌘] | Back / Forward | Alt+Left / Alt+Right, in the web view, as browsers |
+  | ⌃Tab / ⌃⇧Tab | Show Next / Previous Tab | Ctrl+Tab / Ctrl+Shift+Tab, in the web view |
+  | ⌘? | Polyvibe Help | Alt+Shift+H (F1 is htop's and mc's) |
 
   On Windows the shortcuts are the menu bar's keyboard accelerators, which apply to the whole
   window; on Linux, the application actions' accelerators. A shortcut on an item disabled does
-  nothing. Copy, paste, undo and select all are the text fields' and the terminal's own.
+  nothing. Copy, paste, undo and select all are the text fields' and the terminal's own. The menus
+  are built again only when what they list changes; an item enabled, disabled, checked or
+  unchecked is updated in place, so a menu the user has open stays open. A move of status is not
+  offered until the dialogs and the session are ported: it can start an agent, or ask first.
+  Left for a real machine: Alt+Shift is also a common switch of keyboard layout — Windows' default
+  between input languages, xkb's `grp:alt_shift_toggle` on Linux — and whether Alt+Shift with a key
+  switches the layout as well is to be tried there; on Windows, the menu writes the keys' English
+  names (Ctrl, Shift), which German keyboards print Strg and Umschalt.

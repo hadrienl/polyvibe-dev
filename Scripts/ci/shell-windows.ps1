@@ -4,8 +4,9 @@
 #      resized as a person would, then closed as the close button closes it (WM_CLOSE);
 #   2. launched again, the window opens at the place and size it was left at, and the selection
 #      the layout kept is read back by the new process;
-#   3. launched a third time, its menu bar's shortcuts are typed for real (Alt+Shift+Right and
-#      Alt+Shift+Left) and change the session's status; then, that window minimized, Polyvibe
+#   3. launched a third time, on a derived copy that brings the archived session back, its menu
+#      bar's shortcuts are typed for real (Ctrl+2, Ctrl+1, Alt+Shift+Down, Alt+Shift+Up) and change
+#      the session selected; then, that window minimized, Polyvibe
 #      is launched a fourth time on the same data: that process leaves at once, and the window that
 #      was there comes back (#436); then a copy on another data folder opens its own window beside
 #      it, as on the Mac.
@@ -158,6 +159,9 @@ if ($process -and $first) {
   Test-That 'the same session is selected again' { $second.selected -eq $first.selected }
 }
 
+# The fixture shows one session, the other archived: for the shortcuts that go from one to the
+# other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
+python (Join-Path $PSScriptRoot 'shell-unarchive.py') (Join-Path $data 'sessions.json')
 $process = Start-Shell 'running'
 if ($process) {
   Start-Sleep -Seconds 2
@@ -165,21 +169,27 @@ if ($process) {
   [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
   Start-Sleep -Milliseconds 500
   $runningReport = Join-Path $Output 'report-running.json'
-  # The fixture has one session shown (the other is archived): the shortcuts tried are those
-  # that change it, Alt+Shift+Right and Alt+Shift+Left, its next status and back.
+  # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
+  # one to the next and back, as the report of the selection says.
   function Send-Shortcut([string] $Keys) {
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
     Start-Sleep -Milliseconds 800
-    (Read-Report $runningReport).selectedStatus
+    (Read-Report $runningReport).selected
   }
-  $before = (Read-Report $runningReport).selectedStatus
-  $next = Send-Shortcut '%+{RIGHT}'
-  $back = Send-Shortcut '%+{LEFT}'
-  "Status before: $before; after Alt+Shift+Right: $next; after Alt+Shift+Left: $back"
+  $sessions = (Read-Report $runningReport).sessions
+  $second = Send-Shortcut '^2'
+  $first = Send-Shortcut '^1'
+  $next = Send-Shortcut '%+{DOWN}'
+  $previous = Send-Shortcut '%+{UP}'
+  "Shown: $($sessions -join ', '); Ctrl+2: $second; Ctrl+1: $first; Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
   Save-Screenshot (Join-Path $Output 'screenshot-menus.png')
-  Test-That 'Alt+Shift+Right moves the session to its next status' {
-    $null -ne $before -and $null -ne $next -and $next -ne $before }
-  Test-That 'Alt+Shift+Left moves it back' { $back -eq $before }
+  Test-That 'two sessions are shown' { $sessions.Count -eq 2 }
+  # In the sidebar's order, which the report does not give: Ctrl+1 and Ctrl+2 each select one of
+  # the two, not the same; the next after the first is the second, and back.
+  Test-That 'Ctrl+2 and Ctrl+1 select each of the two sessions' {
+    $sessions -contains $second -and $sessions -contains $first -and $second -ne $first }
+  Test-That 'Alt+Shift+Down selects the next' { $next -eq $second }
+  Test-That 'Alt+Shift+Up selects the previous' { $previous -eq $first }
   $window = $process.MainWindowHandle
   [PolyvibeShell.Native]::ShowWindow($window, 6) | Out-Null  # SW_MINIMIZE
   Start-Sleep -Seconds 1

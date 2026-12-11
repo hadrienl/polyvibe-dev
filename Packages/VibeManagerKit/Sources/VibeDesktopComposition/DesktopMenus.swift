@@ -24,6 +24,20 @@ public struct DesktopMenuItem: Equatable, Sendable {
     if case .submenu(let children) = kind { return children }
     return []
   }
+
+  /// The item as built, without what changes in place — whether it is enabled, whether it is
+  /// checked: menus of the same outline are updated rather than built again, and a menu the user
+  /// has open stays open.
+  public var outline: DesktopMenuItem {
+    let outlined: Kind
+    switch kind {
+    case .toggle: outlined = .toggle(isOn: false)
+    case .submenu(let children): outlined = .submenu(children.map(\.outline))
+    case .action, .separator: outlined = kind
+    }
+    return DesktopMenuItem(
+      id: id, title: title, kind: outlined, shortcut: shortcut, isEnabled: true)
+  }
 }
 
 /// The parts of the window ported so far. A command whose effect would be drawn by a part not yet
@@ -255,11 +269,11 @@ public final class DesktopMenus {
     return [
       button(
         "next-session", String(localized: "Next Session", bundle: .module),
-        DesktopShortcut(.pageDown, .control), needs: .sessionList
+        DesktopShortcut(.down, [.alt, .shift]), needs: .sessionList
       ) { [model] in model.selectNext() },
       button(
         "previous-session", String(localized: "Previous Session", bundle: .module),
-        DesktopShortcut(.pageUp, .control), needs: .sessionList
+        DesktopShortcut(.up, [.alt, .shift]), needs: .sessionList
       ) { [model] in model.selectPrevious() },
       button(
         "toggle-bookmark", String(localized: "Toggle Bookmark", bundle: .module), .command("b"),
@@ -296,11 +310,13 @@ public final class DesktopMenus {
       ) { [model] isOn in model.setSidebarMode(isOn ? .byFolder : .flat) },
       button(
         "collapse-group", String(localized: "Collapse Group", bundle: .module),
-        DesktopShortcut(.up, [.alt, .shift]), needs: .sidebar, enabled: canFoldSelected
+        DesktopShortcut(.character("-"), [.alt, .shift]), needs: .sidebar,
+        enabled: canFoldSelected
       ) { [model] in model.collapseSelectedGroup() },
       button(
         "expand-group", String(localized: "Expand Group", bundle: .module),
-        DesktopShortcut(.down, [.alt, .shift]), needs: .sidebar, enabled: canFoldSelected
+        DesktopShortcut(.character("="), [.alt, .shift]), needs: .sidebar,
+        enabled: canFoldSelected
       ) { [model] in model.expandSelectedGroup() },
       button(
         "collapse-all-groups", String(localized: "Collapse All Groups", bundle: .module),
@@ -325,11 +341,11 @@ public final class DesktopMenus {
     [
       button(
         "next-column", String(localized: "Next Column", bundle: .module),
-        DesktopShortcut(.function(6)), needs: .sidebar
+        DesktopShortcut(.right, [.alt, .shift]), needs: .sidebar
       ) { [model] in model.showNextColumn() },
       button(
         "previous-column", String(localized: "Previous Column", bundle: .module),
-        DesktopShortcut(.function(6), .shift), needs: .sidebar
+        DesktopShortcut(.left, [.alt, .shift]), needs: .sidebar
       ) { [model] in model.showPreviousColumn() },
       separator,
       button(
@@ -402,7 +418,7 @@ public final class DesktopMenus {
         model.beginAgentSwitch(session.id)
       },
       button(
-        "rename", String(localized: "Rename…", bundle: .module), DesktopShortcut(.function(2)),
+        "rename", String(localized: "Rename…", bundle: .module), .command("e"),
         needs: .dialogs, enabled: !creating && canEditIdentity
       ) { [model] in
         guard let id = model.selectedSessionID else { return }
@@ -448,8 +464,10 @@ public final class DesktopMenus {
       }
     } else {
       items = SessionTaskStatus.columns.enumerated().map { index, status in
+        // A move can start the agent, or ask first (a session running set aside, closed brought
+        // back): shown once the dialogs and the session are there to show it.
         toggle(
-          "status-\(index)", String(localized: status.label),
+          "status-\(index)", String(localized: status.label), needs: [.dialogs, .session],
           isOn: model.selectedSession?.taskStatus == status
         ) { [model] isOn in
           guard isOn, let session = model.selectedSession else { return }
@@ -461,11 +479,11 @@ public final class DesktopMenus {
       separator,
       button(
         "next-status", String(localized: "Move to Next Status", bundle: .module),
-        DesktopShortcut(.right, [.alt, .shift])
+        DesktopShortcut(.pageDown, [.alt, .shift]), needs: [.dialogs, .session]
       ) { [model] in Self.moveStatus(of: model, forward: true) },
       button(
         "previous-status", String(localized: "Move to Previous Status", bundle: .module),
-        DesktopShortcut(.left, [.alt, .shift])
+        DesktopShortcut(.pageUp, [.alt, .shift]), needs: [.dialogs, .session]
       ) { [model] in Self.moveStatus(of: model, forward: false) },
     ]
     return submenu("status", String(localized: "Status", bundle: .module), enabled: enabled, items)
@@ -566,20 +584,21 @@ public final class DesktopMenus {
       ) { [model] in model.focusAddressBar() },
       button(
         "reload-page", String(localized: "Reload Page", bundle: .module),
-        DesktopShortcut(.function(5)), needs: .webView, enabled: available
+        DesktopShortcut(.function(5)).inWebView, needs: .webView, enabled: available
       ) { [model] in model.reloadWebTab() },
       button(
-        "back", String(localized: "Back", bundle: .module), DesktopShortcut(.left, .alt),
+        "back", String(localized: "Back", bundle: .module), DesktopShortcut(.left, .alt).inWebView,
         needs: .webView, enabled: available
       ) { [model] in model.goBackInWebTab() },
       button(
-        "forward", String(localized: "Forward", bundle: .module), DesktopShortcut(.right, .alt),
+        "forward", String(localized: "Forward", bundle: .module),
+        DesktopShortcut(.right, .alt).inWebView,
         needs: .webView, enabled: available
       ) { [model] in model.goForwardInWebTab() },
       separator,
       button(
         "show-next-tab", String(localized: "Show Next Tab", bundle: .module),
-        DesktopShortcut(.tab, .control), needs: [.webView, .sideTerminals]
+        DesktopShortcut(.tab, .control).inWebView, needs: [.webView, .sideTerminals]
       ) { [model] in
         if model.movesThroughDrawerTabs {
           model.selectNextDrawerTerminal()
@@ -589,7 +608,7 @@ public final class DesktopMenus {
       },
       button(
         "show-previous-tab", String(localized: "Show Previous Tab", bundle: .module),
-        DesktopShortcut(.tab, [.control, .shift]), needs: [.webView, .sideTerminals]
+        DesktopShortcut(.tab, [.control, .shift]).inWebView, needs: [.webView, .sideTerminals]
       ) { [model] in
         if model.movesThroughDrawerTabs {
           model.selectPreviousDrawerTerminal()
@@ -612,7 +631,7 @@ public final class DesktopMenus {
       Self.issues.flatMap { url in
         button(
           "help", String(localized: "Polyvibe Help", bundle: .module),
-          DesktopShortcut(.function(1))
+          .option("h")
         ) { [openURL] in openURL(url) }
       },
       Self.newIssue.flatMap { url in

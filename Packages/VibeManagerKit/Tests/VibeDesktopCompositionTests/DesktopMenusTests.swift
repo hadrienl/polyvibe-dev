@@ -19,24 +19,26 @@ struct DesktopMenusTests {
     "zoom-in": "Ctrl+=", "zoom-out": "Ctrl+-", "actual-size": "Ctrl+0",
     "toggle-web-view": "Alt+Shift+B", "edit-notes": "Ctrl+Shift+D",
     "toggle-presentation": "Alt+Shift+T", "toggle-side-terminals": "Ctrl+Shift+J",
-    "new-terminal": "Ctrl+Shift+T", "next-session": "Ctrl+PgDn", "previous-session": "Ctrl+PgUp",
+    "new-terminal": "Ctrl+Shift+T", "next-session": "Alt+Shift+Down",
+    "previous-session": "Alt+Shift+Up",
     "toggle-bookmark": "Ctrl+Shift+B", "next-moment": "Alt+Shift+J",
     "previous-moment": "Alt+Shift+K", "move-up": "Ctrl+Shift+PgUp", "move-down": "Ctrl+Shift+PgDn",
     "session-1": "Ctrl+1", "session-2": "Ctrl+2", "session-3": "Ctrl+3", "session-4": "Ctrl+4",
     "session-5": "Ctrl+5", "session-6": "Ctrl+6", "session-7": "Ctrl+7", "session-8": "Ctrl+8",
-    "session-9": "Ctrl+9", "group-by-folder": "Ctrl+Shift+G", "collapse-group": "Alt+Shift+Up",
-    "expand-group": "Alt+Shift+Down", "next-column": "F6", "previous-column": "Shift+F6",
+    "session-9": "Ctrl+9", "group-by-folder": "Ctrl+Shift+G", "collapse-group": "Alt+Shift+-",
+    "expand-group": "Alt+Shift+=", "next-column": "Alt+Shift+Right",
+    "previous-column": "Alt+Shift+Left",
     "focus-sidebar": "Alt+Shift+1", "show-archived-sessions": "Ctrl+Shift+H",
     "focus-session": "Alt+Shift+2", "focus-web-view": "Alt+Shift+4",
     "focus-side-terminals": "Alt+Shift+5", "focus-pending-requests": "Alt+Shift+P",
     "read-last-output": "Alt+Shift+O", "usage": "Alt+Shift+U", "restart": "Ctrl+Shift+R",
-    "switch-agent": "Ctrl+Shift+M", "rename": "F2", "change-icon": "Ctrl+Shift+I",
-    "attach-files": "Ctrl+Shift+O", "next-status": "Alt+Shift+Right",
-    "previous-status": "Alt+Shift+Left", "close-session": "Alt+Shift+W",
+    "switch-agent": "Ctrl+Shift+M", "rename": "Ctrl+Shift+E", "change-icon": "Ctrl+Shift+I",
+    "attach-files": "Ctrl+Shift+O", "next-status": "Alt+Shift+PgDn",
+    "previous-status": "Alt+Shift+PgUp", "close-session": "Alt+Shift+W",
     "archive": "Ctrl+Shift+A", "unarchive": "Alt+Shift+A", "toggle-tabs": "Alt+Shift+S",
     "open-location": "Ctrl+Shift+L", "reload-page": "F5", "back": "Alt+Left",
     "forward": "Alt+Right", "show-next-tab": "Ctrl+Tab", "show-previous-tab": "Ctrl+Shift+Tab",
-    "help": "F1",
+    "help": "Alt+Shift+H",
   ]
 
   @Test("Every shortcut of the table, each on one item, none the system's nor the terminal's")
@@ -49,6 +51,10 @@ struct DesktopMenusTests {
       for item in items {
         guard let shortcut = item.shortcut else { continue }
         #expect(!shortcut.isReserved, "\(item.id): \(shortcut)")
+        // Taken for the whole window, it must not be a key the terminal with the focus would want.
+        if shortcut.scope == .window {
+          #expect(!shortcut.reachesTerminal, "\(item.id): \(shortcut)")
+        }
         let other = shortcuts.first { $0.value == shortcut }?.key
         #expect(other == nil, "\(item.id) and \(other ?? "") both take \(shortcut)")
         shortcuts[item.id] = shortcut
@@ -66,9 +72,12 @@ struct DesktopMenusTests {
       #expect(menuIDs == ["view", "session", "help"])
       let ids = Set(Self.flatten(menus.resolve()).map(\.id))
       #expect(ids.isSuperset(of: ["next-session", "previous-session", "session-1", "move-up"]))
+      #expect(ids.isSuperset(of: ["unarchive", "help", "troubleshooting"]))
+      // A move of status can start an agent or ask first: not without the dialogs and the session.
       #expect(
-        ids.isSuperset(of: ["status", "next-status", "unarchive", "help", "troubleshooting"]))
-      #expect(ids.isDisjoint(with: ["new-session", "rename", "zoom-in", "export-diagnostics"]))
+        ids.isDisjoint(with: [
+          "new-session", "rename", "zoom-in", "export-diagnostics", "status", "next-status",
+        ]))
     }
   }
 
@@ -144,6 +153,15 @@ struct DesktopMenusTests {
     #expect(DesktopShortcut.command("c").isReserved)
     #expect(DesktopShortcut.command("u").isReserved)
     #expect(DesktopShortcut(.function(4), .alt).isReserved)
+    #expect(DesktopShortcut(.function(10)).isReserved)
+    #expect(DesktopShortcut(.tab, .control).isReserved)
+    #expect(!DesktopShortcut(.tab, .control).inWebView.isReserved)
+    #expect(DesktopShortcut(.function(1)).reachesTerminal)
+    #expect(DesktopShortcut(.pageDown, .control).reachesTerminal)
+    #expect(DesktopShortcut(.left, .alt).reachesTerminal)
+    #expect(!DesktopShortcut(.character("1"), .control).reachesTerminal)
+    #expect(!DesktopShortcut(.character("="), .control).reachesTerminal)
+    #expect(!DesktopShortcut.option("h").reachesTerminal)
     #expect(!DesktopShortcut.command("n").isReserved)
     #expect(!DesktopShortcut.option("n").isReserved)
   }
@@ -189,4 +207,20 @@ struct DesktopMenusTests {
     }
     await environment.shutdown(keepingAgentsRunning: false)
   }
+
+  @Test("Enabled or checked, an item keeps its outline; a title changed does not")
+  func outline() {
+    let item = DesktopMenuItem(
+      id: "group-by-folder", title: "Group", kind: .toggle(isOn: true),
+      shortcut: .command("g"), isEnabled: false)
+    let other = DesktopMenuItem(
+      id: "group-by-folder", title: "Group", kind: .toggle(isOn: false),
+      shortcut: .command("g"), isEnabled: true)
+    let renamed = DesktopMenuItem(
+      id: "group-by-folder", title: "Grouped", kind: .toggle(isOn: false),
+      shortcut: .command("g"), isEnabled: true)
+    #expect(item.outline == other.outline)
+    #expect(item.outline != renamed.outline)
+  }
+
 }
