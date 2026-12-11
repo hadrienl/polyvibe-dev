@@ -1,0 +1,245 @@
+import Foundation
+import Testing
+import VibeApplication
+import VibeDomain
+import VibePresentation
+
+@testable import VibeDesktopComposition
+
+/// The sidebar of Windows and Linux (#494), read from the application composed for real: sessions
+/// a Mac wrote, copied into several columns and folders.
+@MainActor
+@Suite("The sidebar outside the Mac")
+struct SidebarPresentationTests {
+  private static var macSessions: URL {
+    URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("VibePersistenceTests/Fixtures", isDirectory: true)
+      .appendingPathComponent("mac-sessions.json")
+  }
+
+  /// A store of `count` sessions made from the fixture's, closed, spread over `columns` and over
+  /// three folders, named "Session 1"…
+  private static func store(
+    count: Int, columns: [String] = ["doing"], in data: URL
+  ) throws {
+    let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: macSessions))
+    guard var document = fixture as? [String: Any],
+      let sessions = document["sessions"] as? [[String: Any]], sessions.count > 1
+    else { throw CocoaError(.fileReadCorruptFile) }
+    let template = sessions[1]
+    document["sessions"] = (0..<count).map { index -> [String: Any] in
+      var session = template
+      session["id"] = UUID().uuidString
+      session["name"] = "Session \(index + 1)"
+      session["rank"] = index
+      session["taskStatus"] = columns[index % columns.count]
+      var lifecycle = template["lifecycle"] as? [String: Any] ?? [:]
+      lifecycle["status"] = "closed"
+      lifecycle["closedAt"] = lifecycle["updatedAt"]
+      session["lifecycle"] = lifecycle
+      var repository = (template["repositories"] as? [[String: Any]])?.first ?? [:]
+      repository["id"] = UUID().uuidString
+      repository["path"] = "/projects/folder-\(index % 3)"
+      repository.removeValue(forKey: "git")
+      session["repositories"] = [repository]
+      session.removeValue(forKey: "statusHistory")
+      return session
+    }
+    try JSONSerialization.data(withJSONObject: document)
+      .write(to: data.appendingPathComponent("sessions.json"))
+  }
+
+  private static func environment(
+    count: Int, columns: [String] = ["doing"]
+  ) async throws -> (DesktopEnvironment, SidebarPresentation, cleanUp: () -> Void) {
+    let data = FileManager.default.temporaryDirectory
+      .appendingPathComponent("VibeSidebar-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+    try store(count: count, columns: columns, in: data)
+    let suite = "polyvibe-sidebar-tests-\(UUID().uuidString)"
+    let environment = DesktopEnvironment(
+      configuration: DesktopEnvironment.Configuration(
+        environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],
+        hostLaunch: .none, providers: { _ in [] }, defaultsSuite: suite))
+    await environment.appModel.load()
+    let sidebar = SidebarPresentation(model: environment.appModel) { "Ctrl+\($0)" }
+    return (
+      environment, sidebar,
+      {
+        try? FileManager.default.removeItem(at: data)
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+      }
+    )
+  }
+
+  /// Waits for what a command started as a task.
+  private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
+    for _ in 0..<400 {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+    return condition()
+  }
+
+  private func names(_ lines: [SidebarLine]) -> [String] {
+    lines.compactMap {
+      if case .session(let row) = $0.content { return row.name }
+      return nil
+    }
+  }
+
+  @Test("A line's identifier goes through a native list's string and back")
+  func tokens() {
+    let session = SessionID()
+    let lines: [SidebarLineID] = [
+      .session(session), .doneChildren(session), .group(SessionFolderKey(path: "/a b/c:d")),
+      .group(SessionFolderKey(path: "")),
+    ]
+    for line in lines {
+      #expect(SidebarLineID(token: line.token) == line)
+    }
+    #expect(SidebarLineID(token: "x:1") == nil)
+    #expect(SidebarLineID(token: "s:not-a-uuid") == nil)
+  }
+
+  @Test("The column on screen is listed, the tabs count every column", .timeLimit(.minutes(2)))
+  func columns() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(
+      count: 8, columns: ["doing", "todo", "waiting", "done"])
+    defer { cleanUp() }
+    let model = environment.appModel
+    #expect(model.filter.column == .doing)
+    #expect(names(sidebar.lines) == model.displayedSessions.map(\.name))
+    #expect(sidebar.lines.count == 2)
+    #expect(sidebar.tabs.map(\.count) == [2, 2, 2, 2])
+    #expect(sidebar.tabs.first { $0.isSelected }?.column == .doing)
+    // The first nine rows say the shortcut that selects them.
+    if case .session(let row) = sidebar.lines[0].content {
+      #expect(row.shortcut == "Ctrl+1")
+      #expect(row.monogram == "S")
+      #expect(!row.accessibilityLabel.isEmpty)
+    } else {
+      Issue.record("The first line is not a session.")
+    }
+
+    sidebar.choose(.todo)
+    #expect(model.filter.column == .todo)
+    #expect(names(sidebar.lines).count == 2)
+
+    sidebar.setSearchText("Session 1")
+    #expect(sidebar.footer.isNarrowing)
+    // "Session 1" and none other among To Do's "Session 2" and "Session 6".
+    #expect(sidebar.emptyState?.clearFilterTitle != nil)
+    sidebar.perform(.clearFilter, on: [])
+    #expect(!sidebar.footer.isNarrowing)
+    #expect(sidebar.emptyState == nil)
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("Grouped by folder: a header per folder, folded by activating it", .timeLimit(.minutes(2)))
+  func groups() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 9)
+    defer { cleanUp() }
+    let model = environment.appModel
+    sidebar.perform(.toggleGrouping, on: [])
+    #expect(model.sidebarMode == .byFolder)
+    let headers = sidebar.lines.filter { !$0.isSelectable }
+    #expect(headers.count == 3)
+    #expect(sidebar.lines.count == 12)
+    let first = try #require(headers.first)
+    #expect(sidebar.menu(for: [first.id]).contains { $0.command == .toggleGroup })
+
+    sidebar.activate(first.id)
+    #expect(sidebar.lines.count == 9)
+    if case .group(let row) = sidebar.lines[0].content {
+      #expect(!row.isExpanded)
+      #expect(row.count == 3)
+    }
+    sidebar.activate(first.id)
+    #expect(sidebar.lines.count == 12)
+
+    // Renaming a group keeps the name apart from the folder.
+    sidebar.perform(.renameGroup, on: [first.id])
+    #expect(sidebar.rename?.target == .group(SessionFolderKey(path: "/projects/folder-0")))
+    #expect(await sidebar.commitRename("Le dossier") == nil)
+    #expect(sidebar.rename == nil)
+    #expect(await eventually { model.groups.contains { $0.title == "Le dossier" } })
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("Several sessions selected: the commands on all of them", .timeLimit(.minutes(2)))
+  func selection() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 4)
+    defer { cleanUp() }
+    let model = environment.appModel
+    let ids = sidebar.lines.map(\.id)
+    sidebar.select([ids[0]], byKeyboard: false)
+    #expect(model.selectedSessionID == ids[0].sessionID)
+    #expect(sidebar.selection == [ids[0]])
+
+    let one = sidebar.menu(for: [ids[0]])
+    #expect(one.contains { $0.command == .rename })
+    #expect(one.contains { $0.command == .archive && $0.isEnabled })
+    #expect(!one.contains { $0.command == .close }, "A closed session has nothing to close.")
+
+    sidebar.select([ids[0], ids[2]], byKeyboard: false)
+    #expect(sidebar.selection == [ids[0], ids[2]])
+    let several = sidebar.menu(for: [ids[0], ids[2]])
+    #expect(several.contains { $0.command == .batch(.archive) })
+    #expect(!several.contains { $0.command == .rename })
+
+    // Archiving several asks first; the question is the model's.
+    sidebar.perform(.batch(.archive), on: [ids[0], ids[2]])
+    #expect(await eventually { sidebar.question != nil })
+    let question = try #require(sidebar.question)
+    #expect(question.answers.contains { $0.kind == .cancel })
+    sidebar.answer(.confirm)
+    #expect(
+      await eventually {
+        model.archivedSessions.count == 2 && sidebar.lines.count == 2
+      })
+    #expect(sidebar.archivedLines.count == 2)
+    #expect(sidebar.footer.archivedTitle.contains("2"))
+
+    // An archived session comes back.
+    let archived = try #require(sidebar.archivedLines.first)
+    sidebar.perform(.unarchive, on: [archived.id])
+    #expect(await eventually { model.archivedSessions.count == 1 })
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("A session renamed from its menu, and moved in the manual order", .timeLimit(.minutes(2)))
+  func renameAndMove() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 3)
+    defer { cleanUp() }
+    let model = environment.appModel
+    let first = sidebar.lines[0].id
+    sidebar.perform(.rename, on: [first])
+    #expect(sidebar.rename?.target == first.sessionID.map { .session($0) })
+    #expect(await sidebar.commitRename("Renommée") == nil)
+    #expect(await eventually { model.sessions.contains { $0.name == "Renommée" } })
+    #expect(sidebar.rename == nil)
+
+    #expect(!sidebar.menu(for: [first]).contains { $0.command == .moveDown })
+    sidebar.perform(.sort(.manual), on: [])
+    #expect(model.filter.sort == .manual)
+    let before = sidebar.lines.map(\.id)
+    let moved = before[0]
+    #expect(sidebar.menu(for: [moved]).contains { $0.command == .moveDown && $0.isEnabled })
+    sidebar.perform(.moveDown, on: [moved])
+    #expect(await eventually { sidebar.lines.map(\.id) == [before[1], before[0], before[2]] })
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("Five hundred sessions are listed in one reading", .timeLimit(.minutes(2)))
+  func fiveHundred() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 500)
+    defer { cleanUp() }
+    let lines = sidebar.lines
+    #expect(lines.count == 500)
+    #expect(Set(lines.map(\.id)).count == 500)
+    sidebar.perform(.toggleGrouping, on: [])
+    #expect(sidebar.lines.count == 503)
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+}
