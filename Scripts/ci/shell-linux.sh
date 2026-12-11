@@ -4,7 +4,9 @@
 #   1. the sessions a Mac wrote (VibePersistenceTests' fixture) are shown; the window is resized by
 #      the compositor, then closed as a desktop closes it (xdg_toplevel.close);
 #   2. launched again, the window opens at the size it was left at, and the selection the layout
-#      kept is read back by the new process.
+#      kept is read back by the new process;
+#   3. launched a third time on the same data while it runs: the third process hands its launch to
+#      the first over the session bus and leaves, and the first one's window presents itself (#436).
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-linux.sh <Polyvibe executable> <output folder>
@@ -30,6 +32,7 @@ chmod 700 "$XDG_RUNTIME_DIR"
 cat >"$output/sway.conf" <<'CONF'
 output HEADLESS-1 resolution 1600x1000 scale 1
 default_border none
+focus_on_window_activation focus
 for_window [title="Polyvibe"] floating enable
 CONF
 WAYLAND_DISPLAY= WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
@@ -142,6 +145,32 @@ if launch second; then
   check "the selection the layout kept is read back by the next process" \
     'second["storedSelectionAtLaunch"] == first["selected"]' both second
   check "the same session is selected again" 'second["selected"] == first["selected"]' both second
+fi
+
+if launch running; then
+  first_pid=$pid
+  sleep 2
+  echo "== again"
+  env VIBE_DATA_DIRECTORY="$data" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
+    timeout 30 "$executable" >"$output/run-again.log" 2>&1
+  again=$?
+  sleep 2
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-again.png" || echo "No screenshot."
+  windows=$(swaymsg -t get_tree | grep -c '"name": "Polyvibe"')
+  if [[ "$again" -eq 0 ]]; then echo "OK: a launch on the same data leaves at once, without an error"
+  else echo "FAILED: a launch on the same data leaves at once, without an error (exit $again)"; status=1; fi
+  if kill -0 "$first_pid" 2>/dev/null; then echo "OK: the first process still runs"
+  else echo "FAILED: the first process still runs"; status=1; fi
+  if [[ "$windows" -eq 1 ]]; then echo "OK: one window only"
+  else echo "FAILED: one window only ($windows)"; status=1; fi
+  if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["activations"] >= 1 else 1)' \
+    "$output/report-running.json"; then
+    echo "OK: the launch reached the window already open"
+  else
+    echo "FAILED: the launch reached the window already open"; status=1
+  fi
+  pid=$first_pid
+  close running
 fi
 
 kill "$sway"

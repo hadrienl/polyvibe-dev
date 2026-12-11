@@ -139,6 +139,7 @@
       case .keepRunning, .ask: return true
       case .stopAll: return false
       }
+      WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
     }
 
     func select(_ id: SessionID?) {
