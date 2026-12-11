@@ -257,11 +257,12 @@ if (-not $client -or -not $client.windowAlive -or -not $client.aliveAfterWalk -o
 }
 Remove-Item Env:POLYVIBE_PROOF_TERMINAL_UIA -ErrorAction SilentlyContinue
 
-# A hundred mebibytes written to a file by cmd, whose redirection keeps the bytes as they are,
-# then read through the terminal.
+# A hundred mebibytes written by a program straight to the console, 8 KiB at a time (#763).
+# `cmd /c type` of a file, used before, writes a line at a time: the console takes it at about
+# 1 MiB/s whatever reads it (measured on the runner, conhost and OpenConsole alike), so it measured
+# `type` and not the terminal.
 $flood = Join-Path $scripts 'terminal-flood.py'
-$floodInput = "cmd /c `"$python $flood 104857600 > %TEMP%\flood.txt`"; cls; " +
-  "cmd /c type %TEMP%\flood.txt; $end"
+$floodInput = "cls; $python $flood 104857600; $end"
 if (Invoke-Run 'windows-flood' $floodInput 900) {
   Test-Run 'windows-flood' @(
     { $m.reason -eq 'marker' },
