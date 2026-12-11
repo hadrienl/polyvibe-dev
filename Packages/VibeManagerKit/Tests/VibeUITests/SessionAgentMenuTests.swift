@@ -7,6 +7,7 @@ import VibeDomain
 import VibeLocalizationTesting
 import VibeTerminalUI
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The agent's menu of the status bar (#575): what it opens, and the history it reads.

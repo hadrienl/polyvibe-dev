@@ -115,7 +115,7 @@ extension AppModel {
     goToSession(id)
   }
 
-  static func announcement(state: String, sessionName: String) -> LocalizedStringResource {
+  package static func announcement(state: String, sessionName: String) -> LocalizedStringResource {
     LocalizedStringResource(
       "\(state) · \(sessionName)", bundle: .module,
       comment:

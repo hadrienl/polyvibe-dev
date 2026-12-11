@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+@testable import VibePresentation
 @testable import VibeUI
 
 /// A session created with files joined to its prompt sends its first message from its

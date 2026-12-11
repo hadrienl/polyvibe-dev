@@ -35,9 +35,9 @@ public final class ConversationImportModel: Identifiable {
   public private(set) var phase: Phase
   public private(set) var conversations: [ImportableConversation] = []
   public private(set) var selection: Set<String> = []
-  @ObservationIgnored let agentName: (String) -> String
+  @ObservationIgnored package let agentName: (String) -> String
 
-  init(isFirstLaunch: Bool, agentName: @escaping (String) -> String) {
+  package init(isFirstLaunch: Bool, agentName: @escaping (String) -> String) {
     self.isFirstLaunch = isFirstLaunch
     self.agentName = agentName
     phase = .scanning

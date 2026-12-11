@@ -34,7 +34,7 @@ extension AppModel {
   ///
   /// A coordinator moves among the sessions that are not children, its children with it; a child
   /// moves among its siblings only, never out of its coordinator (#352).
-  func reorderingSubset(of id: SessionID) -> [WorkSession]? {
+  package func reorderingSubset(of id: SessionID) -> [WorkSession]? {
     let rows: [WorkSession]?
     switch sidebarContent {
     case .flat(let sessions):

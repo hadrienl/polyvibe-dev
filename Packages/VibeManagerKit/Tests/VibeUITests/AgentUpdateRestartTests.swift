@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 import VibeTerminalUI
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// #409: a session restarted onto its agent's updated CLI, its conversation resumed.

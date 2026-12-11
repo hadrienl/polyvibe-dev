@@ -5,6 +5,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The notes from the toolbar (#578): the popover under the button, the floating panel, Edit Notes.

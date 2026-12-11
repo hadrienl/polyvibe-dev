@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 @MainActor

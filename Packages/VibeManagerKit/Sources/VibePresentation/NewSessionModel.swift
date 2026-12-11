@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 @MainActor
@@ -107,7 +106,7 @@ public final class NewSessionModel {
   /// user asks for the session.
   private var checkedFolderPath: String?
   private let projectIcons: any ProjectIconFinding
-  let icons: SessionIconLibrary?
+  package let iconLibrary: (any SessionIconInserting)?
   /// The folder the project icon was last looked for in, and the search under way.
   private var iconFolderPath: String?
   private var iconSearch: Task<Void, Never>?
@@ -124,7 +123,7 @@ public final class NewSessionModel {
     fullDiskAccess: FullDiskAccessStatus? = nil,
     templates: [PromptTemplate] = [],
     projectIcons: any ProjectIconFinding = NoProjectIcons(),
-    icons: SessionIconLibrary? = nil,
+    icons: (any SessionIconInserting)? = nil,
     recentFolders: [RecentFolder] = [],
     folderProbe: any WorkingDirectoryProbe = FileManagerWorkingDirectoryProbe(),
     recentFolderProbeBudget: Duration = .milliseconds(300),
@@ -141,7 +140,7 @@ public final class NewSessionModel {
     self.isThemeAvailable = isThemeAvailable
     self.commandCatalog = commandCatalog
     self.projectIcons = projectIcons
-    self.icons = icons
+    self.iconLibrary = icons
     self.templates = templates
     self.recentFolders = RecentFolderOption.options(for: recentFolders)
     self.folderProbe = folderProbe
@@ -306,7 +305,7 @@ public final class NewSessionModel {
   }
 
   /// Written before the editor accepts a large paste; normal attachment ownership then applies.
-  func attachLargePrompt(_ text: String) throws {
+  package func attachLargePrompt(_ text: String) throws {
     let file = try LargePromptInsertion.save(text)
     attach([file])
   }
@@ -327,7 +326,7 @@ public final class NewSessionModel {
 
   /// Files promised by a drop are on their way: Send waits for them, the session would start
   /// without. A source that never delivers does not hold the draft for good.
-  func beginReceivingAttachments(_ count: Int, giveUpAfter limit: Duration = .seconds(120)) {
+  package func beginReceivingAttachments(_ count: Int, giveUpAfter limit: Duration = .seconds(120)) {
     receivingAttachments += count
     attachmentFailed = false
     receptionGeneration += 1
@@ -341,7 +340,7 @@ public final class NewSessionModel {
     }
   }
 
-  func finishReceivingAttachment(_ files: [URL], failed: Bool) {
+  package func finishReceivingAttachment(_ files: [URL], failed: Bool) {
     attach(files)
     receivingAttachments = max(0, receivingAttachments - 1)
     if failed { noteAttachmentFailure() }
@@ -815,7 +814,7 @@ public final class NewSessionModel {
       guard !Task.isCancelled, self.iconFolderPath == path,
         self.draft.resolvedWorkingDirectoryPath == path
       else { return }
-      if let icon { self.icons?.insert(icon) }
+      if let icon { self.iconLibrary?.insert(icon) }
       self.draft.projectIcon = icon
     }
   }

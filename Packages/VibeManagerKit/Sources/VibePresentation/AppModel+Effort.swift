@@ -21,7 +21,7 @@ extension AppModel {
 
   /// Reads again what the session's agent says of its effort, and the levels it takes. An agent
   /// whose effort cannot be changed from here has no menu.
-  func refreshEffort(of id: SessionID) async {
+  package func refreshEffort(of id: SessionID) async {
     guard let session = session(withID: id), let agent = session.agent,
       let provider = await agents?.provider(id: AgentProviderID(agent.providerID))
         as? any AgentEffortControlling

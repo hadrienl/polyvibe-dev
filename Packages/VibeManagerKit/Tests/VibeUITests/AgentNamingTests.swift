@@ -2,6 +2,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// An agent is named as people know it, never by its identifier while its provider is known

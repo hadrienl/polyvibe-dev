@@ -4,6 +4,7 @@ import VibeApplication
 import VibeDomain
 
 @testable import VibeConversationUI
+@testable import VibePresentation
 @testable import VibeUI
 
 @MainActor

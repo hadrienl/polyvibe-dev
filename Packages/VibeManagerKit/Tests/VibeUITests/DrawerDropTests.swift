@@ -6,6 +6,7 @@ import VibeApplication
 import VibeDomain
 import VibeTerminalUI
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// Keeps what has no lasting file of its own, as the session's drop folder would.

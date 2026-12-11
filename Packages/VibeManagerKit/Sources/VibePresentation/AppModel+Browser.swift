@@ -6,7 +6,7 @@ import VibeDomain
 extension AppModel {
   /// The selected session's web view, when there is one — and when it is on screen: under a new
   /// session's draft, the Web menu has no page to act on (#177).
-  var selectedSessionBrowser: (any SessionWebBrowsing)? {
+  package var selectedSessionBrowser: (any SessionWebBrowsing)? {
     guard let browser = webBrowsing, let id = selectedSessionID, !isPresentingNewSession else {
       return nil
     }
@@ -137,7 +137,7 @@ extension AppModel {
   }
 
   /// A simulator in a new tab.
-  func openDeviceTab(_ url: URL, title: String) {
+  package func openDeviceTab(_ url: URL, title: String) {
     guard let browser = webBrowsing, let id = selectedSessionID, isWebViewAvailable else { return }
     browser.openTab(url, in: id, openedBy: .user)
     activeTabDriving?.nameDevice(title)
@@ -145,7 +145,7 @@ extension AppModel {
   }
 
   /// The tab in front of the selected session.
-  var activeTabDriving: (any WebTabDriving)? {
+  package var activeTabDriving: (any WebTabDriving)? {
     selectedSessionBrowser?.activeTabDriving
   }
 
@@ -279,7 +279,7 @@ extension AppModel {
   }
 
   /// Whether the session has a web view a link can open in: not when archived.
-  func hasWebView(_ id: SessionID) -> Bool {
+  package func hasWebView(_ id: SessionID) -> Bool {
     webBrowsing != nil && sessions.first(where: { $0.id == id })?.status != .archived
   }
 

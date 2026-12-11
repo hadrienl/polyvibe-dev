@@ -203,7 +203,7 @@ extension AppModel {
     requestOutcome = nil
   }
 
-  static func announcement(
+  package static func announcement(
     of answer: AgentAnswer, outcome: AnswerAgentRequest.Outcome, sessionName: String
   ) -> LocalizedStringResource {
     switch outcome {
@@ -282,7 +282,7 @@ extension AppModel {
   }
 
   /// The request a notification asked to show, once: a later ⌥⌘P goes to the oldest again.
-  func consumeRevealedRequest() -> AgentRequestID? {
+  package func consumeRevealedRequest() -> AgentRequestID? {
     defer { revealedRequestID = nil }
     return revealedRequestID
   }

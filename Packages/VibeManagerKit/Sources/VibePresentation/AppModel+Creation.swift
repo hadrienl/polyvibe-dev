@@ -24,7 +24,7 @@ public struct SessionInCreation: Equatable, Sendable {
   /// chose to be: the new one is not brought on screen over it once it is ready.
   public internal(set) var isFollowed = true
 
-  init(draft: SessionDraft) {
+  package init(draft: SessionDraft) {
     name = draft.trimmedName
     appearance = draft.effectiveAppearance
     iconData = draft.usesProjectIcon ? draft.projectIcon?.pngData : nil

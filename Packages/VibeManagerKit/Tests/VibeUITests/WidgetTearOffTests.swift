@@ -4,6 +4,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// Pulling a widget off its toolbar button or its popover's header, in windows never shown.

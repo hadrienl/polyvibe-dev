@@ -6,6 +6,7 @@ import VibeBrowser
 import VibeConversationUI
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// Each switch and each segmented control of the settings pages (#313) reaches what it sets:

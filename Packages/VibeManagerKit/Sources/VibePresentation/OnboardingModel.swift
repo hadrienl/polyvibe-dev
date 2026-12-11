@@ -75,26 +75,26 @@ public final class OnboardingModel {
   // MARK: - Bubbles
 
   /// What a bubble says, and whether it offers to go on without the gesture it waits for.
-  struct Bubble: Equatable {
-    enum Advance: Equatable {
+  package struct Bubble: Equatable {
+    package enum Advance: Equatable {
       case next
       case done
     }
 
-    let title: String
-    let message: String
+    package let title: String
+    package let message: String
     /// "Step 2 of 6"; `nil` on the closing bubble.
-    let progress: String?
-    let advance: Advance?
+    package let progress: String?
+    package let advance: Advance?
 
     /// What VoiceOver says when the bubble appears.
-    var announcement: String { "\(title). \(message)" }
+    package var announcement: String { "\(title). \(message)" }
   }
 
   /// - Parameters:
   ///   - hasFolder: whether the draft has a working folder already, at the folder step.
   ///   - waitsInToDo: whether the tour's session is in To Do, at the statuses step.
-  static func bubble(
+  package static func bubble(
     for step: OnboardingStep, hasFolder: Bool = false, waitsInToDo: Bool = false
   ) -> Bubble {
     let progress = step.number.map {
@@ -186,7 +186,7 @@ public final class OnboardingModel {
 }
 
 /// What a bubble of the tour can point at.
-enum TourTarget: Hashable {
+package enum TourTarget: Hashable {
   /// New Session in the empty window.
   case emptyStateNewSession
   /// New Session in the toolbar, when the window shows a session.
@@ -200,7 +200,7 @@ enum TourTarget: Hashable {
 
 extension OnboardingStep {
   /// What the step's bubble points at in the draft, if it lives there.
-  var draftTarget: TourTarget? {
+  package var draftTarget: TourTarget? {
     switch self {
     case .name: .draftName
     case .folder: .draftFolder
@@ -222,7 +222,7 @@ extension AppModel {
 
   /// The step whose bubble points at `target` now, if any. Whether the window is the active one is
   /// the view's to say.
-  func tourStep(on target: TourTarget) -> OnboardingStep? {
+  package func tourStep(on target: TourTarget) -> OnboardingStep? {
     guard case .loaded = state, !isTourHeldBack, let step = onboarding.step else { return nil }
     switch (step, target) {
     case (.newSession, .emptyStateNewSession), (.newSession, .toolbarNewSession):
@@ -235,7 +235,7 @@ extension AppModel {
   }
 
   /// The bubble of a step outside the draft, which knows nothing of the draft.
-  func tourBubble(for step: OnboardingStep) -> OnboardingModel.Bubble {
+  package func tourBubble(for step: OnboardingStep) -> OnboardingModel.Bubble {
     let waits =
       onboarding.sessionID.flatMap { id in sessions.first { $0.id == id } }?
       .taskStatus == .todo

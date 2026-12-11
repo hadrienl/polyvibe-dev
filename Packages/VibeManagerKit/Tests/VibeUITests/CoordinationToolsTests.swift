@@ -5,6 +5,7 @@ import VibeApplication
 import VibeBrowser
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 actor CoordinationRepository: SessionRepository {

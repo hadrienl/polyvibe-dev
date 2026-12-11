@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 private actor NoSessions: SessionRepository {

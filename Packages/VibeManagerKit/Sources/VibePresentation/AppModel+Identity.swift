@@ -117,7 +117,7 @@ extension AppModel {
     let palette = appearancePalette.offered
     Task { [weak self] in
       let (appearance, icon) = await edits.defaultAppearance(for: session, palette: palette)
-      if let icon { self?.icons.insert(icon) }
+      if let icon { self?.iconLibrary.insert(icon) }
       editor.found(default: appearance, icon: icon)
     }
   }

@@ -4,6 +4,7 @@ import VibeApplication
 import VibeConversationUI
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 /// The stub agent signs in at once: the tests drive what happens before and after.

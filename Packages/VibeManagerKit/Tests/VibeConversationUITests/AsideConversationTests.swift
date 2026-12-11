@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 
 @testable import VibeConversationUI
+@testable import VibePresentation
 
 @MainActor
 @Suite("An aside's conversation (#677)", .timeLimit(.minutes(1)))

@@ -62,14 +62,15 @@ extension AppModel {
     }
     var symbols: [String: String] = [:]
     for symbol in appearancePalette.offered.symbols {
-      symbols[symbol] = String(localized: SessionSymbolName.label(for: symbol))
+      symbols[symbol] = String(
+        localized: SessionSymbolName.label(for: symbol, describing: platform.describeSymbol))
     }
     return ArchiveRuleVocabulary(colorNames: colors, symbolNames: symbols, agentNames: agentNames)
   }
 
   /// What the agent is told of the user's world (#405): never anything of a session but the
   /// names of the groups.
-  func archiveRuleContext() -> ArchiveRuleContext {
+  package func archiveRuleContext() -> ArchiveRuleContext {
     let calendar = archiveRules?.calendar() ?? .autoupdatingCurrent
     let vocabulary = archiveVocabulary()
     let groups = Set(sessions.compactMap(groupName(of:))).sorted()
@@ -364,7 +365,7 @@ private struct FixedArchiveClock: SessionClock {
 
 extension SkippedSession.Reason {
   /// The reason a report keeps of a verdict that skipped a session; `nil` for one it does not.
-  init?(_ verdict: ArchiveVerdict) {
+  package init?(_ verdict: ArchiveVerdict) {
     switch verdict {
     case .running: self = .running
     case .unarchived: self = .unarchived

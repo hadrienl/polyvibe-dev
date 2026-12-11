@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 
+@testable import VibePresentation
 @testable import VibeUI
 
 // Taking back what the terminal host kept while the application was closed, and letting go of it

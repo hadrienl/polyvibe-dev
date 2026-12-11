@@ -1,5 +1,6 @@
 import Testing
 
+@testable import VibePresentation
 @testable import VibeUI
 
 @Suite("Reasoning effort: what is kept on the session (#411)")
