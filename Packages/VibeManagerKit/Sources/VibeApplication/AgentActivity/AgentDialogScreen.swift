@@ -114,6 +114,38 @@ public struct AgentDialogScreen: Hashable, Sendable {
     }
   }
 
+  /// Whether the files a `CLAUDE.md` imports from outside the folder may be read, as Claude Code
+  /// asks it as it starts (2.1.300): `External imports:`, the files, then `No, disable external
+  /// imports` and `Yes, allow external imports`, no option numbered, one pointed at.
+  public struct ExternalImports: Hashable, Sendable {
+    /// The files: a line that starts no path is the rest of the one above, wrapped by a narrow
+    /// terminal.
+    public let files: [String]
+    /// Whether `Yes, allow external imports` is pointed at: Return takes the option pointed at.
+    public let isAllowPointed: Bool
+
+    public init(files: [String], isAllowPointed: Bool) {
+      self.files = files
+      self.isAllowPointed = isAllowPointed
+    }
+
+    /// The files as a request's message holds them.
+    public var message: String { files.joined(separator: "\n") }
+
+    /// Whether these are the files of `message`, however the terminal wraps them now: a path cut
+    /// right before a `/` reads as two.
+    public func lists(_ message: String?) -> Bool {
+      guard let message else { return false }
+      return files.joined().filter { !$0.isWhitespace } == message.filter { !$0.isWhitespace }
+    }
+
+    /// Whether `line` starts a path: `/…`, `~/…`, `C:\…`.
+    static func startsPath(_ line: String) -> Bool {
+      line.hasPrefix("/") || line.hasPrefix("~")
+        || line.wholeMatch(of: #/[A-Za-z]:[\\\/].*/#) != nil
+    }
+  }
+
   public let options: [Option]
   /// The option Return would take, when read from a live screen.
   public let pointedOption: Int?
@@ -124,16 +156,20 @@ public struct AgentDialogScreen: Hashable, Sendable {
   public let confirmation: Confirmation?
   /// The folder's trust the screen ends on, asked before anything else.
   public let folderTrust: FolderTrust?
+  /// The external imports the screen ends on, asked before anything else.
+  public let externalImports: ExternalImports?
 
   public init(
     options: [Option], questionTabs: [Bool]? = nil, confirmation: Confirmation? = nil,
-    folderTrust: FolderTrust? = nil, pointedOption: Int? = nil
+    folderTrust: FolderTrust? = nil, externalImports: ExternalImports? = nil,
+    pointedOption: Int? = nil
   ) {
     self.options = options
     self.pointedOption = pointedOption
     self.questionTabs = questionTabs
     self.confirmation = confirmation
     self.folderTrust = folderTrust
+    self.externalImports = externalImports
   }
 
   /// How far from the bottom of what is drawn the dialog must end: Codex draws a form's footer
@@ -215,12 +251,16 @@ public struct AgentDialogScreen: Hashable, Sendable {
     else {
       let confirmation = Self.confirmation(in: lines, lastContent: lastContent)
       let folderTrust = Self.folderTrust(in: lines, lastContent: lastContent)
-      guard confirmation != nil || folderTrust != nil else { return nil }
+      let externalImports = Self.externalImports(in: lines, lastContent: lastContent)
+      guard confirmation != nil || folderTrust != nil || externalImports != nil else {
+        return nil
+      }
       self.options = []
       self.pointedOption = nil
       self.questionTabs = nil
       self.confirmation = confirmation
       self.folderTrust = folderTrust
+      self.externalImports = externalImports
       return
     }
     var options: [Option] = []
@@ -234,6 +274,7 @@ public struct AgentDialogScreen: Hashable, Sendable {
     self.questionTabs = run.first.flatMap { Self.questionTabs(above: $0.line, in: lines) }
     self.confirmation = nil
     self.folderTrust = nil
+    self.externalImports = nil
   }
 
   /// The line of tabs above the options, up to the rule the dialog starts under: boxes, then
@@ -270,6 +311,34 @@ public struct AgentDialogScreen: Hashable, Sendable {
     let folder = trimmed[(title + 1)..<check].joined()
     guard !folder.isEmpty else { return nil }
     return FolderTrust(folder: folder, isTrustPointed: trimmed[trust].hasPrefix("❯"))
+  }
+
+  /// `External imports:`, the files under it — a blank line before them or not — up to a blank
+  /// line, then `❯ No, disable external
+  /// imports` and `Yes, allow external imports` right under it, one pointed at, near the bottom.
+  static func externalImports(in lines: [String], lastContent: Int) -> ExternalImports? {
+    let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+    func label(_ line: String) -> String {
+      line.hasPrefix("❯") ? line.dropFirst().trimmingCharacters(in: .whitespaces) : line
+    }
+    guard let allow = trimmed.lastIndex(where: { label($0) == "Yes, allow external imports" }),
+      lastContent - allow <= bottomDistance,
+      let disable = trimmed[..<allow].lastIndex(where: { !$0.isEmpty }),
+      label(trimmed[disable]) == "No, disable external imports",
+      [disable, allow].filter({ trimmed[$0].hasPrefix("❯") }).count == 1,
+      let title = trimmed[..<disable].lastIndex(of: "External imports:")
+    else { return nil }
+    var files: [String] = []
+    let listed = trimmed[(title + 1)..<disable].drop(while: \.isEmpty)
+    for line in listed.prefix(while: { !$0.isEmpty }) {
+      if files.isEmpty || ExternalImports.startsPath(line) {
+        files.append(line)
+      } else {
+        files[files.count - 1] += line
+      }
+    }
+    guard !files.isEmpty else { return nil }
+    return ExternalImports(files: files, isAllowPointed: trimmed[allow].hasPrefix("❯"))
   }
 
   /// `MCP server “github” requests your input`, its words under it, then its two choices, one

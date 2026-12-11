@@ -980,6 +980,28 @@ struct RequestActions: View {
           .buttonStyle(.borderedProminent)
           .tint(theme.accent.color)
         }
+        if answers.contains(.allowImports) {
+          Button {
+            model.answer(.allowImports)
+          } label: {
+            Text(
+              "Allow Imports", bundle: .module,
+              comment:
+                "Lets an agent's CLI read the files its instructions import from outside the folder, as it asks before anything else."
+            )
+          }
+        }
+        if answers.contains(.disableImports) {
+          Button {
+            model.answer(.disableImports)
+          } label: {
+            Text(
+              "Disable Imports", bundle: .module,
+              comment:
+                "Starts an agent's CLI without the files its instructions import from outside the folder."
+            )
+          }
+        }
       case .questions:
         EmptyView()
       }
@@ -1066,6 +1088,7 @@ struct StandaloneRequestCard: View {
     switch kind {
     case .update: return "arrow.down.circle"
     case .trust: return "folder.badge.questionmark"
+    case .imports: return "doc.badge.arrow.up"
     default: return "terminal"
     }
   }
@@ -1081,6 +1104,12 @@ struct StandaloneRequestCard: View {
         "\(model.agentName) asks whether to trust this folder", bundle: .module,
         comment:
           "Above the composer: the agent's CLI asks, before it starts, whether the folder it works in is to be trusted."
+      )
+    case .imports:
+      Text(
+        "\(model.agentName) asks whether to allow external imports", bundle: .module,
+        comment:
+          "Above the composer: the agent's CLI asks, before it starts, whether the files its instructions import from outside the folder may be read."
       )
     default:
       Text(

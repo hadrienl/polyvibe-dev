@@ -134,6 +134,19 @@ conversation: the down arrow, then Return, once the screen shows the same folder
 at, Return alone. Return takes whatever is pointed at: it is typed only once the screen, read
 again, shows the arrow moved — otherwise it would exit. Exiting is left to the terminal.
 
+It asks the same way about the files a `CLAUDE.md` or a rule imports from outside the folder:
+`External imports:`, the files, then `❯ No, disable external imports` and `Yes, allow external
+imports`, no digit, `esc to disable` under them. Until it was read, the guess of a start saw no
+dialog there and showed nothing, the session left empty. Read off the screen, it becomes a request
+that lists the files, answered from the conversation: the down arrow, then Return — typed once the
+screen, read again, shows the arrow moved — allows them; Escape disables them. Both only while the
+screen shows the same files, however the terminal wraps them.
+
+One dialog of a start may follow another: in a folder not trusted yet, the imports are asked about
+once the trust is given. A dialog read off the screen and answered, the hooks still silent, the
+guess of a start is made again after the same ten seconds, and the screen read again. A guess no
+screen confirmed is not made twice: hooks that never speak would be guessed at for ever.
+
 ### What would be allowed is what is shown
 
 A permission whose payload was cut at the hook's limit can only be refused from outside. Text an

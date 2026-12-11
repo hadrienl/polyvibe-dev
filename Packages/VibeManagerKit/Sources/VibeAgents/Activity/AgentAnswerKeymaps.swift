@@ -24,11 +24,14 @@ import VibeApplication
 /// - The folder's trust, asked as it starts, before its hooks speak: `❯ No, exit` then `Yes, I
 ///   trust this folder`, no digit — digits do nothing there (2.1.300). The down arrow, then
 ///   Return, trusts it.
+/// - The files a `CLAUDE.md` imports from outside the folder, asked as it starts too: `❯ No,
+///   disable external imports` then `Yes, allow external imports`, no digit, `esc to disable`
+///   under them. The down arrow, then Return, allows them; Escape disables them.
 ///
 /// Return is never pressed blind to pick an option: it takes the highlighted one, whatever that
 /// is. It follows a digit only beside previews, once the digit has moved the highlight, accepts a
-/// confirmation only once the screen shows `Accept` highlighted, and trusts the folder only once
-/// it shows `Yes, I trust this folder` pointed at.
+/// confirmation only once the screen shows `Accept` highlighted, and trusts the folder or allows
+/// the imports only once it shows their `Yes` pointed at.
 public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
   public init() {}
 
@@ -60,6 +63,8 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
       return [.allowOnce, .deny]
     case .inTerminal(let prompt) where prompt.kind == .trust:
       return [.trustFolder]
+    case .inTerminal(let prompt) where prompt.kind == .imports:
+      return [.allowImports, .disableImports]
     case .elicitation, .inTerminal:
       return []
     }
@@ -73,7 +78,7 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
     beforeStep step: Int, of answer: AgentAnswer, to content: AgentRequestContent
   ) -> Bool {
     switch (answer, content) {
-    case (.trustFolder, _):
+    case (.trustFolder, _), (.allowImports, _):
       return true
     case (.answers(let answers), .questions(let questions)):
       guard let groups = Self.keystrokeGroups(for: answers, to: questions) else { return false }
@@ -126,8 +131,12 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
   }
 
   public func startupDialog(onScreen text: String) -> AgentTerminalPrompt? {
-    AgentDialogScreen(screen: text)?.folderTrust.map {
-      AgentTerminalPrompt(kind: .trust, message: $0.folder)
+    let dialog = AgentDialogScreen(screen: text)
+    if let trust = dialog?.folderTrust {
+      return AgentTerminalPrompt(kind: .trust, message: trust.folder)
+    }
+    return dialog?.externalImports.map {
+      AgentTerminalPrompt(kind: .imports, message: $0.message)
     }
   }
 
@@ -182,6 +191,18 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
       guard let trust = screen?.folderTrust, trust.folder == prompt.message else { return nil }
       return trust.isTrustPointed
         ? [TerminalKeys.enter] : [TerminalKeys.downArrow, TerminalKeys.enter]
+    case (.allowImports, .inTerminal(let prompt)) where prompt.kind == .imports:
+      // No digit either: the same files as the request's, then Return once `Yes, allow external
+      // imports` is pointed at.
+      guard let imports = screen?.externalImports, imports.lists(prompt.message) else {
+        return nil
+      }
+      return imports.isAllowPointed
+        ? [TerminalKeys.enter] : [TerminalKeys.downArrow, TerminalKeys.enter]
+    case (.disableImports, .inTerminal(let prompt)) where prompt.kind == .imports:
+      // `esc to disable`, whatever is pointed at — only while the screen shows this dialog.
+      guard screen?.externalImports?.lists(prompt.message) == true else { return nil }
+      return [TerminalKeys.escape]
     case (.chatAboutThis, .questions(let questions)):
       // The questions are declined at once, and the agent's turn goes on, its prompt back
       // (2.1.296): the message is typed there as any other, once nothing else is asked.

@@ -637,12 +637,15 @@ public actor TrackAgentActivity {
     return Self.startupKinds.contains(prompt.kind)
   }
 
-  private static let startupKinds: Set<AgentTerminalPrompt.Kind> = [.startup, .update, .trust]
+  private static let startupKinds: Set<AgentTerminalPrompt.Kind> = [
+    .startup, .update, .trust, .imports,
+  ]
 
-  /// The dialog a session's start waits on, read off its screen: one the keymap answers —
-  /// an update offered, a folder to trust — takes the place of the request that only guessed a dialog is there; the
-  /// prompt at rest says there is none, or none any more — a resumed session restores its
-  /// conversation, a dialog answered in the terminal goes.
+  /// The dialog a session's start waits on, read off its screen: one the keymap answers — an
+  /// update offered, a folder to trust, external imports to allow — takes the place of the
+  /// request that only guessed a dialog is there; the prompt at rest says there is none, or none
+  /// any more — a resumed session restores its conversation, a dialog answered in the terminal
+  /// goes.
   public func startupDialogOnScreen(_ text: String, isFor id: AgentRequestID) {
     guard var tracked = sessions[id.sessionID], let keymap = tracked.decoder?.answerKeymap,
       let index = tracked.state.requests.firstIndex(where: { $0.id == id }),
@@ -652,6 +655,12 @@ public actor TrackAgentActivity {
     let previous = tracked.state
     if let prompt = keymap.startupDialog(onScreen: text) {
       guard prompt != guessed else { return }
+      // The same imports wrapped another way by a pane resized: the same request.
+      if prompt.kind == .imports, guessed.kind == .imports,
+        AgentDialogScreen(screen: text)?.externalImports?.lists(guessed.message) == true
+      {
+        return
+      }
       tracked.state.requests[index].content = .inTerminal(prompt)
     } else if keymap.showsPromptAtRest(onScreen: text) {
       tracked.state.requests.remove(at: index)

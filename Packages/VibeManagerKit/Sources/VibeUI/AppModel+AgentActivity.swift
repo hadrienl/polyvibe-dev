@@ -85,9 +85,9 @@ extension AppModel {
   }
 
   /// A dialog of the start is guessed to wait: its screen says which, when it is one that can be
-  /// answered from here — Codex's update offered, Claude Code's folder to trust — or that there is
-  /// none, the prompt at rest. Read as the guess is made, then again while it waits: a dialog
-  /// drawn late is read, one answered in the terminal goes.
+  /// answered from here — Codex's update offered, Claude Code's folder to trust or external
+  /// imports to allow — or that there is none, the prompt at rest. Read as the guess is made,
+  /// then again while it waits: a dialog drawn late is read, one answered in the terminal goes.
   private func readStartupDialog(of state: AgentActivityState, previous: AgentActivityState?) {
     func startup(_ state: AgentActivityState?) -> AgentRequestID? {
       guard let request = state?.requests.first, case .inTerminal(let prompt) = request.content,

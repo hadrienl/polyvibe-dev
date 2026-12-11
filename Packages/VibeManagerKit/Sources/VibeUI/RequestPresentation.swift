@@ -116,6 +116,12 @@ public enum RequestPresentation {
         comment:
           "The title of a request of an agent: its CLI asks, as it starts, whether the folder it works in is to be trusted."
       )
+    case .imports:
+      return LocalizedStringResource(
+        "Allow external imports?", bundle: .module,
+        comment:
+          "The title of a request of an agent: its CLI asks, as it starts, whether the files its instructions import from outside the folder may be read."
+      )
     case .other:
       return LocalizedStringResource(
         "Waiting in the terminal", bundle: .module,
@@ -193,6 +199,7 @@ public enum RequestPresentation {
       case .startup: return "power"
       case .update: return "arrow.down.circle"
       case .trust: return "folder.badge.questionmark"
+      case .imports: return "doc.badge.arrow.up"
       case .other: return "terminal"
       }
     }

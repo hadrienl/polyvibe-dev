@@ -167,11 +167,12 @@ public enum AgentActivityMachine {
       // and no hook will say so — or, for an update offered, the digit of one of its options.
       if !next.isStructured {
         if case .inTerminal(let prompt) = next.requests.first?.content,
-          [.startup, .update, .trust].contains(prompt.kind),
+          [.startup, .update, .trust, .imports].contains(prompt.kind),
           bytes == [0x0D] || interruptKeys.contains(bytes)
             || (prompt.kind == .update && Self.updateOptionKeys.contains(bytes))
         {
           next.settleFirstRequest(isKnownAnswered: true)
+          next.awaitNextStartupDialog(after: prompt, context: context)
         }
         break
       }
@@ -186,7 +187,8 @@ public enum AgentActivityMachine {
       // whose letters answer nothing: only Return or Escape ends it.
       if case .inTerminal(let prompt) = next.requests.first?.content {
         let ends =
-          [.form, .question, .plan, .account, .startup, .update, .trust].contains(prompt.kind)
+          [.form, .question, .plan, .account, .startup, .update, .trust, .imports].contains(
+            prompt.kind)
           ? bytes == [0x0D] : context.approvalAnswerKeys.contains(bytes)
         if ends || interruptKeys.contains(bytes) {
           next.settleFirstRequest(isKnownAnswered: true)
@@ -213,6 +215,9 @@ public enum AgentActivityMachine {
       next.drawnBeforeReport = nil
       next.settleFirstRequest(isKnownAnswered: true)
       if case .elicitation = first.content { next.resultsOwed += 1 }
+      if case .inTerminal(let prompt) = first.content {
+        next.awaitNextStartupDialog(after: prompt, context: context)
+      }
 
     case .tick:
       if case .unconfirmed(let since) = next.source,
@@ -249,7 +254,7 @@ public enum AgentActivityMachine {
     // Anything the hooks say proves they are wired, even when their `SessionStart` came late —
     // after the fallback already took over. Whatever start held them back is behind the agent.
     next.source = .structured
-    next.dropAnnouncedRequests { [.startup, .update, .trust].contains($0.kind) }
+    next.dropAnnouncedRequests { [.startup, .update, .trust, .imports].contains($0.kind) }
     next.lastOutputAt = nil
     // A tool that ran, a new turn, its end: the dialog drawn before its report, if any, is gone.
     switch signal {
@@ -625,6 +630,18 @@ extension AgentActivityState {
     } else {
       requests.append(request)
     }
+  }
+
+  /// A dialog of the start read off the screen was answered, the hooks still silent: another may
+  /// follow it — Claude Code asks about the external imports once the folder is trusted — and
+  /// nothing will say so. The guess of a start is made again, should they stay silent. Not after
+  /// a guess no screen confirmed: hooks that never speak would be guessed at for ever.
+  mutating func awaitNextStartupDialog(
+    after prompt: AgentTerminalPrompt, context: AgentActivityContext
+  ) {
+    guard !isStructured, requests.isEmpty, [.update, .trust, .imports].contains(prompt.kind)
+    else { return }
+    source = .unconfirmed(since: context.now)
   }
 
   /// The requests that hold the agent: an asynchronous question waits behind them, and says
