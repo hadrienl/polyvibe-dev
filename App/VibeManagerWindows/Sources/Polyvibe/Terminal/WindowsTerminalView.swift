@@ -316,7 +316,7 @@
     /// What a row shows, in the view's units: the elements its canvas is changed to.
     struct RowPlan: Equatable {
       var backgrounds: [Bar] = []
-      var texts: [TextPiece] = []
+      var texts: [TerminalRowLayout.TextBlock] = []
       var lines: [Bar] = []
     }
 
@@ -329,22 +329,6 @@
       var color: TerminalRGB
     }
 
-    /// A text block: plain ASCII side by side, spaced to the cell's pitch, its styles as runs of
-    /// text; or another glyph, centred in its cells.
-    struct TextPiece: Equatable {
-      var column: Int
-      /// The cells a glyph is centred in; `nil` for plain ASCII.
-      var centredIn: Int?
-      var spans: [Span]
-    }
-
-    struct Span: Equatable {
-      var text: String
-      var color: TerminalRGB
-      var bold: Bool
-      var italic: Bool
-    }
-
     /// Each row of the frame on a row of the canvas: one that showed it already, where it was or
     /// elsewhere — the screen scrolled —, or else one whose elements are changed to it.
     private func place(_ rows: [[TerminalRun]]) {
@@ -353,40 +337,15 @@
         canvas.children.append(view.canvas)
         rowViews.append(view)
       }
-      var placed = [RowView?](repeating: nil, count: rows.count)
-      var free: [RowView] = []
-      for (index, view) in rowViews.enumerated() {
-        if index < rows.count, !view.isHidden, view.runs == rows[index] {
-          placed[index] = view
-        } else {
-          free.append(view)
-        }
-      }
-      // Rows that moved: the screen scrolled, or a program redrew it elsewhere.
-      var showing: [[TerminalRun]: [Int]] = [:]
-      for (index, view) in free.enumerated() {
-        if let runs = view.runs { showing[runs, default: []].append(index) }
-      }
-      var taken = Set<Int>()
-      for index in rows.indices where placed[index] == nil {
-        guard var candidates = showing[rows[index]], let found = candidates.popLast() else {
-          continue
-        }
-        showing[rows[index]] = candidates
-        placed[index] = free[found]
-        taken.insert(found)
-        counters.rowsMoved += 1
-      }
-      var others = free.indices.filter { !taken.contains($0) }.map { free[$0] }
-      for index in rows.indices where placed[index] == nil {
-        // There are enough: as many rows of the canvas as of the screen, at least.
-        let view = others.removeLast()
-        show(rows[index], on: view)
-        placed[index] = view
-      }
+      let assignment = TerminalRowLayout.assign(rows, to: rowViews.map(\.runs))
       var ordered: [RowView] = []
-      for (index, view) in placed.enumerated() {
-        guard let view else { continue }
+      for (index, place) in assignment.rows.enumerated() {
+        let view = rowViews[place.slot]
+        if !place.isShown {
+          show(rows[index], on: view)
+        } else if place.slot != index {
+          counters.rowsMoved += 1
+        }
         if view.isHidden {
           view.isHidden = false
           view.canvas.visibility = .visible
@@ -399,6 +358,7 @@
         ordered.append(view)
       }
       // Rows past the screen's, after the cell grew or the view shrank: hidden, kept for later.
+      let others = assignment.unused.map { rowViews[$0] }
       for view in others where !view.isHidden {
         view.isHidden = true
         view.canvas.visibility = .collapsed
@@ -464,8 +424,8 @@
     }
 
     private func update(
-      _ text: inout (block: WinUI.TextBlock, spans: [WinUI.Run]), to piece: TextPiece,
-      from old: TextPiece?
+      _ text: inout (block: WinUI.TextBlock, spans: [WinUI.Run]),
+      to piece: TerminalRowLayout.TextBlock, from old: TerminalRowLayout.TextBlock?
     ) {
       let block = text.block
       if old == nil { block.visibility = .visible }
@@ -496,7 +456,9 @@
       }
     }
 
-    private func update(_ run: WinUI.Run, to span: Span, from old: Span?) {
+    private func update(
+      _ run: WinUI.Run, to span: TerminalRowLayout.Span, from old: TerminalRowLayout.Span?
+    ) {
       if old?.text != span.text { run.text = span.text }
       if old?.color != span.color { run.foreground = brush(span.color) }
       if old?.bold != span.bold {
@@ -505,64 +467,23 @@
       if old?.italic != span.italic { run.fontStyle = span.italic ? .italic : .normal }
     }
 
-    /// What a row of runs shows: plain ASCII, across runs and blank cells, in one text block until
-    /// another glyph.
+    /// What a row of runs shows: backgrounds, text in as few blocks as keep the grid
+    /// (`TerminalRowLayout`), box characters and lines.
     private func plan(for runs: [TerminalRun]) -> RowPlan {
       var plan = RowPlan()
-      var stretch: TextPiece?
-      var stretchEnd = 0
-      func endStretch() {
-        // Spaces alone show nothing.
-        if let piece = stretch, piece.spans.contains(where: { $0.text.contains { $0 != " " } }) {
-          plan.texts.append(piece)
-        }
-        stretch = nil
-      }
       for run in runs {
         let left = Double(run.column) * cellWidth
         let width = Double(run.width) * cellWidth
-        let style = run.style
-        if let background = style.background {
+        if let background = run.style.background {
           plan.backgrounds.append(
             Bar(left: left, top: 0, width: width, height: cellHeight, color: background))
         }
-        let span = Span(text: "", color: style.foreground, bold: style.bold, italic: style.italic)
         for glyph in run.glyphs {
-          if Self.isPlainASCII(glyph) {
-            if var piece = stretch, glyph.column >= stretchEnd {
-              // Blank cells between, which have no glyph: spaces, the block goes on.
-              piece.spans[piece.spans.count - 1].text += String(
-                repeating: " ", count: glyph.column - stretchEnd)
-              if var last = piece.spans.last, last.color == span.color, last.bold == span.bold,
-                last.italic == span.italic
-              {
-                last.text += glyph.text
-                piece.spans[piece.spans.count - 1] = last
-              } else {
-                var next = span
-                next.text = glyph.text
-                piece.spans.append(next)
-              }
-              stretch = piece
-            } else {
-              endStretch()
-              var first = span
-              first.text = glyph.text
-              stretch = TextPiece(column: glyph.column, centredIn: nil, spans: [first])
-            }
-            stretchEnd = glyph.column + 1
-            continue
-          }
-          endStretch()
-          if boxBars(glyph, color: style.foreground, into: &plan.lines) { continue }
-          guard glyph.text != " " else { continue }
-          var only = span
-          only.text = glyph.text
-          plan.texts.append(TextPiece(column: glyph.column, centredIn: glyph.width, spans: [only]))
+          boxBars(glyph, color: run.style.foreground, into: &plan.lines)
         }
         lineBars(of: run, left: left, width: width, into: &plan.lines)
       }
-      endStretch()
+      plan.texts = TerminalRowLayout.textBlocks(of: runs)
       return plan
     }
 
@@ -586,9 +507,8 @@
     }
 
     /// Lines and blocks as rectangles of the cell, so that they meet from one row to the next.
-    private func boxBars(_ glyph: TerminalGlyph, color: TerminalRGB, into bars: inout [Bar]) -> Bool
-    {
-      guard let shape = TerminalBoxDrawing.shape(of: glyph) else { return false }
+    private func boxBars(_ glyph: TerminalGlyph, color: TerminalRGB, into bars: inout [Bar]) {
+      guard let shape = TerminalBoxDrawing.shape(of: glyph) else { return }
       let left = Double(glyph.column) * cellWidth
       func bar(_ x: Double, _ y: Double, _ width: Double, _ height: Double) {
         bars.append(Bar(left: x, top: y, width: width, height: height, color: color))
@@ -620,7 +540,6 @@
           bar(middleX, middleY, t, cellHeight - middleY)
         }
       }
-      return true
     }
 
     private func lineBars(of run: TerminalRun, left: Double, width: Double, into bars: inout [Bar])
@@ -729,13 +648,6 @@
         UWP.Color(a: 255, r: color.red, g: color.green, b: color.blue))
       brushes[color] = brush
       return brush
-    }
-
-    private static func isPlainASCII(_ glyph: TerminalGlyph) -> Bool {
-      guard glyph.width == 1, glyph.text.utf8.count == 1, let byte = glyph.text.utf8.first else {
-        return false
-      }
-      return byte >= 0x20 && byte < 0x7F
     }
 
     // MARK: - Events
