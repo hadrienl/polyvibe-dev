@@ -226,6 +226,14 @@ static UINT32 previous_boundary(const PolyvibeUIAText *text, UINT32 position, Un
   return previous;
 }
 
+// Whether a unit, empty, starts at the text's very end: the line after a last newline — the
+// cursor's, as `TerminalAccessibleText` keeps it, after a program's output.
+static int starts_at_end(const PolyvibeUIAText *text, Unit unit) {
+  Unit kind = effective(unit);
+  if (kind != UNIT_LINE && kind != UNIT_WORD) return 0;
+  return text->length > 0 && text->units[text->length - 1] == L'\n';
+}
+
 // MARK: - Ranges
 
 typedef struct {
@@ -251,6 +259,7 @@ static TextRange *range_new(PolyvibeUIAText *text, UINT32 start, UINT32 end) {
 }
 
 // The range's ends within the text as it is now: it may have shrunk since the range was made.
+// Ranges are written under the text's lock held exclusively: UI Automation calls from its threads.
 static void clamp(Range *range) {
   UINT32 length = range->text->length;
   if (range->end > length) range->end = length;
@@ -320,9 +329,9 @@ static HRESULT STDMETHODCALLTYPE range_trust(TextRange *this, TrustLevel *level)
 static HRESULT STDMETHODCALLTYPE range_clone(TextRange *this, TextRange **result) {
   if (result == NULL) return E_POINTER;
   Range *range = (Range *)this;
-  AcquireSRWLockShared(&range->text->lock);
+  AcquireSRWLockExclusive(&range->text->lock);
   *result = range_new(range->text, range->start, range->end);
-  ReleaseSRWLockShared(&range->text->lock);
+  ReleaseSRWLockExclusive(&range->text->lock);
   return *result == NULL ? E_OUTOFMEMORY : S_OK;
 }
 
@@ -331,8 +340,10 @@ static HRESULT STDMETHODCALLTYPE range_compare(TextRange *this, TextRange *other
   Range *range = (Range *)this;
   Range *target = as_range(other);
   if (target == NULL) return E_INVALIDARG;
+  AcquireSRWLockExclusive(&range->text->lock);
   *result = target->text == range->text && target->start == range->start &&
             target->end == range->end;
+  ReleaseSRWLockExclusive(&range->text->lock);
   return S_OK;
 }
 
@@ -357,31 +368,34 @@ static HRESULT STDMETHODCALLTYPE range_compare_endpoints(TextRange *this, Endpoi
   Range *range = (Range *)this;
   Range *target = as_range(other);
   if (target == NULL || target->text != range->text) return E_INVALIDARG;
-  AcquireSRWLockShared(&range->text->lock);
+  AcquireSRWLockExclusive(&range->text->lock);
   clamp(range);
   clamp(target);
   *result = (INT32)endpoint_of(range, endpoint) - (INT32)endpoint_of(target, target_endpoint);
-  ReleaseSRWLockShared(&range->text->lock);
+  ReleaseSRWLockExclusive(&range->text->lock);
   return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE range_expand(TextRange *this, Unit unit) {
   Range *range = (Range *)this;
   PolyvibeUIAText *text = range->text;
-  AcquireSRWLockShared(&text->lock);
+  AcquireSRWLockExclusive(&text->lock);
   clamp(range);
   if (effective(unit) == UNIT_DOCUMENT) {
     range->start = 0;
     range->end = text->length;
   } else {
     UINT32 start = range->start;
-    // At the very end, the last unit: a caret after the last line reads that line.
-    if (start == text->length && start > 0) start = previous_boundary(text, start, unit);
+    // At the very end, the last unit: a caret after the last line reads that line — unless the
+    // text ends with a newline, after which the cursor's line is empty, as the Mac reads it.
+    if (start == text->length && start > 0 && !starts_at_end(text, unit)) {
+      start = previous_boundary(text, start, unit);
+    }
     if (!is_boundary(text, start, unit)) start = previous_boundary(text, start, unit);
     range->start = start;
     range->end = next_boundary(text, start, unit);
   }
-  ReleaseSRWLockShared(&text->lock);
+  ReleaseSRWLockExclusive(&text->lock);
   return S_OK;
 }
 
@@ -404,7 +418,7 @@ static HRESULT STDMETHODCALLTYPE range_find_text(TextRange *this, HSTRING needle
   UINT32 count = 0;
   const WCHAR *wanted = WindowsGetStringRawBuffer(needle, &count);
   if (count == 0) return S_OK;
-  AcquireSRWLockShared(&text->lock);
+  AcquireSRWLockExclusive(&text->lock);
   clamp(range);
   if (range->end - range->start >= count) {
     UINT32 last = range->end - count;
@@ -421,7 +435,7 @@ static HRESULT STDMETHODCALLTYPE range_find_text(TextRange *this, HSTRING needle
       }
     }
   }
-  ReleaseSRWLockShared(&text->lock);
+  ReleaseSRWLockExclusive(&text->lock);
   return S_OK;
 }
 
@@ -443,22 +457,27 @@ static HRESULT STDMETHODCALLTYPE range_rectangles(TextRange *this, UINT32 *count
 static HRESULT STDMETHODCALLTYPE range_element(TextRange *this, Element **result) {
   if (result == NULL) return E_POINTER;
   PolyvibeUIAText *text = ((Range *)this)->text;
-  AcquireSRWLockShared(&text->lock);
+  AcquireSRWLockExclusive(&text->lock);
   *result = text->element;
   if (*result != NULL) (*result)->lpVtbl->AddRef(*result);
-  ReleaseSRWLockShared(&text->lock);
+  ReleaseSRWLockExclusive(&text->lock);
   return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE range_text(TextRange *this, INT32 max_length, HSTRING *result) {
   if (result == NULL) return E_POINTER;
+  if (max_length < -1) return E_INVALIDARG;
   Range *range = (Range *)this;
-  AcquireSRWLockShared(&range->text->lock);
+  AcquireSRWLockExclusive(&range->text->lock);
   clamp(range);
   UINT32 length = range->end - range->start;
-  if (max_length >= 0 && (UINT32)max_length < length) length = (UINT32)max_length;
+  if (max_length >= 0 && (UINT32)max_length < length) {
+    length = (UINT32)max_length;
+    // Not half a surrogate pair.
+    if (length > 0 && is_low_surrogate(range->text->units[range->start + length])) length--;
+  }
   HRESULT hr = WindowsCreateString(range->text->units + range->start, length, result);
-  ReleaseSRWLockShared(&range->text->lock);
+  ReleaseSRWLockExclusive(&range->text->lock);
   return hr;
 }
 
@@ -492,18 +511,20 @@ static HRESULT STDMETHODCALLTYPE range_move(TextRange *this, Unit unit, INT32 co
   if (result == NULL) return E_POINTER;
   Range *range = (Range *)this;
   PolyvibeUIAText *text = range->text;
-  AcquireSRWLockShared(&text->lock);
+  AcquireSRWLockExclusive(&text->lock);
   clamp(range);
   int degenerate = range->start == range->end;
   UINT32 position = range->start;
   if (!is_boundary(text, position, unit)) position = previous_boundary(text, position, unit);
   INT32 moved = 0;
   if (count > 0) {
-    // A unit starts before the text's end: the end itself is not one to move to, but for a
-    // degenerate range — a caret — after the last character.
+    // A unit starts before the text's end: the end itself is one to move to only when an empty
+    // line starts there (a last newline), or for a caret by character, after the last one.
+    int end_allowed =
+        starts_at_end(text, unit) || (degenerate && effective(unit) == UNIT_CHARACTER);
     while (moved < count) {
       UINT32 next = next_boundary(text, position, unit);
-      if (next == position || (next >= text->length && !degenerate)) break;
+      if (next == position || (next >= text->length && !end_allowed)) break;
       position = next;
       moved++;
       if (position >= text->length) break;
@@ -513,7 +534,7 @@ static HRESULT STDMETHODCALLTYPE range_move(TextRange *this, Unit unit, INT32 co
   }
   range->start = position;
   range->end = degenerate ? position : next_boundary(text, position, unit);
-  ReleaseSRWLockShared(&text->lock);
+  ReleaseSRWLockExclusive(&text->lock);
   *result = moved;
   return S_OK;
 }
@@ -523,12 +544,12 @@ static HRESULT STDMETHODCALLTYPE range_move_endpoint_by_unit(TextRange *this, En
                                                              INT32 *result) {
   if (result == NULL) return E_POINTER;
   Range *range = (Range *)this;
-  AcquireSRWLockShared(&range->text->lock);
+  AcquireSRWLockExclusive(&range->text->lock);
   clamp(range);
   UINT32 position = endpoint_of(range, endpoint);
   *result = move_position(range->text, &position, unit, count);
   set_endpoint(range, endpoint, position);
-  ReleaseSRWLockShared(&range->text->lock);
+  ReleaseSRWLockExclusive(&range->text->lock);
   return S_OK;
 }
 
@@ -538,11 +559,11 @@ static HRESULT STDMETHODCALLTYPE range_move_endpoint_by_range(TextRange *this, E
   Range *range = (Range *)this;
   Range *target = as_range(other);
   if (target == NULL || target->text != range->text) return E_INVALIDARG;
-  AcquireSRWLockShared(&range->text->lock);
+  AcquireSRWLockExclusive(&range->text->lock);
   clamp(target);
   set_endpoint(range, endpoint, endpoint_of(target, target_endpoint));
   clamp(range);
-  ReleaseSRWLockShared(&range->text->lock);
+  ReleaseSRWLockExclusive(&range->text->lock);
   return S_OK;
 }
 
@@ -784,6 +805,19 @@ int polyvibe_uia_is_text_provider(void *object) {
   IUnknown *unknown = (IUnknown *)object;
   void *provider = NULL;
   if (FAILED(unknown->lpVtbl->QueryInterface(unknown, &kTextProviderIID, &provider))) return 0;
+  // The range's IID too, on XAML's own document range.
+  TextRange *range = NULL;
+  void *asked = NULL;
+  int matches = 0;
+  if (SUCCEEDED(((TextProvider *)provider)->lpVtbl->get_DocumentRange(provider, &range)) &&
+      range != NULL) {
+    if (SUCCEEDED(((IUnknown *)range)->lpVtbl->QueryInterface((IUnknown *)range, &kTextRangeIID,
+                                                              &asked))) {
+      ((IUnknown *)asked)->lpVtbl->Release((IUnknown *)asked);
+      matches = 1;
+    }
+    range->lpVtbl->Release(range);
+  }
   ((IUnknown *)provider)->lpVtbl->Release((IUnknown *)provider);
-  return 1;
+  return matches;
 }

@@ -130,7 +130,10 @@ function Test-Run([string] $Name, [scriptblock[]] $Checks) {
   $screen = $m.screen -join "`n"
   $m | Select-Object * -ExcludeProperty screen | ConvertTo-Json -Compress
   foreach ($check in $Checks) {
-    if (-not (& $check)) {
+    # A check that throws (a measure missing) fails as the others do, without stopping the step.
+    $passed = $false
+    try { $passed = [bool](& $check) } catch { "${Name}: $($_.Exception.Message)" }
+    if (-not $passed) {
       "::error title=Terminal (#503)::${Name}: $check"
       $script:failed = $true
     }
@@ -192,9 +195,9 @@ if (Invoke-Run 'windows-uia' $late 40) {
     { $m.uiaTextPattern -eq $true },
     { $m.uiaStatus -eq 0 },
     { ($m.uiaDocumentLastLines -join "`n").Contains('POLYVIBE-A11Y-LATE') },
-    # Read as soon as the end marker shows: the caret is on its line, the prompt not yet drawn.
-    { $m.uiaCaretLine.Trim() -ne '' -and $m.uiaCaretLine.Trim() -eq @($m.uiaDocumentLastLines)[-1].Trim() },
-    { $m.uiaAnnouncements -gt 0 },
+    # The caret's line read through the pattern is the one the Mac's text has at the cursor.
+    { $null -ne $m.uiaExpectedCaretLine -and "$($m.uiaCaretLine)".TrimEnd("`r", "`n") -eq "$($m.uiaExpectedCaretLine)" },
+    { (@($m.uiaLastAnnouncements) -join "`n").Contains('POLYVIBE-A11Y-LATE') },
     { $m.uiaTextProviderIIDMatchesXAML -eq $true }
   )
 }

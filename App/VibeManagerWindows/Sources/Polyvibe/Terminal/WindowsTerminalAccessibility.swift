@@ -185,8 +185,14 @@
     /// When a key was typed last: a single character told just after is its echo, which Narrator
     /// already speaks as the key.
     var lastKey: ContinuousClock.Instant?
-    /// Announcements made, for the proof's measures.
+    /// Keys typed since the text was last given: what they echo is not announced.
+    var keysSinceUpdate = 0
+    /// Whether the text read is the first, when the peer is made: what was there already is not
+    /// news, and is not announced.
+    private var isFirstReading = false
+    /// Announcements made, and the last few, for the proof's measures.
     private(set) var announcements = 0
+    private(set) var lastAnnouncements: [String] = []
 
     init(screen: TerminalScreen) {
       mirror = TerminalAccessibleMirror(screen: screen)
@@ -203,7 +209,9 @@
       let peer = TerminalAutomationPeer(standard: standard)
       uiaLog("uia: terminal's peer made")
       self.peer = peer
+      isFirstReading = true
       mirror.refresh()
+      isFirstReading = false
       uiaLog("uia: text read")
       return peer
     }
@@ -217,6 +225,9 @@
     func refresh() {
       mirror.refresh()
     }
+
+    /// The text last read, for the proof.
+    var current: TerminalAccessibleText? { mirror.current }
 
     private func updated(_ edits: [TerminalTextEdit]) {
       guard let peer, let current = mirror.current else { return }
@@ -232,15 +243,28 @@
       try? peer.raiseAutomationEvent(.textPatternOnTextChanged)
       try? peer.raiseAutomationEvent(.textPatternOnTextSelectionChanged)
       uiaLog("uia: text events raised")
-      // What was written, announced as Windows Terminal announces a program's output.
+      // What was written, announced as Windows Terminal announces a program's output — not the
+      // text already there when the peer is made, nor the echo of keys just typed, which
+      // Narrator speaks as the keys.
+      let typed = keysSinceUpdate
+      keysSinceUpdate = 0
+      guard !isFirstReading else { return }
       var written = edits.map(\.inserted).joined()
       written = written.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !written.isEmpty else { return }
-      if written.count <= 1, let lastKey, (ContinuousClock.now - lastKey).seconds < 0.5 { return }
+      if written.count <= max(1, typed), let lastKey, (ContinuousClock.now - lastKey).seconds < 0.5 {
+        return
+      }
       if written.count > 2000 { written = String(written.suffix(2000)) }
-      try? peer.raiseNotificationEvent(
-        .actionCompleted, .importantAll, written, "PolyvibeTerminalOutput")
+      do {
+        try peer.raiseNotificationEvent(
+          .actionCompleted, .importantAll, written, "PolyvibeTerminalOutput")
+      } catch {
+        uiaLog("uia: announcement refused: \(error)")
+        return
+      }
       announcements += 1
+      lastAnnouncements = Array((lastAnnouncements + [written]).suffix(4))
     }
   }
 
@@ -285,8 +309,19 @@
             !$0.trimmingCharacters(in: .whitespaces).isEmpty
           }.suffix(8))
         result["uiaCaretLine"] = string(line, lineLength)
+        // The caret's line as the Mac's `TerminalAccessibleText` has it: from the newline before
+        // the cursor to the one after — empty after a last newline.
+        if let current = accessibility.current {
+          let units = Array(current.string.utf16)
+          let caret = min(max(0, current.insertionPoint), units.count)
+          let newline = UInt16(UInt8(ascii: "\n"))
+          let start = units[..<caret].lastIndex(of: newline).map { $0 + 1 } ?? 0
+          let end = units[caret...].firstIndex(of: newline) ?? units.count
+          result["uiaExpectedCaretLine"] = String(decoding: units[start..<end], as: UTF16.self)
+        }
       }
       result["uiaAnnouncements"] = accessibility.announcements
+      result["uiaLastAnnouncements"] = accessibility.lastAnnouncements
       uiaLog("probe: a text block's pattern asked")
       // XAML's own text pattern, a text block's, for its IID: out of the tree, then selectable,
       // then in the tree, the first that gives one.

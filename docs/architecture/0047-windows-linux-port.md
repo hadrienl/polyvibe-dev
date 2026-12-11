@@ -1477,13 +1477,15 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
 - **Changes:** `TerminalAccessibleMirror`, as on Linux, once a client made the peer: the text
   given to the pattern, `TextPatternOnTextChanged` and `…TextSelectionChanged` raised, and what a
   program wrote announced with `RaiseNotificationEvent` as Windows Terminal announces its output —
-  but a single character just after a key, its echo, which Narrator speaks as the key.
+  but the text already there when the peer is made (a first look is not news), and the echo of
+  the keys just typed, which Narrator speaks as the keys. Ranges are written under the text's
+  lock held exclusively.
 - **What CI shows** (`interface-proof.yml`, step « Terminal »): run `windows-uia`, in the process,
   the text pattern asked of the peer through XAML and read through its COM interfaces, the
-  document and the caret's line, while the shell writes a line; the announcements counted; the
-  IID answered by a text block's pattern (out of the tree, selectable, then in the tree: the first
-  that gives one). The text is read as soon as the end marker shows, so the caret's line is the
-  marker's, the document's last. Run `windows-uia-client`, a client of UI Automation
+  document and the caret's line — which must be the line the Mac's text has at the cursor, empty
+  after a last newline —, while the shell writes a line, which must be announced; the IIDs of
+  the pattern and of its ranges answered by a text block's (out of the tree, selectable, then in
+  the tree: the first that gives one). Run `windows-uia-client`, a client of UI Automation
   outside the process asking only for the element with the keyboard and its text pattern, as
   Narrator first does, reported as a warning whatever happens (#787, #756).
 - **Not verified:** Narrator itself; a client outside the process reading the text, as long as

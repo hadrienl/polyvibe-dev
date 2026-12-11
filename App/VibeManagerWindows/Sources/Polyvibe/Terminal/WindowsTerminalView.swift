@@ -574,6 +574,7 @@
       let isRepeat = !pressedKeys.insert(virtualKey).inserted || status.wasKeyDown
       blink.restart()
       accessibility.lastKey = .now
+      accessibility.keysSinceUpdate += 1
       pendingKey = nil
       swallowsCharacter = false
 
