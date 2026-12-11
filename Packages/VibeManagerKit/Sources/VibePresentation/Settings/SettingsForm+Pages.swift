@@ -1,0 +1,1069 @@
+import Foundation
+import VibeApplication
+import VibeDomain
+
+/// The pages of the settings window of Windows and Linux (#499), as sections of rows: what the
+/// Mac's pages set, through the same models and the same calls, without the Mac's views.
+///
+/// What only the Mac has is not offered — Full Disk Access, the Dock, macOS's own settings —, nor
+/// what a part of the window not ported yet would show; ADR 0047, "Settings (#499)", lists both.
+/// Nothing here names a system: a sentence of the Mac's that says "this Mac" is said here with
+/// "this computer".
+@MainActor
+public enum SettingsForm {
+  public static var windowTitle: SettingsText {
+    .localized(LocalizedStringResource("Settings", bundle: .module))
+  }
+
+  public static var cancelTitle: SettingsText {
+    .localized(LocalizedStringResource("Cancel", bundle: .module))
+  }
+
+  /// The sections of `page`, read now from `model`. Read again whenever the model changes.
+  public static func sections(
+    of page: SettingsPage, model: AppModel, scope: SettingsWindowScope = .desktop
+  ) -> [SettingsFormSection] {
+    switch page {
+    case .general: general(model)
+    case .conversation: conversation(model.conversations)
+    case .sessionAppearance: badges(model.appearancePalette)
+    case .agent(let id): agent(id, model: model)
+    case .coordination: coordination(model.coordination)
+    case .templates: templates(model.templates)
+    case .worktrees: worktrees(model)
+    case .privacy: privacy(model, scope: scope)
+    default: []
+    }
+  }
+
+  private static func text(_ resource: LocalizedStringResource) -> SettingsText {
+    .localized(resource)
+  }
+
+  // MARK: - General
+
+  private static func general(_ model: AppModel) -> [SettingsFormSection] {
+    let conversations = model.conversations
+    var sections = [
+      SettingsFormSection(
+        id: "sessions",
+        title: text(
+          LocalizedStringResource(
+            "Sessions", bundle: .module, comment: "A section of the Settings window.")),
+        rows: [
+          SettingsRow(
+            id: "open-sessions-in",
+            title: text(LocalizedStringResource("Open sessions in", bundle: .module)),
+            detail: text(
+              LocalizedStringResource(
+                "Each session can then be switched, and keeps its choice.", bundle: .module,
+                comment:
+                  "Under the setting that opens new sessions on their conversation or their terminal."
+              )),
+            control: .choice(
+              selection: conversations.appearance.defaultPresentation.rawValue,
+              options: [
+                SettingsOption(
+                  id: SessionPresentation.conversation.rawValue,
+                  title: text(LocalizedStringResource("Conversation", bundle: .module))),
+                SettingsOption(
+                  id: SessionPresentation.terminal.rawValue,
+                  title: text(LocalizedStringResource("Terminal", bundle: .module))),
+              ],
+              set: { id in
+                guard let presentation = SessionPresentation(rawValue: id) else { return }
+                conversations.appearance.defaultPresentation = presentation
+              })),
+          SettingsRow(
+            id: "confirm-stopping",
+            title: text(
+              LocalizedStringResource(
+                "Ask before closing or archiving a session where work is running",
+                bundle: .module)),
+            control: .toggle(
+              isOn: model.confirmsStoppingRunningAgent,
+              set: { model.confirmsStoppingRunningAgent = $0 })),
+          SettingsRow(
+            id: "set-aside-close",
+            title: text(
+              LocalizedStringResource(
+                "When a running session moves to To Do or Waiting", bundle: .module)),
+            detail: text(
+              LocalizedStringResource("Moving a session to Done always closes it.", bundle: .module)
+            ),
+            control: .choice(
+              selection: model.setAsideClose.rawValue,
+              options: [
+                SettingsOption(id: SetAsideClose.ask.rawValue, title: ask),
+                SettingsOption(
+                  id: SetAsideClose.close.rawValue,
+                  title: text(
+                    LocalizedStringResource(
+                      "Close it", bundle: .module,
+                      comment: "What to do when a running session moves to To Do or Waiting."))),
+                SettingsOption(
+                  id: SetAsideClose.keepOpen.rawValue,
+                  title: text(
+                    LocalizedStringResource(
+                      "Keep it open", bundle: .module,
+                      comment: "What to do when a running session moves to To Do or Waiting."))),
+              ],
+              set: { id in
+                guard let close = SetAsideClose(rawValue: id) else { return }
+                model.setAsideClose = close
+              })),
+          SettingsRow(
+            id: "quit-behavior",
+            title: text(
+              LocalizedStringResource("When quitting with agents running", bundle: .module)),
+            detail: text(
+              LocalizedStringResource(
+                """
+                Agents kept running go on working in the background, and are back on screen as \
+                they are the next time Polyvibe is opened. A restart of the computer stops them.
+                """,
+                bundle: .module, comment: "Under the setting of what quitting does to agents.")),
+            control: .choice(
+              // Until the desktop quit question is ported (#493), its default `.ask`
+              // leaves agents running. Offer only the two answers the shell can execute.
+              selection: (model.quitBehavior == .ask
+                ? QuitBehavior.keepRunning : model.quitBehavior).rawValue,
+              options: [
+                SettingsOption(
+                  id: QuitBehavior.keepRunning.rawValue,
+                  title: text(
+                    LocalizedStringResource(
+                      "Keep them running", bundle: .module,
+                      comment: "What to do when quitting with agents running."))),
+                SettingsOption(
+                  id: QuitBehavior.stopAll.rawValue,
+                  title: text(
+                    LocalizedStringResource(
+                      "Stop them", bundle: .module,
+                      comment: "What to do when quitting with agents running."))),
+              ],
+              set: { id in
+                guard let behavior = QuitBehavior(rawValue: id) else { return }
+                model.quitBehavior = behavior
+              })),
+        ])
+    ]
+    if let terminals = model.terminals {
+      sections.append(
+        SettingsFormSection(
+          id: "side-terminals",
+          title: text(
+            LocalizedStringResource(
+              "Side Terminals", bundle: .module, comment: "A section of the Settings window.")),
+          rows: [
+            SettingsRow(
+              id: "keep-scrollback",
+              title: text(
+                LocalizedStringResource("Keep the history of side terminals", bundle: .module)),
+              detail: text(
+                LocalizedStringResource(
+                  """
+                  What each side terminal showed is written to disk, so that it is still there \
+                  when its session is reopened or Polyvibe relaunched. It stays on this computer, \
+                  readable by you alone. Turned off, the histories already kept are erased.
+                  """,
+                  bundle: .module,
+                  comment: "Under the setting that keeps what the side terminals showed.")),
+              control: .toggle(
+                isOn: terminals.keepsScrollback,
+                set: { keeps in Task { await terminals.setKeepsScrollback(keeps) } }))
+          ]))
+    }
+    if let usage = model.usage {
+      sections.append(quotas(usage))
+    }
+    return sections
+  }
+
+  private static var ask: SettingsText {
+    text(
+      LocalizedStringResource(
+        "Ask", bundle: .module, comment: "A setting's answer: the question is asked each time."))
+  }
+
+  private static func quotas(_ usage: UsageModel) -> SettingsFormSection {
+    let quotas = usage.quotas
+    var rows = [
+      SettingsRow(
+        id: "quota-display",
+        title: text(LocalizedStringResource("Show quotas as", bundle: .module)),
+        isEnabled: usage.isTrackingEnabled,
+        control: .choice(
+          selection: quotas.display.rawValue,
+          options: [
+            SettingsOption(
+              id: QuotaModel.Display.used.rawValue,
+              title: text(LocalizedStringResource("Used", bundle: .module))),
+            SettingsOption(
+              id: QuotaModel.Display.remaining.rawValue,
+              title: text(LocalizedStringResource("Left", bundle: .module))),
+          ],
+          set: { id in
+            guard let display = QuotaModel.Display(rawValue: id) else { return }
+            quotas.display = display
+          })),
+      SettingsRow(
+        id: "currency",
+        title: text(LocalizedStringResource("Currency of costs", bundle: .module)),
+        detail: text(
+          LocalizedStringResource(
+            "Prices are in US dollars, converted at the European Central Bank's reference rate, downloaded at most once a day.",
+            bundle: .module,
+            comment: "Under the currency of costs: where the rate comes from (#599).")),
+        isEnabled: usage.isTrackingEnabled,
+        control: .choice(
+          selection: usage.currencyCode,
+          options: CostCurrency.codes.map {
+            SettingsOption(id: $0, title: .verbatim(currencyName(of: $0, locale: .current)))
+          },
+          set: { usage.currencyCode = $0 })),
+    ]
+    if !usage.isTrackingEnabled {
+      rows.append(
+        SettingsRow(
+          id: "quota-tracking-off",
+          title: text(
+            LocalizedStringResource(
+              "Usage tracking is off: turn on Track agent usage in Privacy to see quotas and costs.",
+              bundle: .module,
+              comment: "Under the quota and currency settings while usage tracking is off (#599).")
+          ),
+          tone: .warning, control: .text))
+    }
+    return SettingsFormSection(
+      id: "quotas",
+      title: text(
+        LocalizedStringResource(
+          "Quotas and Costs", bundle: .module, comment: "A section of the Settings window.")),
+      rows: rows)
+  }
+
+  /// “Euro (EUR)”, as the Mac's settings name a currency.
+  package static func currencyName(of code: String, locale: Locale) -> String {
+    let name = locale.localizedString(forCurrencyCode: code) ?? code
+    return "\(name.prefix(1).uppercased() + name.dropFirst()) (\(code))"
+  }
+
+  // MARK: - Conversation
+
+  private static func conversation(_ conversations: ConversationWorkspace) -> [SettingsFormSection]
+  {
+    let appearance = conversations.appearance
+    let themes = conversations.themes.offered
+    func change(_ edit: @escaping @MainActor (inout ConversationAppearance) -> Void)
+      -> @MainActor () -> Void
+    {
+      { edit(&conversations.appearance) }
+    }
+    func toggle(
+      _ id: String, _ title: LocalizedStringResource,
+      _ keyPath: WritableKeyPath<ConversationAppearance, Bool>, isEnabled: Bool = true,
+      detail: LocalizedStringResource? = nil
+    ) -> SettingsRow {
+      SettingsRow(
+        id: id, title: text(title), detail: detail.map(text), isEnabled: isEnabled,
+        control: .toggle(
+          isOn: appearance[keyPath: keyPath],
+          set: { conversations.appearance[keyPath: keyPath] = $0 }))
+    }
+    func themeChoice(
+      _ id: String, _ title: LocalizedStringResource, selection: String, dark: Bool?,
+      set: @escaping @MainActor (String) -> Void
+    ) -> SettingsRow {
+      // The themes of the mode first, as the Mac's grid shows them; the one chosen is kept even
+      // when it is gone, so that the choice still reads.
+      let offered = themes.filter { dark == nil || $0.isDark == dark }
+      var options = offered.map { SettingsOption(id: $0.id, title: themeName($0)) }
+      if !options.contains(where: { $0.id == selection }) {
+        options.append(SettingsOption(id: selection, title: .verbatim(selection)))
+      }
+      return SettingsRow(
+        id: id, title: text(title),
+        control: .choice(selection: selection, options: options, set: set))
+    }
+    var themeRows = [
+      toggle(
+        "follow-mode",
+        LocalizedStringResource("Follow light and dark mode", bundle: .module),
+        \.followsSystemAppearance)
+    ]
+    if appearance.followsSystemAppearance {
+      themeRows.append(
+        themeChoice(
+          "light-theme",
+          LocalizedStringResource(
+            "Theme in light mode", bundle: .module,
+            comment: "Settings › Conversation: the theme used while the system is light."),
+          selection: appearance.lightTheme, dark: false,
+          set: { conversations.appearance.lightTheme = $0 }))
+      themeRows.append(
+        themeChoice(
+          "dark-theme",
+          LocalizedStringResource(
+            "Theme in dark mode", bundle: .module,
+            comment: "Settings › Conversation: the theme used while the system is dark."),
+          selection: appearance.darkTheme, dark: true,
+          set: { conversations.appearance.darkTheme = $0 }))
+    } else {
+      themeRows.append(
+        themeChoice(
+          "theme", LocalizedStringResource("Theme", bundle: .module),
+          selection: appearance.lightTheme, dark: nil,
+          set: { conversations.appearance.lightTheme = $0 }))
+    }
+    let accents = ConversationAppearance.Accent.allCases.filter {
+      $0 != .custom || appearance.accent == .custom
+    }
+    let display: [SettingsRow] = [
+      SettingsRow(
+        id: "accent", title: text(LocalizedStringResource("Accent colour", bundle: .module)),
+        control: .choice(
+          selection: appearance.accent.rawValue,
+          options: accents.map { SettingsOption(id: $0.rawValue, title: text(accentName($0))) },
+          set: { id in
+            guard let accent = ConversationAppearance.Accent(rawValue: id) else { return }
+            conversations.appearance.accent = accent
+          })),
+      SettingsRow(
+        id: "text-size", title: text(LocalizedStringResource("Text size", bundle: .module)),
+        detail: text(
+          LocalizedStringResource(
+            "Also sizes the terminals.", bundle: .module,
+            comment: "Under the text size setting: it also sizes the terminals.")),
+        control: .choice(
+          selection: appearance.textSize.rawValue,
+          options: [
+            SettingsOption(
+              id: ConversationAppearance.TextSize.small.rawValue,
+              title: text(LocalizedStringResource("Small", bundle: .module))),
+            SettingsOption(
+              id: ConversationAppearance.TextSize.medium.rawValue,
+              title: text(LocalizedStringResource("Medium", bundle: .module))),
+            SettingsOption(
+              id: ConversationAppearance.TextSize.large.rawValue,
+              title: text(LocalizedStringResource("Large", bundle: .module))),
+            SettingsOption(
+              id: ConversationAppearance.TextSize.extraLarge.rawValue,
+              title: text(LocalizedStringResource("Extra Large", bundle: .module))),
+          ],
+          set: { id in
+            guard let size = ConversationAppearance.TextSize(rawValue: id) else { return }
+            conversations.appearance.textSize = size
+          })),
+      SettingsRow(
+        id: "density", title: text(LocalizedStringResource("Density", bundle: .module)),
+        control: .choice(
+          selection: appearance.density.rawValue,
+          options: [
+            SettingsOption(
+              id: ConversationAppearance.Density.compact.rawValue,
+              title: text(LocalizedStringResource("Compact", bundle: .module))),
+            SettingsOption(
+              id: ConversationAppearance.Density.comfortable.rawValue,
+              title: text(LocalizedStringResource("Comfortable", bundle: .module))),
+          ],
+          set: { id in
+            guard let density = ConversationAppearance.Density(rawValue: id) else { return }
+            conversations.appearance.density = density
+          })),
+      SettingsRow(
+        id: "user-messages", title: text(LocalizedStringResource("Your messages", bundle: .module)),
+        control: .choice(
+          selection: appearance.userMessageStyle.rawValue,
+          options: [
+            SettingsOption(
+              id: ConversationAppearance.UserMessageStyle.bubbles.rawValue,
+              title: text(LocalizedStringResource("Bubbles", bundle: .module))),
+            SettingsOption(
+              id: ConversationAppearance.UserMessageStyle.lines.rawValue,
+              title: text(LocalizedStringResource("Lines", bundle: .module))),
+          ],
+          set: { id in
+            guard let style = ConversationAppearance.UserMessageStyle(rawValue: id) else { return }
+            conversations.appearance.userMessageStyle = style
+          })),
+      toggle(
+        "overview",
+        LocalizedStringResource("Show the overview beside the conversation", bundle: .module),
+        \.showsOverview,
+        detail: LocalizedStringResource(
+          "Bookmarks and key moments come with the overview. Hidden with it, they are kept, and come back with it.",
+          bundle: .module)),
+      toggle(
+        "compress-overview",
+        LocalizedStringResource(
+          "Give the latest messages more room in the overview", bundle: .module),
+        \.compressesOlderOverview, isEnabled: appearance.showsOverview),
+    ]
+    let details = [
+      toggle(
+        "group-calls",
+        LocalizedStringResource("Group consecutive calls of the same kind", bundle: .module),
+        \.groupsToolCalls),
+      toggle(
+        "expand-failures", LocalizedStringResource("Unfold a failed call", bundle: .module),
+        \.expandsFailures),
+      toggle(
+        "expand-edits", LocalizedStringResource("Unfold file edits", bundle: .module),
+        \.expandsEdits),
+      toggle(
+        "reasoning", LocalizedStringResource("Show reasoning rows", bundle: .module),
+        \.showsReasoning),
+      toggle(
+        "wrap-code", LocalizedStringResource("Wrap lines in code blocks", bundle: .module),
+        \.wrapsCode),
+      toggle(
+        "diff-line-numbers", LocalizedStringResource("Line numbers in diffs", bundle: .module),
+        \.showsDiffLineNumbers),
+    ]
+    return [
+      SettingsFormSection(
+        id: "theme", title: text(LocalizedStringResource("Theme", bundle: .module)),
+        rows: themeRows),
+      SettingsFormSection(
+        id: "display", title: text(LocalizedStringResource("Display", bundle: .module)),
+        rows: display),
+      SettingsFormSection(
+        id: "technical", title: text(LocalizedStringResource("Technical details", bundle: .module)),
+        rows: details),
+      SettingsFormSection(
+        id: "restore", title: nil,
+        rows: [
+          SettingsRow(
+            id: "restore-defaults",
+            title: text(LocalizedStringResource("Restore Defaults", bundle: .module)),
+            control: .text,
+            buttons: [
+              SettingsButton(
+                id: "restore-defaults",
+                title: text(LocalizedStringResource("Restore Defaults", bundle: .module)),
+                isEnabled: appearance != ConversationAppearance(),
+                perform: change { $0 = ConversationAppearance() })
+            ])
+        ]),
+    ]
+  }
+
+  /// A theme's name: the user's own for a theme of theirs, the shipped one's otherwise.
+  package static func themeName(_ theme: ConversationTheme) -> SettingsText {
+    if let name = theme.personalName { return .verbatim(name) }
+    return switch theme.id {
+    case "system-light": text(LocalizedStringResource("System Light", bundle: .module))
+    case "system-dark": text(LocalizedStringResource("System Dark", bundle: .module))
+    case "paper": text(LocalizedStringResource("Paper", bundle: .module))
+    case "night": text(LocalizedStringResource("Night", bundle: .module))
+    case "terminal":
+      text(
+        LocalizedStringResource(
+          "theme.terminal", defaultValue: "Terminal", bundle: .module,
+          comment: "The name of a theme that looks like a terminal."))
+    case "high-contrast", "high-contrast-dark":
+      text(LocalizedStringResource("High Contrast", bundle: .module))
+    default: .verbatim(theme.id)
+    }
+  }
+
+  package static func accentName(_ accent: ConversationAppearance.Accent)
+    -> LocalizedStringResource
+  {
+    switch accent {
+    case .theme: LocalizedStringResource("The theme's", bundle: .module)
+    case .blue: LocalizedStringResource("Blue", bundle: .module)
+    case .purple: LocalizedStringResource("Purple", bundle: .module)
+    case .pink: LocalizedStringResource("Pink", bundle: .module)
+    case .orange: LocalizedStringResource("Orange", bundle: .module)
+    case .green: LocalizedStringResource("Green", bundle: .module)
+    case .graphite: LocalizedStringResource("Graphite", bundle: .module)
+    case .custom: LocalizedStringResource("Custom colour", bundle: .module)
+    }
+  }
+
+  // MARK: - Badges
+
+  private static func badges(_ model: SessionAppearancePaletteModel) -> [SettingsFormSection] {
+    let palette = model.palette
+    let remove = text(LocalizedStringResource("Remove", bundle: .module))
+    let restore = text(LocalizedStringResource("Restore Defaults", bundle: .module))
+    let lost = text(
+      LocalizedStringResource("Your additions and your order are lost.", bundle: .module))
+    let symbols = palette.symbols.map { symbol in
+      SettingsRow(
+        id: "symbol-\(symbol)", title: .verbatim(symbol), control: .text,
+        buttons: [
+          SettingsButton(
+            id: "remove", title: remove, isEnabled: palette.canRemoveSymbol,
+            perform: { model.update { $0.removeSymbol(symbol) } })
+        ])
+    }
+    var colours = palette.swatches.map { swatch in
+      SettingsRow(
+        id: "swatch-\(swatch.hex)",
+        title: .verbatim(swatch.displayName.map { "\($0) · \(swatch.hex)" } ?? swatch.hex),
+        control: .swatch(hex: swatch.hex),
+        buttons: [
+          SettingsButton(
+            id: "remove", title: remove, isEnabled: palette.canRemoveSwatch,
+            perform: { model.update { $0.removeSwatch(swatch.hex) } })
+        ])
+    }
+    colours.append(
+      SettingsRow(
+        id: "add-swatch",
+        title: text(LocalizedStringResource("Add a Colour", bundle: .module)),
+        isEnabled: palette.canAddSwatch,
+        control: .entry(
+          placeholder: .verbatim("#5E5CE6"),
+          submit: text(LocalizedStringResource("Add a Colour", bundle: .module)),
+          perform: { typed in
+            guard let hex = SessionAppearancePalette.normalizedHex(typed),
+              SessionAppearancePalette.isLegible(hex), !model.palette.containsColor(hex)
+            else { return false }
+            var added = false
+            model.update { added = $0.addSwatch(SessionAppearancePalette.Swatch(hex: hex)) }
+            return added
+          })))
+    return [
+      SettingsFormSection(
+        id: "symbols",
+        title: text(
+          LocalizedStringResource(
+            "Symbols", bundle: .module, comment: "A section of the Badges settings.")),
+        rows: symbols
+          + [
+            SettingsRow(
+              id: "restore-symbols", title: restore, control: .text,
+              buttons: [
+                SettingsButton(
+                  id: "restore-symbols", title: restore,
+                  isEnabled: palette.symbols != SessionAppearancePalette.default.symbols,
+                  confirmation: SettingsConfirmation(
+                    title: text(
+                      LocalizedStringResource("Restore the shipped symbols?", bundle: .module)),
+                    message: lost, confirm: restore),
+                  perform: { model.update { $0.restoreDefaultSymbols() } })
+              ])
+          ],
+        footer: text(
+          LocalizedStringResource(
+            "Offered when a session or a template is given its appearance.", bundle: .module,
+            comment: "Under the symbols of the Badges settings."))),
+      SettingsFormSection(
+        id: "colours",
+        title: text(
+          LocalizedStringResource(
+            "Colours", bundle: .module, comment: "A section of the Badges settings.")),
+        rows: colours
+          + [
+            SettingsRow(
+              id: "restore-colours", title: restore, control: .text,
+              buttons: [
+                SettingsButton(
+                  id: "restore-colours", title: restore,
+                  isEnabled: palette.swatches != SessionAppearancePalette.default.swatches,
+                  confirmation: SettingsConfirmation(
+                    title: text(
+                      LocalizedStringResource("Restore the shipped colours?", bundle: .module)),
+                    message: lost, confirm: restore),
+                  perform: { model.update { $0.restoreDefaultSwatches() } })
+              ])
+          ],
+        footer: text(
+          LocalizedStringResource(
+            "The symbol is drawn in white: a colour is only accepted if it can be read on it.",
+            bundle: .module))),
+      SettingsFormSection(
+        id: "kept", title: nil,
+        rows: [
+          SettingsRow(
+            id: "kept",
+            title: text(
+              LocalizedStringResource(
+                "Sessions already made keep their symbol and colour, even one no longer in these lists.",
+                bundle: .module)),
+            control: .text)
+        ]),
+    ]
+  }
+
+  // MARK: - An agent
+
+  private static func agent(_ id: AgentProviderID, model: AppModel) -> [SettingsFormSection] {
+    guard let agent = model.settingsAgents.first(where: { $0.id == id }) else { return [] }
+    let diagnostic = model.agentDiagnostics.first { $0.providerID == id }
+    var identity = [
+      SettingsRow(
+        id: "status", title: .verbatim(agent.displayName),
+        detail: diagnostic.map {
+          $0.state == .notFound
+            ? text(LocalizedStringResource("Not found", bundle: .module))
+            : .verbatim($0.summary)
+        },
+        tone: diagnostic.map { $0.state == .available ? .success : .warning } ?? .normal,
+        control: .text,
+        buttons: [
+          SettingsButton(
+            id: "detect-again",
+            title: text(LocalizedStringResource("Detect Again", bundle: .module)),
+            isEnabled: !model.isRefreshingAgents,
+            perform: { Task { await model.refreshAgents(forceRefresh: true) } })
+        ])
+    ]
+    if let installation = diagnostic?.installation {
+      identity.append(
+        SettingsRow(
+          id: "location",
+          title: text(
+            LocalizedStringResource(
+              "Location", bundle: .module, comment: "Where an agent's command-line tool is.")),
+          control: .value(.verbatim(installation.executablePath))))
+      if let version = installation.version {
+        identity.append(
+          SettingsRow(
+            id: "version", title: text(LocalizedStringResource("Version", bundle: .module)),
+            control: .value(.verbatim(String(describing: version)))))
+      }
+    }
+    var sections = [SettingsFormSection(id: "identity", title: nil, rows: identity)]
+    let isCodex =
+      id.rawValue == "codex"
+      || model.agentAccounts?.accounts.contains(where: {
+        $0.providerID == id.rawValue && $0.harness == .codex
+      }) == true
+    if id.rawValue == "antigravity" || isCodex {
+      var rows = [approvalMode(of: id, model: model)]
+      if id.rawValue == "antigravity" {
+        rows.append(
+          SettingsRow(
+            id: "antigravity-automatic",
+            title: text(
+              LocalizedStringResource(
+                "Automatic mode requires a personal Antigravity account and the terminal sandbox.",
+                bundle: .module)),
+            control: .text))
+      }
+      sections.append(SettingsFormSection(id: "approval", title: nil, rows: rows))
+    }
+    if model.hookTrustingAgents.contains(where: { $0.id == id }) {
+      sections.append(
+        SettingsFormSection(
+          id: "activity",
+          title: text(
+            LocalizedStringResource(
+              "Activity", bundle: .module, comment: "A section of an agent's page of the Settings.")
+          ),
+          rows: [
+            SettingsRow(
+              id: "track-activity",
+              title: text(
+                LocalizedStringResource(
+                  "Track \(agent.displayName) activity", bundle: .module,
+                  comment: "A setting; the argument is the agent's name.")),
+              detail: text(
+                LocalizedStringResource(
+                  "Shows in the sidebar when it works, asks a question or has finished. Needs hooks \(agent.displayName) asks you to approve once.",
+                  bundle: .module,
+                  comment:
+                    "Under the setting that tracks an agent's activity; the argument is the agent's name."
+                )),
+              control: .toggle(
+                isOn: model.reportsActivity[id] ?? true,
+                set: { model.setReportsActivity($0, for: id) }))
+          ]))
+    }
+    if model.asides.isOffered(by: id) {
+      sections.append(
+        SettingsFormSection(
+          id: "aside",
+          title: text(
+            LocalizedStringResource(
+              "Aside", bundle: .module, comment: "A section of an agent's page of the Settings.")),
+          rows: [asideModel(of: id, model: model)]))
+    }
+    // Only an agent whose conversation is resumed: a restart that starts another one is not done
+    // behind the user's back (#409).
+    if agent.capabilities.supportsResume {
+      sections.append(
+        SettingsFormSection(
+          id: "updates",
+          title: text(
+            LocalizedStringResource(
+              "Updates", bundle: .module, comment: "A section of an agent's page of the Settings.")
+          ),
+          rows: [
+            SettingsRow(
+              id: "restart-after-update",
+              title: text(
+                LocalizedStringResource("Restart Sessions After an Update", bundle: .module)),
+              detail: text(
+                LocalizedStringResource(
+                  """
+                  When \(agent.displayName) is updated, its open sessions restart on the new \
+                  version as soon as they are done, their conversation resumed.
+                  """, bundle: .module, comment: "An agent's name.")),
+              control: .toggle(
+                isOn: model.restartsAutomaticallyOnUpdate(id),
+                set: { model.setRestartsAutomaticallyOnUpdate($0, for: id) }))
+          ]))
+    }
+    return sections
+  }
+
+  private static func approvalMode(of id: AgentProviderID, model: AppModel) -> SettingsRow {
+    let cli = "cli"
+    return SettingsRow(
+      id: "approval-mode", title: text(LocalizedStringResource("Approval mode", bundle: .module)),
+      detail: text(
+        LocalizedStringResource(
+          "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions.",
+          bundle: .module)),
+      control: .choice(
+        selection: model.approvalMode(for: id)?.rawValue ?? cli,
+        options: [
+          SettingsOption(
+            id: cli,
+            title: text(
+              LocalizedStringResource(
+                "As Set in the CLI", bundle: .module,
+                comment: "An approval mode: the agent's command-line tool's own setting applies."))),
+          SettingsOption(
+            id: AgentApprovalMode.manual.rawValue,
+            title: text(LocalizedStringResource("Manual", bundle: .module))),
+          SettingsOption(
+            id: AgentApprovalMode.autoReview.rawValue,
+            title: text(LocalizedStringResource("Automatic", bundle: .module))),
+        ],
+        set: { chosen in model.setApprovalMode(AgentApprovalMode(rawValue: chosen), for: id) }))
+  }
+
+  private static func asideModel(of id: AgentProviderID, model: AppModel) -> SettingsRow {
+    var models = model.agentChoices?.agents.first { $0.id == id }?.models ?? []
+    let choice = model.asides.modelChoice(for: id)
+    if case .model(let chosen) = choice, !models.contains(where: { $0.id == chosen }) {
+      models.append(AgentModel(id: chosen, displayName: chosen))
+    }
+    func optionID(_ choice: AsideModelChoice) -> String {
+      switch choice {
+      case .leastExpensive: "least-expensive"
+      case .session: "session"
+      case .model(let id): "model:\(id)"
+      }
+    }
+    return SettingsRow(
+      id: "aside-model", title: text(LocalizedStringResource("Model", bundle: .module)),
+      detail: text(
+        LocalizedStringResource(
+          "Each question reads the whole conversation again, so a smaller model costs much less.",
+          bundle: .module, comment: "Under the choice of the model of an agent's asides.")),
+      control: .choice(
+        selection: optionID(choice),
+        options: [
+          SettingsOption(
+            id: optionID(.leastExpensive),
+            title: text(
+              LocalizedStringResource(
+                "Least Expensive", bundle: .module,
+                comment: "A choice of model for an agent's asides."))),
+          SettingsOption(
+            id: optionID(.session),
+            title: text(
+              LocalizedStringResource(
+                "Same as the Session", bundle: .module,
+                comment: "A choice of model for an agent's asides."))),
+        ]
+          + models.map {
+            SettingsOption(id: optionID(.model($0.id)), title: .verbatim($0.displayName))
+          },
+        set: { chosen in
+          let choice: AsideModelChoice =
+            switch chosen {
+            case optionID(.leastExpensive): .leastExpensive
+            case optionID(.session): .session
+            default: .model(String(chosen.dropFirst("model:".count)))
+            }
+          model.asides.setModelChoice(choice, for: id)
+        }))
+  }
+
+  // MARK: - Coordination
+
+  private static func coordination(_ coordination: CoordinationModel) -> [SettingsFormSection] {
+    [
+      SettingsFormSection(
+        id: "coordinators",
+        title: text(
+          LocalizedStringResource(
+            "Coordinator Sessions", bundle: .module,
+            comment: "A section of Settings › Coordination.")
+        ),
+        rows: [
+          SettingsRow(
+            id: "running-children",
+            title: text(
+              LocalizedStringResource(
+                "Children running at once: \(coordination.maximumRunningChildren)",
+                bundle: .module,
+                comment:
+                  "Settings › Coordination: how many child sessions of a coordinator may run."
+              )),
+            detail: text(
+              LocalizedStringResource(
+                "A coordinator starts no more agents than this at once. Each one takes the computer’s memory and tokens.",
+                bundle: .module,
+                comment: "Under the number of children a coordinator may run at once.")),
+            control: .stepper(
+              value: coordination.maximumRunningChildren,
+              range: CoordinationLimits.runningChildren,
+              set: { coordination.maximumRunningChildren = $0 })),
+          SettingsRow(
+            id: "compact-coordinators",
+            title: text(
+              LocalizedStringResource(
+                "Compact a coordinator at rest", bundle: .module,
+                comment:
+                  "Settings › Coordination: the application compacts a coordinator’s context."
+              )),
+            detail: text(
+              LocalizedStringResource(
+                "Polyvibe asks a coordinator to compact its conversation when its context has grown, before it is told about its children, so that each event costs fewer tokens. Needs usage tracking and Claude Code.",
+                bundle: .module)),
+            control: .toggle(
+              isOn: coordination.compactsCoordinators,
+              set: { coordination.compactsCoordinators = $0 })),
+        ],
+        footer: text(
+          LocalizedStringResource(
+            """
+            A coordinator session creates and follows child sessions, one per task. It never \
+            answers a child’s permission or question for you: they wait for you in the palette.
+            """,
+            bundle: .module)))
+    ]
+  }
+
+  // MARK: - Worktrees
+
+  private static func worktrees(_ model: AppModel) -> [SettingsFormSection] {
+    let worktrees = model.worktrees
+    let location = worktrees.settings.general
+    let custom = "custom"
+    let example = WorktreeLocationExample.examples(
+      repositories: WorktreesModel.repositories(of: model.sessions))[0]
+    var rows = [
+      SettingsRow(
+        id: "preset",
+        title: text(
+          LocalizedStringResource(
+            "Preset", bundle: .module,
+            comment: "Settings › Worktrees: the menu of the paths ready to use.")),
+        control: .choice(
+          selection: location.preset?.rawValue ?? custom,
+          options: WorktreeLocation.Preset.allCases.map {
+            SettingsOption(id: $0.rawValue, title: text(presetName($0)))
+          }
+            + (location.preset == nil
+              ? [
+                SettingsOption(
+                  id: custom,
+                  title: text(
+                    LocalizedStringResource(
+                      "Custom", bundle: .module,
+                      comment: "Settings › Worktrees: a path of the user's own.")))
+              ] : []),
+          set: { id in
+            guard let preset = WorktreeLocation.Preset(rawValue: id) else { return }
+            worktrees.settings.general = preset.location
+          }),
+        buttons: [
+          SettingsButton(
+            id: "restore-default",
+            title: text(
+              LocalizedStringResource(
+                "Restore Default", bundle: .module, comment: "Settings › Worktrees.")),
+            isEnabled: location != .default,
+            perform: { worktrees.settings.general = .default })
+        ]),
+      SettingsRow(
+        id: "path",
+        title: text(
+          LocalizedStringResource(
+            "Path", bundle: .module, comment: "Settings › Worktrees: the path, typed.")),
+        detail: text(
+          LocalizedStringResource(
+            "Variables are written between braces: \(variableList).", bundle: .module,
+            comment:
+              "Settings › Worktrees, under the path typed; the argument lists the variables, such as {branch}."
+          )),
+        control: .field(
+          text: location.template,
+          set: { typed in worktrees.settings.general = WorktreeLocation(template: typed) })),
+      SettingsRow(
+        id: "preview",
+        title: text(
+          LocalizedStringResource(
+            "Preview", bundle: .module, comment: "Settings › Worktrees: the path resolved.")),
+        control: .value(.verbatim(location.resolved(example.values())))),
+    ]
+    rows.append(
+      SettingsRow(
+        id: "status",
+        title: text(
+          location.warning.map(warningMessage)
+            ?? LocalizedStringResource("Each task will have its own folder.", bundle: .module)),
+        tone: location.warning == nil ? .success : .warning, control: .text))
+    let exceptions = worktrees.settings.exceptions.keys.sorted().map { repository in
+      let own = worktrees.settings.exceptions[repository] ?? .default
+      return SettingsRow(
+        id: "exception-\(repository)",
+        title: .verbatim((repository as NSString).lastPathComponent),
+        detail: .verbatim(repository),
+        control: .field(
+          text: own.template,
+          set: { typed in
+            worktrees.settings.exceptions[repository] = WorktreeLocation(template: typed)
+          }),
+        buttons: [
+          SettingsButton(
+            id: "remove", title: text(LocalizedStringResource("Remove", bundle: .module)),
+            perform: { worktrees.settings.exceptions[repository] = nil })
+        ])
+    }
+    var sections = [
+      SettingsFormSection(
+        id: "location",
+        title: text(
+          LocalizedStringResource(
+            "Worktree Location", bundle: .module, comment: "A section of Settings › Worktrees.")),
+        rows: rows,
+        footer: text(
+          LocalizedStringResource(
+            "Polyvibe gives this path to every agent, which creates the worktree of a task there itself. It applies to new worktrees only: those of open sessions stay where they are.",
+            bundle: .module)))
+    ]
+    let addRepository = SettingsRow(
+      id: "add-repository", title: text(LocalizedStringResource("Repository", bundle: .module)),
+      control: .entry(
+        placeholder: .verbatim("~/Projects/example"),
+        submit: text(LocalizedStringResource("Add", bundle: .module)),
+        perform: { typed in
+          let path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+          let letter =
+            path.utf8.first.map { (65...90).contains($0) || (97...122).contains($0) } ?? false
+          let drive =
+            letter && (path.dropFirst().hasPrefix(":/") || path.dropFirst().hasPrefix(":\\"))
+          guard path.hasPrefix("/") || path.hasPrefix("~/") || drive else { return false }
+          let repository = (path as NSString).standardizingPath
+          guard worktrees.settings.exceptions[repository] == nil else { return false }
+          worktrees.settings.exceptions[repository] = worktrees.settings.general
+          return true
+        }))
+    do {
+      sections.append(
+        SettingsFormSection(
+          id: "exceptions",
+          title: text(
+            LocalizedStringResource(
+              "Projects with Their Own Location", bundle: .module,
+              comment: "A section of Settings › Worktrees.")),
+          rows: exceptions + [addRepository],
+          footer: text(
+            LocalizedStringResource("Replaces the path above for one repository.", bundle: .module)
+          )))
+    }
+    return sections
+  }
+
+  /// `{repo}, {project}, …`: the variables a path may hold, as they are typed.
+  private static var variableList: String {
+    WorktreeLocation.Variable.allCases.map { "{\($0.rawValue)}" }.joined(separator: ", ")
+  }
+
+  package static func presetName(_ preset: WorktreeLocation.Preset) -> LocalizedStringResource {
+    switch preset {
+    case .insideRepository:
+      LocalizedStringResource(
+        "In the repository, .claude/worktrees", bundle: .module,
+        comment: "Settings › Worktrees: a path ready to use.")
+    case .besideRepository:
+      LocalizedStringResource(
+        "Beside the repository", bundle: .module,
+        comment: "Settings › Worktrees: a path ready to use.")
+    case .commonFolder:
+      LocalizedStringResource(
+        "Common folder ~/Worktrees", bundle: .module,
+        comment: "Settings › Worktrees: a path ready to use.")
+    }
+  }
+
+  package static func warningMessage(_ warning: WorktreeLocation.Warning) -> LocalizedStringResource
+  {
+    switch warning {
+    case .empty:
+      LocalizedStringResource(
+        "The path is empty: the agents will choose where to create their worktrees.",
+        bundle: .module)
+    case .notDistinctive:
+      LocalizedStringResource(
+        "Add Branch, Ticket or Session: otherwise two tasks would share the same folder.",
+        bundle: .module)
+    case .notAbsolute:
+      LocalizedStringResource(
+        "The path must start with ~, / or the Repository variable.", bundle: .module)
+    }
+  }
+
+  // MARK: - Privacy
+
+  private static func privacy(_ model: AppModel, scope: SettingsWindowScope)
+    -> [SettingsFormSection]
+  {
+    // Full Disk Access and the processes' access are macOS's (TCC): the Mac's own view says them.
+    guard let usage = model.usage else { return [] }
+    let clear = text(LocalizedStringResource("Clear Usage Data", bundle: .module))
+    return [
+      SettingsFormSection(
+        id: "data",
+        title: text(
+          LocalizedStringResource(
+            "Data on This Computer", bundle: .module,
+            comment: "A section of Settings › Privacy: the usage the application records.")),
+        rows: [
+          SettingsRow(
+            id: "track-usage",
+            title: text(LocalizedStringResource("Track agent usage", bundle: .module)),
+            detail: text(
+              LocalizedStringResource(
+                """
+                Running time, runs and the tokens your agents' transcripts report, kept on this \
+                computer only, with their cost at public prices, read once a day from LiteLLM's \
+                public list. Nothing about you is sent, and what the agents were asked or \
+                answered is never read.
+                """,
+                bundle: .module, comment: "Under the setting that tracks the agents' usage.")),
+            control: .toggle(
+              isOn: usage.isTrackingEnabled,
+              set: { enabled in Task { await usage.setTracking(enabled) } }),
+            buttons: [
+              SettingsButton(
+                id: "clear-usage",
+                title: text(LocalizedStringResource("Clear Usage Data…", bundle: .module)),
+                confirmation: SettingsConfirmation(
+                  title: text(LocalizedStringResource("Clear usage data?", bundle: .module)),
+                  message: text(
+                    LocalizedStringResource(
+                      """
+                      Running times, runs and token totals recorded on this computer will be \
+                      deleted. Your agents' own transcripts are not touched.
+                      """,
+                      bundle: .module, comment: "The question asked before clearing the usage.")),
+                  confirm: clear),
+                perform: { Task { await usage.clear() } })
+            ])
+        ])
+    ]
+  }
+}

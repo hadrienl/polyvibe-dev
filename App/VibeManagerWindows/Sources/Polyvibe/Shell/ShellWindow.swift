@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
   import VibeDomain
+  import VibePresentation
 
   #if os(Windows)
     import WinUIBackend
@@ -14,11 +15,16 @@
   /// the selection, the detail the session selected.
   struct ShellWindow: View {
     let shell: Shell
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
       // Inspected through a stack around it, as the proof does: WinUIBackend hands the split
       // view's action a widget that is not the split view.
       VStack(spacing: 0) {
+        HStack {
+          Spacer()
+          Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
+        }.padding(8)
         NavigationSplitView {
           ShellSidebar(shell: shell)
         } detail: {
@@ -27,7 +33,9 @@
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow { shell.attach(window: $0) }
-      .onAppear { shell.start() }
+      .onAppear {
+        shell.start()
+      }
     }
   }
 
