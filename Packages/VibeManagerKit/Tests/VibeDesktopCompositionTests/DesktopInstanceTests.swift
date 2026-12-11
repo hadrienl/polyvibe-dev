@@ -34,6 +34,29 @@ struct DesktopInstanceTests {
     #expect(identifier.utf8.count <= 255)
   }
 
+  @Test("The application's own folder, named, and a link to a folder keep their identifier")
+  func sameFolderSameIdentifier() throws {
+    let usual = DesktopEnvironment.dataLocation(environment: [:], defaultsSuite: nil).folder
+    #expect(
+      DesktopEnvironment.applicationIdentifier(environment: ["VIBE_DATA_DIRECTORY": usual.path])
+        == "com.hadrienl.VibeManager")
+    // Windows lets only an administrator, or developer mode, make a symbolic link.
+    #if !os(Windows)
+      let folder = temporaryFolder()
+      let link = FileManager.default.temporaryDirectory
+        .appendingPathComponent("desktop-instance-link-\(UUID().uuidString)")
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+      defer { try? FileManager.default.removeItem(at: link) }
+      let throughLink = DesktopEnvironment.applicationIdentifier(environment: [
+        "VIBE_DATA_DIRECTORY": link.path
+      ])
+      let direct = DesktopEnvironment.applicationIdentifier(environment: [
+        "VIBE_DATA_DIRECTORY": folder.path
+      ])
+      #expect(throughLink == direct)
+    #endif
+  }
+
   @Test("The hash is FNV-1a, sixteen hexadecimal digits")
   func hash() {
     #expect(DesktopEnvironment.stableHash("") == "cbf29ce484222325")
