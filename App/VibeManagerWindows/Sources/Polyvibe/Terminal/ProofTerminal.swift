@@ -194,13 +194,13 @@
           xamlFrameSeconds: measures.xamlFrameSeconds, feedSeconds: measures.sliceSeconds)
         var index = 0
         NativeHooks.every(milliseconds: 16) { [weak self] in
-          guard let self, self.resize != nil else { return false }
+          guard let self, var measure = self.resize else { return false }
           let now = ContinuousClock.now
-          self.resize?.longestStepGap = max(
-            self.resize?.longestStepGap ?? 0, (now - (self.resize?.lastStep ?? now)).seconds)
-          self.resize?.lastStep = now
+          measure.longestStepGap = max(measure.longestStepGap, (now - measure.lastStep).seconds)
+          measure.lastStep = now
+          if index >= widths.count { measure.stepsEnded = now }
+          self.resize = measure
           guard index < widths.count else {
-            self.resize?.stepsEnded = now
             // The last step's grid and frame, then the measures.
             NativeHooks.afterDelay(seconds: 1.5) { [weak self] in self?.finishResize() }
             return false
