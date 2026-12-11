@@ -774,6 +774,8 @@ extension AppModel {
     async -> BrowserToolResult
   {
     do {
+      // The voice touches no session: it needs no coordination (#771).
+      if tool == "speak" { return .text(try speak(arguments)) }
       let coordinator = try CoordinationPolicy.coordinator(caller, among: sessions)
       switch tool {
       case "agents_list": return .text(await listAgents(for: coordinator))
@@ -1090,6 +1092,26 @@ extension AppModel {
         SessionOutcomeNotification(sessionID: coordinator.id, title: title, body: body))
     }
     return "The user was called."
+  }
+
+  /// Says a short text with the user's voice (#771), and answers while it is read.
+  private func speak(_ arguments: JSONValue) throws -> String {
+    let text = try Self.string("text", in: arguments)
+    let limit = CoordinationToolCatalog.speakLimit
+    guard text.count <= limit else {
+      throw CoordinationRefusal.invalidArgument(
+        "text is \(text.count) characters long: \(limit) at most, one or two sentences.")
+    }
+    guard let readAloud, readAloud.isModelInstalled else {
+      throw CoordinationRefusal.failed(
+        "The voice model is not installed. The user installs it in Polyvibe's Settings; until "
+          + "then, tell them in writing.")
+    }
+    guard readAloud.say(text) else {
+      throw CoordinationRefusal.failed(
+        "The voice model is being installed. Try again later, or tell the user in writing.")
+    }
+    return "Being read aloud in \(readAloud.settings.language.rawValue.capitalized)."
   }
 
   // MARK: Helpers

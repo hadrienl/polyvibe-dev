@@ -100,6 +100,37 @@ struct ReadAloudControllerTests {
     #expect(synthesizer.spoken.map(\.language) == [.french])
   }
 
+  @Test("A text said for an agent is read in the voice chosen, in place of an answer (#771)")
+  func says() async {
+    let synthesizer = FakeSynthesizer(installed: true)
+    let readAloud = ReadAloudController(
+      synthesizer: synthesizer,
+      store: InMemorySpeechSettingsStore(
+        settings: SpeechSettings(voice: .ryan, language: .french)))
+    readAloud.read("An answer.", id: "a")
+    await until { synthesizer.spoken.count == 1 }
+
+    #expect(readAloud.say("Je voudrais utiliser votre Mac."))
+    await until { synthesizer.spoken.count == 2 }
+    #expect(synthesizer.stopped == 1)
+    #expect(synthesizer.spoken.last?.text == "Je voudrais utiliser votre Mac.")
+    #expect(synthesizer.spoken.last?.language == .french)
+    readAloud.stop()
+  }
+
+  @Test("Without the model nothing is said, and Settings stays closed (#771)")
+  func saysNothingWithoutTheModel() {
+    let synthesizer = FakeSynthesizer(installed: false)
+    let readAloud = ReadAloudController(
+      synthesizer: synthesizer, store: InMemorySpeechSettingsStore())
+    var opened = 0
+    readAloud.showSettings = { opened += 1 }
+
+    #expect(!readAloud.say("Hello."))
+    #expect(opened == 0)
+    #expect(readAloud.phase == .idle)
+  }
+
   @Test("Reading another answer stops the first; Stop stops it at once")
   func oneVoiceAtATime() async {
     let synthesizer = FakeSynthesizer(installed: true)

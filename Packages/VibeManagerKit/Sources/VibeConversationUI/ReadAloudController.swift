@@ -199,6 +199,21 @@ public final class ReadAloudController {
     start(markdown, id: id, for: nil)
   }
 
+  /// Says a short text an agent asks to be heard (#771), in place of whatever was being read.
+  /// Returns whether the voice takes it: not without its model, nor while the model is
+  /// downloaded or prepared. Settings is not opened: the user asked for nothing.
+  @discardableResult
+  public func say(_ text: String) -> Bool {
+    guard isModelInstalled else { return false }
+    switch phase {
+    case .downloading, .preparing: return false
+    case .idle, .reading, .loading: break
+    }
+    queue = []
+    start(text, id: "said-\(UUID().uuidString)", for: nil)
+    return true
+  }
+
   /// - Parameter conversation: the one the audio mode reads for; `nil` for an answer read by hand.
   private func start(_ markdown: String, id: String, for conversation: ObjectIdentifier?) {
     switch phase {

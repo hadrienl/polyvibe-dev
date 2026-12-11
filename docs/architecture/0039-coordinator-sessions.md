@@ -72,6 +72,7 @@ server's tools and says why a call fails.
 | `session_close` | Stops a child's agent |
 | `wake_after` | Asks to be written to after 1 to 240 minutes; one wake-up at a time |
 | `notify_user` | Marks the coordinator as calling the user, with a notification when the application is in the background |
+| `speak` | Says a short text aloud with the user's voice (#771); the only tool that works with coordination off |
 
 A child of another coordinator, an ordinary session and an archived child are answered exactly as an
 identifier that names nothing (`CoordinationPolicy`). Claude Code is started with
