@@ -50,9 +50,7 @@
       let environment = DesktopEnvironment()
       self.environment = environment
       let model = environment.appModel
-      sessions = ModelMirror {
-        model.sessions.filter { $0.status != .archived }.map(ShellSessionRow.init)
-      }
+      sessions = ModelMirror { Self.sidebarRows(of: model) }
       selection = ModelMirror { model.selectedSessionID }
       selectedSession = ModelMirror {
         model.selectedSessionID.flatMap { id in
@@ -70,6 +68,13 @@
       WindowPlacement.defaultSize(restoring: restoredFrame) ?? (1_180, 760)
     }
 
+    /// What the sidebar lists: the sessions not archived, as the Mac's sidebar opens on them. Read
+    /// by its mirror, and by the report straight from the model — the mirror catches up on the
+    /// next turn of the main actor.
+    private static func sidebarRows(of model: AppModel) -> [ShellSessionRow] {
+      model.sessions.filter { $0.status != .archived }.map(ShellSessionRow.init)
+    }
+
     /// Loads the sessions, once the window is there.
     func start() {
       guard !started else { return }
@@ -79,7 +84,8 @@
         environment.appModel.observeApplicationActivation()
         await environment.appModel.load()
         report?.loaded(
-          sessions: environment.appModel.sessions, shown: sessions.value.map(\.id),
+          sessions: environment.appModel.sessions,
+          shown: Self.sidebarRows(of: environment.appModel).map(\.id),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
       }
