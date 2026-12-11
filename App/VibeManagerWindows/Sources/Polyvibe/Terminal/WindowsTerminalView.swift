@@ -158,7 +158,7 @@
 
     private var lastRegrid: ContinuousClock.Instant?
     private var lastRegridCost = 0.0
-    private var regridScheduled = false
+    private(set) var regridScheduled = false
 
     /// The view's size changed: the clip follows at once; the grid at once too if it last changed
     /// long enough ago, or else once that time has passed, with the size the view has then. A

@@ -271,8 +271,8 @@ if (Invoke-Run 'windows-flood' $floodInput 900) {
     { $m.longestMainLoopGapSeconds -lt 1 },
     # Regressions of the view (#763), with room for a slow runner: measured 0.3 s of frames
     # (Swift and XAML) and 38 elements made for the flood, against 2.9 s and 42 871 before.
-    { $m.totalFrameSeconds + $m.xamlFrameSeconds -lt 1.5 },
-    { $m.elementsMade -lt 1000 }
+    { $null -ne $m.xamlFrameSeconds -and $m.totalFrameSeconds + $m.xamlFrameSeconds -lt 1.5 },
+    { $null -ne $m.elementsMade -and $m.elementsMade -lt 1000 }
   )
 }
 

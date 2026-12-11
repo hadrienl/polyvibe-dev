@@ -62,6 +62,17 @@ struct TerminalRowLayoutTests {
     #expect(blocks.flatMap(\.spans).map(\.text) == ["ab", "cd"])
   }
 
+  @Test("Spaces at a block's end are dropped, in any span; those before its text stay")
+  func trailingSpaces() {
+    let blocks = TerminalRowLayout.textBlocks(of: [
+      run(" ab  ", at: 0), run("  ", at: 5, bold: true), run("cd ", at: 9),
+      run("  ", at: 12, bold: true),
+    ])
+    #expect(blocks.map(\.column) == [0])
+    // The gap before "cd" goes to the span before it, the bold one.
+    #expect(blocks.flatMap(\.spans).map(\.text) == [" ab  ", "    ", "cd"])
+  }
+
   @Test("Rows already shown stay; rows that scrolled are moved; the new one takes what is left")
   func scrolled() {
     let a = [run("a", at: 0)]

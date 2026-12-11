@@ -169,6 +169,7 @@
     #if os(Windows)
       private static let resizeSteps =
         ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL_RESIZE"].flatMap(Int.init)
+        .flatMap { (1...50).contains($0) ? $0 : nil }
 
       /// The window's edge dragged (#763): what the view and the window did meanwhile.
       private struct ResizeMeasure {
@@ -219,6 +220,11 @@
 
       private func finishResize() {
         guard let resize, let ended = resize.stepsEnded else { return }
+        // The last grid may still be on its way, after a slow reflow of the history.
+        guard !view.regridScheduled else {
+          NativeHooks.afterDelay(seconds: 0.25) { [weak self] in self?.finishResize() }
+          return
+        }
         let counters = view.counters
         let fitted = view.fittedGrid
         resizeReport = [

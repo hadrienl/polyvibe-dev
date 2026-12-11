@@ -42,10 +42,19 @@ public enum TerminalRowLayout {
     var current: TextBlock?
     var end = 0
     func close() {
-      if let block = current, block.spans.contains(where: { $0.text.contains { $0 != " " } }) {
-        blocks.append(block)
+      defer { current = nil }
+      // Spaces at the end draw nothing: XAML would only lay them out.
+      guard var block = current else { return }
+      while let last = block.spans.last {
+        let text = last.text
+        guard let lastLetter = text.lastIndex(where: { $0 != " " }) else {
+          block.spans.removeLast()
+          continue
+        }
+        block.spans[block.spans.count - 1].text = String(text[...lastLetter])
+        break
       }
-      current = nil
+      if !block.spans.isEmpty { blocks.append(block) }
     }
     for run in runs {
       let style = Span(
