@@ -1,4 +1,5 @@
 import Foundation
+import VibeApplication
 import VibeDomain
 import VibePresentation
 
