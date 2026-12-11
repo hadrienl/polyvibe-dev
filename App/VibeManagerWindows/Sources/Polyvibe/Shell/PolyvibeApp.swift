@@ -17,11 +17,11 @@
 
     var body: some Scene {
       WindowGroup("Polyvibe") {
-        ShellWindow(shell: Shell.shared)
+        DesktopAppearanceRoot { ShellWindow(shell: Shell.shared) }
       }
       .defaultSize(width: Shell.shared.initialSize.width, height: Shell.shared.initialSize.height)
       Window(SettingsForm.windowTitle.string, id: "settings") {
-        SettingsWindow(shell: Shell.shared)
+        DesktopAppearanceRoot { SettingsWindow(shell: Shell.shared) }
       }
       .defaultSize(width: 960, height: 760)
     }

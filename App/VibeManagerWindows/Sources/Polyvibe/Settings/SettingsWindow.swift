@@ -22,6 +22,7 @@
 
   struct SettingsWindow: View {
     let shell: Shell
+    @Environment(\.colorScheme) private var colorScheme
     @State var snapshot: ModelMirror<SettingsSnapshot>
 
     init(shell: Shell) {
@@ -67,6 +68,12 @@
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow { NativeHooks.decorate(window: $0) }
+      .onChange(of: colorScheme, initial: true) { report() }
+      .onChange(of: snapshot.value) { report() }
+    }
+
+    private func report() {
+      SettingsReport.write(snapshot: snapshot.value, dark: colorScheme == .dark)
     }
   }
 

@@ -48,6 +48,7 @@ jobs:
       - name: Package
         run: |
           $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
+          python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$binPath"
           $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
           Scripts/ci/package-polyvibe-windows.ps1 -BinPath $binPath -Output $package
           "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
@@ -86,6 +87,9 @@ jobs:
       - name: Application window
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/shell-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\shell"
+      - name: Settings window and live appearance
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/settings-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\settings"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -121,6 +125,7 @@ jobs:
       - name: Package
         run: |
           bin_path="$(swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native --static-swift-stdlib --show-bin-path)"
+          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
           package="$RUNNER_TEMP/Polyvibe-linux-x86_64"
           mkdir -p "$package"
           cp "$bin_path/Polyvibe" "$package/"
@@ -151,6 +156,8 @@ jobs:
       # window's size and the selection kept between two real launches. Its checks fail the job.
       - name: Application window
         run: Scripts/ci/shell-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/shell"
+      - name: Settings window and live portal appearance
+        run: Scripts/ci/settings-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/settings"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

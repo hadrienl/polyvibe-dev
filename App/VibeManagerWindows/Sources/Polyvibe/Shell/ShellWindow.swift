@@ -33,7 +33,10 @@
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow { shell.attach(window: $0) }
-      .onAppear { shell.start() }
+      .onAppear {
+        shell.start()
+        if SettingsReport.requested { openWindow(id: "settings") }
+      }
     }
   }
 

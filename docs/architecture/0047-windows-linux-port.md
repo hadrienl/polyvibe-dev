@@ -1834,10 +1834,12 @@ symbol additions/reordering and per-project worktree creation/editing still need
 Existing project worktree overrides can be read and removed. These omissions are explicit;
 there are no placeholder switches for unimplemented platform services.
 
-The pinned SwiftCrossUI backends already read system appearance and notify their root environment:
-WinUI uses `UISettings` and `ColorValuesChanged`; GTK reads the session portal's
-`org.freedesktop.appearance` / `color-scheme` and subscribes to `SettingChanged`. Views use this
-native environment rather than storing a second system appearance preference. The conversation's
+WinUIBackend reads `UISettings` and subscribes to `ColorValuesChanged`. The pinned GTK backend
+intends to read the portal but constructs a `Location` proxy in its Settings reader. The app's
+`DesktopAppearance` instead uses `org.freedesktop.portal.Settings`, reads
+`org.freedesktop.appearance` / `color-scheme`, subscribes to `SettingChanged`, and supplies the
+result to both windows' environment and GTK's native controls. It accepts both nested and simple
+variant replies; an unavailable portal falls back to light, and no preference is stored. The conversation's
 follow-system preference and both theme identifiers remain in the shared appearance store.
 
 `DesktopSettingsTests`, in the existing required Windows/Linux VibePresentationTests jobs,
