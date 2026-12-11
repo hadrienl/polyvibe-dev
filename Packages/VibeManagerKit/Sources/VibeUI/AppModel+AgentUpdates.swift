@@ -1,6 +1,5 @@
 import Foundation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 /// A CLI updated on disk while sessions still run its previous build (#409): found by comparing

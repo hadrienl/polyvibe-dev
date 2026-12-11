@@ -1,6 +1,5 @@
 import Foundation
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 extension AppModel {

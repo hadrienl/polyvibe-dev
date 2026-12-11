@@ -133,7 +133,7 @@ public final class FloatingRequestPanelController {
         .requestArrived(
           speech: panelModel.isCollapsed ? nil : FloatingRequestPanelModel.speech(of: current)))
     }
-    Announcer.floatingElement = window
+    VoiceOverAnnouncer.floatingElement = window
     if hotKey == nil {
       hotKey = GlobalHotKey(
         keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey | optionKey | controlKey)
@@ -143,7 +143,7 @@ public final class FloatingRequestPanelController {
 
   private func hide() {
     hotKey = nil
-    Announcer.floatingElement = nil
+    VoiceOverAnnouncer.floatingElement = nil
     // An ordered out window keeps its views: the animation is stopped here, not on disappear.
     animator.stop()
     guard let window, window.isVisible else { return }

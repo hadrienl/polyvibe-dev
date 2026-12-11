@@ -1,7 +1,6 @@
 import Foundation
 import VibeAgentTools
 import VibeApplication
-import VibeConversationUI
 import VibeDomain
 
 /// A coordinator's children, summed up on its row and in its section (#352).
