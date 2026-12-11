@@ -5,7 +5,8 @@
 #   2. launched again, the window opens at the place and size it was left at, and the selection
 #      the layout kept is read back by the new process;
 #   3. with that window minimized, Polyvibe is launched a third time on the same data: the third
-#      process leaves at once, and the window that was there comes back (#436).
+#      process leaves at once, and the window that was there comes back (#436); then a copy on
+#      another data folder opens its own window beside it, as on the Mac.
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-windows.ps1 -Executable <Polyvibe.exe> -Output <folder>
@@ -182,6 +183,23 @@ if ($process) {
   } else {
     '::warning title=Second launch::The window came back but is not in the foreground.'
   }
+  # A copy on a folder of its own runs beside the first, as on the Mac (one application per data
+  # folder): its process takes that folder's identifier as its name, WinUIBackend's key, so WinUI
+  # does not hand its launch to the first one.
+  $other = Join-Path $env:RUNNER_TEMP 'polyvibe-shell-other'
+  Remove-Item -Recurse -Force $other -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory $other | Out-Null
+  $env:VIBE_DATA_DIRECTORY = $other
+  $copy = Start-Shell 'other'
+  $env:VIBE_DATA_DIRECTORY = $data
+  Test-That 'a copy on another data folder opens its own window' {
+    $null -ne $copy -and $copy.MainWindowHandle -ne $window }
+  Test-That 'the first process still runs beside it' { -not $process.HasExited }
+  if ($copy) {
+    Close-Shell $copy 'other'
+    Test-That 'the copy quits as the first does' { (Read-Report (Join-Path $Output 'report-other.json')).shutDown -eq $true }
+  }
+  Remove-Item -Recurse -Force $other -ErrorAction SilentlyContinue
   Close-Shell $process 'running'
 }
 

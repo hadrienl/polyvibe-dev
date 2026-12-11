@@ -75,7 +75,7 @@ launch() {
 # Closes the window as a desktop does, and waits for the process to end.
 close() {
   local name=$1
-  swaymsg '[title="Polyvibe"] kill' >/dev/null
+  swaymsg "[pid=$pid] kill" >/dev/null
   if ! timeout 30 tail --pid="$pid" -f /dev/null; then
     echo "Still running 30 s after its window was closed: stopped."
     kill -9 "$pid"
@@ -169,6 +169,24 @@ if launch running; then
   else
     echo "FAILED: the launch reached the window already open"; status=1
   fi
+  # A copy on a folder of its own runs beside the first, as on the Mac (one application per data
+  # folder): it has an identifier of its own on the bus, and opens its own window.
+  other=$(mktemp -d)
+  saved_data=$data
+  data=$other
+  if launch other; then
+    sleep 2
+    windows=$(swaymsg -t get_tree | grep -c '"name": "Polyvibe"')
+    if [[ "$windows" -eq 2 ]]; then echo "OK: a copy on another data folder opens its own window"
+    else echo "FAILED: a copy on another data folder opens its own window ($windows)"; status=1; fi
+    close other
+  else
+    echo "FAILED: a copy on another data folder opens its own window"
+  fi
+  data=$saved_data
+  rm -rf "$other"
+  if kill -0 "$first_pid" 2>/dev/null; then echo "OK: the first process still runs beside it"
+  else echo "FAILED: the first process still runs beside it"; status=1; fi
   pid=$first_pid
   close running
 fi
