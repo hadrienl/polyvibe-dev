@@ -86,7 +86,7 @@ extension RemoteTaskStatus {
     }
   }
 
-  /// The Mac's symbols and colours (`SessionTaskStatusPresentation`).
+  /// The Mac's symbols (`SessionTaskStatusPresentation`) and colours (`SessionTaskStatus+Tint`).
   var symbol: String {
     switch self {
     case .todo: "circle.dashed"

@@ -1028,11 +1028,17 @@ jobs of both workflows. The Mac's views use the same models as before.
   Mac's VoiceOver (`VoiceOverAnnouncer`, with the floating panel it speaks from) is installed by
   `AppEnvironment` at launch. `AppModel`'s files no longer import `VibeConversationUI`, but for
   the default value of `conversations:` that the tests rely on.
+- **Sixteenth group:** a task status's words and symbol (`SessionTaskStatusPresentation`) in
+  `VibePresentation`, which `AppModel` says in its announcements and its batches; its colour
+  (`tint`, `nsTint`) stays in `VibeUI` as an extension, the views' alone. Its strings move to the
+  catalog of `VibePresentation`, those `VibeUI` still says (Archive, Archived, Done) stay in
+  its own too. `MomentPresentation` stays in `VibeConversationUI`: only its views read it, beside
+  `MomentIcon` in the same file.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel`'s default `ConversationWorkspace` is the Mac's, measured as
   `VibeConversationUI` draws; models reach AppKit for the key window and the first responder
-  (Open Quickly), and SwiftUI's `Color` (task status, moments). Each takes a port, or leaves its
-  AppKit to the view, in the group that moves it.
+  (Open Quickly), `NSWorkspace` (archive rules and reports), and an anchoring `NSView` (session
+  widget). Each takes a port, or leaves its AppKit to the view, in the group that moves it.
 
 ## Terminal session (#501)
 

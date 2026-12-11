@@ -1,12 +1,11 @@
-import AppKit
-import SwiftUI
+import Foundation
 import VibeDomain
 
-/// What a task status looks like: its words, its symbol and its colour (#80).
+/// What a task status looks like: its words and its symbol (#80). Its colour is the views', in
+/// `VibeUI`.
 ///
 /// The symbol sets each status apart by its shape, so that the colour is never the only thing
-/// telling two columns apart. Orange is left out on purpose: it already means "the agent waits for
-/// you" (#45), and a column in orange would read as a column of sessions asking for an answer.
+/// telling two columns apart.
 extension SessionTaskStatus {
   public var label: LocalizedStringResource {
     switch self {
@@ -66,33 +65,6 @@ extension SessionTaskStatus {
     case .waiting: return "pause.circle"
     case .done: return "checkmark.circle.fill"
     case .archived: return "archivebox"
-    }
-  }
-
-  /// Solid enough to carry white text in both appearances: the swipe buttons are filled with it.
-  public var tint: Color {
-    Color(nsColor: nsTint)
-  }
-
-  var nsTint: NSColor {
-    switch self {
-    case .todo:
-      // Slate rather than grey, so that To Do is not mistaken for Archived.
-      return NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-          ? NSColor(srgbRed: 0.49, green: 0.53, blue: 0.60, alpha: 1)
-          : NSColor(srgbRed: 0.42, green: 0.46, blue: 0.53, alpha: 1)
-      }
-    case .doing: return .systemBlue
-    case .waiting: return .systemPurple
-    case .done:
-      // The system green is too light under white text in the light appearance.
-      return NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-          ? NSColor(srgbRed: 0.14, green: 0.57, blue: 0.25, alpha: 1)
-          : NSColor(srgbRed: 0.12, green: 0.54, blue: 0.23, alpha: 1)
-      }
-    case .archived: return .systemGray
     }
   }
 }
