@@ -132,11 +132,26 @@
       measures.sliceSeconds += seconds
     }
 
-    /// All the output so far is on the screen: done if it shows the end's marker.
+    private var lastMarkerLook: ContinuousClock.Instant?
+    private var markerLookScheduled = false
+
+    /// All the output so far is on the screen: done if it shows the end's marker. Looked for at
+    /// most every 100 ms, and once more after: in a flood the screen catches up with each read,
+    /// and reading its whole frame each time would weigh on what is measured (#763).
     private func caughtUp() {
-      if Self.measurePath != nil, !written,
-        model.screen.frame().lines.contains(where: { $0.contains(Self.endMarker) })
-      {
+      guard Self.measurePath != nil, !written else { return }
+      let now = ContinuousClock.now
+      if let last = lastMarkerLook, (now - last).seconds < 0.1 {
+        guard !markerLookScheduled else { return }
+        markerLookScheduled = true
+        NativeHooks.afterDelay(seconds: 0.1) { [weak self] in
+          self?.markerLookScheduled = false
+          self?.caughtUp()
+        }
+        return
+      }
+      lastMarkerLook = now
+      if model.screen.frame().lines.contains(where: { $0.contains(Self.endMarker) }) {
         #if os(Windows)
           if let steps = Self.resizeSteps {
             if resize == nil { startResize(steps: steps) }

@@ -51,6 +51,9 @@
     private var pending: [UInt8] = []
     private var pendingStart = 0
 
+    /// The output fed to the screen so far, in bytes: its pace tells a view a flood (#763).
+    private(set) var fedBytes = 0
+
     /// Whether output received is still waiting to reach the screen.
     var isBehind: Bool { pendingStart < pending.count }
     private var draining = false
@@ -306,6 +309,7 @@
         screen.feed(pending[pendingStart..<end])
         onSliceRead?(end - pendingStart, (ContinuousClock.now - began).seconds)
         let fed = end - pendingStart
+        fedBytes += fed
         pendingStart = end
         inbox.withLock { $0.backlog = max(0, $0.backlog - fed) }
       } while pendingStart < pending.count && ContinuousClock.now - turnBegan < Self.turnBudget
