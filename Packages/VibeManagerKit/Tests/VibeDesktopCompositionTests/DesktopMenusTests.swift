@@ -86,11 +86,16 @@ struct DesktopMenusTests {
     try await withComposedApplication { environment in
       let model = environment.appModel
       let menus = DesktopMenus(model: model, surfaces: .sessionList, openURL: { _ in })
-      // The fixture's second session is archived: unarchived by the model's own command, it is
-      // shown, and the shortcuts have two sessions to go between.
+      // The fixture's second session is archived: unarchived by the model's own command, it comes
+      // back done; the other, stopped, is moved to done too, and the sidebar shows that column —
+      // one column at a time —: the shortcuts have two sessions to go between.
       for session in model.sessions where session.status == .archived {
         await model.restore(session.id)
       }
+      for session in model.sessions where session.taskStatus != .done {
+        await model.setTaskStatus(.done, for: session.id, restarting: false)
+      }
+      model.setColumn(.done)
       let displayed = model.displayedSessions
       try #require(displayed.count >= 2)
       _ = menus.resolve()
