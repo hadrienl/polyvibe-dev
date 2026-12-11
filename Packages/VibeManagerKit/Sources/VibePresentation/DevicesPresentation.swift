@@ -20,3 +20,23 @@ public final class DevicesPresentation: SessionWidgetPresentation {
     super.toggle(for: active?.sessionID ?? sessionID)
   }
 }
+
+extension AppModel {
+  /// The toolbar's Simulators button.
+  public func toggleDevices() {
+    guard !devicesPresentation.ignoresPress else { return }
+    guard isWebViewAvailable, let id = selectedSessionID else {
+      devicesPresentation.dismiss()
+      return
+    }
+    devicesPresentation.toggle(for: id)
+  }
+
+  public func detachDevices() { moveDevices(to: .panel) }
+  public func attachDevices() { moveDevices(to: .popover) }
+
+  private func moveDevices(to placement: SessionWidgetPlacement) {
+    guard let id = selectedSessionID else { return }
+    devicesPresentation.show(for: id, placement: placement)
+  }
+}

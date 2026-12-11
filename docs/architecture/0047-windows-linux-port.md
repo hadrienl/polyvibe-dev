@@ -1075,15 +1075,20 @@ jobs of both workflows. The Mac's views use the same models as before.
     as well: they are in both catalogs.
 - **Nineteenth group:** the two models of the archive rules' sheet (`ArchiveRuleSheetModel`, the
   rules written from a sentence, and `ArchiveRuleBenchModel`, their test bench) in
-  `VibePresentation/ArchiveRules`, with their strings; their sheet and bench views stay in
-  `VibeUI`.
+  `VibePresentation/ArchiveRules`, with their strings, which leave `VibeUI`'s catalog; their
+  sheet and bench views stay in `VibeUI`. With them, what `AppModel` still did in `VibeUI`: the
+  simulators' button and placement (`toggleDevices`, `detachDevices`, `attachDevices`, beside
+  `DevicesPresentation`) and the agents the settings have a page for (`settingsAgents`).
 - **What remains in the interface modules** is views, their AppKit and SwiftUI adapters (the
   `.mac` and `.appKit` implementations of the ports, the `NSImage` readings of icons and avatars,
   `VibeUI`'s convenience initialiser of `AppModel`), and presentations only views read, which
-  give SwiftUI's `Color`, `Text` or `Image` (`MomentPresentation`, `SubagentPresentation`,
-  `QuotaPresentation`, `AvatarLibraryPresentation`) or are a view's own
-  (`AgentHistoryPresentation`, `NotesStatePresentation`, `TicketTitlesPresentation`). The
-  Windows and Linux interfaces draw these from the same models in their own way.
+  give SwiftUI's `Color`, `Text` or `Image` (`MomentPresentation`, `QuotaPresentation`,
+  `AvatarLibraryPresentation`) or are a view's own (`AgentHistoryPresentation`,
+  `NotesStatePresentation`, `TicketTitlesPresentation`). The Windows and Linux interfaces draw
+  these from the same models in their own way. One is shareable but stays for now:
+  `SubagentPresentation`, the sub-agents' words, reads a state's label from a view of
+  `VibeConversationUI` (`StateSymbol`) and writes durations with Foundation's units, which
+  `VibePresentation` keeps to Darwin; it moves when the conversation's Windows view needs it.
 
 ## Terminal session (#501)
 

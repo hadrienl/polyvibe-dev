@@ -541,16 +541,6 @@ private struct OpenSessionsInRow: View {
   }
 }
 
-extension AppModel {
-  /// The agents the settings have a page for: those of this build, but the endpoints', which
-  /// have pages of their own, and the mock agent of the tests.
-  var settingsAgents: [AgentDescriptor] {
-    agentDescriptors.filter {
-      !$0.id.rawValue.hasPrefix(EndpointID.providerPrefix) && $0.id.rawValue != "mock"
-    }
-  }
-}
-
 /// Settings › an agent: where it was found and in what version, and whether its activity is
 /// tracked (#45) when its command-line tool asks to approve the hooks that track it.
 struct AgentSettingsPage: View {
