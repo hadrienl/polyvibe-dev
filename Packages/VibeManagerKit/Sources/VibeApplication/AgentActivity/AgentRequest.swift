@@ -203,9 +203,9 @@ public struct AgentTerminalPrompt: Hashable, Codable, Sendable {
     /// The CLI asks whether the folder it starts in is to be trusted — Claude Code's `Accessing
     /// workspace` — read off the screen of a start whose hooks have not spoken.
     case trust
-    /// The CLI asks whether the files its instructions import from outside the folder may be read
-    /// — Claude Code's `Allow external CLAUDE.md file imports?` — read off the screen of a start
-    /// whose hooks have not spoken.
+    /// The CLI asks whether the files its instructions import from outside the folder may be
+    /// read — Claude Code's `Allow external CLAUDE.md file imports?` — read off the screen of a
+    /// start whose hooks have not spoken.
     case imports
     /// Anything else the agent stopped for.
     case other

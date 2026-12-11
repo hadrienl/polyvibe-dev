@@ -142,6 +142,11 @@ that lists the files, answered from the conversation: the down arrow, then Retur
 screen, read again, shows the arrow moved — allows them; Escape disables them. Both only while the
 screen shows the same files, however the terminal wraps them.
 
+One dialog of a start may follow another: in a folder not trusted yet, the imports are asked about
+once the trust is given. A dialog read off the screen and answered, the hooks still silent, the
+guess of a start is made again after the same ten seconds, and the screen read again. A guess no
+screen confirmed is not made twice: hooks that never speak would be guessed at for ever.
+
 ### What would be allowed is what is shown
 
 A permission whose payload was cut at the hook's limit can only be refused from outside. Text an

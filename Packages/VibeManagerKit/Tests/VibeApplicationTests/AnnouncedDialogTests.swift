@@ -468,6 +468,23 @@ struct SettledRequestsTests {
     #expect(reduce(.userInput([0x1B]), imports).requests.isEmpty)
     #expect(reduce(.userInput([0x1B, 0x5B, 0x42]), imports).requests.count == 1)
     #expect(feed(.channelConfirmed, to: imports).requests.isEmpty)
+    // A dialog read off the screen, once answered, may be followed by another — the imports
+    // after the folder's trust: the hooks still silent, the guess is made again.
+    for answered in [
+      reduce(.userInput([0x0D]), trust), reduce(.answerSent(trust.requests[0].id), trust),
+    ] {
+      #expect(answered.requests.isEmpty)
+      #expect(answered.source == .unconfirmed(since: start.addingTimeInterval(20)))
+      let again = AgentActivityMachine.reduce(
+        answered, .tick,
+        context: AgentActivityContext(
+          now: start.addingTimeInterval(40), isVisible: false,
+          requestID: AgentRequestID(sessionID: session, key: "key")))
+      #expect(again.requests.first?.content == late.requests.first?.content)
+      #expect(feed(.channelConfirmed, to: answered).source == .structured)
+    }
+    // Not after a guess no screen confirmed: hooks that never speak are not guessed at for ever.
+    #expect(reduce(.userInput([0x0D]), drawn).source == .inferred)
     // Without hooks, nothing is waited for.
     let bare = AgentActivityMachine.reduce(
       AgentActivityState(activity: .idle, source: .inferred), .tick,

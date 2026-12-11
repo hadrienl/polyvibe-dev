@@ -118,7 +118,8 @@ public struct AgentDialogScreen: Hashable, Sendable {
   /// asks it as it starts (2.1.300): `External imports:`, the files, then `No, disable external
   /// imports` and `Yes, allow external imports`, no option numbered, one pointed at.
   public struct ExternalImports: Hashable, Sendable {
-    /// The files, one line of the screen per line: a path wrapped by a narrow terminal takes two.
+    /// The files: a line that starts no path is the rest of the one above, wrapped by a narrow
+    /// terminal.
     public let files: [String]
     /// Whether `Yes, allow external imports` is pointed at: Return takes the option pointed at.
     public let isAllowPointed: Bool
@@ -131,10 +132,17 @@ public struct AgentDialogScreen: Hashable, Sendable {
     /// The files as a request's message holds them.
     public var message: String { files.joined(separator: "\n") }
 
-    /// Whether these are the files of `message`, however the terminal wraps them now.
+    /// Whether these are the files of `message`, however the terminal wraps them now: a path cut
+    /// right before a `/` reads as two.
     public func lists(_ message: String?) -> Bool {
       guard let message else { return false }
       return files.joined().filter { !$0.isWhitespace } == message.filter { !$0.isWhitespace }
+    }
+
+    /// Whether `line` starts a path: `/…`, `~/…`, `C:\…`.
+    static func startsPath(_ line: String) -> Bool {
+      line.hasPrefix("/") || line.hasPrefix("~")
+        || line.wholeMatch(of: #/[A-Za-z]:[\\\/].*/#) != nil
     }
   }
 
@@ -305,7 +313,8 @@ public struct AgentDialogScreen: Hashable, Sendable {
     return FolderTrust(folder: folder, isTrustPointed: trimmed[trust].hasPrefix("❯"))
   }
 
-  /// `External imports:`, the files under it up to a blank line, then `❯ No, disable external
+  /// `External imports:`, the files under it — a blank line before them or not — up to a blank
+  /// line, then `❯ No, disable external
   /// imports` and `Yes, allow external imports` right under it, one pointed at, near the bottom.
   static func externalImports(in lines: [String], lastContent: Int) -> ExternalImports? {
     let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
@@ -319,7 +328,15 @@ public struct AgentDialogScreen: Hashable, Sendable {
       [disable, allow].filter({ trimmed[$0].hasPrefix("❯") }).count == 1,
       let title = trimmed[..<disable].lastIndex(of: "External imports:")
     else { return nil }
-    let files = Array(trimmed[(title + 1)..<disable].prefix { !$0.isEmpty })
+    var files: [String] = []
+    let listed = trimmed[(title + 1)..<disable].drop(while: \.isEmpty)
+    for line in listed.prefix(while: { !$0.isEmpty }) {
+      if files.isEmpty || ExternalImports.startsPath(line) {
+        files.append(line)
+      } else {
+        files[files.count - 1] += line
+      }
+    }
     guard !files.isEmpty else { return nil }
     return ExternalImports(files: files, isAllowPointed: trimmed[allow].hasPrefix("❯"))
   }

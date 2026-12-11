@@ -630,9 +630,19 @@ struct DialogScreenKeymapTests {
     #expect(
       claude.keystrokes(for: .allowImports, to: imports, screen: DialogScreens.dialog(pointed))
         == [TerminalKeys.enter])
-    // A narrower terminal wraps a path: the same files still.
+    // A narrower terminal wraps a path: the same files still, the path whole again. A blank
+    // line under the title changes nothing.
     let wrapped = DialogScreens.claudeImports
       .replacingOccurrences(of: ".claude/rules/git.md", with: ".claude/rules/g\n   it.md")
+      .replacingOccurrences(of: "External imports:", with: "External imports:\n")
+    #expect(claude.startupDialog(onScreen: wrapped) == prompt)
+    // Cut right before a `/`, a path reads as two files: still the same request's.
+    let cut = DialogScreens.claudeImports
+      .replacingOccurrences(of: ".claude/rules/git.md", with: ".claude\n   /rules/git.md")
+    #expect(DialogScreens.dialog(cut)?.externalImports?.files.count == 3)
+    #expect(
+      claude.keystrokes(for: .disableImports, to: imports, screen: DialogScreens.dialog(cut))
+        == [TerminalKeys.escape])
     #expect(
       claude.keystrokes(for: .allowImports, to: imports, screen: DialogScreens.dialog(wrapped))
         == [TerminalKeys.downArrow, TerminalKeys.enter])
