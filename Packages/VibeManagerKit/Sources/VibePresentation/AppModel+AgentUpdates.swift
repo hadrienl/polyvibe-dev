@@ -73,11 +73,20 @@ extension AppModel {
   /// When the file's inode last changed: when it was written, whatever date it says it was
   /// modified.
   nonisolated static func inodeChange(of path: String) -> Date? {
-    var info = stat()
-    guard stat(path, &info) == 0 else { return nil }
-    let change = info.st_ctimespec
-    return Date(
-      timeIntervalSince1970: Double(change.tv_sec) + Double(change.tv_nsec) / 1_000_000_000)
+    #if canImport(Darwin) || os(Linux)
+      var info = stat()
+      guard stat(path, &info) == 0 else { return nil }
+      #if canImport(Darwin)
+        let change = info.st_ctimespec
+      #else
+        let change = info.st_ctim
+      #endif
+      return Date(
+        timeIntervalSince1970: Double(change.tv_sec) + Double(change.tv_nsec) / 1_000_000_000)
+    #else
+      // Windows keeps no inode change (#492): the last write stands for it.
+      return (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    #endif
   }
 
   /// The session's process ended or was replaced: what was found of the previous one is gone.

@@ -326,7 +326,8 @@ public final class NewSessionModel {
 
   /// Files promised by a drop are on their way: Send waits for them, the session would start
   /// without. A source that never delivers does not hold the draft for good.
-  package func beginReceivingAttachments(_ count: Int, giveUpAfter limit: Duration = .seconds(120)) {
+  package func beginReceivingAttachments(_ count: Int, giveUpAfter limit: Duration = .seconds(120))
+  {
     receivingAttachments += count
     attachmentFailed = false
     receptionGeneration += 1
@@ -1079,7 +1080,7 @@ public struct RecentFolderOption: Identifiable, Equatable, Sendable {
   public var id: String { folder.key }
   /// The full path as `~/…`, for the help tag and VoiceOver.
   public var displayPath: String {
-    (RecentFolder.lexicalKey(of: folder.path) as NSString).abbreviatingWithTildeInPath
+    QuickOpenPresentation.abbreviated(RecentFolder.lexicalKey(of: folder.path))
   }
 
   func with(_ availability: Availability) -> RecentFolderOption {
@@ -1092,7 +1093,7 @@ public struct RecentFolderOption: Identifiable, Equatable, Sendable {
       let parent = (RecentFolder.lexicalKey(of: folder.path) as NSString).deletingLastPathComponent
       return RecentFolderOption(
         folder: folder, name: name,
-        location: (parent as NSString).abbreviatingWithTildeInPath,
+        location: QuickOpenPresentation.abbreviated(parent),
         availability: .unverified)
     }
   }
