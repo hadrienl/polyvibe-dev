@@ -449,7 +449,7 @@ struct CoordinationToolsTests {
     let model = await makeModel()
     let none = await call(model, "speak", ["text": "Hello."], as: parent.id)
     #expect(none.isError)
-    #expect(text(none).contains("not installed"))
+    #expect(text(none).contains("macOS 15"))
 
     let voice = SilentVoice(installed: false)
     model.readAloud = ReadAloudController(
@@ -465,6 +465,9 @@ struct CoordinationToolsTests {
     #expect(tooLong.isError)
     let empty = await call(model, "speak", ["text": "  "], as: parent.id)
     #expect(empty.isError)
+    let code = await call(model, "speak", ["text": "```\nnpm test\n```"], as: parent.id)
+    #expect(code.isError)
+    #expect(text(code).contains("nothing a voice can say"))
     #expect(voice.spoken.isEmpty)
   }
 

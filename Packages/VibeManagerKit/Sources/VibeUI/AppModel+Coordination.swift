@@ -1102,16 +1102,30 @@ extension AppModel {
       throw CoordinationRefusal.invalidArgument(
         "text is \(text.count) characters long: \(limit) at most, one or two sentences.")
     }
-    guard let readAloud, readAloud.isModelInstalled else {
+    guard let readAloud else {
+      throw CoordinationRefusal.failed(
+        "Polyvibe reads nothing aloud on this Mac: its voice needs macOS 15. Tell the user in "
+          + "writing.")
+    }
+    switch readAloud.say(text) {
+    case .said:
+      return "Being read aloud in \(readAloud.settings.language.rawValue.capitalized)."
+    case .notInstalled:
       throw CoordinationRefusal.failed(
         "The voice model is not installed. The user installs it in Polyvibe's Settings; until "
           + "then, tell them in writing.")
-    }
-    guard readAloud.say(text) else {
+    case .installing:
       throw CoordinationRefusal.failed(
         "The voice model is being installed. Try again later, or tell the user in writing.")
+    case .dictating:
+      throw CoordinationRefusal.failed(
+        "The user is dictating: the microphone would hear the voice. Try again in a moment, or "
+          + "tell them in writing.")
+    case .nothingToSay:
+      throw CoordinationRefusal.invalidArgument(
+        "There is nothing a voice can say in text: give plain sentences, without code or "
+          + "Markdown.")
     }
-    return "Being read aloud in \(readAloud.settings.language.rawValue.capitalized)."
   }
 
   // MARK: Helpers

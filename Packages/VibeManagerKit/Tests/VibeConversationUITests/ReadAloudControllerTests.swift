@@ -110,7 +110,7 @@ struct ReadAloudControllerTests {
     readAloud.read("An answer.", id: "a")
     await until { synthesizer.spoken.count == 1 }
 
-    #expect(readAloud.say("Je voudrais utiliser votre Mac."))
+    #expect(readAloud.say("Je voudrais utiliser votre Mac.") == .said)
     await until { synthesizer.spoken.count == 2 }
     #expect(synthesizer.stopped == 1)
     #expect(synthesizer.spoken.last?.text == "Je voudrais utiliser votre Mac.")
@@ -126,9 +126,34 @@ struct ReadAloudControllerTests {
     var opened = 0
     readAloud.showSettings = { opened += 1 }
 
-    #expect(!readAloud.say("Hello."))
+    #expect(readAloud.say("Hello.") == .notInstalled)
     #expect(opened == 0)
     #expect(readAloud.phase == .idle)
+  }
+
+  @Test("Two texts said in a row are both heard, in their order (#771)")
+  func saysOneAfterTheOther() async {
+    let synthesizer = FakeSynthesizer(installed: true, readsUntilCancelled: false)
+    let readAloud = ReadAloudController(
+      synthesizer: synthesizer, store: InMemorySpeechSettingsStore())
+
+    #expect(readAloud.say("First.") == .said)
+    #expect(readAloud.say("Second.") == .said)
+    await until { synthesizer.spoken.count == 2 && readAloud.phase == .idle }
+    #expect(synthesizer.spoken.map(\.text) == ["First.", "Second."])
+  }
+
+  @Test("Nothing is said into a dictation, nor of code alone (#771)")
+  func refusesToSay() async {
+    let synthesizer = FakeSynthesizer(installed: true, readsUntilCancelled: false)
+    let readAloud = ReadAloudController(
+      synthesizer: synthesizer, store: InMemorySpeechSettingsStore())
+
+    #expect(readAloud.say("```\nnpm test\n```") == .nothingToSay)
+    readAloud.isSuspended = true
+    #expect(readAloud.say("Hello.") == .dictating)
+    #expect(readAloud.phase == .idle)
+    #expect(synthesizer.spoken.isEmpty)
   }
 
   @Test("Reading another answer stops the first; Stop stops it at once")
