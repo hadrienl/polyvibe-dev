@@ -32,13 +32,14 @@
         isMaximized: gtk_window_is_maximized(pointer) != 0)
     }
 
-    /// Calls `save` with the window's size when it is asked to close (`close-request`), while it
-    /// is still there; GTK then goes on closing it.
-    static func observeClose(
-      of window: NativeWindow, _ save: @escaping @MainActor (WindowFrame) -> Void
+    /// Holds the window's closing back (`close-request` answers `TRUE`) and calls `closing` with
+    /// its size while it is still there: the application quits once its models have stopped, and
+    /// ends the process itself.
+    static func interceptClose(
+      of window: NativeWindow, _ closing: @escaping @MainActor (WindowFrame?) -> Void
     ) {
       let handler = PlacementHandler {
-        if let frame = current(of: window) { save(frame) }
+        closing(current(of: window))
       }
       let box = Unmanaged.passRetained(handler).toOpaque()
       let closing: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> gboolean =
@@ -46,7 +47,7 @@
           guard let data else { return 0 }
           let handler = Unmanaged<PlacementHandler>.fromOpaque(data).takeUnretainedValue()
           MainActor.assumeIsolated { handler.call() }
-          return 0
+          return 1
         }
       g_signal_connect_data(
         UnsafeMutableRawPointer(window.widgetPointer), "close-request",

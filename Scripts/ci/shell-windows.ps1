@@ -72,6 +72,8 @@ function Start-Shell([string] $Name) {
     Write-Host "No window with its sessions loaded."
     Save-Screenshot (Join-Path $Output "screenshot-$Name-not-loaded.png")
     Get-Content (Join-Path $Output "run-$Name.log"), (Join-Path $Output "run-$Name.err.log") -Tail 40 -ErrorAction SilentlyContinue | Out-Host
+    # Never left behind: the next launch would run beside it, on the same data.
+    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     $script:failed = $true
     return $null
   }
@@ -94,7 +96,7 @@ function Close-Shell($Process, [string] $Name) {
     $script:failed = $true
   }
   Get-Content (Join-Path $Output "run-$Name.log"), (Join-Path $Output "run-$Name.err.log") -Tail 20 -ErrorAction SilentlyContinue
-  Get-Content (Join-Path $Output "report-$Name.json")
+  Get-Content (Join-Path $Output "report-$Name.json") -ErrorAction SilentlyContinue
 }
 
 function Test-That([string] $Description, [scriptblock] $Condition) {
@@ -119,6 +121,7 @@ if ($process) {
   Test-That 'the sessions a Mac wrote are shown' {
     $first.sessions -contains 'Persistance hors Mac — données, droits, secrets 🗝️' }
   Test-That 'a session is selected' { $null -ne $first.selected }
+  Test-That 'closing the window stops the models before the process ends' { $first.shutDown -eq $true }
   Test-That 'the place and size the window was left at are kept' {
     $frame = $first.savedFrame
     (Test-Near $frame.width $moved.width) -and (Test-Near $frame.height $moved.height) -and
@@ -133,6 +136,7 @@ if ($process -and $first) {
   Save-Screenshot (Join-Path $Output 'screenshot-second.png')
   Close-Shell $process 'second'
   $second = Read-Report (Join-Path $Output 'report-second.json')
+  Test-That 'closing it again stops the models again' { $second.shutDown -eq $true }
   Test-That 'the kept place is read back at the next launch' {
     ($second.restoredFrame | ConvertTo-Json -Compress) -eq ($first.savedFrame | ConvertTo-Json -Compress) }
   Test-That 'the window opens where and as large as it was left' {

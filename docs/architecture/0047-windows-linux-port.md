@@ -1760,11 +1760,19 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   bringing it forward, an error, the clipboard, the file manager, a beep —; until the views of
   later tickets exist it says what it lacks rather than pretending: no text field gives its undo,
   every symbol counts as drawable (a palette loses none), project icons stay PNG data, and Read Last
-  Output reads the terminal, the conversation's Markdown coming with #495. Not composed yet, each
-  with its own ticket: the web view (#506) and with it the coordination tools, the extra accounts
-  and the endpoints (`AgentAccountCatalog` and the gateway's adapter live in the Mac's
-  composition), dictation and read aloud (#511), avatars and alert sounds (#509, #510), the
-  companion (#512), and the Mac's hang detector and memory sampler.
+  Output reads the terminal, the conversation's Markdown coming with #495. The window does not
+  give its hooks yet: an error is not shown, an address not opened, a beep not played, and the
+  application counts as always active — each comes with the view that needs it, the menus first
+  (#493: opening an address). Not composed yet, each with its own ticket: the web view (#506) and
+  with it the coordination tools and the floating panel, the extra accounts and the endpoints
+  (`AgentAccountCatalog`, the account fallback and the gateway's adapter live in the Mac's
+  composition), the archive rules and their reports, the resume after a quota and the onboarding
+  (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
+  conversations (#693), the collection of diagnostics and the report of interactions that fail,
+  dictation and read aloud (#511), avatars and alert sounds (#509, #510), the companion (#512), and
+  the Mac's hang detector and memory sampler. Sessions resume at launch as on the Mac (a clean quit,
+  or agents left running, brings them back): the agents run in the host, which keeps them whether a
+  view shows them or not, and closing the window stops them or leaves them as the Mac would.
 - **Observing the models:** SwiftCrossUI tracks its own observable objects, through a polyfill of
   Observation of its own (`ObservationPolyfillCore`), which does not see a change to an
   `@Observable` model of Swift's Observation, as `AppModel` is. `ModelMirror` reads a value under
@@ -1774,7 +1782,8 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
 - **One executable:** `PolyvibeEntry` is the terminal host when given `--terminal-host`, a side
   terminal's shell on Linux when given `--terminal-exec`, the proof window of #491 when given
   `--proof` or a `POLYVIBE_PROOF_` variable (the interface proof's runs set them), and Polyvibe
-  otherwise. The Windows artifact's `LISEZMOI.txt` says so.
+  otherwise; `--measure`, the proof's measure, opens the proof window too. The Windows artifact's
+  `LISEZMOI.txt` says so.
 - **The window's place:** kept in `window.json` in the data folder (`FileWindowFrameStore`), written
   as the window closes. On Windows, the placement Windows itself keeps — the normal rectangle in
   pixels of the work area, and whether the window is maximized — read by `GetWindowPlacement` and
@@ -1784,10 +1793,22 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   ticket's "only under Wayland" holds on both; GTK's default size, which it keeps up to date as the
   window is resized, read at `close-request`, as GNOME's applications keep theirs. The selection is
   the model's own (`WorkspaceLayoutController`, in the user defaults of swift-corelibs-foundation).
+- **Closing the window quits, as the Mac quits:** the one window closing is the application
+  quitting, as on Windows and GNOME. The close is held back (`AppWindow.Closing` cancelled;
+  `close-request` answering `TRUE`), the place is kept, then `DesktopEnvironment.shutdown` runs
+  in the order of `AppEnvironment.shutdown` — the layout's pending save written, the activity, the
+  side terminals, the runtime document told the quit was clean, the host told whether its agents go
+  on — and the process ends, after six seconds at most, the Mac's deadline. Whether the agents go
+  on is the Mac's decision: none in the host, nothing to keep; otherwise the quit preference, and
+  for "Ask", until its question is ported, they are left running, its first answer, which loses
+  nothing.
 - **Checked on real machines:** `Scripts/ci/shell-windows.ps1` and `Scripts/ci/shell-linux.sh`, in
   `interface-proof.yml`, launch the packaged executable twice on a copy of the session file a Mac
   wrote (#488): the sessions are shown, the window is moved and resized (`MoveWindow`; sway's
   `resize`), closed as a desktop closes it (`WM_CLOSE`; `xdg_toplevel.close`), and the second
   launch must open it where and as large as it was left (Linux: as large), and read back the
-  selection the first process kept. `POLYVIBE_SHELL_REPORT` has the application write what it
-  showed for those checks; nothing without it.
+  selection the first process kept; each close must have stopped the models before the process
+  ended. `POLYVIBE_SHELL_REPORT` has the application write what it showed for those checks — the
+  sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
+  session not archived, so no other can be picked on screen: that a selection changed just before
+  the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.

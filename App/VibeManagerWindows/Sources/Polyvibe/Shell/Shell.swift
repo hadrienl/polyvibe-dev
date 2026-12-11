@@ -44,6 +44,7 @@
     private let report: ShellReport?
     private var window: NativeWindow?
     private var started = false
+    private var isClosing = false
 
     private init() {
       let environment = DesktopEnvironment()
@@ -78,21 +79,59 @@
         environment.appModel.observeApplicationActivation()
         await environment.appModel.load()
         report?.loaded(
-          sessions: environment.appModel.sessions, selected: environment.appModel.selectedSessionID,
-          stored: stored, restoredFrame: restoredFrame)
+          sessions: environment.appModel.sessions, shown: sessions.value.map(\.id),
+          selected: environment.appModel.selectedSessionID, stored: stored,
+          restoredFrame: restoredFrame)
       }
     }
 
-    /// The window, once SwiftCrossUI made it: its title bar, its place put back, and its place
-    /// kept as it closes.
+    /// The window, once SwiftCrossUI made it: its title bar, its place put back, and closing it
+    /// quits the application the way the Mac quits.
     func attach(window: NativeWindow) {
       guard self.window == nil else { return }
       self.window = window
       NativeHooks.decorate(window: window)
       WindowPlacement.restore(restoredFrame, on: window)
-      WindowPlacement.observeClose(of: window) { [frames, report] frame in
-        frames.write(frame)
-        report?.closed(savedFrame: frame)
+      WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
+    }
+
+    /// The application's one window closing is the application quitting, as on Windows and GNOME:
+    /// its place is kept, then the models stop the way `AppEnvironment.shutdown` stops them on the
+    /// Mac — the pending layout written, the runtime document told the quit was clean, the host
+    /// told whether its agents go on — and only then does the process end. Bounded as on the Mac:
+    /// past six seconds it stops waiting.
+    private func quit(keeping frame: WindowFrame?) {
+      guard !isClosing else { return }
+      isClosing = true
+      if let frame { frames.write(frame) }
+      report?.closed(savedFrame: frame)
+      let environment = environment
+      let keepingAgentsRunning = Self.keepsAgentsRunning(in: environment)
+      Task {
+        try? await Task.sleep(for: Self.shutdownDeadline)
+        environment.diagnostics.record(.lifecycle, .error, "app.quitDeadlineReached")
+        environment.diagnostics.flush()
+        exit(0)
+      }
+      Task { [report] in
+        await environment.shutdown(keepingAgentsRunning: keepingAgentsRunning)
+        report?.shutDown(keepingAgentsRunning: keepingAgentsRunning)
+        exit(0)
+      }
+    }
+
+    /// The Mac's `shutdownDeadline`: three seconds of grace per terminal, and the writes around it.
+    private static let shutdownDeadline: Duration = .seconds(6)
+
+    /// Whether the agents go on once the window is closed, as the Mac decides it: no agent in the
+    /// host, nothing to keep; otherwise the quit preference. The Mac's question, for "Ask", is not
+    /// asked here yet: the agents are left running, its first answer, which loses nothing — the
+    /// next launch finds them as they were.
+    private static func keepsAgentsRunning(in environment: DesktopEnvironment) -> Bool {
+      guard environment.hostedRunningCount > 0 else { return false }
+      switch environment.appModel.quitBehavior {
+      case .keepRunning, .ask: return true
+      case .stopAll: return false
       }
     }
 

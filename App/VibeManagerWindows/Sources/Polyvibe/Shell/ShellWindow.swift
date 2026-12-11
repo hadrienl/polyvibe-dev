@@ -10,8 +10,8 @@
 
   /// The main window: the sessions on the left, the one selected on the right. What each shows
   /// grows with the tickets that port them (#494 the sidebar, #495 the conversation); its state
-  /// lives as low as it can, as the proof measured (#491): the sidebar observes the sessions, the
-  /// detail the selection.
+  /// lives as low as it can, as the proof measured (#491): the sidebar observes the sessions and
+  /// the selection, the detail the session selected.
   struct ShellWindow: View {
     let shell: Shell
 
@@ -31,14 +31,17 @@
     }
   }
 
-  /// The sessions, by name, each with the folder it works in. It observes the list, not the
-  /// selection: the native list already shows the row clicked.
+  /// The sessions, by name, each with the folder it works in. It observes the selection too: one
+  /// the model changes — restored at launch, a session created or archived, a shortcut — is shown
+  /// as one clicked is.
   private struct ShellSidebar: View {
     @State var sessions: ModelMirror<[ShellSessionRow]>
+    @State var selection: ModelMirror<SessionID?>
     let shell: Shell
 
     init(shell: Shell) {
       _sessions = State(wrappedValue: shell.sessions)
+      _selection = State(wrappedValue: shell.selection)
       self.shell = shell
     }
 
@@ -52,7 +55,7 @@
 
     private var selectionBinding: Binding<SessionID?> {
       Binding(
-        get: { shell.selection.value },
+        get: { selection.value },
         set: { id in shell.select(id) })
     }
   }
