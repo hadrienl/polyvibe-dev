@@ -338,6 +338,7 @@ public final class DesktopEnvironment {
     await terminals.flush()
     if keepingAgentsRunning {
       await detachForQuit()
+      synchronizeDefaults()
       diagnostics.flush()
       return
     }
@@ -345,7 +346,17 @@ public final class DesktopEnvironment {
     await launcher.stopAll()
     await terminalSupervisor.stopAll(gracePeriod: .seconds(3))
     await terminalSupervisor.relinquish(keepRunning: false)
+    synchronizeDefaults()
     diagnostics.flush()
+  }
+
+  /// The user defaults written to their file before the process ends. On the Mac, `cfprefsd`
+  /// keeps what an application set whatever happens to it; swift-corelibs-foundation writes the
+  /// file only when asked, and a process that ends right after the layout's last save would leave
+  /// it — the selection with it — unwritten.
+  private func synchronizeDefaults() {
+    UserDefaults.standard.synchronize()
+    if let defaultsSuite { UserDefaults(suiteName: defaultsSuite)?.synchronize() }
   }
 
   /// The runtime directory of the data this process would open: where its instance lock is (#436).
