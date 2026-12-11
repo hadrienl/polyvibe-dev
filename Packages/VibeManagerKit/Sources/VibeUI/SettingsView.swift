@@ -245,7 +245,9 @@ struct SettingsSidebarContent {
         return entry(page)
       }
     }
-    groups = model.settingsGroups(hasPermissions: permissions != nil).map { group in
+    groups = model.settingsGroups(
+      hasPermissions: permissions != nil, hasWebView: model.browser != nil
+    ).map { group in
       Group(
         id: group.id, title: group.title,
         entries: group.pages.map { entry(in: model, $0) })

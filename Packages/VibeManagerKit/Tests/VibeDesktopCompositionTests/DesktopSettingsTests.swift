@@ -182,7 +182,8 @@ struct DesktopSettingsTests {
         state: .notFound, installation: nil,
         diagnostic: AgentDiagnostic(
           providerID: descriptor.id, providerName: descriptor.displayName,
-          state: .notFound, summary: "Test agent", probedAt: Date(), remediations: []))
+          state: .notFound, summary: "Codex was not found on this Mac.", probedAt: Date(),
+          remediations: []))
     }
     func models() async -> [AgentModel] { [] }
     func launchPlan(for request: AgentLaunchRequest) async throws -> AgentLaunchPlan {
@@ -208,6 +209,12 @@ struct DesktopSettingsTests {
     #expect(
       first.appModel.settingsGroups(hasPermissions: false, scope: .desktop).flatMap(\.pages)
         .contains(page))
+    let status = try #require(Self.row("status", of: page, in: first.appModel)?.detail)
+    for language in Self.languages {
+      let text = Self.resolved(status, in: language)
+      #expect(!text.contains("Mac"))
+      #expect(!text.isEmpty)
+    }
     for id in ["track-activity", "restart-after-update"] {
       if case .toggle(let value, let set)? = Self.row(id, of: page, in: first.appModel)?.control {
         set(!value)

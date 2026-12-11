@@ -63,7 +63,9 @@
         var dark = GValue()
         g_value_init(&dark, Bool.type)
         g_value_set_boolean(&dark, value == 1 ? 1 : 0)
-        g_object_set_property(settings, "gtk-application-prefer-dark-theme", &dark)
+        g_object_set_property(
+          UnsafeMutableRawPointer(settings).assumingMemoryBound(to: GObject.self),
+          "gtk-application-prefer-dark-theme", &dark)
         g_value_unset(&dark)
       }
     }

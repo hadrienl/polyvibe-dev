@@ -598,7 +598,11 @@ public enum SettingsForm {
     var identity = [
       SettingsRow(
         id: "status", title: .verbatim(agent.displayName),
-        detail: diagnostic.map { .verbatim($0.summary) },
+        detail: diagnostic.map {
+          $0.state == .notFound
+            ? text(LocalizedStringResource("Not found", bundle: .module))
+            : .verbatim($0.summary)
+        },
         tone: diagnostic.map { $0.state == .available ? .success : .warning } ?? .normal,
         control: .text,
         buttons: [

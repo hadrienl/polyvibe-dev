@@ -63,7 +63,7 @@ extension AppModel {
   ///
   /// `hasPermissions` says whether the window was given Full Disk Access's model.
   public func settingsGroups(
-    hasPermissions: Bool, scope: SettingsWindowScope = .mac
+    hasPermissions: Bool, scope: SettingsWindowScope = .mac, hasWebView: Bool? = nil
   ) -> [SettingsSidebarGroup] {
     func offered(_ pages: [SettingsPage]) -> [SettingsPage] {
       pages.filter { !scope.unported.contains($0) }
@@ -92,7 +92,7 @@ extension AppModel {
           pages: offered(endpoints.endpoints.map { .endpoint($0.id) } + [.newEndpoint])))
     }
     var tools: [SettingsPage] = []
-    if webBrowsing != nil { tools.append(.webView) }
+    if hasWebView ?? (webBrowsing != nil) { tools.append(.webView) }
     tools.append(.templates)
     tools.append(.coordination)
     if usage != nil { tools.append(.backupAccounts) }
