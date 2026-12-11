@@ -3,6 +3,7 @@ import Foundation
 import VibeApplication
 import VibeDomain
 import VibePresentation
+import VibeTerminalReading
 import VibeTerminalUI
 
 // What the models of VibePresentation are given on the Mac (#492): AppKit's answer to each port
