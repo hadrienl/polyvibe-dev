@@ -1749,3 +1749,45 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   tests that reached them through `@testable`. `SynchronizedFrameReplayTests` and
   `TerminalScreenReplayTests` move with it and run in the terminal screen jobs of `linux.yml` and
   `windows.yml`; `TerminalTextTests`, which reads the Mac's view, stays.
+- **The composition:** `VibeDesktopComposition`, declared outside the Mac only, is what
+  `VibeComposition` is on the Mac: `DesktopEnvironment` composes `AppModel` from the same stores
+  in the same files — the data folder of #488, or `VIBE_DATA_DIRECTORY` when it is an absolute
+  path of the system (`C:\…` on Windows, which the Mac's test for a leading `/` would refuse) —, a
+  terminal host started from the executable (`--terminal-host`, #502), the launcher, the side
+  terminals with the shell inspector of each system (#504), the journal on inotify or
+  `ReadDirectoryChangesW`, the usage, and the permissions, which outside the Mac grant Full Disk
+  Access at once (#488). `AppModelPlatform.desktop(DesktopHooks)` takes what the window gives —
+  bringing it forward, an error, the clipboard, the file manager, a beep —; until the views of
+  later tickets exist it says what it lacks rather than pretending: no text field gives its undo,
+  every symbol counts as drawable (a palette loses none), project icons stay PNG data, and Read Last
+  Output reads the terminal, the conversation's Markdown coming with #495. Not composed yet, each
+  with its own ticket: the web view (#506) and with it the coordination tools, the extra accounts
+  and the endpoints (`AgentAccountCatalog` and the gateway's adapter live in the Mac's
+  composition), dictation and read aloud (#511), avatars and alert sounds (#509, #510), the
+  companion (#512), and the Mac's hang detector and memory sampler.
+- **Observing the models:** SwiftCrossUI tracks its own observable objects, through a polyfill of
+  Observation of its own (`ObservationPolyfillCore`), which does not see a change to an
+  `@Observable` model of Swift's Observation, as `AppModel` is. `ModelMirror` reads a value under
+  Swift's `withObservationTracking`, reads it again on the main actor after each change, and
+  publishes it to SwiftCrossUI only when it differs: a view observes exactly what it shows, as the
+  proof's measures ask (#491).
+- **One executable:** `PolyvibeEntry` is the terminal host when given `--terminal-host`, a side
+  terminal's shell on Linux when given `--terminal-exec`, the proof window of #491 when given
+  `--proof` or a `POLYVIBE_PROOF_` variable (the interface proof's runs set them), and Polyvibe
+  otherwise. The Windows artifact's `LISEZMOI.txt` says so.
+- **The window's place:** kept in `window.json` in the data folder (`FileWindowFrameStore`), written
+  as the window closes. On Windows, the placement Windows itself keeps — the normal rectangle in
+  pixels of the work area, and whether the window is maximized — read by `GetWindowPlacement` and
+  put back by `SetWindowPlacement`, which brings a rectangle left on a screen that is gone back
+  onto one that is there. On Linux, the size only, and whether the window is maximized: GTK 4 has
+  no call that places a window, under X11 as under Wayland (`gtk_window_move` is gone), so the
+  ticket's "only under Wayland" holds on both; GTK's default size, which it keeps up to date as the
+  window is resized, read at `close-request`, as GNOME's applications keep theirs. The selection is
+  the model's own (`WorkspaceLayoutController`, in the user defaults of swift-corelibs-foundation).
+- **Checked on real machines:** `Scripts/ci/shell-windows.ps1` and `Scripts/ci/shell-linux.sh`, in
+  `interface-proof.yml`, launch the packaged executable twice on a copy of the session file a Mac
+  wrote (#488): the sessions are shown, the window is moved and resized (`MoveWindow`; sway's
+  `resize`), closed as a desktop closes it (`WM_CLOSE`; `xdg_toplevel.close`), and the second
+  launch must open it where and as large as it was left (Linux: as large), and read back the
+  selection the first process kept. `POLYVIBE_SHELL_REPORT` has the application write what it
+  showed for those checks; nothing without it.
