@@ -27,8 +27,7 @@
     /// The terminal's rows and cursor; the accessibility probe borrows it (#744).
     let canvas = WinUI.Canvas()
     private let cursorLayer = WinUI.Canvas()
-    private var rowCanvases: [WinUI.Canvas] = []
-    private var shownRows: [[TerminalRun]] = []
+    private var rowViews: [RowView] = []
 
     private let model: TerminalPanelModel
     private var screen: TerminalScreen { model.screen }
@@ -51,6 +50,23 @@
 
     /// Called after each frame, with how long it took.
     var onDraw: ((Double) -> Void)?
+
+    /// What the proof counts of the view's work (#763).
+    struct Counters {
+      /// Rows whose elements were changed to show other runs.
+      var rowsBuilt = 0
+      /// Rows shown again elsewhere: the screen scrolled.
+      var rowsMoved = 0
+      /// Text blocks and rectangles made.
+      var elementsMade = 0
+      /// `SizeChanged` events of the view.
+      var sizeEvents = 0
+      /// Changes of the grid's columns or rows, each a reflow of the screen and its history.
+      var gridChanges = 0
+      /// Time spent fitting the grid to the view's size, reflow included.
+      var regridSeconds = 0.0
+    }
+    private(set) var counters = Counters()
 
     init(model: TerminalPanelModel) {
       self.model = model
@@ -126,21 +142,74 @@
       cellWidth = max(1, (digit * scale).rounded(.up) / scale)
       cellHeight = max(1, (line * scale).rounded(.up) / scale)
       asciiSpacing = Int32(((cellWidth - digit) / fontSize * 1000).rounded())
-      shownRows = []
+      // Every element was laid out for the old cell.
+      for row in rowViews { row.reset() }
+      shownCursor = nil
       if isChange { regrid() }
+    }
+
+    /// The grid the view's size holds at the cell's size.
+    var fittedGrid: (columns: Int, rows: Int)? {
+      let width = root.actualWidth
+      let height = root.actualHeight
+      guard width > 0, height > 0 else { return nil }
+      return (max(2, Int(width / cellWidth)), max(1, Int(height / cellHeight)))
+    }
+
+    private var lastRegrid: ContinuousClock.Instant?
+    private var lastRegridCost = 0.0
+    private(set) var regridScheduled = false
+
+    /// The view's size changed: the clip follows at once; the grid at once too if it last changed
+    /// long enough ago, or else once that time has passed, with the size the view has then. A
+    /// window's edge dragged sends a size at each move of the mouse, and each change of the grid
+    /// reflows the screen and its history and has the shell draw again (#763).
+    private func sizeChanged() {
+      counters.sizeEvents += 1
+      clipToSize()
+      guard !regridScheduled else { return }
+      let since = lastRegrid.map { (ContinuousClock.now - $0).seconds } ?? .infinity
+      // At most every 100 ms, and never more than a quarter of the time when a change costs more.
+      let wait = max(0.1, 4 * lastRegridCost) - since
+      guard wait > 0 else {
+        regrid()
+        return
+      }
+      regridScheduled = true
+      NativeHooks.afterDelay(seconds: wait) { [weak self] in
+        guard let self else { return }
+        self.regridScheduled = false
+        self.regrid()
+      }
+    }
+
+    private func clipToSize() {
+      let width = root.actualWidth
+      let height = root.actualHeight
+      guard width > 0, height > 0 else { return }
+      let clip = WinUI.RectangleGeometry()
+      clip.rect = WindowsFoundation.Rect(x: 0, y: 0, width: Float(width), height: Float(height))
+      canvas.clip = clip
     }
 
     private func regrid() {
       let width = root.actualWidth
       let height = root.actualHeight
       guard width > 0, height > 0 else { return }
+      let began = ContinuousClock.now
+      lastRegrid = began
+      defer {
+        lastRegridCost = (ContinuousClock.now - began).seconds
+        counters.regridSeconds += lastRegridCost
+      }
       measureCells()
       let columns = max(2, Int(width / cellWidth))
       let rows = max(1, Int(height / cellHeight))
+      if columns != screen.terminal.cols || rows != screen.terminal.rows {
+        counters.gridChanges += 1
+      }
       model.resize(columns: columns, rows: rows)
-      let clip = WinUI.RectangleGeometry()
-      clip.rect = WindowsFoundation.Rect(x: 0, y: 0, width: Float(width), height: Float(height))
-      canvas.clip = clip
+      clipToSize()
       setNeedsDisplay()
     }
 
@@ -160,9 +229,12 @@
     /// The frame asked for last: one asked for again, the first request no longer draws.
     private var drawRequest = 0
     private var lastDraw: ContinuousClock.Instant?
+    /// The output the screen had read at the last frame: its pace since tells a flood.
+    private var fedAtLastDraw = 0
 
-    /// A frame at most every 16 ms, or every 50 ms while output waits to be read: a flood changes
-    /// the screen far more often, and each frame is laid out again by XAML on this thread.
+    /// A frame at most every 16 ms, or every 50 ms while output floods — read faster than
+    /// 256 KiB a second, or waiting to be read: each frame is laid out again by XAML on this
+    /// thread, and fewer frames leave it to the output (#763).
     func setNeedsDisplay() {
       accessibility.screenChanged()
       // A frame asked for and not drawn within a second was lost on the way: ask again.
@@ -172,7 +244,7 @@
       drawRequest &+= 1
       let request = drawRequest
       let since = lastDraw.map { (ContinuousClock.now - $0).seconds } ?? 1
-      let wait = max(0, (model.isBehind ? 0.05 : 0.016) - since)
+      let wait = max(0, (isFlooding(since: since) ? 0.05 : 0.016) - since)
       if wait > 0 {
         NativeHooks.afterDelay(seconds: wait) { [weak self] in self?.draw(request) }
       } else {
@@ -180,110 +252,272 @@
       }
     }
 
+    private func isFlooding(since seconds: Double) -> Bool {
+      let fed = Double(model.fedBytes - fedAtLastDraw)
+      return model.isBehind || fed > 256 * 1024 * max(seconds, 0.016)
+    }
+
     private func draw(_ request: Int) {
       guard request == drawRequest else { return }
       drawScheduled = false
       let began = ContinuousClock.now
       lastDraw = began
+      fedAtLastDraw = model.fedBytes
       measureCells()
       let frame = screen.frame()
-      canvas.background = brush(frame.background)
-      while rowCanvases.count < frame.rows.count {
-        let row = WinUI.Canvas()
-        row.isHitTestVisible = false
-        canvas.children.append(row)
-        rowCanvases.append(row)
+      if frame.background != shownBackground {
+        shownBackground = frame.background
+        canvas.background = brush(frame.background)
       }
-      for (index, row) in rowCanvases.enumerated() {
-        guard index < frame.rows.count else {
-          // Rows past the screen's, after the cell grew: the cache is gone, so ask the canvas.
-          if row.children.size > 0 { row.children.clear() }
-          continue
-        }
-        let runs = frame.rows[index]
-        if index < shownRows.count, shownRows[index] == runs { continue }
-        Canvas.setTop(row, Double(index) * cellHeight)
-        build(row, runs: runs)
-      }
-      shownRows = frame.rows
+      place(frame.rows)
       drawCursor(frame)
       onDraw?((ContinuousClock.now - began).seconds)
     }
 
-    private func build(_ row: WinUI.Canvas, runs: [TerminalRun]) {
-      row.children.clear()
+    private var shownBackground: TerminalRGB?
+
+    /// A row of the screen on the canvas, with its elements, kept from one frame to the next: a
+    /// row that scrolled is moved, and a row that changed has its elements changed, not made
+    /// again (#763).
+    private final class RowView {
+      let canvas = WinUI.Canvas()
+      /// Backgrounds, under the text.
+      let backgrounds = WinUI.Canvas()
+      /// Text, box characters and lines.
+      let foreground = WinUI.Canvas()
+      /// The runs it shows, `nil` once its elements no longer show them.
+      var runs: [TerminalRun]?
+      var plan = RowPlan()
+      var backgroundBars: [WinUI.Rectangle] = []
+      var lineBars: [WinUI.Rectangle] = []
+      var texts: [(block: WinUI.TextBlock, spans: [WinUI.Run])] = []
+      var top: Double?
+      var isHidden = false
+
+      init() {
+        canvas.isHitTestVisible = false
+        canvas.children.append(backgrounds)
+        canvas.children.append(foreground)
+      }
+
+      /// Forgets its elements: the next frame makes them again.
+      func reset() {
+        backgrounds.children.clear()
+        foreground.children.clear()
+        backgroundBars = []
+        lineBars = []
+        texts = []
+        runs = nil
+        plan = RowPlan()
+        top = nil
+      }
+    }
+
+    /// What a row shows, in the view's units: the elements its canvas is changed to.
+    struct RowPlan: Equatable {
+      var backgrounds: [Bar] = []
+      var texts: [TerminalRowLayout.TextBlock] = []
+      var lines: [Bar] = []
+    }
+
+    /// A rectangle: a background, a box character's part, a line.
+    struct Bar: Equatable {
+      var left: Double
+      var top: Double
+      var width: Double
+      var height: Double
+      var color: TerminalRGB
+    }
+
+    /// Each row of the frame on a row of the canvas: one that showed it already, where it was or
+    /// elsewhere — the screen scrolled —, or else one whose elements are changed to it.
+    private func place(_ rows: [[TerminalRun]]) {
+      while rowViews.count < rows.count {
+        let view = RowView()
+        canvas.children.append(view.canvas)
+        rowViews.append(view)
+      }
+      let assignment = TerminalRowLayout.assign(rows, to: rowViews.map(\.runs))
+      var ordered: [RowView] = []
+      for (index, place) in assignment.rows.enumerated() {
+        let view = rowViews[place.slot]
+        if !place.isShown {
+          show(rows[index], on: view)
+        } else if place.slot != index {
+          counters.rowsMoved += 1
+        }
+        if view.isHidden {
+          view.isHidden = false
+          view.canvas.visibility = .visible
+        }
+        let top = Double(index) * cellHeight
+        if view.top != top {
+          view.top = top
+          Canvas.setTop(view.canvas, top)
+        }
+        ordered.append(view)
+      }
+      // Rows past the screen's, after the cell grew or the view shrank: hidden, kept for later.
+      let others = assignment.unused.map { rowViews[$0] }
+      for view in others where !view.isHidden {
+        view.isHidden = true
+        view.canvas.visibility = .collapsed
+      }
+      rowViews = ordered + others
+    }
+
+    /// Changes a row's elements to show `runs`: those it has are changed in place, made only if
+    /// it has too few, and hidden if it has too many.
+    private func show(_ runs: [TerminalRun], on row: RowView) {
+      row.runs = runs
+      let plan = plan(for: runs)
+      guard plan != row.plan else { return }
+      counters.rowsBuilt += 1
+      update(
+        &row.backgroundBars, shown: row.plan.backgrounds, to: plan.backgrounds, in: row.backgrounds)
+      update(&row.lineBars, shown: row.plan.lines, to: plan.lines, in: row.foreground)
+      for (index, piece) in plan.texts.enumerated() {
+        let old = index < row.plan.texts.count ? row.plan.texts[index] : nil
+        if index < row.texts.count {
+          update(&row.texts[index], to: piece, from: old)
+        } else {
+          var text = (block: makeTextBlock(), spans: [WinUI.Run]())
+          update(&text, to: piece, from: nil)
+          row.foreground.children.append(text.block)
+          row.texts.append(text)
+        }
+      }
+      for index in plan.texts.count..<max(plan.texts.count, row.plan.texts.count)
+      where index < row.texts.count {
+        row.texts[index].block.visibility = .collapsed
+      }
+      row.plan = plan
+    }
+
+    private func update(
+      _ rectangles: inout [WinUI.Rectangle], shown: [Bar], to bars: [Bar], in layer: WinUI.Canvas
+    ) {
+      for (index, bar) in bars.enumerated() {
+        let old = index < shown.count ? shown[index] : nil
+        if index < rectangles.count {
+          update(rectangles[index], to: bar, from: old)
+        } else {
+          let shape = makeRectangle()
+          update(shape, to: bar, from: nil)
+          layer.children.append(shape)
+          rectangles.append(shape)
+        }
+      }
+      for index in bars.count..<max(bars.count, shown.count) where index < rectangles.count {
+        rectangles[index].visibility = .collapsed
+      }
+    }
+
+    /// Sets what differs from `old`, everything when there is none: the element was hidden or new.
+    private func update(_ shape: WinUI.Rectangle, to bar: Bar, from old: Bar?) {
+      if old == nil { shape.visibility = .visible }
+      if old?.left != bar.left { Canvas.setLeft(shape, bar.left) }
+      if old?.top != bar.top { Canvas.setTop(shape, bar.top) }
+      if old?.width != bar.width { shape.width = max(0, bar.width) }
+      if old?.height != bar.height { shape.height = max(0, bar.height) }
+      if old?.color != bar.color { shape.fill = brush(bar.color) }
+    }
+
+    private func update(
+      _ text: inout (block: WinUI.TextBlock, spans: [WinUI.Run]),
+      to piece: TerminalRowLayout.TextBlock, from old: TerminalRowLayout.TextBlock?
+    ) {
+      let block = text.block
+      if old == nil { block.visibility = .visible }
+      if old?.column != piece.column { Canvas.setLeft(block, Double(piece.column) * cellWidth) }
+      if old == nil || old?.centredIn != piece.centredIn {
+        if let cells = piece.centredIn {
+          block.width = Double(cells) * cellWidth
+          block.textAlignment = .center
+          block.characterSpacing = 0
+        } else {
+          block.width = .nan
+          block.textAlignment = .left
+          block.characterSpacing = asciiSpacing
+        }
+      }
+      if let old, old.spans.count == piece.spans.count, text.spans.count == piece.spans.count {
+        for (index, span) in piece.spans.enumerated() where span != old.spans[index] {
+          update(text.spans[index], to: span, from: old.spans[index])
+        }
+        return
+      }
+      block.inlines.clear()
+      text.spans = piece.spans.map { span in
+        let run = WinUI.Run()
+        update(run, to: span, from: nil)
+        block.inlines.append(run)
+        return run
+      }
+    }
+
+    private func update(
+      _ run: WinUI.Run, to span: TerminalRowLayout.Span, from old: TerminalRowLayout.Span?
+    ) {
+      if old?.text != span.text { run.text = span.text }
+      if old?.color != span.color { run.foreground = brush(span.color) }
+      if old?.bold != span.bold {
+        run.fontWeight = UWP.FontWeight(weight: span.bold ? 700 : 400)
+      }
+      if old?.italic != span.italic { run.fontStyle = span.italic ? .italic : .normal }
+    }
+
+    /// What a row of runs shows: backgrounds, text in as few blocks as keep the grid
+    /// (`TerminalRowLayout`), box characters and lines.
+    private func plan(for runs: [TerminalRun]) -> RowPlan {
+      var plan = RowPlan()
       for run in runs {
         let left = Double(run.column) * cellWidth
         let width = Double(run.width) * cellWidth
         if let background = run.style.background {
-          row.children.append(rectangle(left, 0, width, cellHeight, background))
+          plan.backgrounds.append(
+            Bar(left: left, top: 0, width: width, height: cellHeight, color: background))
         }
-        addText(of: run, to: row, color: run.style.foreground)
-        addLines(of: run, to: row, left: left, width: width)
+        for glyph in run.glyphs {
+          boxBars(glyph, color: run.style.foreground, into: &plan.lines)
+        }
+        lineBars(of: run, left: left, width: width, into: &plan.lines)
       }
+      plan.texts = TerminalRowLayout.textBlocks(of: runs)
+      return plan
     }
 
-    private func addText(of run: TerminalRun, to row: WinUI.Canvas, color: TerminalRGB) {
-      let glyphs = run.glyphs
-      var index = 0
-      while index < glyphs.count {
-        // Plain ASCII, one cell each and side by side: one block.
-        var end = index
-        while end < glyphs.count, Self.isPlainASCII(glyphs[end]),
-          glyphs[end].column == glyphs[index].column + (end - index)
-        {
-          end += 1
-        }
-        if end - index > 1 {
-          let block = textBlock(
-            glyphs[index..<end].map(\.text).joined(), style: run.style, color: color)
-          block.characterSpacing = asciiSpacing
-          Canvas.setLeft(block, Double(glyphs[index].column) * cellWidth)
-          row.children.append(block)
-          index = end
-          continue
-        }
-        let glyph = glyphs[index]
-        index += 1
-        if addBoxCharacter(glyph, to: row, color: color) { continue }
-        guard glyph.text != " " else { continue }
-        // A glyph wider or narrower than its cells is centred in them.
-        let block = textBlock(glyph.text, style: run.style, color: color)
-        block.width = Double(glyph.width) * cellWidth
-        block.textAlignment = .center
-        Canvas.setLeft(block, Double(glyph.column) * cellWidth)
-        row.children.append(block)
-      }
-    }
-
-    private func textBlock(_ text: String, style: TerminalCellStyle, color: TerminalRGB)
-      -> WinUI.TextBlock
-    {
+    private func makeTextBlock() -> WinUI.TextBlock {
+      counters.elementsMade += 1
       let block = WinUI.TextBlock()
-      block.text = text
       block.fontFamily = font
       block.fontSize = fontSize
-      block.foreground = brush(color)
       block.textWrapping = .noWrap
       block.lineHeight = cellHeight
       block.lineStackingStrategy = .blockLineHeight
       block.isHitTestVisible = false
-      if style.bold { block.fontWeight = UWP.FontWeight(weight: 700) }
-      if style.italic { block.fontStyle = .italic }
       return block
     }
 
+    private func makeRectangle() -> WinUI.Rectangle {
+      counters.elementsMade += 1
+      let shape = WinUI.Rectangle()
+      shape.isHitTestVisible = false
+      return shape
+    }
+
     /// Lines and blocks as rectangles of the cell, so that they meet from one row to the next.
-    private func addBoxCharacter(
-      _ glyph: TerminalGlyph, to row: WinUI.Canvas, color: TerminalRGB
-    ) -> Bool {
-      guard let shape = TerminalBoxDrawing.shape(of: glyph) else { return false }
+    private func boxBars(_ glyph: TerminalGlyph, color: TerminalRGB, into bars: inout [Bar]) {
+      guard let shape = TerminalBoxDrawing.shape(of: glyph) else { return }
       let left = Double(glyph.column) * cellWidth
+      func bar(_ x: Double, _ y: Double, _ width: Double, _ height: Double) {
+        bars.append(Bar(left: x, top: y, width: width, height: height, color: color))
+      }
       switch shape {
       case .block(let top, let height):
         let y = (cellHeight * top * currentScale).rounded() / currentScale
         let bottom = (cellHeight * (top + height) * currentScale).rounded() / currentScale
-        row.children.append(rectangle(left, y, cellWidth, bottom - y, color))
+        bar(left, y, cellWidth, bottom - y)
       case .lines(let toLeft, let toRight, let up, let down):
         let pixel = 1 / currentScale
         let middleX = left + ((cellWidth / 2) * currentScale).rounded(.down) / currentScale
@@ -291,36 +525,39 @@
         func thickness(_ weight: Int) -> Double { weight == 2 ? 2 * pixel : pixel }
         if toLeft > 0 {
           let t = thickness(toLeft)
-          row.children.append(rectangle(left, middleY, middleX - left + t, t, color))
+          bar(left, middleY, middleX - left + t, t)
         }
         if toRight > 0 {
           let t = thickness(toRight)
-          row.children.append(rectangle(middleX, middleY, left + cellWidth - middleX, t, color))
+          bar(middleX, middleY, left + cellWidth - middleX, t)
         }
         if up > 0 {
           let t = thickness(up)
-          row.children.append(rectangle(middleX, 0, t, middleY + t, color))
+          bar(middleX, 0, t, middleY + t)
         }
         if down > 0 {
           let t = thickness(down)
-          row.children.append(rectangle(middleX, middleY, t, cellHeight - middleY, color))
+          bar(middleX, middleY, t, cellHeight - middleY)
         }
       }
-      return true
     }
 
-    private func addLines(of run: TerminalRun, to row: WinUI.Canvas, left: Double, width: Double) {
+    private func lineBars(of run: TerminalRun, left: Double, width: Double, into bars: inout [Bar])
+    {
       let style = run.style
       let pixel = 1 / currentScale
+      func bar(_ x: Double, _ y: Double, _ width: Double, _ color: TerminalRGB) {
+        bars.append(Bar(left: x, top: y, width: width, height: pixel, color: color))
+      }
       if let underline = style.underline ?? (run.isLink ? .single : nil) {
         let color = style.underlineColor ?? style.foreground
         let y = cellHeight - 2 * pixel
         switch underline {
         case .single:
-          row.children.append(rectangle(left, y, width, pixel, color))
+          bar(left, y, width, color)
         case .double:
-          row.children.append(rectangle(left, y - 2 * pixel, width, pixel, color))
-          row.children.append(rectangle(left, y, width, pixel, color))
+          bar(left, y - 2 * pixel, width, color)
+          bar(left, y, width, color)
         case .dotted, .dashed, .curly:
           // Dashes of the line: dots of one pixel, dashes of three, and a curl as two steps.
           let (on, off, step): (Double, Double, Double) =
@@ -333,8 +570,7 @@
           var high = false
           while x < left + width {
             let length = min(on * pixel, left + width - x)
-            let top = high ? y - step * pixel : y
-            row.children.append(rectangle(x, top, length, pixel, color))
+            bar(x, high ? y - step * pixel : y, length, color)
             x += (on + off) * pixel
             if step > 0 { high.toggle() }
           }
@@ -342,12 +578,21 @@
       }
       if style.strikethrough {
         let y = ((cellHeight / 2) * currentScale).rounded() / currentScale
-        row.children.append(rectangle(left, y, width, pixel, style.foreground))
+        bar(left, y, width, style.foreground)
       }
     }
 
+    /// The cursor as last drawn, and the cell's size then: drawn again only when either changes.
+    private var shownCursor: (cursor: TerminalCursor?, background: TerminalRGB, cell: Double)?
+
     private func drawCursor(_ frame: TerminalFrame) {
       blink.update(cursor: frame.cursor)
+      if let shown = shownCursor, shown.cursor == frame.cursor,
+        shown.background == frame.background, shown.cell == cellWidth * 1000 + cellHeight
+      {
+        return
+      }
+      shownCursor = (frame.cursor, frame.background, cellWidth * 1000 + cellHeight)
       cursorLayer.children.clear()
       guard let cursor = frame.cursor else { return }
       let left = Double(cursor.column) * cellWidth
@@ -367,9 +612,9 @@
       case .block:
         cursorLayer.children.append(rectangle(left, top, width, cellHeight, cursor.color))
         if let glyph = cursor.glyph, glyph.text != " " {
-          let block = textBlock(
-            glyph.text, style: TerminalCellStyle(foreground: frame.background),
-            color: frame.background)
+          let block = makeTextBlock()
+          block.text = glyph.text
+          block.foreground = brush(frame.background)
           block.width = width
           block.textAlignment = .center
           Canvas.setLeft(block, left)
@@ -387,13 +632,9 @@
     private func rectangle(
       _ left: Double, _ top: Double, _ width: Double, _ height: Double, _ color: TerminalRGB
     ) -> WinUI.Rectangle {
-      let shape = WinUI.Rectangle()
-      shape.width = max(0, width)
-      shape.height = max(0, height)
-      shape.fill = brush(color)
-      shape.isHitTestVisible = false
-      Canvas.setLeft(shape, left)
-      Canvas.setTop(shape, top)
+      let shape = makeRectangle()
+      update(
+        shape, to: Bar(left: left, top: top, width: width, height: height, color: color), from: nil)
       return shape
     }
 
@@ -407,13 +648,6 @@
         UWP.Color(a: 255, r: color.red, g: color.green, b: color.blue))
       brushes[color] = brush
       return brush
-    }
-
-    private static func isPlainASCII(_ glyph: TerminalGlyph) -> Bool {
-      guard glyph.width == 1, glyph.text.utf8.count == 1, let byte = glyph.text.utf8.first else {
-        return false
-      }
-      return byte >= 0x20 && byte < 0x7F
     }
 
     // MARK: - Events
@@ -445,7 +679,7 @@
 
     private func connectEvents() {
       root.sizeChanged.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.regrid() }
+        MainActor.assumeIsolated { self?.sizeChanged() }
       }
       root.loaded.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
