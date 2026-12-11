@@ -45,10 +45,14 @@ struct DesktopEnvironmentTests {
     #expect(names.contains("Persistance hors Mac — données, droits, secrets 🗝️"))
     #expect(names.contains("Ancienne session"))
     // The fixture's other session is archived, and an archived selection is not restored, as on
-    // the Mac: it is unarchived first, by the model's own command, then selected.
+    // the Mac: it is unarchived first, by the model's own command, its column shown, then it is
+    // selected.
     let initial = first.appModel.selectedSessionID
     let target = try #require(first.appModel.sessions.first { $0.id != initial })
     if target.status == .archived { await first.appModel.restore(target.id) }
+    // The sidebar shows one column of status at a time: the restored session's is shown.
+    let column = try #require(first.appModel.sessions.first { $0.id == target.id }).taskStatus
+    first.appModel.setColumn(column)
     #expect(first.appModel.displayedSessions.contains { $0.id == target.id })
     first.appModel.select(target.id)
     #expect(first.appModel.selectedSessionID == target.id)
