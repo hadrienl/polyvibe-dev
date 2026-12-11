@@ -1,3 +1,4 @@
+import Foundation
 import SwiftTerm
 import VibeApplication
 import VibePresentation
