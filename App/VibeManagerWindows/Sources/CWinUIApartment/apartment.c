@@ -83,7 +83,10 @@ PolyvibeApartmentHook polyvibe_apartment_hook_report(void) { return hook; }
 
 int32_t polyvibe_apartment_first_instance(const uint16_t *name) {
   HANDLE mutex = CreateMutexW(NULL, FALSE, (LPCWSTR)name);
-  if (mutex == NULL) return 1;  // Unknown: as the first, the window's usual case.
+  // Not created: most often it exists already under another security context (an elevated
+  // instance gives ERROR_ACCESS_DENIED). Kept in the multi-threaded apartment, where a second
+  // instance still ends instead of hanging.
+  if (mutex == NULL) return 0;
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
     CloseHandle(mutex);
     return 0;
