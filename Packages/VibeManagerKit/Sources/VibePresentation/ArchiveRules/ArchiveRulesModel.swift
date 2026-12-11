@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -38,32 +37,34 @@ public final class ArchiveRulesModel {
   private(set) var gitFacts: [SessionID: (branch: String?, isDirty: Bool?)] = [:]
   public var problem: Problem?
 
-  @ObservationIgnored let store: any ArchiveRuleStore
-  @ObservationIgnored let generators: any ArchiveRuleGeneratorResolving
-  @ObservationIgnored let gitReader: (any RepositoryStatusReading)?
-  @ObservationIgnored let diagnostics: Diagnostics
+  @ObservationIgnored package let store: any ArchiveRuleStore
+  @ObservationIgnored package let generators: any ArchiveRuleGeneratorResolving
+  @ObservationIgnored package let gitReader: (any RepositoryStatusReading)?
+  @ObservationIgnored package let diagnostics: Diagnostics
   @ObservationIgnored public var now: @MainActor () -> Date
   @ObservationIgnored public var calendar: @MainActor () -> Calendar
   /// Says a change to VoiceOver; replaced in tests.
   @ObservationIgnored public var announce: @MainActor (String) -> Void = { Announcer.announce($0) }
   /// The sessions as the rules see them, given by the application's model.
-  @ObservationIgnored var candidates: @MainActor () -> [ArchiveCandidate] = { [] }
+  @ObservationIgnored package var candidates: @MainActor () -> [ArchiveCandidate] = { [] }
   /// The names of colours, symbols and agents, given by the application's model.
-  @ObservationIgnored var vocabulary: @MainActor () -> ArchiveRuleVocabulary = {
+  @ObservationIgnored package var vocabulary: @MainActor () -> ArchiveRuleVocabulary = {
     ArchiveRuleVocabulary()
   }
   /// Reads the candidates' branch and changes from Git, given by the application's model.
-  @ObservationIgnored var readGitFacts:
+  @ObservationIgnored package var readGitFacts:
     @MainActor ([ArchiveCandidate]) async -> [ArchiveCandidate] =
       { $0 }
   @ObservationIgnored var ticker: Task<Void, Never>?
   @ObservationIgnored var wakeObserver: NSObjectProtocol?
+  /// Where the system says it woke: a tick then, the clock having jumped. None in tests.
+  @ObservationIgnored let wake: SystemWake?
   /// A run under way: another tick waits for the next one rather than running the same rules.
-  @ObservationIgnored var isRunning = false
+  @ObservationIgnored package var isRunning = false
   /// A tick refused by the run under way: it runs once that one ends.
-  @ObservationIgnored var tickPending = false
+  @ObservationIgnored package var tickPending = false
   /// A run of the continuous rules waiting for the end of the minute the last one used.
-  @ObservationIgnored var continuousRun: Task<Void, Never>?
+  @ObservationIgnored package var continuousRun: Task<Void, Never>?
   /// Off in tests, which tick by hand.
   @ObservationIgnored public var startsTicker = true
 
@@ -73,9 +74,11 @@ public final class ArchiveRulesModel {
     gitReader: (any RepositoryStatusReading)? = nil,
     diagnostics: Diagnostics = .disabled,
     now: @escaping @MainActor () -> Date = Date.init,
-    calendar: @escaping @MainActor () -> Calendar = { .autoupdatingCurrent }
+    calendar: @escaping @MainActor () -> Calendar = { .autoupdatingCurrent },
+    wake: SystemWake? = nil
   ) {
     self.store = store
+    self.wake = wake
     self.generators = generators
     self.gitReader = gitReader
     self.diagnostics = diagnostics
@@ -164,7 +167,7 @@ public final class ArchiveRulesModel {
   }
 
   /// Whether a rule that runs looks at every change of the sessions.
-  var runsContinuously: Bool {
+  package var runsContinuously: Bool {
     self.set.rules.contains { $0.runs && $0.rule?.schedule == .continuously }
   }
 
@@ -251,7 +254,7 @@ public final class ArchiveRulesModel {
   }
 
   /// The names of the rules kept, but `excluding`'s, in lower case: two rules never share one.
-  func takenNames(excluding: UUID?) -> Set<String> {
+  package func takenNames(excluding: UUID?) -> Set<String> {
     Set(set.rules.filter { $0.id != excluding }.compactMap { $0.rule?.name.lowercased() })
   }
 
@@ -260,11 +263,11 @@ public final class ArchiveRulesModel {
   // MARK: The ticker
 
   /// What `AppModel` runs at each tick.
-  @ObservationIgnored var tick: (@MainActor () async -> Void)?
+  @ObservationIgnored package var tick: (@MainActor () async -> Void)?
 
   /// Wakes for the next time a rule is due, a quarter of an hour at most later — a clock or a
   /// time zone that changed is noticed —, and when the Mac wakes.
-  func restartTicker() {
+  package func restartTicker() {
     ticker?.cancel()
     ticker = nil
     guard startsTicker, set.rules.contains(where: \.runs) else { return }
@@ -279,9 +282,9 @@ public final class ArchiveRulesModel {
         try? await Task.sleep(for: .seconds(delay))
       }
     }
-    if wakeObserver == nil {
-      wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-        forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+    if wakeObserver == nil, let wake {
+      wakeObserver = wake.center.addObserver(
+        forName: wake.name, object: nil, queue: .main
       ) { [weak self] _ in
         Task { @MainActor in await self?.tick?() }
       }
@@ -294,11 +297,11 @@ public final class ArchiveRulesModel {
     ticker = nil
     continuousRun?.cancel()
     continuousRun = nil
-    if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+    if let wakeObserver { wake?.center.removeObserver(wakeObserver) }
     wakeObserver = nil
   }
 
-  func replace(_ set: ArchiveRuleSet) {
+  package func replace(_ set: ArchiveRuleSet) {
     self.set = set
   }
 }
@@ -316,5 +319,16 @@ extension Date {
   /// Whole seconds: what the rules' file keeps of a date.
   var rounded: Date {
     Date(timeIntervalSinceReferenceDate: timeIntervalSinceReferenceDate.rounded(.down))
+  }
+}
+
+extension ArchiveCondition {
+  /// Whether it reads the folder's branch or changes, which only Git knows.
+  public var readsGit: Bool {
+    switch self {
+    case .test(let test): test.field == .gitBranch || test.field == .gitDirty
+    case .not(let inner): inner.readsGit
+    case .all(let parts), .any(let parts): parts.contains(where: \.readsGit)
+    }
   }
 }

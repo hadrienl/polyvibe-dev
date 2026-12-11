@@ -652,7 +652,7 @@ public final class AppEnvironment {
       generators: AgentArchiveRuleGenerators(agents: registry),
       gitReader: GitStatusReader(
         git: ProcessGitCommandRunner(timeout: .seconds(30), diagnostics: diagnostics.log)),
-      diagnostics: diagnostics)
+      diagnostics: diagnostics, wake: .mac)
     // The archive's reports (#408): a file per batch beside the rules, the paragraph written by
     // the first agent that answers to a schema.
     appModel.archiveReports = ArchiveReportsModel(

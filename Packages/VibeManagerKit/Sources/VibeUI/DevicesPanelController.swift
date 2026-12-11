@@ -12,12 +12,12 @@ public final class DevicesPresentation: SessionWidgetPresentation {
   }
 
   /// The same list whichever the session: the floating window stays as it is.
-  override func selectionChanged(to sessionID: SessionID?) {
+  public override func selectionChanged(to sessionID: SessionID?) {
     if isPanelShown, sessionID != nil { return }
     super.selectionChanged(to: sessionID)
   }
 
-  override func toggle(for sessionID: SessionID) {
+  public override func toggle(for sessionID: SessionID) {
     super.toggle(for: active?.sessionID ?? sessionID)
   }
 }

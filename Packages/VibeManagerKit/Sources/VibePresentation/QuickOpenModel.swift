@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -31,18 +30,21 @@ public final class QuickOpenModel {
   /// The session on screen when the palette opened, left out of the recent ones.
   @ObservationIgnored private var excluded: SessionID?
   /// Where the keyboard was before the palette took it, given back when it closes unanswered.
-  @ObservationIgnored weak var previousResponder: NSResponder?
+  @ObservationIgnored weak var previousResponder: AnyObject?
+  /// Where the keyboard is, and how to give it back.
+  @ObservationIgnored let focus: KeyboardFocus
   /// The text the answer on screen was searched for.
   @ObservationIgnored private var answeredText: String?
   /// Return pressed before the answer to what was typed arrived: it opens that answer's first row.
   @ObservationIgnored private var confirmsWhenAnswered = false
   /// Brings a session chosen on screen.
-  @ObservationIgnored var opened: ((QuickOpenResult) -> Void)?
+  @ObservationIgnored package var opened: ((QuickOpenResult) -> Void)?
   /// How long the palette waits for the typing to pause before saying the count to VoiceOver.
   @ObservationIgnored var announcementDelay: Duration = .milliseconds(500)
 
-  public init(index: SessionSearchIndex = SessionSearchIndex()) {
+  public init(index: SessionSearchIndex = SessionSearchIndex(), focus: KeyboardFocus = .none) {
     self.index = index
+    self.focus = focus
   }
 
   public var results: [QuickOpenResult] { answer?.results ?? [] }
@@ -53,11 +55,11 @@ public final class QuickOpenModel {
 
   // MARK: - Keeping the index current
 
-  func sessionsChanged(_ sessions: [WorkSession]) {
+  package func sessionsChanged(_ sessions: [WorkSession]) {
     enqueue { index in await index.update(sessions: sessions) }
   }
 
-  func journalChanged(_ journal: SessionJournal, for id: SessionID) {
+  package func journalChanged(_ journal: SessionJournal, for id: SessionID) {
     enqueue { index in await index.update(journal: journal, for: id) }
   }
 
@@ -70,7 +72,7 @@ public final class QuickOpenModel {
   }
 
   /// Reads every session's journal once, in the background.
-  func loadJournals(
+  package func loadJournals(
     for ids: [SessionID], read: @escaping @Sendable (SessionID) async -> SessionJournal?
   ) {
     guard loading == nil, !ids.isEmpty else { return }
@@ -91,13 +93,13 @@ public final class QuickOpenModel {
   // MARK: - Opening and closing
 
   /// Opens the palette, on the recent sessions, or selects its text when it is already open.
-  func present(excluding selected: SessionID?, notes: [SessionID: String]) {
+  package func present(excluding selected: SessionID?, notes: [SessionID: String]) {
     guard !isPresented else {
       selectAllRequest += 1
       return
     }
     excluded = selected
-    previousResponder = Self.owner(of: NSApp?.keyWindow?.firstResponder)
+    previousResponder = focus.current()
     text = ""
     answer = nil
     answeredText = nil
@@ -112,34 +114,21 @@ public final class QuickOpenModel {
     }
   }
 
-  /// A text field being edited holds the keyboard through the window's shared field editor, which
-  /// the palette's own field takes over: the field is what gets the keyboard back.
-  static func owner(of responder: NSResponder?) -> NSResponder? {
-    if let editor = responder as? NSTextView, editor.isFieldEditor,
-      let field = editor.delegate as? NSView
-    {
-      return field
-    }
-    return responder
-  }
-
   /// Closes the palette. `restoringFocus` when nothing was chosen: the keyboard goes back where
   /// it was.
-  func dismiss(restoringFocus: Bool) {
+  package func dismiss(restoringFocus: Bool) {
     guard isPresented else { return }
     isPresented = false
     confirmsWhenAnswered = false
     search?.cancel()
     announcement?.cancel()
-    if restoringFocus, let responder = previousResponder, let window = NSApp?.keyWindow {
-      window.makeFirstResponder(responder)
-    }
+    if restoringFocus, let responder = previousResponder { focus.restore(responder) }
     previousResponder = nil
   }
 
   // MARK: - Typing and moving
 
-  func setText(_ text: String) {
+  package func setText(_ text: String) {
     guard text != self.text else { return }
     self.text = text
     refresh()
@@ -169,7 +158,7 @@ public final class QuickOpenModel {
     scheduleAnnouncement()
   }
 
-  func moveSelection(by offset: Int) {
+  package func moveSelection(by offset: Int) {
     guard !results.isEmpty else { return }
     let target = min(max(selectedIndex + offset, 0), results.count - 1)
     guard target != selectedIndex else { return }
@@ -177,7 +166,7 @@ public final class QuickOpenModel {
     announcement?.cancel()
   }
 
-  func select(_ id: SessionID) {
+  package func select(_ id: SessionID) {
     guard let position = results.firstIndex(where: { $0.sessionID == id }) else { return }
     selectedIndex = position
   }
@@ -185,7 +174,7 @@ public final class QuickOpenModel {
   /// Return: the selected session is brought on screen, and the palette closes. Pressed before
   /// the answer to what was typed arrived — a URL pasted and Return at once — it waits for it: the
   /// rows on screen answer an older text.
-  func confirm() {
+  package func confirm() {
     guard answeredText == text else {
       confirmsWhenAnswered = true
       return
