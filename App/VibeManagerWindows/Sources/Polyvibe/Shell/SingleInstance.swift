@@ -23,6 +23,15 @@
       switch DesktopEnvironment.claimInstance() {
       case .acquired(let held):
         lock = held
+        #if os(Windows)
+          // WinUIBackend keeps one instance per key, the process's name, and hands a second
+          // launch's activation to the first (`AppInstance.redirectActivation`): a copy on a folder
+          // of its own would be sent to the first copy and quit, and in the single-threaded
+          // apartment of #756 that hand-over never ends. The lock is the rule: the key is this data
+          // folder's identifier, which no other process can hold, so WinUI never redirects, and a
+          // process that reaches WinUI is always the first on its data.
+          ProcessInfo.processInfo.processName = DesktopEnvironment.applicationIdentifier()
+        #endif
       case .held(let holder):
         activateRunning(holder: holder)
         exit(0)

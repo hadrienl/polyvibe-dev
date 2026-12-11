@@ -1828,3 +1828,13 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   presents its window, which Wayland lets come forward with that token. SwiftCrossUI opens a
   window on the first `activate` only: the shell presents it on each. The lock stays the rule
   where there is no session bus: the second launch then leaves without reaching the first.
+- **One decision at Windows' start:** three mechanisms met there — the lock above, WinUIBackend's
+  own single instance (`AppInstance.findOrRegisterForKey` on the process's name, which hands a
+  second launch's activation to the first), and the named mutex of #756, which keeps a second
+  instance out of the single-threaded apartment because that hand-over never ends there. The lock
+  decides, before WinUI: a second launch on the same data brings the first forward and quits
+  without starting WinUI; the process that holds it names itself after its data folder's
+  identifier (`ProcessInfo.processName`), the key WinUIBackend registers, so WinUI finds no other
+  instance and never redirects. A copy on a folder of its own runs beside the first, as on the
+  Mac, and every process that reaches WinUI is the first on its data, so the single-threaded
+  apartment of #756 applies to it without a hand-over to fear.
