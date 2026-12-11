@@ -308,6 +308,47 @@ struct QuotaResumeWorkspaceTests {
     model.quotaResume.ticker?.cancel()
   }
 
+  @Test("A sub-agent's notice taken at the limit as a turn never run holds nothing back (#779)")
+  func noticeAfterRefusal() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    await terminal.print(Self.limitMenu)
+    // Claude Code's turn ends on the refusal at rest…
+    let working = AgentActivityMachine.reduce(
+      AgentActivityState(source: .structured), .signal(.promptSubmitted(byUser: true)),
+      context: AgentActivityContext(now: Date(), isVisible: false))
+    let idle = AgentActivityMachine.reduce(
+      working, .signal(.turnEnded), context: AgentActivityContext(now: Date(), isVisible: false))
+    model.activityCells.set(idle, for: id)
+    model.activityDidChange(id, from: working, to: idle)
+    // …then takes a sub-agent's notice as a turn it never runs: no request, no end.
+    let notice = AgentActivityMachine.reduce(
+      idle, .signal(.promptSubmitted(byUser: false)),
+      context: AgentActivityContext(now: Date(), isVisible: false))
+    #expect(notice.promptActivity == .working)
+    model.activityCells.set(notice, for: id)
+    model.activityDidChange(id, from: idle, to: notice)
+    let deadline = ContinuousClock.now + .seconds(30)
+    while model.quotaResume.waits[id] == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.quotaResume.waits[id]?.windowIDs == ["session"])
+    model.quotaResume.ticker?.cancel()
+
+    // The quota back: the menu is closed, then the session told to go on.
+    workspace.reporter.reading = quota(spent: false)
+    await model.usage?.quotas.signedIn("stub")
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await terminal.written == [TerminalKeys.escape])
+    await terminal.print("\u{1B}[2J\u{1B}[H")
+    model.quotaResume.retries[id] = nil
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).contains("The account's usage limit has lifted."))
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
   @Test("Two turns refused in a row: the session waits, for the second")
   func refusedTwice() async throws {
     let workspace = try await makeWorkspace()

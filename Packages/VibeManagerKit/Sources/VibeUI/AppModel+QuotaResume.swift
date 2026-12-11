@@ -64,7 +64,7 @@ extension AppModel {
   private func mayGoOn(_ id: SessionID, with providerID: String) -> Bool {
     guard let session = sessions.first(where: { $0.id == id }) else { return false }
     return session.status != .archived && session.agent?.providerID == providerID
-      && activity(for: id)?.promptActivity != .working
+      && activity(for: id)?.isPromptAtWorkPastNotices != true
   }
 
   /// The account's quota after the refusal, asked again while it fails: nothing else would tell
