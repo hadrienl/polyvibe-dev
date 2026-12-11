@@ -190,9 +190,9 @@
             hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16)
           {
             Color(
-              Double((value >> 16) & 255) / 255,
-              Double((value >> 8) & 255) / 255,
-              Double(value & 255) / 255
+              red: Double((value >> 16) & 255) / 255,
+              green: Double((value >> 8) & 255) / 255,
+              blue: Double(value & 255) / 255
             ).frame(width: 24, height: 24)
           }
           Text(row.title.string)

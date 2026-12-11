@@ -15,13 +15,13 @@
 
       private init() {
         proxy = g_dbus_proxy_new_for_bus_sync(
-          G_BUS_TYPE_SESSION, DBUS_PROXY_FLAGS_NONE, nil,
+          G_BUS_TYPE_SESSION, GDBusProxyFlags(rawValue: 0), nil,
           "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
           "org.freedesktop.portal.Settings", nil, nil)
         guard let proxy else { return }
         if let arguments = GVariant.parse("('org.freedesktop.appearance', 'color-scheme')"),
           let result = g_dbus_proxy_call_sync(
-            proxy, "Read", arguments.pointer, DBUS_CALL_FLAGS_NONE, 1000, nil, nil)
+            proxy, "Read", arguments.pointer, GDBusCallFlags(rawValue: 0), 1000, nil, nil)
         {
           if let child = g_variant_get_child_value(result, 0) {
             if let value = Self.number(child) { apply(value) }

@@ -947,7 +947,7 @@ public enum SettingsForm {
     let addRepository = SettingsRow(
       id: "add-repository", title: text(LocalizedStringResource("Repository", bundle: .module)),
       control: .entry(
-        placeholder: .verbatim(""),
+        placeholder: .verbatim("~/Projects/example"),
         submit: text(LocalizedStringResource("Add", bundle: .module)),
         perform: { typed in
           let path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
