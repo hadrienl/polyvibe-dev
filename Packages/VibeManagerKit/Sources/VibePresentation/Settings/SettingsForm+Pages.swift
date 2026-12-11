@@ -29,6 +29,7 @@ public enum SettingsForm {
     case .sessionAppearance: badges(model.appearancePalette)
     case .agent(let id): agent(id, model: model)
     case .coordination: coordination(model.coordination)
+    case .templates: templates(model.templates)
     case .worktrees: worktrees(model)
     case .privacy: privacy(model, scope: scope)
     default: []

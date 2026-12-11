@@ -1823,14 +1823,14 @@ preference store is introduced. `ModelMirror` follows the page and its values th
 Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
 
 The window offers General, Conversation, Badges, each composed agent, Coordination, Worktrees,
-and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
+Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
 absent. Notifications, the floating panel, avatars and alert sounds await their platform views
-(#509, #510); backup accounts await their composition. Templates' editor is not yet ported.
+(#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 Other pages disappear when their model is absent: web view (#506), additional accounts and
 endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Theme import, font selection,
-symbol additions/reordering and per-project worktree creation/editing still need their editors.
+symbol additions/reordering, template import/export and per-project worktree creation/editing still need their editors.
 Existing project worktree overrides can be read and removed. These omissions are explicit;
 there are no placeholder switches for unimplemented platform services.
 
@@ -1847,3 +1847,11 @@ exercise controls against a real DesktopEnvironment, shut it down and reconstruc
 persistence. They also inspect visible wording in all 17 languages. Real GNOME/KDE sessions and
 Windows appearance changes, screen readers and multiple monitors remain to be checked on actual
 machines; a headless runner is not evidence for those desktop configurations.
+
+The interface proof also launches Settings itself and saves light/dark screenshots. Linux runs
+on Xvfb with a deterministic Settings portal on an isolated session bus and checks the view's
+reported environment through light → dark → light without restarting. Windows changes the
+runner's application theme preference, broadcasts the change and makes the same assertions,
+restoring its previous preference afterwards. Reports contain only page/row identifiers and
+appearance, never user preference values. These tests complement the persistence tests; they
+are not claims of a GNOME/KDE installation or of a person clicking every control.

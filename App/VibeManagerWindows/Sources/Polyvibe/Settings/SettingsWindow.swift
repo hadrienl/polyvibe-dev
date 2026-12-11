@@ -160,6 +160,11 @@
           Text("\(value)")
           Button("+") { set(value + 1) }.disabled(value >= range.upperBound)
         }
+      case .editor(let text, let set):
+        VStack(alignment: .leading, spacing: 4) {
+          Text(row.title.string)
+          TextEditor(text: Binding(get: { text }, set: set)).frame(minHeight: 160)
+        }
       case .field(let text, let set):
         VStack(alignment: .leading, spacing: 4) {
           Text(row.title.string)

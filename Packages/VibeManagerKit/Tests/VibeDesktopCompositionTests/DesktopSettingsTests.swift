@@ -32,7 +32,7 @@ struct DesktopSettingsTests {
     case .toggle(let isOn, _): "\(isOn)"
     case .choice(let selection, _, _): selection
     case .stepper(let value, _, _): "\(value)"
-    case .field(let text, _): text
+    case .field(let text, _), .editor(let text, _): text
     case .value(let text): text.string
     case .swatch(let hex): hex
     case .entry, .text: nil
@@ -79,7 +79,10 @@ struct DesktopSettingsTests {
     let pages = environment.appModel.settingsGroups(hasPermissions: true, scope: .desktop)
       .flatMap(\.pages)
     #expect(
-      pages == [.general, .conversation, .sessionAppearance, .coordination, .worktrees, .privacy])
+      pages == [
+        .general, .conversation, .sessionAppearance, .templates, .coordination, .worktrees,
+        .privacy,
+      ])
     for page in pages {
       #expect(
         !SettingsForm.sections(of: page, model: environment.appModel).isEmpty,
@@ -162,6 +165,43 @@ struct DesktopSettingsTests {
       #expect(
         relaunched[key] == value, "\(key): \(value) before, \(relaunched[key] ?? "nil") after")
     }
+    await second.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("A template edited through the form is saved and read by the next launch")
+  func templateSurvivesRelaunch() async throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let first = DesktopEnvironment(configuration: Self.configuration(data: data, suite: suite))
+    let model = first.appModel
+    await model.load()
+    let create = try #require(Self.row("new-template", of: .templates, in: model)?.buttons.first)
+    create.perform()
+    if case .field(_, let set)? = Self.row("name", of: .templates, in: model)?.control {
+      set("Review a change")
+    } else {
+      Issue.record("No name field")
+    }
+    if case .editor(_, let set)? = Self.row("body", of: .templates, in: model)?.control {
+      set("Review {{ticket}}")
+    } else {
+      Issue.record("No prompt editor")
+    }
+    let sample = SettingsForm.sections(of: .templates, model: model)
+      .first { $0.id == "field-ticket" }?.rows.first { $0.id == "sample" }
+    if case .field(_, let set)? = sample?.control { set("#499") }
+    #expect(model.templates.preview?.prompt == "Review #499")
+    let save = try #require(Self.row("save", of: .templates, in: model)?.buttons.first)
+    #expect(save.isEnabled)
+    save.perform()
+    #expect(await Self.eventually { model.templates.all.contains { $0.name == "Review a change" } })
+    await first.shutdown(keepingAgentsRunning: false)
+    let second = DesktopEnvironment(configuration: Self.configuration(data: data, suite: suite))
+    await second.appModel.load()
+    let template = second.appModel.templates.all.first { $0.name == "Review a change" }
+    #expect(template?.body == "Review {{ticket}}")
     await second.shutdown(keepingAgentsRunning: false)
   }
 
