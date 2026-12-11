@@ -90,6 +90,9 @@ function Get-Crashes([datetime] $Since, [int] $ProcessId) {
   foreach ($event in @($events)) {
     $message = $event.Message
     if ($message -notmatch 'Polyvibe\.exe') { continue }
+    # The report gives the process id in hexadecimal.
+    if ($message -match 'Faulting process id\s*:?\s*0x([0-9A-Fa-f]+)' -and
+      [Convert]::ToInt32($Matches[1], 16) -ne $ProcessId) { continue }
     $field = { param($label) if ($message -match "$label\s*:?\s*([^\r\n]+)") { $Matches[1].Trim() } }
     [ordered]@{
       module = & $field 'Faulting module name'
@@ -135,7 +138,7 @@ foreach ($apartment in $Apartments) {
       Set-WindowEnvironment $apartment $window
       $since = (Get-Date).AddSeconds(-1)
       $process = Start-Window $name $window
-      $run = [ordered]@{ apartment = $apartment; window = $window; request = $request }
+      $run = [ordered]@{ apartment = $apartment; window = $window; request = $request; processId = $process.Id }
       $process.Refresh()
       $run.started = -not $process.HasExited -and $process.MainWindowHandle -ne 0
       $answer = Join-Path $Output "$name.json"
@@ -214,12 +217,13 @@ $table = @('### UI Automation client vs. the window (#756)', '',
 foreach ($run in $runs) {
   $answer = if (-not $run.client) { 'not run' } elseif ($run.client.ok) {
     $parts = @()
-    if ($null -ne $run.client.count) { $parts += "$($run.client.count) elements" }
+    # `.count` alone is PowerShell's own count of any object.
+    if ($run.client.PSObject.Properties['count']) { $parts += "$($run.client.count) elements" }
     if ($null -ne $run.client.element) { $parts += "$($run.client.element)" }
     if ($null -ne $run.client.documentHasMarker) { $parts += "marker read: $($run.client.documentHasMarker)" }
     'ok ' + ($parts -join '; ')
   } else { "$($run.client.error)" }
-  $crash = @($run.crashes | ForEach-Object { "$($_.module) $($_.exception) +$($_.offset)" }) -join '; '
+  $crash = @($run.crashes | Where-Object { $_ } | ForEach-Object { "$($_.module) $($_.exception) +$($_.offset)" }) -join '; '
   $reported = if ($run.apartmentReported) { $run.apartmentReported -replace '\|', '/' } else { '' }
   $table += "| $($run.apartment) | $($run.window) | $($run.request) | $($run.alive) | $($run.exitCode) | $($answer -replace '\|', '/') | $reported | $crash |"
 }
@@ -241,6 +245,10 @@ foreach ($run in @($runs | Where-Object { $_.apartment -eq 'sta' })) {
   if (-not $run.client.ok) { $failures += "${label}: $($run.client.error)" }
   if ($run.window -ne 'minimal' -and "$($run.apartmentReported)" -notmatch '"atWindow":"MainSTA"') {
     $failures += "${label}: the main thread was not the main STA: $($run.apartmentReported)"
+  }
+  if ($run.client.ok -and $run.client.PSObject.Properties['elementProcessId'] -and
+    [int] $run.client.elementProcessId -ne $run.processId) {
+    $failures += "${label}: the answer came from another process: $($run.client.element)"
   }
   if ($run.request -eq 'text' -and
     -not ($run.client.documentHasMarker -and "$($run.client.markerLine)".Contains($marker))) {

@@ -1497,11 +1497,11 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
 
 - **Narrator could not use the window, whatever the peer** (until #756, below): any client of
   UI Automation that walks the window killed it (moreSwift/swift-cross-ui#787, above; followed here by #756). Its cause, the multi-threaded
-  apartment, is swift-winui's `SwiftApplication.main()`, which the application cannot change: a
-  single-threaded apartment set up before it makes its `RoInitialize` fail with
-  `RPC_E_CHANGED_MODE`, which it turns into `fatalError`. The ticket's « Narrator reads » is
-  therefore not reachable here; the text is written as the Mac's, to serve once #787 is fixed (#756), and
-  verified as near as CI can. Measured on the runner with the terminal's window too: asking for
+  apartment, is swift-winui's `SwiftApplication.main()`: a single-threaded apartment set up
+  before it makes its `RoInitialize` fail with `RPC_E_CHANGED_MODE`, which it turns into
+  `fatalError`. Until #756 the ticket's « Narrator reads » was therefore not reachable; the text
+  was written as the Mac's and verified as near as CI could. Since #756 the application answers
+  swift-winui's call itself and the text is read from outside the process (below). Measured on the runner with the terminal's window too: asking for
   the focused element leaves it alive but sees only an empty pane; the walk of its descendants
   fails with `E_UNEXPECTED` and the window dies with `0xC0000005`.
 - **The peer:** the terminal's control (`TerminalRootControl`, a `ContentControl`) makes its own
@@ -1592,10 +1592,18 @@ terminal), in swift-winui's apartment (MTA) and in the single-threaded one (STA)
   thread. So a launch that finds another running (a named mutex, `Local\Polyvibe-first-instance-…`,
   taken before WinUI starts) keeps the multi-threaded apartment: it shows no window, hands its
   activation and quits, as before. Two launches at the same instant may still leave the window
-  to the one that kept the multi-threaded apartment, as before #756.
+  to the one that kept the multi-threaded apartment, as before #756. So may a relaunch while
+  the previous process is still ending (its mutex goes only with its last handle). A mutex that
+  cannot be created (an elevated instance's, `ERROR_ACCESS_DENIED`) counts as another instance.
+- **Other waits of the same kind (not measured).** WinUIBackend's `openExternalURL` waits the
+  same way, on the main thread, for `Launcher.launchUriAsync`. If the supposition above holds, a
+  SwiftCrossUI `Link` or `OpenURLAction` would freeze the window in the single-threaded
+  apartment. Nothing in `Polyvibe` calls it today; whoever wires `openURL` on Windows opens the
+  address with `ShellExecuteW` instead, or first adds a probe for it to the step below.
 - **CI:** the step fails the job if, in the application's apartment, a request kills a window, is
-  not answered, the main thread is not the main STA, the terminal's text is not read, or a
-  second instance does not quit; the multi-threaded runs are kept as measures, to see whether
+  not answered, answers with another process's element (the focused element, the point), the
+  main thread of the proof and terminal windows is not the main STA (the small window does not
+  log it), the terminal's text is not read, or a second instance does not quit; the multi-threaded runs are kept as measures, to see whether
   swift-winui ever changes. `windows-uia-client` (step « Terminal ») is a check too.
   `POLYVIBE_APARTMENT=mta` launches the window as swift-winui starts it.
 - **Upstream:** the lasting fix belongs in swift-winui (`.single`, with ef1550f's case kept);

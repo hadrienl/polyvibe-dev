@@ -37,14 +37,19 @@ try {
     'handle' {
       $root = $automation::FromHandle($window)
       $result.element = Describe $root
+      $result.elementProcessId = $root.Current.ProcessId
     }
     'focused' {
-      $result.element = Describe $automation::FocusedElement
+      $focused = $automation::FocusedElement
+      $result.element = Describe $focused
+      $result.elementProcessId = $focused.Current.ProcessId
     }
     'point' {
       $box = $automation::FromHandle($window).Current.BoundingRectangle
       $centre = New-Object System.Windows.Point ($box.X + $box.Width / 2), ($box.Y + $box.Height / 2)
-      $result.element = Describe $automation::FromPoint($centre)
+      $under = $automation::FromPoint($centre)
+      $result.element = Describe $under
+      $result.elementProcessId = $under.Current.ProcessId
     }
     'children' {
       $found = $automation::FromHandle($window).FindAll([System.Windows.Automation.TreeScope]::Children, $all)
