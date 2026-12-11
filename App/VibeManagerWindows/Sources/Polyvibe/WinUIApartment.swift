@@ -9,14 +9,21 @@
   /// quits, keeps the multi-threaded one. `POLYVIBE_APARTMENT=mta` leaves every launch as
   /// swift-winui starts it, for the CI's comparison.
   enum WinUIApartment {
+    /// What `choose()` found and did, then what `started()` saw: for the measures.
+    nonisolated(unsafe) private(set) static var report: [String: Any] = [:]
+
     static var requested: String {
       let asked = ProcessInfo.processInfo.environment["POLYVIBE_APARTMENT"]?.lowercased()
       return asked == "mta" ? "mta" : "sta"
     }
 
-    /// Before WinUI starts, on the main thread: the main thread's apartment then, and the
+    /// Before WinUI starts, on the main thread, once: the main thread's apartment then, and the
     /// redirection unless the multi-threaded apartment is asked for or another instance runs.
-    static func choose() -> [String: Any] {
+    ///
+    /// The mutex follows the key WinUIBackend hands activations by (`AppInstance`, the process's
+    /// name), not the data folder: it tells whether WinUIBackend will redirect this launch to
+    /// another one and wait for it, whatever else decides that the application may run.
+    static func choose() {
       // Taken in either apartment, so that the first launch is seen whatever it asked for.
       let name = "Local\\Polyvibe-first-instance-\(ProcessInfo.processInfo.processName)"
       let first = name.withCString(encodedAs: UTF16.self) {
@@ -28,13 +35,12 @@
       if requested == "sta", first {
         report["patchedSlots"] = Int(polyvibe_apartment_redirect_ro_initialize())
       }
+      self.report = report
       proofLog("apartment: \(describe(report))")
-      return report
     }
 
-    /// Once WinUI runs: the main thread's apartment, and what the redirection did.
-    static func started(_ report: [String: Any]?) -> [String: Any] {
-      var report = report ?? [:]
+    /// Once WinUI runs, on its thread: the main thread's apartment, and what the redirection did.
+    static func started() {
       report["atWindow"] = current()
       let hook = polyvibe_apartment_hook_report()
       if hook.requested != 0 {
@@ -48,7 +54,6 @@
         ]
       }
       proofLog("apartment: \(describe(report))")
-      return report
     }
 
     /// The calling thread's apartment, as `CoGetApartmentType` names it.

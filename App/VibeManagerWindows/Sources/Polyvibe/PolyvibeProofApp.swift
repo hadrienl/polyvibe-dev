@@ -18,7 +18,7 @@ struct PolyvibeProofApp: App {
     ProofRun.shared.recordEntry()
     #if os(Windows)
       // Before WinUI starts its apartment (#756).
-      ProofRun.shared.apartment = WinUIApartment.choose()
+      WinUIApartment.choose()
     #endif
     // Before WinUI starts, which needs it.
     ProofRun.shared.runtime = NativeHooks.ensureWindowsAppRuntime()
