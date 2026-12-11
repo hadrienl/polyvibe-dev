@@ -40,14 +40,18 @@
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
+    /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
+    let menus: ShellMenus
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
+    private var selectionReport: ModelWatch<String?>?
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
 
     private init() {
-      let environment = DesktopEnvironment()
+      let hooks = ShellHooks.make()
+      let environment = DesktopEnvironment(hooks: hooks)
       self.environment = environment
       let model = environment.appModel
       sessions = ModelMirror { Self.sidebarRows(of: model) }
@@ -60,6 +64,8 @@
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
+      menus = ShellMenus(
+        menus: DesktopMenus(model: model, surfaces: .sessionList, openURL: hooks.openURL))
     }
 
     /// The size the window opens at: the one kept where the system lets an application choose it,
@@ -88,6 +94,10 @@
           shown: Self.sidebarRows(of: environment.appModel).map(\.id),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
+        if let report {
+          let model = environment.appModel
+          selectionReport = ModelWatch({ model.selectedSession?.name }) { report.selected($0) }
+        }
       }
     }
 
@@ -140,6 +150,9 @@
       case .keepRunning, .ask: return true
       case .stopAll: return false
       }
+      #if os(Linux)
+        ShellMenusGtk.install(on: window, menus: menus)
+      #endif
     }
 
     func select(_ id: SessionID?) {

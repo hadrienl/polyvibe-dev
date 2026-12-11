@@ -1,0 +1,139 @@
+#if os(Linux)
+  import CGtk
+  import Foundation
+  import Gtk
+  import VibeDesktopComposition
+
+  /// The menus of the window on Linux (#493), as GNOME's applications have them: a main menu
+  /// button at the end of the header bar (F10 opens it), the menus of `DesktopMenus` as its
+  /// submenus. Each item is an action of the application (`app.<id>`), whose shortcut GTK runs from
+  /// anywhere in the window and writes beside the item.
+  @MainActor
+  enum ShellMenusGtk {
+    static func install(on window: NativeWindow, menus: ShellMenus) {
+      let gtkWindow = UnsafeMutableRawPointer(window.widgetPointer)
+        .assumingMemoryBound(to: GtkWindow.self)
+      guard let application = gtk_window_get_application(gtkWindow),
+        let header = gtk_window_get_titlebar(gtkWindow),
+        let button = gtk_menu_button_new()
+      else { return }
+      gtk_menu_button_set_icon_name(OpaquePointer(button), "open-menu-symbolic")
+      gtk_menu_button_set_primary(OpaquePointer(button), 1)
+      gtk_widget_set_tooltip_text(button, DesktopMenus.mainMenuTitle)
+      gtk_header_bar_pack_end(OpaquePointer(header), button)
+      let state = MenuState(application: application, button: button, menus: menus)
+      menus.render { items in state.build(items) }
+    }
+  }
+
+  /// The actions added for the menus last built, taken away when they are built again.
+  @MainActor
+  private final class MenuState {
+    let application: UnsafeMutablePointer<GtkApplication>
+    let button: UnsafeMutablePointer<GtkWidget>
+    let menus: ShellMenus
+    private var actionNames: [String] = []
+
+    init(
+      application: UnsafeMutablePointer<GtkApplication>, button: UnsafeMutablePointer<GtkWidget>,
+      menus: ShellMenus
+    ) {
+      self.application = application
+      self.button = button
+      self.menus = menus
+    }
+
+    func build(_ items: [DesktopMenuItem]) {
+      for name in actionNames {
+        g_action_map_remove_action(OpaquePointer(application), name)
+        setAccelerators([], for: name)
+      }
+      actionNames = []
+      let menu = g_menu_new()
+      for item in items {
+        g_menu_append_submenu(menu, label(item.title), UnsafeMutablePointer(section(item.children)))
+      }
+      gtk_menu_button_set_menu_model(OpaquePointer(button), UnsafeMutablePointer(menu))
+      g_object_unref(UnsafeMutableRawPointer(menu))
+    }
+
+    /// A menu's items, its separators as GTK draws them: sections.
+    private func section(_ items: [DesktopMenuItem]) -> OpaquePointer? {
+      let menu = g_menu_new()
+      var current = g_menu_new()
+      var sections: [OpaquePointer?] = []
+      for item in items {
+        switch item.kind {
+        case .separator:
+          sections.append(current)
+          current = g_menu_new()
+        case .submenu(let children):
+          let content = section(children)
+          g_menu_append_submenu(current, label(item.title), UnsafeMutablePointer(content))
+          g_object_unref(UnsafeMutableRawPointer(content))
+        case .action, .toggle:
+          addAction(item)
+          g_menu_append(current, label(item.title), "app.\(item.id)")
+        }
+      }
+      sections.append(current)
+      for section in sections {
+        g_menu_append_section(menu, nil, UnsafeMutablePointer(section))
+        g_object_unref(UnsafeMutableRawPointer(section))
+      }
+      return menu
+    }
+
+    private func addAction(_ item: DesktopMenuItem) {
+      let action: OpaquePointer?
+      if case .toggle(let isOn) = item.kind {
+        action = g_simple_action_new_stateful(item.id, nil, g_variant_new_boolean(isOn ? 1 : 0))
+      } else {
+        action = g_simple_action_new(item.id, nil)
+      }
+      guard let action else { return }
+      g_simple_action_set_enabled(action, item.isEnabled ? 1 : 0)
+      let id = item.id
+      let handler = GtkSignalAction { [menus] in menus.perform(id) }
+      let activate:
+        @convention(c) (OpaquePointer?, OpaquePointer?, UnsafeMutableRawPointer?) -> Void = {
+          _, _, data in
+          guard let data else { return }
+          let handler = Unmanaged<GtkSignalAction>.fromOpaque(data).takeUnretainedValue()
+          MainActor.assumeIsolated { handler.call() }
+        }
+      g_signal_connect_data(
+        UnsafeMutableRawPointer(action), "activate", unsafeBitCast(activate, to: GCallback.self),
+        Unmanaged.passRetained(handler).toOpaque(),
+        { data, _ in
+          if let data { Unmanaged<GtkSignalAction>.fromOpaque(data).release() }
+        },
+        GConnectFlags(0))
+      g_action_map_add_action(OpaquePointer(application), action)
+      g_object_unref(UnsafeMutableRawPointer(action))
+      actionNames.append(id)
+      if let shortcut = item.shortcut {
+        var accelerators = [shortcut.gtkAccelerator]
+        // `Ctrl+=` also as `Ctrl++`, as GNOME's applications zoom.
+        if shortcut.key == .character("=") {
+          accelerators.append(DesktopShortcut(.character("+"), shortcut.modifiers).gtkAccelerator)
+        }
+        setAccelerators(accelerators, for: id)
+      }
+    }
+
+    private func setAccelerators(_ accelerators: [String], for id: String) {
+      let strings = accelerators.map { strdup($0) }
+      defer { strings.forEach { free($0) } }
+      var pointers = strings.map { UnsafePointer($0) } + [nil]
+      pointers.withUnsafeMutableBufferPointer { buffer in
+        gtk_application_set_accels_for_action(application, "app.\(id)", buffer.baseAddress)
+      }
+    }
+
+    /// A label as GMenu reads it: `_` marks a mnemonic, `__` writes one.
+    private func label(_ title: String) -> String {
+      title.replacingOccurrences(of: "_", with: "__")
+    }
+  }
+#endif

@@ -5,8 +5,11 @@
 #      the compositor, then closed as a desktop closes it (xdg_toplevel.close);
 #   2. launched again, the window opens at the size it was left at, and the selection the layout
 #      kept is read back by the new process;
-#   3. launched a third time on the same data while it runs: the third process hands its launch to
-#      the first over the session bus and leaves, and the first one's window presents itself (#436).
+#   3. launched a third time, its main menu's shortcuts are typed for real (Ctrl+1, Ctrl+2,
+#      Ctrl+PgUp, Ctrl+PgDn) and change the session selected, and F10 opens the main menu; then
+#      Polyvibe is launched a fourth time on the same data while it runs: that process hands its
+#      launch to the first over the session bus and leaves, and the first one's window presents
+#      itself (#436).
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-linux.sh <Polyvibe executable> <output folder>
@@ -150,6 +153,28 @@ fi
 if launch running; then
   first_pid=$pid
   sleep 2
+  selected() {
+    sleep 0.8
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["selected"])' \
+      "$output/report-running.json"
+  }
+  shortcut() { WAYLAND_DISPLAY="$socket" wtype -M ctrl -k "$1" -m ctrl; selected; }
+  one=$(shortcut 1)
+  two=$(shortcut 2)
+  back=$(shortcut Prior)
+  forth=$(shortcut Next)
+  echo "Selected after Ctrl+1: $one; Ctrl+2: $two; Ctrl+PgUp: $back; Ctrl+PgDn: $forth"
+  if [[ -n "$one" && "$one" != None && "$one" != "$two" ]]; then
+    echo "OK: Ctrl+1 and Ctrl+2 select the first and the second session"
+  else echo "FAILED: Ctrl+1 and Ctrl+2 select the first and the second session"; status=1; fi
+  if [[ "$back" == "$one" ]]; then echo "OK: Ctrl+PgUp selects the previous session"
+  else echo "FAILED: Ctrl+PgUp selects the previous session"; status=1; fi
+  if [[ "$forth" == "$two" ]]; then echo "OK: Ctrl+PgDn selects the next session"
+  else echo "FAILED: Ctrl+PgDn selects the next session"; status=1; fi
+  WAYLAND_DISPLAY="$socket" wtype -k F10
+  sleep 1
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."
+  WAYLAND_DISPLAY="$socket" wtype -k Escape
   echo "== again"
   env VIBE_DATA_DIRECTORY="$data" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
     timeout 30 "$executable" >"$output/run-again.log" 2>&1

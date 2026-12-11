@@ -95,13 +95,15 @@ jobs:
       # GTK 4 to build against; Xvfb, Weston and ImageMagick to launch and screenshot the window;
       # the accessibility bus and its Python bindings to walk it as Orca would. For the terminal
       # (#503): CJK and emoji fonts, sway and grim for Wayland's fractional scale, vim and htop. For
-      # the application (#493): the Secret Service's library, which VibePersistence links.
+      # the application (#493): the Secret Service's library, which VibePersistence links, and
+      # wtype, which types its shortcuts on Wayland.
       - name: System packages
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
-            fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev
+            fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
+            wtype
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
@@ -118,6 +120,9 @@ jobs:
           cp "$bin_path/Polyvibe" "$package/"
           # Resource bundles of the dependencies, if any, sit next to the executable.
           find "$bin_path" -maxdepth 1 -name '*.resources' -exec cp -R {} "$package/" \;
+          # The text in every language, read next to the executable (#483).
+          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources catalogs
+          cp catalogs/*.json "$package/"
           echo "Libraries it needs:"
           ldd "$package/Polyvibe"
           # A tarball keeps the executable bit, which an artifact's zip drops.

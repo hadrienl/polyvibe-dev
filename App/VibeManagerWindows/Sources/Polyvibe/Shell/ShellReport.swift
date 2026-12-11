@@ -49,6 +49,12 @@
       write()
     }
 
+    /// The session selected since the launch, by its name: what a shortcut changed.
+    func selected(_ name: String?) {
+      content.selected = name
+      write()
+    }
+
     func activated() {
       content.activations += 1
       write()
