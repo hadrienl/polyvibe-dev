@@ -905,7 +905,8 @@ Codex processes running outside Polyvibe asked the Mac's kernel (`proc_listallpi
 ## Presentation (#492)
 
 The models of the interface leave `VibeUI` for `VibePresentation`, which depends on
-`VibeApplication` and `VibeDomain` alone and imports neither SwiftUI nor AppKit
+`VibeApplication`, `VibeDomain` and the agents' tools (`VibeAgentTools`) alone and imports
+neither SwiftUI nor AppKit
 (`Scripts/check-presentation-imports.sh`, run by `Scripts/ci.sh`, refuses any form of such an
 import). It is declared on the three platforms; its build and `VibePresentationTests` are required
 jobs of both workflows. The Mac's views use the same models as before.
@@ -1066,11 +1067,23 @@ jobs of both workflows. The Mac's views use the same models as before.
   - Tests: the files that reach what moved import `VibePresentation` as testable, and nothing
     else changes; one of them, which reads a string of `VibeUI`'s catalog, stays without and
     `package` opens what it reaches.
-- **What holds the rest back:** nothing of `AppModel`. What remains in `VibeUI` and
-  `VibeConversationUI` is views, their AppKit and SwiftUI adapters, presentations only views
-  read (`MomentPresentation`), and two models of the archive rules' sheet that nothing outside
-  `VibeUI` holds and that use no AppKit (`ArchiveRuleSheetModel`, `ArchiveRuleBenchModel`): they
-  move with their strings in the last group.
+  - Outside the Mac, Foundation has no `UndoManager`: a discarded draft does not come back with
+    Ctrl+Z, as the notes keep no undo history. The inode's change is `st_ctim` on Linux and the
+    last write on Windows; `realpath` is the module's on Windows; `~/…` is written by hand, as
+    for Open Quickly.
+  - The sentences the localization tests of `VibeUITests` read in `VibeUI`'s catalog stay in it
+    as well: they are in both catalogs.
+- **Nineteenth group:** the two models of the archive rules' sheet (`ArchiveRuleSheetModel`, the
+  rules written from a sentence, and `ArchiveRuleBenchModel`, their test bench) in
+  `VibePresentation/ArchiveRules`, with their strings; their sheet and bench views stay in
+  `VibeUI`.
+- **What remains in the interface modules** is views, their AppKit and SwiftUI adapters (the
+  `.mac` and `.appKit` implementations of the ports, the `NSImage` readings of icons and avatars,
+  `VibeUI`'s convenience initialiser of `AppModel`), and presentations only views read, which
+  give SwiftUI's `Color`, `Text` or `Image` (`MomentPresentation`, `SubagentPresentation`,
+  `QuotaPresentation`, `AvatarLibraryPresentation`) or are a view's own
+  (`AgentHistoryPresentation`, `NotesStatePresentation`, `TicketTitlesPresentation`). The
+  Windows and Linux interfaces draw these from the same models in their own way.
 
 ## Terminal session (#501)
 

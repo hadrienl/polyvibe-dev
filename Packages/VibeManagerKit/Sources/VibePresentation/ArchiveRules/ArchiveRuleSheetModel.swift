@@ -75,11 +75,11 @@ public final class ArchiveRuleSheetModel: Identifiable {
   private var answers: [ArchiveRuleGenerationRequest.Answer] = []
   @ObservationIgnored private var run: Task<Void, Never>?
 
-  @ObservationIgnored let rules: ArchiveRulesModel
+  @ObservationIgnored package let rules: ArchiveRulesModel
   @ObservationIgnored let context: @MainActor () -> ArchiveRuleContext
   @ObservationIgnored public var announce: @MainActor (String) -> Void = { Announcer.announce($0) }
 
-  init(
+  package init(
     purpose: Purpose, rules: ArchiveRulesModel,
     context: @escaping @MainActor () -> ArchiveRuleContext
   ) {
@@ -302,7 +302,7 @@ public final class ArchiveRuleSheetModel: Identifiable {
   }
 
   /// A version as if an agent had answered it: for the tests.
-  func setVersionForTesting(_ document: ArchiveRuleDocument) {
+  package func setVersionForTesting(_ document: ArchiveRuleDocument) {
     versions.append(
       Version(
         sentence: "", agentName: "", agentID: "claude", document: document,
