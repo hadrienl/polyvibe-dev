@@ -947,11 +947,14 @@ public enum SettingsForm {
         submit: text(LocalizedStringResource("Add", bundle: .module)),
         perform: { typed in
           let path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-          let drive = path.count > 2 && path.dropFirst().hasPrefix(":")
-          guard path.hasPrefix("/") || path.hasPrefix("~/") || drive,
-            worktrees.settings.exceptions[path] == nil
-          else { return false }
-          worktrees.settings.exceptions[path] = worktrees.settings.general
+          let letter =
+            path.utf8.first.map { (65...90).contains($0) || (97...122).contains($0) } ?? false
+          let drive =
+            letter && (path.dropFirst().hasPrefix(":/") || path.dropFirst().hasPrefix(":\\"))
+          guard path.hasPrefix("/") || path.hasPrefix("~/") || drive else { return false }
+          let repository = (path as NSString).standardizingPath
+          guard worktrees.settings.exceptions[repository] == nil else { return false }
+          worktrees.settings.exceptions[repository] = worktrees.settings.general
           return true
         }))
     do {

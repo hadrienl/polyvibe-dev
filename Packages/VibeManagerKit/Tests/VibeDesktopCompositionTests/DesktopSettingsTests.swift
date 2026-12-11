@@ -170,6 +170,94 @@ struct DesktopSettingsTests {
     await second.shutdown(keepingAgentsRunning: false)
   }
 
+  /// Advertises controls without probing or launching a real CLI.
+  private struct SettingsAgent: AgentProvider, AgentHookTrusting {
+    var descriptor: AgentDescriptor {
+      AgentDescriptor(
+        id: AgentProviderID("codex"), displayName: "Codex",
+        capabilities: AgentCapabilities(supportsResume: true))
+    }
+    func availability(forceRefresh: Bool) async -> AgentAvailability {
+      AgentAvailability(
+        state: .notFound, installation: nil,
+        diagnostic: AgentDiagnostic(
+          providerID: descriptor.id, providerName: descriptor.displayName,
+          state: .notFound, summary: "Test agent", probedAt: Date(), remediations: []))
+    }
+    func models() async -> [AgentModel] { [] }
+    func launchPlan(for request: AgentLaunchRequest) async throws -> AgentLaunchPlan {
+      throw AgentLaunchError.unavailable(.notFound)
+    }
+    func hookTrust(for plan: AgentLaunchPlan) async -> AgentHookTrust { .trusted }
+    func trustHooks(of plan: AgentLaunchPlan) async throws {}
+  }
+
+  @Test("An agent's approval, activity and update settings survive relaunch")
+  func agentSettings() async throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let configuration = DesktopEnvironment.Configuration(
+      environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],
+      hostLaunch: .none, providers: { _ in [SettingsAgent()] }, defaultsSuite: suite)
+    let first = DesktopEnvironment(configuration: configuration)
+    await first.appModel.load()
+    await first.appModel.loadHookTrustingAgents()
+    let page = SettingsPage.agent(AgentProviderID("codex"))
+    #expect(
+      first.appModel.settingsGroups(hasPermissions: false, scope: .desktop).flatMap(\.pages)
+        .contains(page))
+    for id in ["track-activity", "restart-after-update"] {
+      if case .toggle(let value, let set)? = Self.row(id, of: page, in: first.appModel)?.control {
+        set(!value)
+      } else {
+        Issue.record("Missing agent toggle: \(id)")
+      }
+    }
+    if case .choice(_, _, let set)? = Self.row("approval-mode", of: page, in: first.appModel)?
+      .control
+    {
+      set(AgentApprovalMode.autoReview.rawValue)
+    } else {
+      Issue.record("Missing approval setting")
+    }
+    let before = Self.values(first.appModel)
+    await first.shutdown(keepingAgentsRunning: false)
+    let second = DesktopEnvironment(configuration: configuration)
+    await second.appModel.load()
+    await second.appModel.loadHookTrustingAgents()
+    let after = Self.values(second.appModel)
+    for (key, value) in before where key.hasPrefix("\(page)/") {
+      #expect(after[key] == value, "Agent preference \(key) was not restored")
+    }
+    await second.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("Repository overrides use the same normalized keys as their lookup")
+  func normalizedRepository() throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    let model = environment.appModel
+    if case .entry(_, _, let add)? = Self.row("add-repository", of: .worktrees, in: model)?.control
+    {
+      #expect(!add("C:relative"))
+      #expect(add("~/Developer/example"))
+      let repository = ("~/Developer/example" as NSString).standardizingPath
+      #expect(model.worktrees.settings.exceptions[repository] != nil)
+      let own = WorktreeLocation(template: "~/Tasks/{ticket}")
+      model.worktrees.settings.exceptions[repository] = own
+      #expect(model.worktrees.settings.location(for: repository) == own)
+      #expect(!add(repository))
+    } else {
+      Issue.record("No repository entry")
+    }
+  }
+
   @Test("The quit setting only offers answers the desktop can carry out")
   func quitChoices() throws {
     let data = try Self.temporaryData()
