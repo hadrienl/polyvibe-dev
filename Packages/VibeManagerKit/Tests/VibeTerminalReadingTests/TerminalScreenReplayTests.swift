@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 import VibeApplication
-
-@testable import VibeTerminalUI
+import VibePresentation
+import VibeTerminalReading
 
 @Suite("A terminal's screen, replayed from its history (#273)")
 struct TerminalScreenReplayTests {

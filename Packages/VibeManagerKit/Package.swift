@@ -95,12 +95,20 @@ let package = Package(
       name: "VibeTerminalScreen",
       dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")]
     ),
+    // The text of a terminal read back by SwiftTerm without a view (#493): what the launcher reads
+    // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it.
+    .target(
+      name: "VibeTerminalReading",
+      dependencies: [
+        "VibeApplication", "VibePresentation", .product(name: "SwiftTerm", package: "SwiftTerm"),
+      ]
+    ),
     .target(
       name: "VibeTerminalUI",
       dependencies: [
         // VibeConversationUI for its instant tooltip, on the status bar's icons (#575).
         "VibeApplication", "VibeConversationUI", "VibeDomain", "VibePresentation",
-        "VibeTerminalScreen",
+        "VibeTerminalReading", "VibeTerminalScreen",
         .product(name: "SwiftTerm", package: "SwiftTerm"),
       ],
       resources: [.process("Localizable.xcstrings")]
@@ -152,7 +160,7 @@ let package = Package(
       name: "VibeUI",
       dependencies: [
         "VibeAgentTools", "VibeApplication", "VibeBrowser", "VibeDevices", "VibeDomain",
-        "VibePresentation", "VibeTerminalUI", "VibeConversationUI",
+        "VibePresentation", "VibeTerminalReading", "VibeTerminalUI", "VibeConversationUI",
         .product(name: "CompanionCore", package: "CompanionKit"),
       ],
       resources: [.process("Localizable.xcstrings")]
@@ -278,6 +286,10 @@ let package = Package(
       dependencies: ["VibeTerminalScreen", .product(name: "SwiftTerm", package: "SwiftTerm")]
     ),
     .testTarget(
+      name: "VibeTerminalReadingTests",
+      dependencies: ["VibeTerminalReading", "VibeApplication", "VibePresentation"]
+    ),
+    .testTarget(
       name: "VibeTerminalUITests",
       dependencies: [
         "VibeTerminalUI", "VibeApplication", "VibeDomain", "VibeLocalizationTesting",
@@ -344,6 +356,7 @@ let package = Package(
     "VibePresentation", "VibePresentationTests", "VibeAgentTools",
     "VibeTerminal", "VibeTerminalTests", "VibeTerminalHostFixture",
     "VibeTerminalScreen", "VibeTerminalScreenTests",
+    "VibeTerminalReading", "VibeTerminalReadingTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -359,6 +372,25 @@ let package = Package(
   where ["VibeApplication", "VibeAgents", "VibeTerminal"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
   }
+  // The application of Windows and Linux, composed (#493), as VibeComposition composes the Mac's:
+  // declared here alone, the Mac never builds it.
+  package.targets += [
+    .target(
+      name: "VibeDesktopComposition",
+      dependencies: [
+        "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
+        "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeLocalizationCompat",
+      ],
+      // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
+      exclude: ["Localizable.xcstrings"]),
+    .testTarget(
+      name: "VibeDesktopCompositionTests",
+      dependencies: [
+        "VibeDesktopComposition", "VibeApplication", "VibeDomain", "VibePresentation",
+      ]),
+  ]
+  package.products.append(
+    .library(name: "VibeDesktopComposition", targets: ["VibeDesktopComposition"]))
   // VibeTerminal (#501): the local session and its supervisor — a pseudo terminal on Linux as on
   // the Mac, a pseudo console on Windows — and the terminal host (#502), on a socket on Linux and a
   // named pipe on Windows. What only the Mac has stays out: Full Disk Access, and the inspection of

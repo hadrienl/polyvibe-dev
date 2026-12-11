@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 import VibeApplication
-
-@testable import VibeTerminalUI
+import VibePresentation
+import VibeTerminalReading
 
 /// Claude Code draws each frame inside a synchronized update once the terminal says it knows them,
 /// as SwiftTerm does (#580): `ESC[?2026h`, the screen cleared and written again over several

@@ -1,9 +1,17 @@
-Polyvibe - fenêtre de preuve SwiftCrossUI pour Windows (ticket #491)
-=====================================================================
+Polyvibe pour Windows - version de développement (ticket #493)
+==============================================================
 
-Cette fenêtre a la forme de la fenêtre principale de Polyvibe, remplie de
-500 sessions et de 1 000 messages inventés. Elle sert à juger si l'interface
-Windows peut être écrite avec SwiftCrossUI. Elle n'est reliée à aucun agent.
+Polyvibe.exe ouvre l'application elle-même : la fenêtre principale, avec vos
+sessions à gauche. Le portage est en cours : la fenêtre montre les sessions et
+celle qui est sélectionnée ; la conversation, le champ de saisie, les menus et
+les réglages arrivent avec les tickets suivants.
+
+Vos données sont dans %LOCALAPPDATA%\com.hadrienl.VibeManager (les mêmes
+fichiers que sur le Mac). Pour essayer sans toucher à ce dossier, lancez
+Polyvibe.exe depuis PowerShell avec un dossier à part :
+
+    $env:VIBE_DATA_DIRECTORY = "C:\Users\vous\polyvibe-essai"
+    .\Polyvibe.exe
 
 
 Trois étapes
@@ -20,32 +28,15 @@ Trois étapes
      à s'ouvrir. Si elle ne s'ouvre pas, double-cliquez une fois sur
      WindowsAppRuntimeInstaller.exe (même dossier), puis relancez Polyvibe.exe.
 
-3. Utilisez la fenêtre comme Polyvibe, quelques minutes : tapez dans le champ
-   du bas, changez de conversation, redimensionnez la fenêtre, faites défiler
-   la conversation et remontez-la jusqu'en haut. Puis fermez-la.
-   Les mesures sont écrites toutes seules dans polyvibe-mesures.json, à côté de
-   Polyvibe.exe (ou dans le dossier temporaire si ce dossier n'accepte pas
-   d'écrire) : le chemin est affiché en bas de la fenêtre, et le bouton
-   « Afficher le fichier » l'ouvre dans l'Explorateur. Envoyez ce fichier.
-   Un nouveau lancement garde les mesures du précédent dans
-   polyvibe-mesures-precedent.json, au même endroit.
+3. Déplacez et redimensionnez la fenêtre, choisissez une session, fermez la
+   fenêtre, puis relancez Polyvibe.exe : la fenêtre revient à la même place, à
+   la même taille, sur la même session.
 
 
-Ce que fait la fenêtre, et ce qu'elle ne fait pas
--------------------------------------------------
+La fenêtre de preuve du ticket #491
+-----------------------------------
 
-- La conversation affiche ses 50 derniers messages. Les plus anciens se
-  chargent par 50 quand on remonte tout en haut, ou avec le bouton
-  « Messages précédents ».
-- « New session » ajoute une session en tête de la barre latérale et l'ouvre.
-- « Terminal » ouvre à droite un vrai terminal, votre shell (ticket #503) :
-  Windows PowerShell sous Windows. « Browser » ouvre un panneau qui dit que la
-  preuve n'a pas de vue web : c'est voulu.
-- « Send » ajoute le message tapé à la fin de la conversation. Aucun agent ne
-  répond.
-- Les mesures notent le temps de démarrage et, pour chaque frappe, chaque
-  changement de conversation, chaque redimensionnement et chaque chargement de
-  messages, combien de temps la fenêtre est restée occupée. Le fichier dit
-  aussi sur quelle machine elles ont été prises (processeur, mémoire, carte
-  graphique, écran, échelle, édition de Windows). Il ne contient ni le nom de
-  l'ordinateur ni celui de l'utilisateur, ni rien d'autre.
+L'ancienne fenêtre de preuve (500 sessions et 1 000 messages inventés, qui
+écrit ses mesures dans polyvibe-mesures.json) s'ouvre toujours avec :
+
+    .\Polyvibe.exe --proof
