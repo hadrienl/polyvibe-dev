@@ -288,16 +288,39 @@
       }
       result["uiaAnnouncements"] = accessibility.announcements
       uiaLog("probe: a text block's pattern asked")
-      let block = WinUI.TextBlock()
-      block.text = "IID"
-      if let blockPeer = try? block.onCreateAutomationPeer(),
-        let blockPattern = (try? blockPeer.getPattern(.text)) as? WindowsFoundation.IInspectable
-      {
-        result["uiaTextProviderIIDMatchesXAML"] =
-          polyvibe_uia_is_text_provider(UnsafeMutableRawPointer(blockPattern.pUnk.borrow)) != 0
-      } else {
-        result["uiaTextProviderIIDMatchesXAML"] = "no text pattern on a text block"
+      // XAML's own text pattern, a text block's, for its IID: out of the tree, then selectable,
+      // then in the tree, the first that gives one.
+      var tries: [String] = []
+      var matches: Bool?
+      for variant in ["out of the tree", "selectable", "in the tree"] where matches == nil {
+        let block = WinUI.TextBlock()
+        block.text = "IID"
+        if variant != "out of the tree" { block.isTextSelectionEnabled = true }
+        if variant == "in the tree" { canvas.children.append(block) }
+        defer {
+          if variant == "in the tree", let index = canvas.children.index(of: block) {
+            canvas.children.removeAt(UInt32(index))
+          }
+        }
+        do {
+          guard let blockPeer = try block.onCreateAutomationPeer() else {
+            tries.append("\(variant): no peer")
+            continue
+          }
+          guard let blockPattern = try blockPeer.getPattern(.text) as? WindowsFoundation.IInspectable
+          else {
+            tries.append("\(variant): no text pattern")
+            continue
+          }
+          matches =
+            polyvibe_uia_is_text_provider(UnsafeMutableRawPointer(blockPattern.pUnk.borrow)) != 0
+          tries.append("\(variant): \(matches == true ? "matches" : "differs")")
+        } catch {
+          tries.append("\(variant): \(error)")
+        }
       }
+      result["uiaTextProviderIIDTries"] = tries
+      result["uiaTextProviderIIDMatchesXAML"] = matches ?? "no text pattern on a text block"
       uiaLog("probe: done")
       return result
     }

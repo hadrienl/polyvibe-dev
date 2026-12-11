@@ -192,7 +192,8 @@ if (Invoke-Run 'windows-uia' $late 40) {
     { $m.uiaTextPattern -eq $true },
     { $m.uiaStatus -eq 0 },
     { ($m.uiaDocumentLastLines -join "`n").Contains('POLYVIBE-A11Y-LATE') },
-    { $m.uiaCaretLine.Contains('PS ') },
+    # Read as soon as the end marker shows: the caret is on its line, the prompt not yet drawn.
+    { $m.uiaCaretLine.Trim() -ne '' -and $m.uiaCaretLine.Trim() -eq @($m.uiaDocumentLastLines)[-1].Trim() },
     { $m.uiaAnnouncements -gt 0 },
     { $m.uiaTextProviderIIDMatchesXAML -eq $true }
   )

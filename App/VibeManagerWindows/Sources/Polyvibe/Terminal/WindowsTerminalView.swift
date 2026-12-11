@@ -24,7 +24,8 @@
     let root = TerminalRootControl()
     /// The text Narrator reads, and what a program writes announced (#744).
     let accessibility: WindowsTerminalAccessibility
-    private let canvas = WinUI.Canvas()
+    /// The terminal's rows and cursor; the accessibility probe borrows it (#744).
+    let canvas = WinUI.Canvas()
     private let cursorLayer = WinUI.Canvas()
     private var rowCanvases: [WinUI.Canvas] = []
     private var shownRows: [[TerminalRun]] = []
