@@ -1,7 +1,9 @@
 name: Interface proof
 
 # The proof window of #491: SwiftCrossUI on WinUI 3 and on GTK 4, which decides whether the
-# interface of Windows and Linux is written with it. Each job builds the executable, which must
+# interface of Windows and Linux is written with it. The same executable is now Polyvibe itself
+# (#493), whose window is checked last; the proof opens with `--proof` or a `POLYVIBE_PROOF_`
+# variable, as its runs set. Each job builds the executable, which must
 # build, publishes it for a person to try on a real machine, then launches it for real on the runner:
 # it measures its start, its scrolling and its resizing, and is screenshotted. Until the go/no-go is
 # taken the launch does not fail the check: a failed launch shows as a warning, its logs and
@@ -71,6 +73,10 @@ jobs:
       # fail the job.
       - name: Terminal
         run: Scripts/ci/interface-proof-windows-terminal.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\terminal"
+      # The application itself (#493): the sessions a Mac wrote, shown; the window's place and size
+      # and the selection kept between two real launches. Its checks fail the job.
+      - name: Application window
+        run: Scripts/ci/shell-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\shell"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -131,6 +137,10 @@ jobs:
       # second.
       - name: Terminal
         run: Scripts/ci/interface-proof-linux-terminal.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/terminal"
+      # The application itself (#493), under sway (Wayland): the sessions a Mac wrote, shown; the
+      # window's size and the selection kept between two real launches. Its checks fail the job.
+      - name: Application window
+        run: Scripts/ci/shell-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/shell"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

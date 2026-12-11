@@ -1,0 +1,146 @@
+# Polyvibe's window on Windows (#493), launched for real twice on the same data, in the runner's
+# desktop session:
+#   1. the sessions a Mac wrote (VibePersistenceTests' fixture) are shown; the window is moved and
+#      resized as a person would, then closed as the close button closes it (WM_CLOSE);
+#   2. launched again, the window opens at the place and size it was left at, and the selection
+#      the layout kept is read back by the new process.
+# Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
+#
+# Usage: shell-windows.ps1 -Executable <Polyvibe.exe> -Output <folder>
+param(
+  [Parameter(Mandatory)] [string] $Executable,
+  [Parameter(Mandatory)] [string] $Output
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace PolyvibeShell -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool MoveWindow(System.IntPtr window, int x, int y, int width, int height, bool repaint);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool GetWindowRect(System.IntPtr window, out RECT rectangle);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+New-Item -ItemType Directory -Force $Output | Out-Null
+
+# Windows' own folders only on its PATH, as on a machine without Swift.
+$env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+
+$data = Join-Path $env:RUNNER_TEMP 'polyvibe-shell-data'
+Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+New-Item -ItemType Directory $data | Out-Null
+Copy-Item (Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePersistenceTests\Fixtures\mac-sessions.json') `
+  (Join-Path $data 'sessions.json')
+$env:VIBE_DATA_DIRECTORY = $data
+
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$script:failed = $false
+
+function Save-Screenshot([string] $Path) {
+  $bitmap = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+  $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $graphics.Dispose()
+  $bitmap.Dispose()
+}
+
+function Read-Report([string] $Path) {
+  try { Get-Content -Raw $Path -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+}
+
+# Starts the window and waits for its report to say the sessions are loaded, and for its window.
+function Start-Shell([string] $Name) {
+  $report = Join-Path $Output "report-$Name.json"
+  Remove-Item -Force $report -ErrorAction SilentlyContinue
+  $env:POLYVIBE_SHELL_REPORT = $report
+  "== $Name"
+  $process = Start-Process -FilePath $Executable -PassThru `
+    -RedirectStandardOutput (Join-Path $Output "run-$Name.log") `
+    -RedirectStandardError (Join-Path $Output "run-$Name.err.log")
+  # The first launch may install the Windows App Runtime first.
+  $deadline = (Get-Date).AddMinutes(4)
+  while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
+    $content = Read-Report $report
+    $process.Refresh()
+    if ($content -and $content.loaded -and $process.MainWindowHandle -ne [IntPtr]::Zero) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if ($process.HasExited -or $process.MainWindowHandle -eq [IntPtr]::Zero) {
+    "No window with its sessions loaded."
+    Save-Screenshot (Join-Path $Output "screenshot-$Name-not-loaded.png")
+    Get-Content (Join-Path $Output "run-$Name.log"), (Join-Path $Output "run-$Name.err.log") -Tail 40 -ErrorAction SilentlyContinue
+    $script:failed = $true
+    return $null
+  }
+  $process
+}
+
+function Get-Rectangle($Process) {
+  $rectangle = New-Object PolyvibeShell.Native+RECT
+  [PolyvibeShell.Native]::GetWindowRect($Process.MainWindowHandle, [ref] $rectangle) | Out-Null
+  [ordered]@{ x = $rectangle.Left; y = $rectangle.Top
+    width = $rectangle.Right - $rectangle.Left; height = $rectangle.Bottom - $rectangle.Top }
+}
+
+# Closes the window as its close button does, and waits for the process to end.
+function Close-Shell($Process, [string] $Name) {
+  $Process.CloseMainWindow() | Out-Null
+  if (-not $Process.WaitForExit(30000)) {
+    "Still running 30 s after its window was closed: stopped."
+    Stop-Process -Id $Process.Id -Force
+    $script:failed = $true
+  }
+  Get-Content (Join-Path $Output "run-$Name.log"), (Join-Path $Output "run-$Name.err.log") -Tail 20 -ErrorAction SilentlyContinue
+  Get-Content (Join-Path $Output "report-$Name.json")
+}
+
+function Test-That([string] $Description, [scriptblock] $Condition) {
+  $holds = $false
+  try { $holds = [bool] (& $Condition) } catch { "  ($($_.Exception.Message))" }
+  if ($holds) { "OK: $Description" } else { "FAILED: $Description"; $script:failed = $true }
+}
+
+function Test-Near([int] $Actual, [int] $Expected) { [Math]::Abs($Actual - $Expected) -le 2 }
+
+$first = $null
+$process = Start-Shell 'first'
+if ($process) {
+  Start-Sleep -Seconds 3
+  [PolyvibeShell.Native]::MoveWindow($process.MainWindowHandle, 140, 90, 1000, 700, $true) | Out-Null
+  Start-Sleep -Seconds 2
+  $moved = Get-Rectangle $process
+  "Moved to: $($moved | ConvertTo-Json -Compress)"
+  Save-Screenshot (Join-Path $Output 'screenshot-first.png')
+  Close-Shell $process 'first'
+  $first = Read-Report (Join-Path $Output 'report-first.json')
+  Test-That 'the sessions a Mac wrote are shown' {
+    $first.sessions -contains 'Persistance hors Mac — données, droits, secrets 🗝️' }
+  Test-That 'a session is selected' { $null -ne $first.selected }
+  Test-That 'the place and size the window was left at are kept' {
+    $frame = $first.savedFrame
+    (Test-Near $frame.width $moved.width) -and (Test-Near $frame.height $moved.height) -and
+      $null -ne $frame.x -and $null -ne $frame.y }
+}
+
+$process = Start-Shell 'second'
+if ($process -and $first) {
+  Start-Sleep -Seconds 3
+  $opened = Get-Rectangle $process
+  "Opened at: $($opened | ConvertTo-Json -Compress)"
+  Save-Screenshot (Join-Path $Output 'screenshot-second.png')
+  Close-Shell $process 'second'
+  $second = Read-Report (Join-Path $Output 'report-second.json')
+  Test-That 'the kept place is read back at the next launch' {
+    ($second.restoredFrame | ConvertTo-Json -Compress) -eq ($first.savedFrame | ConvertTo-Json -Compress) }
+  Test-That 'the window opens where and as large as it was left' {
+    (Test-Near $opened.x $moved.x) -and (Test-Near $opened.y $moved.y) -and
+      (Test-Near $opened.width $moved.width) -and (Test-Near $opened.height $moved.height) }
+  Test-That 'the selection the layout kept is read back by the next process' {
+    $second.storedSelectionAtLaunch -eq $first.selected }
+  Test-That 'the same session is selected again' { $second.selected -eq $first.selected }
+}
+
+Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+if ($script:failed) { exit 1 }

@@ -53,6 +53,8 @@ public final class DesktopEnvironment {
   public let diagnostics: Diagnostics
   /// Where this copy keeps what it writes.
   public let dataDirectory: URL
+  /// The user defaults suite of an isolated copy, `nil` for the application's own defaults.
+  public let defaultsSuite: String?
   public let terminalSupervisor: HostedTerminalSupervisor
   public let launcher: SessionLauncher
   /// Each session's drawer of side terminals (#43).
@@ -70,6 +72,7 @@ public final class DesktopEnvironment {
         ?? configuration.environment["VIBE_DEFAULTS_SUITE"].flatMap { $0.isEmpty ? nil : $0 })
     let dataFolder = data.folder
     dataDirectory = dataFolder
+    defaultsSuite = data.defaultsSuite
     // Owner only, before anything is read from them (#488): `0700` on Linux, an access list of
     // the user alone on Windows.
     let repaired = DataDirectoryPermissions.repair([
@@ -304,6 +307,12 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+  }
+
+  /// The session the layout kept as selected, read from its store as the model will read it at
+  /// load: what the last launch left, for a check that it is still there (#493).
+  public func storedSelection() async -> SessionID? {
+    await UserDefaultsWorkspaceLayoutStore(suiteName: defaultsSuite).load().selectedSessionID
   }
 
   /// Sessions whose agent could be left running when the application quits.
