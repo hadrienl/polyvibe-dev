@@ -5,8 +5,8 @@
 #      the compositor, then closed as a desktop closes it (xdg_toplevel.close);
 #   2. launched again, the window opens at the size it was left at, and the selection the layout
 #      kept is read back by the new process;
-#   3. launched a third time, its main menu's shortcuts are typed for real (Ctrl+1, Ctrl+2,
-#      Ctrl+PgUp, Ctrl+PgDn) and change the session selected, and F10 opens the main menu; then
+#   3. launched a third time, its main menu's shortcuts are typed for real (Alt+Shift+Right and
+#      Alt+Shift+Left) and change the session's status, and F10 opens the main menu; then
 #      Polyvibe is launched a fourth time on the same data while it runs: that process hands its
 #      launch to the first over the session bus and leaves, and the first one's window presents
 #      itself (#436).
@@ -153,24 +153,26 @@ fi
 if launch running; then
   first_pid=$pid
   sleep 2
-  selected() {
-    sleep 0.8
-    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["selected"])' \
+  # The fixture has one session shown (the other is archived): the shortcuts tried are those
+  # that change it, Alt+Shift+Right and Alt+Shift+Left, its next status and back.
+  selected_status() {
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("selectedStatus"))' \
       "$output/report-running.json"
   }
-  shortcut() { WAYLAND_DISPLAY="$socket" wtype -M ctrl -k "$1" -m ctrl; selected; }
-  one=$(shortcut 1)
-  two=$(shortcut 2)
-  back=$(shortcut Prior)
-  forth=$(shortcut Next)
-  echo "Selected after Ctrl+1: $one; Ctrl+2: $two; Ctrl+PgUp: $back; Ctrl+PgDn: $forth"
-  if [[ -n "$one" && "$one" != None && "$one" != "$two" ]]; then
-    echo "OK: Ctrl+1 and Ctrl+2 select the first and the second session"
-  else echo "FAILED: Ctrl+1 and Ctrl+2 select the first and the second session"; status=1; fi
-  if [[ "$back" == "$one" ]]; then echo "OK: Ctrl+PgUp selects the previous session"
-  else echo "FAILED: Ctrl+PgUp selects the previous session"; status=1; fi
-  if [[ "$forth" == "$two" ]]; then echo "OK: Ctrl+PgDn selects the next session"
-  else echo "FAILED: Ctrl+PgDn selects the next session"; status=1; fi
+  shortcut() {
+    WAYLAND_DISPLAY="$socket" wtype -M alt -M shift -k "$1" -m shift -m alt
+    sleep 0.8
+    selected_status
+  }
+  before=$(selected_status)
+  next=$(shortcut Right)
+  back=$(shortcut Left)
+  echo "Status before: $before; after Alt+Shift+Right: $next; after Alt+Shift+Left: $back"
+  if [[ "$before" != None && "$next" != None && "$next" != "$before" ]]; then
+    echo "OK: Alt+Shift+Right moves the session to its next status"
+  else echo "FAILED: Alt+Shift+Right moves the session to its next status"; status=1; fi
+  if [[ "$back" == "$before" ]]; then echo "OK: Alt+Shift+Left moves it back"
+  else echo "FAILED: Alt+Shift+Left moves it back"; status=1; fi
   WAYLAND_DISPLAY="$socket" wtype -k F10
   sleep 1
   WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."

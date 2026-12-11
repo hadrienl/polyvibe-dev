@@ -52,7 +52,7 @@
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
     private let proof: ConversationProof?
-    private var selectionReport: ModelWatch<String?>?
+    private var selectionReport: ModelWatch<[String]>?
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
@@ -126,7 +126,9 @@
           restoredFrame: restoredFrame)
         if let report {
           let model = environment.appModel
-          selectionReport = ModelWatch({ model.selectedSession?.name }) { report.selected($0) }
+          selectionReport = ModelWatch({
+            model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
+          }) { report.selected($0.first, status: $0.last) }
         }
       }
     }
