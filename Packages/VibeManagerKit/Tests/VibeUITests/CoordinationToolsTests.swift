@@ -3,9 +3,30 @@ import Foundation
 import Testing
 import VibeApplication
 import VibeBrowser
+import VibeConversationUI
 import VibeDomain
 
 @testable import VibeUI
+
+/// A voice that says nothing and keeps what it was asked to say.
+final class SilentVoice: SpeechSynthesizing, @unchecked Sendable {
+  private let lock = NSLock()
+  private let installed: Bool
+  private var said: [String] = []
+
+  init(installed: Bool) { self.installed = installed }
+
+  var spoken: [String] { lock.withLock { said } }
+  func installedSize() -> Int64? { installed ? 900 : nil }
+  var downloadSize: Int64 { 1_000 }
+  func download(progress: @escaping @Sendable (Double) -> Void) async throws {}
+  func prepare() async throws {}
+  func prepare(voice _: SpeechVoice, language _: SpeechLanguage) async throws {}
+  func speak(_ text: String, voice _: SpeechVoice, language _: SpeechLanguage) async throws {
+    lock.withLock { said.append(text) }
+  }
+  func remove() async throws {}
+}
 
 actor CoordinationRepository: SessionRepository {
   private var stored: [WorkSession]
@@ -403,6 +424,51 @@ struct CoordinationToolsTests {
       model, "session_set_status",
       ["id": .string(mine.id.rawValue.uuidString), "status": "archived"], as: parent.id)
     #expect(archived.isError)
+  }
+
+  @Test("speak says a short text with the user's voice, and answers once it is heard (#771)")
+  func speak() async {
+    let model = await makeModel()
+    let voice = SilentVoice(installed: true)
+    model.readAloud = ReadAloudController(
+      synthesizer: voice,
+      store: InMemorySpeechSettingsStore(
+        settings: SpeechSettings(voice: .ryan, language: .french)))
+
+    let result = await call(
+      model, "speak", ["text": "Je voudrais utiliser votre Mac."], as: alone.id)
+    #expect(!result.isError, "\(text(result))")
+    // Answered once the text is heard to its end.
+    #expect(text(result) == "Read aloud in French, to its end.")
+    #expect(voice.spoken == ["Je voudrais utiliser votre Mac."])
+    model.readAloud?.stop()
+  }
+
+  @Test("speak refuses a text too long, an empty one, and a voice that is not installed (#771)")
+  func speakRefuses() async {
+    let model = await makeModel()
+    let none = await call(model, "speak", ["text": "Hello."], as: parent.id)
+    #expect(none.isError)
+    #expect(text(none).contains("macOS 15"))
+
+    let voice = SilentVoice(installed: false)
+    model.readAloud = ReadAloudController(
+      synthesizer: voice, store: InMemorySpeechSettingsStore())
+    let missing = await call(model, "speak", ["text": "Hello."], as: parent.id)
+    #expect(missing.isError)
+    #expect(text(missing).contains("not installed"))
+
+    model.readAloud = ReadAloudController(
+      synthesizer: SilentVoice(installed: true), store: InMemorySpeechSettingsStore())
+    let long = String(repeating: "a", count: CoordinationToolCatalog.speakLimit + 1)
+    let tooLong = await call(model, "speak", ["text": .string(long)], as: parent.id)
+    #expect(tooLong.isError)
+    let empty = await call(model, "speak", ["text": "  "], as: parent.id)
+    #expect(empty.isError)
+    let code = await call(model, "speak", ["text": "```\nnpm test\n```"], as: parent.id)
+    #expect(code.isError)
+    #expect(text(code).contains("nothing a voice can say"))
+    #expect(voice.spoken.isEmpty)
   }
 
   @Test("Calling the user marks the coordinator until it is shown")

@@ -774,6 +774,8 @@ extension AppModel {
     async -> BrowserToolResult
   {
     do {
+      // The voice touches no session: it needs no coordination (#771).
+      if tool == "speak" { return .text(try await speak(arguments)) }
       let coordinator = try CoordinationPolicy.coordinator(caller, among: sessions)
       switch tool {
       case "agents_list": return .text(await listAgents(for: coordinator))
@@ -1090,6 +1092,49 @@ extension AppModel {
         SessionOutcomeNotification(sessionID: coordinator.id, title: title, body: body))
     }
     return "The user was called."
+  }
+
+  /// Says a short text with the user's voice (#771), and answers once it is heard to its end:
+  /// the agent is not told it was said before it is.
+  private func speak(_ arguments: JSONValue) async throws -> String {
+    let text = try Self.string("text", in: arguments)
+    let limit = CoordinationToolCatalog.speakLimit
+    guard text.count <= limit else {
+      throw CoordinationRefusal.invalidArgument(
+        "text is \(text.count) characters long: \(limit) at most, one or two sentences.")
+    }
+    guard let readAloud else {
+      throw CoordinationRefusal.failed(
+        "Polyvibe reads nothing aloud on this Mac: its voice needs macOS 15. Tell the user in "
+          + "writing.")
+    }
+    let language = readAloud.settings.language.rawValue.capitalized
+    switch await readAloud.say(text) {
+    case .said:
+      return "Read aloud in \(language), to its end."
+    case .stopped:
+      throw CoordinationRefusal.failed(
+        "The voice was stopped before the end of the text: the user stopped it, or asked for "
+          + "something else to be read. Tell them in writing.")
+    case .failed:
+      throw CoordinationRefusal.failed(
+        "The voice could not say the text. Tell the user in writing.")
+    case .notInstalled:
+      throw CoordinationRefusal.failed(
+        "The voice model is not installed. The user installs it in Polyvibe's Settings; until "
+          + "then, tell them in writing.")
+    case .installing:
+      throw CoordinationRefusal.failed(
+        "The voice model is being installed. Try again later, or tell the user in writing.")
+    case .dictating:
+      throw CoordinationRefusal.failed(
+        "The user is dictating: the microphone would hear the voice. Try again in a moment, or "
+          + "tell them in writing.")
+    case .nothingToSay:
+      throw CoordinationRefusal.invalidArgument(
+        "There is nothing a voice can say in text: give plain sentences, without code or "
+          + "Markdown.")
+    }
   }
 
   // MARK: Helpers

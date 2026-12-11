@@ -144,7 +144,22 @@ public enum CoordinationToolCatalog {
         Polyvibe is in the background. Say what you need in the message.
         """,
       inputSchema: schema(["message": ["type": "string"]], required: ["message"])),
+    .init(
+      name: "speak",
+      description: """
+        Says a short text aloud to the user, with the voice they chose in Polyvibe: to be heard \
+        when they may not be looking, before you need them. One or two plain sentences, \
+        \(speakLimit) characters at most, in the language the answer names: the voice reads one \
+        language, the user's choice. It answers once the text has been heard to its end, a few seconds \
+        later, or up to a minute when the voice has to load first; a text said while another is \
+        said waits for it. It works with “Coordinate” off. Refused without the voice \
+        model, which the user installs in Settings, and while the user dictates.
+        """,
+      inputSchema: schema(["text": ["type": "string"]], required: ["text"])),
   ]
+
+  /// The most `speak` reads: a call for attention, not an answer read aloud.
+  public static let speakLimit = 300
 }
 
 extension AgentToolServerDefinition {
@@ -157,7 +172,8 @@ extension AgentToolServerDefinition {
       in the sidebar, with its own agent, folder and conversation: when the user asks you to \
       start sessions, or to hand several tasks to agents they can follow, use these tools rather \
       than subagents of your own. They work once the user turns on “Coordinate” in this \
-      session's message field; a tool answers so when it is off. Polyvibe writes to you when \
+      session's message field; a tool answers so when it is off — speak aside, which touches no \
+      session. Polyvibe writes to you when \
       a child finishes a turn, waits for the user, or stops: you do not need to poll.
       """,
     tools: CoordinationToolCatalog.tools,
