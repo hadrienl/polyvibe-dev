@@ -74,7 +74,8 @@ jobs:
       - name: Terminal
         run: Scripts/ci/interface-proof-windows-terminal.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\terminal"
       # The application itself (#493): the sessions a Mac wrote, shown; the window's place and size
-      # and the selection kept between two real launches. Its checks fail the job.
+      # and the selection kept between two real launches; a third launch on the same data brings
+      # the open window back and leaves. Its checks fail the job.
       - name: Application window
         run: Scripts/ci/shell-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\shell"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -139,7 +140,8 @@ jobs:
       - name: Terminal
         run: Scripts/ci/interface-proof-linux-terminal.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/terminal"
       # The application itself (#493), under sway (Wayland): the sessions a Mac wrote, shown; the
-      # window's size and the selection kept between two real launches. Its checks fail the job.
+      # window's size and the selection kept between two real launches; a third launch on the same
+      # data reaches the open window over the session bus and leaves. Its checks fail the job.
       - name: Application window
         run: Scripts/ci/shell-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/shell"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

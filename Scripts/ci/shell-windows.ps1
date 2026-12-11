@@ -3,7 +3,9 @@
 #   1. the sessions a Mac wrote (VibePersistenceTests' fixture) are shown; the window is moved and
 #      resized as a person would, then closed as the close button closes it (WM_CLOSE);
 #   2. launched again, the window opens at the place and size it was left at, and the selection
-#      the layout kept is read back by the new process.
+#      the layout kept is read back by the new process;
+#   3. with that window minimized, Polyvibe is launched a third time on the same data: the third
+#      process leaves at once, and the window that was there comes back (#436).
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-windows.ps1 -Executable <Polyvibe.exe> -Output <folder>
@@ -19,6 +21,12 @@ Add-Type -Namespace PolyvibeShell -Name Native -MemberDefinition @'
 public static extern bool MoveWindow(System.IntPtr window, int x, int y, int width, int height, bool repaint);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool GetWindowRect(System.IntPtr window, out RECT rectangle);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool ShowWindow(System.IntPtr window, int command);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool IsIconic(System.IntPtr window);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern System.IntPtr GetForegroundWindow();
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 '@
@@ -145,6 +153,33 @@ if ($process -and $first) {
   Test-That 'the selection the layout kept is read back by the next process' {
     $second.storedSelectionAtLaunch -eq $first.selected }
   Test-That 'the same session is selected again' { $second.selected -eq $first.selected }
+}
+
+$process = Start-Shell 'running'
+if ($process) {
+  Start-Sleep -Seconds 2
+  $window = $process.MainWindowHandle
+  [PolyvibeShell.Native]::ShowWindow($window, 6) | Out-Null  # SW_MINIMIZE
+  Start-Sleep -Seconds 1
+  Test-That 'the window is minimized before the next launch' { [PolyvibeShell.Native]::IsIconic($window) }
+  "== again"
+  $again = Start-Process -FilePath $Executable -PassThru `
+    -RedirectStandardOutput (Join-Path $Output 'run-again.log') `
+    -RedirectStandardError (Join-Path $Output 'run-again.err.log')
+  $left = $again.WaitForExit(30000)
+  if (-not $left) { Stop-Process -Id $again.Id -Force }
+  Start-Sleep -Seconds 2
+  Save-Screenshot (Join-Path $Output 'screenshot-again.png')
+  Test-That 'a launch on the same data leaves at once, without an error' { $left -and $again.ExitCode -eq 0 }
+  Test-That 'the window already open comes back' { -not [PolyvibeShell.Native]::IsIconic($window) }
+  Test-That 'the first process still runs' { -not $process.HasExited }
+  # Windows may refuse the foreground to a process the runner started outside a user's input.
+  if ([PolyvibeShell.Native]::GetForegroundWindow() -eq $window) {
+    'OK: the window already open is in the foreground'
+  } else {
+    '::warning title=Second launch::The window came back but is not in the foreground.'
+  }
+  Close-Shell $process 'running'
 }
 
 Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue

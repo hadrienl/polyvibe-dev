@@ -1708,3 +1708,19 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
   session not archived, so no other can be picked on screen: that a selection changed just before
   the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.
+- **One application per data folder:** the Mac's lock (`ApplicationInstanceLock`, #436), taken by
+  `SingleInstance` before anything is composed; a second launch on the same data leaves without a
+  word, and brings the first one's window forward — what launching an open application does on
+  Windows, GNOME and KDE, where the Mac shows an alert first. On Windows, the holder's top-level
+  window is found by its process (`EnumWindows`), restored if minimized, and put in the foreground
+  (`SetForegroundWindow`, which Windows grants a process just started by the one in the
+  foreground). On Linux, GTK's application takes Polyvibe's identifier, `com.hadrienl.VibeManager`
+  — SwiftCrossUI would take it from Swift Bundler's metadata, or a placeholder —, and a copy on a
+  folder of its own (`VIBE_DATA_DIRECTORY`) one of that folder's
+  (`com.hadrienl.VibeManager.Isolated.d<FNV-1a of the path>`), so that copies on different data
+  run side by side as the lock lets them. The second launch registers the identifier on the
+  session bus, finds the first there, and hands it its activation with the launch's token
+  (`XDG_ACTIVATION_TOKEN`), as GNOME and KDE launch an application already open; the first
+  presents its window, which Wayland lets come forward with that token. SwiftCrossUI opens a
+  window on the first `activate` only: the shell presents it on each. The lock stays the rule
+  where there is no session bus: the second launch then leaves without reaching the first.
