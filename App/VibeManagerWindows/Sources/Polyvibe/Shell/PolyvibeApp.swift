@@ -24,6 +24,7 @@
         DesktopAppearanceRoot { SettingsWindow(shell: Shell.shared) }
       }
       .defaultSize(width: 960, height: 760)
+      .defaultLaunchBehavior(SettingsReport.requested ? .presented : .suppressed)
     }
   }
 #endif

@@ -144,7 +144,9 @@ struct DesktopSettingsTests {
           changed.append(key)
         case .entry(_, _, let perform):
           // A colour dark enough for the white symbol, which the palette does not have.
-          #expect(perform("#123A5C"), "\(key) refused a legible colour")
+          let entry =
+            page == .worktrees ? data.appendingPathComponent("repository").path : "#123A5C"
+          #expect(perform(entry), "\(key) refused a valid entry")
           changed.append(key)
         default:
           continue
@@ -166,6 +168,25 @@ struct DesktopSettingsTests {
         relaunched[key] == value, "\(key): \(value) before, \(relaunched[key] ?? "nil") after")
     }
     await second.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("The quit setting only offers answers the desktop can carry out")
+  func quitChoices() throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    if case .choice(let selection, let options, _)? = Self.row(
+      "quit-behavior", of: .general, in: environment.appModel)?.control
+    {
+      #expect(selection == QuitBehavior.keepRunning.rawValue)
+      #expect(
+        options.map(\.id) == [QuitBehavior.keepRunning.rawValue, QuitBehavior.stopAll.rawValue])
+    } else {
+      Issue.record("No quit setting")
+    }
   }
 
   @Test("A template edited through the form is saved and read by the next launch")
@@ -203,6 +224,39 @@ struct DesktopSettingsTests {
     let template = second.appModel.templates.all.first { $0.name == "Review a change" }
     #expect(template?.body == "Review {{ticket}}")
     await second.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("An unchanged form resolves the latest unsaved navigation")
+  func latestTemplateNavigation() async throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    let model = environment.appModel
+    await model.load()
+    model.templates.newTemplate()
+    model.templates.editing?.name = "First"
+    model.templates.editing?.body = "First prompt"
+    #expect(await model.templates.save())
+    let first = try #require(model.templates.selectedID)
+    model.templates.newTemplate()
+    model.templates.editing?.name = "Second"
+    model.templates.editing?.body = "Second prompt"
+    #expect(await model.templates.save())
+    model.templates.editing?.body = "Unsaved second prompt"
+    model.templates.requestSelect(first)
+    let oldForm = SettingsForm.sections(of: .templates, model: model)
+    let discard = try #require(
+      oldForm.first { $0.id == "unsaved" }?.rows.first?.buttons.first { $0.id == "discard" })
+    model.templates.newTemplate()
+    // Same visible form; ModelMirror can retain the old action closures.
+    #expect(SettingsForm.sections(of: .templates, model: model) == oldForm)
+    discard.perform()
+    #expect(await Self.eventually { model.templates.pendingNavigation == nil })
+    #expect(model.templates.isNew)
+    await environment.shutdown(keepingAgentsRunning: false)
   }
 
   /// The words that must not be on screen here: macOS's and its applications', and the other

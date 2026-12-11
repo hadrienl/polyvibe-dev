@@ -41,7 +41,7 @@ extension SettingsForm {
               ])
           })
     ]
-    if let navigation = model.pendingNavigation {
+    if model.pendingNavigation != nil {
       sections.append(
         SettingsFormSection(
           id: "unsaved", title: nil,
@@ -55,10 +55,20 @@ extension SettingsForm {
               buttons: [
                 SettingsButton(
                   id: "save", title: save, isEnabled: model.canSave,
-                  perform: { Task { await model.resolve(navigation, saving: true) } }),
+                  perform: {
+                    Task {
+                      guard let navigation = model.pendingNavigation else { return }
+                      await model.resolve(navigation, saving: true)
+                    }
+                  }),
                 SettingsButton(
                   id: "discard", title: discard,
-                  perform: { Task { await model.resolve(navigation, saving: false) } }),
+                  perform: {
+                    Task {
+                      guard let navigation = model.pendingNavigation else { return }
+                      await model.resolve(navigation, saving: false)
+                    }
+                  }),
                 SettingsButton(
                   id: "cancel", title: cancelTitle, perform: { model.dismissPendingNavigation() }),
               ])

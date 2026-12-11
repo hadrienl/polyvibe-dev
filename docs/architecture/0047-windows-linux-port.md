@@ -1830,9 +1830,12 @@ Other pages disappear when their model is absent: web view (#506), additional ac
 endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Theme import, font selection,
-symbol additions/reordering, template import/export and per-project worktree creation/editing still need their editors.
-Existing project worktree overrides can be read and removed. These omissions are explicit;
-there are no placeholder switches for unimplemented platform services.
+symbol additions/reordering and template import/export still need their editors.
+Project worktree overrides can be added by repository path, edited and removed. These omissions are explicit;
+there are no placeholder switches for unimplemented platform services. The quit preference
+only offers Keep Running and Stop All: the desktop quit question is not ported (#493). A stored
+Ask (including the default) is shown as Keep Running, matching the shell's lossless fallback;
+choosing either offered answer writes it normally. The Mac still offers and asks its question.
 
 WinUIBackend reads `UISettings` and subscribes to `ColorValuesChanged`. The pinned GTK backend
 intends to read the portal but constructs a `Location` proxy in its Settings reader. The app's

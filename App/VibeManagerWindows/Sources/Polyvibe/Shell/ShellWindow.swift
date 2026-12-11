@@ -35,7 +35,6 @@
       .inspectWindow { shell.attach(window: $0) }
       .onAppear {
         shell.start()
-        if SettingsReport.requested { openWindow(id: "settings") }
       }
     }
   }

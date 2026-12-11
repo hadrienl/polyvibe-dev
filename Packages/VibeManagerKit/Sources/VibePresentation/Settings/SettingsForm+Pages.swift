@@ -124,9 +124,11 @@ public enum SettingsForm {
                 """,
                 bundle: .module, comment: "Under the setting of what quitting does to agents.")),
             control: .choice(
-              selection: model.quitBehavior.rawValue,
+              // Until the desktop quit question is ported (#493), its default `.ask`
+              // leaves agents running. Offer only the two answers the shell can execute.
+              selection: (model.quitBehavior == .ask
+                ? QuitBehavior.keepRunning : model.quitBehavior).rawValue,
               options: [
-                SettingsOption(id: QuitBehavior.ask.rawValue, title: ask),
                 SettingsOption(
                   id: QuitBehavior.keepRunning.rawValue,
                   title: text(
@@ -858,14 +860,16 @@ public enum SettingsForm {
           selection: location.preset?.rawValue ?? custom,
           options: WorktreeLocation.Preset.allCases.map {
             SettingsOption(id: $0.rawValue, title: text(presetName($0)))
-          } + [
-            SettingsOption(
-              id: custom,
-              title: text(
-                LocalizedStringResource(
-                  "Custom", bundle: .module,
-                  comment: "Settings › Worktrees: a path of the user's own.")))
-          ],
+          }
+            + (location.preset == nil
+              ? [
+                SettingsOption(
+                  id: custom,
+                  title: text(
+                    LocalizedStringResource(
+                      "Custom", bundle: .module,
+                      comment: "Settings › Worktrees: a path of the user's own.")))
+              ] : []),
           set: { id in
             guard let preset = WorktreeLocation.Preset(rawValue: id) else { return }
             worktrees.settings.general = preset.location
@@ -912,12 +916,12 @@ public enum SettingsForm {
       return SettingsRow(
         id: "exception-\(repository)",
         title: .verbatim((repository as NSString).lastPathComponent),
-        control: .value(
-          .verbatim(
-            own.resolved([
-              .repository: WorktreeLocationExample.abbreviated(repository),
-              .project: (repository as NSString).lastPathComponent,
-            ]))),
+        detail: .verbatim(repository),
+        control: .field(
+          text: own.template,
+          set: { typed in
+            worktrees.settings.exceptions[repository] = WorktreeLocation(template: typed)
+          }),
         buttons: [
           SettingsButton(
             id: "remove", title: text(LocalizedStringResource("Remove", bundle: .module)),
@@ -936,7 +940,21 @@ public enum SettingsForm {
             "Polyvibe gives this path to every agent, which creates the worktree of a task there itself. It applies to new worktrees only: those of open sessions stay where they are.",
             bundle: .module)))
     ]
-    if !exceptions.isEmpty {
+    let addRepository = SettingsRow(
+      id: "add-repository", title: text(LocalizedStringResource("Repository", bundle: .module)),
+      control: .entry(
+        placeholder: .verbatim(""),
+        submit: text(LocalizedStringResource("Add", bundle: .module)),
+        perform: { typed in
+          let path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+          let drive = path.count > 2 && path.dropFirst().hasPrefix(":")
+          guard path.hasPrefix("/") || path.hasPrefix("~/") || drive,
+            worktrees.settings.exceptions[path] == nil
+          else { return false }
+          worktrees.settings.exceptions[path] = worktrees.settings.general
+          return true
+        }))
+    do {
       sections.append(
         SettingsFormSection(
           id: "exceptions",
@@ -944,7 +962,7 @@ public enum SettingsForm {
             LocalizedStringResource(
               "Projects with Their Own Location", bundle: .module,
               comment: "A section of Settings › Worktrees.")),
-          rows: exceptions,
+          rows: exceptions + [addRepository],
           footer: text(
             LocalizedStringResource("Replaces the path above for one repository.", bundle: .module)
           )))
