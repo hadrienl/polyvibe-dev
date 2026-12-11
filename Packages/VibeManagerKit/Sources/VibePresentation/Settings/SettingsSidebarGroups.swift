@@ -35,7 +35,7 @@ public struct SettingsWindowScope: Hashable, Sendable {
 }
 
 /// A group of the settings window's sidebar (#313): its title, and its pages in order.
-public struct SettingsSidebarGroup: Identifiable, Hashable, Sendable {
+public struct SettingsSidebarGroup: Identifiable, Equatable, Sendable {
   public let id: String
   public let title: LocalizedStringResource?
   public let pages: [SettingsPage]

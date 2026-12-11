@@ -4,7 +4,7 @@ import VibeDomain
 
 /// A text of the settings window (#499): translated from a catalog, or shown as it is — a name,
 /// a path, a version.
-public enum SettingsText: Hashable, Sendable {
+public enum SettingsText: Equatable, Sendable {
   case localized(LocalizedStringResource)
   case verbatim(String)
 
@@ -18,7 +18,7 @@ public enum SettingsText: Hashable, Sendable {
 }
 
 /// One choice of a setting that offers several.
-public struct SettingsOption: Identifiable, Hashable, Sendable {
+public struct SettingsOption: Identifiable, Equatable, Sendable {
   public let id: String
   public let title: SettingsText
 
@@ -29,7 +29,7 @@ public struct SettingsOption: Identifiable, Hashable, Sendable {
 }
 
 /// A question a button asks before it acts: what it does cannot be undone.
-public struct SettingsConfirmation: Hashable, Sendable {
+public struct SettingsConfirmation: Equatable, Sendable {
   public let title: SettingsText
   public let message: SettingsText
   /// The button that acts; the other one cancels.
