@@ -1,0 +1,106 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import SwiftCrossUI
+  import VibeConversationDocument
+  import VibeDomain
+  import VibePresentation
+
+  #if os(Windows)
+    import WinSDK
+    import WinUI
+    import WinUIBackend
+  #elseif os(Linux)
+    import CGtk
+    import Gtk
+    import GtkBackend
+  #endif
+
+  /// The conversation of the session selected (#495): the reader of the shared model, and the
+  /// native text view it writes into. One for the window, made once with the shell: the view is
+  /// the same whichever session is shown, the reader changes its model.
+  @MainActor
+  final class ConversationScreen {
+    let reader = ConversationReader()
+    #if os(Windows)
+      let native = WinUIConversationView()
+    #else
+      let native = GtkConversationView()
+    #endif
+    private var shownID: SessionID?
+    private var hasShown = false
+
+    init() {
+      reader.view = native
+      native.perform = { [weak reader] action in reader?.perform(action) }
+      native.reachedTop = { [weak reader] in reader?.showEarlier() }
+      reader.openURL = { Self.open($0) }
+      reader.reveal = { NativeHooks.reveal(path: $0) }
+    }
+
+    /// Shows a session's conversation, or none.
+    func show(_ session: WorkSession?, in workspace: ConversationWorkspace) {
+      guard session?.id != shownID || !hasShown else { return }
+      hasShown = true
+      shownID = session?.id
+      reader.show(session.map { workspace.show($0) })
+    }
+
+    /// Opens a web or mail address in the default browser or mail application: the reader lets
+    /// out nothing else (`MarkdownDocument.safeLink`).
+    private static func open(_ url: URL) {
+      #if os(Windows)
+        _ = "open".withCString(encodedAs: UTF16.self) { verb in
+          url.absoluteString.withCString(encodedAs: UTF16.self) { address in
+            // Opens outside: a web or mail address, checked by `ConversationReader.perform`.
+            ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
+          }
+        }
+      #else
+        // Opens outside: a web or mail address, checked by `ConversationReader.perform`.
+        _ = g_app_info_launch_default_for_uri(url.absoluteString, nil, nil)
+      #endif
+    }
+  }
+
+  #if os(Linux)
+    /// The conversation's text view in SwiftCrossUI's layout, as large as the detail.
+    struct ConversationContent: GtkWidgetRepresentable {
+      let screen: ConversationScreen
+
+      func makeGtkWidget(context: Context) -> Gtk.ScrolledWindow {
+        screen.native.setDark(context.environment.colorScheme == .dark)
+        return screen.native.scrolled
+      }
+
+      func updateGtkWidget(_: Gtk.ScrolledWindow, context: Context) {
+        screen.native.setDark(context.environment.colorScheme == .dark)
+      }
+
+      func sizeThatFits(
+        _ proposal: ProposedViewSize, gtkWidget _: Gtk.ScrolledWindow, context _: Context
+      ) -> ViewSize {
+        ViewSize(proposal.width ?? 640, proposal.height ?? 400)
+      }
+    }
+  #else
+    /// The conversation's text view in SwiftCrossUI's layout, as large as the detail.
+    struct ConversationContent: WinUIElementRepresentable {
+      let screen: ConversationScreen
+
+      func makeWinUIElement(context: Context) -> WinUI.ScrollViewer {
+        screen.native.setDark(context.environment.colorScheme == .dark)
+        return screen.native.scrollViewer
+      }
+
+      func updateWinUIElement(_: WinUI.ScrollViewer, context: Context) {
+        screen.native.setDark(context.environment.colorScheme == .dark)
+      }
+
+      func sizeThatFits(
+        _ proposal: ProposedViewSize, winUIElement _: WinUI.ScrollViewer, context _: Context
+      ) -> ViewSize {
+        ViewSize(proposal.width ?? 640, proposal.height ?? 400)
+      }
+    }
+  #endif
+#endif
