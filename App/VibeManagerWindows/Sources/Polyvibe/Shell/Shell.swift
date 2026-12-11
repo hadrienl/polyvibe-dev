@@ -96,6 +96,11 @@
     func attach(window: NativeWindow) {
       guard self.window == nil else { return }
       self.window = window
+      #if os(Windows)
+        // The apartment WinUI runs in, for the interface proof (#756).
+        WinUIApartment.started()
+        report?.started(apartment: WinUIApartment.report["atWindow"] as? String)
+      #endif
       NativeHooks.decorate(window: window)
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }

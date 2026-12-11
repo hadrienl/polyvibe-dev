@@ -3,7 +3,8 @@
 #   1. the sessions a Mac wrote (VibePersistenceTests' fixture) are shown; the window is moved and
 #      resized as a person would, then closed as the close button closes it (WM_CLOSE);
 #   2. launched again, the window opens at the place and size it was left at, and the selection
-#      the layout kept is read back by the new process;
+#      the layout kept is read back by the new process; WinUI runs in the main STA, and a UI
+#      Automation client reading the whole window leaves it alive (#756);
 #   3. with that window minimized, Polyvibe is launched a third time on the same data: the third
 #      process leaves at once, and the window that was there comes back (#436); then a copy on
 #      another data folder opens its own window beside it, as on the Mac.
@@ -145,8 +146,22 @@ if ($process -and $first) {
   $opened = Get-Rectangle $process
   "Opened at: $($opened | ConvertTo-Json -Compress)"
   Save-Screenshot (Join-Path $Output 'screenshot-second.png')
+  # A UI Automation client walking the whole window from outside, as Narrator does (#756): in
+  # WinUI's multi-threaded apartment that killed the window a moment later.
+  $answer = Join-Path $Output 'uia-descendants.json'
+  $client = Start-Process -PassThru -WindowStyle Hidden `
+    -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'uia-client-windows.ps1'),
+      '-Request', 'descendants', '-ProcessId', $process.Id, '-Output', $answer)
+  if (-not $client.WaitForExit(90000)) { Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 5
+  $uia = if (Test-Path $answer) { Get-Content -Raw $answer | ConvertFrom-Json } else { $null }
+  "UI Automation: $($uia | ConvertTo-Json -Compress)"
+  Test-That 'a UI Automation client reads the whole window' { $uia.ok -and $uia.count -gt 0 }
+  Test-That 'the window survives the UI Automation client' { -not $process.HasExited }
   Close-Shell $process 'second'
   $second = Read-Report (Join-Path $Output 'report-second.json')
+  Test-That 'WinUI runs in the main single-threaded apartment (#756)' { $second.apartment -eq 'MainSTA' }
   Test-That 'closing it again stops the models again' { $second.shutDown -eq $true }
   Test-That 'the kept place is read back at the next launch' {
     ($second.restoredFrame | ConvertTo-Json -Compress) -eq ($first.savedFrame | ConvertTo-Json -Compress) }

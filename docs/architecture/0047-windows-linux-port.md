@@ -1844,3 +1844,9 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   apartment of #756 applies to it without a hand-over to fear. The name is set whatever the
   lock answered, a lock that could not be checked included. Foundation reads it too — the URL
   cache's folder, the default User-Agent —, which nothing of Polyvibe relies on.
+  `PolyvibeEntry.main()` calls `WinUIApartment.choose()` once, after `SingleInstance.claim()`
+  and before WinUI starts: its mutex, keyed on the process's name, is then per data folder too,
+  and the application, not only the proof, runs in the single-threaded apartment. The proof
+  takes the same call before its own start, under the executable's name. CI: the window reports
+  `MainSTA`, survives a UI Automation client walking its whole tree, and a copy on another data
+  folder opens its own window.
