@@ -28,6 +28,9 @@ public struct ProvideAgentTools {
   /// The coordination tool server (#352), given to every session but a child; `nil` when there is
   /// none.
   private let coordination: @MainActor () -> AgentToolServer?
+  /// The voice's tool server (#777), given to every session, a child included; `nil` when there
+  /// is none.
+  private let voice: @MainActor () -> AgentToolServer?
   /// Where the agents create their worktrees (#432): Settings › Worktrees.
   private let worktrees: @MainActor () -> WorktreeLocationSettings?
   /// Whether every child publishes artifacts (#725): Settings › Coordination, read at each launch.
@@ -36,18 +39,20 @@ public struct ProvideAgentTools {
   public init(
     agents: any AgentProviderResolving, setup: @escaping @MainActor () -> Setup?,
     coordination: @escaping @MainActor () -> AgentToolServer? = { nil },
+    voice: @escaping @MainActor () -> AgentToolServer? = { nil },
     worktrees: @escaping @MainActor () -> WorktreeLocationSettings? = { nil },
     everyChildPublishesArtifacts: @escaping @MainActor () -> Bool = { false }
   ) {
     self.agents = agents
     self.setup = setup
     self.coordination = coordination
+    self.voice = voice
     self.worktrees = worktrees
     self.everyChildPublishesArtifacts = everyChildPublishesArtifacts
   }
 
-  /// - Parameter session: the session launched. Every session but a child gets the coordination
-  ///   tools on top of the web view's (#352), whether or not agents are given the web view: they
+  /// - Parameter session: the session launched. Every session gets the voice (#777), and every
+  ///   one but a child the coordination tools, on top of the web view's (#352), whether or not agents are given the web view: they
   ///   serve once the user turns coordination on, without a restart. A session it is on for is
   ///   given the coordinator's instructions as well. Every session is told where to create its
   ///   worktrees (#432), in the same instructions: an agent takes them once. A session kept
@@ -64,14 +69,20 @@ public struct ProvideAgentTools {
     {
       plan = limiting.withoutArtifacts(plan)
     }
+    var servers: [AgentToolServer] = []
     if let session, CoordinationPolicy.mayCoordinate(session), let server = coordination() {
-      let provider = await agents.provider(id: plan.providerID)
-      if let serving = provider as? any AgentToolServing {
-        plan = serving.providingTools([server], to: plan)
-      }
+      servers.append(server)
       if session.coordination?.isCoordinator == true {
         instructions.append(CoordinatorInstructions.text)
       }
+    }
+    // The voice, for every session, a child included, whether or not agents are given the web
+    // view (#777).
+    if session != nil, let server = voice() { servers.append(server) }
+    if !servers.isEmpty,
+      let serving = await agents.provider(id: plan.providerID) as? any AgentToolServing
+    {
+      plan = serving.providingTools(servers, to: plan)
     }
     if let session, let settings = worktrees(),
       let text = WorktreeInstructions.text(

@@ -78,14 +78,39 @@ struct CoordinatorLaunchTests {
       workingDirectoryPath: "/tmp", promptDelivery: .argument)
   }
 
-  private func provide(_ session: WorkSession, provider: AgentProviderID) async -> AgentLaunchPlan {
+  private let voiceServer = AgentToolServer(
+    name: "vibe-voice", executablePath: "/Applications/Polyvibe.app/Contents/MacOS/Vibe",
+    arguments: ["--browser-bridge", "/tmp/s.sock", "--server", "vibe-voice"])
+
+  private func provide(
+    _ session: WorkSession, provider: AgentProviderID, voice: Bool = false
+  ) async -> AgentLaunchPlan {
     let registry = AgentProviderRegistry(providers: [
       ClaudeCodeAgentProvider.make(environment: [:]), CodexAgentProvider.make(environment: [:]),
     ])
     let tools = ProvideAgentTools(
-      agents: registry, setup: { nil }, coordination: { [coordinationServer] in coordinationServer }
-    )
+      agents: registry, setup: { nil }, coordination: { [coordinationServer] in coordinationServer },
+      voice: { [voiceServer] in voice ? voiceServer : nil })
     return await tools(plan(provider), for: session)
+  }
+
+  @Test("A child gets the voice, and no coordination tool (#777)")
+  func childVoice() async {
+    let result = await provide(
+      WorkSession(name: "#351", coordination: .child(of: SessionID())),
+      provider: ClaudeCodeAgentProvider.id, voice: true)
+    #expect(result.arguments.contains("mcp__vibe-voice"))
+    #expect(!result.arguments.contains("mcp__vibe-sessions"))
+    #expect(result.arguments.filter { $0 == "--mcp-config" }.count == 1)
+  }
+
+  @Test("An ordinary session gets the voice beside the coordination tools (#777)")
+  func ordinaryVoice() async {
+    let result = await provide(
+      WorkSession(name: "Alone"), provider: ClaudeCodeAgentProvider.id, voice: true)
+    #expect(result.arguments.contains("mcp__vibe-voice"))
+    #expect(result.arguments.contains("mcp__vibe-sessions"))
+    #expect(result.arguments.filter { $0 == "--mcp-config" }.count == 1)
   }
 
   @Test("Claude Code's coordinator gets the server, its tools allowed, and the instructions")

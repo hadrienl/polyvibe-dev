@@ -426,7 +426,7 @@ struct CoordinationToolsTests {
     #expect(archived.isError)
   }
 
-  @Test("speak says a short text with the user's voice, and answers once it is heard (#771)")
+  @Test("speak says a short text with the user's voice, for any session, and answers once it is heard")
   func speak() async {
     let model = await makeModel()
     let voice = SilentVoice(installed: true)
@@ -435,8 +435,8 @@ struct CoordinationToolsTests {
       store: InMemorySpeechSettingsStore(
         settings: SpeechSettings(voice: .ryan, language: .french)))
 
-    let result = await call(
-      model, "speak", ["text": "Je voudrais utiliser votre Mac."], as: alone.id)
+    let result = await model.runVoiceTool(
+      "speak", arguments: ["text": "Je voudrais utiliser votre Mac."])
     #expect(!result.isError, "\(text(result))")
     // Answered once the text is heard to its end.
     #expect(text(result) == "Read aloud in French, to its end.")
@@ -447,28 +447,40 @@ struct CoordinationToolsTests {
   @Test("speak refuses a text too long, an empty one, and a voice that is not installed (#771)")
   func speakRefuses() async {
     let model = await makeModel()
-    let none = await call(model, "speak", ["text": "Hello."], as: parent.id)
+    let none = await model.runVoiceTool("speak", arguments: ["text": "Hello."])
     #expect(none.isError)
     #expect(text(none).contains("macOS 15"))
 
     let voice = SilentVoice(installed: false)
     model.readAloud = ReadAloudController(
       synthesizer: voice, store: InMemorySpeechSettingsStore())
-    let missing = await call(model, "speak", ["text": "Hello."], as: parent.id)
+    let missing = await model.runVoiceTool("speak", arguments: ["text": "Hello."])
     #expect(missing.isError)
     #expect(text(missing).contains("not installed"))
 
     model.readAloud = ReadAloudController(
       synthesizer: SilentVoice(installed: true), store: InMemorySpeechSettingsStore())
-    let long = String(repeating: "a", count: CoordinationToolCatalog.speakLimit + 1)
-    let tooLong = await call(model, "speak", ["text": .string(long)], as: parent.id)
+    let long = String(repeating: "a", count: VoiceToolCatalog.speakLimit + 1)
+    let tooLong = await model.runVoiceTool("speak", arguments: ["text": .string(long)])
     #expect(tooLong.isError)
-    let empty = await call(model, "speak", ["text": "  "], as: parent.id)
+    let empty = await model.runVoiceTool("speak", arguments: ["text": "  "])
     #expect(empty.isError)
-    let code = await call(model, "speak", ["text": "```\nnpm test\n```"], as: parent.id)
+    let code = await model.runVoiceTool("speak", arguments: ["text": "```\nnpm test\n```"])
     #expect(code.isError)
     #expect(text(code).contains("nothing a voice can say"))
     #expect(voice.spoken.isEmpty)
+  }
+
+  @Test("The voice has a server of its own, and vibe-sessions no speak (#777)")
+  func voiceServer() async {
+    #expect(AgentToolServerDefinition.voice.tools.map(\.name) == ["speak"])
+    #expect(!AgentToolServerDefinition.coordination.knows(tool: "speak"))
+    #expect(AgentToolServerDefinition.named("vibe-voice")?.name == "vibe-voice")
+    let model = await makeModel()
+    let other = await model.runVoiceTool("session_create", arguments: [:])
+    #expect(other.isError)
+    let viaSessions = await call(model, "speak", ["text": "Hello."], as: parent.id)
+    #expect(viaSessions.isError)
   }
 
   @Test("Calling the user marks the coordinator until it is shown")
