@@ -86,6 +86,11 @@ jobs:
       - name: Application window
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/shell-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\shell"
+      # The conversation view (#495): 2,000 made-up messages in one selectable TextBlock, the time
+      # their page took and a screenshot. Its checks fail the job.
+      - name: Conversation
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/conversation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\conversation"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -151,6 +156,11 @@ jobs:
       # window's size and the selection kept between two real launches. Its checks fail the job.
       - name: Application window
         run: Scripts/ci/shell-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/shell"
+      # The conversation view (#495): 2,000 made-up messages in one GtkTextView, under sway, the
+      # time their page took and a screenshot. Its checks fail the job.
+      - name: Conversation
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/conversation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/conversation"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

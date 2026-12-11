@@ -15,24 +15,35 @@
     import GtkBackend
   #endif
 
+  #if os(Windows)
+    typealias NativeConversationView = WinUIConversationView
+  #else
+    typealias NativeConversationView = GtkConversationView
+  #endif
+
   /// The conversation of the session selected (#495): the reader of the shared model, and the
-  /// native text view it writes into. One for the window, made once with the shell: the view is
-  /// the same whichever session is shown, the reader changes its model.
+  /// native text view it writes into. One for the window, made with the shell: the view is the
+  /// same whichever session is shown, the reader changes its model.
   @MainActor
   final class ConversationScreen {
     let reader = ConversationReader()
-    #if os(Windows)
-      let native = WinUIConversationView()
-    #else
-      let native = GtkConversationView()
-    #endif
     private var shownID: SessionID?
     private var hasShown = false
 
-    init() {
-      reader.view = native
+    /// The native view, made when SwiftCrossUI first lays the detail out — once the toolkit runs —
+    /// with what the reader already wrote.
+    private(set) lazy var native: NativeConversationView = {
+      let native = NativeConversationView()
       native.perform = { [weak reader] action in reader?.perform(action) }
       native.reachedTop = { [weak reader] in reader?.showEarlier() }
+      reader.view = native
+      if !reader.shown.isEmpty {
+        native.apply(ConversationTextChange(range: 0..<0, blocks: reader.shown, kind: .end))
+      }
+      return native
+    }()
+
+    init() {
       reader.openURL = { Self.open($0) }
       reader.reveal = { NativeHooks.reveal(path: $0) }
     }

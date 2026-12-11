@@ -45,6 +45,7 @@
     let restoredFrame: WindowFrame?
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
+    private let proof: ConversationProof?
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
@@ -63,7 +64,9 @@
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
-      followSelection()
+      proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
+      // The interface proof's conversation replaces the session selected (#495).
+      if proof == nil { followSelection() }
     }
 
     /// Shows the conversation of the session selected, and again each time the selection
@@ -113,9 +116,12 @@
     func attach(window: NativeWindow) {
       guard self.window == nil else { return }
       self.window = window
+      // The window's queue, which the conversation's view posts its idle work to (#495).
+      NativeHooks.prepare(window: window)
       NativeHooks.decorate(window: window)
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
+      proof?.run(on: conversation)
     }
 
     /// The application's one window closing is the application quitting, as on Windows and GNOME:

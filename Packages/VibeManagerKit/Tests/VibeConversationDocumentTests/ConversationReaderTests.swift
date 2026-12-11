@@ -72,18 +72,20 @@ struct ConversationReaderTests {
 
   @Test("2,000 messages are read and their page written well under two seconds")
   func twoThousandMessages() {
-    let entries = Self.messages(2_000)
     let clock = ContinuousClock()
+    let view = TextView()
     let elapsed = clock.measure {
-      let view = TextView()
       let reader = ConversationReader()
       reader.view = view
-      reader.show(Self.model(entries))
+      reader.show(ConversationSample.model(count: 2_000))
     }
-    // The model's grouping and a page of 60 blocks written; on the runners this takes tens of
-    // milliseconds. The bound is the ticket's, for the whole opening.
+    // The model's grouping and a page of 60 blocks written. The bound is the ticket's, for the
+    // whole opening; the log keeps the time the runner took.
     print("2,000 messages read and their page written in \(elapsed)")
     #expect(elapsed < .seconds(2))
+    #expect(view.blocks.count == ConversationReader.defaultPageSize + 1)
+    #expect(
+      view.blocks.flatMap(\.paragraphs).flatMap(\.spans).allSatisfy { !$0.text.contains("\n") })
   }
 
   @Test("Earlier messages come a page at a time, at the start, and the line goes at the first")
