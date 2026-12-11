@@ -400,7 +400,14 @@ extension AppModel {
   }
 
   private func typingState(of id: SessionID, overQuotaNotice: Bool = false) -> TypingState {
-    switch activity(for: id)?.promptActivity {
+    let state = activity(for: id)
+    // A notice the CLI took at the limit, as a turn it does not run (#779).
+    if overQuotaNotice, state?.isPromptAtWorkPastNotices == false,
+      state?.promptActivity == .working
+    {
+      return .atRest
+    }
+    return switch state?.promptActivity {
     case .working: .working
     case .awaitingUser: overQuotaNotice && waitsOnQuotaNoticeOnly(id) ? .atRest : .awaitingUser
     case .idle, nil: .atRest

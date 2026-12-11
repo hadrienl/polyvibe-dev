@@ -41,6 +41,7 @@ public actor TrackAgentActivity {
     var restoredConfirmation = false
     var restoredRequests: [AgentRequest] = []
     var restoredUncertainty = false
+    var restoredUnprompted = false
     /// The event that opened the source beyond the hooks, and the task reading it. One at a time:
     /// Claude Code starts a session again on every `/clear` and every compaction.
     var sourceEvent: AgentActivityEvent?
@@ -165,6 +166,7 @@ public actor TrackAgentActivity {
       tracked.restoredConfirmation = persisted.isConfirmed
       tracked.restoredRequests = persisted.requests
       tracked.restoredUncertainty = persisted.isFirstRequestUncertain
+      tracked.restoredUnprompted = persisted.isTurnUnprompted
       tracked.sourceEvent = persisted.sourceEvent?.event
       sessions[id] = tracked
       publish(id)
@@ -192,6 +194,7 @@ public actor TrackAgentActivity {
     tracked.restoredConfirmation = false
     tracked.restoredRequests = []
     tracked.restoredUncertainty = false
+    tracked.restoredUnprompted = false
     tracked.sourceEvent = nil
     tracked.conversationIdentifier = nil
     tracked.adoptedAt = nil
@@ -222,9 +225,12 @@ public actor TrackAgentActivity {
     tracked.state.isFirstRequestUncertain = confirmed && tracked.restoredUncertainty
     // Why it was in doubt is not kept: it lasts, as after a guess, until the queue drains.
     tracked.state.isTrackLost = tracked.state.isFirstRequestUncertain
+    tracked.state.isTurnUnprompted =
+      confirmed && tracked.state.activity == .working && tracked.restoredUnprompted
     tracked.restoredActivity = nil
     tracked.restoredRequests = []
     tracked.restoredUncertainty = false
+    tracked.restoredUnprompted = false
     tracked.conversationIdentifier = nil
     tracked.adoptedAt = now()
     if isVisible(id) { tracked.state.unreadSince = nil }
@@ -862,7 +868,8 @@ public actor TrackAgentActivity {
         isConfirmed: tracked.state.source == .structured,
         sourceEvent: tracked.sourceEvent.map(PersistedAgentActivityEvent.init),
         requests: tracked.state.requests,
-        isFirstRequestUncertain: tracked.state.isFirstRequestUncertain
+        isFirstRequestUncertain: tracked.state.isFirstRequestUncertain,
+        isTurnUnprompted: tracked.state.isTurnUnprompted
       )
     }
     return result

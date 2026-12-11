@@ -67,6 +67,18 @@ public enum AgentPanelRecognition {
     }
   }
 
+  /// Whether the screen shows a turn under way: Claude Code and Codex word their key to stop it
+  /// "esc to interrupt" under the prompt while they work (#779). A turn a notice opened at the
+  /// limit, which the CLI never runs, shows none.
+  public static func showsTurnUnderWay(screen: String) -> Bool {
+    let lines = screen.split(separator: "\n").filter {
+      !$0.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    return lines.suffix(lineCount).contains {
+      $0.localizedCaseInsensitiveContains("esc to interrupt")
+    }
+  }
+
   /// The menu's title and its options — six at most, some on two lines in a narrow terminal.
   static let limitMenuLineCount = 14
 

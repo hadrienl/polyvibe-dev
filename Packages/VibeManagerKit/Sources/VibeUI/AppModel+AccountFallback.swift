@@ -21,9 +21,12 @@ extension AppModel {
   func accountFallbackActivityChanged(
     _ id: SessionID, from previous: AgentActivityState?, to state: AgentActivityState
   ) {
-    // A turn under way: the session no longer waits for its quota (#681).
-    if state.promptActivity == .working {
-      if previous?.promptActivity != .working { quotaResume.turns[id, default: 0] += 1 }
+    // A turn under way: the session no longer waits for its quota (#681). A notice the CLI took
+    // as a turn it does not run, at the limit, is none (#779).
+    if state.promptActivity == .working, !state.isTurnUnprompted {
+      if previous?.promptActivity != .working || previous?.isTurnUnprompted == true {
+        quotaResume.turns[id, default: 0] += 1
+      }
       forgetQuotaWait(id)
     }
     guard case .working? = previous?.activity else { return }
@@ -82,7 +85,7 @@ extension AppModel {
       try? await Task.sleep(for: Self.accountLimitSettling)
       guard let session = sessions.first(where: { $0.id == id }) else { return false }
       // Written to again meanwhile: the turn that failed is behind.
-      if activity(for: id)?.activity == .working { return false }
+      if activity(for: id).map(\.isAtWorkPastNotices) == true { return false }
       let isFollowed = conversations.existingModel(for: id)?.isUpToDate == true
       if let entries = await conversations.entries(of: session),
         AccountFallbackRules.endsOnLimitError(entries)
