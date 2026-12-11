@@ -1446,11 +1446,11 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
 ### The terminal's text for Narrator (#744)
 
 - **Narrator cannot use the window yet, whatever the peer:** any client of UI Automation that
-  walks the window kills it (moreSwift/swift-cross-ui#787, above). Its cause, the multi-threaded
+  walks the window kills it (moreSwift/swift-cross-ui#787, above; followed here by #756). Its cause, the multi-threaded
   apartment, is swift-winui's `SwiftApplication.main()`, which the application cannot change: a
   single-threaded apartment set up before it makes its `RoInitialize` fail with
   `RPC_E_CHANGED_MODE`, which it turns into `fatalError`. The ticket's « Narrator reads » is
-  therefore not reachable here; the text is written as the Mac's, to serve once #787 is fixed, and
+  therefore not reachable here; the text is written as the Mac's, to serve once #787 is fixed (#756), and
   verified as near as CI can. Measured on the runner with the terminal's window too: asking for
   the focused element leaves it alive but sees only an empty pane; the walk of its descendants
   fails with `E_UNEXPECTED` and the window dies with `0xC0000005`.
@@ -1461,7 +1461,10 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
   Terminal's has (text) and no children (the rows' text blocks are not read one by one any more). XAML's
   peer, asked from one of its own methods, can ask this one again: a question asked again on the
   same thread is answered with a default, not passed on (unguarded, the stack overflowed,
-  `0xC00000FD`, on the runner).
+  `0xC00000FD`, on the runner). XAML also asks the control for its peer again and again: the
+  peer made is given again as it is, XAML's own made only once, and the text pattern does not ask
+  XAML for the peer's element while it is already asking (each, unguarded, looped on the
+  runner).
 - **The text pattern, in C:** `CTerminalUIA` writes WinUI's `ITextProvider` and
   `ITextRangeProvider` as COM objects over a copy of `TerminalAccessibleText` (now public; its
   offsets are UTF-16, as UI Automation's): the document, one selection — the caret, degenerate —,
@@ -1478,11 +1481,13 @@ box characters (`TerminalBoxDrawing`, in VibeTerminalScreen).
 - **What CI shows** (`interface-proof.yml`, step « Terminal »): run `windows-uia`, in the process,
   the text pattern asked of the peer through XAML and read through its COM interfaces, the
   document and the caret's line, while the shell writes a line; the announcements counted; the
-  IID answered by a text block's pattern. Run `windows-uia-client`, a client of UI Automation
+  IID answered by a text block's pattern (out of the tree, selectable, then in the tree: the first
+  that gives one). The text is read as soon as the end marker shows, so the caret's line is the
+  marker's, the document's last. Run `windows-uia-client`, a client of UI Automation
   outside the process asking only for the element with the keyboard and its text pattern, as
-  Narrator first does, reported as a warning whatever happens (#787).
+  Narrator first does, reported as a warning whatever happens (#787, #756).
 - **Not verified:** Narrator itself; a client outside the process reading the text, as long as
-  #787 kills the window.
+  #787 kills the window (#756).
 
 ## Shell inspector (#504)
 
