@@ -1,8 +1,8 @@
 # Gathers what the proof window of #491 needs to run on a Windows machine without Swift: the
 # executable and its resource folders, the Swift runtime's DLLs, the Visual C++ runtime's DLLs
 # (app-local, as Microsoft allows), and the installer of the Windows App Runtime 1.5 that WinUI 3
-# needs, which the executable runs by itself, quietly, where that runtime is missing; and the
-# LISEZMOI.txt that says how to try it.
+# needs, which the executable runs by itself, quietly, where that runtime is missing; the text of
+# the application in every language; and the LISEZMOI.txt that says how to try it.
 #
 # Usage: package-polyvibe-windows.ps1 -BinPath <swift build --show-bin-path> -Output <folder>
 param(
@@ -17,6 +17,17 @@ Copy-Item (Join-Path $BinPath 'Polyvibe.exe') $Output
 Copy-Item (Join-Path $PSScriptRoot '..\..\App\VibeManagerWindows\LISEZMOI.txt') $Output
 Get-ChildItem $BinPath -Filter '*.dll' | Copy-Item -Destination $Output
 Get-ChildItem $BinPath -Directory -Filter '*.resources' | Copy-Item -Destination $Output -Recurse
+
+# The text in every language, read next to the executable (#483). The compiler writes only inside
+# the folder it runs in: the repository, then the files are copied.
+Push-Location (Join-Path $PSScriptRoot '..\..')
+try {
+  python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources catalogs
+  if ($LASTEXITCODE -ne 0) { throw "The catalogs did not compile." }
+  Get-ChildItem catalogs -Filter '*.json' | Copy-Item -Destination $Output
+} finally {
+  Pop-Location
+}
 
 # The Swift runtime: the folder of swiftCore.dll on the PATH the toolchain set.
 $runtime = Split-Path (Get-Command swiftCore.dll).Source

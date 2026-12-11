@@ -19,6 +19,9 @@
       // Inspected through a stack around it, as the proof does: WinUIBackend hands the split
       // view's action a widget that is not the split view.
       VStack(spacing: 0) {
+        #if os(Windows)
+          ShellMenuBar(menus: shell.menus)
+        #endif
         NavigationSplitView {
           ShellSidebar(shell: shell)
         } detail: {
