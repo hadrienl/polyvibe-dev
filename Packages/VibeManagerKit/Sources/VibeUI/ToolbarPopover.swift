@@ -30,10 +30,14 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
   /// The workspace window's content, for a popover whose button is in no window. Tests give
   /// their own.
   var fallbackView: () -> NSView? = { NSApp.mainWindow?.contentView }
-  /// Whether the button acts on a mouse up in its own window: the end of a click, perhaps the one
-  /// that closed the popover. A press from the keyboard or VoiceOver, or an item of the toolbar's
-  /// overflow menu, is never that click. Tests say so.
-  var actsOnMouseUp: (() -> Bool)?
+  /// Whether the button's press comes from the keyboard: never the end of the click that closed
+  /// the popover. Tests say so.
+  var actsFromKeyboard: (() -> Bool)?
+  /// Whether a click is under way: its mouse down being handled, or its button still held. Tests
+  /// say so.
+  var isClicking: () -> Bool = {
+    NSApp.currentEvent?.type == .leftMouseDown || NSEvent.pressedMouseButtons & 1 == 1
+  }
   /// The window's accessibility identifier, for the UI tests.
   var identifier: String?
 
@@ -91,6 +95,8 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
     guard let popover else { return }
     finishFading()
     self.popover = nil
+    // Put away by its owner while a click begins: that click may end on the button too.
+    if isClicking() { closedByClick(at: ProcessInfo.processInfo.systemUptime) }
     if animated && popover.isShown {
       fading.append(popover)
       popover.close()
@@ -122,15 +128,16 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
   func pressEndsClosingClick() -> Bool {
     guard let closed = closedByClickAt else { return false }
     forgetClick()
-    let mouseUp = actsOnMouseUp?() ?? isMouseUpInButtonWindow()
-    return mouseUp && ProcessInfo.processInfo.systemUptime - closed < 1.5
+    let keyboard = actsFromKeyboard?() ?? isKeyEvent()
+    return !keyboard && ProcessInfo.processInfo.systemUptime - closed < 1.5
   }
 
-  private func isMouseUpInButtonWindow() -> Bool {
-    guard let event = NSApp.currentEvent, event.type == .leftMouseUp,
-      let window = anchor?.window
-    else { return false }
-    return event.window === window
+  /// The event being handled is not asked to be the click's mouse up: the toolbar may act on its
+  /// button after that event, and the press would open the popover again. No other click began
+  /// since the one that closed it, or it would have been forgotten.
+  private func isKeyEvent() -> Bool {
+    guard let type = NSApp.currentEvent?.type else { return false }
+    return type == .keyDown || type == .keyUp
   }
 
   /// The room a popover has under `place` on its screen. Taller, AppKit would open it beside the
@@ -193,6 +200,9 @@ final class ToolbarPopover: NSObject, NSPopoverDelegate {
     guard let closing = notification.object as? NSPopover, closing === popover else { return }
     if let event = NSApp.currentEvent, event.type == .leftMouseDown {
       closedByClick(at: event.timestamp)
+    } else if isClicking() {
+      // Closed a moment after the mouse down, its button still held.
+      closedByClick(at: ProcessInfo.processInfo.systemUptime)
     }
     popover = nil
     fading.append(closing)

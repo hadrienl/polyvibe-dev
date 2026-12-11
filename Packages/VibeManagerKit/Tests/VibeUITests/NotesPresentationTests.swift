@@ -503,7 +503,7 @@ struct NotesPresentationViewTests {
     let (model, _) = await model()
     let screen = Screen(model: model)
     defer { screen.close() }
-    screen.controller.toolbarPopover.actsOnMouseUp = { true }
+    screen.controller.toolbarPopover.actsFromKeyboard = { false }
     model.toggleNotes()
     // AppKit's transient popover closes on the mouse down; the button acts on the mouse up.
     let closed = ProcessInfo.processInfo.systemUptime
@@ -520,12 +520,30 @@ struct NotesPresentationViewTests {
     #expect(model.notesPresentation.isPopoverShown)
   }
 
+  @Test("Put away by its owner while a click begins, the popover is not opened by that click")
+  func ownerClosingThePopoverDuringAClick() async {
+    let (model, _) = await model()
+    let screen = Screen(model: model)
+    defer { screen.close() }
+    screen.controller.toolbarPopover.actsFromKeyboard = { false }
+    model.toggleNotes()
+    screen.controller.toolbarPopover.isClicking = { true }
+    model.notesPopoverDismissed()
+    screen.controller.toolbarPopover.isClicking = { false }
+
+    model.toggleNotes()
+    #expect(!model.notesPresentation.isShown)
+
+    model.toggleNotes()
+    #expect(model.notesPresentation.isPopoverShown)
+  }
+
   @Test("A click elsewhere closes the popover, and the next click on the button opens it")
   func clickElsewhereThenButton() async {
     let (model, _) = await model()
     let screen = Screen(model: model)
     defer { screen.close() }
-    screen.controller.toolbarPopover.actsOnMouseUp = { true }
+    screen.controller.toolbarPopover.actsFromKeyboard = { false }
     model.toggleNotes()
     let closed = ProcessInfo.processInfo.systemUptime
     screen.controller.toolbarPopover.closedByClick(at: closed)
@@ -542,7 +560,7 @@ struct NotesPresentationViewTests {
     let (model, _) = await model()
     let screen = Screen(model: model)
     defer { screen.close() }
-    screen.controller.toolbarPopover.actsOnMouseUp = { false }
+    screen.controller.toolbarPopover.actsFromKeyboard = { true }
     model.toggleNotes()
     screen.controller.toolbarPopover.closedByClick(at: ProcessInfo.processInfo.systemUptime)
     model.notesPopoverDismissed()
