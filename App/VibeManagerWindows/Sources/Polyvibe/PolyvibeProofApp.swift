@@ -10,8 +10,7 @@ import SwiftCrossUI
 /// messages, to judge SwiftCrossUI before the interface is ported on it. Every launch writes its
 /// measures to `polyvibe-mesures.json` (see `ProofRun`). Launched with `--measure <file>` (or
 /// `POLYVIBE_PROOF_MEASURE=<file>`), it drives itself, writes what it measured to that file, and
-/// quits.
-@main
+/// quits. Started by `PolyvibeEntry` when one of those, or `--proof`, asks for it.
 struct PolyvibeProofApp: App {
   init() {
     ProofRun.shared.recordEntry()
