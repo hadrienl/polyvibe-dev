@@ -4,8 +4,8 @@
 #      resized as a person would, then closed as the close button closes it (WM_CLOSE);
 #   2. launched again, the window opens at the place and size it was left at, and the selection
 #      the layout kept is read back by the new process;
-#   3. launched a third time, its menu bar's shortcuts are typed for real (Ctrl+1, Ctrl+2,
-#      Ctrl+PgUp, Ctrl+PgDn) and change the session selected; then, that window minimized, Polyvibe
+#   3. launched a third time, its menu bar's shortcuts are typed for real (Alt+Shift+Right and
+#      Alt+Shift+Left) and change the session's status; then, that window minimized, Polyvibe
 #      is launched a fourth time on the same data: that process leaves at once, and the window that
 #      was there comes back (#436); then a copy on another data folder opens its own window beside
 #      it, as on the Mac.
@@ -165,21 +165,21 @@ if ($process) {
   [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
   Start-Sleep -Milliseconds 500
   $runningReport = Join-Path $Output 'report-running.json'
+  # The fixture has one session shown (the other is archived): the shortcuts tried are those
+  # that change it, Alt+Shift+Right and Alt+Shift+Left, its next status and back.
   function Send-Shortcut([string] $Keys) {
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
     Start-Sleep -Milliseconds 800
-    (Read-Report $runningReport).selected
+    (Read-Report $runningReport).selectedStatus
   }
-  $one = Send-Shortcut '^1'
-  $two = Send-Shortcut '^2'
-  $back = Send-Shortcut '^{PGUP}'
-  $forth = Send-Shortcut '^{PGDN}'
-  "Selected after Ctrl+1: $one; Ctrl+2: $two; Ctrl+PgUp: $back; Ctrl+PgDn: $forth"
+  $before = (Read-Report $runningReport).selectedStatus
+  $next = Send-Shortcut '%+{RIGHT}'
+  $back = Send-Shortcut '%+{LEFT}'
+  "Status before: $before; after Alt+Shift+Right: $next; after Alt+Shift+Left: $back"
   Save-Screenshot (Join-Path $Output 'screenshot-menus.png')
-  Test-That 'Ctrl+1 and Ctrl+2 select the first and the second session' {
-    $null -ne $one -and $null -ne $two -and $one -ne $two }
-  Test-That 'Ctrl+PgUp selects the previous session' { $back -eq $one }
-  Test-That 'Ctrl+PgDn selects the next session' { $forth -eq $two }
+  Test-That 'Alt+Shift+Right moves the session to its next status' {
+    $null -ne $before -and $null -ne $next -and $next -ne $before }
+  Test-That 'Alt+Shift+Left moves it back' { $back -eq $before }
   $window = $process.MainWindowHandle
   [PolyvibeShell.Native]::ShowWindow($window, 6) | Out-Null  # SW_MINIMIZE
   Start-Sleep -Seconds 1
