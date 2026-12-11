@@ -362,17 +362,6 @@ private struct FixedArchiveClock: SessionClock {
   func now() -> Date { date }
 }
 
-extension ArchiveCondition {
-  /// Whether it reads the folder's branch or changes, which only Git knows.
-  public var readsGit: Bool {
-    switch self {
-    case .test(let test): test.field == .gitBranch || test.field == .gitDirty
-    case .not(let inner): inner.readsGit
-    case .all(let parts), .any(let parts): parts.contains(where: \.readsGit)
-    }
-  }
-}
-
 extension SkippedSession.Reason {
   /// The reason a report keeps of a verdict that skipped a session; `nil` for one it does not.
   init?(_ verdict: ArchiveVerdict) {

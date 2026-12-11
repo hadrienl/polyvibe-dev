@@ -359,7 +359,7 @@ public final class AppModel {
   /// assembled without it.
   public let journal: SessionJournalModel?
   /// Open Quickly, ⌘P (#37): every session, found by a ticket, a request, a branch or a folder.
-  public let quickOpen = QuickOpenModel()
+  public let quickOpen = QuickOpenModel(focus: .appKit)
   /// The prompt templates, shared by their settings tab and the New Session sheet.
   public let templates: PromptTemplateLibraryModel
   /// The usage figures (#18). Absent in a workspace assembled without them.

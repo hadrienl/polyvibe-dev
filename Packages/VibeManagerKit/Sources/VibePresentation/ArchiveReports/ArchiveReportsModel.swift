@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
@@ -37,7 +36,7 @@ public final class ArchiveReportsModel {
   @ObservationIgnored public var calendar: @MainActor () -> Calendar
   /// The sessions as they stand, to mark the ones unarchived since. Given by the application's
   /// model.
-  @ObservationIgnored var sessions: @MainActor () -> [WorkSession] = { [] }
+  @ObservationIgnored package var sessions: @MainActor () -> [WorkSession] = { [] }
 
   public init(
     store: any ArchiveReportStore = InMemoryArchiveReportStore(),
@@ -95,7 +94,7 @@ public final class ArchiveReportsModel {
 
   /// A run of a rule that archived, or on trial would have, or a selection archived together:
   /// its batch, then its paragraph when the rule or the user asked for one.
-  func recordRun(
+  package func recordRun(
     kind: ArchiveBatch.Kind, date: Date, sessions: [ArchivedSessionSnapshot],
     skipped: [SkippedSession] = [], summarizing: Bool
   ) async -> ArchiveBatch? {
@@ -120,7 +119,7 @@ public final class ArchiveReportsModel {
   }
 
   /// An archive of one session by hand, in the day's batch, which no agent summarizes.
-  func recordByHand(_ snapshot: ArchivedSessionSnapshot) async {
+  package func recordByHand(_ snapshot: ArchivedSessionSnapshot) async {
     do {
       try await book.recordByHand(snapshot, calendar: calendar())
       batches = await book.batches()

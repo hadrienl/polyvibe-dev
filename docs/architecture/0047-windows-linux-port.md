@@ -1034,11 +1034,22 @@ jobs of both workflows. The Mac's views use the same models as before.
   catalog of `VibePresentation`, those `VibeUI` still says (Archive, Archived, Done) stay in
   its own too. `MomentPresentation` stays in `VibeConversationUI`: only its views read it, beside
   `MomentIcon` in the same file.
+- **Seventeenth group:** the models that held AppKit for one system call. `ArchiveRulesModel`
+  ticks when the system wakes through a port, `SystemWake` (a notification center and its name;
+  the Mac's, `.mac`, is `NSWorkspace`'s, passed by `AppEnvironment`; none by default: tests,
+  Windows, Linux).
+  `QuickOpenModel` keeps the keyboard's owner through `KeyboardFocus` (the Mac's, `.appKit`: the
+  key window's first responder, the field rather than its field editor, passed by `AppModel`;
+  none by default). `SessionWidgetPresentation` keeps its anchor and its header as weak objects,
+  which `VibeUI` reads as `NSView`; it is `open`, for the notes', the aside's and the devices'
+  presentations, which stay in `VibeUI` with the extensions of `AppModel` beside them.
+  `ArchiveReportsModel` imported AppKit for nothing. The four move by `git mv`;
+  `ArchiveCondition.readsGit` goes with the rules' model.
 - **What holds the rest back,** found by moving every `*Model` and `*Presentation` file at once
   and building: `AppModel`'s default `ConversationWorkspace` is the Mac's, measured as
-  `VibeConversationUI` draws; models reach AppKit for the key window and the first responder
-  (Open Quickly), `NSWorkspace` (archive rules and reports), and an anchoring `NSView` (session
-  widget). Each takes a port, or leaves its AppKit to the view, in the group that moves it.
+  `VibeConversationUI` draws; the models that sit beside an extension of `AppModel`
+  (`NotesPresentation`, `AsidePresentation`, `DevicesPresentation`), or that the views of
+  `VibeUI` build, move with it.
 
 ## Terminal session (#501)
 
