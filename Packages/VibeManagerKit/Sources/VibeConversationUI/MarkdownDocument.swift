@@ -101,7 +101,7 @@ public enum MarkdownDocument {
     case let text as Markdown.Text:
       run.text = text.string
       if run.link == nil {
-        runs.append(contentsOf: linkingAddresses(in: run))
+        runs.append(contentsOf: linkingAddresses(in: run).flatMap(WrittenPaths.linking))
       } else {
         runs.append(run)
       }
@@ -114,7 +114,7 @@ public enum MarkdownDocument {
     case let code as InlineCode:
       run.text = code.code
       run.isCode = true
-      runs.append(run)
+      runs.append(contentsOf: WrittenPaths.linking(run))
     case let html as InlineHTML:
       run.text = html.rawHTML
       runs.append(run)

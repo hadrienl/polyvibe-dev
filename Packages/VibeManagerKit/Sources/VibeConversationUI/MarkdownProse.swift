@@ -302,6 +302,9 @@ extension MarkdownProse {
             .foregroundColor: CodeBlockView.color(for: segment.kind, theme: theme).nsColor,
           ]))
     }
+    for (range, link) in WrittenPaths.lines(of: code) {
+      result.addAttribute(.link, value: link, range: range)
+    }
     return result
   }
 
