@@ -27,6 +27,10 @@ struct WrittenPathsTests {
     arguments: [
       ("/Users/me/s/559/video-play/demo-voix.mp4", "/Users/me/s/559/video-play/demo-voix.mp4"),
       ("/Users/me/My Project/100% été.txt", "/Users/me/My Project/100% été.txt"),
+      ("/Users/me/My Project/src", "/Users/me/My Project/src"),
+      ("/Users/me/Invoice - May.pdf", "/Users/me/Invoice - May.pdf"),
+      ("/Users/me/routes/$postId.tsx", "/Users/me/routes/$postId.tsx"),
+      ("app/routes/$postId.tsx", "/work/project/app/routes/$postId.tsx"),
       ("/Users/me/a%20b.txt", "/Users/me/a%20b.txt"),
       ("/Users/me/App.swift:12-20", "/Users/me/App.swift"),
       ("Sources/App/Main.swift:12", "/work/project/Sources/App/Main.swift"),
@@ -43,7 +47,8 @@ struct WrittenPathsTests {
     arguments: [
       "/code-review", "/api/v1/users.json", "/users/me/a.txt", "and/or", "github.com/o/r.git",
       "feat/v1.0", "Sources/*.swift", "/tmp", "let a = b / c.d", "$HOME/tmp/a.txt",
-      "s3://bucket/tmp/a.txt",
+      "s3://bucket/tmp/a.txt", "/tmp/build-*/out.txt", "/tmp/<id>/a.txt", "/tmp/$USER/a.txt",
+      "/tmp/{a,b}.txt", "/tmp/file?.txt",
     ])
   func notPaths(text: String) {
     #expect(linked("`\(text)`").isEmpty)
@@ -67,8 +72,33 @@ struct WrittenPathsTests {
     #expect(MarkdownDocument.plainText(from: text) == text)
   }
 
+  @Test("The parser's dashes and apostrophes are not the path's")
+  func typography() {
+    #expect(
+      linked("Saved in /Users/me/-app--claude/it's.jsonl now").map { $0[1] }
+        == ["/Users/me/-app--claude/it's.jsonl"])
+  }
+
+  @Test("A path Markdown cut with an emphasis is not linked to its folder")
+  func cutByEmphasis() {
+    #expect(linked("Edited /Users/me/pkg/__init__.py today").isEmpty)
+    #expect(linked("**/Users/me/a.txt** done") == [["/Users/me/a.txt", "/Users/me/a.txt"]])
+    #expect(linked("See /Users/me/a.txt *now*") == [["/Users/me/a.txt", "/Users/me/a.txt"]])
+  }
+
+  @Test("A question about a path still links it")
+  func question() {
+    #expect(linked("Is it /Users/me/a.txt?") == [["/Users/me/a.txt", "/Users/me/a.txt"]])
+  }
+
   @Test("In a command, only the path is a link")
   func command() {
+    #expect(
+      linked("`/usr/bin/python3 script.py`") == [["/usr/bin/python3", "/usr/bin/python3"]])
+    #expect(
+      linked("`/Users/me/a.swift:12: error: no`") == [
+        ["/Users/me/a.swift:12", "/Users/me/a.swift"]
+      ])
     #expect(
       linked("`open -R /Users/me/a.txt --now`") == [["/Users/me/a.txt", "/Users/me/a.txt"]])
   }
@@ -86,7 +116,7 @@ struct WrittenPathsTests {
 
   @Test("In a code block, a line that is only a path is a link")
   func codeBlock() {
-    let code = "é\n/Users/me/a.txt\ncat /Users/me/b.txt\n"
+    let code = "é\n/Users/me/a.txt\ncat /Users/me/b.txt\n/Users/me/c is gone\n/usr/bin/node d.js\n"
     let text = MarkdownProse.code(code, language: nil, theme: .systemDark, size: 12)
     var found: [String] = []
     text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) {

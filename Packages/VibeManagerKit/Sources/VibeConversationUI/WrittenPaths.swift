@@ -12,20 +12,34 @@ enum WrittenPaths {
 
   /// A path inside a text, up to a space or a character that closes it or makes it a pattern.
   private static let embedded = expression(
-    #"(?<![\p{L}\p{N}_/.:~$}%*-])"# + root + #"[^\s"'`“”«»<>|*?{}$;,\\…]+"#)
+    #"(?<![\p{L}\p{N}_/.:~$}%*-])"# + root + #"[^\s"'`“”«»<>|*?{};,\\…]+"#)
+
+  /// What makes the path before it a part of something else: `/tmp/build-*`, `/tmp/<id>/a.txt`.
+  private static let pattern = expression(#"^(?:[*{<\\]|\?\S)"#)
+
+  /// A variable, whose value is not known. `$postId.tsx` is a file name.
+  private static let variable = expression(#"\$[A-Z{(]"#)
+
+  /// A command and its arguments, or a path and what is said of it: `/usr/bin/env python3`,
+  /// `/tmp/run.sh --all`, `/tmp/a.swift:12: error`. `/tmp/Invoice - May.pdf` is a path.
+  private static let sentence = expression(
+    #"^\S*/s?bin/\S+\s|\s(?:/|~/|--?[\p{L}\p{N}])|:\s"#)
 
   /// A whole text that is a path from the root. It may hold spaces.
   private static let absolute = expression(
-    "^" + root + #"[^"`<>|*?{}$;&\\…\p{Cc}]+$"#)
+    "^" + root + #"[^"`<>|*?{};&\\…\p{Cc}]+$"#)
 
   /// A whole text that is a relative path: a folder at least, then a file with an extension. No dot
   /// inside the first folder's name: `github.com/o/r.git` is an address.
   private static let relative = expression(
-    #"^(?:\.{1,2}|\.?[\p{L}\p{N}_@+-]+)(?:/[^/\s"'`<>|*?{}$;,\\…:]+)*"#
-      + #"/[^/\s"'`<>|*?{}$;,\\…:]+\.[A-Za-z][A-Za-z0-9]{0,11}(?::\d+(?:[:-]\d+)?)?$"#)
+    #"^(?:\.{1,2}|\.?[\p{L}\p{N}_@+-]+)(?:/[^/\s"'`<>|*?{};,\\…:]+)*"#
+      + #"/[^/\s"'`<>|*?{};,\\…:]+\.[A-Za-z][A-Za-z0-9]{0,11}(?::\d+(?:[:-]\d+)?)?$"#)
 
   /// `run` cut around the paths it holds, each a link.
-  static func linking(_ run: InlineRun) -> [InlineRun] {
+  ///
+  /// `isCut`: an emphasis follows with no space, which Markdown may have made of the path's own
+  /// characters — `/pkg/__init__.py` —: a path that reaches the end is then not whole.
+  static func linking(_ run: InlineRun, isCut: Bool = false) -> [InlineRun] {
     guard run.link == nil, run.commandPath == nil, run.text.contains("/") else { return [run] }
     if run.isCode, let url = link(toWhole: run.text) {
       var whole = run
@@ -43,9 +57,12 @@ enum WrittenPaths {
       result.append(part)
     }
     for match in embedded.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-      guard let found = Range(match.range, in: text) else { continue }
+      guard let found = Range(match.range, in: text),
+        !(isCut && found.upperBound == text.endIndex),
+        !matches(pattern, String(text[found.upperBound...].prefix(2)))
+      else { continue }
       let written = withoutClosingPunctuation(text[found])
-      guard let url = url(of: String(written)) else { continue }
+      guard let url = url(of: run.isCode ? String(written) : asTyped(written)) else { continue }
       append(cursor..<written.startIndex, link: nil)
       append(written.startIndex..<written.endIndex, link: url)
       cursor = written.endIndex
@@ -59,7 +76,9 @@ enum WrittenPaths {
     guard code.contains("/") else { return [] }
     var result: [(range: NSRange, link: URL)] = []
     code.enumerateSubstrings(in: code.startIndex..., options: .byLines) { line, range, _, _ in
-      guard let line, line.hasPrefix("/") || line.hasPrefix("~/"), let url = link(toWhole: line)
+      guard let line, line.hasPrefix("/") || line.hasPrefix("~/"), let url = link(toWhole: line),
+        // A line of output, more likely than a folder's name.
+        !line.contains(where: \.isWhitespace) || !(line as NSString).pathExtension.isEmpty
       else { return }
       result.append((NSRange(range, in: code), url))
     }
@@ -68,19 +87,22 @@ enum WrittenPaths {
 
   private static func link(toWhole text: String) -> URL? {
     if matches(absolute, text) {
-      // A command and its arguments: `/usr/bin/env python3`, `/bin/cat /tmp/a.txt`.
-      if text.contains(where: \.isWhitespace) {
-        guard !text.contains(" /"), !text.contains(" -"), !text.contains(" ~"),
-          !(text as NSString).pathExtension.isEmpty
-        else { return nil }
-      }
-      return url(of: text)
+      return matches(sentence, text) ? nil : url(of: text)
     }
     return matches(relative, text) ? url(of: text) : nil
   }
 
+  /// The parser's typography undone: it made a dash of `--` and a curly apostrophe of `'`.
+  private static func asTyped(_ path: Substring) -> String {
+    path.replacingOccurrences(of: "—", with: "---")
+      .replacingOccurrences(of: "–", with: "--")
+      .replacingOccurrences(of: "’", with: "'")
+      .replacingOccurrences(of: "‘", with: "'")
+  }
+
   private static func url(of path: String) -> URL? {
-    path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+    guard !matches(variable, path) else { return nil }
+    return path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
       .flatMap(MarkdownDocument.localLink)
   }
 
