@@ -101,7 +101,13 @@ public enum MarkdownDocument {
     case let text as Markdown.Text:
       run.text = text.string
       if run.link == nil {
-        runs.append(contentsOf: linkingAddresses(in: run))
+        let next = text.parent?.child(at: text.indexInParent + 1)
+        let isCut = next is Emphasis || next is Strong
+        let parts = linkingAddresses(in: run)
+        for (index, part) in parts.enumerated() {
+          runs.append(
+            contentsOf: WrittenPaths.linking(part, isCut: isCut && index == parts.count - 1))
+        }
       } else {
         runs.append(run)
       }
@@ -114,7 +120,7 @@ public enum MarkdownDocument {
     case let code as InlineCode:
       run.text = code.code
       run.isCode = true
-      runs.append(run)
+      runs.append(contentsOf: WrittenPaths.linking(run))
     case let html as InlineHTML:
       run.text = html.rawHTML
       runs.append(run)
