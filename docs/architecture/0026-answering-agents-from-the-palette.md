@@ -56,6 +56,14 @@ ticked. Otherwise nothing more is typed and the request still waits: it is finis
 terminal. A first question answered there already, or a box ticked there, leaves the answer from
 outside untyped.
 
+Claude Code 2.1.351 draws those tabs with no box — `Ask  Color ✔   Pets   Size   Submit`, a tick
+after the header of each question answered, wrapped whole onto more lines by a narrow terminal —
+and both readings are kept. Read as boxes only, a second question was never seen drawn: the first
+was answered, the rest left asked. One question of several choices has no tab and no review
+there: the right arrow points at the `Submit` under its boxes, and Return sends them, once the
+screen shows `Submit` pointed at and the boxes ticked to be the answer's. Its "Chat about this" is
+gone, and "Type something." reads "Type something else".
+
 ### A queue per session
 
 Claude Code reports every pending permission as it is created — two sub-agents asking together
