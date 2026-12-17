@@ -13,6 +13,9 @@ import VibeApplication
 ///   boxes, as drawn by 2.1.283: a digit ticks its option and stays, the right arrow moves on.
 ///   Several questions, or one of several choices, end on a review, whose `1` submits. Beside
 ///   previews, as drawn by 2.1.285, a digit only moves the highlight: Return, sent apart, takes it.
+///   2.1.351 draws the tabs of several questions with no box — `Ask  Color ✔   Pets   Submit` —
+///   and one question of several choices with no tab and no review: the right arrow points at
+///   the `Submit` under its boxes, and Return, once the screen shows it pointed at, sends them.
 /// - An MCP server's form with nothing to fill in: `❯ Accept    Decline`, no digit. Return takes
 ///   `Accept` once the screen shows it pointed at, under this server's words; Escape cancels it.
 /// - A plan: `Yes, auto-accept edits` — or `Yes, and use auto mode` where that mode is available,
@@ -107,8 +110,18 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
     guard case .answers(let answers) = answer, case .questions(let questions) = content else {
       return keystrokes(for: answer, to: content, screen: screen)
     }
-    guard let screen, let groups = Self.keystrokeGroups(for: answers, to: questions)
+    guard let screen,
+      let groups = Self.keystrokeGroups(for: answers, to: questions, screen: screen)
     else { return nil }
+    if screen.isSubmitPointed {
+      // One question of several choices, its `Submit` pointed at: Return sends the boxes ticked,
+      // which must be the answer's and no other.
+      guard questions.count == 1, questions[0].allowsMultipleChoices,
+        Self.isDrawn(questions[0], on: screen),
+        Self.tickedBoxes(screen) == Self.choices(of: answers[0])
+      else { return nil }
+      return [TerminalKeys.enter]
+    }
     let tabs = screen.questionTabs ?? (questions.count == 1 ? [false] : [])
     guard tabs.count == questions.count else { return nil }
     let shown = tabs.firstIndex(of: false) ?? questions.count
@@ -215,7 +228,7 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
       // question whose options may be the same. Nor may a box be ticked: its digit would untick it.
       guard let first = questions.first, Self.isDrawn(first, on: screen),
         screen?.questionTabs?.contains(true) != true, screen.map(Self.hasTickedBox) != true,
-        let groups = Self.keystrokeGroups(for: answers, to: questions)
+        let groups = Self.keystrokeGroups(for: answers, to: questions, screen: screen)
       else { return nil }
       return groups.flatMap { $0 }
     default:
@@ -224,23 +237,54 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
   }
 
   /// The keys of each question, then the review's when there is one: its first option submits
-  /// them all.
-  static func keystrokeGroups(for answers: [AgentQuestionAnswer], to questions: [AgentQuestion])
-    -> [[[UInt8]]]?
-  {
+  /// them all. One question of several choices drawn with no tab has no review (2.1.351): Return
+  /// on its `Submit` takes that place.
+  static func keystrokeGroups(
+    for answers: [AgentQuestionAnswer], to questions: [AgentQuestion],
+    screen: AgentDialogScreen? = nil
+  ) -> [[[UInt8]]]? {
     guard answers.count == questions.count, !questions.isEmpty else { return nil }
     var groups: [[[UInt8]]] = []
     for (answer, question) in zip(answers, questions) {
       guard let keys = Self.keystrokes(for: answer, to: question) else { return nil }
       groups.append(keys)
     }
-    if hasReview(questions) { groups.append([Array("1".utf8)]) }
+    if submitsInPlace(questions, on: screen) {
+      groups.append([TerminalKeys.enter])
+    } else if hasReview(questions) {
+      groups.append([Array("1".utf8)])
+    }
     return groups
+  }
+
+  /// Whether the boxes of one question are sent from under them, with no review: it is drawn
+  /// with no tab above it, where 2.1.300 drew `←  ☐ Pets  ✔ Submit  →`.
+  static func submitsInPlace(_ questions: [AgentQuestion], on screen: AgentDialogScreen?) -> Bool {
+    guard let screen, questions.count == 1, questions[0].allowsMultipleChoices else {
+      return false
+    }
+    return screen.questionTabs == nil
+  }
+
+  /// The options whose box is ticked on screen, counted from 0.
+  static func tickedBoxes(_ screen: AgentDialogScreen) -> Set<Int> {
+    Set(
+      screen.options.filter { $0.label.hasPrefix("[") && !$0.label.hasPrefix("[ ]") }
+        .map { $0.number - 1 })
+  }
+
+  /// The options an answer chooses, counted from 0.
+  static func choices(of answer: AgentQuestionAnswer) -> Set<Int>? {
+    switch answer {
+    case .option(let index): return [index]
+    case .options(let indices): return indices
+    case .text: return nil
+    }
   }
 
   /// Whether a box of the options is ticked already: a digit typed for it would untick it.
   static func hasTickedBox(_ screen: AgentDialogScreen) -> Bool {
-    screen.options.contains { $0.label.hasPrefix("[") && !$0.label.hasPrefix("[ ]") }
+    !tickedBoxes(screen).isEmpty
   }
 
   /// Several questions, or one of several choices, end on a review of the answers.

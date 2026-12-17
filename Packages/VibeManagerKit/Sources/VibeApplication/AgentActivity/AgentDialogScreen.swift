@@ -149,9 +149,13 @@ public struct AgentDialogScreen: Hashable, Sendable {
   public let options: [Option]
   /// The option Return would take, when read from a live screen.
   public let pointedOption: Int?
-  /// The tabs Claude Code draws above several questions, each one's box ticked once it has an
-  /// answer: `←  ☒ Color  ☐ Pets  ✔ Submit  →` reads `[true, false]`.
+  /// The tabs Claude Code draws above several questions, each one ticked once it has an answer:
+  /// `←  ☒ Color  ☐ Pets  ✔ Submit  →` reads `[true, false]`, and so does `Ask  Color ✔   Pets
+  /// Submit`, as 2.1.351 draws them.
   public let questionTabs: [Bool]?
+  /// Whether the `Submit` under the boxes of one question of several choices is pointed at, no
+  /// option being: Return then sends the boxes ticked, with no review (2.1.351).
+  public let isSubmitPointed: Bool
   /// The confirmation the screen ends on, when it ends on one rather than on numbered options.
   public let confirmation: Confirmation?
   /// The folder's trust the screen ends on, asked before anything else.
@@ -162,11 +166,12 @@ public struct AgentDialogScreen: Hashable, Sendable {
   public init(
     options: [Option], questionTabs: [Bool]? = nil, confirmation: Confirmation? = nil,
     folderTrust: FolderTrust? = nil, externalImports: ExternalImports? = nil,
-    pointedOption: Int? = nil
+    pointedOption: Int? = nil, isSubmitPointed: Bool = false
   ) {
     self.options = options
     self.pointedOption = pointedOption
     self.questionTabs = questionTabs
+    self.isSubmitPointed = isSubmitPointed
     self.confirmation = confirmation
     self.folderTrust = folderTrust
     self.externalImports = externalImports
@@ -247,7 +252,9 @@ public struct AgentDialogScreen: Hashable, Sendable {
       } ?? false
     guard let last = run.last,
       lastContent - last.line <= Self.bottomDistance || hasPreview,
-      run.filter(\.isPointed).count == 1
+      case let isSubmitPointed = Self.isSubmitPointed(
+        under: last.line + continuation(of: last).count, in: lines, pointers: pointers),
+      run.filter(\.isPointed).count == (isSubmitPointed ? 0 : 1)
     else {
       let confirmation = Self.confirmation(in: lines, lastContent: lastContent)
       let folderTrust = Self.folderTrust(in: lines, lastContent: lastContent)
@@ -258,6 +265,7 @@ public struct AgentDialogScreen: Hashable, Sendable {
       self.options = []
       self.pointedOption = nil
       self.questionTabs = nil
+      self.isSubmitPointed = false
       self.confirmation = confirmation
       self.folderTrust = folderTrust
       self.externalImports = externalImports
@@ -272,6 +280,7 @@ public struct AgentDialogScreen: Hashable, Sendable {
     self.options = options
     self.pointedOption = run.first(where: \.isPointed)?.number
     self.questionTabs = run.first.flatMap { Self.questionTabs(above: $0.line, in: lines) }
+    self.isSubmitPointed = isSubmitPointed
     self.confirmation = nil
     self.folderTrust = nil
     self.externalImports = nil
@@ -281,15 +290,48 @@ public struct AgentDialogScreen: Hashable, Sendable {
   /// `✔ Submit  →` — after `←`, or after `⏺` as 2.1.288 drew it. A narrow terminal shortens the
   /// headers and the spaces between, never the boxes: `←  ☒ P… ☐ Hotfixbr… ✔ Submit →` (2.1.300,
   /// 40 columns).
+  ///
+  /// 2.1.351 draws no box: `Ask  Color ✔   Pets   Size   Submit` right under the rule, a tick
+  /// after the header of each question answered. A narrow terminal wraps the tabs onto the next
+  /// lines, whole, and shortens none.
   static func questionTabs(above line: Int, in lines: [String]) -> [Bool]? {
+    var under: [String] = []
     for text in lines[..<line].reversed() {
-      if PromptInputRecognition.isRule(text) { return nil }
+      if PromptInputRecognition.isRule(text) { return namedQuestionTabs(under.reversed()) }
       let trimmed = text.trimmingCharacters(in: .whitespaces)
+      under.append(trimmed)
       guard trimmed.hasSuffix("→"), trimmed.contains("✔ Submit") else { continue }
       let boxes = trimmed.compactMap { $0 == "☒" ? true : $0 == "☐" ? false : nil }
       if !boxes.isEmpty { return boxes }
     }
     return nil
+  }
+
+  /// How many lines the tabs of four questions, the most asked at once, may wrap onto.
+  static let tabLines = 4
+
+  /// `Ask`, each question's header — `✔` after it once answered — then `Submit`, two spaces
+  /// apart at least: the first lines under the rule a dialog starts under.
+  static func namedQuestionTabs(_ lines: [String]) -> [Bool]? {
+    let drawn = lines.drop { $0.isEmpty }
+    guard let end = drawn.prefix(tabLines).firstIndex(where: { $0.hasSuffix("Submit") }) else {
+      return nil
+    }
+    let strip = drawn[...end]
+    guard !strip.contains(where: \.isEmpty) else { return nil }
+    let tabs = strip.joined(separator: "  ").split(separator: #/ {2,}/#).map(String.init)
+    guard tabs.count >= 3, tabs.first == "Ask", tabs.last == "Submit" else { return nil }
+    return tabs.dropFirst().dropLast().map { $0.hasSuffix("✔") }
+  }
+
+  /// `❯    Submit` right under the options, as one question of several choices ends (2.1.351).
+  static func isSubmitPointed(under line: Int, in lines: [String], pointers: Set<Character>)
+    -> Bool
+  {
+    guard lines.indices.contains(line + 1) else { return false }
+    let text = lines[line + 1].trimmingCharacters(in: .whitespaces)
+    guard let first = text.first, pointers.contains(first) else { return false }
+    return text.dropFirst().trimmingCharacters(in: .whitespaces) == "Submit"
   }
 
   /// `Accessing workspace:`, the folder, `Quick safety check: …`, then `❯ No, exit` and `Yes, I
