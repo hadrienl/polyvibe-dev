@@ -284,7 +284,7 @@ public struct ClaudeCodeAnswerKeymap: AgentAnswerKeymap {
 
   /// Whether a box of the options is ticked already: a digit typed for it would untick it.
   static func hasTickedBox(_ screen: AgentDialogScreen) -> Bool {
-    screen.options.contains { $0.label.hasPrefix("[") && !$0.label.hasPrefix("[ ]") }
+    !tickedBoxes(screen).isEmpty
   }
 
   /// Several questions, or one of several choices, end on a review of the answers.
