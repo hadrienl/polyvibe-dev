@@ -4,7 +4,8 @@ Reproducible, in two parts: what the scripts check, and what a person has to. A 
 draft on GitHub Releases until every box of both is ticked; the draft's notes get the filled-in
 copy of this list, figures included.
 
-Copy this into the draft, **below** the line `<!-- release-checklist -->`, then tick as you go.
+Copy this into the draft, **below** the line `<!-- release-checklist -->` that `release.sh` put at
+its end, then tick as you go.
 What is above that line is what the update window shows (ADR 0033); what is below stays on
 GitHub.
 
@@ -115,8 +116,8 @@ GitHub.
 
 ## Publishing
 
-- [ ] The draft's notes: what changed, then `<!-- release-checklist -->`, then this list filled in
-      and the SHA-256.
+- [ ] The draft's notes: what changed, written for users above the generated list, then
+      `<!-- release-checklist -->`, then this list filled in and the SHA-256.
 - [ ] Publish the draft.
 - [ ] The Appcast workflow went green, and `https://polyvibe.dev/appcast.xml`
       lists the version — without a channel for a final version, on `unstable` for a release
