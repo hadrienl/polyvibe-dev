@@ -5,8 +5,9 @@
 
   /// What the application says of a launch, for the interface proof's runs (#493):
   /// `POLYVIBE_SHELL_REPORT=<file>` has it write the sessions it shows, the one selected, the one
-  /// the layout's store held at launch, and the window's frame restored then kept. Nothing is
-  /// written without the variable, and nothing the user typed is: names of sessions only.
+  /// the layout's store held at launch, the window's frame restored then kept, and the launches
+  /// that reached it. Nothing is written without the variable, and nothing the user typed is:
+  /// names of sessions only.
   @MainActor
   final class ShellReport {
     private struct Content: Encodable {
@@ -19,6 +20,11 @@
       /// Set once the models have stopped, the window closed: the quit went the whole way.
       var shutDown = false
       var keptAgentsRunning: Bool?
+      /// Launches on the same data that reached this one (Linux; on Windows the second launch
+      /// brings the window forward itself).
+      var activations = 0
+      /// The main thread's COM apartment once the window is attached (Windows, #756).
+      var apartment: String?
     }
 
     private let url: URL
@@ -42,6 +48,16 @@
       content.selected = name(selected)
       content.storedSelectionAtLaunch = name(stored)
       content.restoredFrame = restoredFrame
+      write()
+    }
+
+    func started(apartment: String?) {
+      content.apartment = apartment
+      write()
+    }
+
+    func activated() {
+      content.activations += 1
       write()
     }
 

@@ -29,7 +29,7 @@ struct DesktopDataLocation {
 }
 
 extension DesktopEnvironment {
-  static func dataLocation(
+  nonisolated static func dataLocation(
     environment: [String: String], defaultsSuite: String?
   ) -> DesktopDataLocation {
     guard let directory = environment["VIBE_DATA_DIRECTORY"], LocalPath.isAbsolute(directory)
