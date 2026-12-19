@@ -34,9 +34,12 @@
     static let shared = Shell()
 
     let environment: DesktopEnvironment
-    /// The sessions of the sidebar, those not archived, as the Mac's sidebar opens on them.
-    let sessions: ModelMirror<[ShellSessionRow]>
-    let selection: ModelMirror<SessionID?>
+    /// The sidebar (#494): its lines and commands, read from the model; what its views show around
+    /// the list; and the driver that gives the native list its lines.
+    let sidebar: SidebarPresentation
+    let sidebarChrome: ModelMirror<SidebarChrome>
+    let sidebarDriver: SidebarListDriver
+    private var sidebarList: NativeSidebarList?
     let settings: ModelMirror<SettingsSnapshot>
     /// The session selected, as the detail shows it.
     let selectedSession: ModelMirror<ShellSessionRow?>
@@ -55,9 +58,11 @@
       let environment = DesktopEnvironment()
       self.environment = environment
       let model = environment.appModel
-      sessions = ModelMirror { Self.sidebarRows(of: model) }
+      let sidebar = SidebarPresentation(model: model)
+      self.sidebar = sidebar
+      sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
+      sidebarDriver = SidebarListDriver(presentation: sidebar)
       settings = ModelMirror { SettingsSnapshot(model: model) }
-      selection = ModelMirror { model.selectedSessionID }
       selectedSession = ModelMirror {
         model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }.map(ShellSessionRow.init)
@@ -90,11 +95,14 @@
       WindowPlacement.defaultSize(restoring: restoredFrame) ?? (1_180, 760)
     }
 
-    /// What the sidebar lists: the sessions not archived, as the Mac's sidebar opens on them. Read
-    /// by its mirror, and by the report straight from the model — the mirror catches up on the
-    /// next turn of the main actor.
-    private static func sidebarRows(of model: AppModel) -> [ShellSessionRow] {
-      model.sessions.filter { $0.status != .archived }.map(ShellSessionRow.init)
+    /// The sidebar's native list, made the first time the window shows it: WinUI and GTK make
+    /// their widgets once the application runs, not when `Shell` is.
+    func nativeSidebarList() -> NativeSidebarList {
+      if let sidebarList { return sidebarList }
+      let list = NativeSidebarList(driver: sidebarDriver, name: sidebar.listName)
+      sidebarList = list
+      sidebarDriver.attach(list)
+      return list
     }
 
     /// Loads the sessions, once the window is there.
@@ -107,7 +115,7 @@
         await environment.appModel.load()
         report?.loaded(
           sessions: environment.appModel.sessions,
-          shown: Self.sidebarRows(of: environment.appModel).map(\.id),
+          shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
       }
@@ -166,9 +174,11 @@
       }
     }
 
-    func select(_ id: SessionID?) {
-      guard let id, id != environment.appModel.selectedSessionID else { return }
-      environment.appModel.select(id)
-    }
   }
+
+  #if os(Windows)
+    typealias NativeSidebarList = WinUISidebarList
+  #else
+    typealias NativeSidebarList = GtkSidebarList
+  #endif
 #endif

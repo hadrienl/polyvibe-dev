@@ -9,10 +9,10 @@
     import GtkBackend
   #endif
 
-  /// The main window: the sessions on the left, the one selected on the right. What each shows
-  /// grows with the tickets that port them (#494 the sidebar, #495 the conversation); its state
-  /// lives as low as it can, as the proof measured (#491): the sidebar observes the sessions and
-  /// the selection, the detail the session selected.
+  /// The main window: the sidebar on the left (#494), the selected session’s conversation on the
+  /// right (#495). Its state lives as low as it can, as the proof measured
+  /// (#491): the sidebar's list is given its lines by its driver, the views around it observe what
+  /// they show, the detail the session selected.
   struct ShellWindow: View {
     let shell: Shell
     @Environment(\.openWindow) private var openWindow
@@ -26,7 +26,7 @@
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
         }.padding(8)
         NavigationSplitView {
-          ShellSidebar(shell: shell)
+          SidebarView(shell: shell)
         } detail: {
           ShellDetail(session: shell.selectedSession, conversation: shell.conversation)
         }
@@ -36,49 +36,6 @@
       .onAppear {
         shell.start()
       }
-    }
-  }
-
-  /// The sessions, by name, each with the folder it works in. It observes the selection too: one
-  /// the model changes — restored at launch, a session created or archived, a shortcut — is shown
-  /// as one clicked is.
-  private struct ShellSidebar: View {
-    @State var sessions: ModelMirror<[ShellSessionRow]>
-    @State var selection: ModelMirror<SessionID?>
-    let shell: Shell
-
-    init(shell: Shell) {
-      _sessions = State(wrappedValue: shell.sessions)
-      _selection = State(wrappedValue: shell.selection)
-      self.shell = shell
-    }
-
-    /// SwiftCrossUI's list does not scroll by itself (#491).
-    var body: some View {
-      ScrollView {
-        List(sessions.value, selection: selectionBinding, rowContent: SidebarRow.init)
-      }
-      .frame(minWidth: 260)
-    }
-
-    private var selectionBinding: Binding<SessionID?> {
-      Binding(
-        get: { selection.value },
-        set: { id in shell.select(id) })
-    }
-  }
-
-  private struct SidebarRow: View {
-    let session: ShellSessionRow
-
-    var body: some View {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(session.name)
-        if !session.folder.isEmpty {
-          Text(session.folder).font(.caption).foregroundColor(.gray)
-        }
-      }
-      .padding(.vertical, 4)
     }
   }
 

@@ -1,0 +1,595 @@
+// The sidebar's list on Linux (#494). GTK 4 virtualises a `GtkListView`: only the rows on screen
+// have widgets, bound and unbound as the list scrolls, so five hundred sessions cost what a screen
+// of them costs. Swift gives each line's words once (`set_row`), then the order (`set_tokens`),
+// which is spliced where it changed: the rows that stayed keep their widgets, the selection and
+// the focus.
+#include "CSidebarGtk.h"
+
+#include <gtk/gtk.h>
+#include <string.h>
+
+typedef struct {
+  int kind;
+  char *title;
+  char *detail;
+  char *status;
+  int tone;
+  int attention;
+  char *color;
+  char *monogram;
+  char *trailing;
+  int indent;
+  int expanded;
+  char *accessible;
+} Row;
+
+static void row_free(gpointer data) {
+  Row *row = data;
+  g_free(row->title);
+  g_free(row->detail);
+  g_free(row->status);
+  g_free(row->color);
+  g_free(row->monogram);
+  g_free(row->trailing);
+  g_free(row->accessible);
+  g_free(row);
+}
+
+typedef struct {
+  GtkWidget *box;
+  GtkWidget *scrolled;
+  GtkWidget *view;
+  GtkStringList *strings;
+  GtkSelectionModel *selection;
+  GtkWidget *popover;
+  // Token → Row, as Swift last gave it.
+  GHashTable *rows;
+  // Token → the row widget it is bound to, while it is on screen.
+  GHashTable *bound;
+  // The tokens selected, as Swift last had them: the list scrolls to them when they change, not
+  // when a splice put them back.
+  GHashTable *selected;
+  PolyvibeSidebarCallbacks callbacks;
+  // The list is being changed from Swift: what it says of it is not the user's.
+  gboolean applying;
+  gboolean by_keyboard;
+} Sidebar;
+
+static const char *TOKEN_KEY = "polyvibe-token";
+static const char *ITEM_KEY = "polyvibe-item";
+
+static GtkWidget *child(GtkWidget *row, const char *name) {
+  return g_object_get_data(G_OBJECT(row), name);
+}
+
+static GtkWidget *new_label(void) {
+  GtkWidget *label = gtk_label_new(NULL);
+  gtk_label_set_xalign(GTK_LABEL(label), 0);
+  gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+  return label;
+}
+
+static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointer data) {
+  (void)factory;
+  (void)data;
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_set_margin_top(row, 3);
+  gtk_widget_set_margin_bottom(row, 3);
+  GtkWidget *badge = gtk_label_new(NULL);
+  gtk_widget_set_valign(badge, GTK_ALIGN_CENTER);
+  GtkWidget *texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+  gtk_widget_set_hexpand(texts, TRUE);
+  GtkWidget *title = new_label();
+  GtkWidget *detail = new_label();
+  gtk_widget_add_css_class(detail, "dim-label");
+  gtk_widget_add_css_class(detail, "caption");
+  GtkWidget *status = new_label();
+  gtk_widget_add_css_class(status, "caption");
+  GtkWidget *trailing = gtk_label_new(NULL);
+  gtk_widget_add_css_class(trailing, "dim-label");
+  gtk_widget_set_valign(trailing, GTK_ALIGN_CENTER);
+  gtk_box_append(GTK_BOX(texts), title);
+  gtk_box_append(GTK_BOX(texts), detail);
+  gtk_box_append(GTK_BOX(texts), status);
+  gtk_box_append(GTK_BOX(row), badge);
+  gtk_box_append(GTK_BOX(row), texts);
+  gtk_box_append(GTK_BOX(row), trailing);
+  g_object_set_data(G_OBJECT(row), "badge", badge);
+  g_object_set_data(G_OBJECT(row), "title", title);
+  g_object_set_data(G_OBJECT(row), "detail", detail);
+  g_object_set_data(G_OBJECT(row), "status", status);
+  g_object_set_data(G_OBJECT(row), "trailing", trailing);
+  gtk_list_item_set_child(GTK_LIST_ITEM(object), row);
+}
+
+/// "#RRGGBB", or a grey for anything else: Pango refuses the whole markup for a bad colour.
+static const char *checked_color(const char *color) {
+  if (color == NULL || strlen(color) != 7 || color[0] != '#') return "#8E8E93";
+  for (int index = 1; index < 7; index++) {
+    if (!g_ascii_isxdigit(color[index])) return "#8E8E93";
+  }
+  return color;
+}
+
+static void set_text(GtkWidget *label, const char *text) {
+  gboolean shown = text != NULL && text[0] != '\0';
+  gtk_label_set_text(GTK_LABEL(label), shown ? text : "");
+  gtk_widget_set_visible(label, shown);
+}
+
+static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
+  GtkWidget *badge = child(row, "badge");
+  GtkWidget *title = child(row, "title");
+  GtkWidget *detail = child(row, "detail");
+  GtkWidget *status = child(row, "status");
+  GtkWidget *trailing = child(row, "trailing");
+  if (line == NULL) {
+    gtk_list_item_set_selectable(item, FALSE);
+    set_text(title, "");
+    set_text(detail, NULL);
+    set_text(status, NULL);
+    set_text(trailing, NULL);
+    gtk_widget_set_visible(badge, FALSE);
+    return;
+  }
+  gtk_list_item_set_selectable(item, line->kind == POLYVIBE_SIDEBAR_SESSION);
+  gtk_list_item_set_activatable(item, TRUE);
+#if GTK_CHECK_VERSION(4, 12, 0)
+  gtk_list_item_set_accessible_label(item, line->accessible ? line->accessible : "");
+#endif
+  gtk_widget_set_margin_start(row, line->indent * 14);
+  gtk_widget_remove_css_class(title, "heading");
+  gtk_widget_remove_css_class(title, "dim-label");
+  switch (line->kind) {
+    case POLYVIBE_SIDEBAR_SESSION: {
+      char *markup = g_markup_printf_escaped(
+          "<span background=\"%s\" foreground=\"#FFFFFF\" weight=\"bold\"> %s </span>",
+          checked_color(line->color), line->monogram ? line->monogram : "");
+      gtk_label_set_markup(GTK_LABEL(badge), markup);
+      g_free(markup);
+      gtk_widget_set_visible(badge, TRUE);
+      break;
+    }
+    case POLYVIBE_SIDEBAR_GROUP:
+      gtk_label_set_text(GTK_LABEL(badge), line->expanded ? "▾" : "▸");
+      gtk_widget_set_visible(badge, TRUE);
+      gtk_widget_add_css_class(title, "heading");
+      break;
+    default:
+      gtk_widget_set_visible(badge, FALSE);
+      gtk_widget_add_css_class(title, "dim-label");
+      break;
+  }
+  set_text(title, line->title);
+  set_text(detail, line->detail);
+  set_text(status, line->status);
+  gtk_widget_remove_css_class(status, "accent");
+  gtk_widget_remove_css_class(status, "warning");
+  gtk_widget_remove_css_class(status, "error");
+  gtk_widget_remove_css_class(status, "dim-label");
+  switch (line->tone) {
+    case POLYVIBE_SIDEBAR_TONE_ACTIVE: gtk_widget_add_css_class(status, "accent"); break;
+    case POLYVIBE_SIDEBAR_TONE_ATTENTION: gtk_widget_add_css_class(status, "warning"); break;
+    case POLYVIBE_SIDEBAR_TONE_ERROR: gtk_widget_add_css_class(status, "error"); break;
+    default: gtk_widget_add_css_class(status, "dim-label"); break;
+  }
+  // What waits for the user is set apart by more than its colour.
+  if (line->attention && line->status != NULL && line->status[0] != '\0') {
+    char *markup = g_markup_printf_escaped("<b>%s</b>", line->status);
+    gtk_label_set_markup(GTK_LABEL(status), markup);
+    g_free(markup);
+  }
+  set_text(trailing, line->trailing);
+}
+
+static void on_bind(GtkSignalListItemFactory *factory, GObject *object, gpointer data) {
+  (void)factory;
+  Sidebar *sidebar = data;
+  GtkListItem *item = GTK_LIST_ITEM(object);
+  GtkWidget *row = gtk_list_item_get_child(item);
+  const char *token = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+  g_object_set_data_full(G_OBJECT(row), TOKEN_KEY, g_strdup(token), g_free);
+  g_object_set_data(G_OBJECT(row), ITEM_KEY, item);
+  g_hash_table_replace(sidebar->bound, g_strdup(token), row);
+  apply(item, row, g_hash_table_lookup(sidebar->rows, token));
+}
+
+static void on_unbind(GtkSignalListItemFactory *factory, GObject *object, gpointer data) {
+  (void)factory;
+  Sidebar *sidebar = data;
+  GtkWidget *row = gtk_list_item_get_child(GTK_LIST_ITEM(object));
+  const char *token = g_object_get_data(G_OBJECT(row), TOKEN_KEY);
+  if (token != NULL && g_hash_table_lookup(sidebar->bound, token) == row) {
+    g_hash_table_remove(sidebar->bound, token);
+  }
+}
+
+/// Keeps the tokens selected, copied.
+static void remember_selection(Sidebar *sidebar, const char *const *tokens, size_t count) {
+  g_hash_table_remove_all(sidebar->selected);
+  for (size_t index = 0; index < count; index++) {
+    g_hash_table_add(sidebar->selected, g_strdup(tokens[index]));
+  }
+}
+
+static void on_selection_changed(GtkSelectionModel *model, guint position, guint n_items,
+                                 gpointer data) {
+  (void)position;
+  (void)n_items;
+  Sidebar *sidebar = data;
+  if (sidebar->applying || sidebar->callbacks.selection_changed == NULL) return;
+  GtkBitset *set = gtk_selection_model_get_selection(model);
+  guint64 size = gtk_bitset_get_size(set);
+  const char **tokens = g_new0(const char *, size + 1);
+  size_t count = 0;
+  GtkBitsetIter iter;
+  guint value;
+  if (gtk_bitset_iter_init_first(&iter, set, &value)) {
+    do {
+      tokens[count++] = gtk_string_list_get_string(sidebar->strings, value);
+    } while (gtk_bitset_iter_next(&iter, &value));
+  }
+  remember_selection(sidebar, tokens, count);
+  sidebar->callbacks.selection_changed(sidebar->callbacks.context, tokens, count,
+                                       sidebar->by_keyboard);
+  g_free(tokens);
+  gtk_bitset_unref(set);
+}
+
+static void on_activate(GtkListView *view, guint position, gpointer data) {
+  (void)view;
+  Sidebar *sidebar = data;
+  const char *token = gtk_string_list_get_string(sidebar->strings, position);
+  if (token != NULL && sidebar->callbacks.activated != NULL) {
+    sidebar->callbacks.activated(sidebar->callbacks.context, token);
+  }
+}
+
+/// The token of the row that has the focus, and its position; NULL when none has it.
+static const char *focused_token(Sidebar *sidebar, guint *position) {
+  GtkRoot *root = gtk_widget_get_root(sidebar->view);
+  GtkWidget *focus = root != NULL ? gtk_root_get_focus(root) : NULL;
+  if (focus == NULL) return NULL;
+  GHashTableIter iter;
+  gpointer key, value;
+  g_hash_table_iter_init(&iter, sidebar->bound);
+  while (g_hash_table_iter_next(&iter, &key, &value)) {
+    GtkWidget *cell = gtk_widget_get_parent(value);
+    if (cell == NULL || (focus != cell && !gtk_widget_is_ancestor(focus, cell))) continue;
+    if (position != NULL) {
+      *position = gtk_list_item_get_position(g_object_get_data(G_OBJECT(value), ITEM_KEY));
+    }
+    return key;
+  }
+  return NULL;
+}
+
+static gboolean on_key(GtkEventControllerKey *controller, guint keyval, guint keycode,
+                       GdkModifierType state, gpointer data) {
+  (void)controller;
+  (void)keycode;
+  Sidebar *sidebar = data;
+  void *context = sidebar->callbacks.context;
+  GdkModifierType modifiers =
+      state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK | GDK_SUPER_MASK);
+  if (keyval == GDK_KEY_F2 && modifiers == 0) {
+    sidebar->callbacks.key(context, POLYVIBE_SIDEBAR_KEY_RENAME);
+    return TRUE;
+  }
+  if (keyval == GDK_KEY_Escape && modifiers == 0) {
+    sidebar->callbacks.key(context, POLYVIBE_SIDEBAR_KEY_COLLAPSE);
+    return TRUE;
+  }
+  if ((keyval == GDK_KEY_F10 && modifiers == GDK_SHIFT_MASK) || keyval == GDK_KEY_Menu) {
+    sidebar->callbacks.menu_requested(context, focused_token(sidebar, NULL), 0, 0, 1);
+    return TRUE;
+  }
+  if (modifiers == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
+    if (keyval == GDK_KEY_Page_Up || keyval == GDK_KEY_KP_Page_Up) {
+      sidebar->callbacks.key(context, POLYVIBE_SIDEBAR_KEY_MOVE_UP);
+      return TRUE;
+    }
+    if (keyval == GDK_KEY_Page_Down || keyval == GDK_KEY_KP_Page_Down) {
+      sidebar->callbacks.key(context, POLYVIBE_SIDEBAR_KEY_MOVE_DOWN);
+      return TRUE;
+    }
+  }
+  sidebar->by_keyboard = TRUE;
+  return FALSE;
+}
+
+/// The row widget under (x, y), in the list's coordinates.
+static GtkWidget *row_at(Sidebar *sidebar, double x, double y) {
+  GtkWidget *widget = gtk_widget_pick(sidebar->view, x, y, GTK_PICK_DEFAULT);
+  while (widget != NULL && widget != sidebar->view) {
+    if (g_object_get_data(G_OBJECT(widget), TOKEN_KEY) != NULL) return widget;
+    widget = gtk_widget_get_parent(widget);
+  }
+  return NULL;
+}
+
+static void on_pressed(GtkGestureClick *gesture, int presses, double x, double y, gpointer data) {
+  Sidebar *sidebar = data;
+  sidebar->by_keyboard = FALSE;
+  GtkWidget *row = row_at(sidebar, x, y);
+  if (row == NULL) return;
+  const char *token = g_object_get_data(G_OBJECT(row), TOKEN_KEY);
+  guint button = gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture));
+  if (button == GDK_BUTTON_SECONDARY) {
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    sidebar->callbacks.menu_requested(sidebar->callbacks.context, token, x, y, 0);
+    return;
+  }
+  // A header or a fold is not selected: a click folds or unfolds it.
+  Row *line = g_hash_table_lookup(sidebar->rows, token);
+  if (button == GDK_BUTTON_PRIMARY && presses == 1 && line != NULL &&
+      line->kind != POLYVIBE_SIDEBAR_SESSION) {
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    sidebar->callbacks.activated(sidebar->callbacks.context, token);
+  }
+}
+
+static void on_menu_action(GSimpleAction *action, GVariant *parameter, gpointer data) {
+  (void)parameter;
+  Sidebar *sidebar = data;
+  int identifier = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(action), "polyvibe-id"));
+  sidebar->callbacks.menu_chosen(sidebar->callbacks.context, identifier);
+}
+
+void *polyvibe_sidebar_new(const char *accessible_name, PolyvibeSidebarCallbacks callbacks) {
+  Sidebar *sidebar = g_new0(Sidebar, 1);
+  sidebar->callbacks = callbacks;
+  sidebar->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, row_free);
+  sidebar->bound = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  sidebar->selected = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  sidebar->strings = gtk_string_list_new(NULL);
+  // The selection model takes the list's reference; the sidebar keeps a borrowed one.
+  sidebar->selection = GTK_SELECTION_MODEL(gtk_multi_selection_new(G_LIST_MODEL(sidebar->strings)));
+  g_signal_connect(sidebar->selection, "selection-changed", G_CALLBACK(on_selection_changed),
+                   sidebar);
+
+  GtkListItemFactory *factory = gtk_signal_list_item_factory_new();
+  g_signal_connect(factory, "setup", G_CALLBACK(on_setup), sidebar);
+  g_signal_connect(factory, "bind", G_CALLBACK(on_bind), sidebar);
+  g_signal_connect(factory, "unbind", G_CALLBACK(on_unbind), sidebar);
+
+  // The view takes both references.
+  sidebar->view = gtk_list_view_new(g_object_ref(sidebar->selection), factory);
+  gtk_widget_add_css_class(sidebar->view, "navigation-sidebar");
+  gtk_list_view_set_enable_rubberband(GTK_LIST_VIEW(sidebar->view), FALSE);
+  gtk_accessible_update_property(GTK_ACCESSIBLE(sidebar->view), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                 accessible_name, -1);
+  g_signal_connect(sidebar->view, "activate", G_CALLBACK(on_activate), sidebar);
+
+  GtkEventController *keys = gtk_event_controller_key_new();
+  gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+  g_signal_connect(keys, "key-pressed", G_CALLBACK(on_key), sidebar);
+  gtk_widget_add_controller(sidebar->view, keys);
+
+  GtkGesture *click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
+  gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+  g_signal_connect(click, "pressed", G_CALLBACK(on_pressed), sidebar);
+  gtk_widget_add_controller(sidebar->view, GTK_EVENT_CONTROLLER(click));
+
+  sidebar->scrolled = gtk_scrolled_window_new();
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sidebar->scrolled), GTK_POLICY_NEVER,
+                                 GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sidebar->scrolled), sidebar->view);
+  gtk_widget_set_vexpand(sidebar->scrolled, TRUE);
+  gtk_widget_set_hexpand(sidebar->scrolled, TRUE);
+
+  // A box around it, whose layout manager places the popover: a list view does not.
+  sidebar->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_box_append(GTK_BOX(sidebar->box), sidebar->scrolled);
+  g_object_ref_sink(sidebar->box);
+
+  sidebar->popover = gtk_popover_menu_new_from_model(NULL);
+  gtk_popover_set_has_arrow(GTK_POPOVER(sidebar->popover), FALSE);
+  gtk_widget_set_halign(sidebar->popover, GTK_ALIGN_START);
+  gtk_widget_set_parent(sidebar->popover, sidebar->box);
+  return sidebar;
+}
+
+void *polyvibe_sidebar_widget(void *handle) {
+  return ((Sidebar *)handle)->box;
+}
+
+void polyvibe_sidebar_set_row(void *handle, const char *token, int kind, const char *title,
+                              const char *detail, const char *status, int tone, int attention,
+                              const char *color_hex, const char *monogram, const char *trailing,
+                              int indent, int expanded, const char *accessible) {
+  Sidebar *sidebar = handle;
+  Row *line = g_new0(Row, 1);
+  line->kind = kind;
+  line->title = g_strdup(title);
+  line->detail = g_strdup(detail);
+  line->status = g_strdup(status);
+  line->tone = tone;
+  line->attention = attention;
+  line->color = g_strdup(color_hex);
+  line->monogram = g_strdup(monogram);
+  line->trailing = g_strdup(trailing);
+  line->indent = indent;
+  line->expanded = expanded;
+  line->accessible = g_strdup(accessible);
+  g_hash_table_replace(sidebar->rows, g_strdup(token), line);
+  GtkWidget *row = g_hash_table_lookup(sidebar->bound, token);
+  if (row != NULL) apply(g_object_get_data(G_OBJECT(row), ITEM_KEY), row, line);
+}
+
+void polyvibe_sidebar_set_tokens(void *handle, const char *const *tokens, size_t count) {
+  Sidebar *sidebar = handle;
+  guint length = g_list_model_get_n_items(G_LIST_MODEL(sidebar->strings));
+  guint prefix = 0;
+  while (prefix < length && prefix < count &&
+         strcmp(gtk_string_list_get_string(sidebar->strings, prefix), tokens[prefix]) == 0) {
+    prefix++;
+  }
+  guint suffix = 0;
+  while (suffix < length - prefix && suffix < count - prefix &&
+         strcmp(gtk_string_list_get_string(sidebar->strings, length - 1 - suffix),
+                tokens[count - 1 - suffix]) == 0) {
+    suffix++;
+  }
+  guint removed = length - prefix - suffix;
+  guint added = (guint)count - prefix - suffix;
+  if (removed == 0 && added == 0) return;
+  // The row a splice takes out loses the focus with it: the one that had it gets it back where
+  // it lands.
+  char *focused = NULL;
+  guint position = 0;
+  const char *token = removed > 0 ? focused_token(sidebar, &position) : NULL;
+  if (token != NULL && position >= prefix && position < prefix + removed) {
+    focused = g_strdup(token);
+  }
+  const char **additions = g_new0(const char *, added + 1);
+  for (guint index = 0; index < added; index++) additions[index] = tokens[prefix + index];
+  sidebar->applying = TRUE;
+  gtk_string_list_splice(sidebar->strings, prefix, removed, additions);
+  sidebar->applying = FALSE;
+  g_free(additions);
+  if (focused != NULL) {
+    for (guint index = 0; index < added; index++) {
+      if (strcmp(tokens[prefix + index], focused) == 0) {
+        gtk_list_view_scroll_to(GTK_LIST_VIEW(sidebar->view), prefix + index,
+                                GTK_LIST_SCROLL_FOCUS, NULL);
+        break;
+      }
+    }
+    g_free(focused);
+  }
+}
+
+void polyvibe_sidebar_set_selection(void *handle, const char *const *tokens, size_t count) {
+  Sidebar *sidebar = handle;
+  GHashTable *wanted = g_hash_table_new(g_str_hash, g_str_equal);
+  for (size_t index = 0; index < count; index++) g_hash_table_add(wanted, (gpointer)tokens[index]);
+  gboolean changed = g_hash_table_size(wanted) != g_hash_table_size(sidebar->selected);
+  for (size_t index = 0; !changed && index < count; index++) {
+    changed = !g_hash_table_contains(sidebar->selected, tokens[index]);
+  }
+  if (changed) remember_selection(sidebar, tokens, count);
+  guint length = g_list_model_get_n_items(G_LIST_MODEL(sidebar->strings));
+  GtkBitset *selected = gtk_bitset_new_empty();
+  guint first = G_MAXUINT;
+  for (guint position = 0; position < length; position++) {
+    if (g_hash_table_contains(wanted, gtk_string_list_get_string(sidebar->strings, position))) {
+      gtk_bitset_add(selected, position);
+      if (first == G_MAXUINT) first = position;
+    }
+  }
+  GtkBitset *current = gtk_selection_model_get_selection(sidebar->selection);
+  if (!gtk_bitset_equals(current, selected)) {
+    GtkBitset *mask = gtk_bitset_new_empty();
+    gtk_bitset_add_range(mask, 0, length);
+    sidebar->applying = TRUE;
+    gtk_selection_model_set_selection(sidebar->selection, selected, mask);
+    sidebar->applying = FALSE;
+    gtk_bitset_unref(mask);
+    if (changed && first != G_MAXUINT) {
+      gtk_list_view_scroll_to(GTK_LIST_VIEW(sidebar->view), first, GTK_LIST_SCROLL_NONE, NULL);
+    }
+  }
+  gtk_bitset_unref(current);
+  gtk_bitset_unref(selected);
+  g_hash_table_unref(wanted);
+}
+
+/// Closes a level's current section into its menu.
+static void close_section(GMenu *menu, GMenu *section) {
+  if (g_menu_model_get_n_items(G_MENU_MODEL(section)) > 0) {
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
+  }
+  g_object_unref(section);
+}
+
+typedef struct {
+  GMenu *menu;
+  GMenu *section;
+  const char *title;
+} Level;
+
+void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, size_t count,
+                                double x, double y, const char *at_row) {
+  Sidebar *sidebar = handle;
+  GSimpleActionGroup *actions = g_simple_action_group_new();
+  Level levels[8];
+  int depth = 0;
+  levels[0] = (Level){g_menu_new(), g_menu_new(), NULL};
+  for (size_t index = 0; index < count; index++) {
+    const PolyvibeMenuEntry *entry = &entries[index];
+    Level *level = &levels[depth];
+    switch (entry->kind) {
+      case POLYVIBE_MENU_ACTION:
+      case POLYVIBE_MENU_TOGGLE: {
+        char *name = g_strdup_printf("c%d", entry->identifier);
+        GSimpleAction *action =
+            entry->kind == POLYVIBE_MENU_TOGGLE
+                ? g_simple_action_new_stateful(name, NULL, g_variant_new_boolean(entry->on))
+                : g_simple_action_new(name, NULL);
+        g_simple_action_set_enabled(action, entry->enabled);
+        g_object_set_data(G_OBJECT(action), "polyvibe-id", GINT_TO_POINTER(entry->identifier));
+        g_signal_connect(action, "activate", G_CALLBACK(on_menu_action), sidebar);
+        g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
+        g_object_unref(action);
+        char *detailed = g_strdup_printf("sidebar.%s", name);
+        g_menu_append(level->section, entry->title, detailed);
+        g_free(detailed);
+        g_free(name);
+        break;
+      }
+      case POLYVIBE_MENU_SEPARATOR:
+        close_section(level->menu, level->section);
+        level->section = g_menu_new();
+        break;
+      case POLYVIBE_MENU_SUBMENU_START:
+        if (depth + 1 < 8) {
+          depth++;
+          levels[depth] = (Level){g_menu_new(), g_menu_new(), entry->title};
+        }
+        break;
+      case POLYVIBE_MENU_SUBMENU_END:
+        if (depth > 0) {
+          Level *inner = &levels[depth];
+          close_section(inner->menu, inner->section);
+          GMenuItem *item = g_menu_item_new_submenu(inner->title, G_MENU_MODEL(inner->menu));
+          depth--;
+          g_menu_append_item(levels[depth].section, item);
+          g_object_unref(item);
+          g_object_unref(inner->menu);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  while (depth > 0) {
+    Level *inner = &levels[depth];
+    close_section(inner->menu, inner->section);
+    g_object_unref(inner->menu);
+    depth--;
+  }
+  close_section(levels[0].menu, levels[0].section);
+  gtk_widget_insert_action_group(sidebar->box, "sidebar", G_ACTION_GROUP(actions));
+  g_object_unref(actions);
+  gtk_popover_menu_set_menu_model(GTK_POPOVER_MENU(sidebar->popover),
+                                  G_MENU_MODEL(levels[0].menu));
+  g_object_unref(levels[0].menu);
+
+  // Where the menu points: the click, or under the row for the keyboard.
+  graphene_point_t point = GRAPHENE_POINT_INIT((float)x, (float)y);
+  graphene_point_t placed = GRAPHENE_POINT_INIT(8, 8);
+  if (at_row != NULL) {
+    GtkWidget *row = g_hash_table_lookup(sidebar->bound, at_row);
+    graphene_rect_t bounds;
+    if (row != NULL && gtk_widget_compute_bounds(row, sidebar->box, &bounds)) {
+      placed = GRAPHENE_POINT_INIT(bounds.origin.x + 16, bounds.origin.y + bounds.size.height);
+    }
+  } else if (!gtk_widget_compute_point(sidebar->view, sidebar->box, &point, &placed)) {
+    placed = point;
+  }
+  GdkRectangle rectangle = {(int)placed.x, (int)placed.y, 1, 1};
+  gtk_popover_set_pointing_to(GTK_POPOVER(sidebar->popover), &rectangle);
+  gtk_popover_popup(GTK_POPOVER(sidebar->popover));
+}

@@ -89,10 +89,13 @@ let package = Package(
       // The conversation's text styles (#495): GTK sets a tag's properties through variadic
       // functions, which Swift cannot call.
       .target(name: "CConversationText", dependencies: ["CPolyvibeGtk"]),
+      // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
+      .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
     ]
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalAccessible")
       target.dependencies.append("CConversationText")
+      target.dependencies.append("CSidebarGtk")
     }
   #endif
   #if os(Windows)
