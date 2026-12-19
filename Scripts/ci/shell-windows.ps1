@@ -194,25 +194,31 @@ if ($process) {
   $runningReport = Join-Path $Output 'report-running.json'
   # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
   # one to the next and back, as the report of the selection says.
-  function Send-Shortcut([string] $Keys) {
+  # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
+  # runner that stalls makes it slower, not wrong.
+  function Send-Shortcut([string] $Keys, [string] $Expected) {
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
-    Start-Sleep -Milliseconds 800
-    (Read-Report $runningReport).selected
+    $selected = $null
+    for ($i = 0; $i -lt 100; $i++) {
+      $selected = (Read-Report $runningReport).selected
+      if ($selected -eq $Expected) { break }
+      Start-Sleep -Milliseconds 100
+    }
+    $selected
   }
-  $sessions = (Read-Report $runningReport).sessions
-  $second = Send-Shortcut '^2'
-  $first = Send-Shortcut '^1'
-  $next = Send-Shortcut '%+{DOWN}'
-  $previous = Send-Shortcut '%+{UP}'
+  # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
+  $sessions = @((Read-Report $runningReport).sessions)
+  $second = Send-Shortcut '^2' $sessions[1]
+  $first = Send-Shortcut '^1' $sessions[0]
+  $next = Send-Shortcut '%+{DOWN}' $sessions[1]
+  $previous = Send-Shortcut '%+{UP}' $sessions[0]
   "Shown: $($sessions -join ', '); Ctrl+2: $second; Ctrl+1: $first; Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
   Save-Screenshot (Join-Path $Output 'screenshot-menus.png')
   Test-That 'two sessions are shown' { $sessions.Count -eq 2 }
-  # In the sidebar's order, which the report does not give: Ctrl+1 and Ctrl+2 each select one of
-  # the two, not the same; the next after the first is the second, and back.
-  Test-That 'Ctrl+2 and Ctrl+1 select each of the two sessions' {
-    $sessions -contains $second -and $sessions -contains $first -and $second -ne $first }
-  Test-That 'Alt+Shift+Down selects the next' { $next -eq $second }
-  Test-That 'Alt+Shift+Up selects the previous' { $previous -eq $first }
+  Test-That 'Ctrl+2 selects the second session shown' { $null -ne $second -and $second -eq $sessions[1] }
+  Test-That 'Ctrl+1 selects the first session shown' { $null -ne $first -and $first -eq $sessions[0] }
+  Test-That 'Alt+Shift+Down selects the next' { $null -ne $next -and $next -eq $sessions[1] }
+  Test-That 'Alt+Shift+Up selects the previous' { $null -ne $previous -and $previous -eq $sessions[0] }
   $window = $process.MainWindowHandle
   [PolyvibeShell.Native]::ShowWindow($window, 6) | Out-Null  # SW_MINIMIZE
   Start-Sleep -Seconds 1
