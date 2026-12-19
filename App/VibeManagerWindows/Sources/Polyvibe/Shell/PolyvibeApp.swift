@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
+  import VibeDesktopComposition
 
   #if os(Windows)
     import WinUIBackend
@@ -13,6 +14,15 @@
       // Before WinUI starts, which needs it; nothing on Linux.
       _ = NativeHooks.ensureWindowsAppRuntime()
     }
+
+    #if os(Linux)
+      /// GTK's application under Polyvibe's identifier, which SwiftCrossUI would otherwise take
+      /// from Swift Bundler's metadata: the name the session bus knows it by (`SingleInstance`),
+      /// and the class of its windows the dock matches with its `.desktop` file.
+      var backend: GtkBackend {
+        GtkBackend(appIdentifier: DesktopEnvironment.applicationIdentifier())
+      }
+    #endif
 
     var body: some Scene {
       WindowGroup("Polyvibe") {

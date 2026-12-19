@@ -27,6 +27,7 @@ enum PolyvibeEntry {
     if isProofRequested(
       arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
     {
+      chooseApartment()
       PolyvibeProofApp.main()
       return
     }
@@ -34,7 +35,20 @@ enum PolyvibeEntry {
       // The application and the terminal host start side terminals through this very executable.
       ControllingTerminal.useTrampoline(at: Bundle.main.executablePath)
     #endif
+    // Before anything is composed: a second launch on the same data leaves here (#436).
+    SingleInstance.claim()
+    chooseApartment()
     PolyvibeApp.main()
+  }
+
+  /// WinUI's COM apartment (#756), chosen before WinUI starts. For the application, after
+  /// `SingleInstance.claim()`: the launch that goes on is the only one on its data, and the
+  /// process's name is then its data folder's identifier, the key both WinUIBackend's redirection
+  /// and `WinUIApartment`'s mutex take — one instance per data folder, as on the Mac.
+  private static func chooseApartment() {
+    #if os(Windows)
+      WinUIApartment.choose()
+    #endif
   }
 
   static func isProofRequested(arguments: [String], environment: [String: String]) -> Bool {
