@@ -4,7 +4,13 @@
 #   1. the sessions a Mac wrote (VibePersistenceTests' fixture) are shown; the window is resized by
 #      the compositor, then closed as a desktop closes it (xdg_toplevel.close);
 #   2. launched again, the window opens at the size it was left at, and the selection the layout
-#      kept is read back by the new process.
+#      kept is read back by the new process;
+#   3. launched a third time, on a derived copy that brings the archived session back, its main
+#      menu's shortcuts are typed for real (Ctrl+2, Ctrl+1, Alt+Shift+Down, Alt+Shift+Up) and change
+#      the session selected, and F10 is pressed for a screenshot of the main menu; then
+#      Polyvibe is launched a fourth time on the same data while it runs: that process hands its
+#      launch to the first over the session bus and leaves, and the first one's window presents
+#      itself (#436).
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-linux.sh <Polyvibe executable> <output folder>
@@ -30,6 +36,7 @@ chmod 700 "$XDG_RUNTIME_DIR"
 cat >"$output/sway.conf" <<'CONF'
 output HEADLESS-1 resolution 1600x1000 scale 1
 default_border none
+focus_on_window_activation focus
 for_window [title="Polyvibe"] floating enable
 CONF
 WAYLAND_DISPLAY= WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
@@ -72,7 +79,7 @@ launch() {
 # Closes the window as a desktop does, and waits for the process to end.
 close() {
   local name=$1
-  swaymsg '[title="Polyvibe"] kill' >/dev/null
+  swaymsg "[pid=$pid] kill" >/dev/null
   if ! timeout 30 tail --pid="$pid" -f /dev/null; then
     echo "Still running 30 s after its window was closed: stopped."
     kill -9 "$pid"
@@ -142,6 +149,94 @@ if launch second; then
   check "the selection the layout kept is read back by the next process" \
     'second["storedSelectionAtLaunch"] == first["selected"]' both second
   check "the same session is selected again" 'second["selected"] == first["selected"]' both second
+fi
+
+# The fixture shows one session, the other archived: for the shortcuts that go from one to the
+# other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
+python3 "$repository/Scripts/ci/shell-unarchive.py" <"$data/sessions.json" >"$data/sessions.derived.json" &&
+  mv "$data/sessions.derived.json" "$data/sessions.json"
+if launch running; then
+  first_pid=$pid
+  sleep 2
+  # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
+  # one to the next and back, as the report of the selection says.
+  report_field() {
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v[int(sys.argv[3])] if len(sys.argv) > 3 else v)' \
+      "$output/report-running.json" "$@"
+  }
+  # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
+  # runner that stalls makes it slower, not wrong.
+  shortcut() {
+    local expected=$1 selected=""
+    shift
+    WAYLAND_DISPLAY="$socket" wtype "$@"
+    for _ in $(seq 1 100); do
+      selected=$(report_field selected 2>/dev/null)
+      [[ "$selected" == "$expected" ]] && break
+      sleep 0.1
+    done
+    echo "$selected"
+  }
+  # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
+  shown_first=$(report_field sessions 0)
+  shown_second=$(report_field sessions 1 2>/dev/null)
+  second=$(shortcut "$shown_second" -M ctrl -k 2 -m ctrl)
+  first=$(shortcut "$shown_first" -M ctrl -k 1 -m ctrl)
+  next=$(shortcut "$shown_second" -M alt -M shift -k Down -m shift -m alt)
+  previous=$(shortcut "$shown_first" -M alt -M shift -k Up -m shift -m alt)
+  echo "Shown: $shown_first, $shown_second; Ctrl+2: $second; Ctrl+1: $first;" \
+    "Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
+  expect() {
+    if [[ "$2" == "$3" && -n "$2" ]]; then echo "OK: $1"; else echo "FAILED: $1"; status=1; fi
+  }
+  expect "two sessions are shown" "$([[ -n "$shown_second" ]] && echo yes)" yes
+  expect "Ctrl+2 selects the second session shown" "$second" "$shown_second"
+  expect "Ctrl+1 selects the first session shown" "$first" "$shown_first"
+  expect "Alt+Shift+Down selects the next" "$next" "$shown_second"
+  expect "Alt+Shift+Up selects the previous" "$previous" "$shown_first"
+  WAYLAND_DISPLAY="$socket" wtype -k F10
+  sleep 1
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."
+  WAYLAND_DISPLAY="$socket" wtype -k Escape
+  echo "== again"
+  env VIBE_DATA_DIRECTORY="$data" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
+    timeout 30 "$executable" >"$output/run-again.log" 2>&1
+  again=$?
+  sleep 2
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-again.png" || echo "No screenshot."
+  windows=$(swaymsg -t get_tree | grep -c '"name": "Polyvibe"')
+  if [[ "$again" -eq 0 ]]; then echo "OK: a launch on the same data leaves at once, without an error"
+  else echo "FAILED: a launch on the same data leaves at once, without an error (exit $again)"; status=1; fi
+  if kill -0 "$first_pid" 2>/dev/null; then echo "OK: the first process still runs"
+  else echo "FAILED: the first process still runs"; status=1; fi
+  if [[ "$windows" -eq 1 ]]; then echo "OK: one window only"
+  else echo "FAILED: one window only ($windows)"; status=1; fi
+  if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["activations"] >= 1 else 1)' \
+    "$output/report-running.json"; then
+    echo "OK: the launch reached the window already open"
+  else
+    echo "FAILED: the launch reached the window already open"; status=1
+  fi
+  # A copy on a folder of its own runs beside the first, as on the Mac (one application per data
+  # folder): it has an identifier of its own on the bus, and opens its own window.
+  other=$(mktemp -d)
+  saved_data=$data
+  data=$other
+  if launch other; then
+    sleep 2
+    windows=$(swaymsg -t get_tree | grep -c '"name": "Polyvibe"')
+    if [[ "$windows" -eq 2 ]]; then echo "OK: a copy on another data folder opens its own window"
+    else echo "FAILED: a copy on another data folder opens its own window ($windows)"; status=1; fi
+    close other
+  else
+    echo "FAILED: a copy on another data folder opens its own window"
+  fi
+  data=$saved_data
+  rm -rf "$other"
+  if kill -0 "$first_pid" 2>/dev/null; then echo "OK: the first process still runs beside it"
+  else echo "FAILED: the first process still runs beside it"; status=1; fi
+  pid=$first_pid
+  close running
 fi
 
 kill "$sway"
