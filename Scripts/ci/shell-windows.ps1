@@ -37,6 +37,8 @@ public struct RECT { public int Left; public int Top; public int Right; public i
 '@
 New-Item -ItemType Directory -Force $Output | Out-Null
 
+# The runner's Python, found before the PATH below leaves it out (`shell-unarchive.py`).
+$python = (Get-Command python -ErrorAction Stop).Source
 # Windows' own folders only on its PATH, as on a machine without Swift.
 $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 
@@ -180,7 +182,7 @@ if ($process -and $first) {
 # other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
 # Redirected by the process itself, as bytes: PowerShell's pipes would re-encode the text.
 $sessionsFile = Join-Path $data 'sessions.json'
-$unarchive = Start-Process python -NoNewWindow -Wait -PassThru `
+$unarchive = Start-Process $python -NoNewWindow -Wait -PassThru `
   -ArgumentList ('"' + (Join-Path $PSScriptRoot 'shell-unarchive.py') + '"') `
   -RedirectStandardInput $sessionsFile -RedirectStandardOutput "$sessionsFile.derived"
 if ($unarchive.ExitCode -ne 0) { throw "shell-unarchive.py failed ($($unarchive.ExitCode))" }
@@ -208,6 +210,8 @@ if ($process) {
   }
   # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
   $sessions = @((Read-Report $runningReport).sessions)
+  # Each shortcut moves the selection, so that none is met before its keys arrive.
+  $start = (Read-Report $runningReport).selected
   $second = Send-Shortcut '^2' $sessions[1]
   $first = Send-Shortcut '^1' $sessions[0]
   $next = Send-Shortcut '%+{DOWN}' $sessions[1]
@@ -215,6 +219,7 @@ if ($process) {
   "Shown: $($sessions -join ', '); Ctrl+2: $second; Ctrl+1: $first; Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
   Save-Screenshot (Join-Path $Output 'screenshot-menus.png')
   Test-That 'two sessions are shown' { $sessions.Count -eq 2 }
+  Test-That 'the first session shown is selected at first' { $null -ne $start -and $start -eq $sessions[0] }
   Test-That 'Ctrl+2 selects the second session shown' { $null -ne $second -and $second -eq $sessions[1] }
   Test-That 'Ctrl+1 selects the first session shown' { $null -ne $first -and $first -eq $sessions[0] }
   Test-That 'Alt+Shift+Down selects the next' { $null -ne $next -and $next -eq $sessions[1] }

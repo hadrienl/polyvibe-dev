@@ -632,17 +632,24 @@ public final class DesktopMenus {
         button(
           "help", String(localized: "Polyvibe Help", bundle: .module),
           .option("h")
-        ) { [openURL] in openURL(url) }
+        ) { [openURL] in
+          // Opens outside: `issues`, a constant https address of the project, in the browser.
+          openURL(url)
+        }
       },
       Self.newIssue.flatMap { url in
         button("report-issue", String(localized: "Report an Issue…", bundle: .module)) {
-          [openURL] in openURL(url)
+          [openURL] in
+          // Opens outside: `newIssue`, a constant https address of the project, in the browser.
+          openURL(url)
         }
       },
       separator,
       Self.troubleshooting.flatMap { url in
         button("troubleshooting", String(localized: "Troubleshooting", bundle: .module)) {
-          [openURL] in openURL(url)
+          [openURL] in
+          // Opens outside: `troubleshooting`, a constant https address of the project.
+          openURL(url)
         }
       },
       button(

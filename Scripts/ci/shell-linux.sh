@@ -164,12 +164,21 @@ if launch running; then
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v[int(sys.argv[3])] if len(sys.argv) > 3 else v)' \
       "$output/report-running.json" "$@"
   }
+  # wtype gives each key of its command the next key code, from the first, and its keyboard a
+  # keymap of those keys alone: two runs of one key each send the same code, `1` once and `Down`
+  # the next time. The window read a run's code with the keymap of the one before (Ctrl+1 taken
+  # for Ctrl+2, Up for Down). Every run here names the same keys, in the same order, released
+  # first — a release of a key not held does nothing —, so that every keymap is the same one.
+  keys() {
+    WAYLAND_DISPLAY="$socket" wtype -p 1 -p 2 -p Down -p Up -p F10 -p Escape "$@"
+  }
   # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
-  # runner that stalls makes it slower, not wrong.
+  # runner that stalls makes it slower, not wrong. Each one moves the selection, so that none is
+  # met before its keys arrive.
   shortcut() {
     local expected=$1 selected=""
     shift
-    WAYLAND_DISPLAY="$socket" wtype "$@"
+    keys "$@"
     for _ in $(seq 1 100); do
       selected=$(report_field selected 2>/dev/null)
       [[ "$selected" == "$expected" ]] && break
@@ -180,6 +189,7 @@ if launch running; then
   # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
   shown_first=$(report_field sessions 0)
   shown_second=$(report_field sessions 1 2>/dev/null)
+  start=$(report_field selected 2>/dev/null)
   second=$(shortcut "$shown_second" -M ctrl -k 2 -m ctrl)
   first=$(shortcut "$shown_first" -M ctrl -k 1 -m ctrl)
   next=$(shortcut "$shown_second" -M alt -M shift -k Down -m shift -m alt)
@@ -190,14 +200,15 @@ if launch running; then
     if [[ "$2" == "$3" && -n "$2" ]]; then echo "OK: $1"; else echo "FAILED: $1"; status=1; fi
   }
   expect "two sessions are shown" "$([[ -n "$shown_second" ]] && echo yes)" yes
+  expect "the first session shown is selected at first" "$start" "$shown_first"
   expect "Ctrl+2 selects the second session shown" "$second" "$shown_second"
   expect "Ctrl+1 selects the first session shown" "$first" "$shown_first"
   expect "Alt+Shift+Down selects the next" "$next" "$shown_second"
   expect "Alt+Shift+Up selects the previous" "$previous" "$shown_first"
-  WAYLAND_DISPLAY="$socket" wtype -k F10
+  keys -k F10
   sleep 1
   WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."
-  WAYLAND_DISPLAY="$socket" wtype -k Escape
+  keys -k Escape
   echo "== again"
   env VIBE_DATA_DIRECTORY="$data" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
     timeout 30 "$executable" >"$output/run-again.log" 2>&1
