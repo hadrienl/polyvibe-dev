@@ -187,6 +187,14 @@ public struct SidebarQuestion: Equatable, Sendable {
   public let answers: [Answer]
 }
 
+/// What a command could not do, told once it is over until the user dismisses it: a group that
+/// kept its name, or the sessions of a batch left as they were (#77) — the Mac's alert and toast.
+public struct SidebarNotice: Equatable, Sendable {
+  public let title: String
+  public let message: String
+  public let dismissTitle: String
+}
+
 /// An item of a menu of the sidebar: a row's, a header's, the foot's.
 public struct SidebarMenuItem: Equatable, Sendable {
   public enum Kind: Equatable, Sendable {

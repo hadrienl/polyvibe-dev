@@ -188,12 +188,16 @@ public final class SidebarPresentation {
   /// The sort, the agents and the folders to filter on, as the Mac's foot menu lists them.
   public var footerMenu: [SidebarMenuItem] {
     let filter = model.filter
-    var items = [SidebarMenuItem(title: SidebarWording.sortBy, kind: .submenu(
-      SessionSort.allCases.map { sort in
-        SidebarMenuItem(
-          title: String(localized: sort.label),
-          kind: .toggle(.sort(sort), isOn: filter.sort == sort))
-      }))]
+    var items = [
+      SidebarMenuItem(
+        title: SidebarWording.sortBy,
+        kind: .submenu(
+          SessionSort.allCases.map { sort in
+            SidebarMenuItem(
+              title: String(localized: sort.label),
+              kind: .toggle(.sort(sort), isOn: filter.sort == sort))
+          }))
+    ]
     let providers = model.availableProviderIDs
     if !providers.isEmpty {
       items.append(
@@ -227,7 +231,9 @@ public final class SidebarPresentation {
         title: SidebarWording.groupByFolder,
         kind: .toggle(.toggleGrouping, isOn: model.sidebarMode == .byFolder)))
     if filter.isNarrowing {
-      items += [.separator, SidebarMenuItem(title: SidebarWording.clearFilter, kind: .action(.clearFilter))]
+      items += [
+        .separator, SidebarMenuItem(title: SidebarWording.clearFilter, kind: .action(.clearFilter)),
+      ]
     }
     return items
   }
@@ -321,7 +327,9 @@ public final class SidebarPresentation {
           kind: .toggle(.setStatus(status), isOn: session.taskStatus == status),
           isEnabled: status == session.taskStatus || !moveAsks(session, to: status))
       }
-      items += [SidebarMenuItem(title: SidebarWording.status, kind: .submenu(statuses)), .separator]
+      items += [
+        SidebarMenuItem(title: SidebarWording.status, kind: .submenu(statuses)), .separator,
+      ]
     }
     if model.canReorder {
       items += [
@@ -388,7 +396,8 @@ public final class SidebarPresentation {
     for action in [SessionBatchAction.close, .archive, .unarchive] {
       let plan = model.batchPlan(action, for: ids)
       if !plan.isEmpty {
-        items.append(SidebarMenuItem(title: model.batchTitle(for: plan), kind: .action(.batch(action))))
+        items.append(
+          SidebarMenuItem(title: model.batchTitle(for: plan), kind: .action(.batch(action))))
       }
     }
     return Self.tidy(items)
@@ -459,6 +468,7 @@ public final class SidebarPresentation {
       renamingGroup = key
     case .useFolderName:
       guard let key = groupKey(lines), let group = groupFor(key) else { return }
+      model.dismissFolderLabelFailure()
       Task { await model.rename(group, to: "") }
     case .toggleGroup:
       if let key = groupKey(lines) { activate(.group(key)) }
@@ -536,12 +546,19 @@ public final class SidebarPresentation {
     case .session(let id):
       return await model.commitRename(id, to: text)?.errorDescription
     case .group(let key):
-      renamingGroup = nil
       guard let group = groupFor(key), FolderLabel.normalized(text) != group.customName else {
+        renamingGroup = nil
         return nil
       }
+      // A failure is told by the field, which stays open: not again by `notice`.
+      model.dismissFolderLabelFailure()
       await model.rename(group, to: text == group.folderName ? "" : text)
-      return model.folderLabelFailure
+      if let failure = model.folderLabelFailure {
+        model.dismissFolderLabelFailure()
+        return failure
+      }
+      if renamingGroup == key { renamingGroup = nil }
+      return nil
     }
   }
 
@@ -549,6 +566,34 @@ public final class SidebarPresentation {
   public func cancelRename() {
     renamingGroup = nil
     model.cancelRename()
+  }
+
+  // MARK: - What a command could not do
+
+  /// A group's name that could not be given back, or the report of a batch: there is one only
+  /// when some session was left as it was.
+  public var notice: SidebarNotice? {
+    if let failure = model.folderLabelFailure {
+      return SidebarNotice(
+        title: SidebarWording.groupNotRenamed, message: failure, dismissTitle: SidebarWording.ok)
+    }
+    if let report = model.batchReport {
+      let lines = report.lines.map { line in
+        line.suggestion.map { line.text + "\n" + $0 } ?? line.text
+      }
+      return SidebarNotice(
+        title: report.message, message: lines.joined(separator: "\n\n"),
+        dismissTitle: SidebarWording.ok)
+    }
+    return nil
+  }
+
+  public func dismissNotice() {
+    if model.folderLabelFailure != nil {
+      model.dismissFolderLabelFailure()
+    } else {
+      model.dismissBatchReport()
+    }
   }
 
   // MARK: - The question of a batch

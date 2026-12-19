@@ -37,12 +37,12 @@
         let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
         MainActor.assumeIsolated { target.driver?.activated(name) }
       }
-      callbacks.menu_requested = { context, token, x, y in
+      callbacks.menu_requested = { context, token, x, y, byKeyboard in
         guard let context else { return }
         let name = token.map { String(cString: $0) }
         let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
         MainActor.assumeIsolated {
-          target.driver?.menuRequested(on: name, at: name == nil ? .selection : .point(x, y))
+          target.driver?.menuRequested(on: name, at: byKeyboard != 0 ? nil : (x, y))
         }
       }
       callbacks.key = { context, key in
@@ -105,13 +105,19 @@
           title: UnsafePointer(title), kind: kind, enabled: entry.isEnabled ? 1 : 0, on: isOn,
           identifier: Int32(entry.identifier))
       }
-      let (x, y, atSelection): (Double, Double, Int32) =
+      let (x, y, row): (Double, Double, String?) =
         switch place {
-        case .point(let x, let y): (x, y, 0)
-        case .selection: (0, 0, 1)
+        case .point(let x, let y): (x, y, nil)
+        case .row(let token): (0, 0, token)
         }
-      native.withUnsafeBufferPointer {
-        polyvibe_sidebar_show_menu(handle, $0.baseAddress, $0.count, x, y, atSelection)
+      native.withUnsafeBufferPointer { entries in
+        if let row {
+          row.withCString { row in
+            polyvibe_sidebar_show_menu(handle, entries.baseAddress, entries.count, x, y, row)
+          }
+        } else {
+          polyvibe_sidebar_show_menu(handle, entries.baseAddress, entries.count, x, y, nil)
+        }
       }
     }
 

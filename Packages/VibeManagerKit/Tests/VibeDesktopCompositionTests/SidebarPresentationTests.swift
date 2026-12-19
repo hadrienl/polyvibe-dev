@@ -172,6 +172,41 @@ struct SidebarPresentationTests {
     await environment.shutdown(keepingAgentsRunning: false)
   }
 
+  @Test(
+    "A group's name refused is told by its field, and forgotten once one is written",
+    .timeLimit(.minutes(2)))
+  func groupRenameRefused() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 6)
+    defer { cleanUp() }
+    let model = environment.appModel
+    sidebar.perform(.toggleGrouping, on: [])
+    let header = try #require(sidebar.lines.first { !$0.isSelectable })
+    // A document that cannot be read is never written over: the name is refused.
+    let folders = environment.dataDirectory.appendingPathComponent("folders.json")
+    try Data("{".utf8).write(to: folders)
+
+    sidebar.perform(.renameGroup, on: [header.id])
+    let target = try #require(sidebar.rename?.target)
+    #expect(await sidebar.commitRename("Refusé") != nil)
+    #expect(sidebar.rename?.target == target, "The field stays open on the name refused.")
+    #expect(sidebar.notice == nil, "The field tells it, not a second message.")
+
+    try FileManager.default.removeItem(at: folders)
+    #expect(await sidebar.commitRename("Accepté") == nil)
+    #expect(sidebar.rename == nil)
+    #expect(await eventually { model.groups.contains { $0.title == "Accepté" } })
+
+    // Given back its folder's name from its menu, refused: told until dismissed.
+    try Data("{".utf8).write(to: folders)
+    sidebar.perform(.useFolderName, on: [header.id])
+    #expect(await eventually { sidebar.notice != nil })
+    #expect(sidebar.notice?.message.isEmpty == false)
+    sidebar.dismissNotice()
+    #expect(sidebar.notice == nil)
+    try FileManager.default.removeItem(at: folders)
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
   @Test("Several sessions selected: the commands on all of them", .timeLimit(.minutes(2)))
   func selection() async throws {
     let (environment, sidebar, cleanUp) = try await Self.environment(count: 4)

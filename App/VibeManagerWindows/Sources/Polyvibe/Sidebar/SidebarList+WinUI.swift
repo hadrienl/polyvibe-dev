@@ -30,6 +30,9 @@
     private weak var driver: SidebarListDriver?
     private var rows: [String: Row] = [:]
     private var tokens: [String] = []
+    /// The lines selected, as the model last had them: the list scrolls to them when they change,
+    /// not when a move put them back after their rows were spliced.
+    private var selection: Set<String> = []
     /// The list is being changed from the model: what it says of it is not the user's.
     private var applying = false
     /// When a key went down last: a selection that follows it closely came from the keyboard.
@@ -49,7 +52,8 @@
           if let key = Self.listKey(args.key) {
             args.handled = true
             self.driver?.key(key)
-          } else {
+          } else if !Self.isModifier(args.key) {
+            // Ctrl and Shift, held for a click, do not make it the keyboard's.
             self.lastKey = Date()
           }
         }
@@ -67,6 +71,16 @@
       case .pageUp where control && shift && !alt: return .moveUp
       case .pageDown where control && shift && !alt: return .moveDown
       default: return nil
+      }
+    }
+
+    private static func isModifier(_ key: UWP.VirtualKey) -> Bool {
+      switch key {
+      case .shift, .control, .menu, .leftShift, .rightShift, .leftControl, .rightControl,
+        .leftMenu, .rightMenu, .leftWindows, .rightWindows:
+        return true
+      default:
+        return false
       }
     }
 
@@ -98,6 +112,10 @@
       applying = true
       defer { applying = false }
       guard let items = list.items else { return }
+      // A row taken out loses the focus with it: the one that had it, moved, gets it back.
+      let focused = tokens[prefix..<(prefix + removed)].first { token in
+        rows[token].map { $0.item.focusState != .unfocused } ?? false
+      }
       for _ in 0..<removed { items.removeAt(UInt32(prefix)) }
       for (offset, token) in added.enumerated() {
         let row = rows[token] ?? makeRow(token)
@@ -105,9 +123,14 @@
         items.insertAt(UInt32(prefix + offset), row.item)
       }
       tokens = next
+      if let focused, next.contains(focused), let item = rows[focused]?.item {
+        _ = try? item.focus(.keyboard)
+      }
     }
 
     func setSelection(_ wanted: Set<String>) {
+      let changed = wanted != selection
+      selection = wanted
       let positions = tokens.indices.filter { wanted.contains(tokens[$0]) }
       guard positions != selectedPositions() else { return }
       applying = true
@@ -127,7 +150,7 @@
         }
         previous = position
       }
-      if let first = positions.first, let item = rows[tokens[first]]?.item {
+      if changed, let first = positions.first, let item = rows[tokens[first]]?.item {
         try? list.scrollIntoView(item)
       }
     }
@@ -157,9 +180,8 @@
       switch place {
       case .point(let x, let y):
         try? flyout.showAt(list, WindowsFoundation.Point(x: Float(x), y: Float(y)))
-      case .selection:
-        let target: WinUI.UIElement =
-          selectedPositions().first.flatMap { rows[tokens[$0]]?.item } ?? list
+      case .row(let token):
+        let target: WinUI.UIElement = rows[token]?.item ?? list
         try? flyout.showAt(target, WindowsFoundation.Point(x: 16, y: 16))
       }
     }
@@ -212,6 +234,7 @@
       guard !applying else { return }
       let byKeyboard = Date().timeIntervalSince(lastKey) < 0.5
       let selected = selectedPositions().map { tokens[$0] }
+      selection = Set(selected)
       driver?.userSelected(selected, byKeyboard: byKeyboard)
     }
 
@@ -253,12 +276,10 @@
           guard let self, let args else { return }
           args.handled = true
           var point = WindowsFoundation.Point()
-          // False for Shift+F10 and the menu key: the menu goes to the selection.
+          // False for Shift+F10 and the menu key: the menu goes under the row.
           let byPointer = (try? args.tryGetPosition(self.list, &point)) == true
-          let isSelected = self.selectedPositions().contains { self.tokens[$0] == token }
           self.driver?.menuRequested(
-            on: !byPointer && isSelected ? nil : token,
-            at: byPointer ? .point(Double(point.x), Double(point.y)) : .selection)
+            on: token, at: byPointer ? (Double(point.x), Double(point.y)) : nil)
         }
       }
       row.item.tapped.addHandler { [weak self] _, _ in
@@ -292,13 +313,15 @@
         row.badge.visibility = .visible
         row.badge.background = WinUI.SolidColorBrush(Self.color(line.colorHex))
         row.badgeText.text = line.monogram
+        row.badgeText.foreground = WinUI.SolidColorBrush(
+          UWP.Color(a: 255, r: 255, g: 255, b: 255))
         row.title.fontWeight = UWP.FontWeight(weight: 400)
         row.title.opacity = 1
       case .group:
         row.badge.visibility = .visible
         row.badge.background = nil
         row.badgeText.text = line.isExpanded ? "▾" : "▸"
-        row.badgeText.foreground = nil
+        Self.setForeground(row.badgeText, nil)
         row.title.fontWeight = UWP.FontWeight(weight: 600)
         row.title.opacity = 1
       case .fold:
@@ -310,9 +333,19 @@
       Self.set(row.detail, line.detail)
       Self.set(row.status, line.status)
       Self.set(row.trailing, line.trailing)
-      row.status.foreground = Self.toneBrush(line.tone)
+      Self.setForeground(row.status, Self.toneBrush(line.tone))
       // What waits for the user is set apart by more than its colour.
       row.status.fontWeight = UWP.FontWeight(weight: line.needsAttention ? 600 : 400)
+    }
+
+    /// A brush, or the theme's text: a foreground set to nil paints nothing in XAML, it does not
+    /// fall back to the theme's.
+    private static func setForeground(_ block: WinUI.TextBlock, _ brush: WinUI.Brush?) {
+      if let brush {
+        block.foreground = brush
+      } else {
+        try? block.clearValue(WinUI.TextBlock.foregroundProperty)
+      }
     }
 
     private static func set(_ block: WinUI.TextBlock, _ text: String) {

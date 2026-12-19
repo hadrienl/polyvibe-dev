@@ -13,6 +13,7 @@
     var emptyState: SidebarEmptyState?
     var rename: SidebarRename?
     var question: SidebarQuestion?
+    var notice: SidebarNotice?
     var hasArchived: Bool
 
     @MainActor
@@ -24,6 +25,7 @@
       emptyState = sidebar.emptyState
       rename = sidebar.rename
       question = sidebar.question
+      notice = sidebar.notice
       hasArchived = !sidebar.model.archivedSessions.isEmpty
     }
   }
@@ -38,11 +40,18 @@
     @State var showsArchived = false
     /// The name being typed, for the line it was started on.
     @State var draft: Draft?
-    @State var renameIssue: String?
+    /// Why the name typed was refused, for the line it was typed for: another line renamed
+    /// starts without it.
+    @State var renameIssue: RenameIssue?
     /// Changed to draw the tabs again when a click turned the selected one off.
     @State var tabsGeneration = 0
 
     struct Draft: Equatable {
+      var target: SidebarRename.Target
+      var text: String
+    }
+
+    struct RenameIssue: Equatable {
       var target: SidebarRename.Target
       var text: String
     }
@@ -102,6 +111,10 @@
           Button(title) { sidebar.answer(.cancel) }
         }
       }
+      // After the question, never with it: WinUI shows one dialog at a time.
+      .alert(noticeTitle(shown.notice), isPresented: noticeBinding(shown)) {
+        Button(shown.notice?.dismissTitle ?? "") { sidebar.dismissNotice() }
+      }
     }
 
     // MARK: - The columns
@@ -153,8 +166,8 @@
             sidebar.cancelRename()
           }
         }
-        if let renameIssue {
-          Text(renameIssue).font(.caption).foregroundColor(.red)
+        if let renameIssue, renameIssue.target == rename.target {
+          Text(renameIssue.text).font(.caption).foregroundColor(.red)
         }
       }
     }
@@ -162,15 +175,19 @@
     private func renameBinding(_ rename: SidebarRename) -> Binding<String> {
       Binding(
         get: { draft?.target == rename.target ? draft?.text ?? rename.name : rename.name },
-        set: { draft = Draft(target: rename.target, text: $0) })
+        set: {
+          draft = Draft(target: rename.target, text: $0)
+          renameIssue = nil
+        })
     }
 
     private func commit(_ rename: SidebarRename) {
       let text = draft?.target == rename.target ? draft?.text ?? rename.name : rename.name
       let sidebar = sidebar
+      let target = rename.target
       Task { @MainActor in
         let issue = await sidebar.commitRename(text)
-        renameIssue = issue
+        renameIssue = issue.map { RenameIssue(target: target, text: $0) }
         if issue == nil { draft = nil }
       }
     }
@@ -228,6 +245,16 @@
     private func alertTitle(_ question: SidebarQuestion?) -> String {
       guard let question else { return "" }
       return question.message.isEmpty ? question.title : question.title + "\n\n" + question.message
+    }
+
+    private func noticeTitle(_ notice: SidebarNotice?) -> String {
+      guard let notice else { return "" }
+      return notice.message.isEmpty ? notice.title : notice.title + "\n\n" + notice.message
+    }
+
+    private func noticeBinding(_ chrome: SidebarChrome) -> Binding<Bool> {
+      // Closed by its button, which dismisses it.
+      Binding(get: { chrome.notice != nil && chrome.question == nil }, set: { _ in })
     }
 
     private func questionBinding(_ question: SidebarQuestion?) -> Binding<Bool> {

@@ -21,8 +21,8 @@
   enum SidebarMenuPlace {
     /// In the list's coordinates.
     case point(Double, Double)
-    /// At the first line selected: the keyboard's menu.
-    case selection
+    /// Under a row: the keyboard's menu, at the row that has the focus.
+    case row(String)
   }
 
   /// A context menu flattened for a native one: a submenu's entries between its start and its end.
@@ -241,13 +241,23 @@
       order.filter(selection.contains).compactMap(SidebarLineID.init(token:))
     }
 
-    /// A right click on `token`, or the keyboard's menu on the selection (`token` nil). A right
-    /// click outside the selection selects the line first, as Windows and GNOME do.
-    func menuRequested(on token: String?, at place: SidebarMenuPlace) {
+    /// A right click at `point` on `token`, or the keyboard's menu (`point` nil) on the row that
+    /// has the focus, `token`, nil when none has it. A row outside the selection has its own menu,
+    /// a session's selecting it first, as Windows and GNOME do; a row of the selection, the
+    /// selection's.
+    func menuRequested(on token: String?, at point: (x: Double, y: Double)?) {
       var lines = selectedLines
       if let token, let line = SidebarLineID(token: token), !selection.contains(token) {
         lines = [line]
-        if line.sessionID != nil { userSelected([token], byKeyboard: false) }
+        if line.sessionID != nil { userSelected([token], byKeyboard: point == nil) }
+      }
+      let place: SidebarMenuPlace
+      if let point {
+        place = .point(point.x, point.y)
+      } else if let row = token ?? order.first(where: selection.contains) {
+        place = .row(row)
+      } else {
+        return
       }
       let items = presentation.menu(for: lines)
       guard !items.isEmpty, let native else { return }

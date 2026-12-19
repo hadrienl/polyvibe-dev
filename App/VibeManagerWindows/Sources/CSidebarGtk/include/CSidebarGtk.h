@@ -53,8 +53,9 @@ typedef struct PolyvibeSidebarCallbacks {
                             int by_keyboard);
   /// Return, a double click, or a click on a header or a fold.
   void (*activated)(void *context, const char *token);
-  /// A right click, Shift+F10 or the menu key, on `token` (NULL: on the selection).
-  void (*menu_requested)(void *context, const char *token, double x, double y);
+  /// A right click at (x, y) on `token`; or Shift+F10 or the menu key (`by_keyboard`), on the
+  /// row that has the focus (NULL: none has it).
+  void (*menu_requested)(void *context, const char *token, double x, double y, int by_keyboard);
   /// One of `POLYVIBE_SIDEBAR_KEY_…`.
   void (*key)(void *context, int key);
   /// The entry of the menu shown last that was chosen.
@@ -79,8 +80,8 @@ void polyvibe_sidebar_set_tokens(void *sidebar, const char *const *tokens, size_
 /// The lines selected, as the model has them; scrolled to when they change.
 void polyvibe_sidebar_set_selection(void *sidebar, const char *const *tokens, size_t count);
 
-/// A menu at (x, y) in the list's coordinates; at the first line selected when `at_selection`.
+/// A menu at (x, y) in the list's coordinates; under the row of `at_row` when it is not NULL.
 void polyvibe_sidebar_show_menu(void *sidebar, const PolyvibeMenuEntry *entries, size_t count,
-                                double x, double y, int at_selection);
+                                double x, double y, const char *at_row);
 
 #endif

@@ -26,6 +26,14 @@ enum SidebarWording {
     String(localized: "Name", bundle: .module)
   }
 
+  static var ok: String {
+    String(localized: "OK", bundle: .module)
+  }
+
+  static var groupNotRenamed: String {
+    String(localized: "The group could not be renamed.", bundle: .module)
+  }
+
   static var useFolderName: String {
     String(localized: "Use Folder Name", bundle: .module)
   }
