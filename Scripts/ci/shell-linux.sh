@@ -169,8 +169,10 @@ if launch running; then
   # the next time. The window read a run's code with the keymap of the one before (Ctrl+1 taken
   # for Ctrl+2, Up for Down). Every run here names the same keys, in the same order, released
   # first — a release of a key not held does nothing —, so that every keymap is the same one.
+  # Escape first: the first code is the kernel's Escape (KEY_ESC), which a key of another name
+  # given it did not reach the window as (Ctrl+1 did nothing there); 1 and 2 then have theirs.
   keys() {
-    WAYLAND_DISPLAY="$socket" wtype -p 1 -p 2 -p Down -p Up -p F10 -p Escape "$@"
+    WAYLAND_DISPLAY="$socket" wtype -p Escape -p 1 -p 2 -p Down -p Up -p F10 "$@"
   }
   # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
   # runner that stalls makes it slower, not wrong. Each one moves the selection, so that none is
