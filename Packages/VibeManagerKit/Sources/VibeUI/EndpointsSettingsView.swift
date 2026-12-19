@@ -23,7 +23,7 @@ struct EndpointsSettingsView: View {
   @State private var secretError: String?
   @State private var newModelID = ""
   @State private var modelPage = 0
-  @State private var isDiscovering = false
+  @State private var discoveryRequest: UUID?
   @State private var discoveryError: EndpointDiscoveryError?
   @State private var testedModel: String?
   @State private var isTesting = false
@@ -41,6 +41,7 @@ struct EndpointsSettingsView: View {
   }
 
   private var isNew: Bool { endpointID == nil }
+  private var isDiscovering: Bool { discoveryRequest != nil }
 
   var body: some View {
     Form {
@@ -389,65 +390,15 @@ struct EndpointsSettingsView: View {
           }
           .disabled(page + 1 == pageCount)
         }
+        .buttonStyle(.borderless)
       }
-      ForEach(Array(binding.models[range])) { $item in
-        VStack(alignment: .leading, spacing: 4) {
-          HStack {
-            Text(verbatim: item.id)
-              .font(.body.monospaced())
-              .foregroundStyle(item.supportsTools ? .primary : .secondary)
-              .textSelection(.enabled)
-            Spacer()
-            Button {
-              self.draft?.models.removeAll { $0.id == item.id }
-              modelPage =
-                Self.modelPageRange(page: page, count: self.draft?.models.count ?? 0)
-                .lowerBound / Self.modelPageSize
-            } label: {
-              Image(systemName: "minus.circle")
-            }
-            .buttonStyle(.borderless)
-            .instantTooltip(Text("Remove the model", bundle: .module))
-          }
-          HStack(spacing: 14) {
-            Toggle(isOn: $item.supportsTools) {
-              Text("Tools", bundle: .module)
-            }
-            Toggle(isOn: $item.supportsVision) {
-              Text("Vision", bundle: .module)
-            }
-            Toggle(isOn: $item.supportsReasoning) {
-              Text("Reasoning", bundle: .module)
-            }
-            Spacer()
-            TextField(
-              value: $item.contextWindow, format: .number,
-              prompt: Text("Context", bundle: .module)
-            ) {
-              Text("Context", bundle: .module, comment: "A model's context window, in tokens.")
-            }
-            .labelsHidden()
-            .frame(width: 90)
-            .multilineTextAlignment(.trailing)
-            .instantTooltip(Text("The context window, in tokens.", bundle: .module))
-          }
-          .toggleStyle(.checkbox)
-          .font(.callout)
-          if !item.supportsTools {
-            Text("Cannot call tools: not offered for sessions.", bundle: .module)
-              .font(.caption)
-              .foregroundStyle(.secondary)
-          } else if item.hasShortContext {
-            Text(
-              "Short for an agent: the harness's prompt and tools already take much of it. Give the model at least \(EndpointModel.minimumAgentContext) tokens on its server.",
-              bundle: .module
-            )
-            .font(.caption)
-            .foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true)
-          }
+      ForEach(binding.wrappedValue.models[range]) { item in
+        modelRow(Self.modelBinding(binding.models, item: item)) {
+          self.draft?.models.removeAll { $0.id == item.id }
+          modelPage =
+            Self.modelPageRange(page: page, count: self.draft?.models.count ?? 0)
+            .lowerBound / Self.modelPageSize
         }
-        .padding(.vertical, 2)
       }
       HStack {
         TextField(text: $newModelID, prompt: Text(verbatim: "qwen3-coder:30b")) {
@@ -485,6 +436,80 @@ struct EndpointsSettingsView: View {
         .disabled(isDiscovering)
       }
     }
+  }
+
+  /// Keep an editable row tied to its identifier even while SwiftUI removes or moves it.
+  static func modelBinding(_ models: Binding<[EndpointModel]>, item: EndpointModel)
+    -> Binding<EndpointModel>
+  {
+    Binding(
+      get: { models.wrappedValue.first { $0.id == item.id } ?? item },
+      set: { updated in
+        guard let index = models.wrappedValue.firstIndex(where: { $0.id == item.id }) else {
+          return
+        }
+        models.wrappedValue[index] = updated
+      })
+  }
+
+  private func modelRow(_ binding: Binding<EndpointModel>, remove: @escaping () -> Void)
+    -> some View
+  {
+    let item = binding.wrappedValue
+    return VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Text(verbatim: item.id)
+          .font(.body.monospaced())
+          .foregroundStyle(item.supportsTools ? .primary : .secondary)
+          .textSelection(.enabled)
+        Spacer()
+        Button {
+          remove()
+        } label: {
+          Image(systemName: "minus.circle")
+        }
+        .buttonStyle(.borderless)
+        .instantTooltip(Text("Remove the model", bundle: .module))
+      }
+      HStack(spacing: 14) {
+        Toggle(isOn: binding.supportsTools) {
+          Text("Tools", bundle: .module)
+        }
+        Toggle(isOn: binding.supportsVision) {
+          Text("Vision", bundle: .module)
+        }
+        Toggle(isOn: binding.supportsReasoning) {
+          Text("Reasoning", bundle: .module)
+        }
+        Spacer()
+        TextField(
+          value: binding.contextWindow, format: .number,
+          prompt: Text("Context", bundle: .module)
+        ) {
+          Text("Context", bundle: .module, comment: "A model's context window, in tokens.")
+        }
+        .labelsHidden()
+        .frame(width: 90)
+        .multilineTextAlignment(.trailing)
+        .instantTooltip(Text("The context window, in tokens.", bundle: .module))
+      }
+      .toggleStyle(.checkbox)
+      .font(.callout)
+      if !item.supportsTools {
+        Text("Cannot call tools: not offered for sessions.", bundle: .module)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      } else if item.hasShortContext {
+        Text(
+          "Short for an agent: the harness's prompt and tools already take much of it. Give the model at least \(EndpointModel.minimumAgentContext) tokens on its server.",
+          bundle: .module
+        )
+        .font(.caption)
+        .foregroundStyle(.orange)
+        .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .padding(.vertical, 2)
   }
 
   private func advanced(_ binding: Binding<Endpoint>) -> some View {
@@ -693,6 +718,9 @@ struct EndpointsSettingsView: View {
 
   private func revert() {
     draft = model.endpoints.first { $0.id == draft?.id }
+    modelPage = 0
+    discoveryRequest = nil
+    discoveryError = nil
     typedSecret = ""
     secretError = nil
   }
@@ -727,6 +755,7 @@ struct EndpointsSettingsView: View {
     self.preset = preset
     draft = endpoint
     modelPage = 0
+    discoveryRequest = nil
     typedSecret = ""
     report = nil
     discoveryError = nil
@@ -781,14 +810,17 @@ struct EndpointsSettingsView: View {
   }
 
   private func discover() async {
-    guard let endpoint = draft else { return }
-    isDiscovering = true
-    defer { isDiscovering = false }
-    switch await model.discoverModels(for: endpoint, typedSecret: typedSecret) {
+    guard let endpoint = draft, !isDiscovering else { return }
+    let request = UUID()
+    discoveryRequest = request
+    let result = await model.discoverModels(for: endpoint, typedSecret: typedSecret)
+    guard discoveryRequest == request else { return }
+    discoveryRequest = nil
+    guard draft?.id == endpoint.id else { return }
+    switch result {
     case .success(let found):
       discoveryError = nil
       // What the user already set on a model is kept; new ones are added after.
-      guard draft?.id == endpoint.id else { return }
       var models = draft?.models ?? []
       var existing = Set(models.map(\.id))
       for item in found where existing.insert(item.id).inserted {
