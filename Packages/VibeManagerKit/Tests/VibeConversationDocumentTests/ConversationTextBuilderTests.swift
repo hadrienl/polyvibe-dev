@@ -61,7 +61,7 @@ struct ConversationTextBuilderTests {
     let code = block.paragraphs.filter { $0.style.background == .code }
     #expect(code.map(\.text) == ["let a = 1", "let b = 2"])
     #expect(code[0].spans.first?.style.color == .keyword)
-    #expect(code[0].spans.allSatisfy(\.style.isMonospaced))
+    #expect(code[0].spans.allSatisfy { $0.style.isMonospaced })
     #expect(lines.contains("Name      │ Size"))
     #expect(lines.contains("long name │ 1   "))
     let link = block.paragraphs.flatMap(\.spans).first { $0.text == "the docs" }
