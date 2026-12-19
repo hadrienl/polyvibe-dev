@@ -33,7 +33,7 @@
     static let shared = Shell()
 
     let environment: DesktopEnvironment
-    /// The sessions of the sidebar, those not archived, as the Mac's sidebar opens on them.
+    /// The sessions of the sidebar: the rows the Mac's sidebar draws, in its order.
     let sessions: ModelMirror<[ShellSessionRow]>
     let selection: ModelMirror<SessionID?>
     /// The session selected, as the detail shows it.
@@ -74,11 +74,12 @@
       WindowPlacement.defaultSize(restoring: restoredFrame) ?? (1_180, 760)
     }
 
-    /// What the sidebar lists: the sessions not archived, as the Mac's sidebar opens on them. Read
-    /// by its mirror, and by the report straight from the model — the mirror catches up on the
-    /// next turn of the main actor.
+    /// What the sidebar lists: the rows the Mac's sidebar draws (`displayedSessions`) — the column
+    /// on screen, in its order, a folded group's sessions left out —, which Ctrl+1…9 number and
+    /// the next and previous sessions walk. Read by its mirror, and by the report straight from
+    /// the model — the mirror catches up on the next turn of the main actor.
     private static func sidebarRows(of model: AppModel) -> [ShellSessionRow] {
-      model.sessions.filter { $0.status != .archived }.map(ShellSessionRow.init)
+      model.displayedSessions.map(ShellSessionRow.init)
     }
 
     /// Loads the sessions, once the window is there.

@@ -164,32 +164,36 @@ if launch running; then
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v[int(sys.argv[3])] if len(sys.argv) > 3 else v)' \
       "$output/report-running.json" "$@"
   }
+  # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
+  # runner that stalls makes it slower, not wrong.
   shortcut() {
+    local expected=$1 selected=""
+    shift
     WAYLAND_DISPLAY="$socket" wtype "$@"
-    sleep 0.8
-    report_field selected
+    for _ in $(seq 1 100); do
+      selected=$(report_field selected 2>/dev/null)
+      [[ "$selected" == "$expected" ]] && break
+      sleep 0.1
+    done
+    echo "$selected"
   }
+  # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
   shown_first=$(report_field sessions 0)
   shown_second=$(report_field sessions 1 2>/dev/null)
-  second=$(shortcut -M ctrl -k 2 -m ctrl)
-  first=$(shortcut -M ctrl -k 1 -m ctrl)
-  next=$(shortcut -M alt -M shift -k Down -m shift -m alt)
-  previous=$(shortcut -M alt -M shift -k Up -m shift -m alt)
+  second=$(shortcut "$shown_second" -M ctrl -k 2 -m ctrl)
+  first=$(shortcut "$shown_first" -M ctrl -k 1 -m ctrl)
+  next=$(shortcut "$shown_second" -M alt -M shift -k Down -m shift -m alt)
+  previous=$(shortcut "$shown_first" -M alt -M shift -k Up -m shift -m alt)
   echo "Shown: $shown_first, $shown_second; Ctrl+2: $second; Ctrl+1: $first;" \
     "Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
   expect() {
     if [[ "$2" == "$3" && -n "$2" ]]; then echo "OK: $1"; else echo "FAILED: $1"; status=1; fi
   }
   expect "two sessions are shown" "$([[ -n "$shown_second" ]] && echo yes)" yes
-  # In the sidebar's order, which the report does not give: Ctrl+1 and Ctrl+2 each select one of
-  # the two, not the same; the next after the first is the second, and back.
-  each=no
-  if [[ -n "$first" && -n "$second" && "$first" != "$second" ]] &&
-    [[ "$first" == "$shown_first" || "$first" == "$shown_second" ]] &&
-    [[ "$second" == "$shown_first" || "$second" == "$shown_second" ]]; then each=yes; fi
-  expect "Ctrl+2 and Ctrl+1 select each of the two sessions" "$each" yes
-  expect "Alt+Shift+Down selects the next" "$next" "$second"
-  expect "Alt+Shift+Up selects the previous" "$previous" "$first"
+  expect "Ctrl+2 selects the second session shown" "$second" "$shown_second"
+  expect "Ctrl+1 selects the first session shown" "$first" "$shown_first"
+  expect "Alt+Shift+Down selects the next" "$next" "$shown_second"
+  expect "Alt+Shift+Up selects the previous" "$previous" "$shown_first"
   WAYLAND_DISPLAY="$socket" wtype -k F10
   sleep 1
   WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."

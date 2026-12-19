@@ -1809,7 +1809,9 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   launch must open it where and as large as it was left (Linux: as large), and read back the
   selection the first process kept; each close must have stopped the models before the process
   ended. `POLYVIBE_SHELL_REPORT` has the application write what it showed for those checks — the
-  sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
+  sessions the sidebar lists, in its order, not the model's — and nothing without it. The sidebar
+  draws the Mac's rows (`displayedSessions`: the column on screen, in its order), the ones its
+  shortcuts number and walk. The fixture has one
   session not archived, so no other can be picked on screen: that a selection changed just before
   the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.
 - **One application per data folder:** the Mac's lock (`ApplicationInstanceLock`, #436), taken by
