@@ -10,8 +10,11 @@ public struct ConversationTextChange: Equatable, Sendable {
     case end
     /// Blocks were added at the start only: the view keeps the text read where it was.
     case start
-    /// Anything else: a block folded or unfolded, or another conversation.
+    /// Anything else: a block folded or unfolded, a setting that folds blocks.
     case middle
+    /// Another conversation shown, or the first: whatever the view showed and wherever its reader
+    /// was, it opens on the end of the new one.
+    case replaced
   }
 
   /// The blocks of the old page replaced, by index.

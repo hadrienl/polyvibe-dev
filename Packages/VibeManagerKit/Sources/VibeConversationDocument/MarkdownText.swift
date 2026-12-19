@@ -130,7 +130,7 @@ struct MarkdownText {
     var lines: [[ConversationSpan]] = [[]]
     var kinds: [SyntaxHighlighter.Kind] = [.plain]
     for segment in SyntaxHighlighter.segments(of: code, language: language) {
-      let pieces = segment.text.split(separator: "\n", omittingEmptySubsequences: false)
+      let pieces = segment.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
       for (index, piece) in pieces.enumerated() {
         if index > 0 {
           lines.append([])

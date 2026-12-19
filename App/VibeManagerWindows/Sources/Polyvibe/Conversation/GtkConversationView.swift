@@ -79,14 +79,15 @@
 
     func apply(_ change: ConversationTextChange) {
       let wasAtEnd = isAtEnd
-      // The first line shown, which stays where it is when blocks come in above it.
-      let anchor = wasAtEnd ? nil : topMark()
+      // The line at the top, kept there when blocks above it or around it are written again. Not
+      // for a change at the end: GTK keeps the text above as it is, and the reader with it.
+      let anchor =
+        change.kind == .start || (change.kind == .middle && !wasAtEnd) ? topAnchor() : nil
       replace(change.range, with: change.blocks)
-      if wasAtEnd, change.kind != .start {
+      if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
         gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
       } else if let anchor {
-        gtk_text_view_scroll_to_mark(view, anchor, 0, 1, 0, 0)
-        gtk_text_buffer_delete_mark(buffer, anchor)
+        scroll(to: anchor.moved(by: change, lengths: lengths))
       }
       if change.kind == .start {
         // Let the view settle on the anchor before a new top is taken as a new request.
@@ -100,12 +101,10 @@
       self.isDark = isDark
       let shown = blocks
       guard !shown.isEmpty else { return }
-      let anchor = isAtEnd ? nil : topMark()
+      let anchor = isAtEnd ? nil : topAnchor()
       replace(0..<shown.count, with: shown)
-      if let anchor {
-        gtk_text_view_scroll_to_mark(view, anchor, 0, 1, 0, 0)
-        gtk_text_buffer_delete_mark(buffer, anchor)
-      }
+      // The same blocks, of the same lengths: the line at the top is where it was.
+      if let anchor { scroll(to: anchor) }
     }
 
     /// `Swift.Range`: the Gtk module's own `Range` (GtkRange, a widget) hides the standard one.
@@ -214,16 +213,30 @@
       return value + page >= upper - 8
     }
 
-    /// A mark on the first line shown, which text written before it pushes down with it.
-    private func topMark() -> UnsafeMutablePointer<GtkTextMark>? {
+    /// The line shown at the top — the line as laid out, not its whole paragraph — as its block
+    /// and its offset in it: a mark would fall to the start of a block written again.
+    private func topAnchor() -> ConversationAnchor? {
       var visible = GdkRectangle()
       gtk_text_view_get_visible_rect(view, &visible)
       var iter = GtkTextIter()
       guard gtk_text_view_get_iter_at_location(view, &iter, visible.x, visible.y) != 0 else {
         return nil
       }
-      gtk_text_iter_set_line_offset(&iter, 0)
-      return gtk_text_buffer_create_mark(buffer, nil, &iter, 0)
+      if gtk_text_view_starts_display_line(view, &iter) == 0 {
+        _ = gtk_text_view_backward_display_line_start(view, &iter)
+      }
+      return ConversationAnchor(offset: Int(gtk_text_iter_get_offset(&iter)), lengths: lengths)
+    }
+
+    /// Puts the line of `anchor` at the top, once GTK has laid it out.
+    private func scroll(to anchor: ConversationAnchor?) {
+      guard let anchor, anchor.block < lengths.count else { return }
+      let offset = lengths[..<anchor.block].reduce(0, +) + anchor.offset
+      var iter = GtkTextIter()
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
+      let mark = gtk_text_buffer_create_mark(buffer, nil, &iter, 1)
+      gtk_text_view_scroll_to_mark(view, mark, 0, 1, 0, 0)
+      gtk_text_buffer_delete_mark(buffer, mark)
     }
 
     // MARK: - Clicks

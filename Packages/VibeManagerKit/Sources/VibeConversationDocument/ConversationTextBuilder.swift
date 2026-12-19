@@ -253,7 +253,7 @@ public struct ConversationTextBuilder {
     -> [ConversationParagraph]
   {
     let role: ConversationTextRole = isError || output.isError ? .failure : .codeText
-    var paragraphs = output.text.split(separator: "\n", omittingEmptySubsequences: false).map {
+    var paragraphs = output.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map {
       line in
       ConversationParagraph(
         style: ConversationParagraphStyle(indent: indent, background: .code),

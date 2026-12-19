@@ -161,20 +161,67 @@ struct ConversationReaderTests {
     #expect(view.blocks[tool].paragraphs.contains { $0.text == "a" })
   }
 
-  @Test("Links open only web and mail addresses; files are revealed")
+  @Test("Links open only web and mail addresses; files are revealed, in the session's folder")
   func links() {
     let reader = ConversationReader()
     var opened: [URL] = []
     var revealed: [String] = []
     reader.openURL = { opened.append($0) }
     reader.reveal = { revealed.append($0) }
+    let drives = ConversationFileLink.usesDrivePaths
+    reader.show(nil, workingDirectory: drives ? #"C:\work"# : "/work")
 
     reader.perform(.open(URL(string: "https://example.com")!))
     reader.perform(.open(URL(string: "file:///etc/passwd")!))
-    reader.perform(.reveal("/tmp/App.swift"))
+    reader.perform(.reveal("Sources/App.swift:42"))
+    reader.perform(.reveal("x\" C:/evil.exe"))
 
     #expect(opened == [URL(string: "https://example.com")!])
-    #expect(revealed == ["/tmp/App.swift"])
+    #expect(revealed == [drives ? #"C:\work\Sources\App.swift"# : "/work/Sources/App.swift"])
+  }
+
+  @Test("Another conversation replaces the page: the view opens it on its end")
+  func replaced() {
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    reader.show(Self.model(Self.messages(3)))
+    reader.show(Self.model(Self.messages(5)))
+
+    #expect(view.changes.map(\.kind) == [.replaced, .replaced])
+    #expect(view.blocks == reader.shown)
+  }
+
+  @Test("The setting that unfolds edits writes the edits shown again")
+  func unfoldEditsSetting() async throws {
+    let edit = ToolCall(
+      callID: "t", kind: .edit, state: .succeeded,
+      parameters: [ToolParameter(.path, "/tmp/App.swift")],
+      changes: [
+        FileDiff(
+          path: "/tmp/App.swift", kind: .modified,
+          hunks: [
+            DiffHunk(
+              oldStart: 1, newStart: 1,
+              lines: [DiffLine(kind: .added, text: "c", oldNumber: nil, newNumber: 1)])
+          ])
+      ],
+      facts: ToolFacts(addedLines: 1, removedLines: 0))
+    let model = Self.model(
+      Self.messages(2) + [ConversationEntry(id: "t", content: .tool(edit))])
+    model.appearance.expandsEdits = false
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    reader.show(model)
+    let tool = try #require(view.blocks.firstIndex { $0.id == "t" })
+    let folded = view.blocks[tool].paragraphs.count
+
+    model.appearance.expandsEdits = true
+    await settle { view.blocks[tool].paragraphs.count != folded }
+
+    #expect(view.blocks[tool].paragraphs.count > folded)
+    #expect(view.changes.last?.range == tool..<(tool + 1))
   }
 
   @Test("The replacement between two pages keeps what they share at both ends")

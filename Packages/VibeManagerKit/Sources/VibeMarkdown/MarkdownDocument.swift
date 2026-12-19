@@ -287,6 +287,15 @@ public enum MarkdownDocument {
   /// Local Markdown targets are revealed in Finder, never launched by the URL handler.
   package static func localLink(_ destination: String?) -> URL? {
     guard var destination, !destination.isEmpty else { return nil }
+    #if os(Windows)
+      // `C:\…` or `C:/…` (#495): Foundation would read the drive as a URL's scheme.
+      if destination.range(of: #"^[A-Za-z]:[\\/]"#, options: .regularExpression) != nil {
+        guard PathInsertion.isWritablePath(destination),
+          !destination.contains(where: \.isNewline)
+        else { return nil }
+        return URL(fileURLWithPath: destination)
+      }
+    #endif
     // A root-relative filename with a line reference looks like a URL scheme to Foundation.
     // Restrict this disambiguation to filenames with an extension and numeric line/column suffixes.
     if destination.range(

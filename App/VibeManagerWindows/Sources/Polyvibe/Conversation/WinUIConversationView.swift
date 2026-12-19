@@ -56,7 +56,8 @@
       replace(change.range, with: change.blocks)
       updateHighlighters()
       try? block.updateLayout()
-      if wasAtEnd, change.kind != .start {
+      // Another conversation opens on its end, wherever the reader was in the one before.
+      if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
         _ = try? scrollViewer.changeView(nil, Double(Int32.max), nil, true)
       } else if change.kind == .start {
         // What was added above the reader moves what they read down by as much.

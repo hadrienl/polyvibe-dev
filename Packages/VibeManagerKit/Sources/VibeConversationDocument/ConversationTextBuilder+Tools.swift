@@ -425,7 +425,7 @@ extension ConversationTextBuilder {
 
   static func firstLine(of text: String) -> String {
     let line =
-      text.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
+      text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).first.map(String.init) ?? ""
     return line.trimmingCharacters(in: .whitespaces)
   }
 

@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import SwiftCrossUI
+  import VibeApplication
   import VibeConversationDocument
   import VibeDomain
   import VibePresentation
@@ -38,7 +39,7 @@
       native.reachedTop = { [weak reader] in reader?.showEarlier() }
       reader.view = native
       if !reader.shown.isEmpty {
-        native.apply(ConversationTextChange(range: 0..<0, blocks: reader.shown, kind: .end))
+        native.apply(ConversationTextChange(range: 0..<0, blocks: reader.shown, kind: .replaced))
       }
       return native
     }()
@@ -53,7 +54,9 @@
       guard session?.id != shownID || !hasShown else { return }
       hasShown = true
       shownID = session?.id
-      reader.show(session.map { workspace.show($0) })
+      reader.show(
+        session.map { workspace.show($0) },
+        workingDirectory: session.flatMap { RestartSession.workingDirectoryPath(of: $0) })
     }
 
     /// Opens a web or mail address in the default browser or mail application: the reader lets

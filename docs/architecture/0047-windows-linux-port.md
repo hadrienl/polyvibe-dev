@@ -1832,7 +1832,10 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   (`ConversationTextBuilder`). A span carries its action: fold or unfold (the model's own toggles,
   `setExpanded`, `setSubagentExpanded`, `setSubagentActivityExpanded`), open a web or mail address
   (`MarkdownDocument.safeLink` checked again before it leaves), show a file in the file manager,
-  show earlier messages. Colours are roles, resolved in `ConversationTheme.systemLight` or
+  show earlier messages. A file link is resolved as the Mac resolves it — the `:line:column`
+  after it left out, a relative path taken in the session's folder (`ConversationFileLink`) — and
+  refused when it holds a double quote, which would end Explorer's `/select,"…"` argument; on
+  Windows a drive path (`C:\…`) is a link too. Linux opens the file's folder only if it is one. Colours are roles, resolved in `ConversationTheme.systemLight` or
   `.systemDark` as the system is.
 - **One view per page, not one per message:** SwiftCrossUI lays out every view in Swift, and has
   no lazy stack (#491); a WinUI element costs (#763). The conversation is therefore one native
@@ -1845,9 +1848,13 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   `ModelMirror` does, and writes into the view itself.
 - **Only what changed:** each new page is compared with the one shown (`ConversationTextChange`,
   the blocks shared at both ends kept): a message being written rewrites its block alone, an answer
-  adds one at the end, a fold rewrites the block folded. A reader at the end stays there as the
-  conversation grows; one who scrolled up keeps the line they read when earlier messages come in
-  above it (a mark on GTK, the extent's growth on WinUI).
+  adds one at the end, a fold rewrites the block folded, a setting that unfolds failures or edits
+  rewrites what it unfolds. A reader at the end stays there as the conversation grows; another
+  session opens on its end, wherever the reader was in the one before. One who scrolled up keeps
+  the line they read when earlier messages come in above it, or a block around it is folded —
+  on GTK the line laid out at the top, kept as a block and an offset in it
+  (`ConversationAnchor`): a text mark would fall to the start of a block written again; on
+  WinUI, by the extent's growth.
 - **Linux:** styles are `GtkTextTag`s, one per combination used. GTK sets a tag's properties
   through variadic functions, which Swift cannot call: the small C target `CConversationText`
   makes them. Code and diffs take the desktop's monospaced family

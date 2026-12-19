@@ -35,8 +35,10 @@ public final class ConversationReader {
   public let pageSize: Int
   /// Opens an address in the default browser.
   public var openURL: (URL) -> Void = { _ in }
-  /// Shows a file in the file manager.
+  /// Shows a file in the file manager: an absolute path, checked by `ConversationFileLink`.
   public var reveal: (String) -> Void = { _ in }
+  /// The session's folder, in which a relative file link is resolved.
+  public private(set) var workingDirectory: String?
   /// Called once a change is written: the measures of the interface proof.
   public var onApply: ((ConversationTextChange, _ total: Int) -> Void)?
 
@@ -44,16 +46,25 @@ public final class ConversationReader {
   /// The page starts at the end of what is read until the first reading is done: the transcript
   /// arrives in pieces while it is read.
   private var isAnchoredAtEnd = true
-  private var cache:
-    [String: (block: ConversationBlock, revision: Int, text: ConversationTextBlock)] =
-      [:]
+  private var cache: [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =
+    [:]
+
+  /// What, besides a block, decides how it is written: the folds clicked, the settings that
+  /// unfold failures and edits, the request answered under a call.
+  private struct Context: Equatable {
+    var toggleRevision: Int
+    var appearance: ConversationAppearance
+    var request: ConversationRequest?
+  }
 
   public init(pageSize: Int = ConversationReader.defaultPageSize) {
     self.pageSize = pageSize
   }
 
-  /// Shows a conversation, or none: its last page, from its end.
-  public func show(_ model: ConversationModel?) {
+  /// Shows a conversation, or none: its last page, from its end. `workingDirectory`: the
+  /// session's folder, for its relative file links.
+  public func show(_ model: ConversationModel?, workingDirectory: String? = nil) {
+    self.workingDirectory = workingDirectory
     guard model !== self.model else { return }
     self.model?.setShown(false)
     self.model = model
@@ -61,7 +72,7 @@ public final class ConversationReader {
     cache = [:]
     firstShown = 0
     isAnchoredAtEnd = true
-    update(kind: nil)
+    update(kind: .replaced)
   }
 
   /// Shows a page of earlier blocks over those shown.
@@ -79,7 +90,11 @@ public final class ConversationReader {
       // Opens outside: only web and mail addresses, checked just above by
       // `MarkdownDocument.safeLink`, the same rule as `LinkRouting` on the Mac (#245).
       openURL(url)
-    case .reveal(let path): reveal(path)
+    case .reveal(let linked):
+      // An agent wrote the link: only an absolute path, without what would end Explorer's
+      // argument, is handed to the file manager.
+      guard let path = ConversationFileLink.path(linked, in: workingDirectory) else { return }
+      reveal(path)
     case .showEarlier: showEarlier()
     case .fold(let fold): self.fold(fold)
     }
@@ -163,9 +178,9 @@ public final class ConversationReader {
       // A conversation read again from its start may hold fewer blocks than before.
       firstShown = max(blocks.count - pageSize, 0)
     }
-    let revision = model.toggleRevision
-    // Read so that a change of the settings that fold blocks writes them again.
-    _ = model.appearance
+    // Read so that a fold, or a change of the settings that fold blocks, writes them again.
+    let context = Context(
+      toggleRevision: model.toggleRevision, appearance: model.appearance, request: model.request)
     let builder = ConversationTextBuilder(
       isExpanded: { model.isExpanded($0) },
       isToggled: { model.isExpanded(id: $0, default: $1) },
@@ -173,15 +188,16 @@ public final class ConversationReader {
       markdown: { MarkdownCache.shared.blocks(for: $0) })
     var page: [ConversationTextBlock] = []
     if firstShown > 0 { page.append(ConversationTextBuilder.earlierMessages(count: firstShown)) }
-    var kept: [String: (block: ConversationBlock, revision: Int, text: ConversationTextBlock)] = [:]
+    var kept: [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =
+      [:]
     for block in blocks[firstShown...] {
       let text: ConversationTextBlock
-      if let cached = cache[block.id], cached.revision == revision, cached.block == block {
+      if let cached = cache[block.id], cached.context == context, cached.block == block {
         text = cached.text
       } else {
         text = builder.block(block)
       }
-      kept[block.id] = (block, revision, text)
+      kept[block.id] = (block, context, text)
       page.append(text)
     }
     cache = kept
