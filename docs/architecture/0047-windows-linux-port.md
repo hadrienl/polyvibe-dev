@@ -1929,7 +1929,10 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   names (Ctrl, Shift), which German keyboards print Strg and Umschalt.
 - **The menu entry and the icon on Linux:** the package carries `com.hadrienl.VibeManager.desktop`
   — named after the application's identifier, as GNOME and KDE match a Wayland window's `app_id`
-  to an entry of that name, `StartupWMClass` saying the same for X11 —, the icon drawn from
+  to an entry of that name; `StartupWMClass` says it for X11, where GTK names the window's class
+  after the program's name, which SwiftCrossUI does not set (`g_set_prgname`): under X11, GNOME
+  matches the window by its application (`_GTK_APPLICATION_ID`), other desktops are unchecked —,
+  the icon drawn from
   `Design/AppIcon.svg` (the small drawing below 48 pixels) at each size of the hicolor theme and as
   a scalable one, and `install.sh`, which installs the three for the user (`~/.local/lib/polyvibe`,
   `~/.local/share/applications`, `~/.local/share/icons/hicolor`), the entry starting the program

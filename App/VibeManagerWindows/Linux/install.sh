@@ -14,6 +14,9 @@ icons="$data/icons/hicolor"
 
 refresh() {
   command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" || true
+  # Without gtk-update-icon-cache — often so on KDE — a cache another application left would hide
+  # the icons: GTK trusts it while the theme's folder is not newer than it.
+  [[ -d "$icons" ]] && touch "$icons"
   command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$icons" || true
 }
 
@@ -27,7 +30,12 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 mkdir -p "$program" "$(dirname "$entry")"
-cp "$source/Polyvibe" "$program/"
+# Copied beside, then put in place: the program running — the application, or the terminal host
+# that outlives it with the agents kept — keeps the file it started from, which cannot be written
+# over while it runs (`Text file busy`).
+cp "$source/Polyvibe" "$program/Polyvibe.new"
+chmod 755 "$program/Polyvibe.new"
+mv -f "$program/Polyvibe.new" "$program/Polyvibe"
 cp "$source"/*.json "$program/" 2>/dev/null || true
 find "$source" -maxdepth 1 -name '*.resources' -exec cp -R {} "$program/" \;
 for size in "$source"/icons/*; do
@@ -35,7 +43,19 @@ for size in "$source"/icons/*; do
   mkdir -p "$icons/$name/apps"
   cp "$size"/* "$icons/$name/apps/"
 done
-# The entry starts the program where it was installed, whatever the PATH.
-sed "s|^Exec=Polyvibe$|Exec=\"$program/Polyvibe\"|" "$source/com.hadrienl.VibeManager.desktop" >"$entry"
+# The entry starts the program where it was installed, whatever the PATH: its path quoted as the
+# Desktop Entry specification wants — `\`, `"`, `` ` `` and `$` escaped inside the quotes, `%`
+# doubled —, then `\` escaped again, as in any of the entry's strings.
+quoted=$program/Polyvibe
+quoted=${quoted//\\/\\\\}
+quoted=${quoted//\"/\\\"}
+quoted=${quoted//\`/\\\`}
+quoted=${quoted//\$/\\\$}
+quoted=${quoted//%/%%}
+quoted=${quoted//\\/\\\\}
+while IFS= read -r line || [[ -n "$line" ]]; do
+  if [[ "$line" == "Exec=Polyvibe" ]]; then line="Exec=\"$quoted\""; fi
+  printf '%s\n' "$line"
+done <"$source/com.hadrienl.VibeManager.desktop" >"$entry"
 refresh
 echo "Polyvibe installed: it is in the applications, under Development."

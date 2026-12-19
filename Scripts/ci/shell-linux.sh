@@ -265,7 +265,10 @@ package=$(dirname "$executable")
 if [[ -x "$package/install.sh" ]]; then
   echo "== installed"
   home=$(mktemp -d)
-  in_home() { env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u VIBE_DATA_DIRECTORY HOME="$home" "$@"; }
+  # An array, not a function: a function sent to the background runs in a shell of its own, whose
+  # pid `$!` would give, and `close` would look for its window; `env` becomes the program.
+  in_home=(env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u VIBE_DATA_DIRECTORY HOME="$home")
+  in_home() { "${in_home[@]}" "$@"; }
   in_home "$package/install.sh"
   entry="$home/.local/share/applications/com.hadrienl.VibeManager.desktop"
   installed="$home/.local/lib/polyvibe/Polyvibe"
@@ -282,7 +285,7 @@ if [[ -x "$package/install.sh" ]]; then
     echo "OK: the icon is in the hicolor theme"
   else echo "FAILED: the icon is in the hicolor theme"; status=1; fi
   report="$output/report-installed.json"
-  in_home POLYVIBE_SHELL_REPORT="$report" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
+  "${in_home[@]}" POLYVIBE_SHELL_REPORT="$report" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
     "$installed" >"$output/run-installed.log" 2>&1 &
   pid=$!
   app_id=""
@@ -306,7 +309,8 @@ print(window.get("app_id") or "" if window else "")')
   if [[ "$app_id" == com.hadrienl.VibeManager ]]; then
     echo "OK: the installed program's window is the entry's (app_id = StartupWMClass)"
   else echo "FAILED: the installed program's window is the entry's (app_id = StartupWMClass)"; status=1; fi
-  if kill -0 "$pid" 2>/dev/null; then close installed; else status=1; fi
+  if kill -0 "$pid" 2>/dev/null; then close installed
+  else echo "FAILED: the installed program still runs until its window is closed"; status=1; fi
   in_home "$package/install.sh" --uninstall
   if [[ ! -e "$entry" && ! -e "$installed" ]]; then echo "OK: --uninstall removes it"
   else echo "FAILED: --uninstall removes it"; status=1; fi
