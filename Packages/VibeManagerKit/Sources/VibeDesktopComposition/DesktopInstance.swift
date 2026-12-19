@@ -19,18 +19,26 @@ extension DesktopEnvironment {
   ) -> String {
     let location = dataLocation(environment: environment, defaultsSuite: nil)
     guard location.defaultsSuite != nil else { return applicationIdentifier }
-    // The folder as the lock sees it — a link followed —, so that two launches the lock takes for
+    // The folder as the lock sees it (`canonicalFolder`), so that two launches the lock takes for
     // one have one identifier; and the application's own folder, named, is the application's.
     var usual = environment
     usual["VIBE_DATA_DIRECTORY"] = nil
-    let folder = canonicalPath(location.folder)
-    guard folder != canonicalPath(dataLocation(environment: usual, defaultsSuite: nil).folder)
-    else { return applicationIdentifier }
+    let folder = canonicalFolder(location.folder).path
+    let usualFolder = canonicalFolder(dataLocation(environment: usual, defaultsSuite: nil).folder)
+    guard folder != usualFolder.path else { return applicationIdentifier }
     return applicationIdentifier + ".Isolated.d" + stableHash(folder)
   }
 
-  nonisolated private static func canonicalPath(_ folder: URL) -> String {
-    folder.resolvingSymlinksInPath().standardizedFileURL.path
+  /// One data folder, however it is named: a link followed and, on Windows, whose file systems
+  /// ignore it, the case — `C:\Data` and `c:\data` are one folder. The lock, the terminal host
+  /// and the identifier are all keyed on it: they never disagree on which launches share data.
+  nonisolated static func canonicalFolder(_ folder: URL) -> URL {
+    let resolved = folder.resolvingSymlinksInPath().standardizedFileURL
+    #if os(Windows)
+      return URL(fileURLWithPath: resolved.path.lowercased(), isDirectory: true)
+    #else
+      return resolved
+    #endif
   }
 
   /// Takes the lock of this process's data folder, or says which process holds it; `nil` when it
