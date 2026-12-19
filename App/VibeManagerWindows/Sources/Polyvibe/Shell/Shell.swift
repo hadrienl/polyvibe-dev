@@ -33,21 +33,25 @@
     static let shared = Shell()
 
     let environment: DesktopEnvironment
-    /// The sessions of the sidebar, those not archived, as the Mac's sidebar opens on them.
+    /// The sessions of the sidebar: the rows the Mac's sidebar draws, in its order.
     let sessions: ModelMirror<[ShellSessionRow]>
     let selection: ModelMirror<SessionID?>
     /// The session selected, as the detail shows it.
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
+    /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
+    let menus: ShellMenus
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
+    private var selectionReport: ModelWatch<[String]>?
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
 
     private init() {
-      let environment = DesktopEnvironment()
+      let hooks = ShellHooks.make()
+      let environment = DesktopEnvironment(hooks: hooks)
       self.environment = environment
       let model = environment.appModel
       sessions = ModelMirror { Self.sidebarRows(of: model) }
@@ -60,6 +64,8 @@
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
+      menus = ShellMenus(
+        menus: DesktopMenus(model: model, surfaces: .sessionList, openURL: hooks.openURL))
     }
 
     /// The size the window opens at: the one kept where the system lets an application choose it,
@@ -68,11 +74,12 @@
       WindowPlacement.defaultSize(restoring: restoredFrame) ?? (1_180, 760)
     }
 
-    /// What the sidebar lists: the sessions not archived, as the Mac's sidebar opens on them. Read
-    /// by its mirror, and by the report straight from the model — the mirror catches up on the
-    /// next turn of the main actor.
+    /// What the sidebar lists: the rows the Mac's sidebar draws (`displayedSessions`) — the column
+    /// on screen, in its order, a folded group's sessions left out —, which Ctrl+1…9 number and
+    /// the next and previous sessions walk. Read by its mirror, and by the report straight from
+    /// the model — the mirror catches up on the next turn of the main actor.
     private static func sidebarRows(of model: AppModel) -> [ShellSessionRow] {
-      model.sessions.filter { $0.status != .archived }.map(ShellSessionRow.init)
+      model.displayedSessions.map(ShellSessionRow.init)
     }
 
     /// Loads the sessions, once the window is there.
@@ -88,6 +95,12 @@
           shown: Self.sidebarRows(of: environment.appModel).map(\.id),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
+        if let report {
+          let model = environment.appModel
+          selectionReport = ModelWatch({
+            model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
+          }) { report.selected($0.first, status: $0.last) }
+        }
       }
     }
 
@@ -96,9 +109,18 @@
     func attach(window: NativeWindow) {
       guard self.window == nil else { return }
       self.window = window
+      #if os(Windows)
+        // The apartment WinUI runs in, for the interface proof (#756).
+        WinUIApartment.started()
+        report?.started(apartment: WinUIApartment.report["atWindow"] as? String)
+      #endif
       NativeHooks.decorate(window: window)
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
+      WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
+      #if os(Linux)
+        ShellMenusGtk.install(on: window, menus: menus)
+      #endif
     }
 
     /// The application's one window closing is the application quitting, as on Windows and GNOME:

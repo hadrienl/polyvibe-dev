@@ -3,7 +3,14 @@
 #   1. the sessions a Mac wrote (VibePersistenceTests' fixture) are shown; the window is moved and
 #      resized as a person would, then closed as the close button closes it (WM_CLOSE);
 #   2. launched again, the window opens at the place and size it was left at, and the selection
-#      the layout kept is read back by the new process.
+#      the layout kept is read back by the new process; WinUI runs in the main STA, and a UI
+#      Automation client reading the whole window leaves it alive (#756);
+#   3. launched a third time, on a derived copy that brings the archived session back, its menu
+#      bar's shortcuts are typed for real (Ctrl+2, Ctrl+1, Alt+Shift+Down, Alt+Shift+Up) and change
+#      the session selected; then, that window minimized, Polyvibe
+#      is launched a fourth time on the same data: that process leaves at once, and the window that
+#      was there comes back (#436); then a copy on another data folder opens its own window beside
+#      it, as on the Mac.
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-windows.ps1 -Executable <Polyvibe.exe> -Output <folder>
@@ -19,6 +26,12 @@ Add-Type -Namespace PolyvibeShell -Name Native -MemberDefinition @'
 public static extern bool MoveWindow(System.IntPtr window, int x, int y, int width, int height, bool repaint);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool GetWindowRect(System.IntPtr window, out RECT rectangle);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool ShowWindow(System.IntPtr window, int command);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool IsIconic(System.IntPtr window);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern System.IntPtr GetForegroundWindow();
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 '@
@@ -136,8 +149,22 @@ if ($process -and $first) {
   $opened = Get-Rectangle $process
   "Opened at: $($opened | ConvertTo-Json -Compress)"
   Save-Screenshot (Join-Path $Output 'screenshot-second.png')
+  # A UI Automation client walking the whole window from outside, as Narrator does (#756): in
+  # WinUI's multi-threaded apartment that killed the window a moment later.
+  $answer = Join-Path $Output 'uia-descendants.json'
+  $client = Start-Process -PassThru -WindowStyle Hidden `
+    -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'uia-client-windows.ps1'),
+      '-Request', 'descendants', '-ProcessId', $process.Id, '-Output', $answer)
+  if (-not $client.WaitForExit(90000)) { Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 5
+  $uia = if (Test-Path $answer) { Get-Content -Raw $answer | ConvertFrom-Json } else { $null }
+  "UI Automation: $($uia | ConvertTo-Json -Compress)"
+  Test-That 'a UI Automation client reads the whole window' { $uia.ok -and $uia.count -gt 0 }
+  Test-That 'the window survives the UI Automation client' { -not $process.HasExited }
   Close-Shell $process 'second'
   $second = Read-Report (Join-Path $Output 'report-second.json')
+  Test-That 'WinUI runs in the main single-threaded apartment (#756)' { $second.apartment -eq 'MainSTA' }
   Test-That 'closing it again stops the models again' { $second.shutDown -eq $true }
   Test-That 'the kept place is read back at the next launch' {
     ($second.restoredFrame | ConvertTo-Json -Compress) -eq ($first.savedFrame | ConvertTo-Json -Compress) }
@@ -147,6 +174,93 @@ if ($process -and $first) {
   Test-That 'the selection the layout kept is read back by the next process' {
     $second.storedSelectionAtLaunch -eq $first.selected }
   Test-That 'the same session is selected again' { $second.selected -eq $first.selected }
+}
+
+# The fixture shows one session, the other archived: for the shortcuts that go from one to the
+# other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
+# Redirected by the process itself, as bytes: PowerShell's pipes would re-encode the text.
+$sessionsFile = Join-Path $data 'sessions.json'
+$unarchive = Start-Process python -NoNewWindow -Wait -PassThru `
+  -ArgumentList ('"' + (Join-Path $PSScriptRoot 'shell-unarchive.py') + '"') `
+  -RedirectStandardInput $sessionsFile -RedirectStandardOutput "$sessionsFile.derived"
+if ($unarchive.ExitCode -ne 0) { throw "shell-unarchive.py failed ($($unarchive.ExitCode))" }
+Move-Item -Force "$sessionsFile.derived" $sessionsFile
+$process = Start-Shell 'running'
+if ($process) {
+  Start-Sleep -Seconds 2
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
+  Start-Sleep -Milliseconds 500
+  $runningReport = Join-Path $Output 'report-running.json'
+  # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
+  # one to the next and back, as the report of the selection says.
+  # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
+  # runner that stalls makes it slower, not wrong.
+  function Send-Shortcut([string] $Keys, [string] $Expected) {
+    [System.Windows.Forms.SendKeys]::SendWait($Keys)
+    $selected = $null
+    for ($i = 0; $i -lt 100; $i++) {
+      $selected = (Read-Report $runningReport).selected
+      if ($selected -eq $Expected) { break }
+      Start-Sleep -Milliseconds 100
+    }
+    $selected
+  }
+  # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
+  $sessions = @((Read-Report $runningReport).sessions)
+  $second = Send-Shortcut '^2' $sessions[1]
+  $first = Send-Shortcut '^1' $sessions[0]
+  $next = Send-Shortcut '%+{DOWN}' $sessions[1]
+  $previous = Send-Shortcut '%+{UP}' $sessions[0]
+  "Shown: $($sessions -join ', '); Ctrl+2: $second; Ctrl+1: $first; Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
+  Save-Screenshot (Join-Path $Output 'screenshot-menus.png')
+  Test-That 'two sessions are shown' { $sessions.Count -eq 2 }
+  Test-That 'Ctrl+2 selects the second session shown' { $null -ne $second -and $second -eq $sessions[1] }
+  Test-That 'Ctrl+1 selects the first session shown' { $null -ne $first -and $first -eq $sessions[0] }
+  Test-That 'Alt+Shift+Down selects the next' { $null -ne $next -and $next -eq $sessions[1] }
+  Test-That 'Alt+Shift+Up selects the previous' { $null -ne $previous -and $previous -eq $sessions[0] }
+  $window = $process.MainWindowHandle
+  [PolyvibeShell.Native]::ShowWindow($window, 6) | Out-Null  # SW_MINIMIZE
+  Start-Sleep -Seconds 1
+  Test-That 'the window is minimized before the next launch' { [PolyvibeShell.Native]::IsIconic($window) }
+  "== again"
+  $again = Start-Process -FilePath $Executable -PassThru `
+    -RedirectStandardOutput (Join-Path $Output 'run-again.log') `
+    -RedirectStandardError (Join-Path $Output 'run-again.err.log')
+  # Its handle opened now: a process that ends within the instant would otherwise have no exit
+  # code to read.
+  $null = $again.Handle
+  $left = $again.WaitForExit(30000)
+  if (-not $left) { Stop-Process -Id $again.Id -Force }
+  Start-Sleep -Seconds 2
+  Save-Screenshot (Join-Path $Output 'screenshot-again.png')
+  Test-That 'a launch on the same data leaves at once, without an error' { $left -and $again.ExitCode -eq 0 }
+  Test-That 'the window already open comes back' { -not [PolyvibeShell.Native]::IsIconic($window) }
+  Test-That 'the first process still runs' { -not $process.HasExited }
+  # Windows may refuse the foreground to a process the runner started outside a user's input.
+  if ([PolyvibeShell.Native]::GetForegroundWindow() -eq $window) {
+    'OK: the window already open is in the foreground'
+  } else {
+    '::warning title=Second launch::The window came back but is not in the foreground.'
+  }
+  # A copy on a folder of its own runs beside the first, as on the Mac (one application per data
+  # folder): its process takes that folder's identifier as its name, WinUIBackend's key, so WinUI
+  # does not hand its launch to the first one.
+  $other = Join-Path $env:RUNNER_TEMP 'polyvibe-shell-other'
+  Remove-Item -Recurse -Force $other -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory $other | Out-Null
+  $env:VIBE_DATA_DIRECTORY = $other
+  $copy = Start-Shell 'other'
+  $env:VIBE_DATA_DIRECTORY = $data
+  Test-That 'a copy on another data folder opens its own window' {
+    $null -ne $copy -and $copy.MainWindowHandle -ne $window }
+  Test-That 'the first process still runs beside it' { -not $process.HasExited }
+  if ($copy) {
+    Close-Shell $copy 'other'
+    Test-That 'the copy quits as the first does' { (Read-Report (Join-Path $Output 'report-other.json')).shutDown -eq $true }
+  }
+  Remove-Item -Recurse -Force $other -ErrorAction SilentlyContinue
+  Close-Shell $process 'running'
 }
 
 Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue

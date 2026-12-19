@@ -38,14 +38,14 @@
     static func interceptClose(
       of window: NativeWindow, _ closing: @escaping @MainActor (WindowFrame?) -> Void
     ) {
-      let handler = PlacementHandler {
+      let handler = GtkSignalAction {
         closing(current(of: window))
       }
       let box = Unmanaged.passRetained(handler).toOpaque()
       let closing: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> gboolean =
         { _, data in
           guard let data else { return 0 }
-          let handler = Unmanaged<PlacementHandler>.fromOpaque(data).takeUnretainedValue()
+          let handler = Unmanaged<GtkSignalAction>.fromOpaque(data).takeUnretainedValue()
           MainActor.assumeIsolated { handler.call() }
           return 1
         }
@@ -53,7 +53,7 @@
         UnsafeMutableRawPointer(window.widgetPointer), "close-request",
         unsafeBitCast(closing, to: GCallback.self), box,
         { data, _ in
-          if let data { Unmanaged<PlacementHandler>.fromOpaque(data).release() }
+          if let data { Unmanaged<GtkSignalAction>.fromOpaque(data).release() }
         },
         GConnectFlags(0))
     }
@@ -69,8 +69,8 @@
     }
   }
 
-  /// What the signal's C callback calls back into.
-  private final class PlacementHandler {
+  /// What a signal's C callback calls back into, on the main thread where GTK emits it.
+  final class GtkSignalAction {
     private let action: @MainActor () -> Void
 
     init(_ action: @escaping @MainActor () -> Void) {
