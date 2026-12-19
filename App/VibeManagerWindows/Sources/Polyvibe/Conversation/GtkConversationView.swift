@@ -108,7 +108,8 @@
       }
     }
 
-    private func replace(_ range: Range<Int>, with replacement: [ConversationTextBlock]) {
+    /// `Swift.Range`: the Gtk module's own `Range` (GtkRange, a widget) hides the standard one.
+    private func replace(_ range: Swift.Range<Int>, with replacement: [ConversationTextBlock]) {
       let start = lengths[..<range.lowerBound].reduce(0, +)
       let removed = lengths[range].reduce(0, +)
       var from = GtkTextIter()
