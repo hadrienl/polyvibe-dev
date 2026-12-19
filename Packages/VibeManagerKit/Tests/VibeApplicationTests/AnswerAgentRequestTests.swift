@@ -797,4 +797,64 @@ struct CodexAsyncQuestionAnswerTests {
     #expect(await answer(.answers([.option(0)]), to: request) == .otherDialog)
     #expect(await terminals.written[id] == nil)
   }
+
+  @Test("Opened from here and not answered, the questions are left again for the prompt")
+  func leftForThePrompt() async {
+    let live = LiveScreen(Self.prompt)
+    let (terminals, _, answer, id, request) = await asking(Self.port, screen: live)
+    let other = Self.panel(pointed: 1).replacingOccurrences(of: "Which port?", with: "Which host?")
+    await terminals.setOnWrite { id in
+      switch await terminals.written[id]?.last {
+      case TerminalKeys.shiftLeft: await live.show(other)
+      case TerminalKeys.shiftRight: await live.show(Self.prompt)
+      default: break
+      }
+    }
+    #expect(await answer(.answers([.option(0)]), to: request) == .otherDialog)
+    #expect(await terminals.written[id] == [TerminalKeys.shiftLeft, TerminalKeys.shiftRight])
+  }
+
+  @Test("Words not in the question's field are never sent: the pointed choice would be")
+  func wordsNotInTheField() async {
+    // "3000" is on screen already, as a choice: only the field counts.
+    let live = LiveScreen(Self.panel(pointed: 1))
+    let (terminals, _, answer, id, request) = await asking(Self.port, screen: live)
+    #expect(await answer(.answers([.text("3000")]), to: request) == .interrupted)
+    #expect(await terminals.written[id] == [TerminalKeys.bracketedPaste("3000")])
+    #expect(await terminals.written[id]?.contains(TerminalKeys.enter) == false)
+  }
+
+  @Test("Words are not pasted into a field already written into")
+  func fieldWrittenInto() async {
+    let live = LiveScreen(Self.panel(pointed: 3, other: "Port 80"))
+    let (terminals, _, answer, id, request) = await asking(Self.port, screen: live)
+    #expect(await answer(.answers([.text("Port 9000")]), to: request) == .otherDialog)
+    #expect(await terminals.written[id] == nil)
+  }
+
+  @Test("An answer the panel lets go of is sent, before the rollout says it")
+  func takenFromTheScreen() async {
+    let live = LiveScreen(Self.panel(pointed: 1))
+    let (terminals, _, answer, id, request) = await asking(Self.port, screen: live)
+    await terminals.setOnWrite { id in
+      if await terminals.written[id]?.last == TerminalKeys.enter { await live.show(Self.prompt) }
+    }
+    #expect(await answer(.answers([.option(0)]), to: request) == .sent)
+    #expect(await terminals.written[id] == [TerminalKeys.enter])
+  }
+
+  @Test("An answer Codex refuses in its footer is not taken as sent")
+  func refused() async {
+    let live = LiveScreen(Self.panel(pointed: 1))
+    let (terminals, _, answer, id, request) = await asking(Self.port, screen: live)
+    await terminals.setOnWrite { id in
+      if await terminals.written[id]?.last == TerminalKeys.enter {
+        await live.show(
+          Self.panel(pointed: 1).replacingOccurrences(
+            of: Self.footer, with: "Scroll to read the entire option"))
+      }
+    }
+    #expect(await answer(.answers([.option(0)]), to: request) == .interrupted)
+    #expect(await terminals.written[id] == [TerminalKeys.enter])
+  }
 }

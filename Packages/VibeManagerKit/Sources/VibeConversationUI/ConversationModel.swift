@@ -2411,8 +2411,13 @@ public final class ConversationModel {
     guard let panel = terminalPanel else { return }
     terminalPanel = nil
     if let echo = panel.echoID { dismissEcho(echo) }
-    // Escape would interrupt Codex's turn: its questions are left for the prompt, still pending.
-    await write?(panel.questionID != nil ? TerminalKeys.shiftRight : promptFormat.interruptKey)
+    // Escape would interrupt Codex's turn: its questions are left for the prompt, still pending —
+    // whichever way the block was opened over them.
+    var leavesQuestions = panel.questionID != nil
+    if !leavesQuestions, let screen = await readScreen?() {
+      leavesQuestions = AgentPanelRecognition.showsCodexQuestions(screen: screen)
+    }
+    await write?(leavesQuestions ? TerminalKeys.shiftRight : promptFormat.interruptKey)
     requestComposerFocus()
   }
 

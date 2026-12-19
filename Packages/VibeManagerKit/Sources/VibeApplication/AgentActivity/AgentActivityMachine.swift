@@ -300,6 +300,17 @@ public enum AgentActivityMachine {
       // nothing of it.
       if notice?.reference.agentID == nil { next.dropAnnouncedRequests() }
       next.pendingTool = tool
+      // A call of several asynchronous questions was one request before #792, saved as such: its
+      // questions, asked again one by one, take its place.
+      if let notice, notice.isAsynchronous, let subject = notice.reference.subject,
+        let index = subject.lastIndex(of: ":")
+      {
+        let call = String(subject[..<index])
+        next.requests.removeAll {
+          $0.isAsynchronous && $0.reference.tool == notice.reference.tool
+            && $0.reference.agentID == notice.reference.agentID && $0.reference.subject == call
+        }
+      }
       let known = Set(next.requests.map(\.id))
       next.enqueue(notice, kind: kind, tool: tool, context: context)
       // Not always the last: an asynchronous question waits behind it.

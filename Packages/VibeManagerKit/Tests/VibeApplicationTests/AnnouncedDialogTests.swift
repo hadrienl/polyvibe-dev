@@ -581,4 +581,24 @@ struct AsynchronousQuestionTests {
     #expect(play((0, asked), (60, question)).requests.count == 1)
     #expect(play((0, asked), (60, form)).requests.map(\.content.isAnnouncedOnly) == [true, false])
   }
+
+  @Test("A call saved whole before #792 gives way to its questions, asked again one by one")
+  func savedWhole() {
+    let one = { (index: Int) in
+      AgentSignal.questionAsked(
+        .question, tool: "request_user_input_async",
+        notice: AgentRequestNotice(
+          content: .questions([AgentQuestion(header: nil, text: "Q\(index)", options: [])]),
+          reference: AgentToolReference(
+            tool: "request_user_input_async", subject: "call_a:\(index)"),
+          isShown: false, key: "codex:call_a:\(index)", isAsynchronous: true))
+    }
+    let state = play((0, asked), (60, one(0)), (60, one(1)))
+    #expect(state.requests.map(\.reference.subject) == ["call_a:0", "call_a:1"])
+  }
+
+  @Test("A hook's word of a question answered takes no asynchronous question away")
+  func resolvedLeavesThem() {
+    #expect(play((0, asked), (60, .questionResolved)).requests.count == 1)
+  }
 }
