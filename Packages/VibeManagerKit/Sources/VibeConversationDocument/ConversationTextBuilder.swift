@@ -1,0 +1,303 @@
+import Foundation
+import VibeApplication
+import VibeMarkdown
+
+/// Writes the blocks of a conversation as text (#495), as the Mac's views show them
+/// (`ConversationView`, `MessageViews`, `ToolBlockView`, `SubagentViews`): the user's messages on
+/// the bubble's band under « You », the agent's answers as Markdown, reasoning and tools folded
+/// under a title a click unfolds, sub-agents with their mission, activity and answer, and the
+/// notices of the conversation in a secondary line.
+///
+/// What it folds and unfolds is the model's (`ConversationModel.isExpanded`): the builder is given
+/// how to read it, so that it is tested without a model.
+@MainActor
+public struct ConversationTextBuilder {
+  /// Whether a block shows its details.
+  public var isExpanded: (ConversationBlock) -> Bool
+  /// Whether a section kept under an identifier is unfolded, and its default.
+  public var isToggled: (String, Bool) -> Bool
+  /// Whether a sub-agent's block is unfolded.
+  public var isSubagentExpanded: (ToolCall) -> Bool
+  /// A message's Markdown, parsed once (`MarkdownCache`).
+  public var markdown: (String) -> [MarkdownBlock]
+
+  public init(
+    isExpanded: @escaping (ConversationBlock) -> Bool,
+    isToggled: @escaping (String, Bool) -> Bool,
+    isSubagentExpanded: @escaping (ToolCall) -> Bool,
+    markdown: @escaping (String) -> [MarkdownBlock] = MarkdownDocument.blocks(from:)
+  ) {
+    self.isExpanded = isExpanded
+    self.isToggled = isToggled
+    self.isSubagentExpanded = isSubagentExpanded
+    self.markdown = markdown
+  }
+
+  /// A block, with the empty line that ends it.
+  public func block(_ block: ConversationBlock) -> ConversationTextBlock {
+    var paragraphs = self.paragraphs(block, indent: 0)
+    paragraphs.append(ConversationParagraph(spans: []))
+    return ConversationTextBlock(id: block.id, paragraphs: paragraphs)
+  }
+
+  /// A line of its own, the same for every conversation: one that is read or not written yet.
+  public static func status(_ text: String, id: String = "status") -> ConversationTextBlock {
+    ConversationTextBlock(
+      id: id,
+      paragraphs: [
+        ConversationParagraph(
+          spans: [ConversationSpan(text, style: ConversationSpanStyle(color: .secondary))]),
+        ConversationParagraph(spans: []),
+      ])
+  }
+
+  /// The line over the page, when earlier messages are not shown: a click shows more of them.
+  public static func earlierMessages(count: Int) -> ConversationTextBlock {
+    ConversationTextBlock(
+      id: "earlier",
+      paragraphs: [
+        ConversationParagraph(
+          spans: [
+            ConversationSpan(
+              "↑ " + String(localized: "\(count) earlier messages", bundle: .module),
+              style: ConversationSpanStyle(isUnderlined: true, color: .accent),
+              action: .showEarlier)
+          ]),
+        ConversationParagraph(spans: []),
+      ])
+  }
+
+  func paragraphs(_ block: ConversationBlock, indent: Int) -> [ConversationParagraph] {
+    switch block {
+    case .toolGroup(_, let entries):
+      return toolGroup(block, entries: entries, indent: indent)
+    case .subagentGroup(_, let runs):
+      return subagentGroup(block, runs: runs, indent: indent)
+    case .entry(let entry):
+      return self.entry(entry, block: block, indent: indent)
+    }
+  }
+
+  private func entry(_ entry: ConversationEntry, block: ConversationBlock, indent: Int)
+    -> [ConversationParagraph]
+  {
+    switch entry.content {
+    case .userPrompt(let text, let attachments):
+      return userPrompt(text, attachments: attachments, indent: indent)
+    case .agentText(let text):
+      return MarkdownText(indent: indent).paragraphs(markdown(text))
+    case .reasoning(let text):
+      return reasoning(text, id: entry.id, indent: indent)
+    case .tool(let call) where call.kind == .subagent:
+      return subagent(call, indent: indent)
+    case .tool:
+      return toolBlock(block, indent: indent)
+    case .notice(.shell(let run)):
+      return shellRun(run, indent: indent)
+    case .notice(let notice):
+      return [self.notice(notice, indent: indent)]
+    }
+  }
+
+  // MARK: - Messages
+
+  private func userPrompt(_ text: String, attachments: [MessageAttachment], indent: Int)
+    -> [ConversationParagraph]
+  {
+    // Polyvibe's or the coordinator's, not the user's: who wrote it says so.
+    if let relayed = RelayedMessage(text) {
+      let author: String
+      switch relayed.sender {
+      case .application: author = "Polyvibe"
+      case .coordinator(let name):
+        author = String(localized: "Coordinator “\(name)”", bundle: .module)
+      }
+      return [label(author, indent: indent, background: .surface)]
+        + MarkdownText(indent: indent, background: .surface).paragraphs(markdown(relayed.body))
+    }
+    // Without the paths that became attachments, and the passage a reply quotes over it (#565).
+    let (quote, shown) = ReplyLinks.shown(text, attachments: attachments)
+    var paragraphs = [
+      label(String(localized: "You", bundle: .module), indent: indent, background: .bubble)
+    ]
+    if let quote {
+      paragraphs.append(
+        ConversationParagraph(
+          style: ConversationParagraphStyle(indent: indent + 1, background: .bubble),
+          spans: [
+            ConversationSpan(
+              quote.excerpt.replacingOccurrences(of: "\n", with: " "),
+              style: ConversationSpanStyle(isItalic: true, color: .secondary))
+          ]))
+    }
+    if !shown.isEmpty {
+      paragraphs += MarkdownText(indent: indent, background: .bubble).paragraphs(markdown(shown))
+    }
+    for attachment in attachments {
+      let name = attachment.name ?? attachment.file?.lastPathComponent ?? ""
+      guard !name.isEmpty else { continue }
+      paragraphs.append(
+        ConversationParagraph(
+          style: ConversationParagraphStyle(indent: indent, background: .bubble),
+          spans: [
+            ConversationSpan(
+              "📎 " + name, style: ConversationSpanStyle(color: .accent),
+              action: attachment.file.map { .reveal($0.path) })
+          ]))
+    }
+    return paragraphs
+  }
+
+  /// Who wrote a message, over it.
+  private func label(
+    _ text: String, indent: Int, background: ConversationParagraphStyle.Background
+  ) -> ConversationParagraph {
+    ConversationParagraph(
+      style: ConversationParagraphStyle(indent: indent, background: background, spaceAbove: 4),
+      spans: [
+        ConversationSpan(
+          text, style: ConversationSpanStyle(isBold: true, color: .secondary, scale: 0.9))
+      ])
+  }
+
+  private func reasoning(_ text: String?, id: String, indent: Int) -> [ConversationParagraph] {
+    guard let text, !text.isEmpty else {
+      return [
+        ConversationParagraph(
+          style: ConversationParagraphStyle(indent: indent),
+          spans: [
+            ConversationSpan(
+              String(localized: "Reasoning not shared by the agent", bundle: .module),
+              style: ConversationSpanStyle(isItalic: true, color: .secondary, scale: 0.9))
+          ])
+      ]
+    }
+    let isExpanded = isToggled(id, false)
+    var paragraphs = [
+      ConversationParagraph(
+        style: ConversationParagraphStyle(indent: indent),
+        spans: [
+          ConversationSpan(
+            Self.chevron(isExpanded) + String(localized: "Reasoning", bundle: .module),
+            style: ConversationSpanStyle(isItalic: true, color: .secondary, scale: 0.9),
+            action: .fold(ConversationFold(.toggle(id), expands: !isExpanded)))
+        ])
+    ]
+    if isExpanded {
+      paragraphs += MarkdownText(indent: indent + 1, isSecondary: true).paragraphs(markdown(text))
+    }
+    return paragraphs
+  }
+
+  private func shellRun(_ run: ShellRun, indent: Int) -> [ConversationParagraph] {
+    var paragraphs = [
+      ConversationParagraph(
+        style: ConversationParagraphStyle(indent: indent, background: .surface),
+        spans: [
+          ConversationSpan(
+            "! " + run.command,
+            style: ConversationSpanStyle(isBold: true, isMonospaced: true, color: .text))
+        ])
+    ]
+    if let output = run.output, !output.text.isEmpty {
+      paragraphs += self.output(output, indent: indent + 1)
+    }
+    if let output = run.errorOutput, !output.text.isEmpty {
+      paragraphs += self.output(output, indent: indent + 1, isError: true)
+    }
+    return paragraphs
+  }
+
+  private func notice(_ notice: ConversationNotice, indent: Int) -> ConversationParagraph {
+    let text: String
+    var role = ConversationTextRole.secondary
+    var isMonospaced = false
+    switch notice {
+    case .chapter(let name, _): text = "── \(name) ──"
+    case .accountLimit(let previous, let next, _, _):
+      text = String(
+        localized: "\(previous) reached its limit, continuing with \(next)", bundle: .module)
+    case .interrupted: text = String(localized: "Interrupted", bundle: .module)
+    case .compacted: text = String(localized: "Context compacted", bundle: .module)
+    case .olderFormat:
+      text = String(
+        localized: "This transcript is too old to show the agent's tools.", bundle: .module)
+    case .command(let command):
+      text = command
+      isMonospaced = true
+    case .shell(let run):
+      text = "! " + run.command
+      isMonospaced = true
+    case .error(let error):
+      text = "⚠ " + error
+      role = .failure
+    case .information(let information): text = information
+    }
+    return ConversationParagraph(
+      style: ConversationParagraphStyle(indent: indent),
+      spans: [
+        ConversationSpan(
+          text, style: ConversationSpanStyle(isMonospaced: isMonospaced, color: role, scale: 0.9))
+      ])
+  }
+
+  // MARK: - Pieces shared by tools and sub-agents
+
+  static func chevron(_ isExpanded: Bool) -> String {
+    isExpanded ? "▾ " : "▸ "
+  }
+
+  /// What a call printed: monospaced, in the failure's colour when it is an error, with what was
+  /// left out of its middle.
+  func output(_ output: ToolOutput, indent: Int, isError: Bool = false)
+    -> [ConversationParagraph]
+  {
+    let role: ConversationTextRole = isError || output.isError ? .failure : .codeText
+    var paragraphs = output.text.split(separator: "\n", omittingEmptySubsequences: false).map {
+      line in
+      ConversationParagraph(
+        style: ConversationParagraphStyle(indent: indent, background: .code),
+        spans: line.isEmpty
+          ? []
+          : [
+            ConversationSpan(
+              String(line), style: ConversationSpanStyle(isMonospaced: true, color: role))
+          ])
+    }
+    if output.omittedByteCount > 0 {
+      let size = ByteCountFormatter.string(
+        fromByteCount: Int64(output.omittedByteCount), countStyle: .file)
+      paragraphs.append(
+        ConversationParagraph(
+          style: ConversationParagraphStyle(indent: indent),
+          spans: [
+            ConversationSpan(
+              String(localized: "\(size) left out of the middle", bundle: .module),
+              style: ConversationSpanStyle(color: .secondary, scale: 0.9))
+          ]))
+    }
+    return paragraphs
+  }
+
+  /// The words of a state, as the Mac's views say them.
+  static func label(for state: ToolCallState) -> String {
+    switch state {
+    case .running: return String(localized: "running", bundle: .module)
+    case .awaitingPermission:
+      return String(localized: "waiting for your permission", bundle: .module)
+    case .succeeded: return String(localized: "succeeded", bundle: .module)
+    case .failed: return String(localized: "failed", bundle: .module)
+    case .refused: return String(localized: "not allowed", bundle: .module)
+    case .interrupted: return String(localized: "interrupted", bundle: .module)
+    }
+  }
+
+  static func role(for state: ToolCallState) -> ConversationTextRole {
+    switch state {
+    case .failed: return .failure
+    case .succeeded: return .success
+    case .refused, .awaitingPermission: return .warning
+    default: return .secondary
+    }
+  }
+}

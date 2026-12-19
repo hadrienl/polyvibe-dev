@@ -1,0 +1,54 @@
+/// What changed between two pages of blocks, as one replacement: the blocks kept at the start and
+/// at the end stay where they are in the view, and only those between are written again (#495).
+///
+/// A message being written changes the last block, an answer arriving adds one at the end, the
+/// earlier messages add some at the start, a click folds one block: each is a replacement of a few
+/// blocks, so the view rewrites a few lines and keeps the rest — and where the reader is.
+public struct ConversationTextChange: Equatable, Sendable {
+  public enum Kind: Equatable, Sendable {
+    /// Blocks were added or changed at the end only: a view following the end follows them.
+    case end
+    /// Blocks were added at the start only: the view keeps the text read where it was.
+    case start
+    /// Anything else: a block folded or unfolded, or another conversation.
+    case middle
+  }
+
+  /// The blocks of the old page replaced, by index.
+  public let range: Range<Int>
+  /// What replaces them.
+  public let blocks: [ConversationTextBlock]
+  public let kind: Kind
+
+  public init(range: Range<Int>, blocks: [ConversationTextBlock], kind: Kind) {
+    self.range = range
+    self.blocks = blocks
+    self.kind = kind
+  }
+
+  /// The replacement that turns `old` into `new`; `nil` when they are the same.
+  public static func between(_ old: [ConversationTextBlock], _ new: [ConversationTextBlock])
+    -> ConversationTextChange?
+  {
+    var prefix = 0
+    while prefix < old.count, prefix < new.count, old[prefix] == new[prefix] { prefix += 1 }
+    if prefix == old.count, prefix == new.count { return nil }
+    var suffix = 0
+    while suffix < old.count - prefix, suffix < new.count - prefix,
+      old[old.count - 1 - suffix] == new[new.count - 1 - suffix]
+    {
+      suffix += 1
+    }
+    let range = prefix..<(old.count - suffix)
+    let blocks = Array(new[prefix..<(new.count - suffix)])
+    let kind: Kind
+    if suffix == 0 {
+      kind = .end
+    } else if prefix == 0, range.isEmpty {
+      kind = .start
+    } else {
+      kind = .middle
+    }
+    return ConversationTextChange(range: range, blocks: blocks, kind: kind)
+  }
+}

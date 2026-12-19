@@ -1,0 +1,190 @@
+import Foundation
+import Observation
+import VibeApplication
+import VibeMarkdown
+import VibePresentation
+
+/// The native text view a conversation is written into, on Windows or Linux (#495).
+@MainActor
+public protocol ConversationTextView: AnyObject {
+  /// Replaces the blocks `change.range` of those it shows with `change.blocks`. At `.end`, a view
+  /// at its end stays there; at `.start`, the text in front of the reader stays where it is.
+  func apply(_ change: ConversationTextChange)
+}
+
+/// Follows a session's conversation and writes its last blocks into a text view (#495).
+///
+/// The page: the last `pageSize` blocks when the conversation is shown, a step more each time the
+/// reader asks for earlier ones (scrolled to the top, or a click on the line over the page). Its
+/// first block stays the same while blocks arrive at the end, so that nothing moves under the
+/// reader: a long conversation opens on what was said last, without writing every block it holds
+/// — 2,000 messages and more are read by the model, a page of them is written into the view.
+///
+/// It follows the model through Swift's Observation, as `ModelMirror` does for SwiftCrossUI's
+/// views, but writes into the view itself: SwiftCrossUI never lays the conversation out.
+@MainActor
+public final class ConversationReader {
+  public static let defaultPageSize = 60
+
+  public weak var view: (any ConversationTextView)?
+  public private(set) var model: ConversationModel?
+  /// The blocks written into the view now.
+  public private(set) var shown: [ConversationTextBlock] = []
+  /// The index, in the model's blocks, of the first one shown.
+  public private(set) var firstShown = 0
+  public let pageSize: Int
+  /// Opens an address in the default browser.
+  public var openURL: (URL) -> Void = { _ in }
+  /// Shows a file in the file manager.
+  public var reveal: (String) -> Void = { _ in }
+  /// Called once a change is written: the measures of the interface proof.
+  public var onApply: ((ConversationTextChange, _ total: Int) -> Void)?
+
+  private var tracking = 0
+  /// The page starts at the end of what is read until the first reading is done: the transcript
+  /// arrives in pieces while it is read.
+  private var isAnchoredAtEnd = true
+  private var cache:
+    [String: (block: ConversationBlock, revision: Int, text: ConversationTextBlock)] =
+      [:]
+
+  public init(pageSize: Int = ConversationReader.defaultPageSize) {
+    self.pageSize = pageSize
+  }
+
+  /// Shows a conversation, or none: its last page, from its end.
+  public func show(_ model: ConversationModel?) {
+    guard model !== self.model else { return }
+    self.model?.setShown(false)
+    self.model = model
+    model?.setShown(true)
+    cache = [:]
+    firstShown = 0
+    isAnchoredAtEnd = true
+    update(kind: nil)
+  }
+
+  /// Shows a page of earlier blocks over those shown.
+  public func showEarlier() {
+    guard firstShown > 0 else { return }
+    isAnchoredAtEnd = false
+    firstShown = max(firstShown - pageSize, 0)
+    update(kind: .start)
+  }
+
+  public func perform(_ action: ConversationTextAction) {
+    switch action {
+    case .open(let url):
+      guard MarkdownDocument.safeLink(url.absoluteString) != nil else { return }
+      // Opens outside: only web and mail addresses, checked just above by
+      // `MarkdownDocument.safeLink`, the same rule as `LinkRouting` on the Mac (#245).
+      openURL(url)
+    case .reveal(let path): reveal(path)
+    case .showEarlier: showEarlier()
+    case .fold(let fold): self.fold(fold)
+    }
+  }
+
+  private func fold(_ fold: ConversationFold) {
+    guard let model else { return }
+    switch fold.target {
+    case .toggle(let id):
+      model.setExpanded(fold.expands, for: id)
+    case .subagentActivity(let callID):
+      model.setSubagentActivityExpanded(fold.expands, callID: callID)
+    case .subagent(let callID):
+      guard let call = Self.call(callID, in: model.blocks.flatMap(\.calls)) else { return }
+      model.setSubagentExpanded(fold.expands, call: call)
+    }
+  }
+
+  /// A call by its identifier, among `calls` and the sub-agents' calls inside them.
+  private static func call(_ id: String, in calls: [ToolCall]) -> ToolCall? {
+    for call in calls {
+      if call.callID == id { return call }
+      if let inner = call.subagent?.activityEntries,
+        let found = Self.call(id, in: inner.compactMap(\.toolCall))
+      {
+        return found
+      }
+    }
+    return nil
+  }
+
+  /// Writes what the model holds now into the view, and follows what it reads for the next
+  /// change.
+  private func update(kind: ConversationTextChange.Kind?) {
+    tracking += 1
+    let token = tracking
+    let page = Observation.withObservationTracking {
+      self.page()
+    } onChange: { [weak self] in
+      // Called as the change begins: the model is read again once it is made.
+      Task { @MainActor [weak self] in
+        guard let self, self.tracking == token else { return }
+        self.update(kind: nil)
+      }
+    }
+    guard var change = ConversationTextChange.between(shown, page) else { return }
+    if let kind {
+      change = ConversationTextChange(range: change.range, blocks: change.blocks, kind: kind)
+    }
+    shown = page
+    view?.apply(change)
+    onApply?(change, model?.blocks.count ?? 0)
+  }
+
+  /// The page as it should be shown now.
+  private func page() -> [ConversationTextBlock] {
+    guard let model else { return [] }
+    let blocks = model.blocks
+    switch model.snapshot.availability {
+    case .loading where blocks.isEmpty:
+      return [
+        ConversationTextBuilder.status(
+          String(localized: "Reading the conversation…", bundle: .module))
+      ]
+    case .notYetWritten(let name) where blocks.isEmpty:
+      return [
+        ConversationTextBuilder.status(
+          String(localized: "\(name) has not written anything yet.", bundle: .module))
+      ]
+    case .unsupported, .noAgent:
+      return [
+        ConversationTextBuilder.status(
+          String(localized: "This session has no readable conversation.", bundle: .module))
+      ]
+    default: break
+    }
+    if isAnchoredAtEnd {
+      firstShown = max(blocks.count - pageSize, 0)
+      if model.snapshot.availability != .loading { isAnchoredAtEnd = false }
+    } else if firstShown > blocks.count {
+      // A conversation read again from its start may hold fewer blocks than before.
+      firstShown = max(blocks.count - pageSize, 0)
+    }
+    let revision = model.toggleRevision
+    // Read so that a change of the settings that fold blocks writes them again.
+    _ = model.appearance
+    let builder = ConversationTextBuilder(
+      isExpanded: { model.isExpanded($0) },
+      isToggled: { model.isExpanded(id: $0, default: $1) },
+      isSubagentExpanded: { model.isSubagentExpanded($0) },
+      markdown: { MarkdownCache.shared.blocks(for: $0) })
+    var page: [ConversationTextBlock] = []
+    if firstShown > 0 { page.append(ConversationTextBuilder.earlierMessages(count: firstShown)) }
+    var kept: [String: (block: ConversationBlock, revision: Int, text: ConversationTextBlock)] = [:]
+    for block in blocks[firstShown...] {
+      let text: ConversationTextBlock
+      if let cached = cache[block.id], cached.revision == revision, cached.block == block {
+        text = cached.text
+      } else {
+        text = builder.block(block)
+      }
+      kept[block.id] = (block, revision, text)
+      page.append(text)
+    }
+    cache = kept
+    return page
+  }
+}

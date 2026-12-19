@@ -21,6 +21,8 @@ let package = Package(
     .library(name: "VibeBrowser", targets: ["VibeBrowser"]),
     .library(name: "VibeDevices", targets: ["VibeDevices"]),
     .library(name: "VibeConversationUI", targets: ["VibeConversationUI"]),
+    .library(name: "VibeMarkdown", targets: ["VibeMarkdown"]),
+    .library(name: "VibeConversationDocument", targets: ["VibeConversationDocument"]),
     .library(name: "VibeAvatar", targets: ["VibeAvatar"]),
     .library(name: "VibePresentation", targets: ["VibePresentation"]),
     .library(name: "VibeUI", targets: ["VibeUI"]),
@@ -135,9 +137,23 @@ let package = Package(
       name: "VibeConversationUI",
       dependencies: [
         // VibePresentation for the wording of permissions, shared with the palette (#492).
-        "VibeApplication", "VibeDomain", "VibePresentation",
-        .product(name: "Markdown", package: "swift-markdown"),
+        "VibeApplication", "VibeDomain", "VibePresentation", "VibeMarkdown",
       ],
+      resources: [.process("Localizable.xcstrings")]
+    ),
+    // A message's Markdown parsed, cut into prose and blocks, its code coloured (#495): what the
+    // Mac's conversation and those of Windows and Linux share, without SwiftUI. VibeConversationUI
+    // re-exports it.
+    .target(
+      name: "VibeMarkdown",
+      dependencies: ["VibeApplication", .product(name: "Markdown", package: "swift-markdown")]
+    ),
+    // The conversation of Windows and Linux as text (#495): its blocks written as paragraphs and
+    // runs of text for one native text view — a selection crosses messages there —, the page of
+    // blocks shown, and what changed since the last one. No view: each platform draws it.
+    .target(
+      name: "VibeConversationDocument",
+      dependencies: ["VibeApplication", "VibeDomain", "VibeMarkdown", "VibePresentation"],
       resources: [.process("Localizable.xcstrings")]
     ),
     // The avatar of the floating panel (#41): images decoded with bounds, backgrounds removed,
@@ -313,6 +329,14 @@ let package = Package(
         "VibeBrowserBridgeFixture",
       ]
     ),
+    .testTarget(name: "VibeMarkdownTests", dependencies: ["VibeMarkdown"]),
+    .testTarget(
+      name: "VibeConversationDocumentTests",
+      dependencies: [
+        "VibeConversationDocument", "VibeApplication", "VibeDomain", "VibeMarkdown",
+        "VibePresentation",
+      ]
+    ),
     .testTarget(
       name: "VibeConversationUITests",
       dependencies: [
@@ -357,6 +381,8 @@ let package = Package(
     "VibeTerminal", "VibeTerminalTests", "VibeTerminalHostFixture",
     "VibeTerminalScreen", "VibeTerminalScreenTests",
     "VibeTerminalReading", "VibeTerminalReadingTests",
+    "VibeMarkdown", "VibeMarkdownTests", "VibeConversationDocument",
+    "VibeConversationDocumentTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -368,6 +394,9 @@ let package = Package(
   // The terminal's emulator (#503), the Mac's own version: its views are each platform's.
   package.dependencies.append(
     .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.20.0"))
+  // The conversation's Markdown (#495), the Mac's own version.
+  package.dependencies.append(
+    .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.6.0"))
   for target in package.targets
   where ["VibeApplication", "VibeAgents", "VibeTerminal"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
@@ -379,7 +408,7 @@ let package = Package(
       name: "VibeDesktopComposition",
       dependencies: [
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
-        "VibePresentation", "VibeTerminal", "VibeTerminalReading",
+        "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
       ]),
     .testTarget(
       name: "VibeDesktopCompositionTests",
@@ -454,7 +483,7 @@ let package = Package(
   // Scripts/compile-xcstrings.py compiles next to the executable.
   let translatedOutsideMac: Set<String> = [
     "VibeDomain", "VibeApplication", "VibePersistence", "VibeGit", "VibeAgents", "VibePresentation",
-    "VibeTerminal",
+    "VibeTerminal", "VibeConversationDocument",
   ]
   for target in package.targets where translatedOutsideMac.contains(target.name) {
     target.dependencies.append("VibeLocalizationCompat")

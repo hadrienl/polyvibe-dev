@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
   import Foundation
+  import Observation
   import VibeApplication
   import VibeDesktopComposition
   import VibeDomain
@@ -38,10 +39,13 @@
     let selection: ModelMirror<SessionID?>
     /// The session selected, as the detail shows it.
     let selectedSession: ModelMirror<ShellSessionRow?>
+    /// The conversation of the session selected, written into its native text view (#495).
+    let conversation = ConversationScreen()
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
+    private let proof: ConversationProof?
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
@@ -60,6 +64,22 @@
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
+      proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
+      // The interface proof's conversation replaces the session selected (#495).
+      if proof == nil { followSelection() }
+    }
+
+    /// Shows the conversation of the session selected, and again each time the selection
+    /// changes — read under Swift's observation, as `ModelMirror` reads, without a SwiftCrossUI
+    /// view laid out again for it.
+    private func followSelection() {
+      let model = environment.appModel
+      let session = Observation.withObservationTracking {
+        model.selectedSessionID.flatMap { id in model.sessions.first { $0.id == id } }
+      } onChange: { [weak self] in
+        Task { @MainActor in self?.followSelection() }
+      }
+      conversation.show(session, in: model.conversations)
     }
 
     /// The size the window opens at: the one kept where the system lets an application choose it,
@@ -96,9 +116,12 @@
     func attach(window: NativeWindow) {
       guard self.window == nil else { return }
       self.window = window
+      // The window's queue, which the conversation's view posts its idle work to (#495).
+      NativeHooks.prepare(window: window)
       NativeHooks.decorate(window: window)
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
+      proof?.run(on: conversation)
     }
 
     /// The application's one window closing is the application quitting, as on Windows and GNOME:

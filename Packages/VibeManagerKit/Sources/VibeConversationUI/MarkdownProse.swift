@@ -9,36 +9,16 @@ import VibeApplication
 /// on macOS 14. Code blocks and tables are strings of their own, in views that keep their Copy
 /// button and their horizontal scrolling; the message's selection crosses them (#189).
 enum MarkdownProse {
-  /// A message cut into what one text view can draw and what needs a view of its own.
-  enum Segment: Hashable {
-    case prose([MarkdownBlock])
-    case block(MarkdownBlock)
-  }
+  /// A message cut into what one text view can draw and what needs a view of its own: the cut
+  /// Windows and Linux make too (`MarkdownSegments`, #495).
+  typealias Segment = MarkdownSegments.Segment
 
   static func isProse(_ block: MarkdownBlock) -> Bool {
-    switch block {
-    case .heading(_, let runs), .paragraph(let runs):
-      return !runs.contains { $0.commandPath != nil }
-    case .list(_, _, let items): return items.allSatisfy { $0.blocks.allSatisfy(isProse) }
-    case .quote(let blocks): return blocks.allSatisfy(isProse)
-    case .code, .table, .rule: return false
-    }
+    MarkdownSegments.isProse(block)
   }
 
   static func segments(_ blocks: [MarkdownBlock]) -> [Segment] {
-    var result: [Segment] = []
-    var prose: [MarkdownBlock] = []
-    for block in blocks {
-      if isProse(block) {
-        prose.append(block)
-      } else {
-        if !prose.isEmpty { result.append(.prose(prose)) }
-        prose = []
-        result.append(.block(block))
-      }
-    }
-    if !prose.isEmpty { result.append(.prose(prose)) }
-    return result
+    MarkdownSegments.segments(blocks)
   }
 
   /// What the text view draws: one paragraph per line of the string, spaced as the SwiftUI views

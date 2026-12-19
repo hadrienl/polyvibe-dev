@@ -1,6 +1,5 @@
 import Foundation
 import Markdown
-import SwiftUI
 import VibeApplication
 
 /// A piece of text inside a block, with its emphasis.
@@ -15,7 +14,7 @@ public struct InlineRun: Hashable, Sendable {
   /// A local launcher, rendered as an explicit command action rather than a URL.
   public var commandPath: String?
   /// Identifies a source link within its paragraph, including its styled runs.
-  var commandLinkID: Int?
+  package var commandLinkID: Int?
 
   public init(text: String) {
     self.text = text
@@ -28,7 +27,8 @@ public struct MarkdownListItem: Hashable, Sendable {
   public var blocks: [MarkdownBlock]
 }
 
-/// What a message is made of, parsed once and drawn by SwiftUI views.
+/// What a message is made of, parsed once and drawn by the views of each platform: SwiftUI's on
+/// the Mac, the text views of Windows and Linux (#495).
 public indirect enum MarkdownBlock: Hashable, Sendable {
   case heading(level: Int, runs: [InlineRun])
   case paragraph([InlineRun])
@@ -49,7 +49,7 @@ public enum MarkdownDocument {
     return document.children.compactMap(block)
   }
 
-  static func block(_ markup: any Markup) -> MarkdownBlock? {
+  package static func block(_ markup: any Markup) -> MarkdownBlock? {
     switch markup {
     case let heading as Heading:
       return .heading(level: heading.level, runs: runs(heading.children))
@@ -81,14 +81,14 @@ public enum MarkdownDocument {
     }
   }
 
-  static func items(_ items: some Sequence<ListItem>) -> [MarkdownListItem] {
+  package static func items(_ items: some Sequence<ListItem>) -> [MarkdownListItem] {
     items.map { item in
       let checkbox: Bool? = item.checkbox.map { $0 == .checked }
       return MarkdownListItem(checkbox: checkbox, blocks: item.children.compactMap(block))
     }
   }
 
-  static func runs(_ children: some Sequence<any Markup>) -> [InlineRun] {
+  package static func runs(_ children: some Sequence<any Markup>) -> [InlineRun] {
     var result: [InlineRun] = []
     for child in children { collect(child, style: InlineRun(text: ""), into: &result) }
     return result
@@ -140,14 +140,13 @@ public enum MarkdownDocument {
   /// A bare address in the text — `https://github.com/o/r/issues/3` an agent wrote as is — is a
   /// link too (#186): the parser only makes one of `<…>` and `[…](…)`. Only what starts with its
   /// scheme: `example.com` alone stays text.
-  static func linkingAddresses(in run: InlineRun) -> [InlineRun] {
+  package static func linkingAddresses(in run: InlineRun) -> [InlineRun] {
     let text = run.text
     guard text.contains("://") else { return [run] }
-    let whole = NSRange(text.startIndex..., in: text)
     var result: [InlineRun] = []
     var cursor = text.startIndex
-    for match in addressDetector.matches(in: text, range: whole) {
-      guard let range = Range(match.range, in: text), range.lowerBound >= cursor else { continue }
+    for range in addressRanges(in: text) {
+      guard range.lowerBound >= cursor else { continue }
       let written = String(text[range])
       let lowered = written.lowercased()
       guard lowered.hasPrefix("http://") || lowered.hasPrefix("https://"),
@@ -173,16 +172,95 @@ public enum MarkdownDocument {
     return result
   }
 
-  private static let addressDetector: NSDataDetector = {
-    do {
-      return try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-    } catch {
-      preconditionFailure("The link detector could not be made: \(error)")
+  #if canImport(Darwin)
+    /// Where the addresses are in `text`, as the Mac's data detector finds them.
+    static func addressRanges(in text: String) -> [Range<String.Index>] {
+      let whole = NSRange(text.startIndex..., in: text)
+      return addressDetector.matches(in: text, range: whole).compactMap {
+        Range($0.range, in: text)
+      }
     }
-  }()
+
+    private static let addressDetector: NSDataDetector = {
+      do {
+        return try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+      } catch {
+        preconditionFailure("The link detector could not be made: \(error)")
+      }
+    }()
+  #else
+    /// Where the addresses are in `text`, on Windows and Linux, whose Foundation has no data
+    /// detector (#495): from `http://` or `https://` at the start of a word to the first space or
+    /// character an address does not hold, less the punctuation that ends a sentence and a closing
+    /// bracket that was not opened in the address — what the Mac's detector leaves out too.
+    static func addressRanges(in text: String) -> [Range<String.Index>] {
+      var ranges: [Range<String.Index>] = []
+      var index = text.startIndex
+      while index < text.endIndex {
+        guard let found = nextScheme(in: text, from: index) else { break }
+        var end = found
+        while end < text.endIndex, isAddressCharacter(text[end]) {
+          end = text.index(after: end)
+        }
+        end = trimmedEnd(of: text, from: found, to: end)
+        if let schemeEnd = text.range(of: "://", range: found..<end)?.upperBound, schemeEnd < end {
+          ranges.append(found..<end)
+        }
+        index = max(end, text.index(after: found))
+      }
+      return ranges
+    }
+
+    /// The next `http://` or `https://` at the start of a word.
+    private static func nextScheme(in text: String, from start: String.Index) -> String.Index? {
+      var index = start
+      while let found = text.range(
+        of: "http", options: .caseInsensitive, range: index..<text.endIndex)
+      {
+        let next = text[found.upperBound...].prefix(4).lowercased()
+        let isScheme = next.hasPrefix("://") || next.hasPrefix("s://")
+        let before =
+          found.lowerBound == text.startIndex
+          ? nil : text[text.index(before: found.lowerBound)]
+        let startsWord = before.map { !$0.isLetter && !$0.isNumber } ?? true
+        if isScheme && startsWord { return found.lowerBound }
+        index = found.upperBound
+      }
+      return nil
+    }
+
+    private static func isAddressCharacter(_ character: Character) -> Bool {
+      !character.isWhitespace && !"<>\"`{}|\\^".contains(character)
+        && !character.unicodeScalars.contains { $0.properties.generalCategory == .control }
+    }
+
+    /// The end of the address, without the punctuation that follows it in a sentence.
+    private static func trimmedEnd(
+      of text: String, from start: String.Index, to end: String.Index
+    ) -> String.Index {
+      var end = end
+      while end > start {
+        let last = text[text.index(before: end)]
+        let address = text[start..<text.index(before: end)]
+        let unbalanced: Bool
+        switch last {
+        case ")": unbalanced = count("(", in: address) <= count(")", in: address)
+        case "]": unbalanced = count("[", in: address) <= count("]", in: address)
+        default: unbalanced = false
+        }
+        guard ".,;:!?'*".contains(last) || unbalanced else { break }
+        end = text.index(before: end)
+      }
+      return end
+    }
+
+    private static func count(_ character: Character, in text: Substring) -> Int {
+      text.reduce(0) { $0 + ($1 == character ? 1 : 0) }
+    }
+  #endif
 
   /// Coalesce emphasis/code fragments of one link, while keeping separate source links apart.
-  static func commandRuns(in runs: [InlineRun]) -> [InlineRun] {
+  package static func commandRuns(in runs: [InlineRun]) -> [InlineRun] {
     runs.reduce(into: [InlineRun]()) { result, run in
       guard run.commandPath != nil else { return }
       if let last = result.last, let id = run.commandLinkID, last.commandLinkID == id {
@@ -193,7 +271,7 @@ public enum MarkdownDocument {
     }
   }
 
-  static func commandPath(_ destination: String?) -> String? {
+  package static func commandPath(_ destination: String?) -> String? {
     guard let destination, let url = URL(string: destination),
       url.scheme == nil || url.isFileURL,
       url.host == nil || url.host == "" || url.host == "localhost",
@@ -207,7 +285,7 @@ public enum MarkdownDocument {
   }
 
   /// Local Markdown targets are revealed in Finder, never launched by the URL handler.
-  static func localLink(_ destination: String?) -> URL? {
+  package static func localLink(_ destination: String?) -> URL? {
     guard var destination, !destination.isEmpty else { return nil }
     // A root-relative filename with a line reference looks like a URL scheme to Foundation.
     // Restrict this disambiguation to filenames with an extension and numeric line/column suffixes.
@@ -226,7 +304,7 @@ public enum MarkdownDocument {
     return url
   }
 
-  static func safeLink(_ destination: String?) -> URL? {
+  package static func safeLink(_ destination: String?) -> URL? {
     guard let destination, let url = URL(string: destination),
       let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme)
     else { return nil }
@@ -234,16 +312,16 @@ public enum MarkdownDocument {
   }
 
   /// The runs as plain text, for copying and for VoiceOver.
-  static func plainText(_ runs: [InlineRun]) -> String {
+  package static func plainText(_ runs: [InlineRun]) -> String {
     runs.map(\.text).joined()
   }
 
   /// A whole message as plain text, one block a line, for VoiceOver to read aloud (#227).
-  static func plainText(from text: String) -> String {
+  package static func plainText(from text: String) -> String {
     plainText(blocks(from: text))
   }
 
-  static func plainText(_ blocks: [MarkdownBlock]) -> String {
+  package static func plainText(_ blocks: [MarkdownBlock]) -> String {
     blocks.compactMap { block -> String? in
       switch block {
       case .heading(_, let runs), .paragraph(let runs):
@@ -289,7 +367,7 @@ public final class MarkdownCache {
     order.removeAll()
   }
 
-  func blocks(for text: String) -> [MarkdownBlock] {
+  package func blocks(for text: String) -> [MarkdownBlock] {
     if let cached = blocks[text] { return cached }
     let parsed = MarkdownDocument.blocks(from: text)
     blocks[text] = parsed

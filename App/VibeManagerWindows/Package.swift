@@ -62,6 +62,10 @@ let package = Package(
         .product(
           name: "VibeDomain", package: "VibeManagerKit",
           condition: .when(platforms: [.linux, .windows])),
+        // The conversation written as text, for the native text views (#495).
+        .product(
+          name: "VibeConversationDocument", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
       ],
       // swift-winui's generated bindings declare their events as mutable class properties, which
       // Swift 6's checks refuse to read; on Windows the target keeps Swift 5's, as WinUIBackend does.
@@ -82,9 +86,13 @@ let package = Package(
       .systemLibrary(
         name: "CPolyvibeGtk", pkgConfig: "gtk4", providers: [.apt(["libgtk-4-dev"])]),
       .target(name: "CTerminalAccessible", dependencies: ["CPolyvibeGtk"]),
+      // The conversation's text styles (#495): GTK sets a tag's properties through variadic
+      // functions, which Swift cannot call.
+      .target(name: "CConversationText", dependencies: ["CPolyvibeGtk"]),
     ]
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalAccessible")
+      target.dependencies.append("CConversationText")
     }
   #endif
   #if os(Windows)
