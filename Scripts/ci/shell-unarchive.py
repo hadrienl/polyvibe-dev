@@ -5,15 +5,14 @@ one only, the other archived. This writes a derived file for that run alone, sai
 archive taken off as the Mac's Unarchive takes it off, and the session put in the column of the
 one shown — the sidebar shows one column of status at a time.
 
-Usage: shell-unarchive.py <sessions.json>
+Usage: shell-unarchive.py < sessions.json > derived.json
+The file goes through the standard input and output, as bytes in UTF-8: no path is taken.
 """
 
 import json
 import sys
 
-path = sys.argv[1]
-with open(path, encoding="utf-8") as file:
-    document = json.load(file)
+document = json.load(sys.stdin.buffer)
 shown = [s["taskStatus"] for s in document["sessions"] if s.get("taskStatus") != "archived"]
 column = shown[0] if shown else "done"
 for session in document["sessions"]:
@@ -26,5 +25,4 @@ for session in document["sessions"]:
     history = session.get("statusHistory", [])
     if history and history[-1].get("to") == "archived":
         history.pop()
-with open(path, "w", encoding="utf-8") as file:
-    json.dump(document, file, ensure_ascii=False, indent=2)
+sys.stdout.buffer.write(json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8"))

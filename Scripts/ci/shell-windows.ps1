@@ -178,7 +178,13 @@ if ($process -and $first) {
 
 # The fixture shows one session, the other archived: for the shortcuts that go from one to the
 # other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
-python (Join-Path $PSScriptRoot 'shell-unarchive.py') (Join-Path $data 'sessions.json')
+# Redirected by the process itself, as bytes: PowerShell's pipes would re-encode the text.
+$sessionsFile = Join-Path $data 'sessions.json'
+$unarchive = Start-Process python -NoNewWindow -Wait -PassThru `
+  -ArgumentList ('"' + (Join-Path $PSScriptRoot 'shell-unarchive.py') + '"') `
+  -RedirectStandardInput $sessionsFile -RedirectStandardOutput "$sessionsFile.derived"
+if ($unarchive.ExitCode -ne 0) { throw "shell-unarchive.py failed ($($unarchive.ExitCode))" }
+Move-Item -Force "$sessionsFile.derived" $sessionsFile
 $process = Start-Shell 'running'
 if ($process) {
   Start-Sleep -Seconds 2
