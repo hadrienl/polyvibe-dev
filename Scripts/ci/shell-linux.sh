@@ -50,6 +50,16 @@ for _ in $(seq 1 50); do
 done
 echo "Wayland socket: $socket; sway IPC: $ipc"
 swaymsg() { command swaymsg -s "$ipc" "$@"; }
+# A keyboard on the seat for the whole run (#493), which a wtype reading a pipe nobody writes to
+# is: the seat has no other one, and each wtype below would otherwise bring the seat's keyboard
+# and take it away again. A window binds its keyboard only once the seat says it has one, a round
+# trip later, by when the shortcut had been pressed, or the wtype already gone (Ctrl+1 or
+# Alt+Shift+Down then did nothing, one run in two). With this one, each wtype's keys reach the
+# window's keyboard after their keymap. Closing the pipe at the end ends it.
+keyboard=$(mktemp -d)/keyboard
+mkfifo "$keyboard"
+WAYLAND_DISPLAY="$socket" wtype - <"$keyboard" >/dev/null 2>&1 &
+exec 3>"$keyboard"
 
 # Starts the window, and waits for its report to say the sessions are loaded. Sets `pid`.
 launch() {
@@ -164,15 +174,8 @@ if launch running; then
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v[int(sys.argv[3])] if len(sys.argv) > 3 else v)' \
       "$output/report-running.json" "$@"
   }
-  # wtype gives each key of its command the next key code, from the first, and its keyboard a
-  # keymap of those keys alone: two runs of one key each send the same code, `1` once and `Down`
-  # the next time. The window read a run's code with the keymap of the one before (Ctrl+1 taken
-  # for Ctrl+2, Up for Down). Every run here names the same keys, in the same order, released
-  # first — a release of a key not held does nothing —, so that every keymap is the same one.
-  # Escape first: the first code is the kernel's Escape (KEY_ESC), which a key of another name
-  # given it did not reach the window as (Ctrl+1 did nothing there); 1 and 2 then have theirs.
   keys() {
-    WAYLAND_DISPLAY="$socket" wtype -p Escape -p 1 -p 2 -p Down -p Up -p F10 "$@"
+    WAYLAND_DISPLAY="$socket" wtype "$@"
   }
   # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
   # runner that stalls makes it slower, not wrong. Each one moves the selection, so that none is
@@ -252,6 +255,8 @@ if launch running; then
   close running
 fi
 
+exec 3>&-
+rm -rf "$(dirname "$keyboard")"
 kill "$sway"
 rm -rf "$data"
 exit "$status"
