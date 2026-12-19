@@ -950,12 +950,11 @@ public enum SettingsForm {
         placeholder: .verbatim("~/Projects/example"),
         submit: text(LocalizedStringResource("Add", bundle: .module)),
         perform: { typed in
-          let path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-          let letter =
-            path.utf8.first.map { (65...90).contains($0) || (97...122).contains($0) } ?? false
-          let drive =
-            letter && (path.dropFirst().hasPrefix(":/") || path.dropFirst().hasPrefix(":\\"))
-          guard path.hasPrefix("/") || path.hasPrefix("~/") || drive else { return false }
+          var path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+          // On Windows NSString standardizes separators before expanding ~. Expand first so
+          // the home directory is standardized too, and the stored key survives another lookup.
+          if LocalPath.isHomeRelative(path) { path = NSHomeDirectory() + path.dropFirst() }
+          guard LocalPath.isAbsolute(path) else { return false }
           let repository = (path as NSString).standardizingPath
           guard worktrees.settings.exceptions[repository] == nil else { return false }
           worktrees.settings.exceptions[repository] = worktrees.settings.general

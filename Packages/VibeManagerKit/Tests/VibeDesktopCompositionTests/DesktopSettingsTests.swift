@@ -254,12 +254,20 @@ struct DesktopSettingsTests {
     {
       #expect(!add("C:relative"))
       #expect(add("~/Developer/example"))
-      let repository = ("~/Developer/example" as NSString).standardizingPath
-      #expect(model.worktrees.settings.exceptions[repository] != nil)
+      let repository = (NSHomeDirectory() as NSString).appendingPathComponent("Developer/example")
+      let key = (repository as NSString).standardizingPath
+      #expect(model.worktrees.settings.exceptions[key] != nil)
       let own = WorktreeLocation(template: "~/Tasks/{ticket}")
-      model.worktrees.settings.exceptions[repository] = own
+      model.worktrees.settings.exceptions[key] = own
       #expect(model.worktrees.settings.location(for: repository) == own)
+      #expect(model.worktrees.settings.location(for: key) == own)
+      #expect(!add("~/Developer/example"))
       #expect(!add(repository))
+      #expect(!add(key))
+      #expect(!add((repository as NSString).appendingPathComponent(".")))
+      #if os(Windows)
+        #expect(!add(#"~\Developer\example"#))
+      #endif
     } else {
       Issue.record("No repository entry")
     }
