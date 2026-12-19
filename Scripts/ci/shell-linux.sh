@@ -153,7 +153,8 @@ fi
 
 # The fixture shows one session, the other archived: for the shortcuts that go from one to the
 # other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
-python3 "$repository/Scripts/ci/shell-unarchive.py" "$data/sessions.json"
+python3 "$repository/Scripts/ci/shell-unarchive.py" <"$data/sessions.json" >"$data/sessions.derived.json" &&
+  mv "$data/sessions.derived.json" "$data/sessions.json"
 if launch running; then
   first_pid=$pid
   sleep 2
