@@ -16,6 +16,8 @@ New-Item -ItemType Directory -Force $Output | Out-Null
 Copy-Item (Join-Path $BinPath 'Polyvibe.exe') $Output
 Copy-Item (Join-Path $PSScriptRoot '..\..\App\VibeManagerWindows\LISEZMOI.txt') $Output
 Get-ChildItem $BinPath -Filter '*.dll' | Copy-Item -Destination $Output
+# The portable catalog loader reads these beside the executable (#499).
+Get-ChildItem $BinPath -Filter 'Vibe*.json' | Copy-Item -Destination $Output
 Get-ChildItem $BinPath -Directory -Filter '*.resources' | Copy-Item -Destination $Output -Recurse
 
 # The Swift runtime: the folder of swiftCore.dll on the PATH the toolchain set.
