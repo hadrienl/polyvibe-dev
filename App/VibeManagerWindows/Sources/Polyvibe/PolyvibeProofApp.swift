@@ -15,10 +15,6 @@ import SwiftCrossUI
 struct PolyvibeProofApp: App {
   init() {
     ProofRun.shared.recordEntry()
-    #if os(Windows)
-      // Before WinUI starts its apartment (#756).
-      WinUIApartment.choose()
-    #endif
     // Before WinUI starts, which needs it.
     ProofRun.shared.runtime = NativeHooks.ensureWindowsAppRuntime()
   }
