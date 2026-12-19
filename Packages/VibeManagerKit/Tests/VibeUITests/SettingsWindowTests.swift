@@ -157,6 +157,18 @@ struct SettingsWindowTests {
     #expect(presets.last?.id == EndpointsSettingsModel.otherPresetID)
   }
 
+  @Test("Large endpoint catalogues mount a bounded page of models, including after deletion")
+  func endpointModelPages() {
+    let size = EndpointsSettingsView.modelPageSize
+    let count = 30 * size + 1
+    let ranges = (0...30).map { EndpointsSettingsView.modelPageRange(page: $0, count: count) }
+    #expect(ranges.allSatisfy { $0.count <= size })
+    #expect(ranges.flatMap { $0 } == Array(0..<count))
+    #expect(
+      EndpointsSettingsView.modelPageRange(page: 30, count: count - 1) == 29 * size..<30 * size)
+    #expect(EndpointsSettingsView.modelPageRange(page: 30, count: 0).isEmpty)
+  }
+
   private static func workspace() -> AppModel {
     _ = NSApplication.shared
     return AppModel(

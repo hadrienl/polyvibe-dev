@@ -22,6 +22,7 @@ struct EndpointsSettingsView: View {
   @State private var typedSecret = ""
   @State private var secretError: String?
   @State private var newModelID = ""
+  @State private var modelPage = 0
   @State private var isDiscovering = false
   @State private var discoveryError: EndpointDiscoveryError?
   @State private var testedModel: String?
@@ -352,9 +353,44 @@ struct EndpointsSettingsView: View {
     }
   }
 
+  // A large catalogue (such as OpenRouter's) must not create hundreds of editable rows in
+  // a macOS Form at once: SwiftUI walks their focus responders on the main thread.
+  static let modelPageSize = 12
+
+  static func modelPageRange(page: Int, count: Int) -> Range<Int> {
+    let lastPage = max(0, count - 1) / modelPageSize
+    let start = min(max(0, page), lastPage) * modelPageSize
+    return start..<min(start + modelPageSize, count)
+  }
+
   private func models(_ binding: Binding<Endpoint>) -> some View {
-    Section {
-      ForEach(binding.models) { $item in
+    let count = binding.wrappedValue.models.count
+    let range = Self.modelPageRange(page: modelPage, count: count)
+    let page = range.lowerBound / Self.modelPageSize
+    let pageCount = (max(0, count - 1) / Self.modelPageSize) + 1
+    return Section {
+      if pageCount > 1 {
+        HStack {
+          Button {
+            modelPage = page - 1
+          } label: {
+            Text("Back", bundle: .module)
+          }
+          .disabled(page == 0)
+          Spacer()
+          Text("\(page + 1) of \(pageCount)", bundle: .module)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+          Spacer()
+          Button {
+            modelPage = page + 1
+          } label: {
+            Text("Next", bundle: .module)
+          }
+          .disabled(page + 1 == pageCount)
+        }
+      }
+      ForEach(Array(binding.models[range])) { $item in
         VStack(alignment: .leading, spacing: 4) {
           HStack {
             Text(verbatim: item.id)
@@ -364,6 +400,9 @@ struct EndpointsSettingsView: View {
             Spacer()
             Button {
               self.draft?.models.removeAll { $0.id == item.id }
+              modelPage =
+                Self.modelPageRange(page: page, count: self.draft?.models.count ?? 0)
+                .lowerBound / Self.modelPageSize
             } label: {
               Image(systemName: "minus.circle")
             }
@@ -687,6 +726,7 @@ struct EndpointsSettingsView: View {
     }
     self.preset = preset
     draft = endpoint
+    modelPage = 0
     typedSecret = ""
     report = nil
     discoveryError = nil
@@ -736,6 +776,7 @@ struct EndpointsSettingsView: View {
     let id = newModelID.trimmingCharacters(in: .whitespaces)
     guard !id.isEmpty, draft?.models.contains(where: { $0.id == id }) == false else { return }
     draft?.models.append(EndpointModel(id: id))
+    modelPage = max(0, (draft?.models.count ?? 0) - 1) / Self.modelPageSize
     newModelID = ""
   }
 
@@ -747,8 +788,10 @@ struct EndpointsSettingsView: View {
     case .success(let found):
       discoveryError = nil
       // What the user already set on a model is kept; new ones are added after.
+      guard draft?.id == endpoint.id else { return }
       var models = draft?.models ?? []
-      for item in found where !models.contains(where: { $0.id == item.id }) {
+      var existing = Set(models.map(\.id))
+      for item in found where existing.insert(item.id).inserted {
         models.append(item)
       }
       draft?.models = models
