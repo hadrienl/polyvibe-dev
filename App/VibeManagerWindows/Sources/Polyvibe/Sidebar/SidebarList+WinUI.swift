@@ -1,0 +1,394 @@
+#if os(Windows)
+  import Foundation
+  import SwiftCrossUI
+  import UWP
+  import WinSDK
+  import WinUI
+  import WinUIBackend
+  import WindowsFoundation
+
+  /// The sidebar's list on Windows (#494): WinUI's `ListView`, in its extended selection — Ctrl and
+  /// Shift with a click or the arrows, Ctrl+A — with a row of its own per line, kept while the line
+  /// stays: a change of words is written into it, a move takes it out and puts it back.
+  @MainActor
+  final class WinUISidebarList: SidebarNativeList {
+    /// A line's row: its item, and what it shows.
+    private final class Row {
+      let item = WinUI.ListViewItem()
+      let panel = WinUI.StackPanel()
+      let badge = WinUI.Border()
+      let badgeText = WinUI.TextBlock()
+      let texts = WinUI.StackPanel()
+      let title = WinUI.TextBlock()
+      let detail = WinUI.TextBlock()
+      let status = WinUI.TextBlock()
+      let trailing = WinUI.TextBlock()
+      var line: SidebarNativeRow?
+    }
+
+    let list = WinUI.ListView()
+    private weak var driver: SidebarListDriver?
+    private var rows: [String: Row] = [:]
+    private var tokens: [String] = []
+    /// The lines selected, as the model last had them: the list scrolls to them when they change,
+    /// not when a move put them back after their rows were spliced.
+    private var selection: Set<String> = []
+    /// The list is being changed from the model: what it says of it is not the user's.
+    private var applying = false
+    /// When a key went down last: a selection that follows it closely came from the keyboard.
+    private var lastKey: Date = .distantPast
+
+    init(driver: SidebarListDriver, name: String) {
+      self.driver = driver
+      list.selectionMode = .extended
+      list.isItemClickEnabled = false
+      AutomationProperties.setName(list, name)
+      list.selectionChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.selectionChanged() }
+      }
+      list.previewKeyDown.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          if let key = Self.listKey(args.key) {
+            args.handled = true
+            self.driver?.key(key)
+          } else if !Self.isModifier(args.key) {
+            // Ctrl and Shift, held for a click, do not make it the keyboard's.
+            self.lastKey = Date()
+          }
+        }
+      }
+    }
+
+    /// The keys the driver takes: F2, Escape, Ctrl+Shift+Page Up and Page Down.
+    private static func listKey(_ key: UWP.VirtualKey) -> SidebarListKey? {
+      let control = GetKeyState(VK_CONTROL) < 0
+      let shift = GetKeyState(VK_SHIFT) < 0
+      let alt = GetKeyState(VK_MENU) < 0
+      switch key {
+      case .f2 where !control && !shift && !alt: return .rename
+      case .escape where !control && !shift && !alt: return .collapse
+      case .pageUp where control && shift && !alt: return .moveUp
+      case .pageDown where control && shift && !alt: return .moveDown
+      default: return nil
+      }
+    }
+
+    private static func isModifier(_ key: UWP.VirtualKey) -> Bool {
+      switch key {
+      case .shift, .control, .menu, .leftShift, .rightShift, .leftControl, .rightControl,
+        .leftMenu, .rightMenu, .leftWindows, .rightWindows:
+        return true
+      default:
+        return false
+      }
+    }
+
+    // MARK: - From the model
+
+    func setRows(_ lines: [String: SidebarNativeRow]) {
+      for (token, line) in lines {
+        let row = rows[token] ?? makeRow(token)
+        rows[token] = row
+        guard row.line != line else { continue }
+        row.line = line
+        apply(line, to: row)
+      }
+    }
+
+    func setOrder(_ next: [String]) {
+      var prefix = 0
+      while prefix < tokens.count, prefix < next.count, tokens[prefix] == next[prefix] {
+        prefix += 1
+      }
+      var suffix = 0
+      while suffix < tokens.count - prefix, suffix < next.count - prefix,
+        tokens[tokens.count - 1 - suffix] == next[next.count - 1 - suffix]
+      {
+        suffix += 1
+      }
+      let removed = tokens.count - prefix - suffix
+      let added = next[prefix..<(next.count - suffix)]
+      applying = true
+      defer { applying = false }
+      guard let items = list.items else { return }
+      // A row taken out loses the focus with it: the one that had it, moved, gets it back.
+      let focused = tokens[prefix..<(prefix + removed)].first { token in
+        rows[token].map { $0.item.focusState != .unfocused } ?? false
+      }
+      for _ in 0..<removed { items.removeAt(UInt32(prefix)) }
+      for (offset, token) in added.enumerated() {
+        let row = rows[token] ?? makeRow(token)
+        rows[token] = row
+        items.insertAt(UInt32(prefix + offset), row.item)
+      }
+      tokens = next
+      if let focused, next.contains(focused), let item = rows[focused]?.item {
+        _ = try? item.focus(.keyboard)
+      }
+    }
+
+    func setSelection(_ wanted: Set<String>) {
+      let changed = wanted != selection
+      selection = wanted
+      let positions = tokens.indices.filter { wanted.contains(tokens[$0]) }
+      guard positions != selectedPositions() else { return }
+      applying = true
+      defer { applying = false }
+      if !tokens.isEmpty {
+        try? list.deselectRange(WinUI.ItemIndexRange(0, UInt32(tokens.count)))
+      }
+      // Contiguous runs, one range each.
+      var start: Int?
+      var previous = -2
+      for position in positions + [Int.max] {
+        if position != previous + 1 {
+          if let start {
+            try? list.selectRange(WinUI.ItemIndexRange(Int32(start), UInt32(previous - start + 1)))
+          }
+          start = position
+        }
+        previous = position
+      }
+      if changed, let first = positions.first, let item = rows[tokens[first]]?.item {
+        try? list.scrollIntoView(item)
+      }
+    }
+
+    private func selectedPositions() -> [Int] {
+      guard let ranges = list.selectedRanges else { return [] }
+      var positions: [Int] = []
+      for range in ranges {
+        guard let range else { continue }
+        let first = Int(range.firstIndex)
+        positions += first..<(first + Int(range.length))
+      }
+      return positions.sorted()
+    }
+
+    func showMenu(_ entries: [SidebarMenuEntry], at place: SidebarMenuPlace) {
+      let flyout = WinUI.MenuFlyout()
+      var index = 0
+      for item in Self.menuItems(
+        entries, from: &index,
+        chosen: { [weak self] in
+          self?.driver?.menuChosen($0)
+        })
+      {
+        flyout.items.append(item)
+      }
+      switch place {
+      case .point(let x, let y):
+        try? flyout.showAt(list, WindowsFoundation.Point(x: Float(x), y: Float(y)))
+      case .row(let token):
+        let target: WinUI.UIElement = rows[token]?.item ?? list
+        try? flyout.showAt(target, WindowsFoundation.Point(x: 16, y: 16))
+      }
+    }
+
+    /// The entries from `index` to the end of their submenu, as XAML's menu items.
+    private static func menuItems(
+      _ entries: [SidebarMenuEntry], from index: inout Int,
+      chosen: @escaping @MainActor (Int) -> Void
+    ) -> [WinUI.MenuFlyoutItemBase] {
+      var items: [WinUI.MenuFlyoutItemBase] = []
+      while index < entries.count {
+        let entry = entries[index]
+        index += 1
+        switch entry.kind {
+        case .action:
+          let item = WinUI.MenuFlyoutItem()
+          item.text = entry.title
+          item.isEnabled = entry.isEnabled
+          let identifier = entry.identifier
+          item.click.addHandler { _, _ in MainActor.assumeIsolated { chosen(identifier) } }
+          items.append(item)
+        case .toggle(let isOn):
+          let item = WinUI.ToggleMenuFlyoutItem()
+          item.text = entry.title
+          item.isChecked = isOn
+          item.isEnabled = entry.isEnabled
+          let identifier = entry.identifier
+          item.click.addHandler { _, _ in MainActor.assumeIsolated { chosen(identifier) } }
+          items.append(item)
+        case .separator:
+          items.append(WinUI.MenuFlyoutSeparator())
+        case .submenuStart:
+          let submenu = WinUI.MenuFlyoutSubItem()
+          submenu.text = entry.title
+          submenu.isEnabled = entry.isEnabled
+          for child in menuItems(entries, from: &index, chosen: chosen) {
+            submenu.items.append(child)
+          }
+          items.append(submenu)
+        case .submenuEnd:
+          return items
+        }
+      }
+      return items
+    }
+
+    // MARK: - From the user
+
+    private func selectionChanged() {
+      guard !applying else { return }
+      let byKeyboard = Date().timeIntervalSince(lastKey) < 0.5
+      let selected = selectedPositions().map { tokens[$0] }
+      selection = Set(selected)
+      driver?.userSelected(selected, byKeyboard: byKeyboard)
+    }
+
+    private func makeRow(_ token: String) -> Row {
+      let row = Row()
+      row.badge.width = 22
+      row.badge.height = 22
+      row.badge.cornerRadius = WinUI.CornerRadius(
+        topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
+      row.badge.verticalAlignment = .center
+      row.badgeText.horizontalAlignment = .center
+      row.badgeText.verticalAlignment = .center
+      row.badgeText.fontSize = 12
+      row.badgeText.fontWeight = UWP.FontWeight(weight: 600)
+      row.badgeText.foreground = WinUI.SolidColorBrush(UWP.Color(a: 255, r: 255, g: 255, b: 255))
+      row.badge.child = row.badgeText
+      for label in [row.title, row.detail, row.status, row.trailing] {
+        label.textTrimming = .characterEllipsis
+        label.textWrapping = .noWrap
+      }
+      row.detail.fontSize = 12
+      row.detail.opacity = 0.7
+      row.status.fontSize = 12
+      row.trailing.opacity = 0.6
+      row.trailing.verticalAlignment = .center
+      row.texts.orientation = .vertical
+      row.texts.children.append(row.title)
+      row.texts.children.append(row.detail)
+      row.texts.children.append(row.status)
+      row.panel.orientation = .horizontal
+      row.panel.spacing = 8
+      row.panel.margin = WinUI.Thickness(left: 0, top: 4, right: 0, bottom: 4)
+      row.panel.children.append(row.badge)
+      row.panel.children.append(row.texts)
+      row.panel.children.append(row.trailing)
+      row.item.content = row.panel
+      row.item.contextRequested.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          args.handled = true
+          var point = WindowsFoundation.Point()
+          // False for Shift+F10 and the menu key: the menu goes under the row.
+          let byPointer = (try? args.tryGetPosition(self.list, &point)) == true
+          self.driver?.menuRequested(
+            on: token, at: byPointer ? (Double(point.x), Double(point.y)) : nil)
+        }
+      }
+      row.item.tapped.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self, let line = self.rows[token]?.line, line.kind != .session else { return }
+          self.driver?.activated(token)
+        }
+      }
+      row.item.doubleTapped.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self, self.rows[token]?.line?.kind == .session else { return }
+          self.driver?.activated(token)
+        }
+      }
+      row.item.previewKeyDown.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args, args.key == .enter else { return }
+          args.handled = true
+          self.driver?.activated(token)
+        }
+      }
+      return row
+    }
+
+    private func apply(_ line: SidebarNativeRow, to row: Row) {
+      AutomationProperties.setName(row.item, line.accessibilityLabel)
+      row.panel.margin = WinUI.Thickness(
+        left: Double(line.indent) * 16, top: 4, right: 0, bottom: 4)
+      switch line.kind {
+      case .session:
+        row.badge.visibility = .visible
+        row.badge.background = WinUI.SolidColorBrush(Self.color(line.colorHex))
+        row.badgeText.text = line.monogram
+        row.badgeText.foreground = WinUI.SolidColorBrush(
+          UWP.Color(a: 255, r: 255, g: 255, b: 255))
+        row.title.fontWeight = UWP.FontWeight(weight: 400)
+        row.title.opacity = 1
+      case .group:
+        row.badge.visibility = .visible
+        row.badge.background = nil
+        row.badgeText.text = line.isExpanded ? "▾" : "▸"
+        Self.setForeground(row.badgeText, nil)
+        row.title.fontWeight = UWP.FontWeight(weight: 600)
+        row.title.opacity = 1
+      case .fold:
+        row.badge.visibility = .collapsed
+        row.title.fontWeight = UWP.FontWeight(weight: 400)
+        row.title.opacity = 0.7
+      }
+      Self.set(row.title, line.title)
+      Self.set(row.detail, line.detail)
+      Self.set(row.status, line.status)
+      Self.set(row.trailing, line.trailing)
+      Self.setForeground(row.status, Self.toneBrush(line.tone))
+      // What waits for the user is set apart by more than its colour.
+      row.status.fontWeight = UWP.FontWeight(weight: line.needsAttention ? 600 : 400)
+    }
+
+    /// A brush, or the theme's text: a foreground set to nil paints nothing in XAML, it does not
+    /// fall back to the theme's.
+    private static func setForeground(_ block: WinUI.TextBlock, _ brush: WinUI.Brush?) {
+      if let brush {
+        block.foreground = brush
+      } else {
+        try? block.clearValue(WinUI.TextBlock.foregroundProperty)
+      }
+    }
+
+    private static func set(_ block: WinUI.TextBlock, _ text: String) {
+      block.text = text
+      block.visibility = text.isEmpty ? .collapsed : .visible
+    }
+
+    /// "#RRGGBB", or a grey for anything else.
+    private static func color(_ hex: String) -> UWP.Color {
+      let digits = hex.hasPrefix("#") ? hex.dropFirst() : Substring(hex)
+      guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
+        return UWP.Color(a: 255, r: 142, g: 142, b: 147)
+      }
+      return UWP.Color(
+        a: 255, r: UInt8((value >> 16) & 0xFF), g: UInt8((value >> 8) & 0xFF),
+        b: UInt8(value & 0xFF))
+    }
+
+    /// The state's colour, after its words: the theme's text for the rest.
+    private static func toneBrush(_ tone: Int32) -> WinUI.Brush? {
+      switch tone {
+      case 1: WinUI.SolidColorBrush(UWP.Color(a: 255, r: 0, g: 120, b: 212))
+      case 2: WinUI.SolidColorBrush(UWP.Color(a: 255, r: 202, g: 80, b: 16))
+      case 3: WinUI.SolidColorBrush(UWP.Color(a: 255, r: 196, g: 43, b: 28))
+      default: nil
+      }
+    }
+  }
+
+  /// The list, as SwiftCrossUI places it: as large as the sidebar leaves it.
+  struct SidebarListView: WinUIElementRepresentable {
+    let list: WinUISidebarList
+
+    func makeWinUIElement(context _: Context) -> WinUI.ListView {
+      list.list
+    }
+
+    func updateWinUIElement(_: WinUI.ListView, context _: Context) {}
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.ListView, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 260, proposal.height ?? 400)
+    }
+  }
+#endif

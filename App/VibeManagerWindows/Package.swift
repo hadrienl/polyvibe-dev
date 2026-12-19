@@ -82,9 +82,12 @@ let package = Package(
       .systemLibrary(
         name: "CPolyvibeGtk", pkgConfig: "gtk4", providers: [.apt(["libgtk-4-dev"])]),
       .target(name: "CTerminalAccessible", dependencies: ["CPolyvibeGtk"]),
+      // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
+      .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
     ]
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalAccessible")
+      target.dependencies.append("CSidebarGtk")
     }
   #endif
   #if os(Windows)

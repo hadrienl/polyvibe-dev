@@ -1,0 +1,87 @@
+// The sidebar's list on Linux (#494): a `GtkListView` in the `navigation-sidebar` style, over a
+// `GtkStringList` of the lines' identifiers and a `GtkMultiSelection`. Its widgets are passed as
+// opaque pointers: GTK's types are SwiftCrossUI's module's to Swift, not this one's.
+#ifndef C_SIDEBAR_GTK_H
+#define C_SIDEBAR_GTK_H
+
+#include <stddef.h>
+
+/// What a line is.
+enum {
+  POLYVIBE_SIDEBAR_SESSION = 0,
+  POLYVIBE_SIDEBAR_GROUP = 1,
+  POLYVIBE_SIDEBAR_FOLD = 2,
+};
+
+/// The colour of a line's state, after its words.
+enum {
+  POLYVIBE_SIDEBAR_TONE_SECONDARY = 0,
+  POLYVIBE_SIDEBAR_TONE_ACTIVE = 1,
+  POLYVIBE_SIDEBAR_TONE_ATTENTION = 2,
+  POLYVIBE_SIDEBAR_TONE_ERROR = 3,
+};
+
+/// The keys the list leaves to Swift.
+enum {
+  POLYVIBE_SIDEBAR_KEY_RENAME = 0,
+  POLYVIBE_SIDEBAR_KEY_COLLAPSE = 1,
+  POLYVIBE_SIDEBAR_KEY_MOVE_UP = 2,
+  POLYVIBE_SIDEBAR_KEY_MOVE_DOWN = 3,
+};
+
+/// An entry of a context menu, in order; a submenu's entries sit between its start and its end.
+enum {
+  POLYVIBE_MENU_ACTION = 0,
+  POLYVIBE_MENU_TOGGLE = 1,
+  POLYVIBE_MENU_SEPARATOR = 2,
+  POLYVIBE_MENU_SUBMENU_START = 3,
+  POLYVIBE_MENU_SUBMENU_END = 4,
+};
+
+typedef struct PolyvibeMenuEntry {
+  const char *title;
+  int kind;
+  int enabled;
+  int on;
+  int identifier;
+} PolyvibeMenuEntry;
+
+typedef struct PolyvibeSidebarCallbacks {
+  void *context;
+  /// The lines selected, after a click, a key or Ctrl+A.
+  void (*selection_changed)(void *context, const char *const *tokens, size_t count,
+                            int by_keyboard);
+  /// Return, a double click, or a click on a header or a fold.
+  void (*activated)(void *context, const char *token);
+  /// A right click at (x, y) on `token`; or Shift+F10 or the menu key (`by_keyboard`), on the
+  /// row that has the focus (NULL: none has it).
+  void (*menu_requested)(void *context, const char *token, double x, double y, int by_keyboard);
+  /// One of `POLYVIBE_SIDEBAR_KEY_…`.
+  void (*key)(void *context, int key);
+  /// The entry of the menu shown last that was chosen.
+  void (*menu_chosen)(void *context, int identifier);
+} PolyvibeSidebarCallbacks;
+
+/// A new list, held for the life of the process.
+void *polyvibe_sidebar_new(const char *accessible_name, PolyvibeSidebarCallbacks callbacks);
+
+/// The list's widget, a `GtkScrolledWindow *`.
+void *polyvibe_sidebar_widget(void *sidebar);
+
+/// What a line shows. A line drawn on screen is drawn again.
+void polyvibe_sidebar_set_row(void *sidebar, const char *token, int kind, const char *title,
+                              const char *detail, const char *status, int tone, int attention,
+                              const char *color_hex, const char *monogram, const char *trailing,
+                              int indent, int expanded, const char *accessible);
+
+/// The lines, in order: those that stayed in place keep their widgets.
+void polyvibe_sidebar_set_tokens(void *sidebar, const char *const *tokens, size_t count);
+
+/// The lines selected, as the model has them; scrolled to when they change.
+void polyvibe_sidebar_set_selection(void *sidebar, const char *const *tokens, size_t count);
+
+/// A menu at (x, y) in the list's coordinates; under the row of `at_row` when it is not NULL.
+void polyvibe_sidebar_show_menu(void *sidebar, const PolyvibeMenuEntry *entries, size_t count,
+                                double x, double y, const char *at_row);
+
+#endif
