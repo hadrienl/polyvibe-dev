@@ -109,7 +109,7 @@ public final class DesktopEnvironment {
         accountFolders: { agentHomes.accountFolders })
     let registry = AgentProviderRegistry(providers: providers)
     // One host per data directory, started from this executable (#502).
-    let hostLocation = TerminalHostLocation(dataDirectory: dataFolder)
+    let hostLocation = TerminalHostLocation(dataDirectory: Self.canonicalFolder(dataFolder))
     let supervisor = HostedTerminalSupervisor(
       configuration: HostedTerminalSupervisor.Configuration(
         location: hostLocation,
@@ -363,7 +363,7 @@ public final class DesktopEnvironment {
   nonisolated public static func hostLocation(
     environment: [String: String] = ProcessInfo.processInfo.environment
   ) -> TerminalHostLocation {
-    TerminalHostLocation(dataDirectory: dataDirectory(environment: environment))
+    TerminalHostLocation(dataDirectory: canonicalFolder(dataDirectory(environment: environment)))
   }
 
   /// The data folder this process would open.

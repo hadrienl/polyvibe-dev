@@ -54,8 +54,27 @@ struct DesktopInstanceTests {
         "VIBE_DATA_DIRECTORY": folder.path
       ])
       #expect(throughLink == direct)
+      // The lock is the same one too: a second launch through the link is refused.
+      #expect(
+        DesktopEnvironment.hostLocation(environment: ["VIBE_DATA_DIRECTORY": link.path])
+          == DesktopEnvironment.hostLocation(environment: ["VIBE_DATA_DIRECTORY": folder.path]))
     #endif
   }
+
+  #if os(Windows)
+    @Test("On Windows, a folder named in another case is the same folder, lock included")
+    func caseIgnoredOnWindows() {
+      let folder = temporaryFolder().path
+      let upper = ["VIBE_DATA_DIRECTORY": folder.uppercased()]
+      let lower = ["VIBE_DATA_DIRECTORY": folder.lowercased()]
+      #expect(
+        DesktopEnvironment.applicationIdentifier(environment: upper)
+          == DesktopEnvironment.applicationIdentifier(environment: lower))
+      #expect(
+        DesktopEnvironment.hostLocation(environment: upper)
+          == DesktopEnvironment.hostLocation(environment: lower))
+    }
+  #endif
 
   @Test("The hash is FNV-1a, sixteen hexadecimal digits")
   func hash() {
