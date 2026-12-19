@@ -42,7 +42,7 @@
     /// Changed to draw the tabs again when a click turned the selected one off.
     @State var tabsGeneration = 0
 
-    struct Draft {
+    struct Draft: Equatable {
       var target: SidebarRename.Target
       var text: String
     }
