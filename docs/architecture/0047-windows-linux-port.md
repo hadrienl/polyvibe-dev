@@ -1812,3 +1812,49 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
   session not archived, so no other can be picked on screen: that a selection changed just before
   the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.
+
+## Settings (#499)
+
+Windows and Linux have a separate, reusable Settings window, with a sidebar grouped like the
+Mac's. `SettingsSidebarGroup` shares the order and composition conditions with the Mac;
+`SettingsForm` describes the desktop controls, reading and writing the existing `AppModel`,
+conversation appearance, badge palette, coordination, worktree and usage models. No second
+preference store is introduced. `ModelMirror` follows the page and its values through native
+Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
+
+The window offers General, Conversation, Badges, each composed agent, Coordination, Worktrees,
+Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
+absent. Notifications, the floating panel, avatars and alert sounds await their platform views
+(#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
+Other pages disappear when their model is absent: web view (#506), additional accounts and
+endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
+updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
+can remove and restore them, and add, remove and restore colours. Theme import, font selection,
+symbol additions/reordering and template import/export still need their editors.
+Project worktree overrides can be added by repository path, edited and removed. These omissions are explicit;
+there are no placeholder switches for unimplemented platform services. The quit preference
+only offers Keep Running and Stop All: the desktop quit question is not ported (#493). A stored
+Ask (including the default) is shown as Keep Running, matching the shell's lossless fallback;
+choosing either offered answer writes it normally. The Mac still offers and asks its question.
+
+WinUIBackend reads `UISettings` and subscribes to `ColorValuesChanged`. The pinned GTK backend
+intends to read the portal but constructs a `Location` proxy in its Settings reader. The app's
+`DesktopAppearance` instead uses `org.freedesktop.portal.Settings`, reads
+`org.freedesktop.appearance` / `color-scheme`, subscribes to `SettingChanged`, and supplies the
+result to both windows' environment and GTK's native controls. It accepts both nested and simple
+variant replies; an unavailable portal falls back to light, and no preference is stored. The conversation's
+follow-system preference and both theme identifiers remain in the shared appearance store.
+
+`DesktopSettingsTests`, in the existing required Windows/Linux VibePresentationTests jobs,
+exercise controls against a real DesktopEnvironment, shut it down and reconstruct it to check
+persistence. They also inspect visible wording in all 17 languages. Real GNOME/KDE sessions and
+Windows appearance changes, screen readers and multiple monitors remain to be checked on actual
+machines; a headless runner is not evidence for those desktop configurations.
+
+The interface proof also launches Settings itself and saves light/dark screenshots. Linux runs
+on Xvfb with a deterministic Settings portal on an isolated session bus and checks the view's
+reported environment through light → dark → light without restarting. Windows changes the
+runner's application theme preference, broadcasts the change and makes the same assertions,
+restoring its previous preference afterwards. Reports contain only page/row identifiers and
+appearance, never user preference values. These tests complement the persistence tests; they
+are not claims of a GNOME/KDE installation or of a person clicking every control.

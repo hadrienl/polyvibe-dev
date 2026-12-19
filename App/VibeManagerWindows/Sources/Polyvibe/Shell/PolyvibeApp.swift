@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
+  import VibePresentation
 
   #if os(Windows)
     import WinUIBackend
@@ -16,9 +17,14 @@
 
     var body: some Scene {
       WindowGroup("Polyvibe") {
-        ShellWindow(shell: Shell.shared)
+        DesktopAppearanceRoot { ShellWindow(shell: Shell.shared) }
       }
       .defaultSize(width: Shell.shared.initialSize.width, height: Shell.shared.initialSize.height)
+      Window(SettingsForm.windowTitle.string, id: "settings") {
+        DesktopAppearanceRoot { SettingsWindow(shell: Shell.shared) }
+      }
+      .defaultSize(width: 960, height: 760)
+      .defaultLaunchBehavior(SettingsReport.requested ? .presented : .suppressed)
     }
   }
 #endif
