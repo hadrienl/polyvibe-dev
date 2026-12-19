@@ -1812,3 +1812,67 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
   session not archived, so no other can be picked on screen: that a selection changed just before
   the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.
+
+## Conversation view (#495)
+
+The conversation of the session selected, on Windows and Linux, reads the same `ConversationModel`
+as the Mac (`ConversationWorkspace.show`), and writes it as text into one native text view.
+
+- **Markdown without SwiftUI:** `MarkdownDocument`, its cut into segments (`MarkdownSegments`) and
+  `SyntaxHighlighter` move from `VibeConversationUI` to `VibeMarkdown`, which builds on the three
+  platforms; `VibeConversationUI` re-exports it, so the Mac's views do not change. Outside Darwin,
+  swift-corelibs-foundation has no `NSDataDetector` (it is declared, not implemented): bare web
+  addresses are found by a small scanner — `http://` or `https://` at the start of a word, up to
+  a space or a character no address holds, without the punctuation that ends a sentence nor a
+  closing bracket it does not open. Its results are those of the Mac's on the tests' cases; an
+  address without a scheme (`example.com`) is not a link there, as on the Mac.
+- **The conversation as text:** `VibeConversationDocument` writes each block of the model —
+  messages, reasoning, tools with their parameters, diffs and output, tool groups, sub-agents with
+  their mission, activity and answer, notices — as paragraphs of styled spans
+  (`ConversationTextBuilder`). A span carries its action: fold or unfold (the model's own toggles,
+  `setExpanded`, `setSubagentExpanded`, `setSubagentActivityExpanded`), open a web or mail address
+  (`MarkdownDocument.safeLink` checked again before it leaves), show a file in the file manager,
+  show earlier messages. Colours are roles, resolved in `ConversationTheme.systemLight` or
+  `.systemDark` as the system is.
+- **One view per page, not one per message:** SwiftCrossUI lays out every view in Swift, and has
+  no lazy stack (#491); a WinUI element costs (#763). The conversation is therefore one native
+  text view — a read-only `GtkTextView` in a `GtkScrolledWindow` on Linux, a selectable
+  `TextBlock` in a `ScrollViewer` on Windows — into which `ConversationReader` writes the last 60
+  blocks. That one view is also what makes a selection run across messages and copy with the
+  system's shortcut, with nothing of ours. Earlier messages come 60 blocks at a time, when the
+  reader scrolls to the top or clicks the line over the page. SwiftCrossUI never lays the
+  conversation out: the reader follows the model through Swift's `withObservationTracking`, as
+  `ModelMirror` does, and writes into the view itself.
+- **Only what changed:** each new page is compared with the one shown (`ConversationTextChange`,
+  the blocks shared at both ends kept): a message being written rewrites its block alone, an answer
+  adds one at the end, a fold rewrites the block folded. A reader at the end stays there as the
+  conversation grows; one who scrolled up keeps the line they read when earlier messages come in
+  above it (a mark on GTK, the extent's growth on WinUI).
+- **Linux:** styles are `GtkTextTag`s, one per combination used. GTK sets a tag's properties
+  through variadic functions, which Swift cannot call: the small C target `CConversationText`
+  makes them. Code and diffs take the desktop's monospaced family
+  (`org.gnome.desktop.interface monospace-font-name`, Adwaita Mono on GNOME 47+, read only where
+  the schema is installed; fontconfig's `Monospace` otherwise). Bands behind code, diffs and the
+  user's messages are `paragraph-background`, the whole width, laid on the page's colour because
+  GTK paints them opaque. Clicks are read on release, as GTK's hypertext demo reads them, unless the
+  press selected text; the pointer becomes a hand over a link or a fold.
+- **Windows:** swift-winui 0.2.2 projects `TextBlock`, `Run`, `Span`, `Hyperlink` and
+  `TextHighlighter`, not `RichTextBlock`, `Paragraph` nor `LineBreak`. A paragraph is its runs and
+  a run holding a line break; an indent, em spaces; a link or a fold, a `Hyperlink`; a band, a
+  `TextHighlighter` over the paragraph's characters — behind the text only, not the whole width.
+  Code takes Cascadia Mono, then Consolas, as the terminal does.
+- **Not ported, as the ticket's view goes:** tables are aligned columns of monospaced text, not a
+  grid; the themes the user picks on the Mac (#118), message dates and day separators, the button
+  that runs a command link (shown as its path), the answers to a request under a tool (#496 and
+  later), images, the count on the jump to the bottom, bookmarks and the overview band.
+- **The interface proof:** `POLYVIBE_CONVERSATION_REPORT` has the window show a made-up conversation
+  of 2,000 entries (`ConversationSample`: every kind of block) instead of the session selected, and
+  write the time to read it, to write its page, until the view is idle again, and to add a page of
+  earlier messages; `conversation-linux.sh` (sway) and `conversation-windows.ps1` screenshot it and
+  fail the job past two seconds or on a page of the wrong size. `ConversationReaderTests` measures
+  the same opening without a window on the three platforms.
+- **To verify on a real machine:** scrolling smoothness through a long page; how WinUI counts a
+  `TextHighlighter`'s characters (UTF-16 code units and one per line break assumed — a band one
+  character off would show it); that a `Run` holding `\n` breaks the line in a `TextBlock` on every
+  Windows 10 1809+ build; selection by keyboard and Narrator's and Orca's reading of the view;
+  GNOME's monospaced font on a desktop that sets one.
