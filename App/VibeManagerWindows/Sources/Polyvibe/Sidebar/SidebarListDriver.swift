@@ -1,0 +1,324 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import Observation
+  import VibeDomain
+  import VibePresentation
+
+  /// What a native list of the sidebar does for the driver (#494): WinUI's `ListView` on Windows,
+  /// GTK's `GtkListView` on Linux. Both keep their own rows, which SwiftCrossUI's `List` cannot:
+  /// several selected at once, a menu per row, and rows that stay when the lines around them move.
+  @MainActor
+  protocol SidebarNativeList: AnyObject {
+    /// The words of the lines that appeared or changed.
+    func setRows(_ rows: [String: SidebarNativeRow])
+    /// The lines, in order.
+    func setOrder(_ tokens: [String])
+    /// The lines selected, as the model has them. A list that already shows them does nothing.
+    func setSelection(_ tokens: Set<String>)
+    func showMenu(_ entries: [SidebarMenuEntry], at place: SidebarMenuPlace)
+  }
+
+  enum SidebarMenuPlace {
+    /// In the list's coordinates.
+    case point(Double, Double)
+    /// At the first line selected: the keyboard's menu.
+    case selection
+  }
+
+  /// A context menu flattened for a native one: a submenu's entries between its start and its end.
+  struct SidebarMenuEntry {
+    enum Kind {
+      case action
+      case toggle(isOn: Bool)
+      case separator
+      case submenuStart
+      case submenuEnd
+    }
+
+    let title: String
+    let kind: Kind
+    let isEnabled: Bool
+    /// What the native menu gives back when the entry is chosen.
+    let identifier: Int
+  }
+
+  /// A line as a native row draws it: words, a colour, an indent.
+  struct SidebarNativeRow: Equatable {
+    enum Kind: Int32 {
+      case session = 0
+      case group = 1
+      case fold = 2
+    }
+
+    var kind: Kind
+    var title: String
+    var detail = ""
+    var status = ""
+    /// 0 secondary, 1 active, 2 attention, 3 error.
+    var tone: Int32 = 0
+    var needsAttention = false
+    var colorHex = ""
+    var monogram = ""
+    /// The shortcut of a session, the count of a group.
+    var trailing = ""
+    var indent: Int32 = 0
+    var isExpanded = false
+    var accessibilityLabel: String
+
+    init(_ line: SidebarLine) {
+      switch line.content {
+      case .session(let row):
+        kind = .session
+        title = row.name
+        detail = row.detail
+        status = row.status
+        tone = Self.tone(row.tone)
+        needsAttention = row.needsAttention
+        colorHex = row.colorHex
+        monogram = row.monogram
+        trailing = row.shortcut ?? ""
+        indent = row.isChild ? 1 : 0
+        accessibilityLabel = row.accessibilityLabel
+      case .group(let row):
+        kind = .group
+        title = row.title
+        detail = row.headline ?? ""
+        tone = row.headlineTone.map(Self.tone) ?? 0
+        trailing = String(row.count)
+        isExpanded = row.isExpanded
+        accessibilityLabel = row.accessibilityLabel
+      case .doneChildren(let row):
+        kind = .fold
+        title = row.title
+        indent = 1
+        accessibilityLabel = row.title
+      }
+    }
+
+    private static func tone(_ tone: SidebarTone) -> Int32 {
+      switch tone {
+      case .secondary: 0
+      case .active: 1
+      case .attention: 2
+      case .error: 3
+      }
+    }
+  }
+
+  /// The keys a native list leaves to the driver.
+  enum SidebarListKey {
+    /// F2.
+    case rename
+    /// Escape: back to the session on screen alone.
+    case collapse
+    /// Ctrl+Shift+Page Up and Page Down: the Mac's ⌥⌘↑ and ⌥⌘↓, without a drag (#494).
+    case moveUp
+    case moveDown
+  }
+
+  /// Between `SidebarPresentation` and a native list: what the model says is given to the list
+  /// line by line, what the user does in the list is given to the model.
+  ///
+  /// It follows the model by Swift's Observation, as `ModelMirror` does, but without SwiftCrossUI
+  /// in between: a list of five hundred lines is not laid out again by SwiftCrossUI for a change
+  /// of one of them.
+  @MainActor
+  final class SidebarListDriver {
+    enum Source: Equatable {
+      /// The column on screen.
+      case column
+      /// The archived sessions, which the foot of the sidebar opens.
+      case archived
+    }
+
+    let presentation: SidebarPresentation
+    private(set) var source: Source = .column
+    private weak var native: (any SidebarNativeList)?
+    /// What the list was given, by line.
+    private var given: [String: SidebarNativeRow] = [:]
+    private var order: [String] = []
+    private var selection: Set<String> = []
+    /// The archived list's own selection: an archived session is not the one on screen.
+    private var archivedSelection: [SidebarLineID] = []
+    /// The menu shown last: its commands, by identifier, and the lines it was opened for.
+    private var menuCommands: [SidebarCommand] = []
+    private var menuLines: [SidebarLineID] = []
+    /// Which tracking is current: one is made at each reading, and an older one that fires is
+    /// let go.
+    private var generation = 0
+
+    init(presentation: SidebarPresentation) {
+      self.presentation = presentation
+    }
+
+    func attach(_ native: any SidebarNativeList) {
+      self.native = native
+      given = [:]
+      order = []
+      selection = []
+      refresh()
+    }
+
+    func show(_ source: Source) {
+      guard source != self.source else { return }
+      self.source = source
+      archivedSelection = []
+      refresh()
+    }
+
+    private func read() -> (lines: [SidebarLine], selection: Set<SidebarLineID>) {
+      switch source {
+      case .column: (presentation.lines, presentation.selection)
+      case .archived: (presentation.archivedLines, Set(archivedSelection))
+      }
+    }
+
+    /// Reads the lines under observation, and gives the list what changed.
+    func refresh() {
+      generation += 1
+      let current = generation
+      let (lines, selected) = withObservationTracking {
+        read()
+      } onChange: { [weak self] in
+        // Called as the change begins: the new lines are read once it is made.
+        Task { @MainActor in
+          guard let self, self.generation == current else { return }
+          self.refresh()
+        }
+      }
+      guard let native else { return }
+      var changed: [String: SidebarNativeRow] = [:]
+      for line in lines {
+        let row = SidebarNativeRow(line)
+        let token = line.id.token
+        if given[token] != row {
+          changed[token] = row
+          given[token] = row
+        }
+      }
+      if !changed.isEmpty { native.setRows(changed) }
+      let tokens = lines.map(\.id.token)
+      if tokens != order {
+        order = tokens
+        native.setOrder(tokens)
+      }
+      selection = Set(selected.map(\.token))
+      native.setSelection(selection)
+    }
+
+    // MARK: - From the list
+
+    /// A click, a key or Ctrl+A changed the list's selection. What the model makes of it is shown
+    /// back on the next turn: a header is never selected, and a selection the model refuses goes
+    /// back to the one it keeps.
+    func userSelected(_ tokens: [String], byKeyboard: Bool) {
+      let lines = tokens.compactMap(SidebarLineID.init(token:))
+      switch source {
+      case .column:
+        presentation.select(lines, byKeyboard: byKeyboard)
+      case .archived:
+        archivedSelection = lines.filter { $0.sessionID != nil }
+      }
+      Task { @MainActor [weak self] in self?.restoreSelection() }
+    }
+
+    private func restoreSelection() {
+      let (_, selected) = read()
+      selection = Set(selected.map(\.token))
+      native?.setSelection(selection)
+    }
+
+    /// Return, a double click, a click on a header or a fold.
+    func activated(_ token: String) {
+      guard let line = SidebarLineID(token: token) else { return }
+      switch source {
+      case .column: presentation.activate(line)
+      case .archived: break
+      }
+    }
+
+    private var selectedLines: [SidebarLineID] {
+      order.filter(selection.contains).compactMap(SidebarLineID.init(token:))
+    }
+
+    /// A right click on `token`, or the keyboard's menu on the selection (`token` nil). A right
+    /// click outside the selection selects the line first, as Windows and GNOME do.
+    func menuRequested(on token: String?, at place: SidebarMenuPlace) {
+      var lines = selectedLines
+      if let token, let line = SidebarLineID(token: token), !selection.contains(token) {
+        lines = [line]
+        if line.sessionID != nil { userSelected([token], byKeyboard: false) }
+      }
+      let items = presentation.menu(for: lines)
+      guard !items.isEmpty, let native else { return }
+      menuLines = lines
+      menuCommands = []
+      native.showMenu(flatten(items), at: place)
+    }
+
+    func menuChosen(_ identifier: Int) {
+      guard menuCommands.indices.contains(identifier) else { return }
+      presentation.perform(menuCommands[identifier], on: menuLines)
+    }
+
+    func key(_ key: SidebarListKey) {
+      let lines = selectedLines
+      switch key {
+      case .collapse:
+        if source == .column { presentation.collapseSelection() }
+      case .rename:
+        perform(.rename, on: lines)
+      case .moveUp:
+        perform(.moveUp, on: lines)
+      case .moveDown:
+        perform(.moveDown, on: lines)
+      }
+    }
+
+    /// Runs a command of the lines' menu, if their menu offers it enabled.
+    private func perform(_ command: SidebarCommand, on lines: [SidebarLineID]) {
+      guard Self.offers(command, in: presentation.menu(for: lines)) else { return }
+      presentation.perform(command, on: lines)
+    }
+
+    private static func offers(_ command: SidebarCommand, in items: [SidebarMenuItem]) -> Bool {
+      items.contains { item in
+        (item.command == command && item.isEnabled) || offers(command, in: item.children)
+      }
+    }
+
+    private func flatten(_ items: [SidebarMenuItem]) -> [SidebarMenuEntry] {
+      var entries: [SidebarMenuEntry] = []
+      for item in items {
+        switch item.kind {
+        case .action(let command):
+          entries.append(
+            SidebarMenuEntry(
+              title: item.title, kind: .action, isEnabled: item.isEnabled,
+              identifier: register(command)))
+        case .toggle(let command, let isOn):
+          entries.append(
+            SidebarMenuEntry(
+              title: item.title, kind: .toggle(isOn: isOn), isEnabled: item.isEnabled,
+              identifier: register(command)))
+        case .separator:
+          entries.append(
+            SidebarMenuEntry(title: "", kind: .separator, isEnabled: true, identifier: -1))
+        case .submenu(let children):
+          entries.append(
+            SidebarMenuEntry(
+              title: item.title, kind: .submenuStart, isEnabled: item.isEnabled, identifier: -1))
+          entries += flatten(children)
+          entries.append(
+            SidebarMenuEntry(title: "", kind: .submenuEnd, isEnabled: true, identifier: -1))
+        }
+      }
+      return entries
+    }
+
+    private func register(_ command: SidebarCommand) -> Int {
+      menuCommands.append(command)
+      return menuCommands.count - 1
+    }
+  }
+#endif

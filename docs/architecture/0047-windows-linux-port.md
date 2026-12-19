@@ -1812,3 +1812,51 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   sessions the sidebar lists, not the model's — and nothing without it. The fixture has one
   session not archived, so no other can be picked on screen: that a selection changed just before
   the quit is kept is checked by `DesktopEnvironmentTests`, which selects and shuts down at once.
+
+## Sidebar (#494)
+
+The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothing of it.
+
+- **One model, three platforms:** `SidebarPresentation` (`VibePresentation/Sidebar`) turns
+  `AppModel` into what the Mac's `SessionSidebar`, `SessionRow`, `SessionGroupHeader` and their
+  menus show — lines (a session, a group's header, the fold of a coordinator's done children), the
+  four column tabs, the foot, the empty states, the menus — and runs their commands on the model.
+  `SidebarItem`, the cut of a column into those lines, moves from `VibeUI` to `VibePresentation`,
+  so the Mac and the desktop cut a column by the same rule. The words are the Mac's, copied with
+  their translations into `VibePresentation`'s catalog; two are new, the empty In Progress and
+  Done columns, whose Mac sentences speak of ⌘N and of a swipe. `SidebarPresentationTests`, in
+  `VibeDesktopCompositionTests`, drives it against the application composed for real, on the three
+  platforms: columns, search, grouping and folds, multiple selection, the question of a batch,
+  archive and unarchive, rename, the manual order, five hundred sessions.
+- **Native lists:** SwiftCrossUI's `List` selects one row, has no sections, no context menu and no
+  drag, and lays every row out again at each change. The list is native on each system, given its
+  lines by `SidebarListDriver`, which follows the model by Observation as `ModelMirror` does but
+  without SwiftCrossUI in between: only the lines whose words changed are written, and the order is
+  spliced where it moved, so rows that stay keep their widgets, the selection and the focus.
+  Windows: WinUI's `ListView`, extended selection (Ctrl, Shift, Ctrl+A), a `ListViewItem` per line,
+  `ContextRequested` for the right click, Shift+F10 and the menu key, a `MenuFlyout`. Linux: a
+  `GtkListView` in the `navigation-sidebar` style over a `GtkStringList` and a `GtkMultiSelection`,
+  written in C (`CSidebarGtk`) — GTK binds rows to the lines on screen only —, a `GtkPopoverMenu`
+  for the menu. A header and a fold are activated, never selected: a click folds them.
+- **What the Mac does that is not ported:** the drag to reorder — SwiftCrossUI exposes no drag;
+  WinUI's `CanReorderItems` and GTK's `GtkDragSource` exist, but a drop must be mapped back
+  through groups and children to `move(_:toIndex:)` — is replaced by Move Up and Move Down in the
+  row's menu and Ctrl+Shift+Page Up / Page Down (the Mac's ⌥⌘↑ and ⌥⌘↓, as #773 maps them). The
+  swipe on a row is not ported: its actions are in the row's menu. A command whose effect another
+  part of the window shows is not offered until that part is ported: Restart and Switch Agent
+  (#495), Change Icon and Change Conversation Theme (#509), New Session in This Folder (#497), the
+  folder's usage (#498), Reveal in Finder, Automatic Archive. A command on one session that asks
+  the Mac's own question first — Archive or Close while its agent works, a move that closes it — is
+  shown disabled, its name ending in "…", until that question is ported with the dialogs; the
+  question of a command on several sessions is asked (SwiftCrossUI's alert, which has no message:
+  the model's sentence follows the title). The badge is the session's colour and the first letter
+  of its name: Windows and Linux have no SF Symbols. A name is edited in a bar above the list,
+  not in the row. The shortcut of each of the first nine sessions is not shown until the menus give
+  it (#773). The column tabs are SwiftCrossUI's toggle buttons, not a linked GTK group. The ticket's
+  mockup could not be opened from the session that ported the sidebar; the ticket's words were
+  followed.
+- **Not verified:** that five hundred sessions scroll smoothly on a real Windows 11 and under GNOME
+  (Wayland) and KDE; that a click during an update selects at once on a real machine; Narrator and
+  Orca reading the rows (each row carries the Mac's VoiceOver label: `AutomationProperties.Name`,
+  `gtk_list_item_set_accessible_label`). The CI builds both lists and launches the application on
+  them (`interface-proof.yml`); it does not drive them.
