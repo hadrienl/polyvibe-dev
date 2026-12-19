@@ -39,6 +39,7 @@
     let sidebarChrome: ModelMirror<SidebarChrome>
     let sidebarDriver: SidebarListDriver
     private var sidebarList: NativeSidebarList?
+    let settings: ModelMirror<SettingsSnapshot>
     /// The session selected, as the detail shows it.
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// Where the window was left at the last launch, read before it opens.
@@ -57,6 +58,7 @@
       self.sidebar = sidebar
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
       sidebarDriver = SidebarListDriver(presentation: sidebar)
+      settings = ModelMirror { SettingsSnapshot(model: model) }
       selectedSession = ModelMirror {
         model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }.map(ShellSessionRow.init)
