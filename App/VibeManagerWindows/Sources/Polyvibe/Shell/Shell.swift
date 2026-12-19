@@ -37,6 +37,7 @@
     /// The sessions of the sidebar, those not archived, as the Mac's sidebar opens on them.
     let sessions: ModelMirror<[ShellSessionRow]>
     let selection: ModelMirror<SessionID?>
+    let settings: ModelMirror<SettingsSnapshot>
     /// The session selected, as the detail shows it.
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// The conversation of the session selected, written into its native text view (#495).
@@ -55,6 +56,7 @@
       self.environment = environment
       let model = environment.appModel
       sessions = ModelMirror { Self.sidebarRows(of: model) }
+      settings = ModelMirror { SettingsSnapshot(model: model) }
       selection = ModelMirror { model.selectedSessionID }
       selectedSession = ModelMirror {
         model.selectedSessionID.flatMap { id in

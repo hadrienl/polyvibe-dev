@@ -414,6 +414,7 @@ let package = Package(
       name: "VibeDesktopCompositionTests",
       dependencies: [
         "VibeDesktopComposition", "VibeApplication", "VibeDomain", "VibePresentation",
+        "VibeLocalizationTesting",
       ]),
   ]
   package.products.append(
