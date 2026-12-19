@@ -160,7 +160,12 @@ struct SidebarPresentationTests {
 
     // Renaming a group keeps the name apart from the folder.
     sidebar.perform(.renameGroup, on: [first.id])
-    #expect(sidebar.rename?.target == .group(SessionFolderKey(path: "/projects/folder-0")))
+    // The groups follow the sort: the first header's folder is whichever comes first.
+    guard case .group(let key) = first.id else {
+      Issue.record("The first line is not a header.")
+      return
+    }
+    #expect(sidebar.rename?.target == .group(key))
     #expect(await sidebar.commitRename("Le dossier") == nil)
     #expect(sidebar.rename == nil)
     #expect(await eventually { model.groups.contains { $0.title == "Le dossier" } })
