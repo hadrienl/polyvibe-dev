@@ -17,6 +17,7 @@ public enum AgentPanelRecognition {
     options: [.caseInsensitive])
 
   public static func showsPanel(screen: String) -> Bool {
+    if showsCodexQuestions(screen: screen) { return true }
     guard let hint else { return false }
     let lines = screen.split(separator: "\n").map {
       $0.trimmingCharacters(in: .whitespaces)
@@ -30,6 +31,58 @@ public enum AgentPanelRecognition {
     // The prompt drawn under the hint: it is the agent's own words, written above the prompt at
     // rest — "press Esc to exit the editor" — not a panel, which takes the prompt's place (#319).
     return !read[(last + 1)...].contains(where: isPrompt)
+  }
+
+  /// Codex's asynchronous question takes the prompt's place while its turn continues.
+  public static func showsCodexQuestions(screen: String) -> Bool {
+    let last =
+      screen.split(whereSeparator: \.isNewline).last {
+        !$0.trimmingCharacters(in: .whitespaces).isEmpty
+      }?.lowercased() ?? ""
+    return last.contains("main prompt") && last.contains("skip")
+  }
+
+  /// Whether `question` is the one Codex's panel shows: its choices, or, for a question without
+  /// any, its title over the field alone.
+  static func showsCodexQuestion(_ question: AgentQuestion, on screen: String) -> Bool {
+    guard question.options.isEmpty else { return codexQuestion(question, on: screen) != nil }
+    let normalize = { (value: Substring) in value.filter { !$0.isWhitespace } }
+    let title = normalize(Substring(question.text))
+    guard showsCodexQuestions(screen: screen), !title.isEmpty,
+      AgentDialogScreen(screen: screen)?.options.isEmpty ?? true
+    else { return false }
+    // The title is the last words above the field and the footer: three lines at most.
+    let lines = screen.split(whereSeparator: \.isNewline).filter {
+      !$0.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    return (1...min(4, lines.count)).contains { tail in
+      normalize(Substring(lines.dropLast(tail).joined())).hasSuffix(title)
+    }
+  }
+
+  /// The title and choices must match the live question before a key can answer it.
+  static func codexQuestion(_ question: AgentQuestion, on screen: String) -> AgentDialogScreen? {
+    guard showsCodexQuestions(screen: screen), let dialog = AgentDialogScreen(screen: screen),
+      let first = dialog.options.first, let pointed = dialog.pointedOption,
+      dialog.options.contains(where: { $0.number == pointed })
+    else { return nil }
+    let normalize = { (value: String) in value.filter { !$0.isWhitespace } }
+    let lines = screen.split(whereSeparator: \.isNewline).map(String.init)
+    guard
+      let start = lines.lastIndex(where: { line in
+        normalize(line).contains("1." + normalize(first.label))
+      })
+    else { return nil }
+    let title = normalize(question.text)
+    guard !title.isEmpty,
+      normalize(lines[..<start].joined(separator: " ")).hasSuffix(title),
+      dialog.options.count == question.options.count + 1,
+      zip(question.options, dialog.options).allSatisfy({
+        normalize($0.label) == normalize($1.label)
+      }),
+      dialog.options.last?.label == "Other"
+    else { return nil }
+    return dialog
   }
 
   /// The line the prompt is typed on: `❯` for Claude Code, `›` for Codex. A panel's options start

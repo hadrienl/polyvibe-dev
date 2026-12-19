@@ -105,7 +105,9 @@ public struct ConversationRequest: Equatable, Sendable {
   /// A single question of one choice that takes a free answer: the composer writes it, as its
   /// "Other".
   var takesComposerText: Bool {
-    guard let questions, questions.count == 1 else { return false }
+    // A question asked without stopping the agent has its own field: the composer keeps the
+    // message being written.
+    guard !request.isAsynchronous, let questions, questions.count == 1 else { return false }
     return questions[0].allowsFreeText && !questions[0].allowsMultipleChoices
       && answers.contains(.writeText)
   }
@@ -333,7 +335,7 @@ public final class ConversationModel {
       if activity == .working, oldValue == .idle || oldValue == nil { turn += 1 }
       if activity == .working {
         initialCommand = nil
-        if terminalPanel != nil {
+        if terminalPanel != nil, terminalPanel?.questionID == nil {
           terminalPanel = nil
           requestComposerFocus()
         }
@@ -2257,6 +2259,7 @@ public final class ConversationModel {
     /// `/mcp`, without what follows it; `nil` for a dialog found on screen as a prompt was about to
     /// be typed into it (#319).
     public let command: String?
+    public var questionID: AgentRequestID? = nil
   }
 
   public private(set) var terminalPanel: TerminalPanel? {
@@ -2335,12 +2338,12 @@ public final class ConversationModel {
     else { return }
     let screen = await readScreen?()
     guard request?.request.id == id, terminalPanel == nil, isProcessRunning else { return }
-    openTerminalPanel(TerminalPanel(echoID: nil, command: nil))
+    openTerminalPanel(TerminalPanel(echoID: nil, command: nil, questionID: id))
     if let screen, AgentPanelRecognition.showsPanel(screen: screen) {
       terminalScreenChanged(screen)
     } else {
       // Codex keeps asynchronous questions behind Shift+Left while its turn continues.
-      await write([0x1B, 0x5B, 0x31, 0x3B, 0x32, 0x44])
+      await write(TerminalKeys.shiftLeft)
     }
   }
 
@@ -2408,7 +2411,8 @@ public final class ConversationModel {
     guard let panel = terminalPanel else { return }
     terminalPanel = nil
     if let echo = panel.echoID { dismissEcho(echo) }
-    await write?(promptFormat.interruptKey)
+    // Escape would interrupt Codex's turn: its questions are left for the prompt, still pending.
+    await write?(panel.questionID != nil ? TerminalKeys.shiftRight : promptFormat.interruptKey)
     requestComposerFocus()
   }
 

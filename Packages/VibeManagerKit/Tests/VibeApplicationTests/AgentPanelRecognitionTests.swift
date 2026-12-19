@@ -20,6 +20,125 @@ struct AgentPanelRecognitionTests {
     #expect(AgentPanelRecognition.showsPanel(screen: "Press Esc to go back"))
   }
 
+  @Test("The asynchronous Codex question panel is recognized while the agent works")
+  func codexQuestionPanel() {
+    let screen = """
+      Working (19m 38s • esc to interrupt)
+      Which port?
+
+      › 1. 8080
+        2. 3000
+        3. Other
+
+      enter submit   ^] skip   ⇧→ main prompt
+      """
+    let question = AgentQuestion(
+      header: nil, text: "Which port?", options: [.init(label: "8080"), .init(label: "3000")])
+    #expect(AgentPanelRecognition.showsPanel(screen: screen))
+    #expect(AgentPanelRecognition.codexQuestion(question, on: screen)?.pointedOption == 1)
+    #expect(
+      AgentPanelRecognition.codexQuestion(
+        question, on: screen.replacingOccurrences(of: "Which port?", with: "Which name?")) == nil)
+    #expect(!AgentPanelRecognition.showsPanel(screen: screen + "\n› Main prompt"))
+  }
+
+  @Test("Codex 0.179's own screens: two questions of one call, each known in turn")
+  func codexRecordedQuestions() {
+    // Taken from a real Codex 0.179 in a terminal of 120 columns, its questions asked with
+    // `request_user_input_async`: the transcript repeats them above the panel.
+    let transcript = """
+      • I’ll run the terminal client test as specified.
+
+      ? Which port?
+        • 8080
+        • 3000
+      ? Which name?
+
+          ▸ Running sleep 75
+
+      """
+    let collapsed =
+      transcript + """
+        • Working (49s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close
+
+        • Queued follow-up inputs
+          ? 2 questions
+            ⇧← to answer
+
+        › Ask Codex to do anything
+
+          GPT-6.2-Sol low · ~/project · Test terminal client
+          ← for agents · ? for shortcuts                                         ⚠ 2 warnings · f2 to view
+        """
+    let port = AgentQuestion(
+      header: nil, text: "Which port?", options: [.init(label: "8080"), .init(label: "3000")])
+    let name = AgentQuestion(header: nil, text: "Which name?", options: [])
+    #expect(!AgentPanelRecognition.showsCodexQuestions(screen: collapsed))
+    #expect(!AgentPanelRecognition.showsPanel(screen: collapsed))
+    #expect(AgentDialogScreen(screen: collapsed) == nil)
+    #expect(!AgentPanelRecognition.showsCodexQuestion(name, on: collapsed))
+
+    let first =
+      transcript + """
+        • Working (4s • esc to interrupt)
+
+        • Queued follow-up inputs
+
+          1 of 2
+
+          Which port?
+
+          › 1. 8080
+            2. 3000
+            3. Other
+
+          enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question
+        """
+    #expect(AgentPanelRecognition.codexQuestion(port, on: first)?.pointedOption == 1)
+    #expect(!AgentPanelRecognition.showsCodexQuestion(name, on: first))
+
+    let second =
+      transcript + """
+        ↪ Re: Which port?
+          3000
+
+        • Working (6s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close
+
+        • Queued follow-up inputs
+
+          Which name?
+
+          Type your answer
+
+          enter submit   ⌃] skip   ⇧→ main prompt
+        """
+    #expect(AgentPanelRecognition.showsCodexQuestion(name, on: second))
+    #expect(AgentPanelRecognition.codexQuestion(port, on: second) == nil)
+    let typed = second.replacingOccurrences(of: "Type your answer", with: "Hello Polyvibe")
+    #expect(AgentPanelRecognition.showsCodexQuestion(name, on: typed))
+  }
+
+  @Test("A Codex question without choices is known by its title over its field")
+  func codexFreeformQuestion() {
+    // Codex 0.179's `freeform_question` snapshot.
+    let screen = """
+      • Queued follow-up inputs
+
+        1 of 2
+
+        Which way?
+
+        Type your answer
+
+        enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question
+      """
+    let question = AgentQuestion(header: nil, text: "Which way?", options: [])
+    #expect(AgentPanelRecognition.showsCodexQuestion(question, on: screen))
+    let other = AgentQuestion(header: nil, text: "Which name?", options: [])
+    #expect(!AgentPanelRecognition.showsCodexQuestion(other, on: screen))
+    #expect(!AgentPanelRecognition.showsCodexQuestion(question, on: "Which way?\n\n› Write tests"))
+  }
+
   @Test("Claude Code's menu of the limit is known by its options, whatever their order (#721)")
   func limitMenu() {
     #expect(

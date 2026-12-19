@@ -664,3 +664,137 @@ private actor RecordedInteractionFailures {
   var values: [AnswerAgentRequest.Failure] = []
   func append(_ value: AnswerAgentRequest.Failure) { values.append(value) }
 }
+
+/// Reads a question Codex asks without stopping, as its rollout says it, and its answer.
+private struct AsyncQuestionDecoder: AgentSignalDecoding {
+  static let tool = "request_user_input_async"
+  let question: AgentQuestion
+  let approvalAnswerKeys: Set<[UInt8]> = []
+
+  var answerKeymap: (any AgentAnswerKeymap)? {
+    TwoStepKeymap()
+  }
+
+  func signal(for event: AgentActivityEvent) -> AgentSignal? {
+    switch event.name {
+    case "start": return .channelConfirmed
+    case "ask":
+      return .questionAsked(
+        .question, tool: Self.tool,
+        notice: AgentRequestNotice(
+          content: .questions([question]),
+          reference: AgentToolReference(tool: Self.tool, subject: "call_a"), isShown: false,
+          key: "codex:call_a", isAsynchronous: true))
+    case "answered": return .toolFinished(Self.tool, subject: "call_a")
+    default: return nil
+    }
+  }
+}
+
+@Suite("Answering Codex's asynchronous questions", .timeLimit(.minutes(2)))
+struct CodexAsyncQuestionAnswerTests {
+  static let port = AgentQuestion(
+    header: nil, text: "Which port?", options: [.init(label: "8080"), .init(label: "3000")])
+  static let footer = "enter submit   ⌃] skip   ⇧→ main prompt"
+  static let prompt =
+    "• Working (1m 2s • esc to interrupt)\n\n› Write tests\n\n  gpt-5 high · ~/project"
+
+  static func panel(pointed: Int, other: String = "Other") -> String {
+    let lines = ["8080", "3000", other].enumerated().map { index, label in
+      "\(index + 1 == pointed ? "›" : " ") \(index + 1). \(label)"
+    }
+    return "• Working (1m 2s • esc to interrupt)\n\nWhich port?\n\n"
+      + lines.joined(separator: "\n") + "\n\n" + footer
+  }
+
+  /// A running Codex session that has asked `question` and goes on.
+  private func asking(
+    _ question: AgentQuestion, screen live: LiveScreen
+  ) async -> (Terminals, ScriptedActivityLogs, AnswerAgentRequest, SessionID, AgentRequestID) {
+    let logs = ScriptedActivityLogs()
+    let tracker = makeTracker(logs: logs, store: MemoryActivityStore(), clock: TestClock(t1))
+    let terminals = Terminals()
+    let id = SessionID()
+    await terminals.run(id)
+    await tracker.processStarted(id, decoder: AsyncQuestionDecoder(question: question))
+    #expect(await following(logs, id))
+    await logs.write("start", at: t1, for: id)
+    await logs.write("ask", at: t1, for: id)
+    #expect(await eventually(tracker, id) { $0?.requests.count == 1 })
+    let request = await tracker.state(for: id)?.requests.first?.id
+    let answer = AnswerAgentRequest(
+      tracker: tracker,
+      write: { id, bytes in await terminals.write(bytes, to: id) },
+      screen: { _ in await live.text },
+      sleep: { _ in await Task.yield() })
+    return (terminals, logs, answer, id, request ?? AgentRequestID(sessionID: id, key: "none"))
+  }
+
+  @Test("A choice opens the questions behind the prompt, moves to its option, and is sent")
+  func choice() async {
+    let live = LiveScreen(Self.prompt)
+    let (terminals, logs, answer, id, request) = await asking(Self.port, screen: live)
+    await terminals.setOnWrite { id in
+      switch await terminals.written[id]?.last {
+      case TerminalKeys.shiftLeft: await live.show(Self.panel(pointed: 1))
+      case TerminalKeys.downArrow: await live.show(Self.panel(pointed: 2))
+      case TerminalKeys.enter:
+        await live.show(Self.prompt)
+        await logs.write("answered", at: t1, for: id)
+      default: break
+      }
+    }
+    #expect(await answer(.answers([.option(1)]), to: request) == .sent)
+    #expect(
+      await terminals.written[id] == [
+        TerminalKeys.shiftLeft, TerminalKeys.downArrow, TerminalKeys.enter,
+      ])
+  }
+
+  @Test("Words are pasted into the question's own field, then sent")
+  func words() async {
+    let live = LiveScreen(Self.panel(pointed: 1))
+    let (terminals, logs, answer, id, request) = await asking(Self.port, screen: live)
+    let paste = TerminalKeys.bracketedPaste("Port 9000 please")
+    await terminals.setOnWrite { id in
+      switch await terminals.written[id]?.last {
+      case paste: await live.show(Self.panel(pointed: 3, other: "Port 9000 please"))
+      case TerminalKeys.enter:
+        await live.show(Self.prompt)
+        await logs.write("answered", at: t1, for: id)
+      default: break
+      }
+    }
+    #expect(await answer(.answers([.text("Port 9000 please")]), to: request) == .sent)
+    #expect(await terminals.written[id] == [paste, TerminalKeys.enter])
+  }
+
+  @Test("A question without choices is answered in its field alone")
+  func freeform() async {
+    let question = AgentQuestion(header: nil, text: "Which way?", options: [])
+    let field = "  1 of 2\n\n  Which way?\n\n  Type your answer\n\n  " + Self.footer
+    let live = LiveScreen(field)
+    let (terminals, logs, answer, id, request) = await asking(question, screen: live)
+    let paste = TerminalKeys.bracketedPaste("North")
+    await terminals.setOnWrite { id in
+      switch await terminals.written[id]?.last {
+      case paste: await live.show(field.replacingOccurrences(of: "Type your answer", with: "North"))
+      case TerminalKeys.enter:
+        await live.show(Self.prompt)
+        await logs.write("answered", at: t1, for: id)
+      default: break
+      }
+    }
+    #expect(await answer(.answers([.text("North")]), to: request) == .sent)
+    #expect(await terminals.written[id] == [paste, TerminalKeys.enter])
+  }
+
+  @Test("Another question on screen is left alone")
+  func otherQuestion() async {
+    let live = LiveScreen(
+      Self.panel(pointed: 1).replacingOccurrences(of: "Which port?", with: "Which host?"))
+    let (terminals, _, answer, id, request) = await asking(Self.port, screen: live)
+    #expect(await answer(.answers([.option(0)]), to: request) == .otherDialog)
+    #expect(await terminals.written[id] == nil)
+  }
+}

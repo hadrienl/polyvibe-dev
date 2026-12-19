@@ -1041,6 +1041,62 @@ struct RequestActions: View {
   }
 }
 
+/// A question Codex asked without stopping: answered from the card, with a field of its own, so the
+/// message being written in the composer is kept.
+private struct AsyncQuestionResponse: View {
+  let model: ConversationModel
+  let request: ConversationRequest
+  let question: AgentQuestion
+  @State private var answer = ""
+  @Environment(\.conversationTheme) private var theme
+  @Environment(\.conversationAppearance) private var appearance
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(verbatim: DisplaySafeText.visible(question.text))
+        .font(theme.messageFont(size: appearance.textSize.scaled(13)))
+        .foregroundStyle(theme.text.color)
+        .fixedSize(horizontal: false, vertical: true)
+      if request.answers.contains(.chooseOption) {
+        ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
+          Button {
+            model.answer(.answers([.option(index)]))
+          } label: {
+            Text(verbatim: DisplaySafeText.visible(option.label))
+              .multilineTextAlignment(.leading)
+          }
+        }
+      }
+      if question.allowsFreeText {
+        HStack {
+          TextField(
+            text: $answer,
+            prompt: Text(
+              "Another answer…", bundle: .module, comment: "The composer, as a question's Other.")
+          ) {
+            Text("Answer", bundle: .module)
+          }
+          .textFieldStyle(.roundedBorder)
+          .onSubmit(send)
+          Button(action: send) {
+            Text("Answer", bundle: .module)
+          }
+          .disabled(trimmed.isEmpty)
+        }
+      }
+    }
+    .controlSize(.small)
+    .disabled(request.isSending || model.terminalPanel != nil)
+  }
+
+  private var trimmed: String { answer.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  private func send() {
+    guard !trimmed.isEmpty, !request.isSending else { return }
+    model.answer(.answers([.text(trimmed)]))
+  }
+}
+
 /// A request no call holds — a dialog of the CLI's start, an update it offers — above the composer,
 /// with what it says and its answers.
 struct StandaloneRequestCard: View {
@@ -1058,7 +1114,12 @@ struct StandaloneRequestCard: View {
       }
       .font(theme.interfaceFont(size: appearance.textSize.scaled(12.5), weight: .semibold))
       .foregroundStyle(theme.text.color)
-      if let questions = request.questions {
+      if request.request.isAsynchronous, let question = request.questions?.first,
+        request.answers.contains(.writeText)
+      {
+        AsyncQuestionResponse(model: model, request: request, question: question)
+          .id(request.request.id)
+      } else if let questions = request.questions {
         ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
           Text(verbatim: DisplaySafeText.visible(question.text))
             .font(theme.messageFont(size: appearance.textSize.scaled(13)))
@@ -1073,6 +1134,14 @@ struct StandaloneRequestCard: View {
         }
       }
       RequestActions(model: model, request: request, call: nil)
+      if request.request.isAsynchronous, !request.answers.isEmpty {
+        Button {
+          Task { await model.openQuestionPanel(for: request.request.id) }
+        } label: {
+          Text("Questions", bundle: .module)
+        }
+        .disabled(model.terminalPanel != nil || !model.isProcessRunning || request.isSending)
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain)

@@ -187,7 +187,9 @@ extension AppModel {
     answeringRequestIDs.insert(id)
     let outcome = await answerRequest(answer, to: id)
     answeringRequestIDs.remove(id)
-    if [.notOnScreen, .otherDialog, .interrupted].contains(outcome) {
+    if [.notOnScreen, .otherDialog, .interrupted].contains(outcome),
+      activity(for: id.sessionID)?.requests.first(where: { $0.id == id })?.isAsynchronous != true
+    {
       setPresentation(.terminal, of: id.sessionID)
       openSession(for: id)
     }

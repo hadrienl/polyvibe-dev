@@ -313,6 +313,7 @@ public enum AgentActivityMachine {
     case .questionResolved:
       // Nothing says which request was answered. Alone, it was; behind others, the first is taken
       // as the one, and the dialog on screen is no longer known for sure.
+      if next.heldRequestCount == 0, !next.requests.isEmpty { break }
       if next.heldRequestCount > 1 {
         next.settleFirstRequest(isKnownAnswered: false)
       } else if next.requests.count > 1 {

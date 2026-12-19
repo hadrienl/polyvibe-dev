@@ -140,6 +140,12 @@ public struct AnswerAgentRequest: Sendable {
     guard await tracker.offers(answer, to: id) else {
       return await tracker.isFirstRequest(id) ? .notAnswerable : .requestGone
     }
+    if let request = await tracker.state(for: id.sessionID)?.requests.first,
+      request.id == id, request.isAsynchronous,
+      request.reference.tool == "request_user_input_async"
+    {
+      return await giveCodexQuestion(answer, request: request, written: &written)
+    }
     let read = await readScreen(answering: answer, to: id)
     if read.isRedrawn { redrawn = read.text }
     var text = read.text
@@ -252,6 +258,118 @@ public struct AnswerAgentRequest: Sendable {
     }
     await tracker.answerSent(id)
     return .sent
+  }
+
+  /// An asynchronous Codex question waits behind the prompt, opened with Shift+Left, and is
+  /// answered on its own: a choice by the arrows, words by a paste, which Codex puts in its
+  /// "Other" field (`tui/src/bottom_pane/async_questions/input.rs`, 0.179). The rollout, not the
+  /// screen, says the answer was taken.
+  private func giveCodexQuestion(
+    _ answer: AgentAnswer, request: AgentRequest, written: inout [[UInt8]]
+  ) async -> Outcome {
+    let id = request.id
+    guard case .questions(let questions) = request.content, questions.count == 1,
+      let question = questions.first, case .answers(let answers) = answer, answers.count == 1,
+      let response = answers.first
+    else { return .notAnswerable }
+    var target: Int?
+    var freeText: String?
+    switch response {
+    case .option(let index) where question.options.indices.contains(index):
+      target = index + 1
+    case .text(let text)
+    where question.allowsFreeText && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+      freeText = text
+    default: return .notAnswerable
+    }
+    guard let initial = await screen(id.sessionID) else { return .terminalUnavailable }
+    if !AgentPanelRecognition.showsCodexQuestions(screen: initial) {
+      // Behind the prompt: only an idle prompt may be left for it, never another dialog.
+      guard !AgentPanelRecognition.showsPanel(screen: initial),
+        AgentDialogScreen(screen: initial) == nil, await tracker.isFirstRequest(id)
+      else { return .otherDialog }
+      guard await write(id.sessionID, TerminalKeys.shiftLeft) else { return .terminalUnavailable }
+      written.append(TerminalKeys.shiftLeft)
+    }
+    if let target {
+      guard let initialDialog = await codexQuestionDialog(question, id: id),
+        var pointed = initialDialog.pointedOption
+      else { return .otherDialog }
+      while pointed != target {
+        let key = pointed < target ? TerminalKeys.downArrow : TerminalKeys.upArrow
+        let expected = pointed + (pointed < target ? 1 : -1)
+        guard await tracker.isFirstRequest(id), await write(id.sessionID, key) else {
+          return .interrupted
+        }
+        written.append(key)
+        guard let dialog = await codexQuestionDialog(question, id: id, pointed: expected),
+          let next = dialog.pointedOption
+        else { return .interrupted }
+        pointed = next
+      }
+    } else if let freeText {
+      guard await codexQuestionShown(question, id: id) else { return .otherDialog }
+      // A paste goes to the question's own field, whichever choice is pointed at: one write,
+      // then the screen must show the words, still in the question's panel, before Return.
+      let key = TerminalKeys.bracketedPaste(freeText)
+      guard await tracker.isFirstRequest(id), await write(id.sessionID, key) else {
+        return .interrupted
+      }
+      written.append(key)
+      await settle(id.sessionID)
+      // A long answer scrolls in its field: its end is what stays in sight.
+      let words = String(freeText.filter { !$0.isWhitespace && !$0.isNewline }.suffix(40))
+      guard let current = await screen(id.sessionID),
+        AgentPanelRecognition.showsCodexQuestions(screen: current),
+        current.filter({ !$0.isWhitespace }).contains(words)
+      else { return .interrupted }
+    }
+    guard await tracker.isFirstRequest(id), await write(id.sessionID, TerminalKeys.enter) else {
+      return .interrupted
+    }
+    written.append(TerminalKeys.enter)
+    let start = ContinuousClock.now
+    while await tracker.state(for: id.sessionID)?.requests.contains(where: { $0.id == id }) == true
+    {
+      guard !Task.isCancelled, ContinuousClock.now - start < unreadKeyLimit else {
+        return .interrupted
+      }
+      do { try await sleep(Self.quietPeriod) } catch { return .interrupted }
+    }
+    return .sent
+  }
+
+  /// The question's dialog of choices, once drawn — with `pointed` pointed at, if given.
+  private func codexQuestionDialog(
+    _ question: AgentQuestion, id: AgentRequestID, pointed: Int? = nil
+  ) async -> AgentDialogScreen? {
+    let start = ContinuousClock.now
+    repeat {
+      guard !Task.isCancelled, await tracker.isFirstRequest(id) else { return nil }
+      if let text = await screen(id.sessionID),
+        let dialog = AgentPanelRecognition.codexQuestion(question, on: text),
+        pointed == nil || dialog.pointedOption == pointed
+      {
+        return dialog
+      }
+      do { try await sleep(Self.quietPeriod) } catch { return nil }
+    } while ContinuousClock.now - start < Self.confirmationLimit
+    return nil
+  }
+
+  /// Whether the question's panel is drawn: its choices, or its title over a field alone.
+  private func codexQuestionShown(_ question: AgentQuestion, id: AgentRequestID) async -> Bool {
+    let start = ContinuousClock.now
+    repeat {
+      guard !Task.isCancelled, await tracker.isFirstRequest(id) else { return false }
+      if let text = await screen(id.sessionID),
+        AgentPanelRecognition.showsCodexQuestion(question, on: text)
+      {
+        return true
+      }
+      do { try await sleep(Self.quietPeriod) } catch { return false }
+    } while ContinuousClock.now - start < Self.confirmationLimit
+    return false
   }
 
   /// How long a dialog redrawn after the last key may still show what that key answers.
