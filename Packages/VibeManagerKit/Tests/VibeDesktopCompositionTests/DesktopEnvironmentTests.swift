@@ -47,6 +47,10 @@ struct DesktopEnvironmentTests {
     // The fixture's other session is archived, and an archived selection is not restored, as on
     // the Mac: it is unarchived first, by the model's own command, its column shown, then it is
     // selected.
+    let sessionA = try #require(
+      first.appModel.sessions.first { $0.id == first.appModel.selectedSessionID })
+    let draftA = String(repeating: "日本語", count: 2_000)
+    first.appModel.conversations.show(sessionA).draft = draftA
     let initial = first.appModel.selectedSessionID
     let target = try #require(first.appModel.sessions.first { $0.id != initial })
     if target.status == .archived { await first.appModel.restore(target.id) }
@@ -56,6 +60,10 @@ struct DesktopEnvironmentTests {
     #expect(first.appModel.displayedSessions.contains { $0.id == target.id })
     first.appModel.select(target.id)
     #expect(first.appModel.selectedSessionID == target.id)
+    let composerB = first.appModel.conversations.show(target)
+    #expect(composerB.draft.isEmpty)
+    composerB.draft = "autre session"
+    #expect(first.appModel.conversations.show(sessionA).draft == draftA)
     await first.shutdown(keepingAgentsRunning: false)
 
     let second = DesktopEnvironment(configuration: Self.configuration(data: data, suite: suite))
@@ -63,6 +71,10 @@ struct DesktopEnvironmentTests {
     await second.appModel.load()
     #expect(second.appModel.selectedSessionID == target.id)
     #expect(Set(second.appModel.sessions.map(\.id)) == Set(first.appModel.sessions.map(\.id)))
+    let restoredA = second.appModel.conversations.show(sessionA)
+    #expect(restoredA.draft == draftA)
+    #expect(restoredA.attachments.isEmpty)
+    #expect(second.appModel.conversations.show(target).draft == "autre session")
     await second.shutdown(keepingAgentsRunning: false)
   }
 

@@ -52,27 +52,52 @@ static void texture_ready(GObject *source, GAsyncResult *result, gpointer data) 
   g_free(paste);
 }
 
+typedef struct {
+  GtkTextView *view;
+  void *session;
+  ComposerInsertion insertion;
+  ComposerPasteEnd end;
+} TextPaste;
+
+static void text_ready(GObject *source, GAsyncResult *result, gpointer data) {
+  TextPaste *paste = data;
+  char *text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source), result, NULL);
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(paste->view);
+  GtkTextIter start, end;
+  gboolean selected = gtk_text_buffer_get_selection_bounds(buffer, &start, &end);
+  char *selection = selected ? gtk_text_buffer_get_text(buffer, &start, &end, TRUE) : NULL;
+  if (text && gtk_text_view_get_editable(paste->view) &&
+      paste->insertion(paste->session, text, selection)) {
+    gtk_text_buffer_begin_user_action(buffer);
+    if (selected) gtk_text_buffer_delete_selection(buffer, TRUE, TRUE);
+    gtk_text_buffer_insert_interactive_at_cursor(buffer, text, -1, TRUE);
+    gtk_text_buffer_end_user_action(buffer);
+  }
+  g_free(selection);
+  g_free(text);
+  paste->end(paste->session, NULL, 0);
+  g_object_unref(paste->view);
+  g_free(paste);
+}
+
 static void paste_clipboard(GtkTextView *view, Composer *composer) {
   GdkClipboard *clipboard = gtk_widget_get_clipboard(GTK_WIDGET(view));
-  if (!gdk_content_formats_contain_gtype(gdk_clipboard_get_formats(clipboard), GDK_TYPE_TEXTURE))
-    return;
+  GdkContentFormats *formats = gdk_clipboard_get_formats(clipboard);
+  gboolean image = gdk_content_formats_contain_gtype(formats, GDK_TYPE_TEXTURE);
+  if (!image && !gdk_content_formats_contain_gtype(formats, G_TYPE_STRING)) return;
   void *session = composer->start();
   if (!session) return;
   g_signal_stop_emission_by_name(view, "paste-clipboard");
-  Paste *paste = g_new(Paste, 1);
-  paste->session = session;
-  paste->end = composer->end;
-  gdk_clipboard_read_texture_async(clipboard, NULL, texture_ready, paste);
-}
-
-// Before the buffer changes, so a bulk insertion need not be laid out by GTK.
-static void insert_text_for_view(GtkTextBuffer *buffer, GtkTextIter *iter, const char *text, int length,
-                        GtkWidget *view) {
-  Composer *composer = g_object_get_data(G_OBJECT(view), "polyvibe-composer");
-  if (length <= 1) return;
-  char *copy = g_strndup(text, length);
-  if (!composer->insertion(copy)) g_signal_stop_emission_by_name(buffer, "insert-text");
-  g_free(copy);
+  if (image) {
+    Paste *paste = g_new(Paste, 1);
+    paste->session = session;
+    paste->end = composer->end;
+    gdk_clipboard_read_texture_async(clipboard, NULL, texture_ready, paste);
+  } else {
+    TextPaste *paste = g_new(TextPaste, 1);
+    *paste = (TextPaste){g_object_ref(view), session, composer->insertion, composer->end};
+    gdk_clipboard_read_text_async(clipboard, NULL, text_ready, paste);
+  }
 }
 
 void polyvibe_composer_connect(void *widget, ComposerKey key, ComposerFile file,
@@ -82,8 +107,6 @@ void polyvibe_composer_connect(void *widget, ComposerKey key, ComposerFile file,
   Composer *composer = g_new0(Composer, 1);
   *composer = (Composer){key, file, start, end, insertion, FALSE};
   g_object_set_data_full(G_OBJECT(view), "polyvibe-composer", composer, g_free);
-  g_signal_connect_object(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), "insert-text",
-                          G_CALLBACK(insert_text_for_view), view, 0);
   g_signal_connect(view, "preedit-changed", G_CALLBACK(preedit), composer);
   g_signal_connect(view, "paste-clipboard", G_CALLBACK(paste_clipboard), composer);
   GtkEventController *keys = gtk_event_controller_key_new();

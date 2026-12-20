@@ -76,11 +76,15 @@
                 data, suggestedName: "Clipboard.png", to: model.sessionID)
             }
           },
-          { text in
-            guard let text else { return 1 }
+          { context, text, selection in
+            guard let context, let text else { return 0 }
+            let model = Unmanaged<ConversationModel>.fromOpaque(context).takeUnretainedValue()
+            let string = String(cString: text)
+            let selectedLength = selection.map { String(cString: $0).utf16.count } ?? 0
             return MainActor.assumeIsolated {
-              Shell.shared.conversation.reader.model?.acceptsInsertion(String(cString: text))
-                == false ? 0 : 1
+              guard Shell.shared.conversation.reader.model === model else { return 0 }
+              return model.acceptsInsertion(
+                string, replacing: NSRange(location: 0, length: selectedLength)) ? 1 : 0
             }
           })
       }
