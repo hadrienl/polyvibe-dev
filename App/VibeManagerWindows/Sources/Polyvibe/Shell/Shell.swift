@@ -57,7 +57,11 @@
     private init() {
       let environment = DesktopEnvironment()
       self.environment = environment
-      conversation = ConversationScreen(defaults: UserDefaults(suiteName: environment.defaultsSuite) ?? .standard)
+      let conversation = ConversationScreen(
+        defaults: UserDefaults(suiteName: environment.defaultsSuite) ?? .standard)
+      self.conversation = conversation
+      let proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
+      self.proof = proof
       let model = environment.appModel
       let sidebar = SidebarPresentation(model: model)
       self.sidebar = sidebar
@@ -65,29 +69,15 @@
       sidebarDriver = SidebarListDriver(presentation: sidebar)
       settings = ModelMirror { SettingsSnapshot(model: model) }
       selectedSession = ModelMirror {
-        model.selectedSessionID.flatMap { id in
-          model.sessions.first { $0.id == id }.map(ShellSessionRow.init)
+        let session = model.selectedSessionID.flatMap { id in
+          model.sessions.first { $0.id == id }
         }
+        if proof == nil { conversation.show(session, in: model.conversations) }
+        return session.map(ShellSessionRow.init)
       }
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
-      proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
-      // The interface proof's conversation replaces the session selected (#495).
-      if proof == nil { followSelection() }
-    }
-
-    /// Shows the conversation of the session selected, and again each time the selection
-    /// changes — read under Swift's observation, as `ModelMirror` reads, without a SwiftCrossUI
-    /// view laid out again for it.
-    private func followSelection() {
-      let model = environment.appModel
-      let session = Observation.withObservationTracking {
-        model.selectedSessionID.flatMap { id in model.sessions.first { $0.id == id } }
-      } onChange: { [weak self] in
-        Task { @MainActor in self?.followSelection() }
-      }
-      conversation.show(session, in: model.conversations)
     }
 
     /// The size the window opens at: the one kept where the system lets an application choose it,

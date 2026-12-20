@@ -67,7 +67,7 @@
           model.sessionID == selected.id
         {
           TextEditor(text: Binding(get: { model.draft }, set: { text in
-            conversation.editDraft(text, in: model)
+            model.draft = text
           }))
           .frame(height: 96)
         }

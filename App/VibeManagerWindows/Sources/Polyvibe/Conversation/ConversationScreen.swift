@@ -59,25 +59,19 @@
       shownID = session?.id
       let model = session.map { workspace.show($0) }
       if let model {
-        model.draft = defaults.string(forKey: draftKey(model)) ?? ""
+        let key = "composer.draft.\(model.sessionID)"
+        model.draft = defaults.string(forKey: key) ?? ""
+        model.draftChanged = { [defaults] text in
+          if text.isEmpty {
+            defaults.removeObject(forKey: key)
+          } else {
+            defaults.set(text, forKey: key)
+          }
+        }
       }
       reader.show(
         model,
         workingDirectory: session.flatMap { RestartSession.workingDirectoryPath(of: $0) })
-    }
-
-    private func draftKey(_ model: ConversationModel) -> String {
-      "composer.draft.\(model.sessionID)"
-    }
-
-    func editDraft(_ text: String, in model: ConversationModel) {
-      guard model.draft != text else { return }
-      model.draft = text
-      if text.isEmpty {
-        defaults.removeObject(forKey: draftKey(model))
-      } else {
-        defaults.set(text, forKey: draftKey(model))
-      }
     }
 
     /// Opens a web or mail address in the default browser or mail application: the reader lets

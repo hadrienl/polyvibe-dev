@@ -469,8 +469,13 @@ public final class ConversationModel {
 
   // MARK: Composer
 
+  @ObservationIgnored public var draftChanged: ((String) -> Void)?
   public var draft = "" {
-    didSet { if draft != oldValue { updateCommandSuggestions() } }
+    didSet {
+      guard draft != oldValue else { return }
+      updateCommandSuggestions()
+      draftChanged?(draft)
+    }
   }
   public private(set) var attachments: [URL] = []
   /// The passage the next message replies to, shown above the field (#565).
