@@ -21,8 +21,8 @@ static void prepare_size(GdkPixbufLoader *loader, int width, int height, gpointe
     }
 }
 
-int polyvibe_theme_jpeg(const unsigned char *data, size_t count, int maximum_side,
-                        size_t maximum_pixels, char **output, size_t *length) {
+int polyvibe_encode_image(const unsigned char *data, size_t count, int maximum_side,
+                        size_t maximum_pixels, int png, char **output, size_t *length) {
     DecodeLimits limits = { maximum_side, maximum_pixels, FALSE };
     GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
     g_signal_connect(loader, "size-prepared", G_CALLBACK(prepare_size), &limits);
@@ -33,7 +33,8 @@ int polyvibe_theme_jpeg(const unsigned char *data, size_t count, int maximum_sid
         GdkPixbuf *source = gdk_pixbuf_loader_get_pixbuf(loader);
         GdkPixbuf *oriented = source ? gdk_pixbuf_apply_embedded_orientation(source) : NULL;
         if (oriented) {
-            status = gdk_pixbuf_save_to_buffer(oriented, output, length, "jpeg", NULL,
+            status = png ? (gdk_pixbuf_save_to_buffer(oriented, output, length, "png", NULL, NULL) ? 0 : 3)
+                         : gdk_pixbuf_save_to_buffer(oriented, output, length, "jpeg", NULL,
                                                "quality", "85", NULL) ? 0 : 3;
             g_object_unref(oriented);
         }

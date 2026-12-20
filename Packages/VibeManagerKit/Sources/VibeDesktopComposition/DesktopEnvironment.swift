@@ -66,7 +66,8 @@ public final class DesktopEnvironment {
 
   public init(
     configuration: Configuration = Configuration(), hooks: DesktopHooks = DesktopHooks(),
-    imageCodec: (any ImageCodec)? = nil, registerFont: (@Sendable (URL) -> Bool)? = nil
+    imageCodec: (any ImageCodec)? = nil, registerFont: (@Sendable (URL) -> Bool)? = nil,
+    projectIcons: any ProjectIconFinding = NoProjectIcons()
   ) {
     let data = Self.dataLocation(
       environment: configuration.environment,
@@ -243,7 +244,7 @@ public final class DesktopEnvironment {
           directory: themeDirectory, diagnostics: diagnostics, fonts: fonts, images: images),
         generators: AgentThemeGenerators(agents: registry), fonts: fonts, images: images,
         pictureAgents: AgentAvatarGenerators(agents: registry),
-        diagnostics: diagnostics, isFontInstalled: { _ in false }, fontsDidChange: {},
+        diagnostics: diagnostics, isFontInstalled: { _ in true }, fontsDidChange: {},
         announce: { Announcer.announce($0) }),
       commands: AgentCommandCatalog(diagnostics: diagnostics.log),
       bookmarks: FileConversationBookmarkStore(directory: data.bookmarks),
@@ -303,6 +304,7 @@ public final class DesktopEnvironment {
       archiveDiagnostics: { files, date in ZipArchiveWriter.archive(files, at: date) },
       journal: journal,
       folderLabels: FileFolderLabelStore(url: data.folders),
+      projectIcons: projectIcons,
       iconStore: FileSessionIconStore(directory: data.icons),
       dropStore: FileSessionDropStore(directory: data.drops),
       appearancePalette: UserDefaultsSessionAppearancePaletteStore(suiteName: data.defaultsSuite),

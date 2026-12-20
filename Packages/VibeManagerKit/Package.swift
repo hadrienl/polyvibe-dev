@@ -455,7 +455,7 @@ let package = Package(
   // whose Windows and Linux implementations come with #509 and #510. Their tests go with them.
   for target in package.targets where target.name == "VibePersistence" {
     target.exclude += [
-      "AudioFileAlertSoundDecoder.swift", "FileSystemProjectIconFinder.swift",
+      "AudioFileAlertSoundDecoder.swift"
     ]
   }
   // Its tests read the catalogs as the application does outside the Mac.

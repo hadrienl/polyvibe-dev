@@ -11,9 +11,11 @@
   struct ShellSessionRow: Identifiable, Equatable {
     let id: SessionID
     let name: String
+    let icon: URL?
     let folder: String
 
-    init(_ session: WorkSession) {
+    init(_ session: WorkSession, icons: FileSessionIconStore) {
+      icon = session.appearance.iconID.map { icons.fileURL(for: $0) }
       id = session.id
       name = session.name
       // The last part of its first folder's path, whichever system wrote it.
@@ -42,6 +44,7 @@
     private var sidebarList: NativeSidebarList?
     let settings: ModelMirror<SettingsSnapshot>
     /// The session selected, as the detail shows it.
+    let themePair: ModelMirror<DesktopConversationThemes>
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// The conversation of the session selected, written into its native text view (#495).
     let conversation = ConversationScreen()
@@ -55,23 +58,27 @@
     private var isClosing = false
 
     private init() {
-      #if os(Windows)
-        let environment = DesktopEnvironment(
-          imageCodec: WindowsImageCodec(), registerFont: registerDesktopFont)
-      #else
-        let environment = DesktopEnvironment(
-          imageCodec: GtkImageCodec(), registerFont: registerDesktopFont)
-      #endif
+      let codec = DesktopImageCodec()
+      let environment = DesktopEnvironment(
+        imageCodec: codec, registerFont: registerDesktopFont,
+        projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon))
       self.environment = environment
       let model = environment.appModel
+      themePair = ModelMirror {
+        let session = model.sessions.first { $0.id == model.selectedSessionID }
+        return DesktopConversationThemes(
+          workspace: model.conversations, session: session?.conversationTheme)
+      }
       let sidebar = SidebarPresentation(model: model)
       self.sidebar = sidebar
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
       sidebarDriver = SidebarListDriver(presentation: sidebar)
       settings = ModelMirror { SettingsSnapshot(model: model) }
+      let icons = FileSessionIconStore(
+        directory: environment.dataDirectory.appendingPathComponent("Icons"))
       selectedSession = ModelMirror {
         model.selectedSessionID.flatMap { id in
-          model.sessions.first { $0.id == id }.map(ShellSessionRow.init)
+          model.sessions.first { $0.id == id }.map { ShellSessionRow($0, icons: icons) }
         }
       }
       frames = FileWindowFrameStore(directory: environment.dataDirectory)

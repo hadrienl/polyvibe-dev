@@ -7,8 +7,8 @@
 #define CHECK(call) do { if (FAILED(call)) goto done; } while (0)
 #define RELEASE(object) do { if (object) IUnknown_Release((IUnknown *)(object)); } while (0)
 
-int polyvibe_theme_jpeg(const unsigned char *data, size_t count, int maximum_side,
-                        size_t maximum_pixels, char **output, size_t *length) {
+int polyvibe_encode_image(const unsigned char *data, size_t count, int maximum_side,
+                        size_t maximum_pixels, int png, char **output, size_t *length) {
     if (!data || !count || count > MAXDWORD || maximum_side <= 0) return 1;
     HRESULT apartment = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return 1;
@@ -43,14 +43,14 @@ int polyvibe_theme_jpeg(const unsigned char *data, size_t count, int maximum_sid
                                       WICBitmapInterpolationModeFant));
     CHECK(IWICImagingFactory_CreateFormatConverter(factory, &converter));
     CHECK(IWICFormatConverter_Initialize(converter, (IWICBitmapSource *)scaler,
-          &GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom));
+          png ? &GUID_WICPixelFormat32bppBGRA : &GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom));
     CHECK(CreateStreamOnHGlobal(NULL, TRUE, &stream));
-    CHECK(IWICImagingFactory_CreateEncoder(factory, &GUID_ContainerFormatJpeg, NULL, &encoder));
+    CHECK(IWICImagingFactory_CreateEncoder(factory, png ? &GUID_ContainerFormatPng : &GUID_ContainerFormatJpeg, NULL, &encoder));
     CHECK(IWICBitmapEncoder_Initialize(encoder, stream, WICBitmapEncoderNoCache));
     CHECK(IWICBitmapEncoder_CreateNewFrame(encoder, &jpeg, NULL));
     CHECK(IWICBitmapFrameEncode_Initialize(jpeg, NULL));
     CHECK(IWICBitmapFrameEncode_SetSize(jpeg, width, height));
-    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+    WICPixelFormatGUID format = png ? GUID_WICPixelFormat32bppBGRA : GUID_WICPixelFormat24bppBGR;
     CHECK(IWICBitmapFrameEncode_SetPixelFormat(jpeg, &format));
     CHECK(IWICBitmapFrameEncode_WriteSource(jpeg, (IWICBitmapSource *)converter, NULL));
     status = 3;

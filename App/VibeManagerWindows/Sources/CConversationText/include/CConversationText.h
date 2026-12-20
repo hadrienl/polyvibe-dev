@@ -18,4 +18,6 @@ void *polyvibe_text_tag_new(void *table, const char *name, int bold, int italic,
 /// `g_free`.
 char *polyvibe_monospace_family(void);
 
+void polyvibe_text_backdrop(void *view, const char *color, const char *image, const char *veil);
+
 #endif

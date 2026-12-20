@@ -26,7 +26,7 @@
     private var blocks: [ConversationTextBlock] = []
     /// The inlines each block holds in the text block.
     private var inlineCounts: [Int] = []
-    private var isDark = false
+    private var theme: ConversationTheme = .desktop(isDark: false)
     private var brushes: [String: WinUI.SolidColorBrush] = [:]
     private var isLoadingEarlier = false
     private let monospace = WinUI.FontFamily("Cascadia Mono, Consolas")
@@ -70,10 +70,12 @@
     }
 
     /// Light or dark, as the system is: the page written again in the theme's colours.
-    func setDark(_ isDark: Bool) {
-      guard isDark != self.isDark else { return }
-      self.isDark = isDark
+    func applyTheme(_ theme: ConversationTheme) {
+      guard theme != self.theme else { return }
+      self.theme = theme
       brushes = [:]
+      scrollViewer.background = nil
+      block.fontFamily = WinUI.FontFamily(theme.messageFontFamily ?? "Segoe UI")
       let shown = blocks
       guard !shown.isEmpty else { return }
       replace(0..<shown.count, with: shown)
@@ -140,7 +142,9 @@
       run.foreground = brush(theme.color(style.color))
       if style.isBold { run.fontWeight = UWP.FontWeight(weight: 700) }
       if style.isItalic { run.fontStyle = .italic }
-      if style.isMonospaced { run.fontFamily = monospace }
+      if style.isMonospaced {
+        run.fontFamily = theme.codeFontFamily.map { WinUI.FontFamily($0) } ?? monospace
+      }
       if style.isStrikethrough { run.textDecorations = .strikethrough }
       if style.scale != 1 { run.fontSize = Self.fontSize * style.scale }
     }
@@ -176,8 +180,6 @@
     }
 
     // MARK: - Colours
-
-    private var theme: ConversationTheme { .desktop(isDark: isDark) }
 
     private func brush(_ color: ThemeColor) -> WinUI.SolidColorBrush {
       let key = color.hex + String(color.opacity)
