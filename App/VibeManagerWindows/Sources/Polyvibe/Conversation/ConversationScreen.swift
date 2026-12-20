@@ -44,10 +44,7 @@
       return native
     }()
 
-    private let defaults: UserDefaults
-
-    init(defaults: UserDefaults) {
-      self.defaults = defaults
+    init() {
       reader.openURL = { Self.open($0) }
       reader.reveal = { NativeHooks.reveal(path: $0) }
     }
@@ -58,17 +55,6 @@
       hasShown = true
       shownID = session?.id
       let model = session.map { workspace.show($0) }
-      if let model {
-        let key = "composer.draft.\(model.sessionID)"
-        model.draft = defaults.string(forKey: key) ?? ""
-        model.draftChanged = { [defaults] text in
-          if text.isEmpty {
-            defaults.removeObject(forKey: key)
-          } else {
-            defaults.set(text, forKey: key)
-          }
-        }
-      }
       reader.show(
         model,
         workingDirectory: session.flatMap { RestartSession.workingDirectoryPath(of: $0) })

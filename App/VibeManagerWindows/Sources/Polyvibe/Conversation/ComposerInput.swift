@@ -75,6 +75,13 @@
               await Shell.shared.environment.appModel.attachComposerImage(
                 data, suggestedName: "Clipboard.png", to: model.sessionID)
             }
+          },
+          { text in
+            guard let text else { return 1 }
+            return MainActor.assumeIsolated {
+              Shell.shared.conversation.reader.model?.acceptsInsertion(String(cString: text))
+                == false ? 0 : 1
+            }
           })
       }
     #else
@@ -122,11 +129,33 @@
             }
           }
         }
-        box.paste.addHandler { _, args in
+        box.paste.addHandler { [weak box] _, args in
           MainActor.assumeIsolated {
             var length = 0
-            guard let args, let model = screen.reader.model,
-              let bytes = polyvibe_clipboard_bitmap(&length)
+            guard let box, let args, let model = screen.reader.model else { return }
+            if IsClipboardFormatAvailable(UINT(CF_BITMAP)) == 0,
+              OpenClipboard(nil) != 0
+            {
+              let text: String? = {
+                defer { CloseClipboard() }
+                guard let memory = GetClipboardData(UINT(CF_UNICODETEXT)),
+                  let pointer = GlobalLock(memory)
+                else { return nil }
+                defer { GlobalUnlock(memory) }
+                return String(
+                  decodingCString: pointer.assumingMemoryBound(to: UInt16.self), as: UTF16.self)
+              }()
+              if let text,
+                !model.acceptsInsertion(
+                  text,
+                  replacing: NSRange(
+                    location: Int(box.selectionStart), length: Int(box.selectionLength)))
+              {
+                args.handled = true
+              }
+              return
+            }
+            guard let bytes = polyvibe_clipboard_bitmap(&length)
             else { return }
             let data = Data(bytesNoCopy: bytes, count: length, deallocator: .free)
             args.handled = true

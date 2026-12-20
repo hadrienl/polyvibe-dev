@@ -231,7 +231,20 @@ public final class DesktopEnvironment {
         announce: { Announcer.announce($0) }),
       commands: AgentCommandCatalog(diagnostics: diagnostics.log),
       bookmarks: FileConversationBookmarkStore(directory: data.bookmarks),
-      makeModel: { ConversationModel(sessionID: $0, measureUnits: { _ in [] }) },
+      makeModel: { id in
+        let model = ConversationModel(sessionID: id, measureUnits: { _ in [] })
+        let defaults = UserDefaults(suiteName: data.defaultsSuite) ?? .standard
+        let key = "composer.draft.\(id)"
+        model.draft = defaults.string(forKey: key) ?? ""
+        model.draftChanged = { text in
+          if text.isEmpty {
+            defaults.removeObject(forKey: key)
+          } else {
+            defaults.set(text, forKey: key)
+          }
+        }
+        return model
+      },
       releaseSaid: { MarkdownCache.shared.removeAll() })
     launcher.commandTyped = { [weak conversations] id, command in
       conversations?.commandTyped(command, in: id)

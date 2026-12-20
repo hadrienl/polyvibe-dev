@@ -19,10 +19,11 @@ void *polyvibe_text_tag_new(void *table, const char *name, int bold, int italic,
 char *polyvibe_monospace_family(void);
 
 typedef int (*ComposerKey)(unsigned int key);
+typedef int (*ComposerInsertion)(const char *text);
 typedef void (*ComposerFile)(const char *path);
 typedef void *(*ComposerPasteStart)(void);
 typedef void (*ComposerPasteEnd)(void *session, const unsigned char *png, unsigned long length);
 void polyvibe_composer_connect(void *widget, ComposerKey key, ComposerFile file,
-                               ComposerPasteStart start, ComposerPasteEnd end);
+                               ComposerPasteStart start, ComposerPasteEnd end, ComposerInsertion insertion);
 
 #endif

@@ -1184,7 +1184,9 @@ public final class ConversationModel {
     return blocksChangedFrom
   }
   /// The block the selection of text is in, if one is: what Toggle Bookmark marks first.
-  @ObservationIgnored package var accessibilityBookmarkPlace: (String) -> SelectionPlace? = { _ in nil }
+  @ObservationIgnored package var accessibilityBookmarkPlace: (String) -> SelectionPlace? = { _ in
+    nil
+  }
   @ObservationIgnored package var visibleBookmarkPlace: () -> SelectionPlace? = { nil }
   @ObservationIgnored package var selectedBookmarkPlace: () -> SelectionPlace? = { nil }
   private var bookmarkedUnitsByEntry: [String: Set<Int>] = [:]
@@ -1528,7 +1530,6 @@ public final class ConversationModel {
     else { return nil }
     return RelayedMessage(text, attachments: attachments)
   }
-
 
   /// Whether a sub-agent's block is unfolded, wherever it is shown: on its own, as a line of a
   /// group, inside another one's activity. Unfolded unasked when it failed and the settings say so,
@@ -2024,7 +2025,7 @@ public final class ConversationModel {
   public private(set) var pendingLargeInsertions = 0
 
   /// Refuses a large edit before TextKit sees it, then saves it through the session's drop store.
-  package func acceptsInsertion(_ text: String, replacing range: NSRange? = nil) -> Bool {
+  public func acceptsInsertion(_ text: String, replacing range: NSRange? = nil) -> Bool {
     guard
       LargePromptPolicy.shouldAttach(
         text, in: draft, replacing: range ?? NSRange(location: draft.utf16.count, length: 0)),

@@ -60,8 +60,7 @@
     private init() {
       let environment = DesktopEnvironment()
       self.environment = environment
-      let conversation = ConversationScreen(
-        defaults: UserDefaults(suiteName: environment.defaultsSuite) ?? .standard)
+      let conversation = ConversationScreen()
       self.conversation = conversation
       let proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
       self.proof = proof

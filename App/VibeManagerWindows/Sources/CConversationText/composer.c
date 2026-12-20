@@ -6,6 +6,7 @@ typedef struct {
   ComposerFile file;
   ComposerPasteStart start;
   ComposerPasteEnd end;
+  ComposerInsertion insertion;
   gboolean composing;
 } Composer;
 
@@ -64,13 +65,25 @@ static void paste_clipboard(GtkTextView *view, Composer *composer) {
   gdk_clipboard_read_texture_async(clipboard, NULL, texture_ready, paste);
 }
 
+// Before the buffer changes, so a bulk insertion need not be laid out by GTK.
+static void insert_text_for_view(GtkTextBuffer *buffer, GtkTextIter *iter, const char *text, int length,
+                        GtkWidget *view) {
+  Composer *composer = g_object_get_data(G_OBJECT(view), "polyvibe-composer");
+  if (length <= 1) return;
+  char *copy = g_strndup(text, length);
+  if (!composer->insertion(copy)) g_signal_stop_emission_by_name(buffer, "insert-text");
+  g_free(copy);
+}
+
 void polyvibe_composer_connect(void *widget, ComposerKey key, ComposerFile file,
-                               ComposerPasteStart start, ComposerPasteEnd end) {
+                               ComposerPasteStart start, ComposerPasteEnd end, ComposerInsertion insertion) {
   GtkWidget *view = GTK_WIDGET(widget);
   if (!GTK_IS_TEXT_VIEW(view)) return;
   Composer *composer = g_new0(Composer, 1);
-  *composer = (Composer){key, file, start, end, FALSE};
+  *composer = (Composer){key, file, start, end, insertion, FALSE};
   g_object_set_data_full(G_OBJECT(view), "polyvibe-composer", composer, g_free);
+  g_signal_connect_object(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), "insert-text",
+                          G_CALLBACK(insert_text_for_view), view, 0);
   g_signal_connect(view, "preedit-changed", G_CALLBACK(preedit), composer);
   g_signal_connect(view, "paste-clipboard", G_CALLBACK(paste_clipboard), composer);
   GtkEventController *keys = gtk_event_controller_key_new();

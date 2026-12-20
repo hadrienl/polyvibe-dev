@@ -4,10 +4,17 @@
   import VibeApplication
   import VibePresentation
 
+  #if os(Windows)
+    import WinUIBackend
+  #else
+    import GtkBackend
+  #endif
+
   struct ComposerSnapshot: Equatable {
     let draft: String
     let attachments: [URL]
     let suggestions: [AgentCommandMatch]
+    let selectedCommand: String?
     let editable: Bool
     let canSend: Bool
     let working: Bool
@@ -18,7 +25,10 @@
       draft = model.draft
       attachments = model.attachments
       suggestions = model.showsCommandSuggestions ? model.commandSuggestions ?? [] : []
-      editable = [.ready, .answeringQuestion, .chattingAboutQuestion].contains(model.composerState)
+      selectedCommand =
+        suggestions.indices.contains(model.selectedCommandIndex)
+        ? suggestions[model.selectedCommandIndex].id : nil
+      editable = model.acceptsInput
       canSend = model.canSend
       working = model.isAgentWorking
       effort = app.effortMenu(for: model.sessionID)
@@ -35,7 +45,9 @@
     var body: some View {
       VStack(alignment: .leading) {
         ForEach(snapshot.suggestions) { match in
-          Button(match.command.invocation) { model.insertCommand(match.command) }
+          Button((snapshot.selectedCommand == match.id ? "› " : "") + match.command.invocation) {
+            model.insertCommand(match.command)
+          }
         }
         ForEach(snapshot.attachments, id: \.self) { file in
           Button(file.lastPathComponent + " ×") { model.removeAttachment(file) }
