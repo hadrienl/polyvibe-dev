@@ -202,8 +202,10 @@
       return nil
     }
 
-    /// Shows the file in Explorer, selected.
+    /// Shows the file in Explorer, selected: one that exists, its path quoted whole — a quote in it
+    /// would end the argument and add one of its own (`ConversationFileLink` refuses them too).
     static func reveal(path: String) {
+      guard !path.contains("\""), FileManager.default.fileExists(atPath: path) else { return }
       _ = "explorer.exe".withCString(encodedAs: UTF16.self) { file in
         "/select,\"\(path)\"".withCString(encodedAs: UTF16.self) { parameters in
           ShellExecuteW(nil, nil, file, parameters, nil, SW_SHOWNORMAL)

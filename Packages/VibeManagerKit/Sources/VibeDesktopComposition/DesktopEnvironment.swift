@@ -3,6 +3,7 @@ import VibeAgents
 import VibeApplication
 import VibeDomain
 import VibeGit
+import VibeMarkdown
 import VibePersistence
 import VibePresentation
 import VibeTerminal
@@ -231,7 +232,7 @@ public final class DesktopEnvironment {
       commands: AgentCommandCatalog(diagnostics: diagnostics.log),
       bookmarks: FileConversationBookmarkStore(directory: data.bookmarks),
       makeModel: { ConversationModel(sessionID: $0, measureUnits: { _ in [] }) },
-      releaseSaid: {})
+      releaseSaid: { MarkdownCache.shared.removeAll() })
     launcher.commandTyped = { [weak conversations] id, command in
       conversations?.commandTyped(command, in: id)
     }

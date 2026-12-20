@@ -9,8 +9,8 @@
     import GtkBackend
   #endif
 
-  /// The main window: the sidebar on the left (#494), the session selected on the right, until
-  /// its conversation is ported (#495). Its state lives as low as it can, as the proof measured
+  /// The main window: the sidebar on the left (#494), the selected session’s conversation on the
+  /// right (#495). Its state lives as low as it can, as the proof measured
   /// (#491): the sidebar's list is given its lines by its driver, the views around it observe what
   /// they show, the detail the session selected.
   struct ShellWindow: View {
@@ -28,7 +28,7 @@
         NavigationSplitView {
           SidebarView(shell: shell)
         } detail: {
-          ShellDetail(session: shell.selectedSession)
+          ShellDetail(session: shell.selectedSession, conversation: shell.conversation)
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
@@ -39,25 +39,31 @@
     }
   }
 
-  /// The session selected: its name and its folder, until its conversation is ported (#495).
+  /// The session selected: its name and its folder, over its conversation (#495). The
+  /// conversation's view is the same native text view whichever session is selected: SwiftCrossUI
+  /// makes it once, the reader writes the session's into it.
   private struct ShellDetail: View {
     @State var session: ModelMirror<ShellSessionRow?>
+    let conversation: ConversationScreen
 
-    init(session: ModelMirror<ShellSessionRow?>) {
+    init(session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen) {
       _session = State(wrappedValue: session)
+      self.conversation = conversation
     }
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 4) {
-        if let selected = session.value {
-          Text(selected.name).font(.headline)
-          if !selected.folder.isEmpty {
-            Text(selected.folder).font(.caption).foregroundColor(.gray)
+      VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 4) {
+          if let selected = session.value {
+            Text(selected.name).font(.headline)
+            if !selected.folder.isEmpty {
+              Text(selected.folder).font(.caption).foregroundColor(.gray)
+            }
           }
         }
-        Spacer()
+        .padding(16)
+        ConversationContent(screen: conversation)
       }
-      .padding(16)
     }
   }
 #endif

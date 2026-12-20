@@ -183,11 +183,16 @@
       return nil
     }
 
-    /// Opens the measures' folder in the file manager, through GIO: the application starts no
-    /// process of its own (`ProcessLaunchInventoryTests`).
+    /// Opens the folder of a file in the file manager, through GIO: the application starts no
+    /// process of its own (`ProcessLaunchInventoryTests`). Only a folder that is one: the URI of a
+    /// file would open it in its application (`/a/report.pdf/x` names `report.pdf`'s "folder").
     static func reveal(path: String) {
-      let folder = URL(fileURLWithPath: path).deletingLastPathComponent().absoluteString
-      _ = g_app_info_launch_default_for_uri(folder, nil, nil)
+      let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+      var isDirectory: ObjCBool = false
+      guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
+        isDirectory.boolValue
+      else { return }
+      _ = g_app_info_launch_default_for_uri(folder.absoluteString, nil, nil)
     }
 
     /// GTK and the window manager fit a window to the screen themselves.
