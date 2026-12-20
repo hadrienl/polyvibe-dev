@@ -150,11 +150,14 @@ jobs:
         with:
           name: Polyvibe-linux-x86_64
           path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz
-      # After Package: `swift test` takes no `--static-swift-stdlib`, and the executable packaged
-      # must be the one linked with it.
+      # After Package: the tests are linked without `--static-swift-stdlib`, and the executable
+      # packaged must be the one linked with it. The test product alone: `swift test` would also
+      # build every target declared, swift-winui's C ones included, which need Windows' headers.
       - name: Native theme images and project icons
         working-directory: App/VibeManagerWindows
-        run: swift test -c release --force-resolved-versions --build-system native --filter DesktopThemeTests
+        run: |
+          swift build -c release --force-resolved-versions --build-system native --product VibeManagerWindowsPackageTests
+          swift test -c release --skip-build --force-resolved-versions --build-system native --filter DesktopThemeTests
       - name: Launch and measure
         id: proof
         continue-on-error: true
