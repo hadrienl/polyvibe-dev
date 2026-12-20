@@ -49,7 +49,9 @@
               case GDK_KEY_Escape: key = .escape
               default: return 0
               }
-              return handle(key, model: Shell.shared.conversation.reader.model) ? 1 : 0
+              // Qualified: a bare `handle` captures `Self`, which a C function pointer cannot.
+              let model = Shell.shared.conversation.reader.model
+              return ComposerInput.handle(key, model: model) ? 1 : 0
             }
           },
           { path in
