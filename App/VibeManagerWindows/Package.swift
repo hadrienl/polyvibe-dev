@@ -91,11 +91,13 @@ let package = Package(
       .target(name: "CConversationText", dependencies: ["CPolyvibeGtk"]),
       // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
+      .target(name: "CThemeImages", dependencies: ["CPolyvibeGtk"]),
     ]
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalAccessible")
       target.dependencies.append("CConversationText")
       target.dependencies.append("CSidebarGtk")
+      target.dependencies.append("CThemeImages")
     }
   #endif
   #if os(Windows)
