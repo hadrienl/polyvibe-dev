@@ -13,8 +13,6 @@ public enum DesktopThemeLabels {
     LocalizedStringResource("Save and Apply the Theme", bundle: .module))
   public static let cancel = SettingsText.localized(
     LocalizedStringResource("Cancel", bundle: .module))
-  public static let light = SettingsText.localized(
-    LocalizedStringResource("Light", bundle: .module))
   public static let dark = SettingsText.localized(LocalizedStringResource("Dark", bundle: .module))
   public static let retry = SettingsText.localized(
     LocalizedStringResource("Check Again", bundle: .module))
