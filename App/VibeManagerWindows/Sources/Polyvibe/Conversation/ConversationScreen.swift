@@ -44,7 +44,10 @@
       return native
     }()
 
-    init() {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults) {
+      self.defaults = defaults
       reader.openURL = { Self.open($0) }
       reader.reveal = { NativeHooks.reveal(path: $0) }
     }
@@ -54,9 +57,27 @@
       guard session?.id != shownID || !hasShown else { return }
       hasShown = true
       shownID = session?.id
+      let model = session.map { workspace.show($0) }
+      if let model {
+        model.draft = defaults.string(forKey: draftKey(model)) ?? ""
+      }
       reader.show(
-        session.map { workspace.show($0) },
+        model,
         workingDirectory: session.flatMap { RestartSession.workingDirectoryPath(of: $0) })
+    }
+
+    private func draftKey(_ model: ConversationModel) -> String {
+      "composer.draft.\(model.sessionID)"
+    }
+
+    func editDraft(_ text: String, in model: ConversationModel) {
+      guard model.draft != text else { return }
+      model.draft = text
+      if text.isEmpty {
+        defaults.removeObject(forKey: draftKey(model))
+      } else {
+        defaults.set(text, forKey: draftKey(model))
+      }
     }
 
     /// Opens a web or mail address in the default browser or mail application: the reader lets

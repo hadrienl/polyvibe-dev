@@ -63,6 +63,14 @@
         }
         .padding(16)
         ConversationContent(screen: conversation)
+        if let selected = session.value, let model = conversation.reader.model,
+          model.sessionID == selected.id
+        {
+          TextEditor(text: Binding(get: { model.draft }, set: { text in
+            conversation.editDraft(text, in: model)
+          }))
+          .frame(height: 96)
+        }
       }
     }
   }

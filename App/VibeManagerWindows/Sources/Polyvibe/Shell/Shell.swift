@@ -44,7 +44,7 @@
     /// The session selected, as the detail shows it.
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// The conversation of the session selected, written into its native text view (#495).
-    let conversation = ConversationScreen()
+    let conversation: ConversationScreen
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     private let frames: FileWindowFrameStore
@@ -57,6 +57,7 @@
     private init() {
       let environment = DesktopEnvironment()
       self.environment = environment
+      conversation = ConversationScreen(defaults: UserDefaults(suiteName: environment.defaultsSuite) ?? .standard)
       let model = environment.appModel
       let sidebar = SidebarPresentation(model: model)
       self.sidebar = sidebar
