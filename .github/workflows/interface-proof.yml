@@ -131,9 +131,6 @@ jobs:
       - name: Build Polyvibe
         working-directory: App/VibeManagerWindows
         run: swift build -c release --force-resolved-versions --build-system native --static-swift-stdlib --product Polyvibe
-      - name: Native theme images and project icons
-        working-directory: App/VibeManagerWindows
-        run: swift test -c release --force-resolved-versions --build-system native --static-swift-stdlib --filter DesktopThemeTests
       - name: Package
         run: |
           bin_path="$(swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native --static-swift-stdlib --show-bin-path)"
@@ -153,6 +150,11 @@ jobs:
         with:
           name: Polyvibe-linux-x86_64
           path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz
+      # After Package: `swift test` takes no `--static-swift-stdlib`, and the executable packaged
+      # must be the one linked with it.
+      - name: Native theme images and project icons
+        working-directory: App/VibeManagerWindows
+        run: swift test -c release --force-resolved-versions --build-system native --filter DesktopThemeTests
       - name: Launch and measure
         id: proof
         continue-on-error: true
