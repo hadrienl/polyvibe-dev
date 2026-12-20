@@ -61,10 +61,12 @@
             }
           },
           {
-            MainActor.assumeIsolated {
-              guard let model = Shell.shared.conversation.reader.model else { return nil }
-              return Unmanaged.passRetained(model).toOpaque()
+            // An address crosses the isolation boundary: a pointer is not Sendable.
+            let address = MainActor.assumeIsolated { () -> UInt in
+              guard let model = Shell.shared.conversation.reader.model else { return 0 }
+              return UInt(bitPattern: Unmanaged.passRetained(model).toOpaque())
             }
+            return UnsafeMutableRawPointer(bitPattern: address)
           },
           { context, bytes, length in
             guard let context else { return }
@@ -137,9 +139,7 @@
           MainActor.assumeIsolated {
             var length = 0
             guard let box, let args, let model = screen.reader.model else { return }
-            if IsClipboardFormatAvailable(UINT(CF_BITMAP)) == 0,
-              OpenClipboard(nil) != 0
-            {
+            if !IsClipboardFormatAvailable(UINT(CF_BITMAP)), OpenClipboard(nil) {
               let text: String? = {
                 defer { CloseClipboard() }
                 guard let memory = GetClipboardData(UINT(CF_UNICODETEXT)),

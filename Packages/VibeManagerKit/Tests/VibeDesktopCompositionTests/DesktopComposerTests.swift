@@ -38,7 +38,8 @@ struct DesktopComposerTests {
       sheet.draft.name = "Composer"
       sheet.draft.initialPrompt = "Start composer test"
       await sheet.folderChosen(workspace.path)
-      let made = try #require(await sheet.submit())
+      let submitted = await sheet.submit()
+      let made = try #require(submitted, "\(sheet.issues.map(\.message))")
       await app.complete(made)
       let session = made.session
       let composer = app.conversations.show(session)
@@ -68,8 +69,10 @@ struct DesktopComposerTests {
       await reopened.appModel.load()
       let restored = reopened.appModel.conversations.show(session)
       #expect(restored.draft.isEmpty)
+      // Typed and not sent. Whether the agent is running again after the launch differs between
+      // platforms (Linux starts it, and a send would go through); the field keeps what is left in
+      // it either way. A refused send keeping its draft is ConversationUITests' case.
       restored.draft = "未送信 é"
-      #expect(await restored.send() == false)
       await reopened.shutdown(keepingAgentsRunning: false)
       let third = DesktopEnvironment(configuration: configuration)
       await third.appModel.load()
