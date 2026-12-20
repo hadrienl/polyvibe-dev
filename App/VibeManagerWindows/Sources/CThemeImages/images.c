@@ -61,7 +61,8 @@ void polyvibe_free_theme_image(char *output) { g_free(output); }
 #include <fontconfig/fontconfig.h>
 
 /* Pango's font map keeps the families fontconfig listed: told on the main loop, where GTK's
-   default font map lives (it is one per thread). */
+   default font map lives. Always queued there, never run on the calling thread, whose default
+   font map would be another (there is one per thread). */
 static gboolean fonts_changed(gpointer unused) {
     PangoFontMap *map = pango_cairo_font_map_get_default();
     if (map && G_TYPE_CHECK_INSTANCE_TYPE(map, pango_fc_font_map_get_type())) {
@@ -72,7 +73,7 @@ static gboolean fonts_changed(gpointer unused) {
 
 int polyvibe_register_font(const char *path) {
     if (!path || !FcConfigAppFontAddFile(NULL, (const FcChar8 *)path)) return 0;
-    g_main_context_invoke(NULL, fonts_changed, NULL);
+    g_idle_add_full(G_PRIORITY_DEFAULT, fonts_changed, NULL, NULL);
     return 1;
 }
 

@@ -332,7 +332,17 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
 
     /// Google serves individual sfnt faces. Read their bounded UTF-16 family names before
     /// registering an imported file under the family requested by its theme.
-    static func families(in data: Data) -> Set<String> {
+    static func families(in data: Data) -> Set<String> { names(in: data, ids: [1, 16]) }
+
+    /// Whether the face in `data` is its family's upright, normal-weight one: its subfamily (name
+    /// ids 2 and 17) is "Regular". Windows hands WinUI a single file per family, which must be it.
+    public static func isRegularFace(_ data: Data) -> Bool {
+      names(in: data, ids: [2, 17]).contains("Regular")
+    }
+
+    /// The names of the sfnt `name` table whose ids are in `ids`, in the Unicode and Windows
+    /// platforms' UTF-16; none for what is not a TrueType or OpenType face.
+    private static func names(in data: Data, ids: Set<Int>) -> Set<String> {
       let bytes = [UInt8](data)
       func word(_ offset: Int) -> Int {
         Int(bytes[offset]) << 8 | Int(bytes[offset + 1])
@@ -357,7 +367,7 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
           let record = start + 6 + 12 * index
           let platform = word(record)
           let name = word(record + 6)
-          guard platform == 0 || platform == 3, name == 1 || name == 16 else { continue }
+          guard platform == 0 || platform == 3, ids.contains(name) else { continue }
           let size = word(record + 8)
           let offset = strings + word(record + 10)
           guard size > 0, size.isMultiple(of: 2), offset <= length - size else { continue }

@@ -57,6 +57,8 @@
       page.children.append(backdrop)
       page.children.append(veil)
       page.children.append(scrollViewer)
+      // The first theme applied is often the one it starts with, which `applyTheme` skips.
+      page.background = brush(theme.background)
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
       }

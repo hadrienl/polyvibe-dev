@@ -1,9 +1,9 @@
 import Foundation
 import Testing
 import VibeApplication
-import VibePersistence
 
 @testable import Polyvibe
+@testable import VibePersistence
 
 @Suite("Native desktop theme images")
 struct DesktopThemeTests {
@@ -29,6 +29,32 @@ struct DesktopThemeTests {
     #expect(throws: ThemeImageError.tooLarge) {
       try DesktopImageCodec().jpeg(huge, maximumSide: 256, maximumPixels: 64_000_000)
     }
+  }
+
+  /// A face holding only its `name` table: family (id 1) and subfamily (id 2), in the Windows
+  /// platform's UTF-16.
+  private func face(family: String, subfamily: String) -> Data {
+    func word(_ value: Int) -> [UInt8] { [UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }
+    func long(_ value: Int) -> [UInt8] { word(value >> 16) + word(value & 0xffff) }
+    let strings = [family, subfamily].map { Array($0.utf16).flatMap { word(Int($0)) } }
+    var table = word(0) + word(2) + word(6 + 2 * 12)
+    var offset = 0
+    for (id, string) in zip([1, 2], strings) {
+      table += word(3) + word(1) + word(0x409) + word(id) + word(string.count) + word(offset)
+      offset += string.count
+    }
+    table += strings.flatMap { $0 }
+    let header = long(0x0001_0000) + word(1) + word(16) + word(0) + word(0)
+    let record = Array("name".utf8) + long(0) + long(12 + 16) + long(table.count)
+    return Data(header + record + table)
+  }
+
+  @Test func fontNames() {
+    let regular = face(family: "Lobster", subfamily: "Regular")
+    #expect(GoogleThemeFonts.families(in: regular) == ["Lobster"])
+    #expect(GoogleThemeFonts.isRegularFace(regular))
+    #expect(!GoogleThemeFonts.isRegularFace(face(family: "Lobster", subfamily: "Italic")))
+    #expect(!GoogleThemeFonts.isRegularFace(Data("not a font".utf8)))
   }
 
   @Test func themeImageAndRepositoryIcon() async throws {

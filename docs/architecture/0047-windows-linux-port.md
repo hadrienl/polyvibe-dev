@@ -2013,15 +2013,18 @@ decoding a picture and activating a font are the system's.
   workshop — create a theme with an agent, name and save it, import a Mac's archive
   (`ChosenArchive`, `importArchive`) — is on the Conversation page of Settings
   (`DesktopThemeWorkshop`); leaving the page or closing the window drops the theme on trial, as
-  on the Mac. Its strings are in the 17 languages.
+  on the Mac (`onDisappear`: SwiftCrossUI lets a closed window's view graph go,
+  `WindowNode.windowReference = nil`, and its nodes call it as they are freed). Its strings are in the 17 languages.
 - **Fonts:** a family already installed is used (`desktopHasFont`: `EnumFontFamiliesExW` on
   Windows, fontconfig's `FcFontList` on Linux); otherwise it is fetched from Google once, kept
   beside the themes, and activated for this process only. On Windows,
   `AddFontResourceExW(FR_PRIVATE)` serves GDI; XAML's text, drawn by DirectWrite from the
   system's collection, does not see a private GDI font, so WinUI is given the face's file
-  (`desktopFontSource`: `file:///…/0.ttf#Family, Family`). On Linux, `FcConfigAppFontAddFile`,
-  then `pango_fc_font_map_config_changed` on GTK's main loop, since Pango's font map keeps the
-  families it listed. CoreText reads a face's families on the Mac;
+  (`desktopFontSource`: `file:///…/1.ttf#Family, Family`), its Regular face — the subfamily of
+  the `name` table, ids 2 and 17 — else the first one, since one file is given per family. On
+  Linux, `FcConfigAppFontAddFile`, then `pango_fc_font_map_config_changed`, queued on GTK's main
+  loop (`g_idle_add_full`): Pango's font map keeps the families it listed, and the default one
+  is per thread. CoreText reads a face's families on the Mac;
   elsewhere the sfnt `name` table (ids 1 and 16, Unicode and Windows platforms), bounded,
   decides whether a fetched or imported file holds the family asked for.
 - **Tests:** `DesktopThemeTests` (Windows and Linux jobs of the interface proof) keeps a theme
@@ -2034,7 +2037,8 @@ decoding a picture and activating a font are the system's.
   sidebar; a theme made on the Mac, exported and imported on Windows and on Linux, recognisable
   (colours, picture, families); that WinUI draws a family from a `file:///…#Family` source in an
   unpackaged application, and that GTK redraws with a family Pango learns of after its first
-  layout — a family that stays in its fallback would show it; a corrupt PNG chosen
+  layout — a family that stays in its fallback would show it; that closing Settings drops a
+  theme on trial; a corrupt PNG chosen
   as a theme's picture, refused with its message.
 
 ## Settings (#499)
