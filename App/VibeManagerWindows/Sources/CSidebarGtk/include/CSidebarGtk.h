@@ -71,7 +71,7 @@ void *polyvibe_sidebar_widget(void *sidebar);
 /// What a line shows. A line drawn on screen is drawn again.
 void polyvibe_sidebar_set_row(void *sidebar, const char *token, int kind, const char *title,
                               const char *detail, const char *status, int tone, int attention,
-                              const char *color_hex, const char *monogram, const char *trailing,
+                              const char *color_hex, const char *monogram, const char *icon, const char *trailing,
                               int indent, int expanded, const char *accessible);
 
 /// The lines, in order: those that stayed in place keep their widgets.

@@ -72,10 +72,10 @@
       let sidebar = SidebarPresentation(model: model)
       self.sidebar = sidebar
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
-      sidebarDriver = SidebarListDriver(presentation: sidebar)
-      settings = ModelMirror { SettingsSnapshot(model: model) }
       let icons = FileSessionIconStore(
         directory: environment.dataDirectory.appendingPathComponent("Icons"))
+      sidebarDriver = SidebarListDriver(presentation: sidebar, icons: icons)
+      settings = ModelMirror { SettingsSnapshot(model: model) }
       selectedSession = ModelMirror {
         model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }.map { ShellSessionRow($0, icons: icons) }

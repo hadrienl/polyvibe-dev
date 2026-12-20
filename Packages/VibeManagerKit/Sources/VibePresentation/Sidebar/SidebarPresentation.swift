@@ -91,6 +91,7 @@ public final class SidebarPresentation {
       tone: model.isRestoring(session.id) ? .secondary : SidebarTone(status.severity),
       needsAttention: status.needsAttention,
       colorHex: appearance.colorHex,
+      iconID: appearance.iconID,
       monogram: Self.monogram(of: session.name),
       shortcut: position.flatMap(shortcut),
       isChild: parent != nil,
@@ -134,7 +135,8 @@ public final class SidebarPresentation {
           SidebarSessionRow(
             id: base.id, name: base.name, detail: date ?? base.detail,
             status: String(localized: SessionTaskStatus.archived.label), tone: .secondary,
-            needsAttention: false, colorHex: base.colorHex, monogram: base.monogram,
+            needsAttention: false, colorHex: base.colorHex, iconID: base.iconID,
+            monogram: base.monogram,
             shortcut: nil, isChild: false, accessibilityLabel: base.accessibilityLabel)))
     }
   }

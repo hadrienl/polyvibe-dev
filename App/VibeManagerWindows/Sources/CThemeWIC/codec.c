@@ -7,6 +7,29 @@
 #define CHECK(call) do { if (FAILED(call)) goto done; } while (0)
 #define RELEASE(object) do { if (object) IUnknown_Release((IUnknown *)(object)); } while (0)
 
+static WICBitmapTransformOptions frame_orientation(IWICBitmapFrameDecode *frame) {
+    IWICMetadataQueryReader *reader = NULL;
+    if (FAILED(IWICBitmapFrameDecode_GetMetadataQueryReader(frame, &reader))) {
+        return WICBitmapTransformRotate0;
+    }
+    PROPVARIANT value = {0};
+    HRESULT found = IWICMetadataQueryReader_GetMetadataByName(reader, L"/app1/ifd/{ushort=274}", &value);
+    if (FAILED(found)) {
+        PropVariantClear(&value);
+        found = IWICMetadataQueryReader_GetMetadataByName(reader, L"/ifd/{ushort=274}", &value);
+    }
+    unsigned orientation = SUCCEEDED(found) && value.vt == VT_UI2 ? value.uiVal : 1;
+    PropVariantClear(&value);
+    IWICMetadataQueryReader_Release(reader);
+    static const WICBitmapTransformOptions transforms[] = {
+        WICBitmapTransformRotate0, WICBitmapTransformRotate0, WICBitmapTransformFlipHorizontal,
+        WICBitmapTransformRotate180, WICBitmapTransformFlipVertical,
+        WICBitmapTransformRotate90 | WICBitmapTransformFlipHorizontal, WICBitmapTransformRotate90,
+        WICBitmapTransformRotate270 | WICBitmapTransformFlipHorizontal, WICBitmapTransformRotate270
+    };
+    return orientation <= 8 ? transforms[orientation] : WICBitmapTransformRotate0;
+}
+
 int polyvibe_encode_image(const unsigned char *data, size_t count, int maximum_side,
                         size_t maximum_pixels, int png, char **output, size_t *length) {
     if (!data || !count || count > MAXDWORD || maximum_side <= 0) return 1;
@@ -17,6 +40,7 @@ int polyvibe_encode_image(const unsigned char *data, size_t count, int maximum_s
     IWICBitmapDecoder *decoder = NULL;
     IWICBitmapFrameDecode *frame = NULL;
     IWICBitmapScaler *scaler = NULL;
+    IWICBitmapFlipRotator *rotator = NULL;
     IWICFormatConverter *converter = NULL;
     IWICBitmapEncoder *encoder = NULL;
     IWICBitmapFrameEncode *jpeg = NULL;
@@ -41,8 +65,16 @@ int polyvibe_encode_image(const unsigned char *data, size_t count, int maximum_s
     CHECK(IWICImagingFactory_CreateBitmapScaler(factory, &scaler));
     CHECK(IWICBitmapScaler_Initialize(scaler, (IWICBitmapSource *)frame, width, height,
                                       WICBitmapInterpolationModeFant));
+    IWICBitmapSource *source = (IWICBitmapSource *)scaler;
+    WICBitmapTransformOptions orientation = frame_orientation(frame);
+    if (orientation != WICBitmapTransformRotate0) {
+        CHECK(IWICImagingFactory_CreateBitmapFlipRotator(factory, &rotator));
+        CHECK(IWICBitmapFlipRotator_Initialize(rotator, source, orientation));
+        source = (IWICBitmapSource *)rotator;
+        CHECK(IWICBitmapSource_GetSize(source, &width, &height));
+    }
     CHECK(IWICImagingFactory_CreateFormatConverter(factory, &converter));
-    CHECK(IWICFormatConverter_Initialize(converter, (IWICBitmapSource *)scaler,
+    CHECK(IWICFormatConverter_Initialize(converter, source,
           png ? &GUID_WICPixelFormat32bppBGRA : &GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom));
     CHECK(CreateStreamOnHGlobal(NULL, TRUE, &stream));
     CHECK(IWICImagingFactory_CreateEncoder(factory, png ? &GUID_ContainerFormatPng : &GUID_ContainerFormatJpeg, NULL, &encoder));
@@ -70,7 +102,7 @@ int polyvibe_encode_image(const unsigned char *data, size_t count, int maximum_s
     status = 0;
 done:
     RELEASE(jpeg); RELEASE(encoder); RELEASE(stream); RELEASE(converter);
-    RELEASE(scaler); RELEASE(frame); RELEASE(decoder); RELEASE(input); RELEASE(factory);
+    RELEASE(rotator); RELEASE(scaler); RELEASE(frame); RELEASE(decoder); RELEASE(input); RELEASE(factory);
     if (SUCCEEDED(apartment)) CoUninitialize();
     return status;
 }

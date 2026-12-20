@@ -73,6 +73,7 @@ public struct SidebarSessionRow: Equatable, Sendable {
   /// The badge: the session's colour, and the first letter of its name where the Mac draws a
   /// symbol of SF Symbols, which Windows and Linux do not have.
   public let colorHex: String
+  public let iconID: SessionIconID?
   public let monogram: String
   /// The shortcut that selects it, when the window has one.
   public let shortcut: String?

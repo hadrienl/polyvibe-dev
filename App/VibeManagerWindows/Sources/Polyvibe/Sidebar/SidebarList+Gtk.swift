@@ -73,7 +73,8 @@
       for (token, row) in rows {
         polyvibe_sidebar_set_row(
           handle, token, row.kind.rawValue, row.title, row.detail, row.status, row.tone,
-          row.needsAttention ? 1 : 0, row.colorHex, row.monogram, row.trailing, row.indent,
+          row.needsAttention ? 1 : 0, row.colorHex, row.monogram, row.icon?.path, row.trailing,
+          row.indent,
           row.isExpanded ? 1 : 0, row.accessibilityLabel)
       }
     }
