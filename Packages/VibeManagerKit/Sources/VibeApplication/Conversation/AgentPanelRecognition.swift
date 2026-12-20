@@ -17,6 +17,7 @@ public enum AgentPanelRecognition {
     options: [.caseInsensitive])
 
   public static func showsPanel(screen: String) -> Bool {
+    if showsCodexQuestions(screen: screen) { return true }
     guard let hint else { return false }
     let lines = screen.split(separator: "\n").map {
       $0.trimmingCharacters(in: .whitespaces)
@@ -30,6 +31,91 @@ public enum AgentPanelRecognition {
     // The prompt drawn under the hint: it is the agent's own words, written above the prompt at
     // rest — "press Esc to exit the editor" — not a panel, which takes the prompt's place (#319).
     return !read[(last + 1)...].contains(where: isPrompt)
+  }
+
+  /// Codex's asynchronous question takes the prompt's place while its turn continues.
+  public static func showsCodexQuestions(screen: String) -> Bool {
+    let last =
+      screen.split(whereSeparator: \.isNewline).last {
+        !$0.trimmingCharacters(in: .whitespaces).isEmpty
+      }?.lowercased() ?? ""
+    return last.contains("main prompt") && last.contains("skip")
+  }
+
+  /// Whether `question` is the one Codex's panel shows: its choices, or, for a question without
+  /// any, its title over the field alone.
+  static func showsCodexQuestion(_ question: AgentQuestion, on screen: String) -> Bool {
+    question.options.isEmpty
+      ? codexQuestionField(question, on: screen) != nil
+      : codexChoices(of: question, on: screen) != nil
+  }
+
+  /// What Codex draws in an empty field without choices (0.179).
+  static let codexFieldPlaceholder = "Type your answer"
+
+  /// The words shown where the keys of `question` are typed: the field under its title for a
+  /// question without choices, its "Other" for one with choices, once pointed at. `nil` when the
+  /// panel shows another question, or a choice is pointed at.
+  static func codexQuestionField(_ question: AgentQuestion, on screen: String) -> String? {
+    if !question.options.isEmpty {
+      guard let dialog = codexChoices(of: question, on: screen), let other = dialog.options.last,
+        dialog.pointedOption == other.number
+      else { return nil }
+      return other.label
+    }
+    let title = spaceless(question.text)
+    guard showsCodexQuestions(screen: screen), !title.isEmpty,
+      AgentDialogScreen(screen: screen)?.options.isEmpty ?? true
+    else { return nil }
+    // Over the footer, the field — a few lines once its words wrap — right under the title.
+    let lines = screen.split(whereSeparator: \.isNewline).filter {
+      !$0.trimmingCharacters(in: .whitespaces).isEmpty
+    }.dropLast()
+    guard
+      let height = (1...min(8, max(1, lines.count - 1))).first(where: { height in
+        spaceless(lines.dropLast(height).joined()).hasSuffix(title)
+      })
+    else { return nil }
+    return lines.suffix(height).map { $0.trimmingCharacters(in: .whitespaces) }
+      .joined(separator: " ")
+  }
+
+  /// The title and choices must match the live question, its "Other" still empty, before a key
+  /// can answer it.
+  static func codexQuestion(_ question: AgentQuestion, on screen: String) -> AgentDialogScreen? {
+    guard let dialog = codexChoices(of: question, on: screen), dialog.options.last?.label == "Other"
+    else { return nil }
+    return dialog
+  }
+
+  /// The dialog of `question`'s choices, its title right above them, then one more: "Other", or
+  /// the words written into it.
+  private static func codexChoices(
+    of question: AgentQuestion, on screen: String
+  ) -> AgentDialogScreen? {
+    guard showsCodexQuestions(screen: screen), let dialog = AgentDialogScreen(screen: screen),
+      let first = dialog.options.first, let pointed = dialog.pointedOption,
+      dialog.options.contains(where: { $0.number == pointed })
+    else { return nil }
+    let lines = screen.split(whereSeparator: \.isNewline).map(String.init)
+    guard
+      let start = lines.lastIndex(where: { line in
+        spaceless(line).contains("1." + spaceless(first.label))
+      })
+    else { return nil }
+    let title = spaceless(question.text)
+    guard !title.isEmpty,
+      spaceless(lines[..<start].joined(separator: " ")).hasSuffix(title),
+      dialog.options.count == question.options.count + 1,
+      zip(question.options, dialog.options).allSatisfy({
+        spaceless($0.label) == spaceless($1.label)
+      })
+    else { return nil }
+    return dialog
+  }
+
+  private static func spaceless<S: StringProtocol>(_ text: S) -> String {
+    String(text.filter { !$0.isWhitespace })
   }
 
   /// The line the prompt is typed on: `❯` for Claude Code, `›` for Codex. A panel's options start

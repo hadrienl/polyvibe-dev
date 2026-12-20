@@ -140,6 +140,12 @@ public struct AnswerAgentRequest: Sendable {
     guard await tracker.offers(answer, to: id) else {
       return await tracker.isFirstRequest(id) ? .notAnswerable : .requestGone
     }
+    if let request = await tracker.state(for: id.sessionID)?.requests.first,
+      request.id == id, request.isAsynchronous,
+      request.reference.tool == "request_user_input_async"
+    {
+      return await giveCodexQuestion(answer, request: request, written: &written)
+    }
     let read = await readScreen(answering: answer, to: id)
     if read.isRedrawn { redrawn = read.text }
     var text = read.text
@@ -252,6 +258,195 @@ public struct AnswerAgentRequest: Sendable {
     }
     await tracker.answerSent(id)
     return .sent
+  }
+
+  /// An asynchronous Codex question waits behind the prompt, opened with Shift+Left, and is
+  /// answered on its own: a choice by the arrows, words by a paste, which Codex puts in its
+  /// "Other" field (`tui/src/bottom_pane/async_questions/input.rs`, 0.179). Opened from here, the
+  /// questions are left again for the prompt, whatever happened: the user may not be looking at
+  /// the terminal, and the next message would go to them.
+  private func giveCodexQuestion(
+    _ answer: AgentAnswer, request: AgentRequest, written: inout [[UInt8]]
+  ) async -> Outcome {
+    let id = request.id
+    guard case .questions(let questions) = request.content, questions.count == 1,
+      let question = questions.first, case .answers(let answers) = answer, answers.count == 1,
+      let response = answers.first
+    else { return .notAnswerable }
+    switch response {
+    case .option(let index) where question.options.indices.contains(index): break
+    case .text(let text)
+    where question.allowsFreeText && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+      break
+    default: return .notAnswerable
+    }
+    guard let initial = await screen(id.sessionID) else { return .terminalUnavailable }
+    var opened = false
+    if !AgentPanelRecognition.showsCodexQuestions(screen: initial) {
+      // Behind the prompt: only an idle prompt may be left for it, never another dialog.
+      guard !AgentPanelRecognition.showsPanel(screen: initial),
+        AgentDialogScreen(screen: initial) == nil, await tracker.isFirstRequest(id)
+      else { return .otherDialog }
+      guard await write(id.sessionID, TerminalKeys.shiftLeft) else { return .terminalUnavailable }
+      written.append(TerminalKeys.shiftLeft)
+      opened = true
+    }
+    let typed = await typeCodexAnswer(response, to: question, id: id, written: &written)
+    var confirmed = false
+    if typed == .sent { confirmed = await codexAnswerTaken(question, id: id) }
+    if opened, let current = await screen(id.sessionID),
+      AgentPanelRecognition.showsCodexQuestions(screen: current),
+      await write(id.sessionID, TerminalKeys.shiftRight)
+    {
+      written.append(TerminalKeys.shiftRight)
+    }
+    guard typed == .sent else { return typed }
+    guard confirmed else { return .interrupted }
+    await tracker.answerSent(id)
+    return .sent
+  }
+
+  /// Types the answer into the question's panel, up to its Return: `.sent` once that is written.
+  private func typeCodexAnswer(
+    _ response: AgentQuestionAnswer, to question: AgentQuestion, id: AgentRequestID,
+    written: inout [[UInt8]]
+  ) async -> Outcome {
+    switch response {
+    case .option(let index):
+      let target = index + 1
+      guard let initialDialog = await codexQuestionDialog(question, id: id),
+        var pointed = initialDialog.pointedOption
+      else { return .otherDialog }
+      while pointed != target {
+        let key = pointed < target ? TerminalKeys.downArrow : TerminalKeys.upArrow
+        let expected = pointed + (pointed < target ? 1 : -1)
+        guard await tracker.isFirstRequest(id), await write(id.sessionID, key) else {
+          return .interrupted
+        }
+        written.append(key)
+        guard let dialog = await codexQuestionDialog(question, id: id, pointed: expected),
+          let next = dialog.pointedOption
+        else { return .interrupted }
+        pointed = next
+      }
+    case .text(let text):
+      guard await codexQuestionShown(question, id: id) else { return .otherDialog }
+      // Read again right before the paste: the question still drawn, its field empty — words
+      // left there would be added to, and a panel gone would send them to the prompt.
+      guard await tracker.isFirstRequest(id), let before = await screen(id.sessionID),
+        Self.codexFieldIsEmpty(question, on: before)
+      else { return .otherDialog }
+      // A paste goes to the question's own field, whichever choice is pointed at.
+      let key = TerminalKeys.bracketedPaste(text)
+      guard await write(id.sessionID, key) else { return .terminalUnavailable }
+      written.append(key)
+      await settle(id.sessionID)
+      guard await codexFieldShows(text, of: question, id: id) else { return .interrupted }
+    case .options:
+      return .notAnswerable
+    }
+    guard await tracker.isFirstRequest(id), await write(id.sessionID, TerminalKeys.enter) else {
+      return .interrupted
+    }
+    written.append(TerminalKeys.enter)
+    return .sent
+  }
+
+  /// Whether the question's field is empty: "Other" not written into, or the placeholder of a
+  /// question without choices.
+  static func codexFieldIsEmpty(_ question: AgentQuestion, on screen: String) -> Bool {
+    if !question.options.isEmpty {
+      return AgentPanelRecognition.codexQuestion(question, on: screen) != nil
+    }
+    return AgentPanelRecognition.codexQuestionField(question, on: screen)
+      == AgentPanelRecognition.codexFieldPlaceholder
+  }
+
+  /// Whether the question's field ends with `text`, its letters and digits — a long answer
+  /// scrolls, and wraps beside the field's gutter.
+  static func codexField(_ field: String, shows text: String) -> Bool {
+    let significant = { (value: String) -> String in
+      let kept = value.filter { $0.isLetter || $0.isNumber }
+      return kept.isEmpty ? value.filter { !$0.isWhitespace } : kept
+    }
+    let words = significant(text)
+    return !words.isEmpty && significant(field).hasSuffix(words.suffix(24))
+  }
+
+  private func codexFieldShows(
+    _ text: String, of question: AgentQuestion, id: AgentRequestID
+  ) async -> Bool {
+    let start = ContinuousClock.now
+    repeat {
+      guard !Task.isCancelled, await tracker.isFirstRequest(id) else { return false }
+      if let current = await screen(id.sessionID),
+        let field = AgentPanelRecognition.codexQuestionField(question, on: current),
+        Self.codexField(field, shows: text)
+      {
+        return true
+      }
+      do { try await sleep(Self.quietPeriod) } catch { return false }
+    } while ContinuousClock.now - start < Self.confirmationLimit
+    return false
+  }
+
+  /// Whether Codex took the answer after its Return: the question gone from its panel, twice
+  /// read, or its reply in the rollout. Codex refuses some with a word in the footer instead.
+  private func codexAnswerTaken(_ question: AgentQuestion, id: AgentRequestID) async -> Bool {
+    let start = ContinuousClock.now
+    var goneReadings = 0
+    while ContinuousClock.now - start < unreadKeyLimit, !Task.isCancelled {
+      guard await tracker.isFirstRequest(id) else { return true }
+      await settle(id.sessionID)
+      if let current = await screen(id.sessionID),
+        !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      {
+        if Self.codexRefusals.contains(where: current.contains) { return false }
+        goneReadings =
+          AgentPanelRecognition.showsCodexQuestion(question, on: current) ? 0 : goneReadings + 1
+        if goneReadings >= 2 { return true }
+      }
+      do { try await sleep(Self.quietPeriod) } catch { return false }
+    }
+    return false
+  }
+
+  /// What Codex 0.179 flashes in the footer of a question it does not submit.
+  static let codexRefusals = [
+    "Scroll to read the entire option", "Answer too long; shorten it before sending",
+  ]
+
+  /// The question's dialog of choices, once drawn — with `pointed` pointed at, if given.
+  private func codexQuestionDialog(
+    _ question: AgentQuestion, id: AgentRequestID, pointed: Int? = nil
+  ) async -> AgentDialogScreen? {
+    let start = ContinuousClock.now
+    repeat {
+      guard !Task.isCancelled, await tracker.isFirstRequest(id) else { return nil }
+      if let text = await screen(id.sessionID),
+        let dialog = AgentPanelRecognition.codexQuestion(question, on: text),
+        pointed == nil || dialog.pointedOption == pointed
+      {
+        return dialog
+      }
+      do { try await sleep(Self.quietPeriod) } catch { return nil }
+    } while ContinuousClock.now - start < Self.confirmationLimit
+    return nil
+  }
+
+  /// Whether the question's panel is drawn: its choices, or its title over a field alone.
+  private func codexQuestionShown(_ question: AgentQuestion, id: AgentRequestID) async -> Bool {
+    let start = ContinuousClock.now
+    repeat {
+      guard !Task.isCancelled, await tracker.isFirstRequest(id) else { return false }
+      if let text = await screen(id.sessionID),
+        AgentPanelRecognition.showsCodexQuestion(question, on: text)
+      {
+        return true
+      }
+      do { try await sleep(Self.quietPeriod) } catch { return false }
+    } while ContinuousClock.now - start < Self.confirmationLimit
+    return false
   }
 
   /// How long a dialog redrawn after the last key may still show what that key answers.

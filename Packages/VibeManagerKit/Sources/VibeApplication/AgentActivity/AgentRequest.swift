@@ -687,6 +687,11 @@ extension AgentActivityState {
   ) -> AgentRequestAnswering {
     guard let keymap else { return .inTerminalOnly(.notSupported) }
     guard requests.first?.id == request.id else { return .inTerminalOnly(.queued) }
+    if request.isAsynchronous, request.reference.tool == "request_user_input_async",
+      case .questions(let questions) = request.content, questions.count == 1
+    {
+      return .fromPalette([.chooseOption, .writeText])
+    }
     // A dialog drawn that may be this one's: the screen will tell, before anything is typed
     // (#283).
     let mayBeOnScreen =
@@ -720,6 +725,11 @@ public enum TerminalKeys {
   public static let enter: [UInt8] = [0x0D]
   public static let rightArrow: [UInt8] = [0x1B, 0x5B, 0x43]
   public static let downArrow: [UInt8] = [0x1B, 0x5B, 0x42]
+  public static let upArrow: [UInt8] = [0x1B, 0x5B, 0x41]
+  /// Opens Codex's asynchronous questions from its prompt.
+  public static let shiftLeft: [UInt8] = Array("\u{1B}[1;2D".utf8)
+  /// Goes back from Codex's asynchronous questions to its prompt, leaving them pending.
+  public static let shiftRight: [UInt8] = Array("\u{1B}[1;2C".utf8)
 
   /// The digit that picks the option at `index`, when one digit can.
   public static func digit(forOption index: Int) -> [UInt8]? {

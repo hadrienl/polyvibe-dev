@@ -82,9 +82,12 @@ struct DialogOnScreenTests {
     model.draft = "Keep this draft"
     #expect(model.standaloneRequest?.request.id == id)
     await model.openQuestionPanel(for: id)
-    #expect(screen.written == [Array("\u{1B}[1;2D".utf8)])
+    #expect(screen.written == [TerminalKeys.shiftLeft])
     #expect(model.terminalPanel != nil)
     #expect(model.draft == "Keep this draft")
+    model.activity = .awaitingUser(.question)
+    model.activity = .working
+    #expect(model.terminalPanel != nil)
     await model.openQuestionPanel(for: id)
     #expect(screen.written.count == 1)
     await model.closeTerminalPanel()
@@ -95,8 +98,30 @@ struct DialogOnScreenTests {
     await model.closeTerminalPanel()
     model.pendingRequest = { nil }
     await model.openQuestionPanel(for: id)
-    #expect(screen.written.count == 3)  // Closing wrote Escape; the stale request wrote nothing.
+    // Closing went back to the prompt with Shift+Right, not Escape, which would interrupt Codex;
+    // the stale request wrote nothing.
+    #expect(screen.written.last == TerminalKeys.shiftRight)
+    #expect(screen.written.count == 3)
     #expect(model.terminalPanel == nil)
+  }
+
+  @Test("An asynchronous question answerable from its card leaves the composer to the draft")
+  func asynchronousQuestionKeepsComposer() {
+    let screen = Screen()
+    let model = model(screen: screen)
+    let pending = AgentRequest(
+      id: AgentRequestID(sessionID: model.sessionID, key: "codex:call_a"), receivedAt: Date(),
+      kind: .question,
+      content: .questions([AgentQuestion(header: nil, text: "Which port?", options: [])]),
+      reference: AgentToolReference(tool: "request_user_input_async", subject: "call_a"),
+      isShown: false, isAsynchronous: true)
+    model.pendingRequest = {
+      ConversationRequest(request: pending, answers: [.chooseOption, .writeText], isSending: false)
+    }
+    model.answerRequest = { _, _ in false }
+    model.activity = .awaitingUser(.question)
+    #expect(model.request?.takesComposerText == false)
+    #expect(model.composerState != .answeringQuestion)
   }
 
   @Test(

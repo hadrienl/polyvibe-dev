@@ -184,10 +184,15 @@ extension AppModel {
   public func answer(_ answer: AgentAnswer, to id: AgentRequestID) async -> Bool {
     guard let answerRequest, !answeringRequestIDs.contains(id) else { return false }
     let name = sessions.first { $0.id == id.sessionID }?.name ?? ""
+    // Read before: the request may be gone once the answer returns.
+    let isAsynchronous =
+      activity(for: id.sessionID)?.requests.first(where: { $0.id == id })?.isAsynchronous == true
     answeringRequestIDs.insert(id)
     let outcome = await answerRequest(answer, to: id)
     answeringRequestIDs.remove(id)
-    if [.notOnScreen, .otherDialog, .interrupted].contains(outcome) {
+    // A question asked without stopping the agent is no reason to leave the conversation: its
+    // card and its "Questions" stay there.
+    if [.notOnScreen, .otherDialog, .interrupted].contains(outcome), !isAsynchronous {
       setPresentation(.terminal, of: id.sessionID)
       openSession(for: id)
     }
