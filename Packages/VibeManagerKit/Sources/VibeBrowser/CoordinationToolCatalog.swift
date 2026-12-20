@@ -107,6 +107,41 @@ public enum CoordinationToolCatalog {
       inputSchema: schema(
         ["id": idProperty, "text": ["type": "string"]], required: ["id", "text"])),
     .init(
+      name: "obligation_record",
+      description:
+        "Persist a pending commitment before handing work off. For a commit transfer, specify the source child, commit SHA, destination child and target PR in action. Send the destination child the transfer instructions with session_send. Returns the obligation ID.",
+      inputSchema: schema(
+        [
+          "destination": idProperty,
+          "source": idProperty,
+          "commit": ["type": "string", "description": "Source commit SHA, for a code transfer."],
+          "action": [
+            "type": "string",
+            "description": "What must happen, including the target PR when known.",
+          ],
+        ], required: ["destination", "action"])),
+    .init(
+      name: "obligations_list",
+      description:
+        "Read persistent commitments, validations and integration evidence. Call when resuming or before finishing coordination.",
+      inputSchema: schema([:])),
+    .init(
+      name: "obligation_update",
+      description:
+        "Record a user validation with the installed build SHA and what the user confirmed, or resolve an obligation with verified completion evidence. For transfers, check the target PR contains the fix and tests, including after cherry-pick or squash. Give the resulting commit or PR and verification in evidence.",
+      inputSchema: schema(
+        [
+          "id": ["type": "string", "description": "Obligation ID."],
+          "validation": [
+            "type": "string", "description": "What the user confirmed.",
+          ],
+          "build_sha": [
+            "type": "string",
+            "description": "Installed build commit SHA, required with validation.",
+          ],
+          "evidence": ["type": "string", "description": "Verified completion evidence."],
+        ], required: ["id"])),
+    .init(
       name: "session_set_status",
       description: """
         Moves a child between the task columns: todo, doing, waiting, done. Moving a stopped \
@@ -120,9 +155,10 @@ public enum CoordinationToolCatalog {
     .init(
       name: "session_close",
       description: """
-        Stops a child's agent. The session stays in its column, and can be started again.
+        Stops a child's agent. The session stays in its column, and can be started again. Pending obligations are reported before stopping; acknowledge_pending allows pausing with obligations still open.
         """,
-      inputSchema: schema(["id": idProperty], required: ["id"])),
+      inputSchema: schema(
+        ["id": idProperty, "acknowledge_pending": ["type": "boolean"]], required: ["id"])),
     .init(
       name: "wake_after",
       description: """

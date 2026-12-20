@@ -5,6 +5,7 @@ import VibeApplication
 import VibeBrowser
 import VibeConversationUI
 import VibeDomain
+import VibePersistence
 
 @testable import VibeUI
 
@@ -132,7 +133,8 @@ struct CoordinationToolsTests {
   }
 
   private func makeModel(
-    _ extra: [WorkSession] = [], agents: any AgentProviderResolving = OneAgentRegistry()
+    _ extra: [WorkSession] = [], agents: any AgentProviderResolving = OneAgentRegistry(),
+    coordination: CoordinationModel = CoordinationModel()
   ) async -> AppModel {
     let model = AppModel(
       repository: CoordinationRepository([parent, other, alone] + extra),
@@ -140,7 +142,8 @@ struct CoordinationToolsTests {
       layout: WorkspaceLayoutController(
         store: RecordingLayoutStore(
           layout: WorkspaceLayout(sessionFilter: SessionFilter(column: .doing, sort: .manual))),
-        saveDelay: .zero))
+        saveDelay: .zero),
+      coordination: coordination)
     await model.load()
     return model
   }
@@ -426,7 +429,56 @@ struct CoordinationToolsTests {
     #expect(archived.isError)
   }
 
-  @Test("speak says a short text with the user's voice, for any session, and answers once it is heard")
+  @Test("A validated transfer prevents completion after restarting the coordinator")
+  func pendingTransfer() async throws {
+    let source = child("#229", of: parent, rank: 1)
+    let destination = child("#212", of: parent, rank: 2)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = FileCoordinationStore(directory: folder)
+    let model = await makeModel(
+      [source, destination], coordination: CoordinationModel(store: store))
+    let record = await call(
+      model, "obligation_record",
+      [
+        "source": .string(source.id.description),
+        "destination": .string(destination.id.description),
+        "commit": "6c7ae1d5", "action": "Integrate in PR #233",
+      ], as: parent.id)
+    #expect(!record.isError)
+    let obligations = try await store.obligations(for: parent.id)
+    let obligation = try #require(obligations.first)
+    let validation = await call(
+      model, "obligation_update",
+      [
+        "id": .string(obligation.id.uuidString), "build_sha": "6c7ae1d5",
+        "validation": "Validated on iPhone",
+      ], as: parent.id)
+    #expect(!validation.isError)
+    let reopened = await makeModel(
+      [source, destination],
+      coordination: CoordinationModel(store: FileCoordinationStore(directory: folder)))
+    let close = await call(
+      reopened, "session_close", ["id": .string(destination.id.description)], as: parent.id)
+    #expect(close.isError)
+    #expect(text(close).contains("PR #233"))
+    #expect(text(close).contains("Validated on iPhone"))
+    let arguments: JSONValue = ["id": .string(destination.id.description), "status": "done"]
+    let done = await call(reopened, "session_set_status", arguments, as: parent.id)
+    #expect(done.isError)
+    let resolved = await call(
+      reopened, "obligation_update",
+      [
+        "id": .string(obligation.id.uuidString),
+        "evidence": "Verified fix and test in PR #233 after squash",
+      ], as: parent.id)
+    #expect(!resolved.isError)
+    #expect(!(await call(reopened, "session_set_status", arguments, as: parent.id)).isError)
+    #expect(reopened.sessions.first { $0.id == destination.id }?.taskStatus == .done)
+  }
+
+  @Test(
+    "speak says a short text with the user's voice, for any session, and answers once it is heard")
   func speak() async {
     let model = await makeModel()
     let voice = SilentVoice(installed: true)

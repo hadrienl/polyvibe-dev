@@ -37,6 +37,11 @@ public enum CoordinatorInstructions {
     when your agent can run a command in the background and be told when it ends, one that ends \
     only once the state has changed: it costs you no turn while nothing changes. Otherwise, or \
     as a late safety net, call wake_after with the longest delay that will do, then end your turn.
+    At the start of coordination and on resuming, call obligations_list. Record commitments with \
+    obligation_record as soon as they arise, including commit transfers between children. Record \
+    the user's validation with the installed build SHA using obligation_update. Before finishing, \
+    verify the fix is in the target PR and record completion evidence, even if cherry-picked or \
+    squash merged. Review pending obligations before closing or marking children done.
     5. When a child's pull request is merged, close the child (session_close), move it to done \
     (session_set_status), and start the tasks it unblocked.
     6. When a child waits for a permission or asks a question, tell the user in your reply, with \
@@ -80,7 +85,8 @@ public enum CoordinatorInstructions {
     for preface in prefaces where trimmed.hasPrefix(preface + "\n\n") {
       return String(trimmed.dropFirst(preface.count + 2))
     }
-    if trimmed.hasPrefix(CoordinationPolicy.coordinatorMark) || applicationMark(of: trimmed) != nil {
+    if trimmed.hasPrefix(CoordinationPolicy.coordinatorMark) || applicationMark(of: trimmed) != nil
+    {
       return nil
     }
     return prompt

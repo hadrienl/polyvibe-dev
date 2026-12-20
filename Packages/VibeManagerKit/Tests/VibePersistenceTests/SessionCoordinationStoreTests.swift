@@ -121,6 +121,37 @@ struct FileCoordinationStoreTests {
     #expect(await FileCoordinationStore(directory: folder).wakes() == [first: wake])
   }
 
+  @Test("Validated transfers survive restart and stay pending until integration is confirmed")
+  func obligations() async throws {
+    let folder = directory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let coordinator = SessionID()
+    let source = SessionID()
+    let destination = SessionID()
+    let obligation = CoordinationObligation(
+      destination: destination, source: source, commit: "6c7ae1d5", action: "Integrate in PR #233")
+    let store = FileCoordinationStore(directory: folder)
+    try await store.record(obligation, for: coordinator)
+    let validation = CoordinationBuildValidation(
+      buildSHA: "6c7ae1d5", confirmation: "iPhone fix validated")
+    try await store.updateObligation(
+      obligation.id, for: coordinator, validation: validation, evidence: nil)
+    let reopened = FileCoordinationStore(directory: folder)
+    let pending = try #require(try await reopened.obligations(for: coordinator).first)
+    #expect(pending.validation == validation)
+    #expect(pending.concerns(destination))
+    #expect(pending.concerns(source))
+    #expect(try await reopened.obligations(for: SessionID()).isEmpty)
+    try await reopened.updateObligation(
+      obligation.id, for: coordinator, validation: nil,
+      evidence: "Verified PR #233 contains fix and regression test at different SHA")
+    let completed = try #require(
+      try await FileCoordinationStore(directory: folder).obligations(for: coordinator).first)
+    #expect(completed.validation == validation)
+    #expect(!completed.concerns(destination))
+    #expect(completed.evidence != nil)
+  }
+
   @Test("An unreadable document is an empty one")
   func unreadable() async throws {
     let folder = directory()
