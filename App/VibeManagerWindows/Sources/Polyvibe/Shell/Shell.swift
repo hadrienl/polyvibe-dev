@@ -55,7 +55,13 @@
     private var isClosing = false
 
     private init() {
-      let environment = DesktopEnvironment()
+      #if os(Windows)
+        let environment = DesktopEnvironment(
+          imageCodec: WindowsImageCodec(), registerFont: registerDesktopFont)
+      #else
+        let environment = DesktopEnvironment(
+          imageCodec: GtkImageCodec(), registerFont: registerDesktopFont)
+      #endif
       self.environment = environment
       let model = environment.appModel
       let sidebar = SidebarPresentation(model: model)

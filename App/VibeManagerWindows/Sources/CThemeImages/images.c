@@ -43,3 +43,9 @@ int polyvibe_theme_jpeg(const unsigned char *data, size_t count, int maximum_sid
 }
 
 void polyvibe_free_theme_image(char *output) { g_free(output); }
+
+#include <fontconfig/fontconfig.h>
+
+int polyvibe_register_font(const char *path) {
+    return path && FcConfigAppFontAddFile(NULL, (const FcChar8 *)path);
+}

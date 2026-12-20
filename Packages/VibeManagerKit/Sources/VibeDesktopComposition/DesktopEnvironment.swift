@@ -65,7 +65,8 @@ public final class DesktopEnvironment {
   private let detachForQuit: DetachForQuit
 
   public init(
-    configuration: Configuration = Configuration(), hooks: DesktopHooks = DesktopHooks()
+    configuration: Configuration = Configuration(), hooks: DesktopHooks = DesktopHooks(),
+    imageCodec: (any ImageCodec)? = nil, registerFont: (@Sendable (URL) -> Bool)? = nil
   ) {
     let data = Self.dataLocation(
       environment: configuration.environment,
@@ -219,6 +220,17 @@ public final class DesktopEnvironment {
         repository: repository))
     // The transcripts, read to be shown and never kept (#38). Their themes and the bookmarks'
     // measure come with the conversation's view (#495).
+    let themeDirectory = dataFolder.appendingPathComponent("Themes", isDirectory: true)
+    let fonts = registerFont.map {
+      GoogleThemeFonts(
+        directory: themeDirectory.appendingPathComponent("Fonts"),
+        diagnostics: diagnostics, register: $0)
+    }
+    let images = imageCodec.map {
+      FileThemeImageStore(
+        directory: themeDirectory.appendingPathComponent("Images"),
+        diagnostics: diagnostics, codec: $0)
+    }
     let conversations = ConversationWorkspace(
       follow: FollowConversation(
         agents: registry, tail: FileTranscriptTail(diagnostics: diagnostics.log),
@@ -227,6 +239,10 @@ public final class DesktopEnvironment {
       store: UserDefaultsConversationAppearanceStore(suiteName: data.defaultsSuite),
       agents: registry,
       themes: ConversationThemesModel(
+        library: FileConversationThemeLibrary(
+          directory: themeDirectory, diagnostics: diagnostics, fonts: fonts, images: images),
+        generators: AgentThemeGenerators(agents: registry), fonts: fonts, images: images,
+        pictureAgents: AgentAvatarGenerators(agents: registry),
         diagnostics: diagnostics, isFontInstalled: { _ in false }, fontsDidChange: {},
         announce: { Announcer.announce($0) }),
       commands: AgentCommandCatalog(diagnostics: diagnostics.log),

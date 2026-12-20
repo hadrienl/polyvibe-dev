@@ -91,7 +91,9 @@ let package = Package(
       .target(name: "CConversationText", dependencies: ["CPolyvibeGtk"]),
       // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
-      .target(name: "CThemeImages", dependencies: ["CPolyvibeGtk"]),
+      .target(
+        name: "CThemeImages", dependencies: ["CPolyvibeGtk"],
+        linkerSettings: [.linkedLibrary("fontconfig")]),
     ]
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalAccessible")
@@ -104,9 +106,12 @@ let package = Package(
     // The terminal's text for UI Automation (#744): WinUI's text pattern, which swift-winui does
     // not project to Swift, written in C on the Windows SDK's COM headers.
     package.targets.append(
-      .target(name: "CThemeWIC", linkerSettings: [
-        .linkedLibrary("windowscodecs"), .linkedLibrary("ole32"), .linkedLibrary("uuid"),
-      ]))
+      .target(
+        name: "CThemeWIC",
+        linkerSettings: [
+          .linkedLibrary("gdi32"), .linkedLibrary("windowscodecs"), .linkedLibrary("ole32"),
+          .linkedLibrary("uuid"),
+        ]))
     package.targets.append(.target(name: "CTerminalUIA"))
     // The single-threaded apartment WinUI expects, which swift-winui does not start in (#756).
     package.targets.append(

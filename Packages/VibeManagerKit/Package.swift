@@ -398,7 +398,7 @@ let package = Package(
   package.dependencies.append(
     .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.6.0"))
   for target in package.targets
-  where ["VibeApplication", "VibeAgents", "VibeTerminal"].contains(target.name) {
+  where ["VibeApplication", "VibeAgents", "VibeTerminal", "VibePersistence"].contains(target.name) {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
   }
   // The application of Windows and Linux, composed (#493), as VibeComposition composes the Mac's:
@@ -456,7 +456,6 @@ let package = Package(
   for target in package.targets where target.name == "VibePersistence" {
     target.exclude += [
       "AudioFileAlertSoundDecoder.swift", "FileSystemProjectIconFinder.swift",
-      "FileThemeImageStore.swift", "GoogleThemeFonts.swift",
     ]
   }
   // Its tests read the catalogs as the application does outside the Mac.
