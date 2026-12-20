@@ -36,8 +36,9 @@ for _ in $(seq 1 50); do
 done
 
 # The composer's native clipboard path (#496), including restoration without a paste event.
+# Built by the clang of the Swift toolchain: its image has no `cc`.
 composer_source=App/VibeManagerWindows/Sources/CConversationText
-if ! cc Scripts/ci/composer-gtk.c "$composer_source/composer.c" -I"$composer_source/include" \
+if ! "${CC:-clang}" Scripts/ci/composer-gtk.c "$composer_source/composer.c" -I"$composer_source/include" \
   $(pkg-config --cflags --libs gtk4) -o "$data/composer-gtk" ||
   ! WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland timeout 20 "$data/composer-gtk"; then
   status=1
