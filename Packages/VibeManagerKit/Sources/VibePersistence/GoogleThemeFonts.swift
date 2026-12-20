@@ -43,6 +43,7 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
   /// launch, kept in memory only.
   private var exported: [String: [Data]] = [:]
 
+  private let hasFont: @Sendable (String) -> Bool
   private let register: @Sendable (URL) -> Bool
 
   #if canImport(CoreText)
@@ -51,6 +52,7 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
       fetch: @escaping Fetch = GoogleThemeFonts.urlSession,
       faceFamilies: @escaping FaceFamilies = GoogleThemeFonts.families(in:)
     ) {
+      self.hasFont = Self.isInstalled
       self.register = {
         CTFontManagerRegisterFontsForURL($0 as CFURL, .process, nil)
         return true
@@ -64,10 +66,11 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
   #else
     public init(
       directory: URL, diagnostics: Diagnostics = .disabled,
-      register: @escaping @Sendable (URL) -> Bool
+      hasFont: @escaping @Sendable (String) -> Bool, register: @escaping @Sendable (URL) -> Bool
     ) {
       self.directory = directory
       self.diagnostics = diagnostics
+      self.hasFont = hasFont
       self.register = register
       self.fetch = Self.urlSession
       self.faceFamilies = Self.families(in:)
@@ -85,7 +88,7 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
 
   public func prepare(_ family: String) async -> FontAvailability {
     guard ConversationThemeFile.isFontFamily(family) else { return .unknown }
-    if Self.isInstalled(family) { return .available }
+    if hasFont(family) { return .available }
     if activateKept(family) { return .available }
     return await download(family)
   }
@@ -131,7 +134,7 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
   /// fetched from Google. Whether the family can now be drawn.
   public func install(_ family: String, faces: [Data]) -> Bool {
     guard ConversationThemeFile.isFontFamily(family) else { return false }
-    if Self.isInstalled(family) || activateKept(family) { return true }
+    if hasFont(family) || activateKept(family) { return true }
     let fonts = faces.filter {
       $0.count <= Self.maximumFileSize && faceFamilies($0).contains(family)
     }
@@ -324,7 +327,6 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
       return !descriptors.isEmpty
     }
   #else
-    static func isInstalled(_ family: String) -> Bool { false }
     static func comesWithMacOS(_ family: String) -> Bool { false }
     static func isFont(_ data: Data) -> Bool { !families(in: data).isEmpty }
 

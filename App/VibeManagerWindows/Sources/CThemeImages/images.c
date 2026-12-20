@@ -50,3 +50,15 @@ void polyvibe_free_theme_image(char *output) { g_free(output); }
 int polyvibe_register_font(const char *path) {
     return path && FcConfigAppFontAddFile(NULL, (const FcChar8 *)path);
 }
+
+int polyvibe_has_font(const char *family) {
+    if (!family || !*family) return 0;
+    FcPattern *pattern = FcPatternBuild(NULL, FC_FAMILY, FcTypeString, family, NULL);
+    FcObjectSet *fields = FcObjectSetBuild(FC_FAMILY, NULL);
+    FcFontSet *fonts = pattern && fields ? FcFontList(NULL, pattern, fields) : NULL;
+    int found = fonts && fonts->nfont > 0;
+    if (fonts) FcFontSetDestroy(fonts);
+    if (fields) FcObjectSetDestroy(fields);
+    if (pattern) FcPatternDestroy(pattern);
+    return found;
+}

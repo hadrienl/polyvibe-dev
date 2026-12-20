@@ -60,7 +60,7 @@
     private init() {
       let codec = DesktopImageCodec()
       let environment = DesktopEnvironment(
-        imageCodec: codec, registerFont: registerDesktopFont,
+        imageCodec: codec, registerFont: registerDesktopFont, hasFont: desktopHasFont,
         projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon))
       self.environment = environment
       let model = environment.appModel

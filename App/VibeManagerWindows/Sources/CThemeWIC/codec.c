@@ -108,3 +108,22 @@ done:
 }
 
 void polyvibe_free_theme_image(char *output) { free(output); }
+
+static int CALLBACK found_family(const LOGFONTW *font, const TEXTMETRICW *metrics,
+                                 DWORD type, LPARAM result) {
+    *(int *)result = 1;
+    return 0;
+}
+
+int polyvibe_has_font(const unsigned short *family) {
+    LOGFONTW query = {0};
+    if (!family || !*family || wcslen(family) >= LF_FACESIZE) return 0;
+    wcscpy_s(query.lfFaceName, LF_FACESIZE, family);
+    query.lfCharSet = DEFAULT_CHARSET;
+    HDC dc = CreateCompatibleDC(NULL);
+    if (!dc) return 0;
+    int result = 0;
+    EnumFontFamiliesExW(dc, &query, found_family, (LPARAM)&result, 0);
+    DeleteDC(dc);
+    return result;
+}

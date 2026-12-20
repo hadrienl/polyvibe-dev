@@ -79,6 +79,13 @@ let package = Package(
       ]
     )
   ]
+  package.targets.append(
+    .testTarget(
+      name: "DesktopThemeTests",
+      dependencies: [
+        "Polyvibe", .product(name: "VibeApplication", package: "VibeManagerKit"),
+        .product(name: "VibePersistence", package: "VibeManagerKit"),
+      ]))
   #if os(Linux)
     // The terminal's text for screen readers (#744): GTK's `GtkAccessibleText` is an interface a
     // GObject class implements in C; GTK 4's flags come from pkg-config.
