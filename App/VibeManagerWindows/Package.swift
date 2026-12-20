@@ -100,7 +100,7 @@ let package = Package(
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
       .target(
         name: "CThemeImages", dependencies: ["CPolyvibeGtk"],
-        linkerSettings: [.linkedLibrary("fontconfig")]),
+        linkerSettings: [.linkedLibrary("fontconfig"), .linkedLibrary("pangoft2-1.0")]),
     ]
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalAccessible")

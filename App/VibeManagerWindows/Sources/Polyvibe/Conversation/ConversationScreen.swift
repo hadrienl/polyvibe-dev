@@ -120,19 +120,19 @@
       let screen: ConversationScreen
       let themes: DesktopConversationThemes
 
-      func makeWinUIElement(context: Context) -> WinUI.ScrollViewer {
+      func makeWinUIElement(context: Context) -> WinUI.Grid {
         screen.native.applyTheme(
           context.environment.colorScheme == .dark ? themes.dark : themes.light)
-        return screen.native.scrollViewer
+        return screen.native.page
       }
 
-      func updateWinUIElement(_: WinUI.ScrollViewer, context: Context) {
+      func updateWinUIElement(_: WinUI.Grid, context: Context) {
         screen.native.applyTheme(
           context.environment.colorScheme == .dark ? themes.dark : themes.light)
       }
 
       func sizeThatFits(
-        _ proposal: ProposedViewSize, winUIElement _: WinUI.ScrollViewer, context _: Context
+        _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
       ) -> ViewSize {
         ViewSize(proposal.width ?? 640, proposal.height ?? 400)
       }

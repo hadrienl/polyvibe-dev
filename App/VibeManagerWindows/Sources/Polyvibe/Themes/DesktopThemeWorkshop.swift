@@ -89,6 +89,8 @@
         }
         if let message = value.problem { Text(message) }
       }
+      // Leaving the page, or closing the window, drops the theme on trial, as on the Mac.
+      .onDisappear { [workspace] in workspace.themes.close() }
     }
 
     private func importTheme() async {

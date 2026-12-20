@@ -16,7 +16,13 @@
   /// behind the text only, not the whole width as on the Mac and Linux.
   @MainActor
   final class WinUIConversationView: ConversationTextView {
+    /// The page: the theme's colour, its picture and the veil over it (#509), under the text.
+    /// swift-winui 0.2.2 does not project `ImageBrush`: the picture is an `Image`, which fills the
+    /// page keeping its proportions (`UniformToFill`) and is clipped to it, as the Mac's is.
+    let page: WinUI.Grid
     let scrollViewer: WinUI.ScrollViewer
+    private let backdrop: WinUI.Image
+    private let veil: WinUI.Border
     /// Called with the action of a link clicked: a fold, an address, the earlier messages.
     var perform: (ConversationTextAction) -> Void = { _ in }
     /// Called when the reader scrolls to the top of the page.
@@ -42,6 +48,15 @@
       scrollViewer.horizontalScrollBarVisibility = .disabled
       scrollViewer.verticalScrollBarVisibility = .auto
       scrollViewer.content = block
+      backdrop = WinUI.Image()
+      backdrop.stretch = .uniformToFill
+      backdrop.isHitTestVisible = false
+      veil = WinUI.Border()
+      veil.isHitTestVisible = false
+      page = WinUI.Grid()
+      page.children.append(backdrop)
+      page.children.append(veil)
+      page.children.append(scrollViewer)
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
       }
@@ -69,13 +84,25 @@
       }
     }
 
-    /// Light or dark, as the system is: the page written again in the theme's colours.
+    /// The session's theme, light or dark as the system is: its page, its picture under a veil of
+    /// the page's colour, and the text written again in its colours and families.
     func applyTheme(_ theme: ConversationTheme) {
       guard theme != self.theme else { return }
       self.theme = theme
       brushes = [:]
-      scrollViewer.background = nil
-      block.fontFamily = WinUI.FontFamily(theme.messageFontFamily ?? "Segoe UI")
+      let color = theme.background
+      page.background = brush(color)
+      if let image = theme.backdrop.localImage {
+        backdrop.source = WinUI.BitmapImage(WindowsFoundation.Uri(image.absoluteString))
+        veil.background = brush(
+          ThemeColor(
+            red: color.red, green: color.green, blue: color.blue,
+            opacity: theme.backdrop.shownVeil))
+      } else {
+        backdrop.source = nil
+        veil.background = nil
+      }
+      block.fontFamily = WinUI.FontFamily(desktopFontSource(theme.messageFontFamily ?? "Segoe UI"))
       let shown = blocks
       guard !shown.isEmpty else { return }
       replace(0..<shown.count, with: shown)
@@ -143,7 +170,8 @@
       if style.isBold { run.fontWeight = UWP.FontWeight(weight: 700) }
       if style.isItalic { run.fontStyle = .italic }
       if style.isMonospaced {
-        run.fontFamily = theme.codeFontFamily.map { WinUI.FontFamily($0) } ?? monospace
+        run.fontFamily =
+          theme.codeFontFamily.map { WinUI.FontFamily(desktopFontSource($0)) } ?? monospace
       }
       if style.isStrikethrough { run.textDecorations = .strikethrough }
       if style.scale != 1 { run.fontSize = Self.fontSize * style.scale }

@@ -47,7 +47,6 @@
   /// makes it once, the reader writes the session's into it.
   private struct ShellDetail: View {
     @State var session: ModelMirror<ShellSessionRow?>
-    @Environment(\.colorScheme) private var colorScheme
     @State var themes: ModelMirror<DesktopConversationThemes>
     let conversation: ConversationScreen
 
@@ -65,7 +64,9 @@
         VStack(alignment: .leading, spacing: 4) {
           if let selected = session.value {
             HStack {
-              if let icon = selected.icon { Image(icon).resizable().frame(width: 32, height: 32) }
+              if let icon = selected.icon {
+                Image(icon).resizable().aspectRatio(contentMode: .fit).frame(width: 32, height: 32)
+              }
               Text(selected.name).font(.headline)
             }
             if !selected.folder.isEmpty {
@@ -74,19 +75,7 @@
           }
         }
         .padding(16)
-        #if os(Windows)
-          ZStack {
-            let theme = colorScheme == .dark ? themes.value.dark : themes.value.light
-            let color = theme.background
-            Color(red: color.red, green: color.green, blue: color.blue)
-            if let image = theme.backdrop.localImage {
-              Image(image).resizable().opacity(1 - theme.backdrop.shownVeil)
-            }
-            ConversationContent(screen: conversation, themes: themes.value)
-          }
-        #else
-          ConversationContent(screen: conversation, themes: themes.value)
-        #endif
+        ConversationContent(screen: conversation, themes: themes.value)
       }
     }
   }

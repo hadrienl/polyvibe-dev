@@ -95,10 +95,14 @@
       }
     }
 
-    /// Light or dark, as the system is: the page written again in the theme's colours.
+    /// The session's theme, light or dark as the system is: the page written again in its colours
+    /// and families, over its picture.
     func applyTheme(_ theme: ConversationTheme) {
       guard theme != self.theme else { return }
       self.theme = theme
+      // Taken while the text is still laid out with its tags: without them the lines wrap
+      // otherwise, and the line at the top would be another.
+      let anchor = blocks.isEmpty || isAtEnd ? nil : topAnchor()
       for tag in tags.values { gtk_text_tag_table_remove(table, tag) }
       tags.removeAll()
       let image = theme.backdrop.localImage?.absoluteString
@@ -109,7 +113,6 @@
 
       let shown = blocks
       guard !shown.isEmpty else { return }
-      let anchor = isAtEnd ? nil : topAnchor()
       replace(0..<shown.count, with: shown)
       // The same blocks, of the same lengths: the line at the top is where it was.
       if let anchor { scroll(to: anchor) }

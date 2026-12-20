@@ -19,6 +19,18 @@ struct DesktopThemeTests {
     }
   }
 
+  /// A PNG whose header declares 40,000 pixels a side, over a few bytes of data: refused by its
+  /// size, before the decoder allocates the image.
+  @Test func oversizedPNG() {
+    let huge = Data(
+      base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAnEAAAJxACAYAAABRDA4FAAAADElEQVR4nGNgoAwAAABAAAG3NHzvAAAAAElFTkSuQmCC"
+    )!
+    #expect(throws: ThemeImageError.tooLarge) {
+      try DesktopImageCodec().jpeg(huge, maximumSide: 256, maximumPixels: 64_000_000)
+    }
+  }
+
   @Test func themeImageAndRepositoryIcon() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

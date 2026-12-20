@@ -55,6 +55,28 @@ int polyvibe_encode_image(const unsigned char *data, size_t count, int maximum_s
     CHECK(IWICBitmapDecoder_GetFrame(decoder, 0, &frame));
     UINT width, height;
     CHECK(IWICBitmapFrameDecode_GetSize(frame, &width, &height));
+    // An icon file holds its sizes as frames, the smallest often first: the largest is drawn, as
+    // gdk-pixbuf's loader picks it.
+    GUID container;
+    UINT frames = 0;
+    if (SUCCEEDED(IWICBitmapDecoder_GetContainerFormat(decoder, &container))
+        && IsEqualGUID(&container, &GUID_ContainerFormatIco)
+        && SUCCEEDED(IWICBitmapDecoder_GetFrameCount(decoder, &frames))) {
+        for (UINT index = 1; index < frames && index < 64; index++) {
+            IWICBitmapFrameDecode *other = NULL;
+            UINT otherWidth, otherHeight;
+            if (FAILED(IWICBitmapDecoder_GetFrame(decoder, index, &other))) break;
+            if (SUCCEEDED(IWICBitmapFrameDecode_GetSize(other, &otherWidth, &otherHeight))
+                && (UINT64)otherWidth * otherHeight > (UINT64)width * height) {
+                RELEASE(frame);
+                frame = other;
+                width = otherWidth;
+                height = otherHeight;
+            } else {
+                RELEASE(other);
+            }
+        }
+    }
     if (!width || !height) goto done;
     if (width > maximum_pixels / height) { status = 2; goto done; }
     UINT longest = max(width, height);

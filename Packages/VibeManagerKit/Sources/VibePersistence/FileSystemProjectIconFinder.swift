@@ -63,7 +63,9 @@ public struct FileSystemProjectIconFinder: ProjectIconFinding {
       encodePNG: @escaping @Sendable (Data, Int) throws -> Data
     ) {
       self.init(timeLimit: timeLimit) { path, timeLimit, cancelled in
-        Self.find(in: path, timeLimit: timeLimit, isCancelled: cancelled, pixelWidth: { _ in 0 }) {
+        Self.find(
+          in: path, timeLimit: timeLimit, isCancelled: cancelled, pixelWidth: Self.headerWidth
+        ) {
           url in
           guard let data = try? Data(contentsOf: url), data.count <= Self.maximumFileSize else {
             return nil
@@ -239,6 +241,31 @@ public struct FileSystemProjectIconFinder: ProjectIconFinding {
       }
     }
     return [applicationIcons, named(faviconNames), named(genericNames)]
+  }
+
+  /// The width a PNG or an icon file declares in its header, read without decoding it: the
+  /// largest of an icon's sizes, 0 for another format or a header that cannot be read. Outside
+  /// the Mac, where ImageIO does not read it, it ranks candidates the same way.
+  static func headerWidth(_ url: URL) -> Int {
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return 0 }
+    defer { try? handle.close() }
+    return headerWidth(of: (try? handle.read(upToCount: 6 + 16 * 255)) ?? Data())
+  }
+
+  static func headerWidth(of data: Data) -> Int {
+    let bytes = [UInt8](data)
+    if bytes.count >= 24, bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+      bytes[12..<16].elementsEqual("IHDR".utf8)
+    {
+      return bytes[16..<20].reduce(0) { $0 << 8 | Int($1) }
+    }
+    // An icon directory: reserved 0, type 1, then a count of entries of 16 bytes each, whose
+    // first byte is the width, 0 meaning 256.
+    guard bytes.count >= 6, bytes[0] == 0, bytes[1] == 0, bytes[2] == 1, bytes[3] == 0 else {
+      return 0
+    }
+    let count = min(Int(bytes[4]) | Int(bytes[5]) << 8, (bytes.count - 6) / 16)
+    return (0..<count).map { bytes[6 + 16 * $0] }.map { $0 == 0 ? 256 : Int($0) }.max() ?? 0
   }
 }
 
