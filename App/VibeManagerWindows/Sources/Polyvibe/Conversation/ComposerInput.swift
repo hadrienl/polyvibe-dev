@@ -1,0 +1,142 @@
+#if os(Windows) || os(Linux)
+  import Foundation
+  import VibeDomain
+  import VibePresentation
+
+  #if os(Windows)
+    import CComposerClipboard
+    import UWP
+    import WinSDK
+    import WinUI
+    import WindowsFoundation
+  #else
+    import CConversationText
+    import CGtk
+    import Gtk
+  #endif
+
+  @MainActor
+  enum ComposerInput {
+    private enum Key { case enter, tab, up, down, escape }
+
+    private static func handle(_ key: Key, model: ConversationModel?) -> Bool {
+      guard let model else { return false }
+      switch key {
+      case .enter:
+        if !model.insertSelectedCommand(onReturn: true), model.canSend {
+          Task { await model.send() }
+        }
+        return true
+      case .tab: return model.insertSelectedCommand()
+      case .up: return model.moveCommandSelection(by: -1)
+      case .down: return model.moveCommandSelection(by: 1)
+      case .escape: return model.dismissCommandSuggestions()
+      }
+    }
+
+    #if os(Linux)
+      static func connect(_ widget: Gtk.Widget, screen: ConversationScreen) {
+        polyvibe_composer_connect(
+          widget.widgetPointer,
+          { symbol in
+            MainActor.assumeIsolated {
+              let key: Key
+              switch Int32(bitPattern: symbol) {
+              case GDK_KEY_Return, GDK_KEY_KP_Enter: key = .enter
+              case GDK_KEY_Tab: key = .tab
+              case GDK_KEY_Up: key = .up
+              case GDK_KEY_Down: key = .down
+              case GDK_KEY_Escape: key = .escape
+              default: return 0
+              }
+              return handle(key, model: Shell.shared.conversation.reader.model) ? 1 : 0
+            }
+          },
+          { path in
+            guard let path else { return }
+            MainActor.assumeIsolated {
+              Shell.shared.conversation.reader.model?.attach([
+                URL(fileURLWithPath: String(cString: path))
+              ])
+            }
+          },
+          {
+            MainActor.assumeIsolated {
+              guard let model = Shell.shared.conversation.reader.model else { return nil }
+              return Unmanaged.passRetained(model).toOpaque()
+            }
+          },
+          { context, bytes, length in
+            guard let context else { return }
+            let model = Unmanaged<ConversationModel>.fromOpaque(context).takeRetainedValue()
+            guard let bytes else { return }
+            let data = Data(bytes: bytes, count: Int(length))
+            Task { @MainActor in
+              await Shell.shared.environment.appModel.attachComposerImage(
+                data, suggestedName: "Clipboard.png", to: model.sessionID)
+            }
+          })
+      }
+    #else
+      static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
+        guard let box = widget as? WinUI.TextBox else { return }
+        var composing = false
+        box.textCompositionStarted.addHandler { _, _ in composing = true }
+        box.textCompositionEnded.addHandler { _, _ in composing = false }
+        box.previewKeyDown.addHandler { _, args in
+          MainActor.assumeIsolated {
+            guard let args, !composing, GetKeyState(VK_SHIFT) >= 0,
+              GetKeyState(VK_CONTROL) >= 0, GetKeyState(VK_MENU) >= 0
+            else { return }
+            let key: Key
+            switch args.key {
+            case .enter: key = .enter
+            case .tab: key = .tab
+            case .up: key = .up
+            case .down: key = .down
+            case .escape: key = .escape
+            default: return
+            }
+            if handle(key, model: screen.reader.model) { args.handled = true }
+          }
+        }
+        box.allowDrop = true
+        box.dragOver.addHandler { _, args in
+          if let args, (try? args.dataView.contains(UWP.StandardDataFormats.storageItems)) == true {
+            args.acceptedOperation = .copy
+            args.handled = true
+          }
+        }
+        box.drop.addHandler { _, args in
+          MainActor.assumeIsolated {
+            guard let args, let model = screen.reader.model,
+              let items = try? args.dataView.getStorageItemsAsync()
+            else { return }
+            args.handled = true
+            let deferral = try? args.getDeferral()
+            items.completed = { operation, status in
+              defer { try? deferral?.complete() }
+              guard status == .completed, let files = try? operation?.getResults() else { return }
+              let paths = Array(files).compactMap { $0?.path }.filter { !$0.isEmpty }
+              Task { @MainActor in model.attach(paths.map { URL(fileURLWithPath: $0) }) }
+            }
+          }
+        }
+        box.paste.addHandler { _, args in
+          MainActor.assumeIsolated {
+            var length = 0
+            guard let args, let model = screen.reader.model,
+              let bytes = polyvibe_clipboard_bitmap(&length)
+            else { return }
+            let data = Data(bytesNoCopy: bytes, count: length, deallocator: .free)
+            args.handled = true
+            Task {
+              await Shell.shared.environment.appModel.attachComposerImage(
+                data, suggestedName: "Clipboard.bmp", to: model.sessionID)
+            }
+          }
+        }
+      }
+    #endif
+  }
+#endif

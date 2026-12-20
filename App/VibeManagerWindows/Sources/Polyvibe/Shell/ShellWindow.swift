@@ -66,10 +66,9 @@
         if let selected = session.value, let model = conversation.reader.model,
           model.sessionID == selected.id
         {
-          TextEditor(text: Binding(get: { model.draft }, set: { text in
-            model.draft = text
-          }))
-          .frame(height: 96)
+          if let snapshot = selected.composer {
+            DesktopComposer(model: model, snapshot: snapshot, screen: conversation)
+          }
         }
       }
     }

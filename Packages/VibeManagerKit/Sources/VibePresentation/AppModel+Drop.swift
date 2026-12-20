@@ -163,6 +163,15 @@ extension AppModel {
     }
   }
 
+  /// Keeps a clipboard image in the originating session, even when selection changes during paste.
+  public func attachComposerImage(_ data: Data, suggestedName: String, to id: SessionID) async {
+    guard !data.isEmpty, let dropStore,
+      let file = try? await dropStore.save(data, suggestedName: suggestedName, for: id),
+      let session = sessions.first(where: { $0.id == id })
+    else { return }
+    conversations.show(session).attach([file])
+  }
+
   package func deliver(
     _ items: [DroppedItem], unreadable: Int, to id: SessionID,
     target: SessionDropTarget = .session

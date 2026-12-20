@@ -105,9 +105,14 @@ let package = Package(
     // The single-threaded apartment WinUI expects, which swift-winui does not start in (#756).
     package.targets.append(
       .target(name: "CWinUIApartment", linkerSettings: [.linkedLibrary("ole32")]))
+    package.targets.append(
+      .target(
+        name: "CComposerClipboard",
+        linkerSettings: [.linkedLibrary("gdi32"), .linkedLibrary("user32")]))
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalUIA")
       target.dependencies.append("CWinUIApartment")
+      target.dependencies.append("CComposerClipboard")
     }
   #endif
 #endif

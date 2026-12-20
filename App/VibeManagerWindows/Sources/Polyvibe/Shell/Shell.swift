@@ -13,7 +13,10 @@
     let name: String
     let folder: String
 
-    init(_ session: WorkSession) {
+    let composer: ComposerSnapshot?
+
+    init(_ session: WorkSession, composer: ComposerSnapshot?) {
+      self.composer = composer
       id = session.id
       name = session.name
       // The last part of its first folder's path, whichever system wrote it.
@@ -73,7 +76,12 @@
           model.sessions.first { $0.id == id }
         }
         if proof == nil { conversation.show(session, in: model.conversations) }
-        return session.map(ShellSessionRow.init)
+        return session.map { selected in
+          let snapshot = conversation.reader.model.flatMap { reader in
+            reader.sessionID == selected.id ? ComposerSnapshot(reader, app: model) : nil
+          }
+          return ShellSessionRow(selected, composer: snapshot)
+        }
       }
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
