@@ -24,14 +24,17 @@ public struct FileThemeImageStore: ThemeImageStoring {
   /// Beyond this many pixels, a picture is not decoded at all.
   static let maximumPixels = 120_000_000
 
+  private let codec: any ImageCodec
   private let directory: URL
   private let fetchData: Fetch
   private let diagnostics: Diagnostics
 
   public init(
     directory: URL, diagnostics: Diagnostics = .disabled,
+    codec: any ImageCodec = ImageIOCodec(),
     fetch: @escaping Fetch = FileThemeImageStore.urlSession
   ) {
+    self.codec = codec
     self.directory = directory
     self.diagnostics = diagnostics
     self.fetchData = fetch
@@ -96,7 +99,7 @@ public struct FileThemeImageStore: ThemeImageStoring {
 
   private func keepData(_ data: Data) throws -> String {
     guard data.count <= Self.maximumDownload else { throw ThemeImageError.tooLarge }
-    let encoded = try Self.reencoded(data)
+    let encoded = try codec.jpeg(data, maximumSide: Self.maximumSide, maximumPixels: Self.maximumPixels)
     let digest = SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
     let name = "\(digest).jpg"
     let target = directory.appendingPathComponent(name, isDirectory: false)
@@ -116,10 +119,14 @@ public struct FileThemeImageStore: ThemeImageStoring {
     }
     return name
   }
+}
+
+public struct ImageIOCodec: ImageCodec {
+  public init() {}
 
   /// The picture decoded within bounds, at most `maximumSide` on its longest side, encoded again
   /// as a JPEG without metadata.
-  static func reencoded(_ data: Data) throws -> Data {
+  public func jpeg(_ data: Data, maximumSide: Int, maximumPixels: Int) throws -> Data {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
       CGImageSourceGetCount(source) > 0,
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -127,7 +134,7 @@ public struct FileThemeImageStore: ThemeImageStoring {
       let height = properties[kCGImagePropertyPixelHeight] as? Int,
       width > 0, height > 0
     else { throw ThemeImageError.notAnImage }
-    guard width * height <= maximumPixels else { throw ThemeImageError.tooLarge }
+    guard width <= maximumPixels / height else { throw ThemeImageError.tooLarge }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
