@@ -17,9 +17,9 @@ public enum ClaudeCodeAuthenticationStatus {
   }
 
   /// Whether `auth status --json` answered that a Claude subscription is signed in: an account
-  /// that has a quota, whether or not `/usage` could tell it (#798).
-  public static func saysSubscription(in output: String) -> Bool {
-    guard let status = decodeStatus(in: output) else { return false }
+  /// that has a quota, whether or not `/usage` could tell it (#798). `nil` when it cannot be read.
+  public static func saysSubscription(in output: String) -> Bool? {
+    guard let status = decodeStatus(in: output) else { return nil }
     return status.loggedIn && status.authMethod == "claude.ai" && status.subscriptionType != nil
   }
 

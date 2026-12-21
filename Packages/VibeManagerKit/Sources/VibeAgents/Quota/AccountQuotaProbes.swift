@@ -57,10 +57,14 @@ enum AccountQuotaProbe {
         let report = decoded.usageReport
       else { continue }
       // A subscription whose session is spent can leave the structured limits out and say them
-      // only in its text; an account on an API key says them nowhere: it has no quota.
+      // only in its text; an account on an API key says them nowhere.
       guard let limits = report.rateLimits?.limits, !limits.isEmpty else {
         let windows = claudeTextWindows(output, now: now)
-        guard !windows.isEmpty else { return .unavailable(.notReportedByAgent) }
+        guard !windows.isEmpty else {
+          // Null when the usage API refused, or for a key: `auth status` tells which (#798).
+          return .unavailable(
+            report.rateLimits == nil ? .temporarilyUnavailable : .notReportedByAgent)
+        }
         return .measured(AccountQuota(windows: windows, measuredAt: now))
       }
       let windows = limits.compactMap { limit -> QuotaWindow? in
@@ -91,18 +95,22 @@ enum AccountQuotaProbe {
   /// `/usage` as if all was well, its costs at zero, without a report and without a word of it
   /// (#678). Refused by the usage API, as when it is asked too often, claude 2.1.354 ends it the
   /// same way, its `rate_limits` null like an API key's: only a subscription has figures that will
-  /// come back (#798).
+  /// come back (#798). A status that cannot be read changes nothing.
   static func claude(
     _ reading: AccountQuotaReading, authenticationStatus: String?
   ) -> AccountQuotaReading {
     guard let authenticationStatus else { return reading }
     switch reading {
-    case .unavailable(.unrecognized)
-    where ClaudeCodeAuthenticationStatus.saysSignedOut(in: authenticationStatus):
-      return .unavailable(.signedOut)
-    case .unavailable(.notReportedByAgent)
-    where ClaudeCodeAuthenticationStatus.saysSubscription(in: authenticationStatus):
-      return .unavailable(.temporarilyUnavailable)
+    case .unavailable(.unrecognized), .unavailable(.temporarilyUnavailable):
+      if ClaudeCodeAuthenticationStatus.saysSignedOut(in: authenticationStatus) {
+        return .unavailable(.signedOut)
+      }
+      if reading == .unavailable(.temporarilyUnavailable),
+        ClaudeCodeAuthenticationStatus.saysSubscription(in: authenticationStatus) == false
+      {
+        return .unavailable(.notReportedByAgent)
+      }
+      return reading
     default:
       return reading
     }
@@ -169,7 +177,8 @@ enum AccountQuotaProbe {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = zone
-    formatter.defaultDate = now
+    // What the text leaves out — the minutes of `4am` — is zero, not that of now.
+    formatter.defaultDate = calendar.startOfDay(for: now)
     for format in ["MMM d 'at' h:mma", "MMM d 'at' ha", "MMM d", "h:mma", "ha"] {
       formatter.dateFormat = format
       guard let parsed = formatter.date(from: text) else { continue }
@@ -288,7 +297,7 @@ extension ClaudeCodeAgentProvider: AgentQuotaReporting {
     switch reading {
     case .unavailable(.unrecognized):
       if result.didTimeOut { return .unavailable(.failed) }
-    case .unavailable(.notReportedByAgent):
+    case .unavailable(.temporarilyUnavailable):
       break
     case .measured, .unavailable:
       return reading

@@ -129,20 +129,19 @@ public actor AccountQuotaService {
   public var all: [String: Entry] { entries }
 
   /// The account's quota, asked again unless it was in the last `minimumInterval`, or
-  /// `retryInterval` when it was refused — or `asked`
-  /// already later than `freshSince`, when given: what was read before a turn failed does not
-  /// say whether the account is at its limit now (#600).
+  /// `retryInterval` when it was refused — or `asked` already later than `freshSince`, when given:
+  /// what was read before a turn failed does not say whether the account is at its limit now
+  /// (#600). `isUrgent`, a session is stopped until it is known: a refusal is not waited out.
   @discardableResult
   public func refresh(
-    _ providerID: String, with reporter: any AgentQuotaReporting, freshSince: Date? = nil
+    _ providerID: String, with reporter: any AgentQuotaReporting, freshSince: Date? = nil,
+    isUrgent: Bool = false
   ) async -> Entry {
     if let pending = pending[providerID] { return await pending.value }
-    if let entry = entries[providerID], let asked = asked[providerID],
-      now().timeIntervalSince(asked)
-        < (refused.contains(providerID) ? retryInterval : minimumInterval),
-      asked >= (freshSince ?? .distantPast)
-    {
-      return entry
+    if let entry = entries[providerID], let asked = asked[providerID] {
+      let age = now().timeIntervalSince(asked)
+      if age < minimumInterval, asked >= (freshSince ?? .distantPast) { return entry }
+      if age < retryInterval, !isUrgent, refused.contains(providerID) { return entry }
     }
     asked[providerID] = now()
     let clock = now

@@ -29,7 +29,7 @@ extension AppModel {
       case .measured, .unavailable: false
       }
     if isUnread || entry.map({ $0.readAt < recent }) ?? true {
-      entry = await quotaReading(of: providerID, since: recent)
+      entry = await quotaReading(of: providerID, since: recent, isUrgent: false)
     }
     return QuotaResumeRules.mayBeLimited(entry?.reading.quota, at: clock.now())
   }
