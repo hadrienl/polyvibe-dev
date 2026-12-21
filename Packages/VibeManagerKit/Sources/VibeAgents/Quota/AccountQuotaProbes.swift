@@ -57,10 +57,14 @@ enum AccountQuotaProbe {
         let report = decoded.usageReport
       else { continue }
       // A subscription whose session is spent can leave the structured limits out and say them
-      // only in its text; an account on an API key says them nowhere: it has no quota.
+      // only in its text; an account on an API key says them nowhere.
       guard let limits = report.rateLimits?.limits, !limits.isEmpty else {
         let windows = claudeTextWindows(output, now: now)
-        guard !windows.isEmpty else { return .unavailable(.notReportedByAgent) }
+        guard !windows.isEmpty else {
+          // Null when the usage API refused, or for a key: `auth status` tells which (#798).
+          return .unavailable(
+            report.rateLimits == nil ? .temporarilyUnavailable : .notReportedByAgent)
+        }
         return .measured(AccountQuota(windows: windows, measuredAt: now))
       }
       let windows = limits.compactMap { limit -> QuotaWindow? in
@@ -87,21 +91,36 @@ enum AccountQuotaProbe {
     return .unavailable(.unrecognized)
   }
 
-  /// An answer not read, told apart by `auth status`: signed out, claude 2.1.334 ends `/usage` as
-  /// if all was well, its costs at zero, without a report and without a word of it (#678).
+  /// An answer without a figure, told apart by `auth status`. Signed out, claude 2.1.334 ends
+  /// `/usage` as if all was well, its costs at zero, without a report and without a word of it
+  /// (#678). Refused by the usage API, as when it is asked too often, claude 2.1.354 ends it the
+  /// same way, its `rate_limits` null like an API key's: only a subscription has figures that will
+  /// come back (#798). A status that cannot be read changes nothing.
   static func claude(
     _ reading: AccountQuotaReading, authenticationStatus: String?
   ) -> AccountQuotaReading {
-    guard case .unavailable(.unrecognized) = reading, let authenticationStatus,
-      ClaudeCodeAuthenticationStatus.saysSignedOut(in: authenticationStatus)
-    else { return reading }
-    return .unavailable(.signedOut)
+    guard let authenticationStatus else { return reading }
+    switch reading {
+    case .unavailable(.unrecognized), .unavailable(.temporarilyUnavailable):
+      if ClaudeCodeAuthenticationStatus.saysSignedOut(in: authenticationStatus) {
+        return .unavailable(.signedOut)
+      }
+      if reading == .unavailable(.temporarilyUnavailable),
+        ClaudeCodeAuthenticationStatus.saysSubscription(in: authenticationStatus) == false
+      {
+        return .unavailable(.notReportedByAgent)
+      }
+      return reading
+    default:
+      return reading
+    }
   }
 
   /// The windows `/usage` writes as text — `Current session: 100% used · resets Nov 22 at
   /// 11:09pm (Europe/Paris)`, `Current week (all models): 41% used · resets …` — when its report
-  /// leaves them out. Only these lines are read: the rest of the text, which describes the
-  /// sessions, is skipped.
+  /// leaves them out. Since claude 2.1.354 at the latest, how far the window is comes in between:
+  /// `17% used · 3h 34m of 5h · resets …`, `27% used · day 3 of 7 · resets …` (#798). Only these
+  /// lines are read: the rest of the text, which describes the sessions, is skipped.
   static func claudeTextWindows(_ output: Data, now: Date) -> [QuotaWindow] {
     var windows: [QuotaWindow] = []
     for line in output.split(separator: 0x0A) where line.contains(0x22) {
@@ -119,7 +138,7 @@ enum AccountQuotaProbe {
 
   static func claudeTextWindow(_ line: String, now: Date) -> QuotaWindow? {
     let pattern =
-      #"^Current (session|week \((.{1,64})\)): (\d{1,3}(?:\.\d+)?)% used(?: · resets (.{1,80}))?$"#
+      #"^Current (session|week \((.{1,64})\)): (\d{1,3}(?:\.\d+)?)% used(?: · (?!resets )[^·]{1,40})?(?: · resets (.{1,80}))?$"#
     guard let regex = try? NSRegularExpression(pattern: pattern),
       let match = regex.firstMatch(
         in: line, range: NSRange(line.startIndex..., in: line)),
@@ -158,7 +177,8 @@ enum AccountQuotaProbe {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = zone
-    formatter.defaultDate = now
+    // What the text leaves out — the minutes of `4am` — is zero, not that of now.
+    formatter.defaultDate = calendar.startOfDay(for: now)
     for format in ["MMM d 'at' h:mma", "MMM d 'at' ha", "MMM d", "h:mma", "ha"] {
       formatter.dateFormat = format
       guard let parsed = formatter.date(from: text) else { continue }
@@ -274,8 +294,14 @@ extension ClaudeCodeAgentProvider: AgentQuotaReporting {
       let result = await AccountQuotaProbe.run(plan, arguments: AccountQuotaProbe.claudeArguments)
     else { return .unavailable(.failed) }
     let reading = AccountQuotaProbe.claude(result.standardOutput, now: Date())
-    guard case .unavailable(.unrecognized) = reading else { return reading }
-    if result.didTimeOut { return .unavailable(.failed) }
+    switch reading {
+    case .unavailable(.unrecognized):
+      if result.didTimeOut { return .unavailable(.failed) }
+    case .unavailable(.temporarilyUnavailable):
+      break
+    case .measured, .unavailable:
+      return reading
+    }
     return AccountQuotaProbe.claude(reading, authenticationStatus: await authenticationStatus())
   }
 }

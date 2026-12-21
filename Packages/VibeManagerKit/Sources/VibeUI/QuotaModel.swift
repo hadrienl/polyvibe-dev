@@ -118,15 +118,20 @@ public final class QuotaModel {
   }
 
   /// The account's quota read after `date` (#600): asked now unless it already was since. `nil`
-  /// while tracking is off, and for an account that cannot tell its quota.
-  public func reading(of providerID: String, since date: Date) async -> AccountQuotaService.Entry? {
+  /// while tracking is off, and for an account that cannot tell its quota. Not `isUrgent`, an
+  /// account whose usage was refused is left alone for a while (#798).
+  public func reading(
+    of providerID: String, since date: Date, isUrgent: Bool = true
+  ) async -> AccountQuotaService.Entry? {
     guard isTrackingEnabled(), let reporter = reporters[providerID] else { return nil }
     let generation = generation
     let signInCount = signInCounts[providerID]
-    var entry = await service.refresh(providerID, with: reporter, freshSince: date)
+    var entry = await service.refresh(
+      providerID, with: reporter, freshSince: date, isUrgent: isUrgent)
     // A reading already under way when asked was started before: the next one is not.
     if entry.readAt < date {
-      entry = await service.refresh(providerID, with: reporter, freshSince: date)
+      entry = await service.refresh(
+        providerID, with: reporter, freshSince: date, isUrgent: isUrgent)
     }
     guard generation == self.generation, isTrackingEnabled(),
       signInCount == signInCounts[providerID]

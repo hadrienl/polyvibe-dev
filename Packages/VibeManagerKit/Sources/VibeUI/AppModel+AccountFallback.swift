@@ -107,10 +107,10 @@ extension AppModel {
     return limit
   }
 
-  func quotaReading(of providerID: String, since date: Date) async
+  func quotaReading(of providerID: String, since date: Date, isUrgent: Bool = true) async
     -> AccountQuotaService.Entry?
   {
-    await usage?.quotas.reading(of: providerID, since: date)
+    await usage?.quotas.reading(of: providerID, since: date, isUrgent: isUrgent)
   }
 
   /// Moves the session to the account of the chain highest in priority, `providerID` aside, that

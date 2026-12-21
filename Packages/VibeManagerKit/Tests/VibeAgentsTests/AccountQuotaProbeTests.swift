@@ -65,7 +65,14 @@ struct AccountQuotaProbeTests {
   func claudeUnavailable() {
     let apiKey = #"{"type":"assistant","usage_report":{"session":{},"rate_limits":null}}"#
     #expect(
-      AccountQuotaProbe.claude(Data(apiKey.utf8), now: now) == .unavailable(.notReportedByAgent))
+      AccountQuotaProbe.claude(
+        AccountQuotaProbe.claude(Data(apiKey.utf8), now: now),
+        authenticationStatus: #"{"loggedIn": true, "authMethod": "api_key"}"#)
+        == .unavailable(.notReportedByAgent))
+    // Answered, without a window: nothing to wait for, whatever the account.
+    let noWindow = #"{"type":"assistant","usage_report":{"rate_limits":{"limits":null}}}"#
+    #expect(
+      AccountQuotaProbe.claude(Data(noWindow.utf8), now: now) == .unavailable(.notReportedByAgent))
     let signedOut =
       #"{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}"#
     #expect(AccountQuotaProbe.claude(Data(signedOut.utf8), now: now) == .unavailable(.signedOut))
@@ -95,6 +102,54 @@ struct AccountQuotaProbeTests {
       AccountQuotaProbe.claude(
         .unavailable(.notReportedByAgent), authenticationStatus: signedOut)
         == .unavailable(.notReportedByAgent))
+  }
+
+  @Test("Claude Code: a subscription whose usage is refused is unavailable for now, a key has none")
+  func claudeUsageRefused() {
+    // claude 2.1.354, the usage API answering 429, on 2026-12-21 (#798).
+    let output = #"""
+      {"type":"system","subtype":"init","cwd":"/tmp","apiKeySource":"none"}
+      {"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"You are currently using your subscription to power your Claude Code usage\n\nWhat's contributing to your usage?\n\nLast 24h · 30 requests · 4 sessions\n  54%  Start fresh when you switch tasks"}]},"usage_report":{"session":{"total_cost_usd":0},"rate_limits":null},"local_command_run":{"command":"usage","args":""}}
+      {"type":"result","subtype":"success","is_error":false,"num_turns":0,"total_cost_usd":0}
+      """#
+    let reading = AccountQuotaProbe.claude(Data(output.utf8), now: now)
+    #expect(reading == .unavailable(.temporarilyUnavailable))
+    // A subscription, or a status that cannot be read: the last figures are not given up.
+    let subscription =
+      #"{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "pro"}"#
+    for status in [subscription, "", nil] {
+      #expect(AccountQuotaProbe.claude(reading, authenticationStatus: status) == reading)
+    }
+    #expect(
+      AccountQuotaProbe.claude(
+        reading, authenticationStatus: #"{"loggedIn": true, "authMethod": "api_key"}"#)
+        == .unavailable(.notReportedByAgent))
+    #expect(
+      AccountQuotaProbe.claude(
+        reading, authenticationStatus: #"{"loggedIn": false, "authMethod": "none"}"#)
+        == .unavailable(.signedOut))
+  }
+
+  @Test("Claude Code: how far a window is, between its share and its reset, is skipped")
+  func claudeTextProgress() throws {
+    // claude 2.1.354, on 2026-12-21 (#798).
+    let december = try #require(ISO8601DateFormatter().date(from: "2026-12-21T21:04:00Z"))
+    let session = try #require(
+      AccountQuotaProbe.claudeTextWindow(
+        "Current session: 17% used · 3h 34m of 5h · resets Dec 21 at 11:30pm (Europe/Paris)",
+        now: december))
+    #expect(session.usedFraction == 0.17)
+    #expect(session.resetsAt == ISO8601DateFormatter().date(from: "2026-12-21T22:30:00Z"))
+    let week = try #require(
+      AccountQuotaProbe.claudeTextWindow(
+        "Current week (all models): 27% used · day 3 of 7 · resets Dec 26 at 4am (Europe/Paris)",
+        now: december))
+    #expect(week.kind == .weekly)
+    #expect(week.usedFraction == 0.27)
+    #expect(week.resetsAt == ISO8601DateFormatter().date(from: "2026-12-26T03:00:00Z"))
+    let withoutReset = try #require(
+      AccountQuotaProbe.claudeTextWindow("Current session: 0% used · 0m of 5h", now: december))
+    #expect(withoutReset.resetsAt == nil)
   }
 
   @Test("Codex: five hours and a week, from the app-server's result, with the plan")
@@ -209,5 +264,41 @@ struct AccountQuotaServiceTests {
     reporter.reading = .unavailable(.signedOut)
     clock = clock.addingTimeInterval(31)
     #expect(await service.refresh("codex", with: reporter).reading == .unavailable(.signedOut))
+  }
+
+  @Test("A refused account keeps its figures and is asked again later, or at once when needed")
+  func refused() async {
+    nonisolated(unsafe) var clock = Date(timeIntervalSince1970: 0)
+    let service = AccountQuotaService(
+      minimumInterval: 30, retryInterval: 600, now: { clock })
+    let measured = AccountQuotaReading.measured(
+      AccountQuota(
+        windows: [QuotaWindow(id: "w", kind: .weekly, usedFraction: 0.5, resetsAt: nil)],
+        measuredAt: clock))
+    let reporter = Counter(measured)
+    await service.refresh("claude-code", with: reporter)
+    clock = clock.addingTimeInterval(31)
+    reporter.reading = .unavailable(.temporarilyUnavailable)
+    #expect(await service.refresh("claude-code", with: reporter).reading == measured)
+    #expect(reporter.calls == 2)
+    clock = clock.addingTimeInterval(599)
+    #expect(await service.refresh("claude-code", with: reporter).reading == measured)
+    #expect(reporter.calls == 2)
+    // A turn that ends does not hurry it; a session stopped at its limit does, each time.
+    let stopped = clock
+    await service.refresh("claude-code", with: reporter, freshSince: stopped)
+    #expect(reporter.calls == 2)
+    await service.refresh("claude-code", with: reporter, freshSince: stopped, isUrgent: true)
+    #expect(reporter.calls == 3)
+    clock = clock.addingTimeInterval(35)
+    await service.refresh("claude-code", with: reporter, freshSince: stopped, isUrgent: true)
+    #expect(reporter.calls == 4)
+    // Given again, it is asked at the usual pace.
+    clock = clock.addingTimeInterval(601)
+    reporter.reading = measured
+    await service.refresh("claude-code", with: reporter)
+    clock = clock.addingTimeInterval(31)
+    await service.refresh("claude-code", with: reporter)
+    #expect(reporter.calls == 6)
   }
 }

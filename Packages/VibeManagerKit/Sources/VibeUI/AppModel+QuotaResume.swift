@@ -23,11 +23,13 @@ extension AppModel {
     var entry = usage?.quotas.entry(for: providerID)
     let isUnread: Bool =
       switch entry?.reading {
-      case .unavailable(.failed), .unavailable(.unrecognized), nil: true
+      case .unavailable(.failed), .unavailable(.temporarilyUnavailable),
+        .unavailable(.unrecognized), nil:
+        true
       case .measured, .unavailable: false
       }
     if isUnread || entry.map({ $0.readAt < recent }) ?? true {
-      entry = await quotaReading(of: providerID, since: recent)
+      entry = await quotaReading(of: providerID, since: recent, isUrgent: false)
     }
     return QuotaResumeRules.mayBeLimited(entry?.reading.quota, at: clock.now())
   }
@@ -79,7 +81,9 @@ extension AppModel {
       guard let entry = await quotaReading(of: providerID, since: date), entry.readAt >= date
       else { continue }
       switch entry.reading {
-      case .unavailable(.failed), .unavailable(.unrecognized): continue
+      case .unavailable(.failed), .unavailable(.temporarilyUnavailable),
+        .unavailable(.unrecognized):
+        continue
       case .measured, .unavailable: return entry
       }
     }
