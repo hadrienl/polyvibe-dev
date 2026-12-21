@@ -68,6 +68,9 @@ public enum QuotaUnavailability: Hashable, Sendable {
   case unrecognized
   /// Its CLI failed, or took too long.
   case failed
+  /// Its CLI answered, but the provider would not give it the figures for now: asked too often,
+  /// for instance (#798).
+  case temporarilyUnavailable
   /// Usage tracking is off: nothing is asked.
   case trackingOff
 }
@@ -91,7 +94,8 @@ public protocol AgentQuotaReporting: Sendable {
 }
 
 /// The last quota of each account, asked at most once in `minimumInterval`; requests for the same
-/// account while one is under way share it.
+/// account while one is under way share it. An account whose provider would not give its figures
+/// is asked again after `retryInterval` only: asking sooner could prolong the refusal (#798).
 public actor AccountQuotaService {
   public struct Entry: Hashable, Sendable {
     public let reading: AccountQuotaReading
@@ -99,9 +103,12 @@ public actor AccountQuotaService {
   }
 
   private let minimumInterval: TimeInterval
+  private let retryInterval: TimeInterval
   private let now: @Sendable () -> Date
   private var entries: [String: Entry] = [:]
   private var asked: [String: Date] = [:]
+  /// The accounts whose last answer was `temporarilyUnavailable`, whatever figures are kept.
+  private var refused: Set<String> = []
   private var pending: [String: Task<Entry, Never>] = [:]
   /// Moved on by `clear`: a reading asked before is not kept.
   private var generation = 0
@@ -109,9 +116,11 @@ public actor AccountQuotaService {
   private var generations: [String: Int] = [:]
 
   public init(
-    minimumInterval: TimeInterval = 30, now: @escaping @Sendable () -> Date = { Date() }
+    minimumInterval: TimeInterval = 30, retryInterval: TimeInterval = 600,
+    now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.minimumInterval = minimumInterval
+    self.retryInterval = retryInterval
     self.now = now
   }
 
@@ -119,7 +128,8 @@ public actor AccountQuotaService {
 
   public var all: [String: Entry] { entries }
 
-  /// The account's quota, asked again unless it was in the last `minimumInterval` — or `asked`
+  /// The account's quota, asked again unless it was in the last `minimumInterval`, or
+  /// `retryInterval` when it was refused — or `asked`
   /// already later than `freshSince`, when given: what was read before a turn failed does not
   /// say whether the account is at its limit now (#600).
   @discardableResult
@@ -128,7 +138,9 @@ public actor AccountQuotaService {
   ) async -> Entry {
     if let pending = pending[providerID] { return await pending.value }
     if let entry = entries[providerID], let asked = asked[providerID],
-      now().timeIntervalSince(asked) < minimumInterval, asked >= (freshSince ?? .distantPast)
+      now().timeIntervalSince(asked)
+        < (refused.contains(providerID) ? retryInterval : minimumInterval),
+      asked >= (freshSince ?? .distantPast)
     {
       return entry
     }
@@ -142,8 +154,14 @@ public actor AccountQuotaService {
     // answer is not kept.
     guard generation == (self.generation, generations[providerID]) else { return entry }
     pending[providerID] = nil
+    if entry.reading == .unavailable(.temporarilyUnavailable) {
+      refused.insert(providerID)
+    } else {
+      refused.remove(providerID)
+    }
     // A failure does not hide what was measured before: the last figures stay, with their age.
-    if case .unavailable(let reason) = entry.reading, reason == .failed,
+    if case .unavailable(let reason) = entry.reading,
+      reason == .failed || reason == .temporarilyUnavailable,
       let previous = entries[providerID], previous.reading.quota != nil
     {
       return previous
@@ -158,6 +176,7 @@ public actor AccountQuotaService {
     generations[providerID, default: 0] += 1
     entries[providerID] = nil
     asked[providerID] = nil
+    refused.remove(providerID)
     pending[providerID] = nil
   }
 
@@ -165,6 +184,7 @@ public actor AccountQuotaService {
     generation += 1
     entries = [:]
     asked = [:]
+    refused = []
     pending = [:]
   }
 }

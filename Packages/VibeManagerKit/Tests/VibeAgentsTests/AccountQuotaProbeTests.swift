@@ -97,6 +97,48 @@ struct AccountQuotaProbeTests {
         == .unavailable(.notReportedByAgent))
   }
 
+  @Test("Claude Code: a subscription whose usage is refused is unavailable for now, a key has none")
+  func claudeUsageRefused() {
+    // claude 2.1.354, the usage API answering 429, on 2026-12-21 (#798).
+    let output = #"""
+      {"type":"system","subtype":"init","cwd":"/tmp","apiKeySource":"none"}
+      {"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"You are currently using your subscription to power your Claude Code usage\n\nWhat's contributing to your usage?\n\nLast 24h · 30 requests · 4 sessions\n  54%  Start fresh when you switch tasks"}]},"usage_report":{"session":{"total_cost_usd":0},"rate_limits":null},"local_command_run":{"command":"usage","args":""}}
+      {"type":"result","subtype":"success","is_error":false,"num_turns":0,"total_cost_usd":0}
+      """#
+    let reading = AccountQuotaProbe.claude(Data(output.utf8), now: now)
+    #expect(reading == .unavailable(.notReportedByAgent))
+    let subscription =
+      #"{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "pro"}"#
+    #expect(
+      AccountQuotaProbe.claude(reading, authenticationStatus: subscription)
+        == .unavailable(.temporarilyUnavailable))
+    for status in [#"{"loggedIn": true, "authMethod": "api_key"}"#, "", nil] {
+      #expect(AccountQuotaProbe.claude(reading, authenticationStatus: status) == reading)
+    }
+  }
+
+  @Test("Claude Code: how far a window is, between its share and its reset, is skipped")
+  func claudeTextProgress() throws {
+    // claude 2.1.354, on 2026-12-21 (#798).
+    let december = try #require(ISO8601DateFormatter().date(from: "2026-12-21T21:04:00Z"))
+    let session = try #require(
+      AccountQuotaProbe.claudeTextWindow(
+        "Current session: 17% used · 3h 34m of 5h · resets Dec 21 at 11:30pm (Europe/Paris)",
+        now: december))
+    #expect(session.usedFraction == 0.17)
+    #expect(session.resetsAt == ISO8601DateFormatter().date(from: "2026-12-21T22:30:00Z"))
+    let week = try #require(
+      AccountQuotaProbe.claudeTextWindow(
+        "Current week (all models): 27% used · day 3 of 7 · resets Dec 26 at 4am (Europe/Paris)",
+        now: december))
+    #expect(week.kind == .weekly)
+    #expect(week.usedFraction == 0.27)
+    #expect(week.resetsAt == ISO8601DateFormatter().date(from: "2026-12-26T03:00:00Z"))
+    let withoutReset = try #require(
+      AccountQuotaProbe.claudeTextWindow("Current session: 0% used · 0m of 5h", now: december))
+    #expect(withoutReset.resetsAt == nil)
+  }
+
   @Test("Codex: five hours and a week, from the app-server's result, with the plan")
   func codex() throws {
     let result = """
@@ -209,5 +251,35 @@ struct AccountQuotaServiceTests {
     reporter.reading = .unavailable(.signedOut)
     clock = clock.addingTimeInterval(31)
     #expect(await service.refresh("codex", with: reporter).reading == .unavailable(.signedOut))
+  }
+
+  @Test("A refused account keeps its figures and is asked again later, or at once when needed")
+  func refused() async {
+    nonisolated(unsafe) var clock = Date(timeIntervalSince1970: 0)
+    let service = AccountQuotaService(
+      minimumInterval: 30, retryInterval: 600, now: { clock })
+    let measured = AccountQuotaReading.measured(
+      AccountQuota(
+        windows: [QuotaWindow(id: "w", kind: .weekly, usedFraction: 0.5, resetsAt: nil)],
+        measuredAt: clock))
+    let reporter = Counter(measured)
+    await service.refresh("claude-code", with: reporter)
+    clock = clock.addingTimeInterval(31)
+    reporter.reading = .unavailable(.temporarilyUnavailable)
+    #expect(await service.refresh("claude-code", with: reporter).reading == measured)
+    #expect(reporter.calls == 2)
+    clock = clock.addingTimeInterval(599)
+    #expect(await service.refresh("claude-code", with: reporter).reading == measured)
+    #expect(reporter.calls == 2)
+    // A turn refused since: what is kept says nothing of now.
+    await service.refresh("claude-code", with: reporter, freshSince: clock)
+    #expect(reporter.calls == 3)
+    // Given again, it is asked at the usual pace.
+    clock = clock.addingTimeInterval(601)
+    reporter.reading = measured
+    await service.refresh("claude-code", with: reporter)
+    clock = clock.addingTimeInterval(31)
+    await service.refresh("claude-code", with: reporter)
+    #expect(reporter.calls == 5)
   }
 }

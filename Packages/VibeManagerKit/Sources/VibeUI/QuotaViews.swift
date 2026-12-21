@@ -125,6 +125,13 @@ enum QuotaPresentation {
         localized: LocalizedStringResource(
           "Its command-line tool did not answer", locale: locale, bundle: .module,
           comment: "An account's quota cannot be read: its CLI failed or took too long."))
+    case .temporarilyUnavailable:
+      return String(
+        localized: LocalizedStringResource(
+          "Its usage cannot be read for now", locale: locale, bundle: .module,
+          comment:
+            "An account's quota cannot be read: its provider refuses for now, as when asked too often."
+        ))
     case .trackingOff:
       return String(
         localized: LocalizedStringResource(
