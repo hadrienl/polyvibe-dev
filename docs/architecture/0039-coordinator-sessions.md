@@ -68,8 +68,11 @@ server's tools and says why a call fails.
 | `sessions_list` | The caller's children: state, task status, request waited on, ticket, branch, pull requests |
 | `session_read` | A child's state, its activity summary, and the last entries of its conversation, at most 12 000 characters |
 | `session_send` | A message typed into a child as its composer would |
-| `session_set_status` | todo, doing, waiting, done; moving a stopped child to doing starts it |
-| `session_close` | Stops a child's agent |
+| `session_set_status` | todo, doing, waiting, done; moving a stopped child to doing starts it; done is refused while an obligation concerning the child is open (#796) |
+| `session_close` | Stops a child's agent; refused while an obligation concerning the child is open, unless `acknowledge_pending` (#796) |
+| `obligation_record` | Keeps a commitment of the coordinator, a commit to carry from one child to another among them (#796) |
+| `obligations_list` | The coordinator's commitments, the validations and the evidence of integration (#796) |
+| `obligation_update` | Ties a user's validation to the SHA of the installed build, or closes a commitment with its evidence (#796) |
 | `wake_after` | Asks to be written to after 1 to 240 minutes; one wake-up at a time |
 | `notify_user` | Marks the coordinator as calling the user, with a notification when the application is in the background |
 
@@ -248,6 +251,29 @@ a right: a child may still publish through a tool server the user gave it.
 Not done: starting children without their skills (`--disable-slash-commands` spares as much,
 but takes away the project's own skills, and the CLI filters none at launch), and leaving out
 the other built-in tools a child seldom uses, some 5 000 tokens.
+
+## Amendment — commitments outlive the conversation (#796)
+
+A fix validated on a phone from one child's build was never carried into the pull request of the
+child that owned it: the transfer lived only in the coordinator's conversation, and was lost
+across quota stops, restarts and a change of agent. The pull request merged green, its
+regression test having stayed behind with the fix.
+
+**A coordinator's commitments are kept by the application, not by its conversation.**
+`obligation_record` keeps one per coordinator in `obligations.json`, beside `wakes.json`: what
+must happen, the child it falls to and, for a transfer, the source child and its commit.
+`obligation_update` ties a user's validation to the SHA of the build they installed, and closes
+the commitment only with evidence of its integration, written by the coordinator — a SHA alone
+would not do, since a cherry-pick or a squash changes it. The instructions ask for
+`obligations_list` at the start of coordination and on every resumption, whatever the agent.
+
+**A child is not moved to Done while a commitment concerning it is open**, as source or
+destination; `session_close` refuses too, unless `acknowledge_pending` says the coordinator
+pauses the child knowingly. A register that cannot be read must not lock the coordinator out of
+its children: both tools then say so, and `acknowledge_pending` lets them through.
+
+Not done: the application does not read the forge to check an integration itself (it knows no
+forge, see Consequences), and commitments are not yet shown in the sidebar.
 
 ## Note — an aside is not a child (#677)
 

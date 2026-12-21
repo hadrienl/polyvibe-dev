@@ -145,12 +145,15 @@ public enum CoordinationToolCatalog {
       name: "session_set_status",
       description: """
         Moves a child between the task columns: todo, doing, waiting, done. Moving a stopped \
-        child to doing starts its agent, within the limit of running children.
+        child to doing starts its agent, within the limit of running children. Done is refused \
+        while an obligation concerning the child is open; acknowledge_pending passes only when \
+        the obligations cannot be read.
         """,
       inputSchema: schema(
         [
           "id": idProperty,
           "status": ["type": "string", "enum": ["todo", "doing", "waiting", "done"]],
+          "acknowledge_pending": ["type": "boolean"],
         ], required: ["id", "status"])),
     .init(
       name: "session_close",

@@ -429,6 +429,31 @@ struct CoordinationToolsTests {
     #expect(archived.isError)
   }
 
+  @Test("An unreadable obligations register does not lock the coordinator out of its children")
+  func unreadableObligations() async throws {
+    let target = child("#212", of: parent, rank: 1)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("{".utf8).write(to: folder.appendingPathComponent("obligations.json"))
+    let model = await makeModel(
+      [target], coordination: CoordinationModel(store: FileCoordinationStore(directory: folder)))
+    let id = JSONValue.string(target.id.description)
+    let close = await call(model, "session_close", ["id": id], as: parent.id)
+    #expect(close.isError)
+    #expect(text(close).contains("cannot be read"))
+    let acknowledged = await call(
+      model, "session_close", ["id": id, "acknowledge_pending": true], as: parent.id)
+    #expect(!acknowledged.isError)
+    let done = await call(model, "session_set_status", ["id": id, "status": "done"], as: parent.id)
+    #expect(done.isError)
+    let forced = await call(
+      model, "session_set_status", ["id": id, "status": "done", "acknowledge_pending": true],
+      as: parent.id)
+    #expect(!forced.isError)
+    #expect(model.sessions.first { $0.id == target.id }?.taskStatus == .done)
+  }
+
   @Test("A validated transfer prevents completion after restarting the coordinator")
   func pendingTransfer() async throws {
     let source = child("#229", of: parent, rank: 1)

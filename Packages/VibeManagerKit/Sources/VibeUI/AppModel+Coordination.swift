@@ -820,6 +820,26 @@ extension AppModel {
     return String(decoding: try JSONEncoder().encode(relevant), as: UTF8.self)
   }
 
+  /// What keeps a child from being stopped or moved to Done (#796): its open obligations, or a
+  /// register that cannot be read — which must not lock the coordinator out of its children.
+  private enum ObligationHold {
+    case none
+    case pending(String)
+    case unreadable(String)
+  }
+
+  private func obligationsHolding(_ child: SessionID, for coordinator: SessionID) async
+    -> ObligationHold
+  {
+    do {
+      let pending = try await obligationText(for: coordinator, concerning: child)
+      return pending.isEmpty ? .none : .pending(pending)
+    } catch {
+      return .unreadable(
+        "The coordination obligations cannot be read (\(error.localizedDescription)).")
+    }
+  }
+
   private func recordObligation(for coordinator: WorkSession, _ arguments: JSONValue) async throws
     -> String
   {
@@ -1076,10 +1096,17 @@ extension AppModel {
       throw CoordinationRefusal.invalidArgument("status is one of todo, doing, waiting, done.")
     }
     if status == .done {
-      let pending = try await obligationText(for: coordinator.id, concerning: child.id)
-      guard pending.isEmpty else {
+      switch await obligationsHolding(child.id, for: coordinator.id) {
+      case .none: break
+      case .pending(let pending):
         throw CoordinationRefusal.failed(
           "Pending coordination obligations must be verified before Done: " + pending)
+      case .unreadable(let reason):
+        guard arguments["acknowledge_pending"]?.boolValue == true else {
+          throw CoordinationRefusal.failed(
+            reason + " Check the child's commitments yourself, then call again with "
+              + "acknowledge_pending true.")
+        }
       }
     }
     let starts = Self.restartsWhenMoved(child, to: status) && canRestart(child)
@@ -1125,9 +1152,13 @@ extension AppModel {
   {
     let child = try CoordinationPolicy.child(
       arguments["id"]?.stringValue, of: coordinator.id, among: sessions)
-    let pending = try await obligationText(for: coordinator.id, concerning: child.id)
-    let warning = pending.isEmpty ? "" : " Pending obligations remain: " + pending
-    guard pending.isEmpty || arguments["acknowledge_pending"]?.boolValue == true else {
+    let warning: String
+    switch await obligationsHolding(child.id, for: coordinator.id) {
+    case .none: warning = ""
+    case .pending(let pending): warning = " Pending obligations remain: " + pending
+    case .unreadable(let reason): warning = " " + reason
+    }
+    guard warning.isEmpty || arguments["acknowledge_pending"]?.boolValue == true else {
       throw CoordinationRefusal.failed(
         "Review pending obligations before stopping. To pause while retaining them, call again with acknowledge_pending true."
           + warning)
