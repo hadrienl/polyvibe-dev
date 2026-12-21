@@ -264,8 +264,13 @@ regression test having stayed behind with the fix.
 must happen, the child it falls to and, for a transfer, the source child and its commit.
 `obligation_update` ties a user's validation to the SHA of the build they installed, and closes
 the commitment only with evidence of its integration, written by the coordinator — a SHA alone
-would not do, since a cherry-pick or a squash changes it. The instructions ask for
-`obligations_list` at the start of coordination and on every resumption, whatever the agent.
+would not do, since a cherry-pick or a squash changes it.
+
+**The open commitments are given back at each launch**, after the coordinator's instructions
+(`ProvideAgentTools`): a start, a restart after a quota, a resume, a switch of agent. The
+coordinator is not trusted to remember to ask for them; a register that cannot be read is said,
+not taken for an empty one. A compaction keeps them in what it summarizes, and the first message
+after it points to `obligations_list`.
 
 **A child is not moved to Done while a commitment concerning it is open**, as source or
 destination; `session_close` refuses too, unless `acknowledge_pending` says the coordinator

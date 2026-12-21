@@ -35,13 +35,18 @@ public struct ProvideAgentTools {
   private let worktrees: @MainActor () -> WorktreeLocationSettings?
   /// Whether every child publishes artifacts (#725): Settings › Coordination, read at each launch.
   private let everyChildPublishesArtifacts: @MainActor () -> Bool
+  /// A coordinator's commitments (#796), given back at each launch with its instructions.
+  private let obligations: @MainActor (SessionID) async throws -> [CoordinationObligation]
 
   public init(
     agents: any AgentProviderResolving, setup: @escaping @MainActor () -> Setup?,
     coordination: @escaping @MainActor () -> AgentToolServer? = { nil },
     voice: @escaping @MainActor () -> AgentToolServer? = { nil },
     worktrees: @escaping @MainActor () -> WorktreeLocationSettings? = { nil },
-    everyChildPublishesArtifacts: @escaping @MainActor () -> Bool = { false }
+    everyChildPublishesArtifacts: @escaping @MainActor () -> Bool = { false },
+    obligations: @escaping @MainActor (SessionID) async throws -> [CoordinationObligation] = {
+      _ in []
+    }
   ) {
     self.agents = agents
     self.setup = setup
@@ -49,6 +54,7 @@ public struct ProvideAgentTools {
     self.voice = voice
     self.worktrees = worktrees
     self.everyChildPublishesArtifacts = everyChildPublishesArtifacts
+    self.obligations = obligations
   }
 
   /// - Parameter session: the session launched. Every session gets the voice (#777), and every
@@ -58,7 +64,9 @@ public struct ProvideAgentTools {
   ///   worktrees (#432), in the same instructions: an agent takes them once. A session kept
   ///   without artifacts is started without the tool that publishes them (#725), unless the user
   ///   lets every child publish them: the setting is read here, so it reaches a child at its next
-  ///   start.
+  ///   start. A coordinator is given its open commitments back with its instructions (#796):
+  ///   whichever way it comes back — a restart after a quota, a switch of agent —, it is not left
+  ///   to remember them.
   public func callAsFunction(_ plan: AgentLaunchPlan, for session: WorkSession? = nil) async
     -> AgentLaunchPlan
   {
@@ -74,6 +82,13 @@ public struct ProvideAgentTools {
       servers.append(server)
       if session.coordination?.isCoordinator == true {
         instructions.append(CoordinatorInstructions.text)
+        do {
+          if let open = CoordinatorInstructions.openObligations(try await obligations(session.id)) {
+            instructions.append(open)
+          }
+        } catch {
+          instructions.append(CoordinatorInstructions.unreadableObligations)
+        }
       }
     }
     // The voice, for every session, a child included, whether or not agents are given the web
