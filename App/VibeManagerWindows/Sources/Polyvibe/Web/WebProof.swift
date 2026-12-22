@@ -116,6 +116,8 @@
       content.tabsAfterSignIn = browser.allTabs.count
 
       // The panel closed, then opened again: the page is back in it.
+      // Its tab is brought to the front: a window that closes leaves it to the tab after.
+      browser.activate(sign.id)
       model.toggleWebView()
       await until("the panel closes") { !desktop.content.isShown }
       try? await Task.sleep(for: .seconds(1))
