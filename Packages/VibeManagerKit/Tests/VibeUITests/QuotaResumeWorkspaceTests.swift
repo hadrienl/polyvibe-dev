@@ -424,6 +424,31 @@ struct QuotaResumeWorkspaceTests {
     #expect(await typed(in: workspace).contains("The account's usage limit has lifted."))
   }
 
+  @Test("Signed out at the reset the refusal said, the session is not typed into")
+  func signedOutAtTheReset() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    workspace.reporter.reading = .unavailable(.signedOut)
+    model.setQuotaWait(
+      QuotaWait(
+        providerID: "stub", windowIDs: [], resetsAt: Date().addingTimeInterval(-300),
+        resumesAt: Date().addingTimeInterval(-120)), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(try #require(model.quotaResume.dueDate(of: id)) > Date())
+  }
+
+  @Test("Nothing is waited for while usage tracking is off")
+  func trackingOff() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    model.usage?.quotas.isTrackingEnabled = { false }
+    let refusal = ConversationEntry(
+      id: "e", content: .notice(.error("You've hit your limit · resets 8:40pm (Europe/Paris)")))
+    await model.waitForQuota(id, of: "stub", since: Date(), refusal: refusal)
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
   @Test("The quota is asked again when it could not be read at the refusal")
   func readAgain() async throws {
     let workspace = try await makeWorkspace()

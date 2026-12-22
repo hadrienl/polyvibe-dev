@@ -48,6 +48,8 @@ public enum QuotaResumeRules {
   public static let maximumMenuDismissals = 3
   /// A turn refused later than this after a resume did work: the resume is no refused one.
   public static let refusalDelay: TimeInterval = 10 * 60
+  /// A refusal written longer than this before a turn ended is not what ended it.
+  public static let refusalAge: TimeInterval = 2 * 60
   /// A reading older than this says too little of an account now.
   public static let readingAge: TimeInterval = 2 * 60
 
@@ -79,16 +81,20 @@ public enum QuotaResumeRules {
 
   /// What a session refused waits for, by the refusal's own words: said at once, when the
   /// account's usage may not be — its CLI busy, or its provider asked too often by all the
-  /// sessions stopped together. `nil` when they say no reset.
+  /// sessions stopped together. `nil` when they say no reset, or were written well before the
+  /// turn that ended at `endedAt`: that one was not refused by them.
   public static func wait(
-    saidBy refusal: ConversationEntry?, of providerID: String, at now: Date
+    saidBy refusal: ConversationEntry?, of providerID: String, at endedAt: Date
   ) -> QuotaWait? {
     guard let refusal, case .notice(.error(let text)) = refusal.content,
-      let resetsAt = QuotaResetText.reset(inRefusal: text, at: refusal.date ?? now)
+      case let refusedAt = refusal.date ?? endedAt,
+      endedAt.timeIntervalSince(refusedAt) < refusalAge,
+      let resetsAt = QuotaResetText.reset(inRefusal: text, at: refusedAt)
     else { return nil }
+    // Refused though the reset is past: the limit lifts later than said, and is left the time to.
     return QuotaWait(
       providerID: providerID, windowIDs: [], resetsAt: resetsAt,
-      resumesAt: resetsAt.addingTimeInterval(margin))
+      resumesAt: max(resetsAt, refusedAt).addingTimeInterval(margin))
   }
 
   /// Whether what `wait` waits for is back: none of its windows is spent, nor any of the account's.

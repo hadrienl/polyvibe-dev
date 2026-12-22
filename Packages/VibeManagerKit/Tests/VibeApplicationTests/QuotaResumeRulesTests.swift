@@ -51,7 +51,7 @@ struct QuotaResumeRulesTests {
     func wait(_ text: String, at refusedAt: Date) -> QuotaWait? {
       QuotaResumeRules.wait(
         saidBy: ConversationEntry(id: "e", date: refusedAt, content: .notice(.error(text))),
-        of: "claude-code", at: refusedAt.addingTimeInterval(86_400))
+        of: "claude-code", at: refusedAt.addingTimeInterval(2))
     }
     let refusedAt = try date("2026-12-22T18:04:18Z")
     let session = try #require(
@@ -69,6 +69,24 @@ struct QuotaResumeRulesTests {
       "You've hit your 5-hour limit · resets 8:40pm (Europe/Paris)",
       at: try date("2026-12-22T19:40:20Z"))
     #expect(late?.resetsAt == (try date("2026-12-22T19:40:00Z")))
+    // Not at once: three tries in a row would be spent before the limit lifts.
+    #expect(late?.resumesAt == (try date("2026-12-22T19:43:20Z")))
+    // Refused past midnight, and past the new year, for a reset just before.
+    let midnight = wait(
+      "You've hit your 5-hour limit · resets 11:59pm (Europe/Paris)",
+      at: try date("2026-12-22T23:01:00Z"))
+    #expect(midnight?.resetsAt == (try date("2026-12-22T22:59:00Z")))
+    let year = wait(
+      "You've hit your weekly limit · resets Dec 31 at 11:59pm (Europe/Paris)",
+      at: try date("2026-12-31T23:01:00Z"))
+    #expect(year?.resetsAt == (try date("2026-12-31T22:59:00Z")))
+    // Yesterday's refusal is not what ended today's turn.
+    let old = ConversationEntry(
+      id: "e", date: refusedAt,
+      content: .notice(.error("You've hit your 5-hour limit · resets 8:40pm (Europe/Paris)")))
+    #expect(
+      QuotaResumeRules.wait(
+        saidBy: old, of: "claude-code", at: refusedAt.addingTimeInterval(86_400)) == nil)
     #expect(wait("You've hit your limit", at: refusedAt) == nil)
     #expect(QuotaResumeRules.wait(saidBy: nil, of: "claude-code", at: refusedAt) == nil)
   }

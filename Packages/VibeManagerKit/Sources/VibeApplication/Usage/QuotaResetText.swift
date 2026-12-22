@@ -36,30 +36,25 @@ public enum QuotaResetText {
     for format in ["MMM d 'at' h:mma", "MMM d 'at' ha", "MMM d", "h:mma", "ha"] {
       formatter.dateFormat = format
       guard let parsed = formatter.date(from: text) else { continue }
-      let hasDay = format.hasPrefix("MMM")
-      var date = parsed
-      if hasDay {
-        // Without a year: this year's, or next year's once this year's is long past.
+      // What the text leaves out — the year, or the day — is the one that makes it the next such
+      // moment: a refusal just past midnight may say a reset of the day before.
+      if format.hasPrefix("MMM") {
         var parts = calendar.dateComponents([.month, .day, .hour, .minute], from: parsed)
-        parts.year = calendar.component(.year, from: now)
-        date = calendar.date(from: parts) ?? parsed
-        if date < now.addingTimeInterval(-86_400),
-          let next = calendar.date(byAdding: .year, value: 1, to: date)
-        {
-          date = next
+        let year = calendar.component(.year, from: now)
+        let years = (year - 1...year + 1).compactMap { year -> Date? in
+          parts.year = year
+          return calendar.date(from: parts)
         }
-      } else {
-        let time = calendar.dateComponents([.hour, .minute], from: parsed)
-        date =
+        return years.first { $0 >= now.addingTimeInterval(-86_400) } ?? parsed
+      }
+      let time = calendar.dateComponents([.hour, .minute], from: parsed)
+      let days = (-1...1).compactMap { offset in
+        calendar.date(byAdding: .day, value: offset, to: now).flatMap {
           calendar.date(
-            bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: now) ?? parsed
-        if date < now.addingTimeInterval(-tolerance),
-          let next = calendar.date(byAdding: .day, value: 1, to: date)
-        {
-          date = next
+            bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: $0)
         }
       }
-      return date
+      return days.first { $0 >= now.addingTimeInterval(-tolerance) } ?? parsed
     }
     return nil
   }

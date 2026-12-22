@@ -32,14 +32,20 @@ extension AppModel {
     if isUnread || entry.map({ $0.readAt < recent }) ?? true {
       entry = await quotaReading(of: providerID, since: recent, isUrgent: false)
     }
+    return isUnreadForNow(entry, since: recent)
+      || QuotaResumeRules.mayBeLimited(entry?.reading.quota, at: clock.now())
+  }
+
+  /// Whether the account, asked since `date`, did not give its figures though it has some: its
+  /// CLI failed, or its provider refused. Signed out, or not asked at all, is another matter.
+  private func isUnreadForNow(_ entry: AccountQuotaService.Entry?, since date: Date) -> Bool {
     guard let entry else { return false }
     switch entry.reading {
     case .unavailable(.failed), .unavailable(.temporarilyUnavailable),
       .unavailable(.unrecognized):
       return true
-    case .measured(let quota):
-      // Figures kept from before, their account not answering now.
-      return entry.readAt < recent || QuotaResumeRules.mayBeLimited(quota, at: clock.now())
+    // Figures kept from before.
+    case .measured: return entry.readAt < date
     case .unavailable: return false
     }
   }
@@ -59,7 +65,7 @@ extension AppModel {
     {
       quotaResume.resumes[id] = nil
     }
-    guard quotaResume.isEnabled, isStoppedAtLimit(id, of: providerID),
+    guard canWaitForQuota(of: providerID), isStoppedAtLimit(id, of: providerID),
       quotaResume.resumes[id].map({ $0.count < QuotaResumeRules.maximumAttempts }) ?? true
     else { return }
     var wait = QuotaResumeRules.wait(saidBy: refusal, of: providerID, at: date)
@@ -211,7 +217,7 @@ extension AppModel {
         }
         return postpone(wait, of: id, by: QuotaResumeRules.unknownResetDelay)
       }
-    } else if !wait.windowIDs.isEmpty {
+    } else if !wait.windowIDs.isEmpty || !isUnreadForNow(entry, since: wait.resumesAt) {
       return postpone(wait, of: id, by: QuotaResumeRules.failedReadingDelay)
     }
     // Not read, the reset the refusal said is past: a session refused again waits again.
