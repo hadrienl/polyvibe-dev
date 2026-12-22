@@ -2250,8 +2250,13 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
   would hold hundreds of megabytes for users who never dictate.
 - **Microphones:** WASAPI in shared mode on Windows; on Linux PulseAudio's simple API, which
   PipeWire serves too, loaded when it is used so that Polyvibe starts without it. Neither system
-  asks the user as macOS does: the microphone is known by being tried. A refusal says where to allow
-  it, with a button to the settings page on Windows.
+  asks the user as macOS does: the microphone is known by being opened, at the click, for eight
+  seconds at most. A refusal says where to allow it, with a button to the settings page on Windows.
+  A microphone unplugged ends the dictation: it is said, and what was heard is inserted. On Linux
+  without a microphone, PulseAudio may give the sound of the speakers in its place.
+- **Speed:** on the CI's runners, four processors, eleven seconds of speech take 6 s with Small and
+  22 to 24 s with Large v3 Turbo; twice that when the language is left to be recognised. Large
+  stays the default, as on the Mac. A transcription is given up on after ten minutes.
 - **After a download** the user is notified when the window is not in front, and the microphone
   opens only on another click, as on the Mac.
 - **The voice of Windows** is `Windows.Media.SpeechSynthesis`, called through its C++ ABI. A
