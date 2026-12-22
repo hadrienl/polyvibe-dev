@@ -350,7 +350,7 @@ public final class DesktopEnvironment {
     let speechModels = dataFolder.appendingPathComponent("SpeechModels", isDirectory: true)
     compose(
       configuration.speech?(speechModels)
-        ?? .system(models: speechModels, environment: configuration.environment),
+        ?? .ofThisSystem(models: speechModels, environment: configuration.environment),
       hooks: hooks)
   }
 

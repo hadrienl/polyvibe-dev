@@ -25,7 +25,7 @@ public struct DesktopSpeech {
   /// `POLYVIBE_SPEECH_RECORDING`, for the interface's proof on a runner without a sound card, names
   /// a WAVE file heard in the microphone's place; answers are then read without a sound. The value
   /// `denied` has the microphone refused.
-  public static func system(models: URL, environment: [String: String]) -> DesktopSpeech {
+  public static func ofThisSystem(models: URL, environment: [String: String]) -> DesktopSpeech {
     let recording = environment["POLYVIBE_SPEECH_RECORDING"].flatMap { $0.isEmpty ? nil : $0 }
     let transcriber =
       WhisperCppTranscriber.isSupported ? WhisperCppTranscriber(directory: models) : nil
