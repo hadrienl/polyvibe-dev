@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Polyvibe
+Icon=com.hadrienl.VibeManager
+Exec=Polyvibe
+Terminal=false
+Categories=Development;
+StartupNotify=true
+StartupWMClass=com.hadrienl.VibeManager
+SingleMainWindow=true
