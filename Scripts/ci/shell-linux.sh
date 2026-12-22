@@ -5,8 +5,14 @@
 #      the compositor, then closed as a desktop closes it (xdg_toplevel.close);
 #   2. launched again, the window opens at the size it was left at, and the selection the layout
 #      kept is read back by the new process;
-#   3. launched a third time on the same data while it runs: the third process hands its launch to
-#      the first over the session bus and leaves, and the first one's window presents itself (#436).
+#   3. launched a third time, on a derived copy that brings the archived session back, its main
+#      menu's shortcuts are typed for real (Ctrl+2, Ctrl+1, Alt+Shift+Down, Alt+Shift+Up) and change
+#      the session selected, and F10 is pressed for a screenshot of the main menu; then
+#      Polyvibe is launched a fourth time on the same data while it runs: that process hands its
+#      launch to the first over the session bus and leaves, and the first one's window presents
+#      itself (#436);
+#   4. installed from the package into a home of its own and launched from there, its window's
+#      Wayland app_id is its menu entry's name and StartupWMClass (#493).
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-linux.sh <Polyvibe executable> <output folder>
@@ -46,6 +52,16 @@ for _ in $(seq 1 50); do
 done
 echo "Wayland socket: $socket; sway IPC: $ipc"
 swaymsg() { command swaymsg -s "$ipc" "$@"; }
+# A keyboard on the seat for the whole run (#493), which a wtype reading a pipe nobody writes to
+# is: the seat has no other one, and each wtype below would otherwise bring the seat's keyboard
+# and take it away again. A window binds its keyboard only once the seat says it has one, a round
+# trip later, by when the shortcut had been pressed, or the wtype already gone (Ctrl+1 or
+# Alt+Shift+Down then did nothing, one run in two). With this one, each wtype's keys reach the
+# window's keyboard after their keymap. Closing the pipe at the end ends it.
+keyboard=$(mktemp -d)/keyboard
+mkfifo "$keyboard"
+WAYLAND_DISPLAY="$socket" wtype - <"$keyboard" >/dev/null 2>&1 &
+exec 3>"$keyboard"
 
 # Starts the window, and waits for its report to say the sessions are loaded. Sets `pid`.
 launch() {
@@ -147,9 +163,59 @@ if launch second; then
   check "the same session is selected again" 'second["selected"] == first["selected"]' both second
 fi
 
+# The fixture shows one session, the other archived: for the shortcuts that go from one to the
+# other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
+python3 "$repository/Scripts/ci/shell-unarchive.py" <"$data/sessions.json" >"$data/sessions.derived.json" &&
+  mv "$data/sessions.derived.json" "$data/sessions.json"
 if launch running; then
   first_pid=$pid
   sleep 2
+  # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
+  # one to the next and back, as the report of the selection says.
+  report_field() {
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v[int(sys.argv[3])] if len(sys.argv) > 3 else v)' \
+      "$output/report-running.json" "$@"
+  }
+  keys() {
+    WAYLAND_DISPLAY="$socket" wtype "$@"
+  }
+  # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
+  # runner that stalls makes it slower, not wrong. Each one moves the selection, so that none is
+  # met before its keys arrive.
+  shortcut() {
+    local expected=$1 selected=""
+    shift
+    keys "$@"
+    for _ in $(seq 1 100); do
+      selected=$(report_field selected 2>/dev/null)
+      [[ "$selected" == "$expected" ]] && break
+      sleep 0.1
+    done
+    echo "$selected"
+  }
+  # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
+  shown_first=$(report_field sessions 0)
+  shown_second=$(report_field sessions 1 2>/dev/null)
+  start=$(report_field selected 2>/dev/null)
+  second=$(shortcut "$shown_second" -M ctrl -k 2 -m ctrl)
+  first=$(shortcut "$shown_first" -M ctrl -k 1 -m ctrl)
+  next=$(shortcut "$shown_second" -M alt -M shift -k Down -m shift -m alt)
+  previous=$(shortcut "$shown_first" -M alt -M shift -k Up -m shift -m alt)
+  echo "Shown: $shown_first, $shown_second; Ctrl+2: $second; Ctrl+1: $first;" \
+    "Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
+  expect() {
+    if [[ "$2" == "$3" && -n "$2" ]]; then echo "OK: $1"; else echo "FAILED: $1"; status=1; fi
+  }
+  expect "two sessions are shown" "$([[ -n "$shown_second" ]] && echo yes)" yes
+  expect "the first session shown is selected at first" "$start" "$shown_first"
+  expect "Ctrl+2 selects the second session shown" "$second" "$shown_second"
+  expect "Ctrl+1 selects the first session shown" "$first" "$shown_first"
+  expect "Alt+Shift+Down selects the next" "$next" "$shown_second"
+  expect "Alt+Shift+Up selects the previous" "$previous" "$shown_first"
+  keys -k F10
+  sleep 1
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."
+  keys -k Escape
   echo "== again"
   env VIBE_DATA_DIRECTORY="$data" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
     timeout 30 "$executable" >"$output/run-again.log" 2>&1
@@ -191,6 +257,68 @@ if launch running; then
   close running
 fi
 
+# 4. Installed as a user installs it, from the package (`install.sh`), into a home of its own, and
+# launched from there on its own data: its menu entry and its icon are where GNOME and KDE look,
+# and its window's identifier (Wayland's app_id) is the entry's name and StartupWMClass — what
+# makes the dock show the entry's icon for the open window.
+package=$(dirname "$executable")
+if [[ -x "$package/install.sh" ]]; then
+  echo "== installed"
+  home=$(mktemp -d)
+  # An array, not a function: a function sent to the background runs in a shell of its own, whose
+  # pid `$!` would give, and `close` would look for its window; `env` becomes the program.
+  in_home=(env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u VIBE_DATA_DIRECTORY HOME="$home")
+  in_home() { "${in_home[@]}" "$@"; }
+  in_home "$package/install.sh"
+  entry="$home/.local/share/applications/com.hadrienl.VibeManager.desktop"
+  installed="$home/.local/lib/polyvibe/Polyvibe"
+  if [[ -f "$entry" ]] && desktop-file-validate "$entry"; then
+    echo "OK: the menu entry is installed, and valid"
+  else echo "FAILED: the menu entry is installed, and valid"; status=1; fi
+  if grep -qx "Exec=\"$installed\"" "$entry" && grep -qx 'StartupWMClass=com.hadrienl.VibeManager' "$entry"; then
+    echo "OK: the entry starts the installed program, and names its windows' class"
+  else echo "FAILED: the entry starts the installed program, and names its windows' class"; status=1; fi
+  icons="$home/.local/share/icons/hicolor"
+  if [[ -f "$icons/scalable/apps/com.hadrienl.VibeManager.svg" &&
+    -f "$icons/48x48/apps/com.hadrienl.VibeManager.png" &&
+    -f "$icons/256x256/apps/com.hadrienl.VibeManager.png" ]]; then
+    echo "OK: the icon is in the hicolor theme"
+  else echo "FAILED: the icon is in the hicolor theme"; status=1; fi
+  report="$output/report-installed.json"
+  "${in_home[@]}" POLYVIBE_SHELL_REPORT="$report" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
+    "$installed" >"$output/run-installed.log" 2>&1 &
+  pid=$!
+  app_id=""
+  for _ in $(seq 1 600); do
+    app_id=$(swaymsg -t get_tree | python3 -c '
+import json, sys
+def find(node):
+    if node.get("name") == "Polyvibe" and node.get("pid"):
+        return node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        found = find(child)
+        if found:
+            return found
+window = find(json.load(sys.stdin))
+print(window.get("app_id") or "" if window else "")')
+    [[ -n "$app_id" ]] && break
+    sleep 0.1
+  done
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-installed.png" || echo "No screenshot."
+  echo "Window's app_id: $app_id"
+  if [[ "$app_id" == com.hadrienl.VibeManager ]]; then
+    echo "OK: the installed program's window is the entry's (app_id = StartupWMClass)"
+  else echo "FAILED: the installed program's window is the entry's (app_id = StartupWMClass)"; status=1; fi
+  if kill -0 "$pid" 2>/dev/null; then close installed
+  else echo "FAILED: the installed program still runs until its window is closed"; status=1; fi
+  in_home "$package/install.sh" --uninstall
+  if [[ ! -e "$entry" && ! -e "$installed" ]]; then echo "OK: --uninstall removes it"
+  else echo "FAILED: --uninstall removes it"; status=1; fi
+  rm -rf "$home"
+fi
+
+exec 3>&-
+rm -rf "$(dirname "$keyboard")"
 kill "$sway"
 rm -rf "$data"
 exit "$status"

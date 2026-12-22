@@ -9,8 +9,8 @@
     import CGtk
   #endif
 
-  /// What the notes and the popovers ask of the system (#498): the clipboard, a file shown where it
-  /// is, an address opened.
+  /// What the models, the menus, the notes and the popovers ask of the system (#493, #498): the
+  /// clipboard, a file shown where it is, an address opened.
   @MainActor
   enum SystemActions {
     static var hooks: DesktopHooks {
@@ -41,8 +41,13 @@
           }
         }
       #else
+        // The display's launch context hands the browser an activation token: under Wayland, a
+        // browser already open comes forward instead of opening behind the window.
+        let context = gdk_display_get_default().flatMap { gdk_display_get_app_launch_context($0) }
+        defer { if let context { g_object_unref(UnsafeMutableRawPointer(context)) } }
         // Opens outside: a web or mail address, checked by `ExternalOpening.plan`.
-        return g_app_info_launch_default_for_uri(url.absoluteString, nil, nil) != 0
+        return g_app_info_launch_default_for_uri(
+          url.absoluteString, context.map { UnsafeMutablePointer<GAppLaunchContext>($0) }, nil) != 0
       #endif
     }
 

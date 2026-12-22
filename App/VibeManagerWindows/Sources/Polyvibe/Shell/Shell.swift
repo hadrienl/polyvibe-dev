@@ -49,16 +49,20 @@
     let inspector: InspectorScreen
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
+    /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
+    let menus: ShellMenus
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
     private let proof: ConversationProof?
+    private var selectionReport: ModelWatch<[String]>?
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
 
     private init() {
       ExternalOpening.opener = SystemActions.Opener()
-      let environment = DesktopEnvironment(hooks: SystemActions.hooks)
+      let hooks = SystemActions.hooks
+      let environment = DesktopEnvironment(hooks: hooks)
       self.environment = environment
       let model = environment.appModel
       let sidebar = SidebarPresentation(model: model)
@@ -76,6 +80,9 @@
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
+      menus = ShellMenus(
+        menus: DesktopMenus(
+          model: model, surfaces: [.sessionList, .notes], openURL: hooks.openURL))
       // The interface proof's conversation replaces the session selected (#495).
       if proof == nil { followSelection() }
       inspector.folderAnchor = { [weak self] in
@@ -125,6 +132,12 @@
           shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
+        if let report {
+          let model = environment.appModel
+          selectionReport = ModelWatch({
+            model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
+          }) { report.selected($0.first, status: $0.last) }
+        }
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
         }
@@ -149,6 +162,9 @@
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
       proof?.run(on: conversation)
+      #if os(Linux)
+        ShellMenusGtk.install(on: window, menus: menus)
+      #endif
     }
 
     /// The application's one window closing is the application quitting, as on Windows and GNOME:
