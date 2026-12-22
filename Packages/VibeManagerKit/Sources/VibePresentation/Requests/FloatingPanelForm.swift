@@ -88,8 +88,8 @@ public struct FloatingPanelForm: Equatable {
     }
     var elements = line(card.sessionName, .title) + line(card.identity, .caption)
     elements += line(card.subagent, .caption) + line(card.title, .heading)
-    // A panel over the other applications stays small: the whole text is in the session.
-    elements += line(card.subject.map(shortened), card.isSubjectCode ? .code : .body)
+    // Whole, above the answers: nobody allows a command whose end is hidden. The panel scrolls.
+    elements += line(card.subject, card.isSubjectCode ? .code : .body)
     elements += card.notes.flatMap { line($0, .caption) }
     for question in card.questions {
       elements += line(question.header, .caption) + line(question.text, .body)
@@ -109,8 +109,9 @@ public struct FloatingPanelForm: Equatable {
         .button(Button(title: title, help: nil, action: .sendAnswers, isEnabled: card.canSend)))
     }
     if let link = card.link {
+      elements += line(link.host, .caption)
       elements.append(
-        .button(Button(title: link.title, help: link.host, action: .openLink(link.url))))
+        .button(Button(title: link.title, help: nil, action: .openLink(link.url))))
     }
     elements += line(card.reason, .caption)
     elements += card.answers.map {
@@ -123,12 +124,6 @@ public struct FloatingPanelForm: Equatable {
     return elements + line(outcome, .caption)
   }
 
-  static func shortened(_ text: String) -> String {
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-    let head = lines.prefix(6).joined(separator: "\n")
-    let kept = String(head.prefix(400))
-    return kept.count < text.count ? kept + "…" : kept
-  }
 }
 
 extension RequestPalettePresentation {

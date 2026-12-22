@@ -128,7 +128,7 @@ public struct SessionDraft: Hashable, Sendable {
       return SessionName.shortened(firstLine, to: Self.suggestedNameLength)
     }
     guard let path = resolvedWorkingDirectoryPath else { return "" }
-    return SessionName.shortened((path as NSString).lastPathComponent)
+    return SessionName.shortened(LocalPath.name(of: path))
   }
 
   /// The name the session will be created with: the one typed, else the suggested one.

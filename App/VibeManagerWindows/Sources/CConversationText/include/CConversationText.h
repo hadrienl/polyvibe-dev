@@ -32,10 +32,12 @@ typedef void (*PolyvibeRelease)(void *context);
 /// Whether the key was used: the widget does not see it then. `modifiers` are those of a shortcut.
 typedef int (*PolyvibeKeyHandler)(void *context, unsigned int key, unsigned int modifiers);
 /// The files dropped, by path: whether they were taken.
-typedef int (*PolyvibeFilesHandler)(void *context, const char *const *paths, unsigned long count);
+typedef int (*PolyvibeFilesHandler)(void *context, const char *const *paths, unsigned long count,
+                                    double x, double y);
 /// Gives the keys pressed in `widget` to `key` before the widget, except while an input method
 /// composes. `release` frees `context` with the widget.
-void polyvibe_keys_connect(void *widget, PolyvibeKeyHandler key, void *context,
+/// `after_content`: only the keys nothing inside the widget took.
+void polyvibe_keys_connect(void *widget, int after_content, PolyvibeKeyHandler key, void *context,
                            PolyvibeRelease release);
 void polyvibe_files_connect(void *widget, PolyvibeFilesHandler files, void *context,
                             PolyvibeRelease release);

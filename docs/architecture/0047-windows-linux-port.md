@@ -2256,7 +2256,7 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.
 - **The floating panel:** drawn with the platform's own widgets, off by default as on the Mac, and
   shown when no window of Polyvibe has the keyboard. It is hidden, never destroyed; closing it hides
-  it until the next request.
+  it until the next request — under Wayland, closing it turns its setting off.
   Windows: `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW` and `HWND_TOPMOST`: neither showing nor clicking it
   takes the keyboard. The foreground is followed with `SetWinEventHook`.
   X11: a utility window with a user time of 0, mapped without `gtk_window_present`, then

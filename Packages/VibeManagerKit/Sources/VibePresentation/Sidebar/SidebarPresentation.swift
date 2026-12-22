@@ -301,7 +301,7 @@ public final class SidebarPresentation {
     let ids = Set(lines.compactMap(\.sessionID))
     if ids.isEmpty, let draft = lines.lazy.compactMap(draftFor).first {
       if !model.isPresentingNewSession || draft !== model.newSessionModel {
-        model.showNewSessionDraft(draft)
+        model.showNewSessionDraft(draft, takingKeyboard: !byKeyboard)
       }
       return
     }

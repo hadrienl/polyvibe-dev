@@ -30,7 +30,7 @@ static gboolean input_key(GtkEventControllerKey *keys, guint key, guint code,
                     modifiers & gtk_accelerator_get_default_mod_mask()) != 0;
 }
 
-void polyvibe_keys_connect(void *widget, PolyvibeKeyHandler key, void *context,
+void polyvibe_keys_connect(void *widget, int after_content, PolyvibeKeyHandler key, void *context,
                            PolyvibeRelease release) {
   Input *input = g_new0(Input, 1);
   input->key = key;
@@ -38,7 +38,8 @@ void polyvibe_keys_connect(void *widget, PolyvibeKeyHandler key, void *context,
   input->release = release;
   GtkEventController *keys = gtk_event_controller_key_new();
   // Before the field: Return would be written in it, Escape would leave it.
-  gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+  gtk_event_controller_set_propagation_phase(
+      keys, after_content ? GTK_PHASE_BUBBLE : GTK_PHASE_CAPTURE);
   g_signal_connect_data(keys, "key-pressed", G_CALLBACK(input_key), input, input_free, 0);
   GtkWidget *text = GTK_WIDGET(widget);
   if (GTK_IS_EDITABLE(text)) {
@@ -60,7 +61,7 @@ static gboolean input_drop(GtkDropTarget *target, const GValue *value, double x,
   }
   gboolean accepted =
       paths->len > 0 &&
-      input->files(input->context, (const char *const *)paths->pdata, paths->len) != 0;
+      input->files(input->context, (const char *const *)paths->pdata, paths->len, x, y) != 0;
   g_ptr_array_unref(paths);
   return accepted;
 }

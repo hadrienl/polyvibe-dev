@@ -24,7 +24,7 @@
     let palette: ModelMirror<RequestPaletteSnapshot>
     let failure: ModelMirror<FailureNotice?>
     private let floatingPanel: FloatingPanelController
-    private var outcomeWatch: ModelWatch<UUID?>?
+    private var outcomeWatch: ModelWatch<Foundation.UUID?>?
 
     init(model: AppModel) {
       screen = CreationScreen(model: model)
@@ -42,7 +42,10 @@
         guard let window else { return }
         #if os(Windows)
           try? window.activate()
-          if let handle = window.getHWND() { SetForegroundWindow(handle) }
+          if let handle = window.getHWND() {
+            if IsIconic(handle) { ShowWindow(handle, SW_RESTORE) }
+            SetForegroundWindow(handle)
+          }
         #else
           window.takeKeyboard()
         #endif

@@ -39,7 +39,9 @@
               }
             }
             FormField(title: CreationWording.model) {
-              ChoicePicker(choices: form.models, selection: form.selectedModel) {
+              ChoicePicker(
+                choices: form.models, selection: form.selectedModel, current: live(\.selectedModel)
+              ) {
                 pending?.select(model: $0)
               }
               .disabled(form.models.count < 2)
@@ -48,7 +50,10 @@
             Text(form.continuity)
             if !form.contexts.isEmpty {
               FormField(title: AgentSwitchWording.conversation) {
-                ChoicePicker(choices: form.contexts, selection: form.selectedContext) { id in
+                ChoicePicker(
+                  choices: form.contexts, selection: form.selectedContext,
+                  current: live(\.selectedContext)
+                ) { id in
                   if let choice = AgentSwitchForm.context(id) { pending?.contextChoice = choice }
                 }
               }
@@ -81,17 +86,25 @@
       .inspect(.onCreate) { element in
         NativeAccessibility.setLabel(form.accessibilityLabel, of: element)
         screen.register(element, as: .agentSwitch)
+        // After what is inside: Escape closes an open menu, or drops what an input method composes.
+        NativeInput.observeKeys(of: element, afterContent: true) { key in
+          guard key.name == .escape, key.isPlain else { return false }
+          cancel()
+          return true
+        }
         NativeInput.observeKeys(of: element) { key in
-          if key.name == .escape, key.isPlain {
-            cancel()
-            return true
-          }
           // Ctrl+Enter, for the Mac's ⌘↩: Enter belongs to the summary being edited.
           guard key.name == .enter, key.control, !key.shift, !key.alt else { return false }
           Task { await screen.model.confirmAgentSwitch() }
           return true
         }
       }
+    }
+
+    /// What the switch says now, whenever it is asked.
+    private func live(_ value: KeyPath<AgentSwitchForm, String?>) -> @MainActor () -> String? {
+      let model = screen.model
+      return { model.pendingSwitch.map { AgentSwitchForm($0)[keyPath: value] } ?? nil }
     }
 
     private func cancel() {

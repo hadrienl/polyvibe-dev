@@ -91,18 +91,31 @@
   }
 
   /// A menu of `choices`, one of them selected.
+  ///
+  /// Made again when its choices change: WinUIBackend keeps the old titles while their number is
+  /// the same, and removes past the end when it falls by two. `current` is the choice at the time
+  /// one is made: GtkBackend keeps the first handler it was given, and `selection` with it.
   struct ChoicePicker: View {
     let choices: [NewSessionForm.Choice]
     let selection: String?
+    let current: @MainActor () -> String?
     let select: @MainActor (String?) -> Void
 
+    private var key: String {
+      choices.map { "\($0.id ?? "")\u{1}\($0.title)" }.joined(separator: "\u{2}")
+    }
+
     var body: some View {
+      ForEach([key], id: \.self) { _ in picker }
+    }
+
+    private var picker: some View {
       Picker(
         of: choices.map(MenuChoice.init),
         selection: Binding(
           get: { choices.first { $0.id == selection }.map(MenuChoice.init) },
           set: { choice in
-            guard let choice, choice.choice.id != selection else { return }
+            guard let choice, choice.choice.id != current() else { return }
             select(choice.choice.id)
           })
       )
@@ -145,7 +158,19 @@
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .inspect(.onCreate) { element in
-        NativeInput.observeFiles(of: element) { screen.dropped($0, onFolder: false) }
+        NativeInput.observeFiles(of: element, zone: { screen.folderZone }) {
+          screen.dropped($0, onFolder: $1)
+        }
+      }
+    }
+
+    /// What the draft says now, whenever it is asked.
+    private func live(_ value: KeyPath<NewSessionForm, String?>) -> @MainActor () -> String? {
+      let screen = screen
+      return {
+        screen.draft.map {
+          NewSessionForm($0, themes: screen.model.conversations.themes)[keyPath: value]
+        } ?? nil
       }
     }
 
@@ -162,7 +187,6 @@
         modelAndEffort
         moreOptions
       }
-      .onSubmit { screen.model.sendNewSession(launching: true) }
     }
 
     /// A one-line field of the draft, read from the model itself: typing never waits for the view.
@@ -180,7 +204,7 @@
       )
       .inspect(.onCreate) { element in
         screen.register(element, as: name)
-        NativeInput.observeKeys(of: element) { screen.fieldKey($0) }
+        NativeInput.observeKeys(of: element) { screen.lineKey($0) }
       }
     }
 
@@ -188,7 +212,10 @@
       VStack(alignment: .leading, spacing: 12) {
         FormField(title: CreationWording.template, help: form.templateHelp) {
           HStack(spacing: 8) {
-            ChoicePicker(choices: form.templates, selection: form.selectedTemplate) {
+            ChoicePicker(
+              choices: form.templates, selection: form.selectedTemplate,
+              current: live(\.selectedTemplate)
+            ) {
               screen.selectTemplate($0)
             }
             Button(CreationWording.manageTemplates) { screen.manageTemplates() }
@@ -270,7 +297,7 @@
         }
       }
       .inspect(.onCreate) { element in
-        NativeInput.observeFiles(of: element) { screen.dropped($0, onFolder: true) }
+        screen.folderZone = element
       }
     }
 
@@ -313,14 +340,18 @@
     private var modelAndEffort: some View {
       VStack(alignment: .leading, spacing: 16) {
         FormField(title: CreationWording.model, help: form.modelHelp, issues: form.modelIssues) {
-          ChoicePicker(choices: form.models, selection: form.selectedModel) {
+          ChoicePicker(
+            choices: form.models, selection: form.selectedModel, current: live(\.selectedModel)
+          ) {
             screen.selectModel($0)
           }
           .disabled(form.models.count < 2)
         }
         if !form.efforts.isEmpty {
           FormField(title: CreationWording.effort) {
-            ChoicePicker(choices: form.efforts, selection: form.selectedEffort) { level in
+            ChoicePicker(
+              choices: form.efforts, selection: form.selectedEffort, current: live(\.selectedEffort)
+            ) { level in
               screen.edit { $0.draft.effort = level }
             }
           }
@@ -340,7 +371,9 @@
               get: { $0.draft.ticketText }, set: { $0.draft.ticketText = $1 })
           }
           FormField(title: CreationWording.theme) {
-            ChoicePicker(choices: form.themes, selection: form.selectedTheme) { theme in
+            ChoicePicker(
+              choices: form.themes, selection: form.selectedTheme, current: live(\.selectedTheme)
+            ) { theme in
               screen.edit { $0.chooseConversationTheme(theme) }
             }
           }
@@ -395,10 +428,10 @@
             Text(summary).font(.caption).foregroundColor(.gray)
           }
           Spacer()
-          Button(CreationWording.addToToDo) { screen.model.sendNewSession(launching: false) }
+          Button(CreationWording.addToToDo) { screen.send(launching: false) }
             .disabled(!form.canSubmit)
           Button(CreationWording.createAndLaunch) {
-            screen.model.sendNewSession(launching: true)
+            screen.send(launching: true)
           }
           .disabled(!form.canSubmit)
         }

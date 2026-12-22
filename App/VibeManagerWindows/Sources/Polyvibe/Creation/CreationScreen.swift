@@ -54,6 +54,17 @@
     let model: AppModel
     let stage: ModelMirror<MainStage>
     let covered: ModelMirror<Bool>
+    /// The field of the working folder: a folder dropped on it becomes the session's.
+    weak var folderZone: NativeInput.Element?
+    /// Sent, and its checks not yet heard of: only then does a refusal move the caret, never while
+    /// the user corrects a field.
+    private var awaitsChecks = false
+    private var placeWatch: ModelWatch<Place>?
+    /// Where the user is, under Open Quickly or a switch.
+    private struct Place: Equatable {
+      var session: SessionID?
+      var isDraft: Bool
+    }
     /// Opens the window of the settings, on the page the model names.
     var openSettings: (@MainActor () -> Void)?
     private(set) weak var window: NativeWindow?
@@ -77,6 +88,7 @@
       }) { [weak self] request in
         if request > 0 {
           self?.leaveSwitch()
+          if self?.model.quickOpen.isPresented == true { self?.model.closeQuickOpen() }
           self?.placeCaret()
         }
       }
@@ -87,13 +99,35 @@
       quickOpenWatch = ModelWatch({ [model] in model.quickOpen.isPresented }) {
         [weak self] isPresented in self?.quickOpenChanged(isPresented)
       }
+      // The sidebar stays in reach under a stage: going elsewhere from there closes it.
+      placeWatch = ModelWatch({ [model] in
+        Place(session: model.selectedSessionID, isDraft: model.isPresentingNewSession)
+      }) { [weak self] in self?.moved(to: $0) }
       // Refused by its own checks: the caret goes to what stopped it.
       issuesWatch = ModelWatch({ [weak self] in self?.refusedField }) { [weak self] field in
-        if let field { self?.focus(field) }
+        guard let self, let field, self.awaitsChecks else { return }
+        self.awaitsChecks = false
+        self.focus(field)
       }
     }
 
     var draft: NewSessionModel? { model.newSessionModel }
+
+    private func moved(to place: Place) {
+      if model.quickOpen.isPresented { model.closeQuickOpen() }
+      if let pending = model.pendingSwitch, place.isDraft || place.session != pending.sessionID {
+        model.cancelAgentSwitch()
+      }
+    }
+
+    func send(launching: Bool) {
+      if draft?.canSubmit == true {
+        awaitsChecks = true
+      } else if let refusedField {
+        focus(refusedField)
+      }
+      model.sendNewSession(launching: launching)
+    }
 
     // MARK: - The caret
 
@@ -181,6 +215,7 @@
     /// A change of the draft, told to the model as the Mac's view tells it.
     func edit(_ change: @MainActor (NewSessionModel) -> Void) {
       guard let draft, !draft.isSubmitting else { return }
+      awaitsChecks = false
       change(draft)
       draft.draftChanged()
     }
@@ -210,8 +245,7 @@
     /// Files join the prompt; a folder dropped alone on the working folder becomes the session's.
     func dropped(_ files: [URL], onFolder: Bool) -> Bool {
       guard let draft, !draft.isSubmitting else { return false }
-      if onFolder {
-        guard files.count == 1, Self.isFolder(files[0]) else { return false }
+      if onFolder, files.count == 1, Self.isFolder(files[0]) {
         Task { await draft.folderChosen(files[0].path) }
         return true
       }
@@ -252,14 +286,22 @@
       }
       switch key.name {
       case .enter where key.shift: return false
+      case .enter where key.isRepeat: return true
       case .enter:
-        model.sendNewSession(launching: !key.alt)
+        send(launching: !key.alt)
         return true
       case .escape where key.isPlain:
         model.discardNewSessionDraft()
         return true
       default: return false
       }
+    }
+
+    /// The keys of a field of one line: Enter sends the draft from there too.
+    func lineKey(_ key: FieldKey) -> Bool {
+      guard key.name == .enter, key.isPlain else { return fieldKey(key) }
+      if !key.isRepeat { send(launching: true) }
+      return true
     }
 
     /// The keys of the other fields: Escape discards from any of them.

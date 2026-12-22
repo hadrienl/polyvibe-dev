@@ -93,6 +93,8 @@ public struct NewSessionForm: Equatable {
   public let rendered: Rendered?
   public let promptIssues: [String]
   public let attachments: [URL]
+  static let visibleSuggestions = 6
+  /// The commands matching what is typed, six at most, the selected one among them.
   public let suggestions: [AgentCommandMatch]
   public let selectedSuggestion: String?
 
@@ -190,10 +192,16 @@ public struct NewSessionForm: Equatable {
     promptIssues = Self.sentences(model.issues(for: .initialPrompt))
     attachments = draft.attachments
     let commands = model.commands
-    suggestions = commands.isShowing && rendered == nil ? commands.suggestions ?? [] : []
+    let matches = commands.isShowing && rendered == nil ? commands.suggestions ?? [] : []
+    // A window around the selection: the list is above the prompt, which stays on screen.
+    let first = max(
+      0,
+      min(
+        commands.selectedIndex - Self.visibleSuggestions / 2,
+        matches.count - Self.visibleSuggestions))
+    suggestions = Array(matches.dropFirst(first).prefix(Self.visibleSuggestions))
     selectedSuggestion =
-      suggestions.indices.contains(commands.selectedIndex)
-      ? suggestions[commands.selectedIndex].id : nil
+      matches.indices.contains(commands.selectedIndex) ? matches[commands.selectedIndex].id : nil
 
     let folderName = draft.resolvedWorkingDirectoryPath.map(LocalPath.name(of:))
     let parts = [folderName, model.selectedAgent?.name].compactMap { $0 }

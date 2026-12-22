@@ -148,6 +148,42 @@ struct DesktopCreationTests {
     await workspace.tearDown()
   }
 
+  @Test(
+    "The floating panel shows a command whole above its answers, for the request it was drawn for")
+  func floatingPanel() async throws {
+    let workspace = try Workspace()
+    let environment = workspace.environment
+    let model = environment.appModel
+    await model.load()
+    let panel = try #require(model.floatingPanel)
+    #expect(!panel.isEnabled)
+    panel.isEnabled = true
+    defer { panel.isEnabled = false }
+    let requests = RequestPalettePresentation(model: model)
+    #expect(FloatingPanelForm(requests, panel: panel).request == nil)
+
+    let id = try await create("Asks", in: workspace)
+    #expect(await eventually { model.activity(for: id)?.source == .structured })
+    let command = "echo " + String(repeating: "a", count: 600) + " && rm -rf end"
+    let payload =
+      #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"\#(command)"}}"#
+    #expect(
+      await environment.launcher.writeAnswer(
+        Array("event:PermissionRequest \(payload)\r".utf8), to: id))
+    #expect(await eventually { FloatingPanelForm(requests, panel: panel).request != nil })
+    let form = FloatingPanelForm(requests, panel: panel)
+    let whole = form.elements.firstIndex {
+      if case .line(let line) = $0 { line.text == command } else { false }
+    }
+    let allow = form.elements.firstIndex {
+      if case .button(let button) = $0 { button.action == .answer(.allowOnce) } else { false }
+    }
+    #expect(try #require(whole) < (try #require(allow)))
+    requests.perform(.answer(.allowOnce), on: form.request)
+    #expect(await eventually { model.requestOutcome?.outcome == .sent })
+    await workspace.tearDown()
+  }
+
   @Test("A draft is a line of the sidebar, selected, left and found again, then discarded")
   func draftLine() async throws {
     let workspace = try Workspace(sessions: 3)
@@ -174,7 +210,15 @@ struct DesktopCreationTests {
     #expect(sidebar.selection == [.session(session)])
     #expect(sidebar.lines.first?.id == line)
 
+    // An arrow key shows it and leaves the keyboard in the list: Enter would send it.
+    let asked = model.newSessionFocusRequest
+    sidebar.select([line], byKeyboard: true)
+    #expect(model.isPresentingNewSession)
+    #expect(model.newSessionFocusRequest == asked)
+    sidebar.select([.session(session)], byKeyboard: true)
+
     sidebar.select([line], byKeyboard: false)
+    #expect(model.newSessionFocusRequest == asked + 1)
     #expect(model.isPresentingNewSession)
     #expect(model.newSessionModel === draft)
 
@@ -271,6 +315,15 @@ struct DesktopCreationTests {
     #expect(form.stopWarning != nil)
     #expect(form.agents.first { $0.isSelected }?.id == "mock-b")
     #expect(form.summary?.text.isEmpty == false || form.selectedContext == "history")
+    // WinUI's field gives the lines back ending in "\r": the summary is not edited for that.
+    let generated = pending.summaryText
+    pending.summaryText = generated.replacingOccurrences(of: "\n", with: "\r")
+    #expect(!pending.isSummaryEdited)
+    #expect(pending.summaryToSend == generated)
+    pending.summaryText = "One\rTwo"
+    #expect(pending.isSummaryEdited)
+    #expect(pending.summaryToSend == "One\nTwo")
+    pending.summaryText = generated
     await model.confirmAgentSwitch()
     #expect(model.pendingSwitch == nil)
     #expect(FailureNotice(model) == nil)

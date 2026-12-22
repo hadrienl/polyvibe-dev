@@ -182,11 +182,14 @@
           if question.isWriting {
             HStack(spacing: 6) {
               TextField(RequestWording.yourAnswer, text: $draft)
-                .onSubmit { submit(question) }
                 .inspect(.onCreate) { element in
                   NativeInput.observeKeys(of: element) { key in
-                    guard key.name == .escape, key.isPlain else { return false }
-                    requests.cancelWriting()
+                    guard key.isPlain else { return false }
+                    switch key.name {
+                    case .enter: if !key.isRepeat { submit(question) }
+                    case .escape: requests.cancelWriting()
+                    default: return false
+                    }
                     return true
                   }
                   NativeHooks.afterDelay(seconds: 0.05) { NativeInput.focus(element) }

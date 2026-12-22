@@ -20,6 +20,9 @@
     var shift = false
     var alt = false
     var control = false
+    /// Held down: pressed in the menu or the field that had the keyboard before, maybe. It sends
+    /// nothing. Known on Windows only.
+    var isRepeat = false
 
     static let enter = FieldKey(name: .enter)
     var isPlain: Bool { !shift && !alt && !control }
@@ -37,12 +40,14 @@
         init(_ call: Closure) { self.call = call }
       }
 
+      /// `afterContent`: only the keys nothing inside `element` took.
       static func observeKeys(
-        of element: Element, _ handler: @escaping @MainActor (FieldKey) -> Bool
+        of element: Element, afterContent: Bool = false,
+        _ handler: @escaping @MainActor (FieldKey) -> Bool
       ) {
         typealias Box = Handler<@MainActor (FieldKey) -> Bool>
         polyvibe_keys_connect(
-          UnsafeMutableRawPointer(element.widgetPointer),
+          UnsafeMutableRawPointer(element.widgetPointer), afterContent ? 1 : 0,
           { context, symbol, modifiers in
             guard let context else { return 0 }
             let name: FieldKey.Name
@@ -69,21 +74,35 @@
           })
       }
 
+      /// The files dropped on `element`, and whether they fell in `zone`, a part of it. One target
+      /// for both: of two nested ones, the outer takes every drop.
       static func observeFiles(
-        of element: Element, _ handler: @escaping @MainActor ([URL]) -> Bool
+        of element: Element, zone: @escaping @MainActor () -> Element?,
+        _ handler: @escaping @MainActor ([URL], Bool) -> Bool
       ) {
-        typealias Box = Handler<@MainActor ([URL]) -> Bool>
+        typealias Box = Handler<@MainActor ([URL], Double, Double) -> Bool>
+        let outer = element.widgetPointer
+        let drop: @MainActor ([URL], Double, Double) -> Bool = { files, x, y in
+          var bounds = graphene_rect_t()
+          var point = graphene_point_t(x: Float(x), y: Float(y))
+          let isInZone =
+            zone().map {
+              gtk_widget_compute_bounds($0.widgetPointer, outer, &bounds) != 0
+                && graphene_rect_contains_point(&bounds, &point)
+            } ?? false
+          return handler(files, isInZone)
+        }
         polyvibe_files_connect(
           UnsafeMutableRawPointer(element.widgetPointer),
-          { context, paths, count in
+          { context, paths, count, x, y in
             guard let context, let paths else { return 0 }
             let files = (0..<Int(count)).compactMap { index in
               paths[index].map { URL(fileURLWithPath: String(cString: $0)) }
             }
             let box = Unmanaged<Box>.fromOpaque(context).takeUnretainedValue()
-            return MainActor.assumeIsolated { box.call(files) } ? 1 : 0
+            return MainActor.assumeIsolated { box.call(files, x, y) } ? 1 : 0
           },
-          Unmanaged.passRetained(Box(handler)).toOpaque(),
+          Unmanaged.passRetained(Box(drop)).toOpaque(),
           { context in
             if let context { Unmanaged<Box>.fromOpaque(context).release() }
           })
@@ -109,8 +128,10 @@
     #else
       typealias Element = WinUI.FrameworkElement
 
+      /// `afterContent`: only the keys nothing inside `element` took.
       static func observeKeys(
-        of element: Element, _ handler: @escaping @MainActor (FieldKey) -> Bool
+        of element: Element, afterContent: Bool = false,
+        _ handler: @escaping @MainActor (FieldKey) -> Bool
       ) {
         // A key an input method is composing with is the input method's: Enter accepts its text.
         var composing = false
@@ -118,7 +139,7 @@
           box.textCompositionStarted.addHandler { _, _ in composing = true }
           box.textCompositionEnded.addHandler { _, _ in composing = false }
         }
-        element.previewKeyDown.addHandler { _, args in
+        let pressed: (WinUI.KeyRoutedEventArgs?) -> Void = { args in
           MainActor.assumeIsolated {
             guard let args, !composing else { return }
             let name: FieldKey.Name
@@ -134,14 +155,22 @@
             }
             let key = FieldKey(
               name: name, shift: GetKeyState(VK_SHIFT) < 0, alt: GetKeyState(VK_MENU) < 0,
-              control: GetKeyState(VK_CONTROL) < 0)
+              control: GetKeyState(VK_CONTROL) < 0, isRepeat: args.keyStatus.wasKeyDown)
             if handler(key) { args.handled = true }
           }
         }
+        if afterContent {
+          element.keyDown.addHandler { _, args in pressed(args) }
+        } else {
+          element.previewKeyDown.addHandler { _, args in pressed(args) }
+        }
       }
 
+      /// The files dropped on `element`, and whether they fell in `zone`, a part of it. One target
+      /// for both: of two nested ones, the outer takes every drop.
       static func observeFiles(
-        of element: Element, _ handler: @escaping @MainActor ([URL]) -> Bool
+        of element: Element, zone: @escaping @MainActor () -> Element?,
+        _ handler: @escaping @MainActor ([URL], Bool) -> Bool
       ) {
         element.allowDrop = true
         element.dragOver.addHandler { _, args in
@@ -152,6 +181,13 @@
         }
         element.drop.addHandler { _, args in
           MainActor.assumeIsolated {
+            let isInZone =
+              zone().flatMap { field in
+                (try? args?.getPosition(field)).map {
+                  $0.x >= 0 && $0.y >= 0 && Double($0.x) <= field.actualWidth
+                    && Double($0.y) <= field.actualHeight
+                }
+              } ?? false
             guard let args, let items = try? args.dataView.getStorageItemsAsync() else { return }
             args.handled = true
             let deferral = try? args.getDeferral()
@@ -159,7 +195,7 @@
               defer { try? deferral?.complete() }
               guard status == .completed, let files = try? operation?.getResults() else { return }
               let paths = Array(files).compactMap { $0?.path }.filter { !$0.isEmpty }
-              Task { @MainActor in _ = handler(paths.map { URL(fileURLWithPath: $0) }) }
+              Task { @MainActor in _ = handler(paths.map { URL(fileURLWithPath: $0) }, isInZone) }
             }
           }
         }
