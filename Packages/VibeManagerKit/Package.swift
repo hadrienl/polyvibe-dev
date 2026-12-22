@@ -456,7 +456,8 @@ let package = Package(
       // The processor's name, read from the registry.
       linkerSettings: [.linkedLibrary("advapi32", .when(platforms: [.windows]))]),
     .target(
-      name: "CWhisper", dependencies: ["CWhisperCPU"], exclude: ["vendor/LICENSE", "vendor/COMMIT"],
+      name: "CWhisper", dependencies: ["CWhisperCPU"],
+      exclude: ["vendor/LICENSE", "vendor/COMMIT"],
       cSettings: whisperHeaders.map { .headerSearchPath($0) } + [.unsafeFlags(whisperFlags)],
       cxxSettings: whisperHeaders.map { .headerSearchPath($0) }
         + [.unsafeFlags(whisperFlags), .define("WHISPER_VERSION", to: "\"1.9.6\"")]),

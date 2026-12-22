@@ -16,7 +16,7 @@
     static var hooks: DesktopHooks {
       DesktopHooks(
         reveal: { NativeHooks.reveal(path: $0.path) }, openURL: { _ = open($0) }, copy: copy,
-        beep: beep)
+        beep: beep, notify: { SystemNotification.post(title: $0, text: $1) })
     }
 
     /// Hands a page or a mail address to the system, as `ExternalOpening` allows it.

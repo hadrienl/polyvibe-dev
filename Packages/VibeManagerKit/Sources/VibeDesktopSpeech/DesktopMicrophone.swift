@@ -47,7 +47,9 @@ public final class DesktopMicrophone: AudioRecording {
   public func requestAccess() async -> Bool {
     let source = source
     let answer = await withCheckedContinuation { continuation in
-      DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: source.probe()) }
+      DispatchQueue.global(qos: .userInitiated).async {
+        continuation.resume(returning: source.probe())
+      }
     }
     self.answer = answer
     return answer != .denied
@@ -161,7 +163,8 @@ struct RecordedMicrophone: MicrophoneSource {
         let part = position < end ? Array(samples[position..<end]) : []
         heard(part + [Float](repeating: 0, count: step - part.count))
         position += step
-        try? await Task.sleep(until: start + .milliseconds(position / step * 50), clock: .continuous)
+        try? await Task.sleep(
+          until: start + .milliseconds(position / step * 50), clock: .continuous)
       }
     }
     return { task.cancel() }

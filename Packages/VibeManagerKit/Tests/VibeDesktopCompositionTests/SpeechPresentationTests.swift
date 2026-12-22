@@ -195,9 +195,10 @@ struct SpeechPresentationTests {
     window.speech.openMicrophoneSettings = { opened += 1 }
     window.speech.toggleDictation()
     await wait { window.notice == "denied" }
-    #expect(window.speech.panel?.notices.first?.buttons.map(\.action) == [
-      .openMicrophoneSettings, .dismiss,
-    ])
+    #expect(
+      window.speech.panel?.notices.first?.buttons.map(\.action) == [
+        .openMicrophoneSettings, .dismiss,
+      ])
     #expect(window.speech.panel?.notices.first?.detail?.isEmpty == false)
     window.speech.perform(.openMicrophoneSettings)
     #expect(opened == 1)

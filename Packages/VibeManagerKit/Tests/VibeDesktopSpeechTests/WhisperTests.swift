@@ -50,7 +50,9 @@ struct WhisperTests {
     #expect(found.count >= 4, "\(found) in “\(text)”")
   }
 
-  @Test("The model is downloaded as the application does it, and verified", .enabled(if: phase == "download"))
+  @Test(
+    "The model is downloaded as the application does it, and verified",
+    .enabled(if: phase == "download"))
   func download() async throws {
     let transcriber = try Self.transcriber()
     try await transcriber.download(Self.variant) { _ in }
@@ -144,7 +146,9 @@ struct WhisperTests {
 
   /// What the machine answers without a recording in the microphone's place: the test's run says
   /// what it set up.
-  @Test("The system's microphone answers as it is", .enabled(if: environment["VIBE_SPEECH_MICROPHONE"] != nil))
+  @Test(
+    "The system's microphone answers as it is",
+    .enabled(if: environment["VIBE_SPEECH_MICROPHONE"] != nil))
   func systemMicrophone() {
     #expect("\(SystemMicrophone().probe())" == Self.environment["VIBE_SPEECH_MICROPHONE"])
   }

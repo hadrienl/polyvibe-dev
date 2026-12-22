@@ -1,0 +1,66 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import SwiftCrossUI
+  import VibeApplication
+  import VibeDesktopComposition
+
+  /// What dictation and the voice say over the composer (#511): the Mac's popover and pill.
+  struct SpeechNotices: View {
+    @State var panel = SpeechScreen.shared.panel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: 4) {
+        ForEach(panel.value?.notices ?? []) { notice in
+          HStack {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(notice.title).font(.headline)
+              if let detail = notice.detail { Text(detail).font(.caption) }
+              if let progress = notice.progress { ProgressView(value: progress) }
+              if notice.id == "recording" { SpeechLevel() }
+            }
+            Spacer()
+            ForEach(notice.buttons) { button in
+              Button(button.title) {
+                SpeechScreen.shared.presentation.showSettings = { openWindow(id: "settings") }
+                SpeechScreen.shared.presentation.perform(button.action)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// What the microphone hears, so that a silent one is seen while speaking.
+  private struct SpeechLevel: View {
+    @State var level = SpeechScreen.shared.level
+
+    var body: some View {
+      ProgressView(value: Double(level.value) / 10).frame(width: 160)
+    }
+  }
+
+  /// The composer's microphone, and the audio mode where there is a voice.
+  struct SpeechButtons: View {
+    @State var panel = SpeechScreen.shared.panel
+
+    var body: some View {
+      HStack {
+        if let microphone = panel.value?.microphone {
+          Button((microphone.isRecording ? "■ " : "🎙 ") + microphone.title) {
+            SpeechScreen.shared.presentation.toggleDictation()
+          }
+          .disabled(!microphone.isEnabled)
+        }
+        if let audioMode = panel.value?.audioMode {
+          Button(
+            (audioMode ? "🔊 " : "🔇 ") + String(localized: SpeechPresentation.audioModeTitle)
+          ) {
+            SpeechScreen.shared.presentation.toggleAudioMode()
+          }
+        }
+      }
+    }
+  }
+#endif

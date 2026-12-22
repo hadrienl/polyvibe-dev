@@ -55,7 +55,8 @@ public final class SpeechPresentation {
   /// The conversation on screen.
   public private(set) var conversation: ConversationModel?
   /// Puts what was said into a conversation's draft: at the caret of its field, by the view.
-  @ObservationIgnored public var insert: (String, ConversationModel) -> Void = { text, conversation in
+  @ObservationIgnored public var insert: (String, ConversationModel) -> Void = {
+    text, conversation in
     SpeechPresentation.append(text, to: conversation)
   }
   @ObservationIgnored public var openMicrophoneSettings: (() -> Void)?
@@ -293,7 +294,8 @@ public final class SpeechPresentation {
           › Microphone, then dictate again.
           """,
         bundle: .module,
-        comment: "The microphone refused to Polyvibe on Windows: the names of Windows' own settings."
+        comment:
+          "The microphone refused to Polyvibe on Windows: the names of Windows' own settings."
       )
     #else
       String(
