@@ -14,6 +14,12 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace PolyvibeWeb -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetForegroundWindow(System.IntPtr window);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool GetWindowRect(System.IntPtr window, out RECT rectangle);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
 '@
 New-Item -ItemType Directory -Force $Output | Out-Null
 $python = (Get-Command python -ErrorAction Stop).Source
@@ -48,6 +54,19 @@ function Save-Screenshot([string] $Path) {
   $bitmap.Dispose()
 }
 
+# The runner's screen is narrower than the window: its right side, where the page is, is brought on it.
+function Show-Page([System.Diagnostics.Process] $Process) {
+  $Process.Refresh()
+  if ($Process.HasExited -or $Process.MainWindowHandle -eq [System.IntPtr]::Zero) { return }
+  $rectangle = New-Object PolyvibeWeb.Native+RECT
+  if (-not [PolyvibeWeb.Native]::GetWindowRect($Process.MainWindowHandle, [ref] $rectangle)) { return }
+  $left = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width - ($rectangle.Right - $rectangle.Left)
+  if ($left -ge 0 -or $rectangle.Left -eq $left) { return }
+  # SWP_NOSIZE, SWP_NOZORDER and SWP_NOACTIVATE: only its place changes.
+  [PolyvibeWeb.Native]::SetWindowPos($Process.MainWindowHandle, [System.IntPtr]::Zero, $left, 0, 0, 0, 0x15) | Out-Null
+  Start-Sleep -Milliseconds 500
+}
+
 function Read-Report([string] $Path) {
   try { Get-Content -Raw -Encoding utf8 $Path -ErrorAction Stop | ConvertFrom-Json } catch { $null }
 }
@@ -72,11 +91,13 @@ function Invoke-Web([string] $Name) {
     if ($content.waiting -and $content.waiting -ne $seen) {
       $seen = $content.waiting
       Start-Sleep -Milliseconds 500
+      Show-Page $process
       Save-Screenshot (Join-Path $Output "$Name-$seen.png")
     }
     if ($content.done) { break }
     Start-Sleep -Milliseconds 100
   }
+  Show-Page $process
   Save-Screenshot (Join-Path $Output "$Name-end.png")
   if ($process.HasExited) {
     Write-Host "Polyvibe ended early ($($process.ExitCode))."
