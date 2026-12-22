@@ -59,6 +59,25 @@ jobs:
         with:
           name: Polyvibe-windows-x64
           path: ${{ env.POLYVIBE_PACKAGE }}
+
+  # The journeys, on the executable the job above published: in one job, building and testing left
+  # them less and less of its 75 minutes, and the last ones were cut. Skipped when that job fails.
+  windows-journeys:
+    name: Windows (WinUI 3), journeys
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Polyvibe-windows-x64
+          path: ${{ runner.temp }}/Polyvibe-windows-x64
+      - name: Published executable
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
+          if (-not (Test-Path (Join-Path $package "Polyvibe.exe"))) { throw "No Polyvibe.exe in the artifact" }
+          "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
       # The runner has no Windows App Runtime 1.5: the first launch installs it, quietly, from the
       # installer packaged above, as on a person's machine (`windowsAppRuntime` in its measures).
       - name: Windows App Runtime 1.5, before the first launch
