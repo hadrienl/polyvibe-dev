@@ -181,13 +181,12 @@
         }
         element.drop.addHandler { _, args in
           MainActor.assumeIsolated {
-            let isInZone =
-              zone().flatMap { field in
-                (try? args?.getPosition(field)).map {
-                  $0.x >= 0 && $0.y >= 0 && Double($0.x) <= field.actualWidth
-                    && Double($0.y) <= field.actualHeight
-                }
-              } ?? false
+            var isInZone = false
+            if let field = zone(), let point = try? args?.getPosition(field) {
+              let x = Double(point.x)
+              let y = Double(point.y)
+              isInZone = x >= 0 && y >= 0 && x <= field.actualWidth && y <= field.actualHeight
+            }
             guard let args, let items = try? args.dataView.getStorageItemsAsync() else { return }
             args.handled = true
             let deferral = try? args.getDeferral()
