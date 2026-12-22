@@ -50,15 +50,19 @@
     let conversation: ConversationScreen
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
+    /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
+    let menus: ShellMenus
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
     private let proof: ConversationProof?
+    private var selectionReport: ModelWatch<[String]>?
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
 
     private init() {
-      let environment = DesktopEnvironment()
+      let hooks = ShellHooks.make()
+      let environment = DesktopEnvironment(hooks: hooks)
       self.environment = environment
       let conversation = ConversationScreen()
       self.conversation = conversation
@@ -85,6 +89,8 @@
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
+      menus = ShellMenus(
+        menus: DesktopMenus(model: model, surfaces: .sessionList, openURL: hooks.openURL))
     }
 
     /// The size the window opens at: the one kept where the system lets an application choose it,
@@ -116,6 +122,12 @@
           shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
+        if let report {
+          let model = environment.appModel
+          selectionReport = ModelWatch({
+            model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
+          }) { report.selected($0.first, status: $0.last) }
+        }
       }
     }
 
@@ -136,6 +148,9 @@
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       proof?.run(on: conversation)
+      #if os(Linux)
+        ShellMenusGtk.install(on: window, menus: menus)
+      #endif
     }
 
     /// The application's one window closing is the application quitting, as on Windows and GNOME:
