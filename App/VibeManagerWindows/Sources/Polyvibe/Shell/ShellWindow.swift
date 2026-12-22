@@ -27,30 +27,28 @@
         #endif
         HStack {
           QuitQuestionView(question: shell.inspector.quitQuestion)
-          Button(CreationWording.newSession) {
-            shell.environment.appModel.beginNewSession()
-          }
-          Button(QuickOpenForm.title) { shell.environment.appModel.presentQuickOpen() }
+          CreationButtons(model: shell.environment.appModel)
           Spacer()
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
         }.padding(8)
         NavigationSplitView {
           VStack(spacing: 0) {
             SidebarView(shell: shell)
-            RequestPaletteView(requests: shell.requests, palette: shell.requestPalette)
+            RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
           }
         } detail: {
-          ShellDetail(
-            session: shell.selectedSession, conversation: shell.conversation,
-            themes: shell.themePair, inspector: shell.inspector, creation: shell.creation,
-            failure: shell.failure)
+          CreationStage(shell.creation) {
+            ShellDetail(
+              session: shell.selectedSession, conversation: shell.conversation,
+              themes: shell.themePair, inspector: shell.inspector)
+          }
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow { shell.attach(window: $0) }
       .onAppear {
         let openWindow = openWindow
-        shell.creation.openSettings = { openWindow(id: "settings") }
+        shell.creation.screen.openSettings = { openWindow(id: "settings") }
         shell.start()
       }
     }
@@ -64,37 +62,18 @@
     @State var themes: ModelMirror<DesktopConversationThemes>
     let conversation: ConversationScreen
     let inspector: InspectorScreen
-    let creation: CreationScreen
-    @State var covered: ModelMirror<Bool>
-    @State var failure: ModelMirror<FailureNotice?>
 
     init(
       session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
-      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen,
-      creation: CreationScreen, failure: ModelMirror<FailureNotice?>
+      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen
     ) {
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
       self.inspector = inspector
-      self.creation = creation
-      _covered = State(wrappedValue: creation.covered)
-      _failure = State(wrappedValue: failure)
     }
 
     var body: some View {
-      let isCovered = covered.value
-      ZStack {
-        // Kept in the window under a draft, and hidden: its native views are made once.
-        sessionDetail
-          .inspect(.afterUpdate) { NativeInput.setShown(!isCovered, $0) }
-        if isCovered {
-          MainStageView(screen: creation)
-        }
-      }
-    }
-
-    private var sessionDetail: some View {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
           VStack(alignment: .leading, spacing: 4) {
@@ -115,9 +94,6 @@
           NotesButton(screen: inspector)
         }
         .padding(16)
-        if let notice = failure.value {
-          FailureView(notice: notice, model: creation.model)
-        }
         ConversationContent(screen: conversation, themes: themes.value)
         if let selected = session.value, let model = conversation.reader.model,
           model.sessionID == selected.id

@@ -7,11 +7,6 @@
   import VibePersistence
   import VibePresentation
 
-  #if os(Windows)
-    import WinSDK
-    import WinUI
-  #endif
-
   /// A session as the sidebar lists it: its name, and the folder it works in.
   struct ShellSessionRow: Identifiable, Equatable {
     let id: SessionID
@@ -58,15 +53,8 @@
     let conversation: ConversationScreen
     /// The bar under the session, its usage and its notes (#498).
     let inspector: InspectorScreen
-    /// The new session's draft, and what else takes the session's place (#497).
-    let creation: CreationScreen
-    /// The palette of the agents' requests, at the sidebar's foot (#497).
-    let requests: RequestPalettePresentation
-    /// The same requests above the other applications.
-    let floatingPanel: FloatingPanelController
-    let requestPalette: ModelMirror<RequestPaletteSnapshot>
-    let failure: ModelMirror<FailureNotice?>
-    private var outcomeWatch: ModelWatch<UUID?>?
+    /// The new session, Open Quickly, the requests and the switch of agent (#497).
+    let creation: CreationShell
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
@@ -118,21 +106,14 @@
         }
       }
       inspector = InspectorScreen(model: model)
-      creation = CreationScreen(model: model)
-      let requests = RequestPalettePresentation(model: model)
-      self.requests = requests
-      floatingPanel = FloatingPanelController(requests: requests)
-      requestPalette = ModelMirror { RequestPaletteSnapshot(requests) }
-      failure = ModelMirror { FailureNotice(model) }
+      creation = CreationShell(model: model)
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       menus = ShellMenus(
         menus: DesktopMenus(
-          model: model,
-          surfaces: [
-            .sessionList, .notes, .newSession, .quickOpen, .requests, .agentSwitch,
-          ], openURL: hooks.openURL))
+          model: model, surfaces: CreationShell.surfaces.union([.sessionList, .notes]),
+          openURL: hooks.openURL))
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
       }
@@ -173,8 +154,7 @@
             model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
           }) { report.selected($0.first, status: $0.last) }
         }
-        CreationProof.run(
-          on: creation, requests: requests, panel: floatingPanel, launcher: environment.launcher)
+        creation.runProof(environment)
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
         }
@@ -199,28 +179,6 @@
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
       creation.start(in: window)
-      floatingPanel.start(above: window)
-      environment.appModel.activateApplication = { [weak window] in
-        guard let window else { return }
-        #if os(Windows)
-          try? window.activate()
-          if let handle = window.getHWND() { SetForegroundWindow(handle) }
-        #else
-          window.takeKeyboard()
-        #endif
-      }
-      // What an answer did is said for a moment, in the palette or in the floating panel.
-      outcomeWatch = ModelWatch({ [requests] in requests.outcome?.id }) { [requests] _ in
-        guard let outcome = requests.outcome else { return }
-        NativeHooks.afterDelay(seconds: outcome.seconds) {
-          requests.model.dismissRequestOutcome(outcome.id)
-        }
-      }
-      // The ages of the requests follow the clock.
-      NativeHooks.every(milliseconds: 30_000) { [requests] in
-        requests.refresh()
-        return true
-      }
       proof?.run(on: conversation)
       #if os(Linux)
         ShellMenusGtk.install(on: window, menus: menus)
