@@ -314,6 +314,9 @@ public final class AppEnvironment {
     let worktreeLocations = UserDefaultsWorktreeLocationPreferences(suiteName: data.defaultsSuite)
     let coordinationPreferences = UserDefaultsCoordinationPreferences(
       suiteName: data.defaultsSuite)
+    // Coordinators' traces, wake-ups and commitments (#352, #796), beside the store.
+    let coordinationStore = FileCoordinationStore(
+      directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true))
     let provideTools = ProvideAgentTools(
       agents: registry,
       setup: { [browserSettings] in
@@ -348,7 +351,8 @@ public final class AppEnvironment {
         }
       },
       worktrees: { worktreeLocations.worktreeLocations },
-      everyChildPublishesArtifacts: { coordinationPreferences.childrenPublishArtifacts })
+      everyChildPublishesArtifacts: { coordinationPreferences.childrenPublishArtifacts },
+      obligations: { try await coordinationStore.obligations(for: $0) })
     let launcher = SessionLauncher(
       supervisor: supervisor,
       repository: repository,
@@ -542,9 +546,7 @@ public final class AppEnvironment {
       appearancePalette: UserDefaultsSessionAppearancePaletteStore(suiteName: data.defaultsSuite),
       // Coordinators and their children (#352): traces and wake-ups beside the store.
       coordination: CoordinationModel(
-        store: FileCoordinationStore(
-          directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true)),
-        preferences: coordinationPreferences),
+        store: coordinationStore, preferences: coordinationPreferences),
       worktrees: WorktreesModel(preferences: worktreeLocations),
       conversationHandover: ConversationHandoverExporter(
         directory: data.store.deletingLastPathComponent().appendingPathComponent("Handovers"),

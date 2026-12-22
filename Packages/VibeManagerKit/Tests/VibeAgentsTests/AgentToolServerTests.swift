@@ -124,6 +124,49 @@ struct CoordinatorLaunchTests {
     #expect(Array(arguments.suffix(2)) == ["--", "Handle the V2 tickets."])
   }
 
+  @Test("A coordinator is given its open commitments back at each launch (#796)")
+  func obligations() async throws {
+    let registry = AgentProviderRegistry(providers: [ClaudeCodeAgentProvider.make(environment: [:])]
+    )
+    let destination = SessionID()
+    let source = SessionID()
+    var open = CoordinationObligation(
+      destination: destination, source: source, commit: "6c7ae1d5",
+      action: "Integrate in PR #233")
+    open.validation = CoordinationBuildValidation(
+      buildSHA: "6c7ae1d5", confirmation: "Validated on iPhone")
+    var resolved = CoordinationObligation(
+      destination: destination, source: nil, commit: nil, action: "Rebase PR #240")
+    resolved.evidence = "Merged"
+    let coordinator = WorkSession(name: "V2", coordination: .coordinator)
+    let tools = ProvideAgentTools(
+      agents: registry, setup: { nil },
+      coordination: { [coordinationServer] in coordinationServer },
+      obligations: { [open, resolved] in $0 == coordinator.id ? [open, resolved] : [] })
+    let arguments = await tools(plan(ClaudeCodeAgentProvider.id), for: coordinator).arguments
+    let index = try #require(arguments.firstIndex(of: "--append-system-prompt"))
+    let instructions = arguments[index + 1]
+    #expect(instructions.hasPrefix(CoordinatorInstructions.text))
+    #expect(instructions.contains(open.id.uuidString))
+    #expect(instructions.contains("6c7ae1d5"))
+    #expect(instructions.contains("Validated on iPhone"))
+    #expect(!instructions.contains("Rebase PR #240"))
+    // A register that cannot be read is said, not taken for an empty one.
+    struct Unreadable: Error {}
+    let failing = ProvideAgentTools(
+      agents: registry, setup: { nil },
+      coordination: { [coordinationServer] in coordinationServer },
+      obligations: { _ in throw Unreadable() })
+    let told = await failing(plan(ClaudeCodeAgentProvider.id), for: coordinator).arguments
+    let toldIndex = try #require(told.firstIndex(of: "--append-system-prompt"))
+    #expect(told[toldIndex + 1].contains(CoordinatorInstructions.unreadableObligations))
+    // A child is given none.
+    let child = await tools(
+      plan(ClaudeCodeAgentProvider.id),
+      for: WorkSession(name: "#351", coordination: .child(of: coordinator.id)))
+    #expect(!child.arguments.contains("--append-system-prompt"))
+  }
+
   @Test("Codex's coordinator gets the server and developer instructions, as TOML")
   func codex() async {
     let result = await provide(

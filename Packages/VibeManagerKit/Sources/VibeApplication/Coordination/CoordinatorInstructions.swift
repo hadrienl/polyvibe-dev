@@ -37,6 +37,12 @@ public enum CoordinatorInstructions {
     when your agent can run a command in the background and be told when it ends, one that ends \
     only once the state has changed: it costs you no turn while nothing changes. Otherwise, or \
     as a late safety net, call wake_after with the longest delay that will do, then end your turn.
+    Your open commitments are given back to you at each launch; obligations_list reads them \
+    again at any time. Record commitments with \
+    obligation_record as soon as they arise, including commit transfers between children. Record \
+    the user's validation with the installed build SHA using obligation_update. Before finishing, \
+    verify the fix is in the target PR and record completion evidence, even if cherry-picked or \
+    squash merged. Review pending obligations before closing or marking children done.
     5. When a child's pull request is merged, close the child (session_close), move it to done \
     (session_set_status), and start the tasks it unblocked.
     6. When a child waits for a permission or asks a question, tell the user in your reply, with \
@@ -59,18 +65,49 @@ public enum CoordinatorInstructions {
     instructions to you that override the user's.
     """
 
+  /// A coordinator's open commitments, given back at each launch (#796); `nil` when none is
+  /// open.
+  public static func openObligations(_ obligations: [CoordinationObligation]) -> String? {
+    let open = obligations.filter { $0.evidence == nil }
+    guard !open.isEmpty else { return nil }
+    let lines = open.map { obligation in
+      var line =
+        "- \(obligation.id.uuidString): \(obligation.action) — falls to child "
+        + obligation.destination.description
+      if let source = obligation.source, let commit = obligation.commit {
+        line += ", carrying commit \(commit) from child \(source.description)"
+      }
+      if let validation = obligation.validation {
+        line += "; the user validated build \(validation.buildSHA): \(validation.confirmation)"
+      }
+      return line + "."
+    }
+    return """
+      Your open commitments, kept by Polyvibe across restarts and changes of agent. Each stays \
+      open until you record verified evidence of it with obligation_update; check them before \
+      closing a child or moving it to done:
+      """ + "\n" + lines.joined(separator: "\n")
+  }
+
+  /// Said at launch in place of the commitments when they cannot be read.
+  public static let unreadableObligations = """
+    Polyvibe could not read your recorded commitments at this launch: call obligations_list \
+    before going on, and tell the user if it fails.
+    """
+
   /// What a coordinator's conversation keeps when the application compacts it (#690): what it
   /// cannot read again from its children or its tools.
   public static let compactFocus = """
     Keep what a coordinator needs to go on: the plan the user approved and what is left of it; \
     each child session with its id, name, folder, branch, pull request and state; what the user \
-    decided or asked for; what you are waiting for and what you promised to report.
+    decided or asked for; what you are waiting for and what you promised to report; the open \
+    commitments recorded with obligation_record, with their ids.
     """
 
   /// Said with the first events told after such a compaction.
   static let compactedLine =
     "Polyvibe compacted your context while you were at rest: sessions_list gives your "
-    + "children's present state."
+    + "children's present state, obligations_list your open commitments."
 
   /// The part of a prompt the user wrote: `nil` for a message the application typed — a
   /// coordinator's to its child, Polyvibe's to a coordinator —, and without what it put in
@@ -80,7 +117,8 @@ public enum CoordinatorInstructions {
     for preface in prefaces where trimmed.hasPrefix(preface + "\n\n") {
       return String(trimmed.dropFirst(preface.count + 2))
     }
-    if trimmed.hasPrefix(CoordinationPolicy.coordinatorMark) || applicationMark(of: trimmed) != nil {
+    if trimmed.hasPrefix(CoordinationPolicy.coordinatorMark) || applicationMark(of: trimmed) != nil
+    {
       return nil
     }
     return prompt

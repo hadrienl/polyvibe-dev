@@ -789,6 +789,13 @@ extension AppModel {
       case "agents_list": return .text(await listAgents(for: coordinator))
       case "session_create": return .text(try await createChild(of: coordinator, arguments))
       case "sessions_list": return .text(listChildren(of: coordinator))
+      case "obligations_list":
+        let obligations = try await obligationText(for: coordinator.id)
+        return .text(obligations.isEmpty ? "No recorded obligations." : obligations)
+      case "obligation_record":
+        return .text(try await recordObligation(for: coordinator, arguments))
+      case "obligation_update":
+        return .text(try await updateObligation(for: coordinator, arguments))
       case "session_read": return .text(try await readChild(of: coordinator, arguments))
       case "session_send": return .text(try await sendToChild(of: coordinator, arguments))
       case "session_set_status": return .text(try await moveChild(of: coordinator, arguments))
@@ -802,6 +809,79 @@ extension AppModel {
     } catch {
       return .error(Self.message(for: error))
     }
+  }
+
+  private func obligationText(for coordinator: SessionID, concerning child: SessionID? = nil)
+    async throws -> String
+  {
+    let obligations = try await coordination.obligations(for: coordinator)
+    let relevant = child.map { id in obligations.filter { $0.concerns(id) } } ?? obligations
+    guard !relevant.isEmpty else { return "" }
+    return String(decoding: try JSONEncoder().encode(relevant), as: UTF8.self)
+  }
+
+  /// What keeps a child from being stopped or moved to Done (#796): its open obligations, or a
+  /// register that cannot be read — which must not lock the coordinator out of its children.
+  private enum ObligationHold {
+    case none
+    case pending(String)
+    case unreadable(String)
+  }
+
+  private func obligationsHolding(_ child: SessionID, for coordinator: SessionID) async
+    -> ObligationHold
+  {
+    do {
+      let pending = try await obligationText(for: coordinator, concerning: child)
+      return pending.isEmpty ? .none : .pending(pending)
+    } catch {
+      return .unreadable(
+        "The coordination obligations cannot be read (\(error.localizedDescription)).")
+    }
+  }
+
+  private func recordObligation(for coordinator: WorkSession, _ arguments: JSONValue) async throws
+    -> String
+  {
+    let destination = try CoordinationPolicy.child(
+      arguments["destination"]?.stringValue, of: coordinator.id, among: sessions)
+    let source = try Self.optionalString("source", in: arguments).map {
+      try CoordinationPolicy.child($0, of: coordinator.id, among: sessions).id
+    }
+    let commit = Self.optionalString("commit", in: arguments)
+    guard (source == nil) == (commit == nil), source != destination.id else {
+      throw CoordinationRefusal.invalidArgument(
+        "A transfer needs a source child distinct from its destination and a commit SHA.")
+    }
+    let obligation = CoordinationObligation(
+      destination: destination.id, source: source, commit: commit,
+      action: try Self.string("action", in: arguments))
+    try await coordination.record(obligation, for: coordinator.id)
+    return "Recorded obligation \(obligation.id.uuidString)."
+  }
+
+  private func updateObligation(for coordinator: WorkSession, _ arguments: JSONValue) async throws
+    -> String
+  {
+    guard let id = UUID(uuidString: try Self.string("id", in: arguments)) else {
+      throw CoordinationRefusal.invalidArgument("Invalid obligation ID.")
+    }
+    let confirmation = Self.optionalString("validation", in: arguments)
+    let buildSHA = Self.optionalString("build_sha", in: arguments)
+    guard (confirmation == nil) == (buildSHA == nil) else {
+      throw CoordinationRefusal.invalidArgument(
+        "A validation requires both the installed build SHA and the user's confirmation.")
+    }
+    let validation = confirmation.flatMap { confirmation in
+      buildSHA.map { CoordinationBuildValidation(buildSHA: $0, confirmation: confirmation) }
+    }
+    let evidence = Self.optionalString("evidence", in: arguments)
+    guard validation != nil || evidence != nil else {
+      throw CoordinationRefusal.invalidArgument("Provide validation or completion evidence.")
+    }
+    try await coordination.updateObligation(
+      id, for: coordinator.id, validation: validation, evidence: evidence)
+    return "Updated obligation \(id.uuidString)."
   }
 
   private func listAgents(for coordinator: WorkSession) async -> String {
@@ -1015,6 +1095,20 @@ extension AppModel {
     else {
       throw CoordinationRefusal.invalidArgument("status is one of todo, doing, waiting, done.")
     }
+    if status == .done {
+      switch await obligationsHolding(child.id, for: coordinator.id) {
+      case .none: break
+      case .pending(let pending):
+        throw CoordinationRefusal.failed(
+          "Pending coordination obligations must be verified before Done: " + pending)
+      case .unreadable(let reason):
+        guard arguments["acknowledge_pending"]?.boolValue == true else {
+          throw CoordinationRefusal.failed(
+            reason + " Check the child's commitments yourself, then call again with "
+              + "acknowledge_pending true.")
+        }
+      }
+    }
     let starts = Self.restartsWhenMoved(child, to: status) && canRestart(child)
     if starts {
       try CoordinationPolicy.checkLimit(
@@ -1058,12 +1152,23 @@ extension AppModel {
   {
     let child = try CoordinationPolicy.child(
       arguments["id"]?.stringValue, of: coordinator.id, among: sessions)
+    let warning: String
+    switch await obligationsHolding(child.id, for: coordinator.id) {
+    case .none: warning = ""
+    case .pending(let pending): warning = " Pending obligations remain: " + pending
+    case .unreadable(let reason): warning = " " + reason
+    }
+    guard warning.isEmpty || arguments["acknowledge_pending"]?.boolValue == true else {
+      throw CoordinationRefusal.failed(
+        "Review pending obligations before stopping. To pause while retaining them, call again with acknowledge_pending true."
+          + warning)
+    }
     guard launcher?.isRunning(child.id) == true else {
-      return "The agent of “\(child.name)” is not running."
+      return "The agent of “\(child.name)” is not running." + warning
     }
     _ = await closeInBatch(child.id)
     await reload()
-    return "The agent of “\(child.name)” is stopped. The session stays in its column."
+    return "The agent of “\(child.name)” is stopped. The session stays in its column." + warning
   }
 
   private func wake(_ coordinator: WorkSession, _ arguments: JSONValue) throws -> String {

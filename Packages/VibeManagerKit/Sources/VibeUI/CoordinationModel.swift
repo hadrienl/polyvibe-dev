@@ -118,6 +118,24 @@ public final class CoordinationModel {
     wakes = await store.wakes()
   }
 
+  func obligations(for coordinator: SessionID) async throws -> [CoordinationObligation] {
+    try await store?.obligations(for: coordinator) ?? []
+  }
+
+  func record(_ obligation: CoordinationObligation, for coordinator: SessionID) async throws {
+    guard let store else { throw CoordinationRefusal.failed("Obligation storage is unavailable.") }
+    try await store.record(obligation, for: coordinator)
+  }
+
+  func updateObligation(
+    _ id: UUID, for coordinator: SessionID, validation: CoordinationBuildValidation?,
+    evidence: String?
+  ) async throws {
+    guard let store else { throw CoordinationRefusal.failed("Obligation storage is unavailable.") }
+    try await store.updateObligation(
+      id, for: coordinator, validation: validation, evidence: evidence)
+  }
+
   func setWake(_ wake: CoordinationWake?, for coordinator: SessionID) {
     wakes[coordinator] = wake
     write { await $0.setWake(wake, for: coordinator) }
