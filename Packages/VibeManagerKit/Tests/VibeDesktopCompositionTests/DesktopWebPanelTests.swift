@@ -136,6 +136,19 @@ struct DesktopWebPanelTests {
     }
   }
 
+  @Test("Beside the session, the web view has the user's width as far as the session keeps its own")
+  func widthBesideTheSession() async throws {
+    try await withPanel(Computer()) { panel, _ in
+      panel.model.layout.browserWidthChanged(to: 520)
+      panel.roomChanged(to: 1_127)
+      #expect(panel.panelWidth == 520)
+      panel.roomChanged(to: 1_000.5)
+      #expect(panel.panelWidth == 434)
+      panel.roomChanged(to: 920)
+      #expect(panel.panelWidth == 380)
+    }
+  }
+
   @Test("The panel lists the tabs, and its commands act on them")
   func tabs() async throws {
     try await withPanel(Computer()) { panel, session in

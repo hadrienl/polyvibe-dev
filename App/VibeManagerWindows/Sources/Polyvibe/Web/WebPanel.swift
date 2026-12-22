@@ -60,8 +60,7 @@
       guard let desktop = environment.webPanel else { return nil }
       self.desktop = desktop
       content = ModelMirror { desktop.content }
-      let layout = environment.appModel.layout
-      width = ModelMirror { layout.browserWidth }
+      width = ModelMirror { desktop.panelWidth }
       arrangement = ModelMirror { desktop.arrangement }
       // Kept here, not in the view: the panel comes and goes with the session selected.
       addressRequest = environment.appModel.addressBarFocusRequest
@@ -164,7 +163,7 @@
     var body: some View {
       if content.value.isShown {
         HStack(spacing: 0) {
-          if !fills { WebPanelEdge(panel: panel).frame(width: 6) }
+          if !fills { WebPanelEdge(panel: panel).frame(width: DesktopWebPanel.handleWidth) }
           VStack(spacing: 0) {
             WebAddressBar(panel: panel, content: content.value)
             Divider()
@@ -190,10 +189,12 @@
           }
         }
         .frame(
-          minWidth: WorkspaceLayout.browserWidthRange.lowerBound,
-          maxWidth: fills ? .infinity : width.value)
+          minWidth: fills ? WorkspaceLayout.browserWidthRange.lowerBound : besideWidth,
+          maxWidth: fills ? .infinity : besideWidth)
       }
     }
+
+    private var besideWidth: Double { width.value + DesktopWebPanel.handleWidth }
 
     private func editingBar(_ current: DesktopWebPanel.Editing) -> some View {
       HStack(spacing: 6) {

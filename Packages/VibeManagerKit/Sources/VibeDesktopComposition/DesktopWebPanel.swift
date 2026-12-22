@@ -181,6 +181,19 @@ public final class DesktopWebPanel {
     return .inTurn(showsWeb: model.layout.showsBrowserWhenAlternating)
   }
 
+  /// The divider between the session and the web view, dragged to resize it.
+  public static let handleWidth: Double = 6
+
+  /// The web view's width beside the session: the user's, which gives way before the session's
+  /// 560 points, as on the Mac. Whole points: the window rounds the others up, past its edge.
+  public var panelWidth: Double {
+    let wanted = model.layout.browserWidth
+    guard let container = room.width else { return wanted }
+    let upper = WorkspaceLayout.browserWidthUpperBound(
+      in: container, handle: Self.handleWidth, terminalMinimum: 560)
+    return min(wanted, upper).rounded(.down)
+  }
+
   /// The choice between the two, in a room too narrow for both.
   public func show(web showsWeb: Bool) {
     model.layout.setShowsBrowserWhenAlternating(showsWeb)
