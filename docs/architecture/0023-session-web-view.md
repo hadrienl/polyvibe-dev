@@ -253,6 +253,14 @@ Every session's web view shares one `WKWebsiteDataStore`, kept on disk and apart
 named by an identifier in the data folder: an isolated copy has its own. Signing in once to GitHub
 or GitLab signs in every session's ticket tab. Settings › Web View clears it.
 
+### Plain HTTP on the subdomains of localhost
+
+App Transport Security lets a page load over plain HTTP from `localhost` and `127.0.0.1`, not from
+`app.localhost`, which development servers use to tell projects apart. The Info.plist declares an
+exception for `localhost` and its subdomains, which never leave this Mac. `NSAllowsLocalNetworking`
+does not cover them, and `NSAllowsArbitraryLoadsInWebContent` would let every site load over plain
+HTTP: neither is used.
+
 ### The microphone, never the camera
 
 A page may ask for the microphone, for dictation or a call (#315). The application declares
