@@ -47,7 +47,7 @@ public enum BrowserLinkGesture {
   }
 }
 
-/// The user's last press in a page, for an engine that hears it from the system (#506): what tells
+/// The user's last press in a page, for an engine that hears it from its toolkit (#506): what tells
 /// a link the user followed from a click the page's script made, as `SessionWebView` does on the
 /// Mac (#289).
 public struct BrowserPress: Sendable {
