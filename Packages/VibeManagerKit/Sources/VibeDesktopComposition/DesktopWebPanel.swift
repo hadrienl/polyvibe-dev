@@ -309,6 +309,10 @@ public final class DesktopWebPanel {
     typealias Item = WebPanelContent.Item
     var items: [Item] = []
     if let tab {
+      items.append(
+        Item(
+          String(localized: "Open in Browser", bundle: .module), .openOutside,
+          isEnabled: opensOutside(tab.url)))
       items.append(Item(String(localized: "Copy Address", bundle: .module), .copyAddress(tab.id)))
     }
     items.append(

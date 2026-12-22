@@ -130,6 +130,8 @@
         content.console += media.console.entries.map(\.text)
       }
 
+      // The tab in front is the one put back at the next launch: not one that asks at once.
+      browser.activate(tab.id)
       // Another project does not have the cookie.
       model.select(other.id)
       let elsewhere = desktop.workspace.open(page("one"), in: other.id, openedBy: .user)

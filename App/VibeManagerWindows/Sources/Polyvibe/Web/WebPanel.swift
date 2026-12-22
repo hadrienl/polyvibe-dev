@@ -226,7 +226,6 @@
           EmptyView()
         }
         WebAddressView(panel: panel)
-        button("↗", .openOutside, .openOutside, isEnabled: content.canOpenOutside)
         button("+", .newTab, .newTab)
         WebMenu.make("⋯", content.more, panel: panel)
       }
@@ -240,6 +239,8 @@
     ) -> some View {
       Button(sign) { panel.desktop.perform(action) }
         .disabled(!isEnabled)
+        // On one line: the address gives way, not the number of tabs.
+        .fixedSize()
         .help(DesktopWebPanel.label(label))
     }
   }
