@@ -1,0 +1,395 @@
+import Foundation
+import Testing
+import VibeApplication
+import VibeDomain
+import VibeTerminalScreen
+
+@testable import VibePresentation
+@testable import VibeTerminalReading
+
+/// A process that writes what the test says, keeps it in its history, and records what the
+/// terminal sends it.
+private actor ScriptedSession: TerminalSession {
+  nonisolated let id: TerminalID
+  private var printed: [UInt8] = []
+  private var trimmed = 0
+  private var subscribers: [UUID: AsyncStream<TerminalEvent>.Continuation] = [:]
+  private var stateReaders: [AsyncStream<TerminalEvent>.Continuation] = []
+  private(set) var written: [[UInt8]] = []
+  private(set) var sizes: [TerminalSize] = []
+
+  init(id: TerminalID) { self.id = id }
+
+  func attach() -> TerminalAttachment {
+    let (events, continuation) = AsyncStream<TerminalEvent>.makeStream()
+    let subscriber = UUID()
+    subscribers[subscriber] = continuation
+    continuation.onTermination = { _ in Task { await self.remove(subscriber) } }
+    return TerminalAttachment(
+      state: .running(processIdentifier: 7), history: history(), events: events)
+  }
+
+  func attach(_ interest: TerminalEventInterest) -> TerminalAttachment {
+    guard interest == .state else { return attach() }
+    let (events, continuation) = AsyncStream<TerminalEvent>.makeStream()
+    stateReaders.append(continuation)
+    return TerminalAttachment(
+      state: .running(processIdentifier: 7), history: history(), events: events)
+  }
+
+  private func remove(_ subscriber: UUID) { subscribers[subscriber] = nil }
+
+  func print(_ text: String) {
+    let bytes = Array(text.utf8)
+    printed += bytes
+    for continuation in subscribers.values { continuation.yield(.output(bytes)) }
+  }
+
+  /// Output its readers are only told they lost.
+  func printDropped(_ text: String) {
+    let bytes = Array(text.utf8)
+    printed += bytes
+    for continuation in subscribers.values {
+      continuation.yield(.outputDropped(byteCount: bytes.count))
+    }
+  }
+
+  func trimHistory(keepingLast count: Int) { trimmed = max(trimmed, printed.count - count) }
+
+  var sent: String { String(decoding: written.flatMap { $0 }, as: UTF8.self) }
+  /// The cursor's position, answered.
+  var cursorReports: Int { sent.components(separatedBy: "R").count - 1 }
+
+  func state() -> TerminalProcessState { .running(processIdentifier: 7) }
+  func history() -> TerminalHistorySnapshot {
+    TerminalHistorySnapshot(
+      bytes: Array(printed[trimmed...]), droppedByteCount: trimmed, startOffset: trimmed)
+  }
+  func write(_ bytes: [UInt8]) { written.append(bytes) }
+  /// As a real one, it ignores a size it already has.
+  func resize(to size: TerminalSize) {
+    if sizes.last != size { sizes.append(size) }
+  }
+  func stop(gracePeriod _: Duration) {
+    // Nothing runs.
+  }
+  func kill() {
+    // Nothing runs.
+  }
+}
+
+private actor NoSupervisor: TerminalSupervisor {
+  func start(_: TerminalSpec, for _: TerminalID) throws -> any TerminalSession {
+    throw TerminalError.spawnFailed(code: 1)
+  }
+  func session(for _: TerminalID) -> (any TerminalSession)? { nil }
+  func stop(id _: TerminalID, gracePeriod _: Duration) {
+    // Nothing was started.
+  }
+  func stopAll(gracePeriod _: Duration) {
+    // Nothing was started.
+  }
+}
+
+@MainActor
+private struct Harness {
+  let session: ScriptedSession
+  let pane: TerminalPaneModel
+  let feed: TerminalPaneFeed
+
+  static func pane(_ session: ScriptedSession, prelude: String = "") async -> TerminalPaneModel {
+    let pane = TerminalPaneModel(
+      terminalID: session.id, supervisor: NoSupervisor(), spec: nil, viewportTimeout: .zero,
+      refuseLink: {
+        // No sound in a test.
+      })
+    if !prelude.isEmpty { pane.post(prelude: Array(prelude.utf8)) }
+    await pane.adopt(session)
+    return pane
+  }
+
+  static func make(
+    prelude: String = "", history: String = "", shown: Bool = true,
+    suspensionDelay: Duration = .seconds(60), consoleErasesScreen: Bool = false
+  ) async -> Harness {
+    let session = ScriptedSession(id: TerminalID())
+    if !history.isEmpty { await session.print(history) }
+    let pane = await Self.pane(session, prelude: prelude)
+    let feed = TerminalPaneFeed(
+      pane: pane, suspensionDelay: suspensionDelay, consoleErasesScreen: consoleErasesScreen
+    ) { work in
+      Task { @MainActor in work() }
+    }
+    if shown { feed.show(in: .own) }
+    return Harness(session: session, pane: pane, feed: feed)
+  }
+
+  var text: String { TerminalText.visibleScreen(of: feed.screen.terminal) }
+
+  func waitUntil(_ condition: @MainActor () async -> Bool) async {
+    while await !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+  }
+
+  func putAway() async {
+    feed.show(in: .hidden)
+    await waitUntil { feed.isSuspended }
+  }
+}
+
+@MainActor
+@Suite("A pane's output, fed to the terminals of Windows and Linux (#504)", .timeLimit(.minutes(1)))
+struct TerminalPaneFeedTests {
+  @Test("The history then the live output reach the screen, under the prelude")
+  func feeds() async {
+    let harness = await Harness.make(prelude: "earlier\r\n", history: "one\r\n")
+    await harness.session.print("two")
+    await harness.waitUntil { harness.text.contains("two") }
+    #expect(harness.text == "earlier\none\ntwo")
+  }
+
+  @Test("What the prelude asks is answered to nobody, what the process asks is")
+  func answers() async {
+    let harness = await Harness.make(prelude: "\u{1B}[6n", history: "ab\u{1B}[6n")
+    await harness.waitUntil { await harness.session.cursorReports > 0 }
+    await harness.session.print("done")
+    await harness.waitUntil { harness.text.contains("done") }
+    #expect(await harness.session.sent == "\u{1B}[1;3R")
+    // An answer is not the user's typing (#411).
+    #expect(harness.pane.lastKeyboardInputAt == nil)
+  }
+
+  @Test("Put away, it answers questions without being fed the rest, then catches up")
+  func suspension() async {
+    let harness = await Harness.make(suspensionDelay: .zero)
+    await harness.session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+    await harness.putAway()
+
+    // More than a slice.
+    let lines = (0..<4_000).map { "\u{1B}[3\($0 % 8)mline \($0)\u{1B}[0m\r\n" }.joined()
+    #expect(lines.utf8.count > TerminalPaneFeed.sliceSize)
+    await harness.session.print(lines)
+    let fed = harness.feed.fedBytes
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(harness.feed.fedBytes == fed)
+
+    await harness.session.print("prompt> \u{1B}[6n")
+    await harness.waitUntil { await harness.session.cursorReports > 0 }
+    #expect(await harness.session.sent.hasSuffix(";9R"))
+    #expect(harness.feed.isSuspended)
+
+    await harness.session.print("end")
+    harness.feed.show(in: .own)
+    await harness.waitUntil { harness.text.contains("prompt> end") }
+    #expect(harness.text.contains("line 3999"))
+    #expect(await harness.session.cursorReports == 1)
+  }
+
+  @Test("Output lost on its way is drawn again from the history, and answered once")
+  func dropped() async {
+    let harness = await Harness.make(prelude: "above\r\n")
+    await harness.session.print("kept\u{1B}[6n\r\n")
+    await harness.waitUntil { await harness.session.cursorReports == 1 }
+    await harness.session.printDropped("lost\r\n")
+    await harness.session.print("after")
+    await harness.waitUntil { harness.text.contains("after") }
+    #expect(harness.text == "above\nkept\nlost\nafter")
+    #expect(await harness.session.cursorReports == 1)
+  }
+
+  @Test("A history that let go of output the screen missed starts the screen over")
+  func trimmed() async {
+    let harness = await Harness.make(suspensionDelay: .zero)
+    await harness.session.print("old\r\n")
+    await harness.waitUntil { harness.text.contains("old") }
+    await harness.putAway()
+    await harness.session.print("missed for good\r\nrecent")
+    await harness.session.trimHistory(keepingLast: 6)
+    harness.feed.show(in: .own)
+    await harness.waitUntil { harness.text.contains("recent") }
+    #expect(harness.text == "recent")
+  }
+
+  @Test("Shown and put away while it is drawn again, the screen ends whole")
+  func interruptedRepaint() async {
+    let harness = await Harness.make(prelude: "above\r\n", suspensionDelay: .zero)
+    await harness.session.print("kept\r\n")
+    await harness.waitUntil { harness.text.contains("kept") }
+    for round in 0..<5 {
+      await harness.session.printDropped("lost \(round)\r\n")
+      await harness.putAway()
+      harness.feed.show(in: .own)
+    }
+    await harness.session.print("end")
+    await harness.waitUntil { harness.text.contains("end") }
+    #expect(
+      harness.text
+        == (["above", "kept"] + (0..<5).map { "lost \($0)" } + ["end"]).joined(separator: "\n"))
+  }
+
+  @Test("A shell started again shows under what the tab showed, once")
+  func relaunch() async {
+    let harness = await Harness.make(history: "before\r\n")
+    await harness.waitUntil { harness.text.contains("before") }
+    let next = ScriptedSession(id: harness.pane.terminalID)
+    await next.print("again")
+    harness.pane.post(prelude: Array("before\r\n-- restarted --\r\n".utf8))
+    await harness.pane.adopt(next)
+    await harness.waitUntil { harness.text.contains("again") }
+    #expect(harness.text == "before\n-- restarted --\nagain")
+  }
+
+  @Test("An agent's new pane goes on under what the last one wrote, its unread end included")
+  func anotherPane() async {
+    let harness = await Harness.make(suspensionDelay: .zero)
+    await harness.session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+    await harness.putAway()
+    await harness.session.print("its error\u{1B}[c\r\n")
+    let next = ScriptedSession(id: harness.pane.terminalID)
+    await next.print("next")
+    let pane = await Harness.pane(next)
+    harness.feed.adopt(pane)
+    await harness.waitUntil { harness.text.contains("next") }
+    #expect(harness.text == "first\nits error\nnext")
+    #expect(await next.sent.isEmpty)
+  }
+
+  @Test("Keys and sizes reach the process in order, and only the user's keys count as typing")
+  func input() async {
+    let harness = await Harness.make()
+    harness.feed.resize(columns: 100, rows: 30)
+    harness.feed.screen.insert(text: "ls")
+    harness.feed.screen.insert(text: "\r")
+    await harness.waitUntil { await harness.session.written.count == 2 }
+    #expect(await harness.session.sent == "ls\r")
+    #expect(await harness.session.sizes.last == TerminalSize(columns: 100, rows: 30))
+    #expect(harness.pane.viewportSize == TerminalSize(columns: 100, rows: 30))
+    #expect(harness.pane.hasReceivedInput)
+    #expect(harness.pane.lastKeyboardInputAt != nil)
+  }
+
+  @Test("A panel's block sizes the process while it is shown, then gives its size back (#219)")
+  func mirror() async {
+    let harness = await Harness.make()
+    harness.feed.resize(columns: 100, rows: 30)
+    harness.feed.focusChanged(true)
+    #expect(harness.pane.hasKeyboardFocus)
+    harness.feed.show(in: .mirror)
+    #expect(!harness.pane.hasKeyboardFocus)
+    var escapes = 0
+    var shown = ""
+    harness.feed.onEscape = { escapes += 1 }
+    harness.feed.onScreen = { shown = $0 }
+    harness.feed.resize(columns: 80, rows: 12)
+    harness.feed.focusChanged(true)
+    harness.feed.escapeTyped()
+    #expect(!harness.pane.hasKeyboardFocus)
+    #expect(escapes == 1)
+    #expect(harness.pane.viewportSize == TerminalSize(columns: 100, rows: 30))
+    await harness.session.print("1. Yes")
+    await harness.waitUntil { shown.contains("1. Yes") }
+    harness.feed.show(in: .hidden)
+    await harness.waitUntil { await harness.session.sizes.count == 3 }
+    #expect(
+      await harness.session.sizes == [
+        TerminalSize(columns: 100, rows: 30), TerminalSize(columns: 80, rows: 12),
+        TerminalSize(columns: 100, rows: 30),
+      ])
+    #expect(harness.feed.screen.terminal.cols == 100)
+  }
+
+  @Test("An agent only shown in a block has its first size again once the block is closed")
+  func mirrorOnly() async {
+    let harness = await Harness.make(shown: false)
+    let first = TerminalSize(
+      columns: harness.feed.screen.terminal.cols, rows: harness.feed.screen.terminal.rows)
+    harness.feed.show(in: .mirror)
+    harness.feed.resize(columns: 70, rows: 9)
+    harness.feed.show(in: .hidden)
+    await harness.waitUntil { await harness.session.sizes.count == 2 }
+    #expect(await harness.session.sizes == [TerminalSize(columns: 70, rows: 9), first])
+  }
+
+  @Test("A question answered once is not answered to the feed that replays it")
+  func answeredOnce() async {
+    let harness = await Harness.make(history: "\u{1B}[6n")
+    await harness.waitUntil { await harness.session.cursorReports == 1 }
+    harness.feed.close()
+    let next = TerminalPaneFeed(pane: harness.pane, suspensionDelay: .seconds(60)) { work in
+      Task { @MainActor in work() }
+    }
+    next.show(in: .own)
+    await harness.session.print("back\u{1B}[6n")
+    await harness.waitUntil { await harness.session.cursorReports > 1 }
+    try? await Task.sleep(for: .milliseconds(20))
+    #expect(await harness.session.cursorReports == 2)
+  }
+
+  @Test("The keyboard asked for before the terminal is shown is given when it is, once")
+  func focusRequests() async {
+    let harness = await Harness.make(shown: false)
+    var taken = 0
+    harness.feed.takeKeyboard = { taken += 1 }
+    harness.pane.requestFocus()
+    try? await Task.sleep(for: .milliseconds(20))
+    #expect(taken == 0)
+    harness.feed.show(in: .own)
+    #expect(taken == 1)
+    harness.feed.show(in: .hidden)
+    harness.feed.show(in: .own)
+    #expect(taken == 1)
+    harness.pane.requestFocus()
+    await harness.waitUntil { taken == 2 }
+  }
+
+  @Test("A plain click opens a page, and nothing else; the folder a shell names is told")
+  func links() async {
+    let harness = await Harness.make()
+    var opened: [String] = []
+    var folders: [String] = []
+    harness.pane.onOpenLink = { url, gesture in opened.append("\(url) \(gesture)") }
+    harness.pane.onReportedDirectory = { folders.append($0) }
+    #expect(harness.feed.openLink("https://example.com", atOnce: false, alternate: false))
+    #expect(harness.feed.openLink("other://thing", atOnce: false, alternate: false))
+    #expect(opened.count == 1)
+    await harness.session.print("\u{1B}]7;file:///tmp/project\u{07}")
+    await harness.waitUntil { !folders.isEmpty }
+    #expect(folders == ["/tmp/project"])
+  }
+
+  // The Mac's sequence is left as it was (#504).
+  #if !os(macOS)
+    @Test(
+      "A shell put back starts under the history it had, whatever that left the screen in",
+      arguments: ["", "\u{1B}[2;3r\u{1B}[4;3H", "\u{1B}[?1049h\u{1B}[Hvim"])
+    func restoredHistory(leftIn state: String) {
+      let screen = TerminalScreen(columns: 60, rows: 10, scrollback: 100)
+      screen.feed(Array("first\r\nsecond\r\nthird\r\n$ ".utf8)[...])
+      screen.feed(Array(state.utf8)[...])
+      let notice = DrawerRestoration.notice(
+        scrollback: [], resumption: .resumed, at: .now, fallback: nil)
+      screen.feed((DrawerRestoration.softReset + notice)[...])
+      screen.feed(Array("new".utf8)[...])
+      let lines = TerminalText.visibleScreen(of: screen.terminal)
+        .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+      #expect(Array(lines.prefix(4)) == ["first", "second", "third", "$"])
+      #expect(lines.last == "new")
+    }
+
+    @Test("What was shown above a Windows console, which erases the screen as it starts, is kept")
+    func consoleErasesScreen() async {
+      let start = "\u{1B}[?25l\u{1B}[2J\u{1B}[m\u{1B}[H"
+      let reset = String(decoding: DrawerRestoration.softReset, as: UTF8.self)
+      let harness = await Harness.make(
+        prelude: start + "first\r\nold" + reset + "\r\nresumed\r\n" + start + "second" + reset
+          + "\r\nresumed again\r\n",
+        history: start + "new", consoleErasesScreen: true)
+      await harness.waitUntil { harness.text == "new" }
+      let kept: Data = harness.feed.screen.terminal.getBufferAsData()
+      let lines = String(decoding: kept, as: UTF8.self).split(separator: "\n")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+      #expect(lines == ["first", "old", "resumed", "second", "resumed again", "new"])
+    }
+  #endif
+}

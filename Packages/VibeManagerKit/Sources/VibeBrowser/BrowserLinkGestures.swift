@@ -2,51 +2,35 @@ import AppKit
 import VibeApplication
 import WebKit
 
-/// How the user opens a link of a page in a new tab (#186): ⌘-click and the middle button in front
-/// — the list of tabs would hide one opened behind (#536) — ⇧⌘-click in the background. What an
-/// agent does is never read this way.
-enum BrowserLinkGesture {
-  enum Decision: Equatable {
-    case sameTab
-    case newTab(activate: Bool)
-  }
-
-  enum Button: Equatable {
-    case primary
-    case middle
-    case other
-
-    /// `WKNavigationAction.buttonNumber` is a mask, not an index: 1 the left button, 2 the right,
-    /// 4 the middle (`WebEventFactory::toNSButtonNumber`).
-    init(webKitButtonNumber number: Int) {
-      switch number {
-      case 1 << 0: self = .primary
-      case 1 << 2: self = .middle
-      default: self = .other
-      }
-    }
-  }
-
+extension BrowserLinkGesture {
   static func decide(
     modifiers: NSEvent.ModifierFlags, button: Button, isLink: Bool, isAgentDriven: Bool
   ) -> Decision {
-    guard isLink, !isAgentDriven else { return .sameTab }
-    if button == .middle { return .newTab(activate: true) }
-    guard modifiers.contains(.command) else { return .sameTab }
-    return .newTab(activate: !modifiers.contains(.shift))
-  }
-
-  /// An address of this Mac opens from a page of this Mac only: from a site, WebKit refuses to
-  /// follow a link to a file, and a new tab must not be the way around it.
-  static func mayOpen(_ target: URL, from page: URL?) -> Bool {
-    !target.isFileURL || page?.isFileURL == true
-  }
-
-  @MainActor
-  static func decide(_ action: WKNavigationAction, isAgentDriven: Bool) -> Decision {
     decide(
-      modifiers: action.modifierFlags, button: Button(webKitButtonNumber: action.buttonNumber),
-      isLink: action.navigationType == .linkActivated, isAgentDriven: isAgentDriven)
+      modifiers: Modifiers(modifiers), button: button, isLink: isLink,
+      isAgentDriven: isAgentDriven)
+  }
+}
+
+extension BrowserLinkGesture.Modifiers {
+  init(_ flags: NSEvent.ModifierFlags) {
+    self = []
+    if flags.contains(.command) { insert(.command) }
+    if flags.contains(.shift) { insert(.shift) }
+    if flags.contains(.option) { insert(.option) }
+    if flags.contains(.control) { insert(.control) }
+  }
+}
+
+extension BrowserLinkGesture.Button {
+  /// `WKNavigationAction.buttonNumber` is a mask, not an index: 1 the left button, 2 the right,
+  /// 4 the middle (`WebEventFactory::toNSButtonNumber`).
+  init(webKitButtonNumber number: Int) {
+    switch number {
+    case 1 << 0: self = .primary
+    case 1 << 2: self = .middle
+    default: self = .other
+    }
   }
 }
 

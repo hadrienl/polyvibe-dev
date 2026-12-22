@@ -63,17 +63,19 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   public static let dialogs = DesktopSurfaces(rawValue: 1 << 6)
   public static let settings = DesktopSurfaces(rawValue: 1 << 7)
   public static let usage = DesktopSurfaces(rawValue: 1 << 8)
+  /// The agent's own terminal in place of its conversation (#504).
+  public static let agentTerminal = DesktopSurfaces(rawValue: 1 << 9)
 
   /// The new session's draft (#497).
-  public static let newSession = DesktopSurfaces(rawValue: 1 << 9)
+  public static let newSession = DesktopSurfaces(rawValue: 1 << 10)
   /// Open Quickly (#497).
-  public static let quickOpen = DesktopSurfaces(rawValue: 1 << 10)
+  public static let quickOpen = DesktopSurfaces(rawValue: 1 << 11)
   /// The palette of the agents' requests (#497).
-  public static let requests = DesktopSurfaces(rawValue: 1 << 11)
+  public static let requests = DesktopSurfaces(rawValue: 1 << 12)
   /// The switch of agent (#497).
-  public static let agentSwitch = DesktopSurfaces(rawValue: 1 << 12)
+  public static let agentSwitch = DesktopSurfaces(rawValue: 1 << 13)
 
-  public static let all = DesktopSurfaces(rawValue: (1 << 13) - 1)
+  public static let all = DesktopSurfaces(rawValue: (1 << 14) - 1)
 }
 
 /// The Mac's menu bar (`VibeManagerApp`'s commands) on Windows and Linux (#493): the same commands,
@@ -177,17 +179,20 @@ public final class DesktopMenus {
     ]
   }
 
+  /// What has tabs: a command on them is there as soon as one of the two is (#504).
+  private static let tabs: DesktopSurfaces = [.sideTerminals, .webView]
+
   /// The Mac's ⌘W: the side terminal or the web tab in front, never the window (Alt+F4 does).
   private var innerClose: DesktopMenuItem? {
     let target = model.innerCloseTarget
+    // The same wherever the keyboard is, unlike the Mac's: opening the menu takes the keyboard from
+    // the terminal, and another title would build the menu again under the pointer (#504).
     let title =
-      switch target {
-      case .drawerTerminal: String(localized: "Close Terminal", bundle: .module)
-      case .webTab: String(localized: "Close Tab", bundle: .module)
-      case nil: String(localized: "Close", bundle: .module)
-      }
+      surfaces.contains(.webView)
+      ? String(localized: "Close", bundle: .module)
+      : String(localized: "Close Terminal", bundle: .module)
     return button(
-      "close", title, .command("w"), needs: [.sideTerminals, .webView], enabled: target != nil
+      "close", title, .command("w"), needsOneOf: Self.tabs, enabled: target != nil
     ) { [model] in model.closeInnerElement() }
   }
 
@@ -235,7 +240,7 @@ public final class DesktopMenus {
         model.selectedSession.map { model.presentation(of: $0) } == .conversation
           ? String(localized: "Show Terminal", bundle: .module)
           : String(localized: "Show Conversation", bundle: .module),
-        .option("t"), needs: .session, enabled: model.canTogglePresentation
+        .option("t"), needs: .agentTerminal, enabled: model.canTogglePresentation
       ) { [model] in model.togglePresentation() },
       button(
         "toggle-side-terminals",
@@ -369,7 +374,7 @@ public final class DesktopMenus {
       ) { [model] in model.showArchivedSessions() },
       button(
         "focus-session", String(localized: "Focus Session", bundle: .module), .option("2"),
-        needs: .session, enabled: model.isSessionOnScreen
+        needs: .agentTerminal, enabled: model.isSessionOnScreen
       ) { [model] in _ = model.focusSession() },
       button(
         "focus-web-view", String(localized: "Focus Web View", bundle: .module), .option("4"),
@@ -569,8 +574,23 @@ public final class DesktopMenus {
 
   // MARK: - Web
 
-  /// The web view's tab, its history and its address come with the web view itself (#506): until
-  /// then the menu is not shown, and its items read only what the model knows.
+  /// The shortcuts a page leaves to the application while it has the keyboard (#506), as a browser
+  /// names their keys: the web view hears them itself, the window does not. On Windows the page's
+  /// process has the keyboard, and the window's own shortcuts are heard from it too.
+  public static let webShortcuts: [String: String] = {
+    var shortcuts = [
+      "F5": "reload-page", "Alt+ArrowLeft": "back", "Alt+ArrowRight": "forward",
+      "Ctrl+Tab": "show-next-tab", "Ctrl+Shift+Tab": "show-previous-tab",
+    ]
+    #if os(Windows)
+      shortcuts["Ctrl+T"] = "new-tab"
+      shortcuts["Ctrl+W"] = "close"
+      shortcuts["Ctrl+L"] = "open-location"
+    #endif
+    return shortcuts
+  }()
+
+  /// The web view's tab, its history and its address (#506).
   private var web: [DesktopMenuItem?] {
     let available = model.isWebViewAvailable
     return [
@@ -607,7 +627,7 @@ public final class DesktopMenus {
       separator,
       button(
         "show-next-tab", String(localized: "Show Next Tab", bundle: .module),
-        DesktopShortcut(.tab, .control).inWebView, needs: [.webView, .sideTerminals]
+        DesktopShortcut(.tab, .control).inWebView, needsOneOf: Self.tabs
       ) { [model] in
         if model.movesThroughDrawerTabs {
           model.selectNextDrawerTerminal()
@@ -617,7 +637,7 @@ public final class DesktopMenus {
       },
       button(
         "show-previous-tab", String(localized: "Show Previous Tab", bundle: .module),
-        DesktopShortcut(.tab, [.control, .shift]).inWebView, needs: [.webView, .sideTerminals]
+        DesktopShortcut(.tab, [.control, .shift]).inWebView, needsOneOf: Self.tabs
       ) { [model] in
         if model.movesThroughDrawerTabs {
           model.selectPreviousDrawerTerminal()
@@ -628,8 +648,8 @@ public final class DesktopMenus {
       separator,
       button(
         "open-page-in-browser", String(localized: "Open Page in Browser", bundle: .module),
-        needs: .webView, enabled: false
-      ) {},
+        needs: .webView, enabled: model.canOpenWebTabOutside
+      ) { [model] in model.openWebTabOutside() },
     ]
   }
 
@@ -675,10 +695,11 @@ public final class DesktopMenus {
 
   private func button(
     _ id: String, _ title: String, _ shortcut: DesktopShortcut? = nil,
-    needs: DesktopSurfaces = [], enabled: Bool = true,
+    needs: DesktopSurfaces = [], needsOneOf choices: DesktopSurfaces = [], enabled: Bool = true,
     action: @escaping @MainActor () -> Void
   ) -> DesktopMenuItem? {
-    guard surfaces.isSuperset(of: needs) else { return nil }
+    guard surfaces.isSuperset(of: needs), choices.isEmpty || !surfaces.isDisjoint(with: choices)
+    else { return nil }
     if enabled { actions[id] = action }
     return DesktopMenuItem(
       id: id, title: title, kind: .action, shortcut: shortcut, isEnabled: enabled)

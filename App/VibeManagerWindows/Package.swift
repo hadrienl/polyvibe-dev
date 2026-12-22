@@ -47,6 +47,10 @@ let package = Package(
         .product(
           name: "VibeTerminalScreen", package: "VibeManagerKit",
           condition: .when(platforms: [.linux, .windows])),
+        // The drawer's terminals, fed by their panes (#504).
+        .product(
+          name: "VibeTerminalReading", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
         .product(
           name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.linux, .windows])),
         // The application itself (#493): its models, composed as the Mac composes them.
@@ -61,6 +65,10 @@ let package = Package(
           condition: .when(platforms: [.linux, .windows])),
         .product(
           name: "VibeDomain", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
+        // The web view's tabs, drawn by WebView2 and WebKitGTK (#506).
+        .product(
+          name: "VibeBrowser", package: "VibeManagerKit",
           condition: .when(platforms: [.linux, .windows])),
         // The conversation written as text, for the native text views (#495).
         .product(
@@ -101,6 +109,8 @@ let package = Package(
         linkerSettings: [.linkedLibrary("X11")]),
       // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
+      // The web view (#506): WebKitGTK, opened when it is wanted rather than linked.
+      .target(name: "CWebKitGtk", dependencies: ["CPolyvibeGtk"]),
       .target(
         name: "CThemeImages", dependencies: ["CPolyvibeGtk"],
         linkerSettings: [.linkedLibrary("fontconfig"), .linkedLibrary("pangoft2-1.0")]),
@@ -109,6 +119,7 @@ let package = Package(
       target.dependencies.append("CTerminalAccessible")
       target.dependencies.append("CConversationText")
       target.dependencies.append("CSidebarGtk")
+      target.dependencies.append("CWebKitGtk")
       target.dependencies.append("CThemeImages")
     }
   #endif

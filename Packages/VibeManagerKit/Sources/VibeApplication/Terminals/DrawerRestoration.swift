@@ -48,8 +48,18 @@ public enum DrawerRestoration {
   /// alternate screen of an editor that was open, a hidden cursor, a scrolling region, attributes,
   /// bracketed paste and application cursor keys. A history is cut wherever its buffer was
   /// trimmed, so it may well end in the middle of any of them.
-  public static let softReset: [UInt8] = Array(
-    "\u{1B}[?1049l\u{1B}[r\u{1B}[0m\u{1B}[?25h\u{1B}[?2004l\u{1B}[?1l".utf8)
+  ///
+  /// Leaving the alternate screen puts the cursor back where it was last saved, and undoing the
+  /// scrolling region puts it at the top: the line that follows would be written over the history.
+  /// Windows and Linux save the cursor before each (#504); the Mac is left as it was.
+  public static let softReset: [UInt8] = {
+    #if os(macOS)
+      let screen = "\u{1B}[?1049l\u{1B}[r"
+    #else
+      let screen = "\u{1B}7\u{1B}[?1049l\u{1B}7\u{1B}[r\u{1B}8"
+    #endif
+    return Array((screen + "\u{1B}[0m\u{1B}[?25h\u{1B}[?2004l\u{1B}[?1l").utf8)
+  }()
 
   /// What is written into the terminal before the new shell's first byte: the history, the reset,
   /// the dated separator and, when the folder changed, why.

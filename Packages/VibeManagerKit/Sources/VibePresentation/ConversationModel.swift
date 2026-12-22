@@ -2071,7 +2071,8 @@ public final class ConversationModel {
     hasPendingFocusRequest = true
   }
 
-  package func takePendingFocusRequest() -> Bool {
+  /// Whether the composer was asked to take the keyboard and has not yet: said once.
+  public func takePendingFocusRequest() -> Bool {
     defer { hasPendingFocusRequest = false }
     return hasPendingFocusRequest
   }

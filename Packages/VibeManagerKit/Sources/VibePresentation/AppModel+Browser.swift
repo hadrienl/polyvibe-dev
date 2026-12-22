@@ -149,6 +149,16 @@ extension AppModel {
     selectedSessionBrowser?.activeTabDriving
   }
 
+  /// Open Page in Browser: the page in front, in the default browser.
+  public func openWebTabOutside() {
+    if let tab = activeTabDriving { openOutside(tab.url) }
+  }
+
+  /// Not a file of this computer: outside the Mac, no system opens one in the browser by name.
+  public var canOpenWebTabOutside: Bool {
+    activeTabDriving.map { opensOutside($0.url) && !$0.url.isFileURL } ?? false
+  }
+
   public func reloadWebTab() {
     activeTabDriving?.reload(ignoringCache: false)
   }
@@ -231,6 +241,12 @@ extension AppModel {
     if text.hasPrefix("/") || text.hasPrefix("~") {
       return URL(fileURLWithPath: (text as NSString).expandingTildeInPath)
     }
+    #if os(Windows)
+      // `C:\folder\page.html`, or a share: a path, not a host and its port.
+      if text.range(of: #"^([A-Za-z]:[\\/]|\\\\)"#, options: .regularExpression) != nil {
+        return URL(fileURLWithPath: text)
+      }
+    #endif
     if text.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) != nil
       || text.hasPrefix("about:")
     {
@@ -310,7 +326,9 @@ extension AppModel {
 
   /// Reads the session's branch and forge again, and the ticket they give.
   func refreshTicket(of id: SessionID) {
-    guard let browser = webBrowsing, let session = sessions.first(where: { $0.id == id }) else { return }
+    guard let browser = webBrowsing, let session = sessions.first(where: { $0.id == id }) else {
+      return
+    }
     let stored = session.ticket
     browser.updateTicket(
       stored: stored, branch: ticketContexts[id]?.branch,

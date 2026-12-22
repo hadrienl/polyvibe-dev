@@ -53,7 +53,10 @@
           Button(file.lastPathComponent + " ×") { model.removeAttachment(file) }
         }
         TextEditor(text: screen.draft(of: model))
-          .inspect(.onCreate) { ComposerInput.connect($0, screen: screen) }
+          .inspect(.onCreate) {
+            ComposerInput.connect($0, screen: screen)
+            screen.composerFocus.connect($0)
+          }
           .frame(height: 96)
           .disabled(!snapshot.editable)
         HStack {

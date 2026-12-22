@@ -40,7 +40,8 @@
           CreationStage(shell.creation) {
             ShellDetail(
               session: shell.selectedSession, conversation: shell.conversation,
-              themes: shell.themePair, inspector: shell.inspector)
+              themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
+              web: shell.web)
           }
         }
       }
@@ -62,15 +63,20 @@
     @State var themes: ModelMirror<DesktopConversationThemes>
     let conversation: ConversationScreen
     let inspector: InspectorScreen
+    let terminals: TerminalsScreen
+    let web: WebPanel?
 
     init(
       session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
-      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen
+      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen,
+      terminals: TerminalsScreen, web: WebPanel?
     ) {
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
       self.inspector = inspector
+      self.terminals = terminals
+      self.web = web
     }
 
     var body: some View {
@@ -94,15 +100,21 @@
           NotesButton(screen: inspector)
         }
         .padding(16)
-        ConversationContent(screen: conversation, themes: themes.value)
-        if let selected = session.value, let model = conversation.reader.model,
-          model.sessionID == selected.id
-        {
-          if let snapshot = selected.composer {
-            DesktopComposer(model: model, snapshot: snapshot, screen: conversation)
+        SessionArea(
+          screen: terminals, conversation: conversation, themes: themes.value, web: web
+        ) {
+          if let selected = session.value, let model = conversation.reader.model,
+            model.sessionID == selected.id
+          {
+            if let snapshot = selected.composer {
+              DesktopComposer(model: model, snapshot: snapshot, screen: conversation)
+            }
           }
         }
-        InspectorBar(screen: inspector)
+        HStack(spacing: 0) {
+          InspectorBar(screen: inspector)
+          TerminalsButtons(screen: terminals).padding(8)
+        }
       }
     }
   }

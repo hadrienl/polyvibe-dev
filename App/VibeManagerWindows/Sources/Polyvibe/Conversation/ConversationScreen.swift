@@ -30,6 +30,7 @@
     let reader = ConversationReader()
     /// What is typed in the composer.
     let composer = FieldText()
+    let composerFocus = ComposerFocus()
     private var shownID: SessionID?
     private var hasShown = false
 
@@ -97,52 +98,4 @@
       dark = resolved(true)
     }
   }
-
-  #if os(Linux)
-    /// The conversation's text view in SwiftCrossUI's layout, as large as the detail.
-    struct ConversationContent: GtkWidgetRepresentable {
-      let screen: ConversationScreen
-      let themes: DesktopConversationThemes
-
-      func makeGtkWidget(context: Context) -> Gtk.ScrolledWindow {
-        screen.native.applyTheme(
-          context.environment.colorScheme == .dark ? themes.dark : themes.light)
-        return screen.native.scrolled
-      }
-
-      func updateGtkWidget(_: Gtk.ScrolledWindow, context: Context) {
-        screen.native.applyTheme(
-          context.environment.colorScheme == .dark ? themes.dark : themes.light)
-      }
-
-      func sizeThatFits(
-        _ proposal: ProposedViewSize, gtkWidget _: Gtk.ScrolledWindow, context _: Context
-      ) -> ViewSize {
-        ViewSize(proposal.width ?? 640, proposal.height ?? 400)
-      }
-    }
-  #else
-    /// The conversation's text view in SwiftCrossUI's layout, as large as the detail.
-    struct ConversationContent: WinUIElementRepresentable {
-      let screen: ConversationScreen
-      let themes: DesktopConversationThemes
-
-      func makeWinUIElement(context: Context) -> WinUI.Grid {
-        screen.native.applyTheme(
-          context.environment.colorScheme == .dark ? themes.dark : themes.light)
-        return screen.native.page
-      }
-
-      func updateWinUIElement(_: WinUI.Grid, context: Context) {
-        screen.native.applyTheme(
-          context.environment.colorScheme == .dark ? themes.dark : themes.light)
-      }
-
-      func sizeThatFits(
-        _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
-      ) -> ViewSize {
-        ViewSize(proposal.width ?? 640, proposal.height ?? 400)
-      }
-    }
-  #endif
 #endif
