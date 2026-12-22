@@ -9,64 +9,70 @@ concurrency:
 jobs:
   linux:
     if: contains(github.event.head_commit.message, '[package]')
+    name: VibeDesktopSpeechTests
     runs-on: ubuntu-24.04
     container:
       image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
-      options: --init
-    timeout-minutes: 45
+      options: --init --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config
-      - working-directory: Packages/VibeManagerKit
-        run: |
-          swift package resolve --force-resolved-versions
-          swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: System packages
+        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config pulseaudio pulseaudio-utils
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
       - run: |
           bin_path="$(swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
           python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
-      - working-directory: Packages/VibeManagerKit
+      - name: Test
+        working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDesktopSpeechTests|VibeDesktopCompositionTests|VibeConversationDocumentTests'
-      - working-directory: Packages/VibeManagerKit
-        if: ${{ !cancelled() }}
-        run: |
-          export VIBE_SPEECH_MODELS=/tmp/models
-          for variant in small large; do
-            VIBE_SPEECH_VARIANT=$variant VIBE_SPEECH_PHASE=download swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
-            https_proxy=http://127.0.0.1:9 VIBE_SPEECH_VARIANT=$variant VIBE_SPEECH_PHASE=offline swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests || true
-          done
+      - if: ${{ !cancelled() }}
+        name: Dictation, offline once its model is downloaded
+        working-directory: Packages/VibeManagerKit
+        run: ../../Scripts/ci/speech-model-linux.sh
+      - if: ${{ !cancelled() }}
+        working-directory: Packages/VibeManagerKit
+        run: ../../Scripts/ci/speech-model-linux.sh large
   windows:
     if: contains(github.event.head_commit.message, '[package]')
+    name: VibeDesktopSpeechTests
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
         with:
           swift-version: swift-6.4.2-release
           swift-build: 6.4.2-RELEASE
-      - working-directory: Packages/VibeManagerKit
-        run: |
-          swift package resolve --force-resolved-versions
-          swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      # The same known mismatch of Clang and the STL as above (#484).
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
       - run: |
           $binPath = swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path
           python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources $binPath
-          Get-ChildItem $binPath -Filter *PackageTests* | Select-Object Name, Length
-      - working-directory: Packages/VibeManagerKit
+      - name: Test
+        working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDesktopSpeechTests|VibeDesktopCompositionTests|VibeConversationDocumentTests'
-      - working-directory: Packages/VibeManagerKit
-        if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() }}
+        name: Dictation, offline once its model is downloaded
+        working-directory: Packages/VibeManagerKit
         run: |
-          $env:VIBE_SPEECH_MODELS = Join-Path $env:RUNNER_TEMP models
-          foreach ($variant in 'small', 'large') {
-            $env:VIBE_SPEECH_VARIANT = $variant
-            $env:VIBE_SPEECH_PHASE = 'download'; $env:HTTPS_PROXY = ''
-            swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
-            $env:VIBE_SPEECH_PHASE = 'offline'; $env:HTTPS_PROXY = 'http://127.0.0.1:9'
-            swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
-          }
-          exit 0
+          $binPath = swift build --force-resolved-versions --build-system native --show-bin-path
+          ../../Scripts/ci/speech-model-windows.ps1 -BinPath $binPath
+      - if: ${{ !cancelled() }}
+        working-directory: Packages/VibeManagerKit
+        run: |
+          $binPath = swift build --force-resolved-versions --build-system native --show-bin-path
+          ../../Scripts/ci/speech-model-windows.ps1 -BinPath $binPath -Variant large
   app-windows:
     if: contains(github.event.head_commit.message, '[app]')
     name: Windows (WinUI 3)
