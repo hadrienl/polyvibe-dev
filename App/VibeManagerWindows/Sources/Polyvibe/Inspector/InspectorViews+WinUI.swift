@@ -237,8 +237,10 @@
       let moveButton = WinUI.Button()
       let moveTitle = isDetached ? NotesPane.attachTitle : NotesPane.detachTitle
       // Segoe Fluent Icons' and Segoe MDL2 Assets' BackToWindow and OpenInNewWindow.
-      let icon = WinUI.FontIcon()
-      icon.glyph = isDetached ? "\u{E73F}" : "\u{E8A7}"
+      // swift-winui projects no `FontIcon`: their characters, in a text block.
+      let icon = WinUI.TextBlock()
+      icon.fontFamily = WinUI.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")
+      icon.text = isDetached ? "\u{E73F}" : "\u{E8A7}"
       icon.fontSize = 14
       moveButton.content = icon
       ToolTipService.setToolTip(moveButton, moveTitle)
