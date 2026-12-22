@@ -166,9 +166,11 @@ extension AppModel {
   /// Names a group, or gives it back its folder's name with an empty one. Neither the folder nor
   /// the sessions change: the name lives apart, under the folder's path.
   public func rename(_ group: SessionGroup, to name: String) async {
-    guard let folder = group.id else { return }
+    guard let folder = group.id.map(currentFolder) else { return }
     do {
       folderLabels = try await folderLabelStore.setLabel(FolderLabel.normalized(name), for: folder)
+      // The disk may have answered while the name was written.
+      await moveFolderLabels()
     } catch {
       folderLabelFailure =
         (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -207,7 +209,41 @@ extension AppModel {
     folderResolutionTask = Task { [weak self] in
       let resolution = await SessionFolderResolution.resolve(paths)
       guard !Task.isCancelled, let self, resolution != self.folderResolution else { return }
-      self.folderResolution = resolution
+      await self.adopt(resolution)
+    }
+  }
+
+  /// The disk has said where the folders are: a group the user folded or named under its path as
+  /// written, before the answer, keeps its fold and its name under the folder's real one.
+  func adopt(_ resolution: SessionFolderResolution) async {
+    folderResolution = resolution
+    for folder in layout.collapsedFolders where currentFolder(folder) != folder {
+      layout.setCollapsed(false, folders: [folder])
+      layout.setCollapsed(true, folders: [currentFolder(folder)])
+    }
+    await moveFolderLabels()
+  }
+
+  /// The key a group is filed under now, given the one it had before the disk was asked. Only a
+  /// path as written is brought to its folder: a key in use is left alone.
+  func currentFolder(_ folder: SessionFolderKey) -> SessionFolderKey {
+    guard !folderResolution.keys.values.contains(folder) else { return folder }
+    return folderResolution.keys.first { .provisional($0.key) == folder }?.value ?? folder
+  }
+
+  private func moveFolderLabels() async {
+    for (folder, name) in folderLabels {
+      let current = currentFolder(folder)
+      guard current != folder else { continue }
+      do {
+        if folderLabels[current] == nil {
+          folderLabels = try await folderLabelStore.setLabel(name, for: current)
+        }
+        folderLabels = try await folderLabelStore.setLabel(nil, for: folder)
+      } catch {
+        // Still in the document under its old path: moved at the next launch.
+        diagnostics.record(.store, .error, "folders.notMoved")
+      }
     }
   }
 }

@@ -2,9 +2,9 @@ import Foundation
 import Testing
 import VibeApplication
 import VibeDomain
-import VibePresentation
 
 @testable import VibeDesktopComposition
+@testable import VibePresentation
 
 /// The sidebar of Windows and Linux (#494), read from the application composed for real: sessions
 /// a Mac wrote, copied into several columns and folders.
@@ -169,6 +169,43 @@ struct SidebarPresentationTests {
     #expect(await sidebar.commitRename("Le dossier") == nil)
     #expect(sidebar.rename == nil)
     #expect(await eventually { model.groups.contains { $0.title == "Le dossier" } })
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test(
+    "A group renamed or folded while the disk is asked for its folder keeps its name and its fold",
+    .timeLimit(.minutes(2)))
+  func groupRenamedDuringResolution() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 6)
+    defer { cleanUp() }
+    let model = environment.appModel
+    sidebar.perform(.toggleGrouping, on: [])
+    // As at launch, before the disk has answered.
+    await model.folderResolutionTask?.value
+    model.folderResolution = SessionFolderResolution()
+    let headers = sidebar.lines.filter { !$0.isSelectable }.map(\.id)
+    try #require(headers.count == 3)
+    let paths = Set(model.sessions.compactMap(SessionFolderKey.primaryPath(of:)))
+    let resolved = SessionFolderResolution(
+      keys: Dictionary(
+        uniqueKeysWithValues: paths.map { path in
+          (path, SessionFolderKey(path: "/real" + SessionFolderKey.lexical(path).path))
+        }))
+
+    // Named before the answer; the second one's field is open when it comes.
+    sidebar.perform(.renameGroup, on: [headers[0]])
+    #expect(await sidebar.commitRename("Avant") == nil)
+    sidebar.activate(headers[2])
+    sidebar.perform(.renameGroup, on: [headers[1]])
+    await model.adopt(resolved)
+    #expect(sidebar.rename != nil, "The field stays open.")
+    #expect(await sidebar.commitRename("Pendant") == nil)
+    #expect(sidebar.rename == nil)
+
+    #expect(model.groups.map(\.title).prefix(2) == ["Avant", "Pendant"])
+    #expect(model.groups.map { model.isExpanded($0) } == [true, true, false])
+    #expect(model.folderLabels.count == 2)
+    #expect(model.folderLabels.keys.allSatisfy { $0.path.hasPrefix("/real") })
     await environment.shutdown(keepingAgentsRunning: false)
   }
 

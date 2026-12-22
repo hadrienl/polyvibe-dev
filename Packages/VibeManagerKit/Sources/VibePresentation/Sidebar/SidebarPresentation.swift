@@ -295,8 +295,11 @@ public final class SidebarPresentation {
     model.collapseSelection()
   }
 
+  /// The group of a line, or of the name being edited, even when the disk has said since where its
+  /// folder really is.
   private func groupFor(_ key: SessionFolderKey) -> SessionGroup? {
-    model.groups.first { $0.foldKey == key }
+    let current = model.currentFolder(key)
+    return model.groups.first { $0.foldKey == current }
   }
 
   private func sessionFor(_ id: SessionID) -> WorkSession? {
