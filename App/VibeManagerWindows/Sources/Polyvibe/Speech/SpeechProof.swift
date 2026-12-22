@@ -87,7 +87,22 @@
           && text.contains("renard") && conversation.draft.lowercased().contains("renard")
       }
 
-      if model.readAloud != nil, let answer = conversation.lastAgentAnswerID {
+      if let readAloud = model.readAloud, let answer = conversation.lastAgentAnswerID {
+        if readAloud.program != nil {
+          // Piper (#511): asked to read without it, the settings show what it is before anything
+          // is downloaded; then it is, for real, by the page's own button.
+          readAloud.settings.language = .english
+          Shell.shared.conversation.reader.perform(.readAloud(answer))
+          func row() -> SettingsRow? {
+            SettingsForm.sections(of: .dictation, model: model).flatMap(\.rows)
+              .first { $0.id == "reading-program" }
+          }
+          try await reach("voice-offer") {
+            model.settingsPage == .dictation && row()?.buttons.first?.id == "download"
+          }
+          row()?.buttons.first?.perform()
+          try await reach("voice-ready") { row()?.buttons.first?.id == "delete" }
+        }
         Shell.shared.conversation.reader.perform(.readAloud(answer))
         try await reach("reading") { shows("reading") }
         Shell.shared.conversation.reader.perform(.readAloud(answer))

@@ -82,6 +82,34 @@ struct SpeechPresentationTests {
     func remove() async throws {}
   }
 
+  /// A program downloaded for one language at a time, as Piper is on Linux.
+  private final class Program: SpeechSynthesizing, @unchecked Sendable {
+    private let lock = NSLock()
+    private var language = SpeechLanguage.english
+    private var installed: Set<SpeechLanguage> = []
+    private let missing: String?
+    init(missing: String? = nil) { self.missing = missing }
+    var languages: [SpeechLanguage] { [.english, .french] }
+    var program: SpeechProgram? {
+      SpeechProgram(
+        name: "Piper", license: "GPL-3.0", sources: "pypi.org", voice: "siwis (CC BY 4.0)",
+        missing: missing)
+    }
+    func choose(_ language: SpeechLanguage) { lock.withLock { self.language = language } }
+    func installedSize() -> Int64? { lock.withLock { installed.contains(language) ? 9 : nil } }
+    var downloadSize: Int64 { 142_000_000 }
+    func download(progress: @escaping @Sendable (Double) -> Void) async throws {
+      progress(1)
+      lock.withLock { _ = installed.insert(language) }
+    }
+    func prepare() async throws {}
+    func prepare(voice: SpeechVoice, language: SpeechLanguage) async throws {}
+    func speak(_ text: String, voice: SpeechVoice, language: SpeechLanguage) async throws {
+      throw CocoaError(.featureUnsupported)
+    }
+    func remove() async throws { lock.withLock { installed = [] } }
+  }
+
   private final class Notices {
     var all: [String] = []
   }
@@ -96,7 +124,8 @@ struct SpeechPresentationTests {
     let notices: Notices
 
     init(
-      transcriber: Transcriber?, recorder: Recorder = Recorder(), synthesizer: Synthesizer? = nil
+      transcriber: Transcriber?, recorder: Recorder = Recorder(),
+      synthesizer: (any SpeechSynthesizing)? = nil
     ) throws {
       data = FileManager.default.temporaryDirectory
         .appendingPathComponent("VibeSpeechWindow-\(UUID().uuidString)", isDirectory: true)
@@ -288,6 +317,59 @@ struct SpeechPresentationTests {
     let pages = model.settingsGroups(hasPermissions: false, scope: .desktop).flatMap(\.pages)
     #expect(pages.contains(.dictation))
     #expect(window.notice == nil)
+    await window.close()
+  }
+
+  @Test("A voice to download: asked to read, the settings say what it is, and wait for a click")
+  func program() async throws {
+    let window = try Window(transcriber: nil, synthesizer: Program())
+    let model = window.environment.appModel
+    let readAloud = try #require(model.readAloud)
+    readAloud.settings.language = .english
+    var shown = 0
+    window.speech.showSettings = { shown += 1 }
+    func row() -> SettingsRow? {
+      SettingsForm.sections(of: .dictation, model: model).flatMap(\.rows)
+        .first { $0.id == "reading-program" }
+    }
+    readAloud.read("Hello.", id: "a")
+    #expect(shown == 1)
+    #expect(model.settingsPage == .dictation)
+    window.speech.toggleAudioMode()
+    #expect(shown == 2)
+    window.speech.toggleAudioMode()
+    #expect(shown == 2)
+    #expect(row()?.title.string == "Piper · siwis (CC BY 4.0)")
+    #expect(row()?.detail?.string.contains("142") == true)
+    #expect(row()?.buttons.map(\.id) == ["download"])
+    let footer = SettingsForm.sections(of: .dictation, model: model)
+      .first { $0.id == "reading-aloud" }?.footer?.string
+    #expect(footer?.contains("GPL-3.0") == true && footer?.contains("pypi.org") == true)
+    #expect(!readAloud.isModelInstalled)
+
+    row()?.buttons.first?.perform()
+    await wait { row()?.buttons.map(\.id) == ["delete"] }
+    #expect(window.notices.all.count == 1)
+    #expect(!readAloud.isReading)
+    readAloud.settings.language = .french
+    #expect(row()?.buttons.map(\.id) == ["download"])
+    readAloud.settings.language = .english
+    #expect(row()?.buttons.map(\.id) == ["delete"])
+    readAloud.read("Hello.", id: "a")
+    await wait { window.notice == "reading-failed" }
+    row()?.buttons.first?.perform()
+    await wait { row()?.buttons.map(\.id) == ["download"] }
+    await window.close()
+  }
+
+  @Test("A voice that cannot run says what is missing, and offers no download")
+  func programMissing() async throws {
+    let window = try Window(
+      transcriber: nil, synthesizer: Program(missing: "Python 3.12, 3.13, 3.14"))
+    let row = SettingsForm.sections(of: .dictation, model: window.environment.appModel)
+      .flatMap(\.rows).first { $0.id == "reading-program" }
+    #expect(row?.detail?.string.contains("Python 3.12, 3.13, 3.14") == true)
+    #expect(row?.buttons.isEmpty == true)
     await window.close()
   }
 

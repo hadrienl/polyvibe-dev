@@ -810,6 +810,108 @@
         }
       }
     },
+    "Check the output chosen in the system's sound settings, then try again. If it keeps failing, delete the voice in Settings › Voice and download it again.": {
+      "comment": "Under “The answer could not be read aloud.”, on Linux.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحقق من مخرج الصوت المختار في إعدادات الصوت في النظام، ثم حاول مرة أخرى. إذا استمر الفشل، فاحذف الصوت في الإعدادات › الصوت ونزّله من جديد."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe die in den Toneinstellungen des Systems gewählte Ausgabe und versuche es erneut. Wenn es weiterhin fehlschlägt, lösche die Stimme unter „Einstellungen“ › „Stimme“ und lade sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba la salida elegida en los ajustes de sonido del sistema e inténtalo de nuevo. Si sigue fallando, elimina la voz en Ajustes › Voz y descárgala de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez la sortie choisie dans les réglages de son du système, puis réessayez. Si l’échec persiste, supprimez la voix dans Réglages › Voix et téléchargez-la de nouveau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम की ध्वनि सेटिंग्स में चुना गया आउटपुट जाँचें, फिर दोबारा कोशिश करें। अगर यह विफल होता रहे, तो सेटिंग्ज़ › आवाज़ में आवाज़ हटाएँ और उसे फिर से डाउनलोड करें।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlla l’uscita scelta nelle impostazioni audio del sistema, poi riprova. Se continua a non funzionare, elimina la voce in Impostazioni › Voce e scaricala di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムのサウンド設定で選択した出力を確認してから、もう一度お試しください。それでも失敗する場合は、「設定」›「音声」で音声を削除して、もう一度ダウンロードしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템의 소리 설정에서 선택한 출력을 확인한 다음 다시 시도하십시오. 계속 실패하면 설정 › 음성에서 음성을 삭제하고 다시 다운로드하십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer de uitvoer die is gekozen in de geluidsinstellingen van het systeem en probeer het opnieuw. Blijft het mislukken, verwijder de stem dan in Instellingen › Stem en download hem opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź wyjście wybrane w ustawieniach dźwięku systemu i spróbuj ponownie. Jeśli nadal się nie udaje, usuń głos w Ustawienia › Głos i pobierz go ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique a saída escolhida nos ajustes de som do sistema e tente novamente. Se continuar falhando, apague a voz em Ajustes › Voz e baixe-a de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте вывод, выбранный в настройках звука системы, и повторите попытку. Если ошибка повторяется, удалите голос в разделе «Настройки» › «Голос» и загрузите его снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistemin ses ayarlarında seçilen çıkışı kontrol edin, sonra yeniden deneyin. Sorun sürerse sesi Ayarlar › Ses'te silip yeniden indirin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірте вихід, вибраний у налаштуваннях звуку системи, і спробуйте ще раз. Якщо помилка повторюється, видаліть голос у «Параметри» › «Голос» і завантажте його знову."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查系统声音设置中选择的输出，然后重试。如果仍然失败，请在“设置”›“语音”中删除该语音并重新下载。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請檢查系統音效設定中選擇的輸出，然後再試一次。如果仍然失敗，請在「設定」›「語音」中刪除該語音並重新下載。"
+          }
+        }
+      }
+    },
     "Close": {
       "comment": "⌘W with nothing inside the session to close, or over another window.",
       "extractionState": "manual",

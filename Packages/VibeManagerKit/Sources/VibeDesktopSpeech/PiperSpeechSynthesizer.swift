@@ -130,6 +130,7 @@
       guard let voice = PiperRelease.voices[language] else { throw Failure.noVoice }
       let files = missing(for: language)
       let total = Double(max(files.reduce(0) { $0 + $1.size }, 1))
+      var mine: [URL] = []
       do {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var done: Int64 = 0
@@ -146,7 +147,8 @@
         let voiceFiles = files.filter {
           $0.url == voice.model.url || $0.url == voice.configuration.url
         }
-        lock.withLock { added += voiceFiles.map(file) }
+        mine = voiceFiles.map(file)
+        lock.withLock { added = mine }
         if programSize(python) == nil {
           let packages = files.filter { file in !voiceFiles.contains { $0.url == file.url } }
           let staging = directory.appendingPathComponent(
@@ -165,13 +167,16 @@
             try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
           }
           let destination = programFolder(python)
-          lock.withLock { added.append(destination) }
+          mine.append(destination)
+          lock.withLock { added = mine }
           try FileManager.default.moveItem(at: program, to: destination)
         }
         try await fetchAll(voiceFiles, into: directory)
         try Task.checkCancellation()
       } catch {
-        discard()
+        // Its own list: a cancellation may have emptied the other before the last file came.
+        for item in mine { try? FileManager.default.removeItem(at: item) }
+        lock.withLock { added = [] }
         throw error
       }
       progress(1)

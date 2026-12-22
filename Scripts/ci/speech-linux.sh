@@ -1,6 +1,7 @@
 #!/bin/bash
 # Dictation in the real window (#511) under Xvfb, with a recording in the microphone's place: the
 # small model offered and downloaded for real, what was said inserted at the caret of the field,
+# Piper downloaded from the settings and an answer read by it, without a sound,
 # then, launched again, a microphone refused (`SpeechProof`). Each step is checked from the report
 # and screenshotted.
 #
@@ -63,5 +64,6 @@ run() {
 }
 
 fixtures="$repository/Packages/VibeManagerKit/Tests/VibeDesktopSpeechTests/Fixtures"
-POLYVIBE_SPEECH_RECORDING="$fixtures/french.wav" run dictation composer offer ready recording inserted
+POLYVIBE_SPEECH_RECORDING="$fixtures/french.wav" run dictation composer offer ready recording \
+  inserted voice-offer voice-ready reading silent
 POLYVIBE_SPEECH_RECORDING=denied run refused denied
