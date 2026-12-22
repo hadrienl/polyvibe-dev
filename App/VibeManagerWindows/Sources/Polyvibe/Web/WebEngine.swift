@@ -26,9 +26,16 @@
       ProcessInfo.processInfo.environment["POLYVIBE_WEB_MOCK_DEVICES"] == "1"
     }
 
+    /// As on a machine without the system's web view, for the interface proof.
+    private static var isMissing: Bool {
+      ProcessInfo.processInfo.environment["POLYVIBE_WEB_MISSING"] == "1"
+    }
+
     static func make(folder: URL) throws -> any BrowserEngine {
       #if os(Windows)
-        guard WebView2Engine.isRuntimeInstalled else { throw DesktopWebViewMissing.webView2 }
+        guard !isMissing, WebView2Engine.isRuntimeInstalled else {
+          throw DesktopWebViewMissing.webView2
+        }
         let engine = WebView2Engine(
           folder: folder, shortcuts: Array(DesktopMenus.webShortcuts.keys),
           usesMockDevices: usesMockDevices)
@@ -39,6 +46,7 @@
         return engine
       #else
         do {
+          if isMissing { throw WebKitGTKEngine.Missing(reason: "") }
           let engine = try WebKitGTKEngine(
             folders: BrowserProfileFolders(root: folder), usesMockDevices: usesMockDevices)
           engine.perform = { keyval, modifiers in

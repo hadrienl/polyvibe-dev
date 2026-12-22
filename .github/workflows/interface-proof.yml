@@ -93,6 +93,12 @@ jobs:
       - name: Conversation
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/conversation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\conversation"
+      # The web view (#506), on the runner's WebView2: tabs, back and forward, a sign-in window, the
+      # microphone and the camera asked, cookies kept over a restart and apart for each project,
+      # and what is said when WebView2 is missing. Its checks fail the job.
+      - name: Web view
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/web-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\web"
       - name: Settings window and live appearance
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/settings-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\settings"
@@ -184,6 +190,11 @@ jobs:
       - name: Conversation
         if: ${{ !cancelled() }}
         run: Scripts/ci/conversation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/conversation"
+      # The web view (#506), on WebKitGTK under sway: the same run as on Windows. Its checks fail
+      # the job.
+      - name: Web view
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/web-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/web"
       - name: Settings window and live portal appearance
         run: Scripts/ci/settings-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/settings"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
