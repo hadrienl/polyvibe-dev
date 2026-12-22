@@ -1998,6 +1998,12 @@ The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothi
   not resumed; the badge's colour and the project's icon; the theme, previewed on the conversation
   under it. Cancel gives back what was there. Show in Folder opens the file manager. A group's header
   shows its project's icon.
+- **A group's folder, once the disk has answered:** a group is filed under its folder's path as
+  written, then under its real path, read on disk just after the launch. On Windows the two always
+  differ for a path written elsewhere. A name or a fold given before the answer was kept under the
+  first and lost: `AppModel.adopt` moves both to the real path. This is shared code, so the Mac's
+  groups gain the same, where a folder is reached through a symbolic link. When two spellings of one
+  folder each have a name, the one already on the real path is shown and the other is kept.
 - **Automatic archive (#405):** the rules run as on the Mac and have the same page in the settings
   (`ArchiveRulesForm`), reached from the foot of the Done column too: a sentence translated by an
   agent, what it will do and on which sessions, refined, tried first or turned on. The rule's sheet

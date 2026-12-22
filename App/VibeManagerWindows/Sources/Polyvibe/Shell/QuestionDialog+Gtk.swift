@@ -29,6 +29,8 @@
         self?.dialog = nil
         answered(answer, dontAskAgain)
       }
+      gtk_window_present(
+        UnsafeMutableRawPointer(window.widgetPointer).assumingMemoryBound(to: GtkWindow.self))
       let titles = question.answers.map { strdup($0) }
       defer { titles.forEach { free($0) } }
       let pointers = titles.map { $0.map { UnsafePointer($0) } }

@@ -62,15 +62,28 @@
     }
 
     #if os(Linux)
+      /// The composer's field on screen, for the interface proof: its words read from the widget.
+      private static weak var proofField: Gtk.Widget?
+      static var showsPlaceholderForProof: Bool {
+        proofField.map { polyvibe_composer_shows_placeholder($0.widgetPointer) != 0 } ?? false
+      }
+
       /// The field drawn as it is now: outlined, its words, open or closed.
       static func show(_ widget: Gtk.Widget, placeholder: String, isEditable: Bool) {
         polyvibe_composer_state(widget.widgetPointer, placeholder, isEditable ? 1 : 0)
+        if !placeholder.isEmpty { proofField = widget }
       }
     #else
+      private static weak var proofField: WinUI.TextBox?
+      static var showsPlaceholderForProof: Bool {
+        proofField.map { !$0.placeholderText.isEmpty && $0.text.isEmpty } ?? false
+      }
+
       /// The field's words; WinUI draws its outline, and greys it while it is closed.
       static func show(_ widget: WinUI.FrameworkElement, placeholder: String, isEditable _: Bool) {
         guard let box = widget as? WinUI.TextBox, box.placeholderText != placeholder else { return }
         box.placeholderText = placeholder
+        if !placeholder.isEmpty { proofField = box }
       }
     #endif
 

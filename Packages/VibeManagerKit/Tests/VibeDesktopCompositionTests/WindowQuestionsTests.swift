@@ -161,6 +161,18 @@ struct WindowQuestionsTests {
     press("done", in: stages.sections[0])
     try await wait { model.sessions.first { $0.id == id }?.appearance.colorHex == other.id }
 
+    // Chosen twice with the panel open: the buttons on screen act on the one that is open.
+    sidebar.perform(.changeIcon, on: [line])
+    let shown = try #require(stages.sections.first)
+    sidebar.perform(.changeIcon, on: [line])
+    if case .choice(_, _, let set)? = shown.rows.first(where: { $0.id == "color" })?.control {
+      set(selected)
+    }
+    stages.keepChoices(selecting: id)
+    #expect(!stages.sections.isEmpty, "Still on the session edited.")
+    stages.keepChoices()
+    try await wait { model.sessions.first { $0.id == id }?.appearance.colorHex == selected }
+
     sidebar.perform(.changeTheme, on: [line])
     let theme = try #require(stages.sections.first { $0.id == "theme" })
     guard case .choice(let followed, let themes, let setTheme)? = theme.rows.first?.control else {

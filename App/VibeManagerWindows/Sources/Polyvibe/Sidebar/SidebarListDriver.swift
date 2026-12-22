@@ -67,6 +67,12 @@
     var isExpanded = false
     var accessibilityLabel: String
 
+    /// Only once it is written: a row whose icon comes later is then a row that changed.
+    static func file(_ icon: SessionIconID, in icons: FileSessionIconStore) -> URL? {
+      let url = icons.fileURL(for: icon)
+      return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     init(_ line: SidebarLine, icons: FileSessionIconStore) {
       switch line.content {
       case .session(let row):
@@ -77,7 +83,7 @@
         tone = Self.tone(row.tone)
         needsAttention = row.needsAttention
         colorHex = row.colorHex
-        icon = row.iconID.map { icons.fileURL(for: $0) }
+        icon = row.iconID.flatMap { Self.file($0, in: icons) }
         monogram = row.monogram
         trailing = row.shortcut ?? ""
         indent = row.isChild ? 1 : 0
@@ -88,7 +94,7 @@
         detail = row.headline ?? ""
         tone = row.headlineTone.map(Self.tone) ?? 0
         trailing = String(row.count)
-        icon = row.iconID.map { icons.fileURL(for: $0) }
+        icon = row.iconID.flatMap { Self.file($0, in: icons) }
         isExpanded = row.isExpanded
         accessibilityLabel = row.accessibilityLabel
       case .doneChildren(let row):

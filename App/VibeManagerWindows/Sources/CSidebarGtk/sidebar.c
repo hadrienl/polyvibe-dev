@@ -369,6 +369,15 @@ static void mark_drop(Sidebar *sidebar, GtkWidget *row, gboolean after) {
   gtk_widget_add_css_class(row, after ? "polyvibe-drop-after" : "polyvibe-drop-before");
 }
 
+/// A type of our own, not a string: a text field or another application would take one.
+static gpointer copy_row(gpointer row) { return g_strdup(row); }
+
+static GType row_type(void) {
+  static GType type = 0;
+  if (type == 0) type = g_boxed_type_register_static("PolyvibeSidebarRow", copy_row, g_free);
+  return type;
+}
+
 static GdkContentProvider *on_drag_prepare(GtkDragSource *source, double x, double y,
                                            gpointer data) {
   (void)source;
@@ -379,7 +388,7 @@ static GdkContentProvider *on_drag_prepare(GtkDragSource *source, double x, doub
   if (!sidebar->callbacks.can_drag(sidebar->callbacks.context, token)) return NULL;
   g_free(sidebar->dragged);
   sidebar->dragged = g_strdup(token);
-  return gdk_content_provider_new_typed(G_TYPE_STRING, token);
+  return gdk_content_provider_new_typed(row_type(), token);
 }
 
 static void on_drag_begin(GtkDragSource *source, GdkDrag *drag, gpointer data) {
@@ -466,7 +475,7 @@ static void add_dragging(Sidebar *sidebar) {
   g_signal_connect(source, "drag-begin", G_CALLBACK(on_drag_begin), sidebar);
   g_signal_connect(source, "drag-end", G_CALLBACK(on_drag_end), sidebar);
   gtk_widget_add_controller(sidebar->view, GTK_EVENT_CONTROLLER(source));
-  GtkDropTarget *target = gtk_drop_target_new(G_TYPE_STRING, GDK_ACTION_MOVE);
+  GtkDropTarget *target = gtk_drop_target_new(row_type(), GDK_ACTION_MOVE);
   g_signal_connect(target, "motion", G_CALLBACK(on_drop_motion), sidebar);
   g_signal_connect(target, "leave", G_CALLBACK(on_drop_leave), sidebar);
   g_signal_connect(target, "drop", G_CALLBACK(on_drop), sidebar);

@@ -334,7 +334,8 @@
           }
           self.dragged = token
           args.allowedOperations = .move
-          try? args.data.setText(token)
+          // A format of our own, not text: a text field or another application would take it.
+          try? args.data.setData("com.hadrienl.VibeManager.row", token)
         }
       }
       item.dropCompleted.addHandler { [weak self] _, _ in

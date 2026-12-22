@@ -77,10 +77,14 @@
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
       .onChange(of: snapshot.value.page, initial: true) {
-        guard snapshot.value.page == .archiveRules else { return }
         let rules = shell.environment.archiveRules
+        guard snapshot.value.page == .archiveRules else {
+          rules.closed()
+          return
+        }
         Task { await rules.opened() }
       }
+      .onDisappear { [shell] in shell.environment.archiveRules.closed() }
     }
 
     private func report() {

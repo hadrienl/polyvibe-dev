@@ -22,6 +22,17 @@ public final class SessionStages {
     [restart, appearance, theme].compactMap { $0 }
   }
 
+  /// Another session than the one edited is `selected`, or the application quits: what was chosen is kept, as by the
+  /// Mac's popovers when they close any way but Escape.
+  public func keepChoices(selecting selected: SessionID? = nil) {
+    if model.appearanceEditor.map({ $0.sessionID != selected }) ?? false {
+      model.endAppearanceEditing()
+    }
+    if model.themeEditing.map({ $0.editing.sessionID != selected }) ?? false {
+      model.endThemeEditing()
+    }
+  }
+
   private func name(of id: SessionID) -> String {
     model.sessions.first { $0.id == id }?.name ?? ""
   }
@@ -75,8 +86,16 @@ public final class SessionStages {
     guard let editor = model.appearanceEditor else { return nil }
     let model = model
     let current = editor.current
-    let swatches = model.appearancePalette.offered.swatchChoices(keeping: current.colorHex)
+    // The colour it had stays offered while the panel is open, whatever is tried: a list that got
+    // shorter under GTK's picker would be read as another choice.
+    let palette = model.appearancePalette.offered
     let selected = SessionAppearancePalette.normalizedHex(current.colorHex) ?? current.colorHex
+    var swatches = palette.swatchChoices(keeping: editor.original.colorHex)
+    if !swatches.contains(where: { $0.hex == selected }) {
+      swatches += palette.swatchChoices(keeping: selected).filter { $0.hex == selected }
+    }
+    // Read again by each button: the rows compare equal when Change Icon is chosen a second time,
+    // and those on screen keep the actions they were made with.
     var rows = [
       SettingsRow(
         id: "badge", title: .verbatim(name(of: editor.sessionID)),
@@ -87,7 +106,7 @@ public final class SessionStages {
           selection: editor.usesProjectIcon ? "" : selected,
           options: swatches.map {
             SettingsOption(id: $0.hex, title: .verbatim($0.displayName ?? $0.hex))
-          }, set: { editor.pickColor($0) })),
+          }, set: { model.appearanceEditor?.pickColor($0) })),
     ]
     if editor.projectIconID != nil {
       rows.append(
@@ -95,7 +114,10 @@ public final class SessionStages {
           id: "project-icon", title: .verbatim(StageWording.projectIcon),
           control: .toggle(
             isOn: editor.usesProjectIcon,
-            set: { $0 ? editor.useProjectIcon() : editor.pickColor(editor.current.colorHex) })))
+            set: { isOn in
+              guard let editor = model.appearanceEditor else { return }
+              isOn ? editor.useProjectIcon() : editor.pickColor(editor.current.colorHex)
+            })))
     }
     rows.append(
       SettingsRow(
@@ -107,7 +129,7 @@ public final class SessionStages {
           SettingsButton(
             id: "revert", title: .verbatim(StageWording.revertIcon),
             isEnabled: editor.defaultAppearance != nil && !editor.isDefault,
-            perform: { editor.revertToDefault() }),
+            perform: { model.appearanceEditor?.revertToDefault() }),
           SettingsButton(
             id: "cancel", title: .verbatim(StageWording.cancel),
             perform: { model.cancelAppearanceEditing() }),

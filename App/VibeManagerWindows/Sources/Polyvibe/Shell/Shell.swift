@@ -61,6 +61,8 @@
     private(set) var dialogs: QuestionDialogs?
     /// What is edited over the session: a restart's summary, its icon, its theme (#494).
     let stages: ModelMirror<[SettingsFormSection]>
+    private let sessionStages: SessionStages
+    private var selection: InspectorWatch<SessionID?>?
     /// Opens the settings' window, given by the main one.
     var openSettings: (@MainActor () -> Void)?
     /// Where the window was left at the last launch, read before it opens.
@@ -101,6 +103,7 @@
       self.sidebar = sidebar
       questions = WindowQuestions(model: model, sidebar: sidebar)
       let sessionStages = SessionStages(model: model)
+      self.sessionStages = sessionStages
       stages = ModelMirror { sessionStages.sections }
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
       let icons = FileSessionIconStore(
@@ -195,6 +198,10 @@
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
       dialogs = QuestionDialogs(questions: questions, window: window)
+      let model = environment.appModel
+      selection = InspectorWatch({ model.selectedSessionID }) { [sessionStages] in
+        sessionStages.keepChoices(selecting: $0)
+      }
       proof?.run(on: conversation)
       #if os(Linux)
         ShellMenusGtk.install(on: window, menus: menus)
@@ -216,6 +223,7 @@
           isClosing = false
           return
         }
+        sessionStages.keepChoices()
         // Notes that cannot be written are lost with the process: asked first, as on the Mac (#498).
         inspector.commitNotes()
         if let unsaved = await inspector.notes.flushBeforeQuitting() {

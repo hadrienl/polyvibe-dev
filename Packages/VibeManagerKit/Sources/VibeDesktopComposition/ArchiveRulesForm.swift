@@ -30,6 +30,20 @@ public final class ArchiveRulesForm {
     [head] + (sheet.map { sections(of: $0) } ?? [ruleList, protectionList])
   }
 
+  /// Another page, or the window closed: an agent translating is stopped, the sheet stays.
+  public func closed() {
+    if sheet?.isGenerating == true { sheet?.cancel() }
+  }
+
+  /// Changes the rules, then reads again what they ask of Git: the numbers on their lines.
+  private func change(_ work: @escaping @MainActor () async -> Void) {
+    let rules = rules
+    Task {
+      await work()
+      await rules.refreshGitFacts()
+    }
+  }
+
   private func text(_ resource: LocalizedStringResource) -> SettingsText { .localized(resource) }
 
   private func open(_ purpose: ArchiveRuleSheetModel.Purpose) {
@@ -102,7 +116,7 @@ public final class ArchiveRulesForm {
     let stored = line.stored
     let rules = rules
     func set(_ state: StoredArchiveRule.State) -> @MainActor () -> Void {
-      { Task { await rules.setState(state, of: stored.id) } }
+      { [weak self] in self?.change { await rules.setState(state, of: stored.id) } }
     }
     var buttons: [SettingsButton] = []
     if stored.rule != nil {
@@ -128,7 +142,7 @@ public final class ArchiveRulesForm {
         perform: { [weak self] in self?.open(.refine(stored)) }),
       SettingsButton(
         id: "delete", title: text(LocalizedStringResource("Delete", bundle: .target("VibeUI"))),
-        perform: { Task { await rules.remove(rule: stored.id) } }),
+        perform: { [weak self] in self?.change { await rules.remove(rule: stored.id) } }),
     ]
     guard let rule = stored.rule else {
       return SettingsRow(
@@ -196,7 +210,9 @@ public final class ArchiveRulesForm {
           SettingsButton(
             id: "remove",
             title: text(LocalizedStringResource("Remove", bundle: .target("VibeUI"))),
-            perform: { Task { await rules.remove(protection: line.stored.id) } })
+            perform: { [weak self] in
+              self?.change { await rules.remove(protection: line.stored.id) }
+            })
         ])
     }
     rows.append(
@@ -344,19 +360,19 @@ public final class ArchiveRulesForm {
     rows.append(
       SettingsRow(
         id: "refine",
-        title: text(LocalizedStringResource("Refine", bundle: .target("VibeUI"))),
+        title: text(
+          LocalizedStringResource(
+            "Refine: “rather on Friday at noon”, “except the site project”…",
+            bundle: .target("VibeUI"))),
         isEnabled: !sheet.isGenerating,
-        control: .entry(
-          placeholder: text(
-            LocalizedStringResource(
-              "Refine: “rather on Friday at noon”, “except the site project”…",
-              bundle: .target("VibeUI"))),
-          submit: text(LocalizedStringResource("Refine", bundle: .target("VibeUI"))),
-          perform: {
-            sheet.refinement = $0
-            sheet.refine()
-            return true
-          })))
+        // Kept until the agent has answered: a refinement that fails is not typed again.
+        control: .field(text: sheet.refinement, set: { sheet.refinement = $0 }),
+        buttons: [
+          SettingsButton(
+            id: "refine", title: text(LocalizedStringResource("Refine", bundle: .target("VibeUI"))),
+            isEnabled: !sheet.refinement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            perform: { sheet.refine() })
+        ]))
     if sheet.versions.count > 1 {
       rows.append(
         SettingsRow(
@@ -421,7 +437,7 @@ public final class ArchiveRulesForm {
     let canSave = sheet.current != nil && !sheet.isGenerating
     func save(trial: Bool) -> @MainActor () -> Void {
       { [weak self] in
-        Task { if await sheet.save(trial: trial) { self?.closeSheet() } }
+        self?.change { if await sheet.save(trial: trial) { self?.closeSheet() } }
       }
     }
     var buttons = [
@@ -474,7 +490,7 @@ public final class ArchiveRulesForm {
             id: "save", title: text(LocalizedStringResource("Save", bundle: .target("VibeUI"))),
             isEnabled: sheet.renameProblem == nil,
             perform: { [weak self] in
-              Task { if await sheet.saveRenamed() { self?.closeSheet() } }
+              self?.change { if await sheet.saveRenamed() { self?.closeSheet() } }
             }),
           SettingsButton(
             id: "cancel", title: text(LocalizedStringResource("Cancel", bundle: .target("VibeUI"))),

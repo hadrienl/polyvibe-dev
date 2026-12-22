@@ -61,6 +61,7 @@
           write(
             [
               "step": current.name, "placeholder": composer?.placeholder ?? "",
+              "shown": ComposerInput.showsPlaceholderForProof,
               "editable": composer?.editable ?? true,
               "question": shell.dialogs?.isOpen ?? false, "answer": answer ?? -1,
               "stages": shell.stages.value.map(\.id), "page": "\(shell.settings.value.page)",

@@ -236,9 +236,9 @@ extension AppModel {
       let current = currentFolder(folder)
       guard current != folder else { continue }
       do {
-        if folderLabels[current] == nil {
-          folderLabels = try await folderLabelStore.setLabel(name, for: current)
-        }
+        // Two spellings of one folder, each named: neither name is thrown away.
+        guard folderLabels[current] == nil else { continue }
+        folderLabels = try await folderLabelStore.setLabel(name, for: current)
         folderLabels = try await folderLabelStore.setLabel(nil, for: folder)
       } catch {
         // Still in the document under its old path: moved at the next launch.

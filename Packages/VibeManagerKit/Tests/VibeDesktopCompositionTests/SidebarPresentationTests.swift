@@ -206,6 +206,22 @@ struct SidebarPresentationTests {
     #expect(model.groups.map { model.isExpanded($0) } == [true, true, false])
     #expect(model.folderLabels.count == 2)
     #expect(model.folderLabels.keys.allSatisfy { $0.path.hasPrefix("/real") })
+
+    // Two spellings of one folder, each named before the answer: neither name is thrown away.
+    model.folderResolution = SessionFolderResolution()
+    let spelled = sidebar.lines.filter { !$0.isSelectable }.map(\.id)
+    try #require(spelled.count == 3)
+    for (header, name) in zip(spelled, ["Un", "Deux"]) {
+      sidebar.perform(.renameGroup, on: [header])
+      #expect(await sidebar.commitRename(name) == nil)
+    }
+    let shared = SessionFolderKey(path: "/shared")
+    await model.adopt(
+      SessionFolderResolution(
+        keys: Dictionary(uniqueKeysWithValues: paths.map { ($0, shared) })))
+    #expect(model.groups.count == 1)
+    #expect(["Un", "Deux"].contains(model.groups.first?.title))
+    #expect(Set(model.folderLabels.values).isSuperset(of: ["Un", "Deux"]))
     await environment.shutdown(keepingAgentsRunning: false)
   }
 

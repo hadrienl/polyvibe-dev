@@ -37,7 +37,7 @@ for step in stopped question cancelled icon theme archive; do
 import json, sys
 report, step = json.load(open(sys.argv[1])), sys.argv[2]
 assert report['step'] == step, f"at {report['step']}, not yet {step}"
-assert report['placeholder'] and not report['editable'], report
+assert report['shown'] and report['placeholder'] and not report['editable'], report
 assert report['question'] == (step == 'question'), report
 assert report['answer'] == (-1 if step in ('stopped', 'question') else 2), report
 assert report['stages'] == {'icon': ['appearance'], 'theme': ['theme']}.get(step, []), report
@@ -61,6 +61,7 @@ if ! timeout 30 tail --pid="$app" -f /dev/null; then
   echo "Still running after Quit"
   exit 1
 fi
+wait "$app" || { code=$?; app=; cat "$output/app.log"; echo "Quit ended with the status $code"; exit 1; }
 app=
 echo "OK: quit"
 if grep -E '(Gtk|GLib|GLib-GObject|Gdk)-CRITICAL' "$output/app.log"; then

@@ -42,7 +42,7 @@ try {
         $report = Get-Content $env:POLYVIBE_PARITY_REPORT -Raw -Encoding UTF8 | ConvertFrom-Json
         $stages = switch ($step) { 'icon' { 'appearance' } 'theme' { 'theme' } default { '' } }
         $answer = if ($step -in @('stopped', 'question')) { -1 } else { 2 }
-        $matched = $report.step -eq $step -and $report.placeholder -and -not $report.editable -and
+        $matched = $report.step -eq $step -and $report.shown -and $report.placeholder -and -not $report.editable -and
           $report.question -eq ($step -eq 'question') -and $report.answer -eq $answer -and
           (@($report.stages) -join ',') -eq $stages
         if ($matched -and $step -eq 'archive') {
@@ -58,6 +58,7 @@ try {
     "OK: $step"
   }
   if (-not $process.WaitForExit(30000)) { throw 'Still running after Quit' }
+  if ($process.ExitCode -ne 0) { throw "Quit ended with the exit code $($process.ExitCode)" }
   'OK: quit'
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }

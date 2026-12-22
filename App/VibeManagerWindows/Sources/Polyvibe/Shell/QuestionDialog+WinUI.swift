@@ -1,6 +1,7 @@
 #if os(Windows)
   import Foundation
   import VibeDesktopComposition
+  import WinSDK
   import WinUI
   import WinUIBackend
   import WindowsFoundation
@@ -66,6 +67,9 @@
         retry(over: window)
         return
       }
+      // Closed from the taskbar while minimized: the question would wait unseen.
+      let handle = HWND(bitPattern: Int(window.appWindow.id.value))
+      if IsIconic(handle) { ShowWindow(handle, SW_RESTORE) }
       dialog.xamlRoot = root
       do {
         guard let shown = try dialog.showAsync() else { return }
