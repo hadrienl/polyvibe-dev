@@ -136,11 +136,13 @@ struct WhisperTests {
           .appendingPathComponent("Fixtures/french.wav").path
       ]
       defer { if player.isRunning { player.terminate() } }
-      Task { @MainActor in
+      let playing = Task { @MainActor in
         try await Task.sleep(for: .milliseconds(500))
         try player.run()
       }
-      Self.expectFrench(try await dictate(DesktopMicrophone(), for: .seconds(13), language: "fr"))
+      let text = try await dictate(DesktopMicrophone(), for: .seconds(13), language: "fr")
+      try await playing.value
+      Self.expectFrench(text)
     }
   #endif
 

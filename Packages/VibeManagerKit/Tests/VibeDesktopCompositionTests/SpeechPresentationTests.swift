@@ -85,6 +85,7 @@ struct SpeechPresentationTests {
     var all: [String] = []
   }
 
+  @MainActor
   private struct Window {
     let environment: DesktopEnvironment
     let speech: SpeechPresentation
@@ -93,7 +94,6 @@ struct SpeechPresentationTests {
     let suite: String
     let notices: Notices
 
-    @MainActor
     init(
       transcriber: Transcriber?, recorder: Recorder = Recorder(), synthesizer: Synthesizer? = nil
     ) throws {
@@ -116,7 +116,6 @@ struct SpeechPresentationTests {
       speech.show(conversation)
     }
 
-    @MainActor
     func close() async {
       speech.show(nil)
       await environment.shutdown(keepingAgentsRunning: false)
@@ -124,7 +123,7 @@ struct SpeechPresentationTests {
       try? FileManager.default.removeItem(at: data)
     }
 
-    @MainActor var notice: String? { speech.panel?.notices.first?.id }
+    var notice: String? { speech.panel?.notices.first?.id }
   }
 
   private func wait(until condition: @MainActor () -> Bool) async {
@@ -133,7 +132,7 @@ struct SpeechPresentationTests {
   }
 
   private static func answer(_ id: String, _ text: String) -> ConversationEntry {
-    ConversationEntry(id: id, content: .agentText(text), date: Date().addingTimeInterval(60))
+    ConversationEntry(id: id, date: Date().addingTimeInterval(60), content: .agentText(text))
   }
 
   private static func apply(

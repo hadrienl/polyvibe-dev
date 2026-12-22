@@ -13,7 +13,7 @@ import VibeApplication
 @Suite("A speech model's download", .serialized, .timeLimit(.minutes(1)))
 struct ModelDownloadTests {
   /// Answers `http://model.test/<name>` with the bytes set for it, by pieces.
-  final class Server: URLProtocol, @unchecked Sendable {
+  final class Server: URLProtocol {
     nonisolated(unsafe) static var status = 200
     nonisolated(unsafe) static var body = Data()
     /// Never ends: what a cancellation is tried on.
