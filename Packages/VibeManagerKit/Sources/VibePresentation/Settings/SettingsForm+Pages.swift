@@ -32,6 +32,7 @@ public enum SettingsForm {
     case .templates: templates(model.templates)
     case .worktrees: worktrees(model)
     case .privacy: privacy(model, scope: scope)
+    case .webView: webView(model)
     default: []
     }
   }
@@ -1062,6 +1063,58 @@ public enum SettingsForm {
                   confirm: clear),
                 perform: { Task { await usage.clear() } })
             ])
+        ])
+    ]
+  }
+
+  // MARK: - Web view
+
+  /// Where links open, and the browsing data. What the Mac's page says of the agents comes with
+  /// their tools (#507).
+  private static func webView(_ model: AppModel) -> [SettingsFormSection] {
+    guard let browser = model.webBrowsing else { return [] }
+    return [
+      SettingsFormSection(
+        id: "web-view", title: nil,
+        rows: [
+          SettingsRow(
+            id: "links", title: text(LocalizedStringResource("Open links", bundle: .module)),
+            control: .choice(
+              selection: browser.preferences.links.rawValue,
+              options: [
+                SettingsOption(
+                  id: LinkDestination.webView.rawValue,
+                  title: text(LocalizedStringResource("In the web view", bundle: .module))),
+                SettingsOption(
+                  id: LinkDestination.defaultBrowser.rawValue,
+                  title: text(LocalizedStringResource("In the default browser", bundle: .module))),
+              ],
+              set: { id in
+                if let links = LinkDestination(rawValue: id) { browser.preferences.links = links }
+              })),
+          SettingsRow(
+            id: "browsing-data",
+            title: text(LocalizedStringResource("Browsing data", bundle: .module)),
+            detail: text(
+              LocalizedStringResource("Kept apart for each project.", bundle: .module)),
+            control: .text,
+            buttons: [
+              SettingsButton(
+                id: "clear-browsing-data",
+                title: text(
+                  LocalizedStringResource(
+                    "Clear…", bundle: .module, comment: "Clears the web view's browsing data.")),
+                confirmation: SettingsConfirmation(
+                  title: text(
+                    LocalizedStringResource(
+                      "Clear the web view’s browsing data?", bundle: .module)),
+                  message: text(
+                    LocalizedStringResource(
+                      "You will be signed out of every site in every session’s web view.",
+                      bundle: .module)),
+                  confirm: text(LocalizedStringResource("Clear", bundle: .module))),
+                perform: { Task { await browser.clearBrowsingData() } })
+            ]),
         ])
     ]
   }

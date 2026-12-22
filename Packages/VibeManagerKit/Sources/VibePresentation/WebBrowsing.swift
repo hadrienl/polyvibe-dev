@@ -29,6 +29,8 @@ public protocol WebBrowsing: TicketPageReading {
   func close(_ tabID: BrowserTabID, in id: SessionID)
   /// Whether a page of the session waits for the user to allow something (camera, microphone…).
   func hasPermissionRequests(for id: SessionID) -> Bool
+  /// Forgets every cookie, cache and storage of the pages.
+  func clearBrowsingData() async
 }
 
 /// The web view of one session (#492).

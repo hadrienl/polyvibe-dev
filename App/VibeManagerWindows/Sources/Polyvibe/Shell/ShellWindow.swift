@@ -18,6 +18,12 @@
     let shell: Shell
     @Environment(\.openWindow) private var openWindow
 
+    private var detail: ShellDetail {
+      ShellDetail(
+        session: shell.selectedSession, conversation: shell.conversation,
+        themes: shell.themePair, inspector: shell.inspector)
+    }
+
     var body: some View {
       // Inspected through a stack around it, as the proof does: WinUIBackend hands the split
       // view's action a widget that is not the split view.
@@ -33,9 +39,11 @@
         NavigationSplitView {
           SidebarView(shell: shell)
         } detail: {
-          ShellDetail(
-            session: shell.selectedSession, conversation: shell.conversation,
-            themes: shell.themePair, inspector: shell.inspector)
+          if let web = shell.web {
+            WebArrangementView(panel: web) { detail }
+          } else {
+            detail
+          }
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }

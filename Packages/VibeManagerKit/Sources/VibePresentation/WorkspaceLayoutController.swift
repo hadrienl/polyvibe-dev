@@ -50,6 +50,12 @@ public final class WorkspaceLayoutController {
   /// width changes what the fold itself proposes.
   private var sidebarOverride = false
 
+  /// Whether the sidebar stays in a window too narrow for it: on Windows and Linux it does not fold
+  /// (#506), and the width measured there is what it leaves.
+  @ObservationIgnored public var keepsSidebar = false {
+    didSet { resolveColumns() }
+  }
+
   private let store: (any WorkspaceLayoutStore)?
   private let saveDelay: Duration
   private var saveTask: Task<Void, Never>?
@@ -319,7 +325,8 @@ public final class WorkspaceLayoutController {
   private func resolveColumns() {
     let proposal = proposal
     columns = WorkspaceColumns(
-      isSidebarVisible: proposal.isSidebarVisible || sidebarOverride,
+      isSidebarVisible: proposal.isSidebarVisible || sidebarOverride
+        || (keepsSidebar && settings.isSidebarVisible),
       browser: proposal.browser
     )
   }

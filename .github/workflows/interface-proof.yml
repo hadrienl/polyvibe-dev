@@ -59,6 +59,25 @@ jobs:
         with:
           name: Polyvibe-windows-x64
           path: ${{ env.POLYVIBE_PACKAGE }}
+
+  # The journeys, on the executable the job above published: in one job, building and testing left
+  # them less and less of its 75 minutes, and the last ones were cut. Skipped when that job fails.
+  windows-journeys:
+    name: Windows (WinUI 3), journeys
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Polyvibe-windows-x64
+          path: ${{ runner.temp }}/Polyvibe-windows-x64
+      - name: Published executable
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
+          if (-not (Test-Path (Join-Path $package "Polyvibe.exe"))) { throw "No Polyvibe.exe in the artifact" }
+          "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
       # The runner has no Windows App Runtime 1.5: the first launch installs it, quietly, from the
       # installer packaged above, as on a person's machine (`windowsAppRuntime` in its measures).
       - name: Windows App Runtime 1.5, before the first launch
@@ -96,6 +115,12 @@ jobs:
       - name: Conversation
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/conversation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\conversation"
+      # The web view (#506), on the runner's WebView2: tabs, back and forward, a sign-in window, the
+      # microphone and the camera asked, cookies kept over a restart and apart for each project,
+      # and what is said when WebView2 is missing. Its checks fail the job.
+      - name: Web view
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/web-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\web"
       - name: Settings window and live appearance
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/settings-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\settings"
@@ -129,7 +154,7 @@ jobs:
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
-            wtype librsvg2-bin desktop-file-utils
+            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
@@ -168,6 +193,8 @@ jobs:
           cp Design/AppIcon.svg "$package/icons/scalable/com.hadrienl.VibeManager.svg"
           echo "Libraries it needs:"
           ldd "$package/Polyvibe"
+          # WebKitGTK may be missing from a machine: the application must start without it (#506).
+          if ldd "$package/Polyvibe" | grep -i webkit; then exit 1; fi
           # A tarball keeps the executable bit, which an artifact's zip drops.
           tar -czf "$RUNNER_TEMP/Polyvibe-linux-x86_64.tar.gz" -C "$RUNNER_TEMP" Polyvibe-linux-x86_64
           echo "POLYVIBE_PACKAGE=$package" >> "$GITHUB_ENV"
@@ -191,6 +218,15 @@ jobs:
       - name: Launch failed
         if: steps.proof.outcome == 'failure'
         run: echo "::warning title=Interface proof (Linux)::The proof window did not run to its end on the runner; see the step's log and the proof-linux artifact (#491)."
+      # The web view (#506) opens WebKitGTK while it runs and declares its functions itself: the
+      # declarations are compared with the library's own headers.
+      - name: WebKitGTK's declarations
+        if: ${{ !cancelled() }}
+        run: |
+          clang -fsyntax-only -Wall -Werror -DPOLYVIBE_CHECK_WEBKIT_HEADERS \
+            -IApp/VibeManagerWindows/Sources/CWebKitGtk/include \
+            -IApp/VibeManagerWindows/Sources/CPolyvibeGtk/include \
+            $(pkg-config --cflags webkitgtk-6.0) App/VibeManagerWindows/Sources/CWebKitGtk/web.c
       # The terminal of the Terminal panel (#503): its screenshots and measures, and checks that
       # fail the job — the screen's text, the scale, a hundred mebibytes read without a pause of a
       # second.
@@ -206,6 +242,11 @@ jobs:
       - name: Conversation
         if: ${{ !cancelled() }}
         run: Scripts/ci/conversation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/conversation"
+      # The web view (#506), on WebKitGTK under sway: the same run as on Windows. Its checks fail
+      # the job.
+      - name: Web view
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/web-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/web"
       - name: Settings window and live portal appearance
         run: Scripts/ci/settings-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/settings"
       # The inspector (#498): the usage popovers, the notes in theirs then in a window, on the real
