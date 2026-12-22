@@ -42,6 +42,17 @@
     func focus(_ page: (any BrowserPage)?) {
       (page as? WebKitGTKPage)?.focus()
     }
+
+    /// How far the page goes past the window's right side: 0 when it is whole.
+    var overflow: Double? {
+      let page = widget.widgetPointer
+      guard let root = gtk_widget_get_root(page) else { return nil }
+      let window = UnsafeMutableRawPointer(root).assumingMemoryBound(to: GtkWidget.self)
+      var bounds = graphene_rect_t()
+      guard gtk_widget_compute_bounds(page, window, &bounds) != 0 else { return nil }
+      let right = Double(bounds.origin.x + bounds.size.width)
+      return max(0, right - Double(gtk_widget_get_width(window)))
+    }
   }
 
   /// The address field: a `GtkEntry` of Polyvibe's own.
@@ -124,6 +135,32 @@
       _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
     ) -> ViewSize {
       ViewSize(proposal.width ?? 520, proposal.height ?? 400)
+    }
+  }
+
+  /// Measures the room the session and the web view share: drawn under them, as large as it.
+  struct WebRoomReporter: GtkWidgetRepresentable {
+    let panel: WebPanel
+
+    func makeGtkWidget(context _: Context) -> Gtk.Widget {
+      let area = gtk_drawing_area_new()!
+      gtk_widget_set_can_target(area, 0)
+      let desktop = panel.desktop
+      // Said while GTK lays the window out: what it changes waits for the next turn.
+      GtkSignals.onIntInt(UnsafeMutableRawPointer(area), "resize") { width, _ in
+        Task { @MainActor in desktop.roomChanged(to: Double(width)) }
+      }
+      return Gtk.Widget(area)
+    }
+
+    func updateGtkWidget(_: Gtk.Widget, context _: Context) {
+      // Nothing changes on it.
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 10, proposal.height ?? 10)
     }
   }
 

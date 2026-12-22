@@ -2,6 +2,7 @@
   import Foundation
   import Observation
   import SwiftCrossUI
+  import VibeApplication
   import VibeBrowser
   import VibeDesktopComposition
   import VibeDomain
@@ -14,6 +15,9 @@
     let desktop: DesktopWebPanel
     let content: ModelMirror<WebPanelContent>
     let width: ModelMirror<Double>
+    let arrangement: ModelMirror<WebPanelArrangement>
+    /// The choice between the session and the web view is in the window, for the interface proof.
+    var isChoiceShown = false
     let editing = WebPanelEditing()
     private var page: ModelWatch<PageOnScreen>?
     private var focusRequest = 0
@@ -58,6 +62,7 @@
       content = ModelMirror { desktop.content }
       let layout = environment.appModel.layout
       width = ModelMirror { layout.browserWidth }
+      arrangement = ModelMirror { desktop.arrangement }
       // Kept here, not in the view: the panel comes and goes with the session selected.
       addressRequest = environment.appModel.addressBarFocusRequest
       desktop.edit = { [editing] in editing.start($0) }
@@ -142,12 +147,15 @@
   /// over anything the window puts on it.
   struct WebPanelView: View {
     let panel: WebPanel
+    /// In turn with the session, it takes all the room; beside it, the width the user gave it.
+    let fills: Bool
     @State var content: ModelMirror<WebPanelContent>
     @State var width: ModelMirror<Double>
     @State var editing: WebPanelEditing
 
-    init(panel: WebPanel) {
+    init(panel: WebPanel, fills: Bool) {
       self.panel = panel
+      self.fills = fills
       _content = State(wrappedValue: panel.content)
       _width = State(wrappedValue: panel.width)
       _editing = State(wrappedValue: panel.editing)
@@ -156,7 +164,7 @@
     var body: some View {
       if content.value.isShown {
         HStack(spacing: 0) {
-          WebPanelEdge(panel: panel).frame(width: 6)
+          if !fills { WebPanelEdge(panel: panel).frame(width: 6) }
           VStack(spacing: 0) {
             WebAddressBar(panel: panel, content: content.value)
             Divider()
@@ -181,7 +189,9 @@
             }
           }
         }
-        .frame(minWidth: 320, maxWidth: width.value)
+        .frame(
+          minWidth: WorkspaceLayout.browserWidthRange.lowerBound,
+          maxWidth: fills ? .infinity : width.value)
       }
     }
 

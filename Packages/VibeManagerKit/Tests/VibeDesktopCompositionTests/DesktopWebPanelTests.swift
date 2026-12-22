@@ -117,6 +117,25 @@ struct DesktopWebPanelTests {
     }
   }
 
+  @Test("In a narrow room the session and the web view take turns, side by side once widened")
+  func narrowRoom() async throws {
+    try await withPanel(Computer()) { panel, session in
+      panel.workspace.open(
+        try #require(URL(string: "https://example.com/")), in: session, openedBy: .user)
+      #expect(panel.arrangement == .hidden)
+      panel.roomChanged(to: 700)
+      #expect(panel.arrangement == .inTurn(showsWeb: true))
+      #expect(panel.content.isShown)
+      panel.show(web: false)
+      #expect(panel.arrangement == .inTurn(showsWeb: false))
+      #expect(!panel.content.isShown)
+      #expect(panel.model.layout.columns.isSidebarVisible)
+      panel.roomChanged(to: 1_100)
+      #expect(panel.arrangement == .beside)
+      #expect(panel.content.isShown)
+    }
+  }
+
   @Test("The panel lists the tabs, and its commands act on them")
   func tabs() async throws {
     try await withPanel(Computer()) { panel, session in

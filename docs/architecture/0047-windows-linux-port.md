@@ -2226,7 +2226,10 @@ clears them all.
   navigation is judged as the page's own, and a frame's question names the page's site.
 - On Windows a frame of another site may not hear the presses and shortcuts typed in it: another
   application's address is refused there rather than asked.
-- The panel stays beside the conversation in a narrow window; the Mac shows one or the other.
+- In a window too narrow for both, the session and the web view take turns, with the Mac's choice
+  and its rule (`WorkspaceLayoutPolicy`): 900 points for the two. The sidebar does not fold here, so
+  the 900 points are counted beside it. The window first opens 1,300 points wide rather than the
+  Mac's 1,180, less on a smaller screen, so that both fit; a size already kept is not changed.
 
 **Not here.** What agents do with the web view (its tools, the sites always allowed, the trace of
 their actions, the coordination page) is #507.
@@ -2235,8 +2238,9 @@ their actions, the coordination page) is #507.
 three systems. The interface proof launches Polyvibe on both systems against pages served locally
 (`Scripts/ci/web-linux.sh`, `web-windows.ps1`): several tabs, back and forward, a sign-in window
 that goes to another site and comes back, the microphone and the camera asked then given with
-made-up devices, cookies kept over a restart and absent from another project, and what is said
-without the component. A real microphone and camera, a real provider's sign-in page, a real
+made-up devices, cookies kept over a restart and absent from another project, the window made narrow
+then wide (the page whole, the choice shown, side by side again), and what is said without the
+component. A real microphone and camera, a real provider's sign-in page, a real
 installation of the missing component, and GPU drawing on Linux need a real machine.
 
 ## Inspector (#498)

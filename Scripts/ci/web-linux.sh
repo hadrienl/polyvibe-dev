@@ -46,6 +46,12 @@ field() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$report" "$key" 2>/dev/null
 }
 
+resize() {
+  local pid=$1 width=$2
+  swaymsg "[pid=$pid] floating enable, resize set width $width px height 900 px, move position 0 0" \
+    >/dev/null 2>&1
+}
+
 # The container has neither the user namespaces WebKit's sandbox needs nor a GPU: both are turned
 # off here only, never by the application.
 launch() {
@@ -62,6 +68,12 @@ launch() {
     kill -0 "$pid" 2>/dev/null || { echo "Polyvibe ended early."; status=1; break; }
     waiting=$(field "$report" waiting)
     if [[ "$waiting" == return ]]; then wtype -k Return; sleep 1; fi
+    # Asked again until it is done: a window does not go under what its content needs, which is less
+    # once the session and the web view take turns.
+    case "$waiting" in
+      narrow) resize "$pid" 1000 ;;
+      wide) resize "$pid" 1500 ;;
+    esac
     if [[ -n "$waiting" && "$waiting" != "$seen" ]]; then
       seen=$waiting
       sleep 0.5

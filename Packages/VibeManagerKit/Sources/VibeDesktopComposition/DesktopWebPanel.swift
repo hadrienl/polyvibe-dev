@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import VibeApplication
 import VibeBrowser
 import VibeDomain
@@ -112,6 +113,14 @@ public enum WebPanelAction: Equatable, Sendable {
   case download(URL)
 }
 
+/// Where the web view goes beside the session, as the Mac decides it (#69).
+public enum WebPanelArrangement: Equatable, Sendable {
+  case hidden
+  case beside
+  /// Too narrow for both: they take turns in the same place, and a choice says which one.
+  case inTurn(showsWeb: Bool)
+}
+
 /// The web view's panel on Windows and Linux (#506): reads the models, and runs its commands.
 @MainActor
 public final class DesktopWebPanel {
@@ -136,6 +145,13 @@ public final class DesktopWebPanel {
   /// Shows the field that edits a group's name or the ticket.
   public var edit: (Editing) -> Void = { _ in /* Wired by the window. */ }
 
+  /// The width the session and the web view share, once the window measured it.
+  @MainActor @Observable
+  private final class Room {
+    var width: Double?
+  }
+  private let room = Room()
+
   init(
     model: AppModel, workspace: BrowserWorkspace, engine: DesktopBrowserEngine, hooks: DesktopHooks
   ) {
@@ -143,6 +159,38 @@ public final class DesktopWebPanel {
     self.workspace = workspace
     self.engine = engine
     self.hooks = hooks
+    model.layout.keepsSidebar = true
+  }
+
+  // MARK: - Where it goes
+
+  public var roomWidth: Double? { room.width }
+
+  /// The room beside the sidebar, which does not fold here as it does on the Mac: what is left is
+  /// what the Mac's rule asks about, a window whose sidebar is folded.
+  public func roomChanged(to width: Double) {
+    guard width.isFinite, width > 0, width != room.width else { return }
+    model.layout.windowWidthChanged(to: width)
+    room.width = width
+  }
+
+  /// Hidden until the room is measured: beside the session at first, it would widen the window.
+  public var arrangement: WebPanelArrangement {
+    guard room.width != nil, let browser, browser.isVisible else { return .hidden }
+    guard model.layout.columns.browser == .alternating else { return .beside }
+    return .inTurn(showsWeb: model.layout.showsBrowserWhenAlternating)
+  }
+
+  /// The choice between the two, in a room too narrow for both.
+  public func show(web showsWeb: Bool) {
+    model.layout.setShowsBrowserWhenAlternating(showsWeb)
+    if !showsWeb { model.focusSession() }
+  }
+
+  /// Open, and not behind the session in a room too narrow for both.
+  private func isInFront(_ browser: SessionBrowser) -> Bool {
+    browser.isVisible
+      && (model.layout.columns.browser != .alternating || model.layout.showsBrowserWhenAlternating)
   }
 
   private var browser: SessionBrowser? {
@@ -152,7 +200,7 @@ public final class DesktopWebPanel {
 
   /// The page to put on screen: the tab in front of the session selected, loaded if it was not.
   public func pageOnScreen() -> (any BrowserPage)? {
-    guard let browser, browser.isVisible, let tab = browser.activeTab, engine.missing == nil else {
+    guard let browser, isInFront(browser), let tab = browser.activeTab, engine.missing == nil else {
       return nil
     }
     let page = workspace.present(tab)
@@ -162,7 +210,7 @@ public final class DesktopWebPanel {
   // MARK: - What it shows
 
   public var content: WebPanelContent {
-    guard let browser, browser.isVisible else { return WebPanelContent() }
+    guard let browser, isInFront(browser) else { return WebPanelContent() }
     let tab = browser.activeTab
     var content = WebPanelContent()
     content.isShown = true
@@ -583,7 +631,7 @@ public final class DesktopWebPanel {
 
   public enum Label: Sendable {
     case back, forward, reload, stop, address, openOutside, newTab, showTabs, hideTabs, more
-    case cancel, save, local, secure, webView
+    case cancel, save, local, secure, webView, mainView, session, web
   }
 
   public static func label(_ label: Label) -> String {
@@ -603,6 +651,9 @@ public final class DesktopWebPanel {
     case .local: String(localized: "LOCAL", bundle: .module)
     case .secure: String(localized: "Secure connection", bundle: .module)
     case .webView: String(localized: "Web view", bundle: .module)
+    case .mainView: String(localized: "Main View", bundle: .module)
+    case .session: String(localized: "Session", bundle: .module)
+    case .web: String(localized: "Web", bundle: .module)
     }
   }
 }

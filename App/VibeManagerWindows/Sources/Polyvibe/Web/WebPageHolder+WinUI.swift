@@ -4,6 +4,7 @@
   import VibeBrowser
   import WinUI
   import WinUIBackend
+  import WindowsFoundation
 
   /// Gives an element that outlives its view a new parent each time the view is made: SwiftCrossUI
   /// leaves it in the view it dropped, and an element in two parents ends Polyvibe.
@@ -48,6 +49,15 @@
 
     func focus(_ page: (any BrowserPage)?) {
       (page as? WebView2Page)?.focus()
+    }
+
+    /// How far the page goes past the window's right side: 0 when it is whole.
+    var overflow: Double? {
+      guard let root = grid.xamlRoot,
+        let corner = try? grid.transformToVisual(nil)?.transformPoint(
+          Point(x: Float(grid.actualWidth), y: 0))
+      else { return nil }
+      return max(0, Double(corner.x) - Double(root.size.width))
     }
   }
 
@@ -128,6 +138,35 @@
       _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
     ) -> ViewSize {
       ViewSize(proposal.width ?? 520, proposal.height ?? 400)
+    }
+  }
+
+  /// Measures the room the session and the web view share: drawn under them, as large as it.
+  struct WebRoomReporter: WinUIElementRepresentable {
+    let panel: WebPanel
+
+    func makeWinUIElement(context _: Context) -> WinUI.Grid {
+      let area = WinUI.Grid()
+      area.isHitTestVisible = false
+      let desktop = panel.desktop
+      area.sizeChanged.addHandler { [weak area] _, _ in
+        MainActor.assumeIsolated {
+          guard let width = area?.actualWidth else { return }
+          // Said while WinUI lays the window out: what it changes waits for the next turn.
+          Task { @MainActor in desktop.roomChanged(to: width) }
+        }
+      }
+      return area
+    }
+
+    func updateWinUIElement(_: WinUI.Grid, context _: Context) {
+      // Nothing changes on it.
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 10, proposal.height ?? 10)
     }
   }
 

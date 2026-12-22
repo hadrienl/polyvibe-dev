@@ -12,6 +12,18 @@
   /// Nothing happens without the variables.
   @MainActor
   final class WebProof {
+    /// What the window shows of the web view at a width.
+    private struct Layout: Encodable {
+      var arrangement: String
+      var room: Double?
+      var choiceShown: Bool
+      var pageOnScreen: Bool
+      /// The page's own width, as its scripts read it.
+      var pageWidth: Double?
+      /// How far it goes past the window's right side.
+      var overflow: Double?
+    }
+
     private struct Content: Encodable {
       /// What is waited for from outside: a key pressed, a screenshot taken.
       var waiting: String?
@@ -26,6 +38,9 @@
       var signedIn: String?
       var tabsAfterSignIn = 0
       var pageBack = false
+      var narrowWeb: Layout?
+      var narrowSession: Layout?
+      var wide: Layout?
       var questions: [String] = []
       var captures: [String] = []
       var pictureBytes = 0
@@ -125,6 +140,8 @@
       await until("the page is back with the panel") { sign.page?.isOnScreen == true }
       content.pageBack = sign.page?.isOnScreen == true
 
+      await narrowThenWide(panel, tab: sign)
+
       // The microphone, then the camera: each asked over the page, then given.
       for kind in ["audio", "video"] {
         let media = desktop.workspace.open(page("media-\(kind)"), in: first.id, openedBy: .user)
@@ -150,6 +167,43 @@
       content.otherProjectCookie = await text(elsewhere, "document.cookie")
       // Cookies are written to the disk a little after they are set.
       try? await Task.sleep(for: .seconds(2))
+    }
+
+    /// The window made too narrow for both, then wide again, by the script that waits for it: the
+    /// session and the web view take turns, then are side by side.
+    private func narrowThenWide(_ panel: WebPanel, tab: BrowserTabModel) async {
+      let desktop = panel.desktop
+      desktop.show(web: true)
+      content.waiting = "narrow"
+      write()
+      await until("they take turns") {
+        desktop.arrangement == .inTurn(showsWeb: true) && desktop.roomWidth ?? 0 <= 720
+      }
+      content.narrowWeb = await layout("narrow-web", panel, tab)
+      desktop.show(web: false)
+      content.narrowSession = await layout("narrow-session", panel, tab)
+      desktop.show(web: true)
+      content.waiting = "wide"
+      write()
+      await until("they are side by side") { desktop.arrangement == .beside }
+      content.wide = await layout("wide-web", panel, tab)
+    }
+
+    /// What is on screen once laid out, with the time of a screenshot of that name.
+    private func layout(_ name: String, _ panel: WebPanel, _ tab: BrowserTabModel) async -> Layout {
+      try? await Task.sleep(for: .seconds(1))
+      content.waiting = name
+      write()
+      try? await Task.sleep(for: .seconds(2))
+      let isOnScreen = tab.page?.isOnScreen == true
+      let shown = Layout(
+        arrangement: String(describing: panel.desktop.arrangement), room: panel.desktop.roomWidth,
+        choiceShown: panel.isChoiceShown, pageOnScreen: isOnScreen,
+        pageWidth: isOnScreen ? await text(tab, "String(innerWidth)").flatMap(Double.init) : nil,
+        overflow: isOnScreen ? panel.holder.overflow : nil)
+      content.waiting = nil
+      write()
+      return shown
     }
 
     private func page(_ name: String) -> URL { base.appendingPathComponent(name) }

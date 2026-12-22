@@ -67,6 +67,13 @@ function Show-Page([System.Diagnostics.Process] $Process) {
   Start-Sleep -Milliseconds 500
 }
 
+function Set-Width([System.Diagnostics.Process] $Process, [int] $Width) {
+  $Process.Refresh()
+  # SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, and SWP_NOSENDCHANGING: without it, Windows keeps the
+  # window to about the size of the screen, which is narrow here.
+  [PolyvibeWeb.Native]::SetWindowPos($Process.MainWindowHandle, [System.IntPtr]::Zero, 0, 0, $Width, 720, 0x416) | Out-Null
+}
+
 function Read-Report([string] $Path) {
   try { Get-Content -Raw -Encoding utf8 $Path -ErrorAction Stop | ConvertFrom-Json } catch { $null }
 }
@@ -88,6 +95,9 @@ function Invoke-Web([string] $Name) {
       [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
       Start-Sleep -Seconds 1
     }
+    # Asked again until it is done, as on Linux.
+    if ($content.waiting -eq 'narrow') { Set-Width $process 1000 }
+    if ($content.waiting -eq 'wide') { Set-Width $process 1500 }
     if ($content.waiting -and $content.waiting -ne $seen) {
       $seen = $content.waiting
       Start-Sleep -Milliseconds 500

@@ -120,10 +120,13 @@
       }
     }
 
-    /// The size the window opens at: the one kept where the system lets an application choose it,
-    /// the Mac's default otherwise.
+    /// The size the window opens at: the one kept where the system lets an application choose it;
+    /// at first, the Mac's height, and wide enough for the session and its web view side by side
+    /// beside a sidebar that does not fold (#506), as far as the screen has room for the window and
+    /// its frame.
     var initialSize: (width: Int, height: Int) {
-      WindowPlacement.defaultSize(restoring: restoredFrame) ?? (1_180, 760)
+      if let kept = WindowPlacement.defaultSize(restoring: restoredFrame) { return kept }
+      return (NativeHooks.workAreaInPoints().map { min(1_300, $0.width - 32) } ?? 1_300, 760)
     }
 
     /// The sidebar's native list, made the first time the window shows it: WinUI and GTK make
