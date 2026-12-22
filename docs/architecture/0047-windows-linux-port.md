@@ -1771,7 +1771,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   composition), the archive rules and their reports, the resume after a quota and the onboarding
   (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
   conversations (#693), the collection of diagnostics and the report of interactions that fail,
-  dictation and read aloud (#511), avatars and alert sounds (#509, #510), the companion (#512), and
+  avatars and alert sounds (#509, #510), the companion (#512), and
   the Mac's hang detector and memory sampler. Sessions resume at launch as on the Mac (a clean quit,
   or agents left running, brings them back): the agents run in the host, which keeps them whether a
   view shows them or not, and closing the window stops them or leaves them as the Mac would.
@@ -2142,12 +2142,12 @@ conversation appearance, badge palette, coordination, worktree and usage models.
 preference store is introduced. `ModelMirror` follows the page and its values through native
 Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
 
-The window offers General, Conversation, Badges, each composed agent, Coordination, Worktrees,
+The window offers General, Conversation, Voice (#511), Badges, each composed agent, Coordination, Worktrees,
 Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
 absent. Notifications, the floating panel, avatars and alert sounds await their platform views
 (#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 Other pages disappear when their model is absent: web view (#506), additional accounts and
-endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
+endpoints (#493), companion (#512), ticket page reading, archive rules and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Font selection,
 symbol additions/reordering and template import/export still need their editors.
@@ -2233,3 +2233,40 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **To verify on a real machine:** the popovers and the notes' window under GNOME and KDE on
   Wayland, where the compositor places them; focus after a popover closes; Narrator and Orca on the
   lines and the editor; the notes' window on two screens of different scales.
+
+## Dictation and reading aloud (#511)
+
+The rules stay the Mac's: `DictationController` and `ReadAloudController` are not changed for the
+port, apart from the identifier of the answer being read. `VibeDesktopSpeech` gives them the ports
+WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
+
+- **Whisper:** whisper.cpp 1.9.6 (MIT), vendored by `Scripts/update-whisper.sh` as two C targets,
+  `CWhisper` and `CWhisperCPU`, on the processor only. The two models are the Mac's, Small and
+  Large v3 Turbo, in whisper.cpp's quantized files. `WhisperCppTranscriber.isSupported` says
+  whether the processor can run it: without it there is no button.
+- **The models** come from a pinned revision of their public repository, on demand. The size and
+  the SHA-256 are checked while the file arrives under a `.partial` name; it takes its own name only
+  whole and verified. A model is loaded at the first dictation, not at launch as on the Mac: it
+  would hold hundreds of megabytes for users who never dictate.
+- **Microphones:** WASAPI in shared mode on Windows; on Linux PulseAudio's simple API, which
+  PipeWire serves too, loaded when it is used so that Polyvibe starts without it. Neither system
+  asks the user as macOS does: the microphone is known by being tried. A refusal says where to allow
+  it, with a button to the settings page on Windows.
+- **After a download** the user is notified when the window is not in front, and the microphone
+  opens only on another click, as on the Mac.
+- **The voice of Windows** is `Windows.Media.SpeechSynthesis`, called through its C++ ABI. A
+  language with no installed voice is refused with what to check, never read by another
+  language's voice.
+- **No voice on Linux yet:** Piper, which the ticket names, is now under GPL-3.0, as is espeak-ng, its
+  phonetics; the older MIT repository is archived. Neither can be linked into Polyvibe. The
+  synthesizer is `nil` there, so nothing offers to read, until the choice asked on the ticket is
+  made.
+- **In the window:** `SpeechPresentation` turns both controllers into a `SpeechPanel` of words and
+  actions; `Polyvibe/Speech` draws it over the composer. What was said goes to the caret when the
+  field has had the keyboard, otherwise to the end of the draft.
+- **Not ported:** the spoken discussion (#357).
+- **Simulated in the tests:** the runners have neither a microphone nor a sound card. A recording
+  takes the microphone's place (`POLYVIBE_SPEECH_RECORDING`), and what is read is synthesized but
+  not heard. `SpeechProof` drives the real window with it, on both systems.
+- **To verify on a real machine:** a real microphone and its refusal on both systems; the sound of
+  the voice; the notification; the time a dictation takes on an ordinary processor.
