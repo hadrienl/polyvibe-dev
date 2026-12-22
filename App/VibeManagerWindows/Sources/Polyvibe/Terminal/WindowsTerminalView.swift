@@ -1133,7 +1133,7 @@
         modifiers: Self.modifiers(args.keyModifiers))
       if case .link(let url, let opensAtOnce) = outcome {
         linkClicks.linkClicked(clickCount: clickCount, command: opensAtOnce) {
-          [model, alternate = args.keyModifiers.contains(.menu)] in
+          [model, alternate = Self.modifiers(args.keyModifiers).contains(.alt)] in
           guard !model.openLink(url, atOnce: opensAtOnce, alternate: alternate) else { return }
           Self.open(url)
         }
