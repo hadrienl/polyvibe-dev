@@ -34,6 +34,46 @@
       }
     }
 
+    /// What the empty field says, as the Mac's composer does: what it is for, or why it takes
+    /// nothing now.
+    static func placeholder(of model: ConversationModel) -> String {
+      let agent = model.agentName
+      return switch model.composerState {
+      case .ready:
+        String(localized: "Write to \(agent)…", bundle: .target("VibeConversationUI"))
+      case .answeringQuestion:
+        String(localized: "Another answer…", bundle: .target("VibeConversationUI"))
+      case .chattingAboutQuestion:
+        String(
+          localized: "Or write to \(agent) instead…", bundle: .target("VibeConversationUI"))
+      case .awaitingAnswer:
+        String(localized: "Answer the request first", bundle: .target("VibeConversationUI"))
+      case .starting:
+        String(
+          localized:
+            "\(agent) is starting. If it asks something first, answer in the terminal.",
+          bundle: .target("VibeConversationUI"))
+      case .stopped:
+        String(localized: "The session is stopped.", bundle: .target("VibeConversationUI"))
+      case .unavailable:
+        String(
+          localized: "Write to the agent in the terminal.", bundle: .target("VibeConversationUI"))
+      }
+    }
+
+    #if os(Linux)
+      /// The field drawn as it is now: outlined, its words, open or closed.
+      static func show(_ widget: Gtk.Widget, placeholder: String, isEditable: Bool) {
+        polyvibe_composer_state(widget.widgetPointer, placeholder, isEditable ? 1 : 0)
+      }
+    #else
+      /// The field's words; WinUI draws its outline, and greys it while it is closed.
+      static func show(_ widget: WinUI.FrameworkElement, placeholder: String, isEditable _: Bool) {
+        guard let box = widget as? WinUI.TextBox, box.placeholderText != placeholder else { return }
+        box.placeholderText = placeholder
+      }
+    #endif
+
     #if os(Linux)
       static func connect(_ widget: Gtk.Widget, screen: ConversationScreen) {
         polyvibe_composer_connect(

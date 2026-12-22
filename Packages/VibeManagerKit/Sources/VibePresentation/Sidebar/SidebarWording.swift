@@ -14,6 +14,17 @@ enum SidebarWording {
     String(localized: "Rename", bundle: .module, comment: "Renames a session.")
   }
 
+  static var changeIcon: String { String(localized: "Change Icon…", bundle: .module) }
+  static var changeTheme: String {
+    String(localized: "Change Conversation Theme…", bundle: .module)
+  }
+  static var showInFolder: String { String(localized: "Show in Folder", bundle: .module) }
+  static var automaticArchive: String {
+    String(
+      localized: "Automatic Archive…", bundle: .module,
+      comment: "A button at the head of the Done column.")
+  }
+
   static var renameGroup: String {
     String(localized: "Rename Group…", bundle: .module)
   }

@@ -18,6 +18,8 @@
       let panel = WinUI.StackPanel()
       let badge = WinUI.Border()
       let badgeText = WinUI.TextBlock()
+      /// The project's icon, on a group's header.
+      let groupIcon = WinUI.Image()
       let texts = WinUI.StackPanel()
       let title = WinUI.TextBlock()
       let detail = WinUI.TextBlock()
@@ -35,6 +37,8 @@
     private var selection: Set<String> = []
     /// The list is being changed from the model: what it says of it is not the user's.
     private var applying = false
+    /// The line being dragged.
+    private var dragged: String?
     /// When a key went down last: a selection that follows it closely came from the keyboard.
     private var lastKey: Date = .distantPast
 
@@ -272,7 +276,11 @@
       row.panel.orientation = .horizontal
       row.panel.spacing = 8
       row.panel.margin = WinUI.Thickness(left: 0, top: 4, right: 0, bottom: 4)
+      row.groupIcon.width = 18
+      row.groupIcon.height = 18
+      row.groupIcon.verticalAlignment = .center
       row.panel.children.append(row.badge)
+      row.panel.children.append(row.groupIcon)
       row.panel.children.append(row.texts)
       row.panel.children.append(row.trailing)
       row.item.content = row.panel
@@ -299,6 +307,7 @@
           self.driver?.activated(token)
         }
       }
+      addDragging(to: row, token)
       row.item.previewKeyDown.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
           guard let self, let args, args.key == .enter else { return }
@@ -309,10 +318,86 @@
       return row
     }
 
+    /// Arranging the rows by dragging one (#44): the driver says what can be picked up and where
+    /// it can go. The list's own reordering is not used: it moves its items by itself, headers
+    /// included, and in the order of its selection.
+    private func addDragging(to row: Row, _ token: String) {
+      let item = row.item
+      item.canDrag = true
+      item.allowDrop = true
+      item.dragStarting.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args else { return }
+          guard self.driver?.canDrag(token) == true else {
+            args.cancel = true
+            return
+          }
+          self.dragged = token
+          args.allowedOperations = .move
+          try? args.data.setText(token)
+        }
+      }
+      item.dropCompleted.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.dragged = nil }
+      }
+      item.dragOver.addHandler { [weak self, weak item] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let item, let args else { return }
+          args.handled = true
+          let after = Self.isInLowerHalf(args, of: item)
+          let accepts =
+            self.dragged.map { self.driver?.canDrop($0, on: token, after: after) == true } ?? false
+          args.acceptedOperation = accepts ? .move : UWP.DataPackageOperation.none
+          Self.mark(item, accepts ? after : nil)
+        }
+      }
+      item.dragLeave.addHandler { [weak item] _, _ in
+        MainActor.assumeIsolated { if let item { Self.mark(item, nil) } }
+      }
+      item.drop.addHandler { [weak self, weak item] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let item, let args else { return }
+          args.handled = true
+          Self.mark(item, nil)
+          guard let dragged = self.dragged else { return }
+          self.dragged = nil
+          let after = Self.isInLowerHalf(args, of: item)
+          // Once the drop has ended: the move takes the row out of the list and puts it back.
+          NativeHooks.afterIdle { [weak self] in
+            self?.driver?.dropped(dragged, on: token, after: after)
+          }
+        }
+      }
+    }
+
+    private static func isInLowerHalf(_ args: WinUI.DragEventArgs, of item: WinUI.ListViewItem)
+      -> Bool
+    {
+      guard let point = try? args.getPosition(item) else { return false }
+      return Double(point.y) > item.actualHeight / 2
+    }
+
+    /// The line where the row would land: over it, under it, or none.
+    private static func mark(_ item: WinUI.ListViewItem, _ after: Bool?) {
+      item.borderThickness = WinUI.Thickness(
+        left: 0, top: after == false ? 2 : 0, right: 0, bottom: after == true ? 2 : 0)
+      item.borderBrush =
+        after == nil
+        ? nil : WinUI.SolidColorBrush(UWP.Color(a: 255, r: 0, g: 120, b: 212))
+    }
+
     private func apply(_ line: SidebarNativeRow, to row: Row) {
       AutomationProperties.setName(row.item, line.accessibilityLabel)
       row.panel.margin = WinUI.Thickness(
         left: Double(line.indent) * 16, top: 4, right: 0, bottom: 4)
+      if line.kind == .group, let icon = line.icon,
+        FileManager.default.fileExists(atPath: icon.path)
+      {
+        row.groupIcon.source = WinUI.BitmapImage(WindowsFoundation.Uri(icon.absoluteString))
+        row.groupIcon.visibility = .visible
+      } else {
+        row.groupIcon.visibility = .collapsed
+      }
       switch line.kind {
       case .session:
         row.badge.visibility = .visible

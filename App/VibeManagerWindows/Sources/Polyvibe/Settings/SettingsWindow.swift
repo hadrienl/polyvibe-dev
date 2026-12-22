@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import SwiftCrossUI
+  import VibeDesktopComposition
   import VibePresentation
 
   /// Read under Observation by ModelMirror, including the page selected by another surface.
@@ -11,11 +12,13 @@
     let names: [SettingsPage: String]
 
     @MainActor
-    init(model: AppModel) {
+    init(model: AppModel, archiveRules: ArchiveRulesForm) {
       groups = model.settingsGroups(hasPermissions: false, scope: .desktop)
       let pages = groups.flatMap(\.pages)
       page = pages.contains(model.settingsPage) ? model.settingsPage : .general
-      sections = SettingsForm.sections(of: page, model: model)
+      sections =
+        page == .archiveRules
+        ? archiveRules.sections : SettingsForm.sections(of: page, model: model)
       names = Dictionary(uniqueKeysWithValues: pages.map { ($0, model.settingsTitle(for: $0)) })
     }
   }
@@ -73,6 +76,11 @@
       .inspectWindow { NativeHooks.decorate(window: $0) }
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
+      .onChange(of: snapshot.value.page, initial: true) {
+        guard snapshot.value.page == .archiveRules else { return }
+        let rules = shell.environment.archiveRules
+        Task { await rules.opened() }
+      }
     }
 
     private func report() {
@@ -80,7 +88,7 @@
     }
   }
 
-  private struct SettingsSectionView: View {
+  struct SettingsSectionView: View {
     let section: SettingsFormSection
 
     var body: some View {
@@ -167,7 +175,11 @@
       case .editor(let text, let set):
         VStack(alignment: .leading, spacing: 4) {
           Text(row.title.string)
-          TextEditor(text: Binding(get: { text }, set: set)).frame(minHeight: 160)
+          TextEditor(text: Binding(get: { text }, set: set))
+            .inspect(.afterUpdate) {
+              ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
+            }
+            .frame(minHeight: 160)
         }
       case .field(let text, let set):
         VStack(alignment: .leading, spacing: 4) {
@@ -202,7 +214,10 @@
           Text(row.title.string)
         }
       case .text:
-        if row.tone == .warning {
+        if row.title.string.isEmpty {
+          // Its buttons alone.
+          EmptyView()
+        } else if row.tone == .warning {
           Text(row.title.string).foregroundColor(.orange)
         } else {
           Text(row.title.string)

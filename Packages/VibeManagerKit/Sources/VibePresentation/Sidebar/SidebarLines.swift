@@ -94,6 +94,8 @@ public struct SidebarGroupRow: Equatable, Sendable {
   public let isMissing: Bool
   public let headline: String?
   public let headlineTone: SidebarTone?
+  /// The project's icon, worn by one of its sessions (#509); drawn when its file is there.
+  public let iconID: SessionIconID?
   public let accessibilityLabel: String
 }
 
@@ -243,6 +245,13 @@ public enum SidebarCommand: Hashable, Sendable {
   case moveGroupDown
   /// The usage of the group's folder (#498).
   case folderUsage
+  /// The group's folder in the file manager.
+  case reveal
+  case changeIcon
+  case changeTheme
+  case restart
+  /// The automatic archive's page of the settings (#405).
+  case archiveRules
   case setStatus(SessionTaskStatus)
   case close
   case archive

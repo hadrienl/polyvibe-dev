@@ -273,7 +273,7 @@ struct DesktopSettingsTests {
     }
   }
 
-  @Test("The quit setting only offers answers the desktop can carry out")
+  @Test("The quit setting offers the Mac's three answers, and asks first")
   func quitChoices() throws {
     let data = try Self.temporaryData()
     defer { try? FileManager.default.removeItem(at: data) }
@@ -284,9 +284,10 @@ struct DesktopSettingsTests {
     if case .choice(let selection, let options, _)? = Self.row(
       "quit-behavior", of: .general, in: environment.appModel)?.control
     {
-      #expect(selection == QuitBehavior.keepRunning.rawValue)
+      #expect(selection == QuitBehavior.ask.rawValue)
       #expect(
-        options.map(\.id) == [QuitBehavior.keepRunning.rawValue, QuitBehavior.stopAll.rawValue])
+        Set(options.map(\.id))
+          == Set([QuitBehavior.ask, .keepRunning, .stopAll].map(\.rawValue)))
     } else {
       Issue.record("No quit setting")
     }

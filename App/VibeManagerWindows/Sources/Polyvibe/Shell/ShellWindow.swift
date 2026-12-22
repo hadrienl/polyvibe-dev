@@ -26,21 +26,25 @@
           ShellMenuBar(menus: shell.menus)
         #endif
         HStack {
-          QuitQuestionView(question: shell.inspector.quitQuestion)
           Spacer()
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
         }.padding(8)
         NavigationSplitView {
           SidebarView(shell: shell)
         } detail: {
-          ShellDetail(
-            session: shell.selectedSession, conversation: shell.conversation,
-            themes: shell.themePair, inspector: shell.inspector)
+          VStack(spacing: 0) {
+            SessionStageView(sections: shell.stages)
+            ShellDetail(
+              session: shell.selectedSession, conversation: shell.conversation,
+              themes: shell.themePair, inspector: shell.inspector)
+          }
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow { shell.attach(window: $0) }
       .onAppear {
+        let openWindow = openWindow
+        shell.openSettings = { openWindow(id: "settings") }
         shell.start()
       }
     }

@@ -37,6 +37,18 @@ int main(void) {
   GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
   GdkClipboard *clipboard = gtk_widget_get_clipboard(view);
 
+  // The field that takes nothing is still drawn, and says why (#494).
+  polyvibe_composer_state(view, "The session is stopped.", 0);
+  g_assert_true(gtk_widget_has_css_class(view, "polyvibe-composer"));
+  g_assert_true(polyvibe_composer_shows_placeholder(view));
+  g_assert_false(gtk_text_view_get_editable(GTK_TEXT_VIEW(view)));
+  polyvibe_composer_state(view, "Write to the agent…", 1);
+  g_assert_true(gtk_text_view_get_editable(GTK_TEXT_VIEW(view)));
+  gtk_text_buffer_set_text(buffer, "a", -1);
+  g_assert_false(polyvibe_composer_shows_placeholder(view));
+  gtk_text_buffer_set_text(buffer, "", 0);
+  g_assert_true(polyvibe_composer_shows_placeholder(view));
+
   char *large = g_strnfill(100000, 'x');
   gtk_text_buffer_set_text(buffer, large, -1);
   g_assert_cmpint(text_count, ==, 0);

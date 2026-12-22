@@ -15,7 +15,7 @@ import VibeTerminalReading
 /// The same stores, in the same files, as the Mac: the sessions, their notes, the layout and its
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
 /// from the application's own executable (ADR 0017, #502). What is not composed yet — the web
-/// view, the extra accounts and the endpoints, the archive rules, the onboarding's preferences,
+/// view, the extra accounts and the endpoints, the archive's reports, the onboarding's preferences,
 /// the import of the agents' conversations, dictation, avatars, the companion, and more — is
 /// listed in ADR 0047, "Application shell (#493)", each with its ticket of #481.
 @MainActor
@@ -60,6 +60,8 @@ public final class DesktopEnvironment {
   public let launcher: SessionLauncher
   /// Each session's drawer of side terminals (#43).
   public let terminals: SessionTerminals
+  /// The settings' page of the automatic archive.
+  public let archiveRules: ArchiveRulesForm
   private let activityTracker: TrackAgentActivity
   private let prepareForQuit: PrepareForQuit
   private let detachForQuit: DetachForQuit
@@ -340,6 +342,17 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    // The automatic archive (#405), as on the Mac: its rules in the data folder, translated by the
+    // agents that answer to a schema. Its reports (#408) have no window here: none is kept. The
+    // system does not say when it wakes: a rule due meanwhile runs at the next tick.
+    let archiveRules = ArchiveRulesModel(
+      store: FileArchiveRuleStore(url: FileArchiveRuleStore.defaultURL(dataFolder: dataFolder)),
+      generators: AgentArchiveRuleGenerators(agents: registry),
+      gitReader: GitStatusReader(
+        git: ProcessGitCommandRunner(timeout: .seconds(30), diagnostics: diagnostics.log)),
+      diagnostics: diagnostics)
+    appModel.archiveRules = archiveRules
+    self.archiveRules = ArchiveRulesForm(model: appModel, rules: archiveRules)
   }
 
   /// The session the layout kept as selected, read from its store as the model will read it at

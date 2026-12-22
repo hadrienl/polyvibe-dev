@@ -88,6 +88,7 @@
         detail = row.headline ?? ""
         tone = row.headlineTone.map(Self.tone) ?? 0
         trailing = String(row.count)
+        icon = row.iconID.map { icons.fileURL(for: $0) }
         isExpanded = row.isExpanded
         accessibilityLabel = row.accessibilityLabel
       case .doneChildren(let row):
@@ -275,6 +276,26 @@
     func menuChosen(_ identifier: Int) {
       guard menuCommands.indices.contains(identifier) else { return }
       presentation.perform(menuCommands[identifier], on: menuLines)
+    }
+
+    // MARK: - Dragging a row
+
+    func canDrag(_ token: String) -> Bool {
+      source == .column && (SidebarLineID(token: token).map(presentation.canDrag) ?? false)
+    }
+
+    func canDrop(_ token: String, on target: String, after: Bool) -> Bool {
+      guard source == .column, let line = SidebarLineID(token: token),
+        let over = SidebarLineID(token: target)
+      else { return false }
+      return presentation.dropIndex(of: line, on: over, after: after) != nil
+    }
+
+    func dropped(_ token: String, on target: String, after: Bool) {
+      guard canDrop(token, on: target, after: after), let line = SidebarLineID(token: token),
+        let over = SidebarLineID(token: target)
+      else { return }
+      presentation.drop(line, on: over, after: after)
     }
 
     func key(_ key: SidebarListKey) {

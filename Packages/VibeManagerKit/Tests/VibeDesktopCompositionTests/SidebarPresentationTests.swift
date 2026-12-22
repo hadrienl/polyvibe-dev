@@ -49,7 +49,7 @@ struct SidebarPresentationTests {
       .write(to: data.appendingPathComponent("sessions.json"))
   }
 
-  private static func environment(
+  static func environment(
     count: Int, columns: [String] = ["doing"]
   ) async throws -> (DesktopEnvironment, SidebarPresentation, cleanUp: () -> Void) {
     let data = FileManager.default.temporaryDirectory
@@ -268,6 +268,45 @@ struct SidebarPresentationTests {
     #expect(sidebar.menu(for: [moved]).contains { $0.command == .moveDown && $0.isEnabled })
     sidebar.perform(.moveDown, on: [moved])
     #expect(await eventually { sidebar.lines.map(\.id) == [before[1], before[0], before[2]] })
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("A row dragged: its place among its own, in the manual order only", .timeLimit(.minutes(2)))
+  func dragging() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 9)
+    defer { cleanUp() }
+    let model = environment.appModel
+    let unsorted = sidebar.lines.map(\.id)
+    #expect(!sidebar.canDrag(unsorted[0]), "Only the manual order is arranged by hand.")
+    sidebar.perform(.sort(.manual), on: [])
+    let ids = sidebar.lines.map(\.id)
+    #expect(sidebar.canDrag(ids[0]))
+    #expect(sidebar.dropIndex(of: ids[0], on: ids[0], after: true) == nil)
+    #expect(sidebar.dropIndex(of: ids[0], on: ids[1], after: false) == nil, "Already there.")
+    #expect(sidebar.dropIndex(of: ids[0], on: ids[2], after: true) == 2)
+    sidebar.drop(ids[0], on: ids[2], after: true)
+    #expect(
+      await eventually { sidebar.lines.map(\.id).prefix(3) == [ids[1], ids[2], ids[0]] })
+    sidebar.drop(ids[0], on: ids[1], after: false)
+    #expect(await eventually { sidebar.lines.map(\.id) == ids })
+
+    // By folder: a session stays in its folder, a folder goes among the folders.
+    sidebar.perform(.toggleGrouping, on: [])
+    let lines = sidebar.lines.map(\.id)
+    let headers = sidebar.lines.filter { !$0.isSelectable }.map(\.id)
+    try #require(headers.count == 3 && lines.count == 12)
+    #expect(sidebar.dropIndex(of: lines[1], on: lines[5], after: true) == nil)
+    #expect(sidebar.dropIndex(of: lines[3], on: headers[0], after: true) == 0)
+    #expect(sidebar.canDrag(headers[0]))
+    #expect(sidebar.dropIndex(of: headers[0], on: headers[1], after: true) == 1)
+    // Held over a session: under that session's folder.
+    #expect(sidebar.dropIndex(of: headers[0], on: lines[9], after: false) == 2)
+    sidebar.drop(headers[0], on: headers[2], after: true)
+    #expect(
+      await eventually {
+        sidebar.lines.filter { !$0.isSelectable }.map(\.id) == [headers[1], headers[2], headers[0]]
+      })
+    #expect(model.sidebarMode == .byFolder)
     await environment.shutdown(keepingAgentsRunning: false)
   }
 

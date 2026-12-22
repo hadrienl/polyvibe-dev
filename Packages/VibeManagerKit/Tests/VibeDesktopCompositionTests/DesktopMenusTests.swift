@@ -15,7 +15,8 @@ struct DesktopMenusTests {
   /// GNOME write it.
   static let table: [String: String] = [
     "new-session": "Ctrl+Shift+N", "new-session-from-template": "Alt+Shift+N",
-    "close": "Ctrl+Shift+W", "open-quickly": "Ctrl+Shift+P", "copy-as-markdown": "Alt+Shift+C",
+    "close": "Ctrl+Shift+W", "quit": "Ctrl+Shift+Q", "open-quickly": "Ctrl+Shift+P",
+    "copy-as-markdown": "Alt+Shift+C",
     "zoom-in": "Ctrl+=", "zoom-out": "Ctrl+-", "actual-size": "Ctrl+0",
     "toggle-web-view": "Alt+Shift+B", "edit-notes": "Ctrl+Shift+D",
     "toggle-presentation": "Alt+Shift+T", "toggle-side-terminals": "Ctrl+Shift+J",
@@ -45,7 +46,7 @@ struct DesktopMenusTests {
   func shortcuts() async throws {
     try await withComposedApplication { environment in
       let menus = DesktopMenus(
-        model: environment.appModel, surfaces: .all, openURL: { _ in })
+        model: environment.appModel, surfaces: .all, openURL: { _ in }, quit: {})
       let items = Self.flatten(menus.resolve())
       var shortcuts: [String: DesktopShortcut] = [:]
       for item in items {

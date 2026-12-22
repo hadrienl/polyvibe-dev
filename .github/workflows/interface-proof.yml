@@ -104,6 +104,11 @@ jobs:
       - name: Inspector
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/inspector-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\inspector"
+      # The composer of a stopped session, the question before quitting, a session's icon and theme,
+      # the automatic archive's page, then Quit (#493, #494). Its checks fail the job.
+      - name: Questions, icon, theme and automatic archive
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/parity-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\parity"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -213,6 +218,11 @@ jobs:
       - name: Inspector
         if: ${{ !cancelled() }}
         run: Scripts/ci/inspector-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/inspector"
+      # The composer of a stopped session, the question before quitting, a session's icon and theme,
+      # the automatic archive's page, then Quit (#493, #494). Its checks fail the job.
+      - name: Questions, icon, theme and automatic archive
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/parity-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/parity"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

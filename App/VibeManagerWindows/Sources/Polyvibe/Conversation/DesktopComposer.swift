@@ -16,6 +16,7 @@
     let suggestions: [AgentCommandMatch]
     let selectedCommand: String?
     let editable: Bool
+    let placeholder: String
     let canSend: Bool
     let working: Bool
     let effort: SessionEffortMenu?
@@ -29,6 +30,7 @@
         suggestions.indices.contains(model.selectedCommandIndex)
         ? suggestions[model.selectedCommandIndex].id : nil
       editable = model.acceptsInput
+      placeholder = ComposerInput.placeholder(of: model)
       canSend = model.canSend
       working = model.isAgentWorking
       effort = app.effortMenu(for: model.sessionID)
@@ -54,6 +56,10 @@
         }
         TextEditor(text: Binding(get: { model.draft }, set: { model.draft = $0 }))
           .inspect(.onCreate) { ComposerInput.connect($0, screen: screen) }
+          .inspect(.afterUpdate) {
+            ComposerInput.show(
+              $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
+          }
           .frame(height: 96)
           .disabled(!snapshot.editable)
         HStack {

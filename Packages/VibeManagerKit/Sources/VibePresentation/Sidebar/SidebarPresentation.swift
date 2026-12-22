@@ -8,18 +8,20 @@ import VibeDomain
 /// menus, without SwiftUI. The order, the groups, the columns, the filter and the selection are the
 /// model's; nothing here keeps a copy of them.
 ///
-/// What it offers is what Windows and Linux can show today. A command whose effect another part of
-/// the window would show — Restart and Switch Agent (the session, #495), Change Icon and Change
-/// Theme (#509), New Session in This Folder (#497), Reveal in Finder — is not offered. A command on one session that would ask the Mac's own question first (Archive
-/// or Close while its agent works, a move that closes it) is shown disabled, its name ending in
-/// "…": that question comes with the dialogs. The question a command on several sessions asks is
-/// the model's own sentence (`SessionBatchConfirmation`), and is asked (`question`).
+/// What it offers is what Windows and Linux can show today: Switch Agent and New Session in This
+/// Folder come with the new session (#497). A command that asks first — Archive or Close while an
+/// agent works, a move that closes it — leaves its question to the model, and the window asks it
+/// (`WindowQuestions`).
 @MainActor
 @Observable
 public final class SidebarPresentation {
   public let model: AppModel
   /// The shortcut that selects the session at a position, 1 to 9, when the window has one.
   private let shortcut: (Int) -> String?
+  /// What the window does for the sidebar: a folder shown in the file manager, the settings
+  /// opened. Without one, its command is not offered.
+  public var revealFolder: (@MainActor (String) -> Void)?
+  public var openSettings: (@MainActor () -> Void)?
   /// The group whose name is being edited. A session's is the model's (`renaming`).
   public private(set) var renamingGroup: SessionFolderKey?
 
@@ -111,6 +113,9 @@ public final class SidebarPresentation {
       isMissing: group.isMissing,
       headline: summary.headline.map { String(localized: $0.label) },
       headlineTone: summary.headline.map { SidebarTone($0.severity) },
+      iconID: group.id == nil
+        ? nil
+        : group.sessions.lazy.compactMap { self.model.displayedAppearance(of: $0).iconID }.first,
       accessibilityLabel: SessionGroupStatus.accessibilityLabel(
         for: group, summary: summary, isExpanded: isExpanded,
         containsSelection: containsSelection))
@@ -236,6 +241,13 @@ public final class SidebarPresentation {
         .separator, SidebarMenuItem(title: SidebarWording.clearFilter, kind: .action(.clearFilter)),
       ]
     }
+    // The Mac's button at the head of the Done column, and only there (#405).
+    if filter.column == .done, model.archiveRules != nil, openSettings != nil {
+      items += [
+        .separator,
+        SidebarMenuItem(title: SidebarWording.automaticArchive, kind: .action(.archiveRules)),
+      ]
+    }
     return items
   }
 
@@ -319,14 +331,18 @@ public final class SidebarPresentation {
   private func sessionMenu(_ session: WorkSession) -> [SidebarMenuItem] {
     var items: [SidebarMenuItem] = []
     if model.canEditIdentity(of: session.id) {
-      items += [SidebarMenuItem(title: SidebarWording.rename, kind: .action(.rename)), .separator]
+      items += [
+        SidebarMenuItem(title: SidebarWording.rename, kind: .action(.rename)),
+        SidebarMenuItem(title: SidebarWording.changeIcon, kind: .action(.changeIcon)),
+        SidebarMenuItem(title: SidebarWording.changeTheme, kind: .action(.changeTheme)),
+        .separator,
+      ]
     }
     if session.taskStatus != .archived {
       let statuses = SessionTaskStatus.columns.map { status in
         SidebarMenuItem(
           title: String(localized: status.label),
-          kind: .toggle(.setStatus(status), isOn: session.taskStatus == status),
-          isEnabled: status == session.taskStatus || !moveAsks(session, to: status))
+          kind: .toggle(.setStatus(status), isOn: session.taskStatus == status))
       }
       items += [
         SidebarMenuItem(title: SidebarWording.status, kind: .submenu(statuses)), .separator,
@@ -350,35 +366,23 @@ public final class SidebarPresentation {
             isExpanded: model.isExpanded(coordinator: session.id)),
           kind: .action(.toggleChildren)))
     }
-    let stopsChildren = !model.runningChildren(ofCoordinator: session).isEmpty
-    if model.canClose(session) {
+    if model.canRestart(session) {
       items.append(
-        SidebarMenuItem(
-          title: SidebarWording.closeSession, kind: .action(.close),
-          isEnabled: !model.interruptsWork(session) && !stopsChildren))
+        SidebarMenuItem(title: model.restartTitle(for: session), kind: .action(.restart)))
+    }
+    if model.canClose(session) {
+      items.append(SidebarMenuItem(title: SidebarWording.closeSession, kind: .action(.close)))
     }
     if model.canArchive(session) {
-      let asks = model.archiveAsks(session) || stopsChildren
       items.append(
         SidebarMenuItem(
-          title: SidebarWording.archive(asks: asks), kind: .action(.archive), isEnabled: !asks))
+          title: SidebarWording.archive(asks: model.archiveAsks(session)),
+          kind: .action(.archive)))
     }
     if model.canRestore(session) {
       items.append(SidebarMenuItem(title: SidebarWording.unarchive, kind: .action(.unarchive)))
     }
     return Self.tidy(items)
-  }
-
-  /// Whether moving one session there asks the Mac's own question first (#353): a question the
-  /// window of Windows and Linux does not show yet.
-  private func moveAsks(_ session: WorkSession, to status: SessionTaskStatus) -> Bool {
-    switch model.closeOnMove(of: session, to: status) {
-    case .keepOpen: return false
-    case .ask: return true
-    case .close:
-      return model.moveCloseAsks(session, to: status)
-        || !model.runningChildren(ofCoordinator: session).isEmpty
-    }
   }
 
   private func batchMenu(_ ids: [SessionID]) -> [SidebarMenuItem] {
@@ -388,13 +392,12 @@ public final class SidebarPresentation {
       .filter { !$0.isEmpty }
       .map { plan in
         SidebarMenuItem(
-          title: model.batchTitle(for: plan), kind: .action(.batch(plan.action)),
-          isEnabled: !singleMoveAsks(plan))
+          title: model.batchTitle(for: plan), kind: .action(.batch(plan.action)))
       }
     if !moves.isEmpty {
       items += [SidebarMenuItem(title: SidebarWording.status, kind: .submenu(moves)), .separator]
     }
-    for action in [SessionBatchAction.close, .archive, .unarchive] {
+    for action in [SessionBatchAction.restart, .close, .archive, .unarchive] {
       let plan = model.batchPlan(action, for: ids)
       if !plan.isEmpty {
         items.append(
@@ -402,14 +405,6 @@ public final class SidebarPresentation {
       }
     }
     return Self.tidy(items)
-  }
-
-  /// A move of several that reaches one session only asks that session's own question (#353).
-  private func singleMoveAsks(_ plan: SessionBatchPlan) -> Bool {
-    guard case .move(let status) = plan.action, plan.eligible.count == 1,
-      let session = sessionFor(plan.eligible[0])
-    else { return false }
-    return model.closeOnMove(of: session, to: status) != .keepOpen
   }
 
   private func groupMenu(_ group: SessionGroup) -> [SidebarMenuItem] {
@@ -437,6 +432,13 @@ public final class SidebarPresentation {
         SidebarMenuItem(
           title: SidebarWording.moveGroupDown, kind: .action(.moveGroupDown),
           isEnabled: model.canMoveGroup(group, by: 1)),
+      ]
+    }
+    if group.id != nil, revealFolder != nil {
+      items += [
+        .separator,
+        SidebarMenuItem(
+          title: SidebarWording.showInFolder, kind: .action(.reveal), isEnabled: !group.isMissing),
       ]
     }
     return Self.tidy(items)
@@ -490,10 +492,27 @@ public final class SidebarPresentation {
     case .folderUsage:
       // Its popover follows the model, which reads the folder's transcripts while it is open.
       if let key = groupKey(lines), groupFor(key)?.id != nil { model.usage?.presentedFolder = key }
+    case .reveal:
+      guard let key = groupKey(lines), let folder = groupFor(key)?.id else { return }
+      revealFolder?(folder.path)
+    case .changeIcon:
+      guard let first else { return }
+      renamingGroup = nil
+      model.beginAppearanceEditing(first, in: .sidebar)
+    case .changeTheme:
+      guard let first else { return }
+      renamingGroup = nil
+      model.beginThemeEditing(first, in: .sidebar)
+    case .restart:
+      guard let first else { return }
+      Task { await model.restart(first) }
+    case .archiveRules:
+      model.showArchiveRulesSettings()
+      openSettings?()
     case .setStatus(let status):
-      guard let first, let session = sessionFor(first), session.taskStatus != status,
-        !moveAsks(session, to: status)
-      else { return }
+      guard let first, let session = sessionFor(first), session.taskStatus != status else {
+        return
+      }
       Task { await model.setTaskStatus(status, for: first) }
     case .close:
       guard let first else { return }
@@ -506,7 +525,7 @@ public final class SidebarPresentation {
       Task { await model.restore(first) }
     case .batch(let action):
       let plan = model.batchPlan(action, for: ordered(ids))
-      guard !plan.isEmpty, !singleMoveAsks(plan) else { return }
+      guard !plan.isEmpty else { return }
       Task { await model.requestBatch(plan) }
     case .sort(let sort):
       model.setSort(sort)
@@ -626,20 +645,20 @@ public final class SidebarPresentation {
 
   /// The answer given. The question is taken from the model before anything runs, as the Mac's
   /// dialogs take it (`confirmBatch`).
-  public func answer(_ kind: SidebarQuestion.Answer.Kind) {
+  public func answer(_ kind: SidebarQuestion.Answer.Kind, askAgain: Bool = true) {
     guard let confirmation = model.pendingBatch else { return }
     let model = model
     switch kind {
     case .cancel:
       model.cancelBatch()
     case .confirm:
-      Task { await model.confirmBatch(confirmation) }
+      Task { await model.confirmBatch(confirmation, askAgain: askAgain) }
     case .withoutRestart:
-      Task { await model.confirmBatch(confirmation, restarting: false) }
+      Task { await model.confirmBatch(confirmation, askAgain: askAgain, restarting: false) }
     case .keepOpen:
-      Task { await model.confirmBatch(confirmation, closing: false) }
+      Task { await model.confirmBatch(confirmation, askAgain: askAgain, closing: false) }
     case .summarize:
-      Task { await model.confirmBatch(confirmation, summarizing: true) }
+      Task { await model.confirmBatch(confirmation, askAgain: askAgain, summarizing: true) }
     }
   }
 }
