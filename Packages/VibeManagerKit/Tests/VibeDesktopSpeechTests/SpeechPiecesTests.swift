@@ -83,12 +83,28 @@ struct SpeechPiecesTests {
     #expect(throws: (any Error).self) { try microphone.start() }
   }
 
+  /// A microphone that says when it is closed.
+  private final class Watched: MicrophoneSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var closed = false
+    var isClosed: Bool { lock.withLock { closed } }
+
+    func open(_ tell: @escaping @Sendable (MicrophoneEvent) -> Void) -> (@Sendable () -> Void)? {
+      let stop = RecordedMicrophone(samples: []).open(tell)
+      return {
+        stop?()
+        self.lock.withLock { self.closed = true }
+      }
+    }
+  }
+
   @MainActor
   @Test("A microphone opened for a click taken back is closed again")
   func microphoneNotStarted() async throws {
-    let microphone = DesktopMicrophone(source: RecordedMicrophone(samples: []))
+    let source = Watched()
+    let microphone = DesktopMicrophone(source: source)
     #expect(await microphone.requestAccess())
-    try await Task.sleep(for: .milliseconds(1_500))
+    while !source.isClosed { try await Task.sleep(for: .milliseconds(5)) }
     #expect(throws: (any Error).self) { try microphone.start() }
   }
 
