@@ -20,11 +20,9 @@ extension DesktopEnvironment {
         guard let appModel else { return }
         appModel.announceDictationReady()
         // The notifications of the requests come with #510, and will say it themselves; until then
-        // the system is asked here, on the same condition: the user is elsewhere, and lets
-        // Polyvibe notify.
-        guard appModel.requestNotifier == nil, appModel.notifiesRequests,
-          !hooks.isApplicationActive()
-        else { return }
+        // the system is asked here, when the user lets Polyvibe notify. The hook leaves it out
+        // when the window is in front, which says it already.
+        guard appModel.requestNotifier == nil, appModel.notifiesRequests else { return }
         hooks.notify(
           String(localized: "The speech model is ready.", bundle: .target("VibeUI")),
           String(

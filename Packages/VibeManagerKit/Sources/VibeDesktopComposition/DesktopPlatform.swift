@@ -21,7 +21,8 @@ public struct DesktopHooks: Sendable {
   public var copy: @MainActor (String) -> Void
   /// Says that a gesture did nothing.
   public var beep: @MainActor () -> Void
-  /// Shows a notification of the system: its title, its text.
+  /// Shows a notification of the system, unless the application's window is in front: its title,
+  /// its text.
   public var notify: @MainActor (String, String) -> Void
 
   public init(
