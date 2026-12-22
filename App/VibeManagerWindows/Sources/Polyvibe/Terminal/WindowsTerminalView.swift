@@ -4,6 +4,7 @@
   import SwiftTerm
   import UWP
   import VibeApplication
+  import VibeTerminalReading
   import VibeTerminalScreen
   import WinAppSDK
   import WinSDK
