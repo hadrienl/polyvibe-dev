@@ -210,6 +210,11 @@
         _ = try? (first as? WinUI.UIElement)?.focus(.keyboard)
       }
 
+      /// What a field holds, told to the application or not yet.
+      static func text(of element: Element) -> String? {
+        (element as? WinUI.TextBox)?.text
+      }
+
       static func hasFocus(_ element: Element) -> Bool {
         element.focusState != .unfocused
       }

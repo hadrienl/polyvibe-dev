@@ -198,13 +198,20 @@
       let screen = screen
       return TextField(
         placeholder,
-        text: Binding(
-          get: { screen.draft.map(get) ?? "" },
+        text: screen.text(
+          of: name, get: { screen.draft.map(get) ?? "" },
           set: { text in screen.edit { set($0, text) } })
       )
       .inspect(.onCreate) { element in
         screen.register(element, as: name)
-        NativeInput.observeKeys(of: element) { screen.lineKey($0) }
+        NativeInput.observeKeys(of: element) { key in
+          if key.name == .enter {
+            screen.hearTyped(in: name, model: screen.draft.map(get) ?? "") { text in
+              screen.edit { set($0, text) }
+            }
+          }
+          return screen.lineKey(key)
+        }
       }
     }
 
@@ -252,8 +259,8 @@
     private func multilineField(_ name: String) -> some View {
       let screen = screen
       return TextEditor(
-        text: Binding(
-          get: { screen.draft?.value(for: name) ?? "" },
+        text: screen.text(
+          of: .template(name), get: { screen.draft?.value(for: name) ?? "" },
           set: { text in screen.edit { $0.setValue(text, for: name) } })
       )
       .inspect(.onCreate) { element in
@@ -446,8 +453,8 @@
     private var prompt: some View {
       let screen = screen
       return TextEditor(
-        text: Binding(
-          get: { screen.draft?.draft.initialPrompt ?? "" },
+        text: screen.text(
+          of: .prompt, get: { screen.draft?.draft.initialPrompt ?? "" },
           set: { text in screen.edit { $0.draft.initialPrompt = text } })
       )
       .inspect(.onCreate) { element in

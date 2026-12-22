@@ -49,6 +49,7 @@
       case quickOpen
       case ticket
       case agentSwitch
+      case summary
       case template(String)
     }
 
@@ -70,6 +71,9 @@
     var openSettings: (@MainActor () -> Void)?
     private(set) weak var window: NativeWindow?
     private var fields: [Field: NativeInput.Element] = [:]
+    #if os(Windows)
+      private var typed: [Field: TypedText] = [:]
+    #endif
     private var focusWatch: ModelWatch<Int>?
     private var switchWatch: ModelWatch<Bool>?
     private var quickOpenWatch: ModelWatch<Bool>?
@@ -143,6 +147,42 @@
 
     func register(_ element: NativeInput.Element, as field: Field) {
       fields[field] = element
+      #if os(Windows)
+        typed[field] = TypedText()
+      #endif
+    }
+
+    /// The text of a field, the model's, which never takes the place of what is being typed.
+    func text(
+      of field: Field, get: @escaping @MainActor () -> String,
+      set: @escaping @MainActor (String) -> Void
+    ) -> Binding<String> {
+      #if os(Windows)
+        return Binding(
+          get: { [weak self] in
+            let model = get()
+            guard let self, let element = self.fields[field],
+              let held = NativeInput.text(of: element)
+            else { return model }
+            return self.typed[field, default: TypedText()].shown(field: held, model: model)
+          },
+          set: { [weak self] text in
+            if self?.typed[field, default: TypedText()].hear(text) != false { set(text) }
+          })
+      #else
+        // GTK tells each change as it is made.
+        return Binding(get: { get() }, set: { set($0) })
+      #endif
+    }
+
+    /// Before a key that sends what is typed: WinUI may not have told the last letters yet.
+    func hearTyped(in field: Field, model: String, set: @MainActor (String) -> Void) {
+      #if os(Windows)
+        guard let element = fields[field], let held = NativeInput.text(of: element),
+          typed[field, default: TypedText()].isAhead(field: held, model: model)
+        else { return }
+        if typed[field, default: TypedText()].hear(held) { set(held) }
+      #endif
     }
 
     /// Once the field is laid out: asked as its view is made, it has no window yet.
@@ -215,6 +255,9 @@
     /// The keyboard stays in the field of Open Quickly: the list is moved through from there.
     func quickOpenKey(_ key: FieldKey) -> Bool {
       guard key.isPlain else { return false }
+      if key.name != .escape {
+        hearTyped(in: .quickOpen, model: model.quickOpen.text) { model.typeQuickOpen($0) }
+      }
       switch key.name {
       case .up: model.moveQuickOpen(by: -1)
       case .down: model.moveQuickOpen(by: 1)
@@ -287,6 +330,11 @@
     /// Alt+Enter adds to To Do, Escape discards; the list of commands takes them first.
     func promptKey(_ key: FieldKey) -> Bool {
       guard let draft else { return false }
+      if key.name != .escape {
+        hearTyped(in: .prompt, model: draft.draft.initialPrompt) { text in
+          edit { $0.draft.initialPrompt = text }
+        }
+      }
       let commands = draft.commands
       if commands.isShowing, key.isPlain {
         switch key.name {

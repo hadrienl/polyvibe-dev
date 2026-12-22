@@ -2255,6 +2255,10 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   at most, a window around the selection. The rows are native widgets made once (`QuickOpenList`),
   as the sidebar's list is: laid out by SwiftCrossUI, a letter took 130 to 200 ms in a release build
   on Linux, two thirds of it computing layouts.
+- **What is typed is never written over (Windows):** WinUI tells a change of text after a moment, and
+  SwiftCrossUI's layouts put the model's text back in the field: "Background" typed fast became
+  "Bac". `TypedText` keeps the field's own text while it holds something the model was not told, and
+  the keys that send read it first.
 - **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.
 - **The floating panel:** drawn with the platform's own widgets, off by default as on the Mac, and
   shown when no window of Polyvibe has the keyboard. It is hidden, never destroyed; closing it hides

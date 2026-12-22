@@ -24,7 +24,8 @@
         }
         TextField(
           QuickOpenForm.placeholder,
-          text: Binding(get: { model.quickOpen.text }, set: { model.typeQuickOpen($0) })
+          text: screen.text(
+            of: .quickOpen, get: { model.quickOpen.text }, set: { model.typeQuickOpen($0) })
         )
         .inspect(.onCreate) { element in
           screen.register(element, as: .quickOpen)

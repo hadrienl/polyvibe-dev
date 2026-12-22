@@ -95,6 +95,9 @@
         NativeInput.observeKeys(of: element) { key in
           // Ctrl+Enter, for the Mac's ⌘↩: Enter belongs to the summary being edited.
           guard key.name == .enter, key.control, !key.shift, !key.alt else { return false }
+          screen.hearTyped(in: .summary, model: pending?.summaryText ?? "") {
+            pending?.summaryText = $0
+          }
           Task { await screen.model.confirmAgentSwitch() }
           return true
         }
@@ -122,9 +125,11 @@
             .disabled(!summary.isEdited)
         }
         TextEditor(
-          text: Binding(
-            get: { pending?.summaryText ?? "" }, set: { pending?.summaryText = $0 })
+          text: screen.text(
+            of: .summary, get: { pending?.summaryText ?? "" },
+            set: { pending?.summaryText = $0 })
         )
+        .inspect(.onCreate) { screen.register($0, as: .summary) }
         .frame(height: 220)
         ForEach(summary.notes, id: \.self) { note in
           Text(note).font(.caption).foregroundColor(summary.isTooLong ? .red : .gray)
