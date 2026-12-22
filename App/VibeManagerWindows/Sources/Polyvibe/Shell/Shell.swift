@@ -53,6 +53,13 @@
     let conversation: ConversationScreen
     /// The bar under the session, its usage and its notes (#498).
     let inspector: InspectorScreen
+    /// The new session's draft, and what else takes the session's place (#497).
+    let creation: CreationScreen
+    /// The palette of the agents' requests, at the sidebar's foot (#497).
+    let requests: RequestPalettePresentation
+    let requestPalette: ModelMirror<RequestPaletteSnapshot>
+    let failure: ModelMirror<FailureNotice?>
+    private var outcomeWatch: ModelWatch<UUID?>?
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
@@ -104,12 +111,20 @@
         }
       }
       inspector = InspectorScreen(model: model)
+      creation = CreationScreen(model: model)
+      let requests = RequestPalettePresentation(model: model)
+      self.requests = requests
+      requestPalette = ModelMirror { RequestPaletteSnapshot(requests) }
+      failure = ModelMirror { FailureNotice(model) }
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       menus = ShellMenus(
         menus: DesktopMenus(
-          model: model, surfaces: [.sessionList, .notes], openURL: hooks.openURL))
+          model: model,
+          surfaces: [
+            .sessionList, .notes, .newSession, .quickOpen, .requests, .agentSwitch,
+          ], openURL: hooks.openURL))
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
       }
@@ -173,6 +188,19 @@
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
+      creation.start(in: window)
+      // What an answer did is said for a moment, in the palette or in the floating panel.
+      outcomeWatch = ModelWatch({ [requests] in requests.outcome?.id }) { [requests] _ in
+        guard let outcome = requests.outcome else { return }
+        NativeHooks.afterDelay(seconds: outcome.seconds) {
+          requests.model.dismissRequestOutcome(outcome.id)
+        }
+      }
+      // The ages of the requests follow the clock.
+      NativeHooks.every(milliseconds: 30_000) { [requests] in
+        requests.refresh()
+        return true
+      }
       proof?.run(on: conversation)
       #if os(Linux)
         ShellMenusGtk.install(on: window, menus: menus)

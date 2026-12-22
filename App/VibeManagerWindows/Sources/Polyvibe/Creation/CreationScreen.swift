@@ -1,0 +1,250 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import SwiftCrossUI
+  import VibeApplication
+  import VibeDomain
+  import VibePresentation
+
+  /// What the main area shows over the session selected (#497): a question a launch waits on, a new
+  /// session's draft, or the session on its way between Create and its terminal. In the window
+  /// itself rather than in a dialog: WinUI shows one dialog at a time and stops the application
+  /// on a second.
+  enum MainStage: Equatable {
+    case none
+    case hooks(HookConsentRequest)
+    case switching(AgentSwitchForm)
+    case quickOpen(QuickOpenForm)
+    case draft(NewSessionForm)
+    case creating(name: String, progress: String)
+
+    @MainActor
+    init(_ model: AppModel) {
+      if let request = model.hookConsentRequest {
+        self = .hooks(request)
+      } else if let pending = model.pendingSwitch {
+        self = .switching(AgentSwitchForm(pending))
+      } else if model.quickOpen.isPresented {
+        self = .quickOpen(QuickOpenForm(model))
+      } else if model.isPresentingNewSession, let draft = model.newSessionModel {
+        self = .draft(NewSessionForm(draft, themes: model.conversations.themes))
+      } else if let creation = model.shownCreation {
+        self = .creating(name: creation.name, progress: CreationWording.progress(creation.phase))
+      } else {
+        self = .none
+      }
+    }
+
+    var isShown: Bool { self != .none }
+  }
+
+  /// The new session's draft in the window (#497): what its views observe, the fields the caret is
+  /// sent to, and the questions asked of the system. One for the window, made with the shell.
+  @MainActor
+  final class CreationScreen {
+    enum Field: Hashable {
+      case name
+      case folder
+      case prompt
+      case quickOpen
+      case ticket
+      case template(String)
+    }
+
+    let model: AppModel
+    let stage: ModelMirror<MainStage>
+    /// Opens the window of the settings, on the page the model names.
+    var openSettings: (@MainActor () -> Void)?
+    private(set) weak var window: NativeWindow?
+    private var fields: [Field: NativeInput.Element] = [:]
+    private var focusWatch: ModelWatch<Int>?
+    private var quickOpenWatch: ModelWatch<Bool>?
+    private var wasQuickOpen = false
+    private var issuesWatch: ModelWatch<Field?>?
+
+    init(model: AppModel) {
+      self.model = model
+      stage = ModelMirror { MainStage(model) }
+    }
+
+    func start(in window: NativeWindow) {
+      self.window = window
+      focusWatch = ModelWatch({ [model] in
+        model.isPresentingNewSession ? model.newSessionFocusRequest : 0
+      }) { [weak self] request in
+        if request > 0 { self?.placeCaret() }
+      }
+      quickOpenWatch = ModelWatch({ [model] in model.quickOpen.isPresented }) {
+        [weak self] isPresented in self?.quickOpenChanged(isPresented)
+      }
+      // Refused by its own checks: the caret goes to what stopped it.
+      issuesWatch = ModelWatch({ [weak self] in self?.refusedField }) { [weak self] field in
+        if let field { self?.focus(field) }
+      }
+    }
+
+    var draft: NewSessionModel? { model.newSessionModel }
+
+    // MARK: - The caret
+
+    func register(_ element: NativeInput.Element, as field: Field) {
+      fields[field] = element
+    }
+
+    /// Once the field is laid out: asked as its view is made, it has no window yet.
+    func focus(_ field: Field) {
+      NativeHooks.afterDelay(seconds: 0.05) { [weak self] in
+        guard let self, let element = self.fields[field],
+          field == .quickOpen
+            ? self.model.quickOpen.isPresented : self.model.isPresentingNewSession
+        else { return }
+        NativeInput.focus(element)
+      }
+    }
+
+    func isFocused(_ field: Field) -> Bool {
+      fields[field].map(NativeInput.hasFocus) ?? false
+    }
+
+    private func placeCaret() {
+      focus(refusedField ?? firstEmptyTemplateField ?? .prompt)
+    }
+
+    private var firstEmptyTemplateField: Field? {
+      guard let fill = draft?.draft.templateFill else { return nil }
+      let names = fill.template.fields.map(\.name)
+      return (names.first { fill.value(for: $0).isEmpty } ?? names.first).map(Field.template)
+    }
+
+    private var refusedField: Field? {
+      guard let draft, draft.hasSubmitted else { return nil }
+      return draft.issues.lazy.compactMap { issue -> Field? in
+        switch issue.field {
+        case .name: .name
+        case .workingDirectory: .folder
+        case .initialPrompt: .prompt
+        case .templateField: issue.fieldKey.map(Field.template)
+        default: nil
+        }
+      }.first
+    }
+
+    /// The keyboard goes to the field as Open Quickly opens, and back where the user was once it
+    /// closes.
+    private func quickOpenChanged(_ isPresented: Bool) {
+      defer { wasQuickOpen = isPresented }
+      if isPresented {
+        focus(.quickOpen)
+      } else if wasQuickOpen {
+        if model.isPresentingNewSession { placeCaret() } else { _ = model.focusSession() }
+      }
+    }
+
+    /// The keyboard stays in the field of Open Quickly: the list is moved through from there.
+    func quickOpenKey(_ key: FieldKey) -> Bool {
+      guard key.isPlain else { return false }
+      switch key.name {
+      case .up: model.moveQuickOpen(by: -1)
+      case .down: model.moveQuickOpen(by: 1)
+      case .pageUp: model.moveQuickOpen(by: -QuickOpenForm.page)
+      case .pageDown: model.moveQuickOpen(by: QuickOpenForm.page)
+      case .enter: model.openQuickOpenSelection()
+      case .escape: model.closeQuickOpen()
+      case .tab: return false
+      }
+      return true
+    }
+
+    // MARK: - Commands
+
+    /// A change of the draft, told to the model as the Mac's view tells it.
+    func edit(_ change: @MainActor (NewSessionModel) -> Void) {
+      guard let draft, !draft.isSubmitting else { return }
+      change(draft)
+      draft.draftChanged()
+    }
+
+    func selectTemplate(_ id: String?) {
+      edit { draft in
+        draft.selectTemplate(draft.templates.first { $0.id.description == id }?.id)
+      }
+      focus(firstEmptyTemplateField ?? .prompt)
+    }
+
+    func selectModel(_ id: String?) {
+      edit { $0.draft.modelID = id }
+      if let draft { Task { await draft.loadEffortLevels() } }
+    }
+
+    func chooseFolder() {
+      guard let draft else { return }
+      let start =
+        draft.draft.resolvedWorkingDirectoryPath
+        ?? FileManager.default.homeDirectoryForCurrentUser.path
+      FolderChooser.choose(over: window, startingAt: start) { path in
+        Task { await draft.folderChosen(path) }
+      }
+    }
+
+    /// Files join the prompt; a folder dropped alone on the working folder becomes the session's.
+    func dropped(_ files: [URL], onFolder: Bool) -> Bool {
+      guard let draft, !draft.isSubmitting else { return false }
+      if onFolder {
+        guard files.count == 1, Self.isFolder(files[0]) else { return false }
+        Task { await draft.folderChosen(files[0].path) }
+        return true
+      }
+      guard draft.draft.templateFill == nil else { return false }
+      draft.attach(files)
+      focus(.prompt)
+      return true
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+      var isDirectory: ObjCBool = false
+      return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+        && isDirectory.boolValue
+    }
+
+    func manageTemplates() {
+      model.settingsPage = .templates
+      openSettings?()
+    }
+
+    /// The keys of the prompt, those of the Mac's: Enter creates, Shift+Enter starts a line,
+    /// Alt+Enter adds to To Do, Escape discards; the list of commands takes them first.
+    func promptKey(_ key: FieldKey) -> Bool {
+      guard let draft else { return false }
+      let commands = draft.commands
+      if commands.isShowing, key.isPlain {
+        switch key.name {
+        case .up: return commands.moveSelection(by: -1)
+        case .down: return commands.moveSelection(by: 1)
+        case .escape: return commands.dismiss()
+        case .tab, .enter:
+          if let command = commands.selectedCommand, key.name == .tab || commands.returnInserts {
+            draft.insertCommand(command)
+            return true
+          }
+        default: break
+        }
+      }
+      switch key.name {
+      case .enter where key.shift: return false
+      case .enter:
+        model.sendNewSession(launching: !key.alt)
+        return true
+      case .escape where key.isPlain:
+        model.discardNewSessionDraft()
+        return true
+      default: return false
+      }
+    }
+
+    /// The keys of the other fields: Escape discards from any of them.
+    func fieldKey(_ key: FieldKey) -> Bool {
+      guard key.name == .escape, key.isPlain else { return false }
+      model.discardNewSessionDraft()
+      return true
+    }
+  }
+#endif

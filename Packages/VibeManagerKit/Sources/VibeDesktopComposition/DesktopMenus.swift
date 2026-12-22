@@ -59,12 +59,21 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   public static let notes = DesktopSurfaces(rawValue: 1 << 3)
   public static let sideTerminals = DesktopSurfaces(rawValue: 1 << 4)
   public static let webView = DesktopSurfaces(rawValue: 1 << 5)
-  /// The dialogs: new session, rename, icon, agent, quick open, confirmations…
+  /// The dialogs: rename, icon, theme, confirmations…
   public static let dialogs = DesktopSurfaces(rawValue: 1 << 6)
   public static let settings = DesktopSurfaces(rawValue: 1 << 7)
   public static let usage = DesktopSurfaces(rawValue: 1 << 8)
 
-  public static let all = DesktopSurfaces(rawValue: (1 << 9) - 1)
+  /// The new session's draft (#497).
+  public static let newSession = DesktopSurfaces(rawValue: 1 << 9)
+  /// Open Quickly (#497).
+  public static let quickOpen = DesktopSurfaces(rawValue: 1 << 10)
+  /// The palette of the agents' requests (#497).
+  public static let requests = DesktopSurfaces(rawValue: 1 << 11)
+  /// The switch of agent (#497).
+  public static let agentSwitch = DesktopSurfaces(rawValue: 1 << 12)
+
+  public static let all = DesktopSurfaces(rawValue: (1 << 13) - 1)
 }
 
 /// The Mac's menu bar (`VibeManagerApp`'s commands) on Windows and Linux (#493): the same commands,
@@ -132,19 +141,19 @@ public final class DesktopMenus {
     let canCreate = model.canCreateSession
     let hasTemplates = !model.templates.all.isEmpty
     let templates = model.templates.all.enumerated().map { index, template in
-      button("new-session-template-\(index)", template.trimmedName, needs: .dialogs) {
+      button("new-session-template-\(index)", template.trimmedName, needs: .newSession) {
         [model] in model.beginNewSession(template: template.id)
       }
     }
     return [
       button(
         "new-session", String(localized: "New Session", bundle: .module), .command("n"),
-        needs: .dialogs, enabled: canCreate
+        needs: .newSession, enabled: canCreate
       ) { [model] in model.beginNewSession() },
       button(
         "new-session-from-template",
         String(localized: "New Session from Template", bundle: .module), .option("n"),
-        needs: .dialogs, enabled: canCreate && hasTemplates
+        needs: .newSession, enabled: canCreate && hasTemplates
       ) { [model] in model.beginNewSession(template: model.templates.all.first?.id) },
       submenu(
         "new-session-from", String(localized: "New Session from", bundle: .module),
@@ -159,7 +168,7 @@ public final class DesktopMenus {
       separator,
       button(
         "open-quickly", String(localized: "Open Quickly…", bundle: .module), .command("p"),
-        needs: .dialogs, enabled: model.isLoaded
+        needs: .quickOpen, enabled: model.isLoaded
       ) { [model] in model.presentQuickOpen() },
       button(
         "import-conversations", String(localized: "Import Conversations…", bundle: .module),
@@ -372,7 +381,7 @@ public final class DesktopMenus {
       ) { [model] in model.focusDrawer() },
       button(
         "focus-pending-requests", String(localized: "Focus Pending Requests", bundle: .module),
-        .option("p"), needs: .dialogs, enabled: model.pendingRequestCount > 0
+        .option("p"), needs: .requests, enabled: model.pendingRequestCount > 0
       ) { [model] in model.focusRequestPalette() },
       button(
         "read-last-output", String(localized: "Read Last Output", bundle: .module),
@@ -410,7 +419,7 @@ public final class DesktopMenus {
     items += [
       button(
         "switch-agent", String(localized: "Switch Agent…", bundle: .module), .command("m"),
-        needs: .dialogs,
+        needs: .agentSwitch,
         enabled: !creating && !model.hasMultipleSelection
           && (selected.map(model.canSwitchAgent) ?? false)
       ) { [model] in

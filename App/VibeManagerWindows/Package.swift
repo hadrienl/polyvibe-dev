@@ -123,6 +123,11 @@ let package = Package(
     // The single-threaded apartment WinUI expects, which swift-winui does not start in (#756).
     package.targets.append(
       .target(name: "CWinUIApartment", linkerSettings: [.linkedLibrary("ole32")]))
+    // The system's own panel to choose a folder (#497), which SwiftCrossUI does not open there.
+    package.targets.append(
+      .target(
+        name: "CFolderPicker",
+        linkerSettings: [.linkedLibrary("ole32"), .linkedLibrary("shell32")]))
     package.targets.append(
       .target(
         name: "CComposerClipboard",
@@ -132,6 +137,7 @@ let package = Package(
       target.dependencies.append("CTerminalUIA")
       target.dependencies.append("CWinUIApartment")
       target.dependencies.append("CComposerClipboard")
+      target.dependencies.append("CFolderPicker")
     }
   #endif
 #endif

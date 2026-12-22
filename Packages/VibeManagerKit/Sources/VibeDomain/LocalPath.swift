@@ -34,4 +34,18 @@ public enum LocalPath {
     #endif
     return path == "~" || path.hasPrefix("~/")
   }
+
+  /// The last part of a path, as this platform cuts one: the folder's name. A path that is a root
+  /// — `/`, `C:\` — is its own name.
+  public static func name(of path: String) -> String {
+    #if os(Windows)
+      nameOnWindows(path)
+    #else
+      (path as NSString).lastPathComponent
+    #endif
+  }
+
+  public static func nameOnWindows(_ path: String) -> String {
+    path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? path
+  }
 }

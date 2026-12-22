@@ -342,6 +342,12 @@ public final class DesktopEnvironment {
     appModel.applicationName = "Polyvibe"
   }
 
+  /// What the mock agent is started with, as `VIBE_MOCK_BEHAVIOUR=--hold` names it: the interface
+  /// proof has it stay and ask (#497).
+  private static func mockBehaviour(_ environment: [String: String]) -> [String] {
+    (environment["VIBE_MOCK_BEHAVIOUR"] ?? "").split(separator: " ").map(String.init)
+  }
+
   /// The session the layout kept as selected, read from its store as the model will read it at
   /// load: what the last launch left, for a check that it is still there (#493).
   public func storedSelection() async -> SessionID? {
@@ -453,7 +459,11 @@ public final class DesktopEnvironment {
     accountFolders: @escaping @Sendable () -> Set<String>
   ) -> [any AgentProvider] {
     if environment["VIBE_ENABLE_MOCK_AGENT"] == "only" {
-      return [MockAgentProvider(environment: environment)]
+      return [
+        MockAgentProvider(environment: environment, behaviour: mockBehaviour(environment)),
+        MockAgentProvider(
+          environment: environment, secondary: true, behaviour: mockBehaviour(environment)),
+      ]
     }
     shell.warmUp()
     var providers: [any AgentProvider] = [
@@ -469,7 +479,8 @@ public final class DesktopEnvironment {
         approvalPreferences: approvals),
     ]
     if MockAgentProvider.isEnabled(environment: environment) {
-      providers.append(MockAgentProvider(environment: environment))
+      providers.append(
+        MockAgentProvider(environment: environment, behaviour: mockBehaviour(environment)))
     }
     return providers
   }

@@ -9,8 +9,8 @@ import VibeDomain
 /// model's; nothing here keeps a copy of them.
 ///
 /// What it offers is what Windows and Linux can show today. A command whose effect another part of
-/// the window would show — Restart and Switch Agent (the session, #495), Change Icon and Change
-/// Theme (#509), New Session in This Folder (#497), Reveal in Finder — is not offered. A command on one session that would ask the Mac's own question first (Archive
+/// the window would show — Restart (the session, #495), Change Icon and Change Theme (#509), Reveal
+/// in Finder — is not offered. A command on one session that would ask the Mac's own question first (Archive
 /// or Close while its agent works, a move that closes it) is shown disabled, its name ending in
 /// "…": that question comes with the dialogs. The question a command on several sessions asks is
 /// the model's own sentence (`SessionBatchConfirmation`), and is asked (`question`).
@@ -58,17 +58,54 @@ public final class SidebarPresentation {
         }
       }
     }
+    let pending = pendingLines
     switch model.sidebarContent {
     case .flat(let sessions):
-      return rows(sessions)
+      return pending + rows(sessions)
     case .grouped(let groups):
-      return groups.flatMap { group -> [SidebarLine] in
-        let isExpanded = model.isExpanded(group)
-        let line = SidebarLine(
-          id: .group(group.foldKey), content: .group(header(group, isExpanded: isExpanded)))
-        return [line] + (isExpanded ? rows(group.sessions) : [])
-      }
+      return pending
+        + groups.flatMap { group -> [SidebarLine] in
+          let isExpanded = model.isExpanded(group)
+          let line = SidebarLine(
+            id: .group(group.foldKey), content: .group(header(group, isExpanded: isExpanded)))
+          return [line] + (isExpanded ? rows(group.sessions) : [])
+        }
     }
+  }
+
+  /// The drafts, then the session on its way, over the column as on the Mac.
+  private var pendingLines: [SidebarLine] {
+    var lines = model.newSessionDrafts.map { draft in
+      let name =
+        draft.draft.trimmedName.isEmpty ? draft.placeholderName : draft.draft.trimmedName
+      return SidebarLine(
+        id: SidebarLineID(draft: draft),
+        content: .draft(
+          Self.pendingRow(
+            name, status: CreationWording.draft, appearance: draft.draft.effectiveAppearance)))
+    }
+    if let creation = model.creationRow {
+      lines.append(
+        SidebarLine(
+          id: .creation,
+          content: .creation(
+            Self.pendingRow(
+              creation.name, status: CreationWording.progress(creation.phase),
+              appearance: creation.appearance))))
+    }
+    return lines
+  }
+
+  private static func pendingRow(
+    _ name: String, status: String, appearance: SessionAppearance
+  ) -> SidebarPendingRow {
+    SidebarPendingRow(
+      name: name, status: status, colorHex: appearance.colorHex,
+      accessibilityLabel: "\(name), \(status)")
+  }
+
+  private func draftFor(_ line: SidebarLineID) -> NewSessionModel? {
+    model.newSessionDrafts.first { SidebarLineID(draft: $0) == line }
   }
 
   private func row(_ session: WorkSession, position: Int?) -> SidebarSessionRow {
@@ -252,13 +289,22 @@ public final class SidebarPresentation {
 
   /// What the list draws as selected: the sessions selected, or the one on screen.
   public var selection: Set<SidebarLineID> {
-    Set(model.selectedSessionIDs.map { SidebarLineID.session($0) })
+    if model.isPresentingNewSession, let draft = model.newSessionModel {
+      return [SidebarLineID(draft: draft)]
+    }
+    return Set(model.selectedSessionIDs.map { SidebarLineID.session($0) })
   }
 
   /// What the list asks for after a click, a Ctrl-click, a Shift-click, Ctrl+A, or an arrow key
   /// (`byKeyboard`). Headers and folds are never selected: only the sessions among the lines count.
   public func select(_ lines: [SidebarLineID], byKeyboard: Bool) {
     let ids = Set(lines.compactMap(\.sessionID))
+    if ids.isEmpty, let draft = lines.lazy.compactMap(draftFor).first {
+      if !model.isPresentingNewSession || draft !== model.newSessionModel {
+        model.showNewSessionDraft(draft)
+      }
+      return
+    }
     guard !ids.isEmpty, ids != model.selectedSessionIDs else { return }
     model.selectFromList(ids, byKeyboard: byKeyboard)
   }
@@ -273,6 +319,10 @@ public final class SidebarPresentation {
     case .doneChildren(let coordinator):
       let isShown = model.doneChildren(ofCoordinator: coordinator)?.isShown ?? false
       model.setShowingDoneChildren(!isShown, coordinator: coordinator)
+    case .draft:
+      if let draft = draftFor(line) { model.showNewSessionDraft(draft) }
+    case .creation:
+      break
     case .session:
       _ = model.focusSession()
     }
@@ -320,6 +370,12 @@ public final class SidebarPresentation {
     var items: [SidebarMenuItem] = []
     if model.canEditIdentity(of: session.id) {
       items += [SidebarMenuItem(title: SidebarWording.rename, kind: .action(.rename)), .separator]
+    }
+    if model.canSwitchAgent(session) {
+      items += [
+        SidebarMenuItem(title: SidebarWording.switchAgent, kind: .action(.switchAgent)),
+        .separator,
+      ]
     }
     if session.taskStatus != .archived {
       let statuses = SessionTaskStatus.columns.map { status in
@@ -414,6 +470,16 @@ public final class SidebarPresentation {
 
   private func groupMenu(_ group: SessionGroup) -> [SidebarMenuItem] {
     var items: [SidebarMenuItem] = []
+    let creation = model.newSessionAvailability(
+      in: group, isRenaming: renamingGroup == group.foldKey)
+    if creation.isShown {
+      items += [
+        SidebarMenuItem(
+          title: SidebarWording.newSession, kind: .action(.newSession),
+          isEnabled: creation.isEnabled),
+        .separator,
+      ]
+    }
     if group.id != nil {
       items.append(SidebarMenuItem(title: SidebarWording.renameGroup, kind: .action(.renameGroup)))
       if group.isRenamed {
@@ -462,6 +528,12 @@ public final class SidebarPresentation {
     let first = ids.first
     let model = model
     switch command {
+    case .newSession:
+      guard let key = groupKey(lines), let group = groupFor(key) else { return }
+      model.beginNewSession(in: group)
+    case .switchAgent:
+      guard let first else { return }
+      model.beginAgentSwitch(first)
     case .rename:
       guard let first else { return }
       renamingGroup = nil
