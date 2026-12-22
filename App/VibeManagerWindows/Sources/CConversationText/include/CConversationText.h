@@ -40,4 +40,14 @@ void polyvibe_keys_connect(void *widget, PolyvibeKeyHandler key, void *context,
 void polyvibe_files_connect(void *widget, PolyvibeFilesHandler files, void *context,
                             PolyvibeRelease release);
 
+/// Whether a window of the application other than `except` has the keyboard, at first and at each
+/// change (#497).
+typedef void (*PolyvibeActivity)(void *context, int active);
+void polyvibe_activity_observe(PolyvibeActivity changed, void *context);
+/// The floating panel (#497): a window that does not count as the application being in front, that
+/// X11 opens above the others without giving it the keyboard. Whether it can be so: false under
+/// Wayland, where the window is an ordinary one.
+int polyvibe_panel_prepare(void *window);
+void polyvibe_panel_show(void *window);
+
 #endif

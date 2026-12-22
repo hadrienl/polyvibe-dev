@@ -25,13 +25,12 @@ public struct SettingsWindowScope: Hashable, Sendable {
   public static let mac = SettingsWindowScope(showsFullDiskAccess: true)
 
   /// The window of Windows and Linux (#499), as recorded in ADR 0047, "Settings (#499)":
-  /// Notifications (the system's notifications, the floating panel, the sounds and the Dock's
-  /// badge are not ported), and Backup Accounts (its service is composed by the Mac alone).
-  /// Pages whose model is not composed
-  /// disappear by themselves.
+  /// Backup Accounts (its service is composed by the Mac alone). Of Notifications, only the
+  /// floating panel and the palette are ported (#497). Pages whose model is not composed disappear
+  /// by themselves.
   public static let desktop = SettingsWindowScope(
     showsFullDiskAccess: false,
-    unported: [.requests, .avatars, .alertSounds, .backupAccounts])
+    unported: [.avatars, .alertSounds, .backupAccounts])
 }
 
 /// A group of the settings window's sidebar (#313): its title, and its pages in order.

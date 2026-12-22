@@ -170,7 +170,7 @@ public struct NewSessionForm: Equatable {
     ticket = draft.ticketText
     themes =
       [Choice(id: nil, title: CreationWording.followSettings)]
-      + library.offered.map { Choice(id: $0.id, title: $0.displayName) }
+      + library.offered.map { Choice(id: $0.id, title: SettingsForm.themeName($0).string) }
     selectedTheme = draft.conversationTheme
 
     offersCoordination = model.canCoordinate || model.isCoordinator

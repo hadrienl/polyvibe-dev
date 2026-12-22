@@ -441,6 +441,8 @@
                 .disabled(!agent.isUsable)
               Text(agent.detail).font(.caption)
                 .foregroundColor(agent.isUsable ? .gray : .red)
+              // Without it, GTK cuts the names short: the row is laid out at its own ideal width.
+              Spacer()
             }
             if agent.installationPage != nil || agent.signInCommand != nil {
               HStack(spacing: 8) {

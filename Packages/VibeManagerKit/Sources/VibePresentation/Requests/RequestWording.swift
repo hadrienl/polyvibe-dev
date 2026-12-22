@@ -15,6 +15,16 @@ public enum RequestWording {
 
   public static var fold: String { String(localized: "Fold the requests", bundle: .module) }
 
+  static var previous: String { String(localized: "Previous request", bundle: .module) }
+
+  static var next: String { String(localized: "Next request", bundle: .module) }
+
+  static var noRequest: String {
+    String(
+      localized: "No pending request.", bundle: .module,
+      comment: "The floating panel of Windows and Linux, while no agent asks anything.")
+  }
+
   public static var openSession: String { String(localized: "Open Session", bundle: .module) }
 
   public static var openLink: String {

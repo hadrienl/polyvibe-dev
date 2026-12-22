@@ -79,6 +79,7 @@
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .inspect(.onCreate) { element in
         NativeAccessibility.setLabel(form.accessibilityLabel, of: element)
+        screen.register(element, as: .agentSwitch)
         NativeInput.observeKeys(of: element) { key in
           if key.name == .escape, key.isPlain {
             cancel()

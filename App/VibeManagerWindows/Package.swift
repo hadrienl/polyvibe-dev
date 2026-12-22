@@ -95,7 +95,10 @@ let package = Package(
       .target(name: "CTerminalAccessible", dependencies: ["CPolyvibeGtk"]),
       // The conversation's text styles (#495): GTK sets a tag's properties through variadic
       // functions, which Swift cannot call.
-      .target(name: "CConversationText", dependencies: ["CPolyvibeGtk"]),
+      // The floating panel (#497) speaks to X11's window manager.
+      .target(
+        name: "CConversationText", dependencies: ["CPolyvibeGtk"],
+        linkerSettings: [.linkedLibrary("X11")]),
       // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
       .target(

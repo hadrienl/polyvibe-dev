@@ -340,6 +340,8 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    appModel.floatingPanel = FloatingRequestPanelModel(
+      preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
   }
 
   /// What the mock agent is started with, as `VIBE_MOCK_BEHAVIOUR=--hold` names it: the interface

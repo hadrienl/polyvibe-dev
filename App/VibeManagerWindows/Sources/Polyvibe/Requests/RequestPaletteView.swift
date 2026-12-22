@@ -144,6 +144,7 @@
           HStack(spacing: 6) {
             Button(link.title) { requests.model.openRequestLink(link.url, for: card.id) }
             caption(link.host)
+            Spacer()
           }
         }
         if let reason = card.reason { caption(reason) }

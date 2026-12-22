@@ -1,0 +1,86 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import VibeDesktopComposition
+  import VibePresentation
+
+  #if os(Windows)
+    typealias NativeFloatingPanel = WinUIFloatingPanel
+  #else
+    typealias NativeFloatingPanel = GtkFloatingPanel
+  #endif
+
+  /// Shows and hides the floating panel as its model says (#497), and tells the models when the
+  /// application comes to the front and leaves it, which is what the panel follows.
+  @MainActor
+  final class FloatingPanelController {
+    private struct State: Equatable {
+      var isEnabled: Bool
+      var isShown: Bool
+      var form: FloatingPanelForm
+    }
+
+    let requests: RequestPalettePresentation
+    private(set) var isApplicationActive = true
+    private var native: NativeFloatingPanel?
+    private var watch: ModelWatch<State?>?
+    /// Closed by its user: it stays so until it has another reason to show.
+    private var closed = false
+    private var wasDue = false
+
+    init(requests: RequestPalettePresentation) {
+      self.requests = requests
+    }
+
+    func start(above window: NativeWindow) {
+      ApplicationActivity.observe(from: window) { [weak self] in self?.activityChanged($0) }
+      watch = ModelWatch({ [requests] in
+        requests.model.floatingPanel.map { panel in
+          State(
+            isEnabled: panel.isEnabled, isShown: panel.isShown,
+            form: FloatingPanelForm(requests, panel: panel))
+        }
+      }) { [weak self] state in
+        if let state { self?.show(state) }
+      }
+    }
+
+    private func activityChanged(_ isActive: Bool) {
+      guard isActive != isApplicationActive else { return }
+      isApplicationActive = isActive
+      NotificationCenter.default.post(
+        name: isActive ? .desktopApplicationDidBecomeActive : .desktopApplicationWillResignActive,
+        object: nil)
+    }
+
+    private func show(_ state: State) {
+      guard state.isEnabled else {
+        native?.hide()
+        closed = false
+        wasDue = false
+        return
+      }
+      let panel = native ?? makePanel()
+      // Under Wayland no window can be told to open without the keyboard: the panel is an ordinary
+      // window, there as long as the setting is on, and only what it shows changes.
+      let isDue = panel.floats ? state.isShown : true
+      if isDue, !wasDue { closed = false }
+      wasDue = isDue
+      panel.update(state.form)
+      if isDue, !closed { panel.show() } else { panel.hide() }
+    }
+
+    private func makePanel() -> NativeFloatingPanel {
+      let panel = NativeFloatingPanel(title: RequestWording.pendingRequests)
+      panel.onAction = { [requests] action, request in requests.perform(action, on: request) }
+      panel.onClosed = { [weak self] in
+        self?.closed = true
+        self?.native?.hide()
+      }
+      native = panel
+      return panel
+    }
+
+    /// Whether it is on screen, for the interface proof.
+    var isOnScreen: Bool { native?.isOnScreen ?? false }
+  }
+#endif

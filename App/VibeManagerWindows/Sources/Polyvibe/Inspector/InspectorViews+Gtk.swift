@@ -8,7 +8,7 @@
 
   /// GLib signals whose closure lives as long as the widget: these widgets are made again at each
   /// opening, where `GtkSignals` connects for the life of the process.
-  private enum Signal {
+  enum Signal {
     private final class Box<Closure> {
       let closure: Closure
       init(_ closure: Closure) { self.closure = closure }

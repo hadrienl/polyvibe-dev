@@ -7,6 +7,11 @@
   import VibePersistence
   import VibePresentation
 
+  #if os(Windows)
+    import WinSDK
+    import WinUI
+  #endif
+
   /// A session as the sidebar lists it: its name, and the folder it works in.
   struct ShellSessionRow: Identifiable, Equatable {
     let id: SessionID
@@ -57,6 +62,8 @@
     let creation: CreationScreen
     /// The palette of the agents' requests, at the sidebar's foot (#497).
     let requests: RequestPalettePresentation
+    /// The same requests above the other applications.
+    let floatingPanel: FloatingPanelController
     let requestPalette: ModelMirror<RequestPaletteSnapshot>
     let failure: ModelMirror<FailureNotice?>
     private var outcomeWatch: ModelWatch<UUID?>?
@@ -114,6 +121,7 @@
       creation = CreationScreen(model: model)
       let requests = RequestPalettePresentation(model: model)
       self.requests = requests
+      floatingPanel = FloatingPanelController(requests: requests)
       requestPalette = ModelMirror { RequestPaletteSnapshot(requests) }
       failure = ModelMirror { FailureNotice(model) }
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
@@ -189,6 +197,16 @@
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
       creation.start(in: window)
+      floatingPanel.start(above: window)
+      environment.appModel.activateApplication = { [weak window] in
+        guard let window else { return }
+        #if os(Windows)
+          try? window.activate()
+          if let handle = window.getHWND() { SetForegroundWindow(handle) }
+        #else
+          window.takeKeyboard()
+        #endif
+      }
       // What an answer did is said for a moment, in the palette or in the floating panel.
       outcomeWatch = ModelWatch({ [requests] in requests.outcome?.id }) { [requests] _ in
         guard let outcome = requests.outcome else { return }

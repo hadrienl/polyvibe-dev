@@ -95,10 +95,7 @@ public final class RequestPalettePresentation {
 
   // MARK: - What it shows
 
-  public var cards: [RequestCardForm] { model.pendingRequests.map(card) }
-
-  /// Every request, the session on screen's included: for the floating panel.
-  public var allCards: [RequestCardForm] { (model.floatingPanel?.requests ?? []).map(card) }
+  public var cards: [RequestCardForm] { model.pendingRequests.map { card(for: $0) } }
 
   public var isCollapsed: Bool { model.isRequestPaletteCollapsed }
 
@@ -111,9 +108,7 @@ public final class RequestPalettePresentation {
     }
   }
 
-  public func card(for pending: PendingRequest) -> RequestCardForm { card(pending) }
-
-  private func card(_ pending: PendingRequest) -> RequestCardForm {
+  public func card(for pending: PendingRequest) -> RequestCardForm {
     let request = pending.request
     let kinds = pending.answering.answers
     let isSending = model.answeringRequestIDs.contains(pending.id)

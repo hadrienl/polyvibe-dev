@@ -47,6 +47,7 @@
       case prompt
       case quickOpen
       case ticket
+      case agentSwitch
       case template(String)
     }
 
@@ -57,6 +58,7 @@
     private(set) weak var window: NativeWindow?
     private var fields: [Field: NativeInput.Element] = [:]
     private var focusWatch: ModelWatch<Int>?
+    private var switchWatch: ModelWatch<Bool>?
     private var quickOpenWatch: ModelWatch<Bool>?
     private var wasQuickOpen = false
     private var issuesWatch: ModelWatch<Field?>?
@@ -71,7 +73,14 @@
       focusWatch = ModelWatch({ [model] in
         model.isPresentingNewSession ? model.newSessionFocusRequest : 0
       }) { [weak self] request in
-        if request > 0 { self?.placeCaret() }
+        if request > 0 {
+          self?.leaveSwitch()
+          self?.placeCaret()
+        }
+      }
+      // The keyboard goes to the switch as it opens: Escape and Ctrl+Enter are its own.
+      switchWatch = ModelWatch({ [model] in model.pendingSwitch != nil }) { [weak self] isPending in
+        if isPending { self?.focus(.agentSwitch) }
       }
       quickOpenWatch = ModelWatch({ [model] in model.quickOpen.isPresented }) {
         [weak self] isPresented in self?.quickOpenChanged(isPresented)
@@ -93,16 +102,26 @@
     /// Once the field is laid out: asked as its view is made, it has no window yet.
     func focus(_ field: Field) {
       NativeHooks.afterDelay(seconds: 0.05) { [weak self] in
-        guard let self, let element = self.fields[field],
-          field == .quickOpen
-            ? self.model.quickOpen.isPresented : self.model.isPresentingNewSession
-        else { return }
-        NativeInput.focus(element)
+        guard let self, let element = self.fields[field] else { return }
+        switch field {
+        case .agentSwitch:
+          if self.model.pendingSwitch != nil { NativeInput.focusFirst(in: element) }
+        case .quickOpen:
+          if self.model.quickOpen.isPresented { NativeInput.focus(element) }
+        default:
+          if self.model.isPresentingNewSession { NativeInput.focus(element) }
+        }
       }
     }
 
     func isFocused(_ field: Field) -> Bool {
       fields[field].map(NativeInput.hasFocus) ?? false
+    }
+
+    /// The switch covers the main area: what the user asks for next takes its place, rather than
+    /// opening unseen behind it.
+    private func leaveSwitch() {
+      if model.pendingSwitch != nil { model.cancelAgentSwitch() }
     }
 
     private func placeCaret() {
@@ -133,6 +152,7 @@
     private func quickOpenChanged(_ isPresented: Bool) {
       defer { wasQuickOpen = isPresented }
       if isPresented {
+        leaveSwitch()
         focus(.quickOpen)
       } else if wasQuickOpen {
         if model.isPresentingNewSession { placeCaret() } else { _ = model.focusSession() }
