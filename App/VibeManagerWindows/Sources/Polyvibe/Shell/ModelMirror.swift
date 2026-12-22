@@ -33,3 +33,32 @@
     }
   }
 #endif
+
+#if os(Linux) || os(Windows)
+  /// A value read from the application's models, handed to `changed` at first and each time it
+  /// differs: what a native element that SwiftCrossUI does not draw follows — the menus, the
+  /// report of the interface proof's runs.
+  @MainActor
+  final class ModelWatch<Value: Equatable> {
+    private let read: @MainActor () -> Value
+    private let changed: @MainActor (Value) -> Void
+    private var value: Value?
+
+    init(_ read: @escaping @MainActor () -> Value, changed: @escaping @MainActor (Value) -> Void) {
+      self.read = read
+      self.changed = changed
+      track()
+    }
+
+    private func track() {
+      let next = Observation.withObservationTracking {
+        read()
+      } onChange: { [weak self] in
+        Task { @MainActor in self?.track() }
+      }
+      guard next != value else { return }
+      value = next
+      changed(next)
+    }
+  }
+#endif

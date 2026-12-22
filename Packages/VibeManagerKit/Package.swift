@@ -409,7 +409,10 @@ let package = Package(
       dependencies: [
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
         "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
-      ]),
+        "VibeLocalizationCompat",
+      ],
+      // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
+      exclude: ["Localizable.xcstrings"]),
     .testTarget(
       name: "VibeDesktopCompositionTests",
       dependencies: [

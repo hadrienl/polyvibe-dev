@@ -5,9 +5,12 @@
 #   2. launched again, the window opens at the place and size it was left at, and the selection
 #      the layout kept is read back by the new process; WinUI runs in the main STA, and a UI
 #      Automation client reading the whole window leaves it alive (#756);
-#   3. with that window minimized, Polyvibe is launched a third time on the same data: the third
-#      process leaves at once, and the window that was there comes back (#436); then a copy on
-#      another data folder opens its own window beside it, as on the Mac.
+#   3. launched a third time, on a derived copy that brings the archived session back, its menu
+#      bar's shortcuts are typed for real (Ctrl+2, Ctrl+1, Alt+Shift+Down, Alt+Shift+Up) and change
+#      the session selected; then, that window minimized, Polyvibe
+#      is launched a fourth time on the same data: that process leaves at once, and the window that
+#      was there comes back (#436); then a copy on another data folder opens its own window beside
+#      it, as on the Mac.
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-windows.ps1 -Executable <Polyvibe.exe> -Output <folder>
@@ -34,6 +37,8 @@ public struct RECT { public int Left; public int Top; public int Right; public i
 '@
 New-Item -ItemType Directory -Force $Output | Out-Null
 
+# The runner's Python, found before the PATH below leaves it out (`shell-unarchive.py`).
+$python = (Get-Command python -ErrorAction Stop).Source
 # Windows' own folders only on its PATH, as on a machine without Swift.
 $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 
@@ -173,9 +178,52 @@ if ($process -and $first) {
   Test-That 'the same session is selected again' { $second.selected -eq $first.selected }
 }
 
+# The fixture shows one session, the other archived: for the shortcuts that go from one to the
+# other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
+# Redirected by the process itself, as bytes: PowerShell's pipes would re-encode the text.
+$sessionsFile = Join-Path $data 'sessions.json'
+$unarchive = Start-Process $python -NoNewWindow -Wait -PassThru `
+  -ArgumentList ('"' + (Join-Path $PSScriptRoot 'shell-unarchive.py') + '"') `
+  -RedirectStandardInput $sessionsFile -RedirectStandardOutput "$sessionsFile.derived"
+if ($unarchive.ExitCode -ne 0) { throw "shell-unarchive.py failed ($($unarchive.ExitCode))" }
+Move-Item -Force "$sessionsFile.derived" $sessionsFile
 $process = Start-Shell 'running'
 if ($process) {
   Start-Sleep -Seconds 2
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
+  Start-Sleep -Milliseconds 500
+  $runningReport = Join-Path $Output 'report-running.json'
+  # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
+  # one to the next and back, as the report of the selection says.
+  # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
+  # runner that stalls makes it slower, not wrong.
+  function Send-Shortcut([string] $Keys, [string] $Expected) {
+    [System.Windows.Forms.SendKeys]::SendWait($Keys)
+    $selected = $null
+    for ($i = 0; $i -lt 100; $i++) {
+      $selected = (Read-Report $runningReport).selected
+      if ($selected -eq $Expected) { break }
+      Start-Sleep -Milliseconds 100
+    }
+    $selected
+  }
+  # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
+  $sessions = @((Read-Report $runningReport).sessions)
+  # Each shortcut moves the selection, so that none is met before its keys arrive.
+  $start = (Read-Report $runningReport).selected
+  $second = Send-Shortcut '^2' $sessions[1]
+  $first = Send-Shortcut '^1' $sessions[0]
+  $next = Send-Shortcut '%+{DOWN}' $sessions[1]
+  $previous = Send-Shortcut '%+{UP}' $sessions[0]
+  "Shown: $($sessions -join ', '); Ctrl+2: $second; Ctrl+1: $first; Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
+  Save-Screenshot (Join-Path $Output 'screenshot-menus.png')
+  Test-That 'two sessions are shown' { $sessions.Count -eq 2 }
+  Test-That 'the first session shown is selected at first' { $null -ne $start -and $start -eq $sessions[0] }
+  Test-That 'Ctrl+2 selects the second session shown' { $null -ne $second -and $second -eq $sessions[1] }
+  Test-That 'Ctrl+1 selects the first session shown' { $null -ne $first -and $first -eq $sessions[0] }
+  Test-That 'Alt+Shift+Down selects the next' { $null -ne $next -and $next -eq $sessions[1] }
+  Test-That 'Alt+Shift+Up selects the previous' { $null -ne $previous -and $previous -eq $sessions[0] }
   $window = $process.MainWindowHandle
   [PolyvibeShell.Native]::ShowWindow($window, 6) | Out-Null  # SW_MINIMIZE
   Start-Sleep -Seconds 1

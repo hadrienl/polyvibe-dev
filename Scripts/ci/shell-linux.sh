@@ -5,8 +5,12 @@
 #      the compositor, then closed as a desktop closes it (xdg_toplevel.close);
 #   2. launched again, the window opens at the size it was left at, and the selection the layout
 #      kept is read back by the new process;
-#   3. launched a third time on the same data while it runs: the third process hands its launch to
-#      the first over the session bus and leaves, and the first one's window presents itself (#436).
+#   3. launched a third time, on a derived copy that brings the archived session back, its main
+#      menu's shortcuts are typed for real (Ctrl+2, Ctrl+1, Alt+Shift+Down, Alt+Shift+Up) and change
+#      the session selected, and F10 is pressed for a screenshot of the main menu; then
+#      Polyvibe is launched a fourth time on the same data while it runs: that process hands its
+#      launch to the first over the session bus and leaves, and the first one's window presents
+#      itself (#436).
 # Each run writes what it shows to a report (`POLYVIBE_SHELL_REPORT`) and is screenshotted.
 #
 # Usage: shell-linux.sh <Polyvibe executable> <output folder>
@@ -46,6 +50,16 @@ for _ in $(seq 1 50); do
 done
 echo "Wayland socket: $socket; sway IPC: $ipc"
 swaymsg() { command swaymsg -s "$ipc" "$@"; }
+# A keyboard on the seat for the whole run (#493), which a wtype reading a pipe nobody writes to
+# is: the seat has no other one, and each wtype below would otherwise bring the seat's keyboard
+# and take it away again. A window binds its keyboard only once the seat says it has one, a round
+# trip later, by when the shortcut had been pressed, or the wtype already gone (Ctrl+1 or
+# Alt+Shift+Down then did nothing, one run in two). With this one, each wtype's keys reach the
+# window's keyboard after their keymap. Closing the pipe at the end ends it.
+keyboard=$(mktemp -d)/keyboard
+mkfifo "$keyboard"
+WAYLAND_DISPLAY="$socket" wtype - <"$keyboard" >/dev/null 2>&1 &
+exec 3>"$keyboard"
 
 # Starts the window, and waits for its report to say the sessions are loaded. Sets `pid`.
 launch() {
@@ -147,9 +161,59 @@ if launch second; then
   check "the same session is selected again" 'second["selected"] == first["selected"]' both second
 fi
 
+# The fixture shows one session, the other archived: for the shortcuts that go from one to the
+# other, a derived copy brings it back, as Unarchive would (`shell-unarchive.py`).
+python3 "$repository/Scripts/ci/shell-unarchive.py" <"$data/sessions.json" >"$data/sessions.derived.json" &&
+  mv "$data/sessions.derived.json" "$data/sessions.json"
 if launch running; then
   first_pid=$pid
   sleep 2
+  # Two sessions shown: Ctrl+2 and Ctrl+1 select each, Alt+Shift+Down and Alt+Shift+Up go from
+  # one to the next and back, as the report of the selection says.
+  report_field() {
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v[int(sys.argv[3])] if len(sys.argv) > 3 else v)' \
+      "$output/report-running.json" "$@"
+  }
+  keys() {
+    WAYLAND_DISPLAY="$socket" wtype "$@"
+  }
+  # Types the shortcut, then waits for the selection it should give, ten seconds at most: a
+  # runner that stalls makes it slower, not wrong. Each one moves the selection, so that none is
+  # met before its keys arrive.
+  shortcut() {
+    local expected=$1 selected=""
+    shift
+    keys "$@"
+    for _ in $(seq 1 100); do
+      selected=$(report_field selected 2>/dev/null)
+      [[ "$selected" == "$expected" ]] && break
+      sleep 0.1
+    done
+    echo "$selected"
+  }
+  # The report lists the sessions in the sidebar's order, the one Ctrl+1…9 number.
+  shown_first=$(report_field sessions 0)
+  shown_second=$(report_field sessions 1 2>/dev/null)
+  start=$(report_field selected 2>/dev/null)
+  second=$(shortcut "$shown_second" -M ctrl -k 2 -m ctrl)
+  first=$(shortcut "$shown_first" -M ctrl -k 1 -m ctrl)
+  next=$(shortcut "$shown_second" -M alt -M shift -k Down -m shift -m alt)
+  previous=$(shortcut "$shown_first" -M alt -M shift -k Up -m shift -m alt)
+  echo "Shown: $shown_first, $shown_second; Ctrl+2: $second; Ctrl+1: $first;" \
+    "Alt+Shift+Down: $next; Alt+Shift+Up: $previous"
+  expect() {
+    if [[ "$2" == "$3" && -n "$2" ]]; then echo "OK: $1"; else echo "FAILED: $1"; status=1; fi
+  }
+  expect "two sessions are shown" "$([[ -n "$shown_second" ]] && echo yes)" yes
+  expect "the first session shown is selected at first" "$start" "$shown_first"
+  expect "Ctrl+2 selects the second session shown" "$second" "$shown_second"
+  expect "Ctrl+1 selects the first session shown" "$first" "$shown_first"
+  expect "Alt+Shift+Down selects the next" "$next" "$shown_second"
+  expect "Alt+Shift+Up selects the previous" "$previous" "$shown_first"
+  keys -k F10
+  sleep 1
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-menus.png" || echo "No screenshot."
+  keys -k Escape
   echo "== again"
   env VIBE_DATA_DIRECTORY="$data" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
     timeout 30 "$executable" >"$output/run-again.log" 2>&1
@@ -191,6 +255,8 @@ if launch running; then
   close running
 fi
 
+exec 3>&-
+rm -rf "$(dirname "$keyboard")"
 kill "$sway"
 rm -rf "$data"
 exit "$status"
