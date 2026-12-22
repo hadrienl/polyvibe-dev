@@ -29,6 +29,8 @@ public actor SessionSearchIndex {
   private var tabs: [SessionID: (source: [BrowserTab], indexed: [IndexedTab])] = [:]
   /// The sessions with tabs in the order they are searched, until a session or its tabs change.
   private var tabOrder: [SessionID]?
+  /// What the pages of those tabs say (#811).
+  private var pageTexts = PageTexts()
   /// Resolving a folder asks the disk: done once per spelling.
   private var canonicalPaths: [String: String] = [:]
 
@@ -84,7 +86,18 @@ public actor SessionSearchIndex {
     for (id, list) in all where tabs[id]?.source != list {
       tabs[id] = (list, list.compactMap(IndexedTab.init))
     }
+    // A tab gone without a word — a ticket replaced by another — takes its text with it.
+    let open = Set(all.values.joined().map(\.id))
+    for id in pageTexts.pages.keys where !open.contains(id) { pageTexts.remove(id) }
   }
+
+  /// A page's text was read, or is to be forgotten.
+  public func update(page change: BrowserPageTextChange) {
+    pageTexts.apply(change)
+  }
+
+  /// What the pages take in memory, in bytes.
+  var pageTextCost: Int { pageTexts.cost }
 
   /// Reads the journal of each session, one after the other, and says how far it has got.
   public func loadJournals(
@@ -156,13 +169,14 @@ public actor SessionSearchIndex {
       if left != right { return left > right }
       return IndexedSession.byActivity(lhs.row, rhs.row)
     }
+    let tabs = searchTabs(query)
     let results = found.prefix(limit).map { match, row in
       QuickOpenResult(
         sessionID: row.id, rank: match.rank, reason: match.reason(in: row),
         isArchived: row.isArchived, highlights: matcher.highlights)
     }
     return QuickOpenAnswer(
-      query: query, results: results, tabs: searchTabs(query),
+      query: query, results: results, tabs: tabs, pages: searchPages(query, besides: tabs),
       unmatchedResource: results.isEmpty ? Self.namedResource(query) : nil)
   }
 
@@ -187,6 +201,28 @@ public actor SessionSearchIndex {
       }
     }
     return Array((inTitle + inAddress).prefix(Self.tabLimit))
+  }
+
+  /// The tabs whose page says every word, in the same order, those already listed left out.
+  private func searchPages(_ query: QuickOpenQuery, besides listed: [QuickOpenTab])
+    -> [QuickOpenTab]
+  {
+    guard !pageTexts.pages.isEmpty, let matcher = PageMatcher(query) else { return [] }
+    let order = tabOrder ?? sessionsWithTabs()
+    tabOrder = order
+    let listed = Set(listed.map(\.id))
+    var found: [QuickOpenTab] = []
+    for id in order {
+      for tab in tabs[id]?.indexed ?? [] where !listed.contains(tab.id) {
+        guard let page = pageTexts.pages[tab.id], matcher.matches(page) else { continue }
+        found.append(
+          QuickOpenTab(
+            sessionID: id, id: tab.id, title: tab.title, site: tab.site,
+            excerpt: matcher.excerpt(of: page), highlights: matcher.words))
+        if found.count == Self.tabLimit { return found }
+      }
+    }
+    return found
   }
 
   /// The current sessions that have tabs, last worked in first.

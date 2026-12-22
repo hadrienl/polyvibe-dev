@@ -18,6 +18,7 @@ extension AppModel {
   /// summary lands in it.
   func connectBrowser() {
     guard let browser else { return }
+    browser.pageTextDidChange = { [quickOpen] change in quickOpen.pageTextChanged(change) }
     browser.selectedSessionID = { [weak self] in self?.selectedSessionID }
     browser.visibilityDidChange = { [weak self] id in
       guard let self, id == self.selectedSessionID else { return }

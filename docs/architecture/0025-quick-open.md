@@ -85,7 +85,23 @@ out, as are new tabs and simulators.
 They are read when the palette opens: from memory for a session whose web view was asked for since
 the launch, from its document otherwise, once. The sessions do not wait for them, no page is loaded,
 and a keystroke still never reads the disk. Return brings the session, its web view and the tab in
-front, with the keyboard in the page. What a page contains is not searched (#811).
+front, with the keyboard in the page.
+
+### What the pages say, in memory only
+
+Under the tabs come those whose page contains every word typed (#811), eight at most, each with the
+line it was found in; words of one or two letters are not looked for there. The text of a page is read
+once it has loaded, again when it leaves the screen, when the palette opens over it and before it is
+let go. The index keeps it, so a page let go is still found, and a keystroke asks nothing of WebKit.
+
+It is plain text, folded like the rest, not an index of words: a few hundred pages are walked in
+milliseconds, a piece of a word is found, and the excerpt needs the text anyway. A page keeps 200 KB
+of it, all of them 20 MB, those read longest ago going first.
+
+These pages may be private: nothing of them is written to the disk, so after a launch a tab is found
+by its title and address until its page is opened again. A tab closed, a session archived or deleted
+and the browsing data cleared take the text with them. A page that changes without loading may say
+more than what was last read of it.
 
 ### An overlay of the window, a field of AppKit
 

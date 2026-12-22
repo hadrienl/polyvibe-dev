@@ -71,6 +71,7 @@ public final class QuickOpenModel {
   /// The sessions, then the tabs: what the arrows walk.
   public var rows: [QuickOpenRow] {
     results.map(QuickOpenRow.session) + (answer?.tabs ?? []).map(QuickOpenRow.tab)
+      + (answer?.pages ?? []).map(QuickOpenRow.tab)
   }
 
   public var selectedRow: QuickOpenRow? {
@@ -91,6 +92,12 @@ public final class QuickOpenModel {
 
   func journalChanged(_ journal: SessionJournal, for id: SessionID) {
     enqueue { index in await index.update(journal: journal, for: id) }
+  }
+
+  func pageTextChanged(_ change: BrowserPageTextChange) {
+    enqueue { index in await index.update(page: change) }
+    // A page read while the palette is open: what was typed is searched in it too.
+    if case .read = change, isPresented, !text.isEmpty { refresh() }
   }
 
   private func enqueue(_ change: @escaping @Sendable (SessionSearchIndex) async -> Void) {
