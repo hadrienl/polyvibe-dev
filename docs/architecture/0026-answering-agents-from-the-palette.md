@@ -140,7 +140,13 @@ Claude Code asks whether to trust the folder it starts in, before any hook speak
 a digit does nothing there. Read off the screen, it becomes the folder's trust, answered from the
 conversation: the down arrow, then Return, once the screen shows the same folder; already pointed
 at, Return alone. Return takes whatever is pointed at: it is typed only once the screen, read
-again, shows the arrow moved — otherwise it would exit. Exiting is left to the terminal.
+again, shows the arrow moved — otherwise it would exit. Exiting is left to the terminal. 2.1.355
+titles it `Trust this folder?`, words its warning anew and draws a long folder behind a `│`: both
+titles are read, the warning is not.
+
+A dialog of a start worded as none known, but whose last line is `enter to confirm · esc to …`, is
+still one: the card of the guess is shown, to be answered in the terminal, rather than an empty
+conversation.
 
 It asks the same way about the files a `CLAUDE.md` or a rule imports from outside the folder:
 `External imports:`, the files, then `❯ No, disable external imports` and `Yes, allow external

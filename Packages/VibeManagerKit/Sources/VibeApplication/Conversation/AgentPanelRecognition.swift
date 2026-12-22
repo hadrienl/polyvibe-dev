@@ -33,6 +33,17 @@ public enum AgentPanelRecognition {
     return !read[(last + 1)...].contains(where: isPrompt)
   }
 
+  /// Whether the last line drawn is the hint of a panel waiting to be confirmed, and nothing but
+  /// it: `Enter to confirm · Esc to cancel`. Stricter than `showsPanel`: read while an agent
+  /// starts, when no prompt is drawn yet to tell the words of a conversation from a panel.
+  static func awaitsConfirmation(screen: String) -> Bool {
+    let last = screen.split(whereSeparator: \.isNewline).last {
+      !$0.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    return last?.trimmingCharacters(in: .whitespaces)
+      .wholeMatch(of: #/enter to confirm\s*·\s*esc to \w+/#.ignoresCase()) != nil
+  }
+
   /// Codex's asynchronous question takes the prompt's place while its turn continues.
   public static func showsCodexQuestions(screen: String) -> Bool {
     let last =

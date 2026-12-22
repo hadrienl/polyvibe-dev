@@ -506,8 +506,9 @@ public struct AnswerAgentRequest: Sendable {
   /// — an update offered — takes the place of the request that only guessed one is there.
   ///
   /// Whether the screen shows a dialog: options numbered, one pointed at, near the bottom — or an
-  /// MCP server's confirmation, a folder to trust, or external imports to allow. Anything else is
-  /// an agent still starting:
+  /// MCP server's confirmation, a folder to trust, external imports to allow, or a panel of words
+  /// not known that ends on the keys that confirm it: a CLI that words its dialog anew is still
+  /// shown to wait, answered in the terminal. Anything else is an agent still starting:
   /// Claude Code draws its banner before its hooks run, and on a busy Mac, dozens of sessions
   /// resumed together take far longer than the guess waits to draw their prompt (#474).
   @discardableResult
@@ -515,6 +516,7 @@ public struct AnswerAgentRequest: Sendable {
     guard let text = await screen(id.sessionID) else { return false }
     await tracker.startupDialogOnScreen(text, isFor: id)
     return AgentDialogScreen(screen: text) != nil
+      || AgentPanelRecognition.awaitsConfirmation(screen: text)
   }
 
   /// Reads the dialog of a session's start again and again, as long as it waits: it may be drawn
