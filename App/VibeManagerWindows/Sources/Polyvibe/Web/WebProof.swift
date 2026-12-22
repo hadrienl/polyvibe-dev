@@ -92,7 +92,8 @@
         try? await Task.sleep(for: .seconds(3))
         return
       }
-      guard await loaded(tab, "one") else { return fail("the first page") }
+      // The web view's own processes start with it: long on a machine that never ran them.
+      guard await loaded(tab, "one", seconds: 60) else { return fail("the first page") }
       content.cookieBefore = await text(tab, "document.cookie")
       _ = await text(tab, "document.cookie = 'proof=kept; max-age=86400; path=/'")
       content.cookieAfter = await text(tab, "document.cookie")
@@ -213,8 +214,10 @@
     }
 
     /// The page of that name in the tab, told by its address and its title: `<name> …`.
-    private func loaded(_ tab: BrowserTabModel, _ name: String) async -> Bool {
-      let done = await until("\(name) is loaded") {
+    private func loaded(
+      _ tab: BrowserTabModel, _ name: String, seconds: Double = 15
+    ) async -> Bool {
+      let done = await until("\(name) is loaded", seconds: seconds) {
         tab.url.lastPathComponent == name && !tab.isLoading && tab.title.hasPrefix(name)
       }
       content.addresses.append(tab.url.lastPathComponent)

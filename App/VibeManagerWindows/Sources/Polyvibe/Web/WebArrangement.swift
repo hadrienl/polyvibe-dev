@@ -46,7 +46,9 @@
   private struct WebTurnChoice: View {
     let panel: WebPanel
     let showsWeb: Bool
-    /// Changed to draw the choice again when a click turned the selected one off.
+    /// Changed to draw the choice again: when a click turned the selected one off, and after each
+    /// change — on Windows, SwiftCrossUI colours a button's label from the state it is leaving, and
+    /// the one just turned off was white on white.
     @State var generation = 0
 
     var body: some View {
@@ -59,6 +61,10 @@
       .padding(6)
       .onAppear { panel.isChoiceShown = true }
       .onDisappear { panel.isChoiceShown = false }
+      .onChange(of: showsWeb, initial: true) {
+        // Once this pass has put the buttons in their state.
+        Task { @MainActor in generation += 1 }
+      }
     }
 
     private func binding(web: Bool) -> Binding<Bool> {

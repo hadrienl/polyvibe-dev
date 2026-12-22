@@ -54,14 +54,15 @@ function Save-Screenshot([string] $Path) {
   $bitmap.Dispose()
 }
 
-# The runner's screen is narrower than the window: its right side, where the page is, is brought on it.
+# The window goes past the runner's screen: its right side, where the page is, is brought on it.
 function Show-Page([System.Diagnostics.Process] $Process) {
   $Process.Refresh()
   if ($Process.HasExited -or $Process.MainWindowHandle -eq [System.IntPtr]::Zero) { return }
   $rectangle = New-Object PolyvibeWeb.Native+RECT
   if (-not [PolyvibeWeb.Native]::GetWindowRect($Process.MainWindowHandle, [ref] $rectangle)) { return }
-  $left = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width - ($rectangle.Right - $rectangle.Left)
-  if ($left -ge 0 -or $rectangle.Left -eq $left) { return }
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
+  if ($rectangle.Right -le $screen) { return }
+  $left = $screen - ($rectangle.Right - $rectangle.Left)
   # SWP_NOSIZE, SWP_NOZORDER and SWP_NOACTIVATE: only its place changes.
   [PolyvibeWeb.Native]::SetWindowPos($Process.MainWindowHandle, [System.IntPtr]::Zero, $left, 0, 0, 0, 0x15) | Out-Null
   Start-Sleep -Milliseconds 500
@@ -85,7 +86,7 @@ function Invoke-Web([string] $Name) {
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output "run-$Name.log") `
     -RedirectStandardError (Join-Path $Output "run-$Name.err.log")
-  $deadline = (Get-Date).AddMinutes(2)
+  $deadline = (Get-Date).AddMinutes(3)
   $seen = ''
   while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
     $content = Read-Report $report
