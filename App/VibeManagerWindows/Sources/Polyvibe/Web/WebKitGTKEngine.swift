@@ -20,6 +20,8 @@
     /// The page asks for a shortcut of the application's; answers whether it was one.
     var perform: (UInt32, Int32) -> Bool = { _, _ in false }
     var focusChanged: (Bool) -> Void = { _ in }
+    /// The page with the keyboard.
+    private var focused: ObjectIdentifier?
 
     init(folders: BrowserProfileFolders, usesMockDevices: Bool = false) throws {
       var reason: UnsafePointer<CChar>?
@@ -32,6 +34,13 @@
 
     func makePage(in project: BrowserProject) -> any BrowserPage {
       WebKitGTKPage(engine: self, session: session(of: project), opener: nil)
+    }
+
+    fileprivate func focus(_ page: WebKitGTKPage, _ hasFocus: Bool) {
+      let id = ObjectIdentifier(page)
+      guard hasFocus || focused == id else { return }
+      focused = hasFocus ? id : nil
+      focusChanged(hasFocus)
     }
 
     private func session(of project: BrowserProject) -> UnsafeMutableRawPointer? {
@@ -75,6 +84,9 @@
     /// `nil` once closed.
     private(set) var native: UnsafeMutableRawPointer?
     private var press = BrowserPress()
+    /// The document the page holds, or its opener's while it holds none: what is asked is asked by
+    /// it. WebKit's own address is already the next one while a navigation waits.
+    private var committed: URL?
 
     init(
       engine: WebKitGTKEngine, session: UnsafeMutableRawPointer?, opener: UnsafeMutableRawPointer?
@@ -134,6 +146,8 @@
     func close() {
       guard let native else { return }
       self.native = nil
+      // The page tells nothing any more, its loss of the keyboard included.
+      engine.focus(self, false)
       polyvibe_web_page_free(native)
     }
 
@@ -206,9 +220,29 @@
 
     // MARK: - What WebKit says
 
-    fileprivate func pressed(_ modifiers: Int32) {
-      press.note(modifiers: Self.modifiers(modifiers))
-      delegate?.userDidInteract()
+    fileprivate func pressed(_ modifiers: Int32, button: Int32) {
+      let keys = Self.modifiers(modifiers)
+      press.note(modifiers: keys)
+      if BrowserPress.handsTabBack(button: Self.button(button), modifiers: keys) {
+        delegate?.userDidInteract()
+      }
+    }
+
+    fileprivate func released() {
+      press.release()
+    }
+
+    fileprivate func typed(_ character: UInt32, _ modifiers: Int32) {
+      if BrowserPress.handsTabBack(
+        typing: Unicode.Scalar(character), modifiers: Self.modifiers(modifiers))
+      {
+        delegate?.userDidInteract()
+      }
+    }
+
+    fileprivate func committed(_ url: URL?) {
+      committed = url
+      delegate?.pageCommitted(url)
     }
 
     fileprivate func key(_ keyval: UInt32, _ modifiers: Int32) -> Bool {
@@ -216,7 +250,7 @@
     }
 
     fileprivate func focusChanged(_ isFocused: Bool) {
-      engine.focusChanged(isFocused)
+      engine.focus(self, isFocused)
     }
 
     fileprivate func navigate(
@@ -224,7 +258,7 @@
     ) -> Bool {
       guard let url = URL(string: uri), let delegate else { return true }
       let keys = Self.modifiers(modifiers)
-      let page = address
+      let page = committed
       let navigation = BrowserNavigation(
         // WebKitGTK does not say which frame navigates: taken for the page's own, the stricter.
         url: url, isMainFrame: true, isLink: isLink, modifiers: keys,
@@ -253,6 +287,7 @@
       var made: WebKitGTKPage?
       _ = delegate.pageOpensWindow(window) {
         let page = WebKitGTKPage(engine: engine, session: nil, opener: native)
+        page.committed = committed
         made = page
         return page
       }
@@ -262,7 +297,7 @@
     fileprivate func capture(_ request: UnsafeMutableRawPointer, audio: Bool, video: Bool) {
       let wanted: BrowserMediaRequest =
         audio && video ? .cameraAndMicrophone : video ? .camera : .microphone
-      let site = Self.site(of: address)
+      let site = Self.site(of: committed)
       let isOnScreen = isOnScreen
       Task { [weak delegate] in
         let decision = await delegate?.decideCapture(
@@ -271,8 +306,7 @@
       }
     }
 
-    fileprivate func download(_ download: UnsafeMutableRawPointer, name: String) {
-      let asks = delegate?.asksBeforeEffects ?? true
+    fileprivate func download(_ download: UnsafeMutableRawPointer, name: String, asks: Bool) {
       Task { [weak delegate] in
         let destination = await delegate?.downloadDestination(suggested: name, asks: asks)
         polyvibe_web_download_answer(download, destination?.path)
@@ -346,7 +380,7 @@
       },
       committed: { context, uri in
         let url = uri.flatMap { URL(string: String(cString: $0)) }
-        MainActor.assumeIsolated { page(context)?.delegate?.pageCommitted(url) }
+        MainActor.assumeIsolated { page(context)?.committed(url) }
       },
       finished: { context in
         MainActor.assumeIsolated { page(context)?.delegate?.pageFinishedNavigation() }
@@ -368,8 +402,14 @@
         guard let json, let entry = BrowserConsoleEntry(json: String(cString: json)) else { return }
         MainActor.assumeIsolated { page(context)?.delegate?.pageLogged(entry) }
       },
-      pressed: { context, modifiers in
-        MainActor.assumeIsolated { page(context)?.pressed(modifiers) }
+      pressed: { context, modifiers, button in
+        MainActor.assumeIsolated { page(context)?.pressed(modifiers, button: button) }
+      },
+      released: { context in
+        MainActor.assumeIsolated { page(context)?.released() }
+      },
+      typed: { context, modifiers, character in
+        MainActor.assumeIsolated { page(context)?.typed(character, modifiers) }
       },
       focused: { context, isFocused in
         MainActor.assumeIsolated { page(context)?.focusChanged(isFocused != 0) }
@@ -405,11 +445,14 @@
           page(context)?.capture(asked, audio: audio != 0, video: video != 0)
         }
       },
-      download: { context, download, name in
+      download_asks: { context in
+        MainActor.assumeIsolated { page(context)?.delegate?.asksBeforeEffects ?? true } ? 1 : 0
+      },
+      download: { context, download, name, asks in
         guard let download else { return }
         let name = name.map { String(cString: $0) } ?? ""
         nonisolated(unsafe) let asked = download
-        MainActor.assumeIsolated { page(context)?.download(asked, name: name) }
+        MainActor.assumeIsolated { page(context)?.download(asked, name: name, asks: asks != 0) }
       })
   }
 #endif

@@ -2137,12 +2137,17 @@ clears them all.
 - The camera can be allowed; the Mac refuses it, having no usage declared. Polyvibe asks by
   itself, over the page, naming the site, with the question of the agents' effects, since WebKitGTK
   has no question of its own; it is asked once for a document. Everything else a page may ask for —
-  its place, notifications, reading the clipboard — is refused, as on the Mac.
+  its place, notifications, reading the clipboard — is refused, as on the Mac. The screen is
+  refused on Linux; on Windows WebView2 asks with its own picker, which its projection to Swift
+  gives no way to refuse.
 - An accepted certificate lasts as long as the application for the project on Linux, and stays with
   the project's profile on Windows; on the Mac, as long as the tab.
 - The question and the list of tabs take room beside the page instead of covering it: on Windows a
   page is drawn over whatever the window puts on it.
-- WebKitGTK does not say which frame navigates: every navigation is judged as the page's own.
+- WebKitGTK does not say which frame navigates, nor which one asks for the microphone: every
+  navigation is judged as the page's own, and a frame's question names the page's site.
+- On Windows a frame of another site may not hear the presses and shortcuts typed in it: another
+  application's address is refused there rather than asked.
 - The panel stays beside the conversation in a narrow window; the Mac shows one or the other.
 
 **Not here.** What agents do with the web view (its tools, the sites always allowed, the trace of

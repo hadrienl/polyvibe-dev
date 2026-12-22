@@ -28,6 +28,70 @@
     }
   }
 
+  /// The address field: a `GtkEntry` of Polyvibe's own.
+  @MainActor
+  final class WebAddressField {
+    let widget: Gtk.Widget
+    private(set) var isFocused = false
+    private let entry: UnsafeMutablePointer<GtkWidget>
+
+    init(
+      placeholder: String, submit: @escaping (String) -> Void,
+      focusChanged: @escaping (Bool) -> Void
+    ) {
+      let entry = gtk_entry_new()!
+      g_object_ref_sink(UnsafeMutableRawPointer(entry))
+      self.entry = entry
+      widget = Gtk.Widget(entry)
+      gtk_entry_set_placeholder_text(
+        UnsafeMutableRawPointer(entry).assumingMemoryBound(to: GtkEntry.self), placeholder)
+      gtk_widget_set_tooltip_text(entry, placeholder)
+      GtkSignals.onVoid(UnsafeMutableRawPointer(entry), "activate") {
+        submit(String(cString: gtk_editable_get_text(OpaquePointer(entry))))
+      }
+      let focus = gtk_event_controller_focus_new()!
+      GtkSignals.onVoid(UnsafeMutableRawPointer(focus), "enter") { [weak self] in
+        self?.isFocused = true
+        focusChanged(true)
+      }
+      GtkSignals.onVoid(UnsafeMutableRawPointer(focus), "leave") { [weak self] in
+        self?.isFocused = false
+        focusChanged(false)
+      }
+      gtk_widget_add_controller(entry, focus)
+    }
+
+    func set(_ text: String) {
+      let editable = OpaquePointer(entry)
+      guard String(cString: gtk_editable_get_text(editable)) != text else { return }
+      gtk_editable_set_text(editable, text)
+    }
+
+    /// Takes the keyboard, its text selected.
+    func focus() {
+      gtk_widget_grab_focus(entry)
+    }
+  }
+
+  struct WebAddressView: GtkWidgetRepresentable {
+    let panel: WebPanel
+
+    func makeGtkWidget(context _: Context) -> Gtk.Widget {
+      panel.startAddress()
+      return panel.address.widget
+    }
+
+    func updateGtkWidget(_: Gtk.Widget, context _: Context) {
+      // The address is followed by `WebPanel`, not by SwiftCrossUI.
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
+    ) -> ViewSize {
+      ViewSize(max(proposal.width ?? 200, 60), 34)
+    }
+  }
+
   struct WebPageView: GtkWidgetRepresentable {
     let panel: WebPanel
 

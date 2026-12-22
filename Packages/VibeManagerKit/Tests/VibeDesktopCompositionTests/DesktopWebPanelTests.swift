@@ -128,6 +128,34 @@ struct DesktopWebPanelTests {
     }
   }
 
+  @Test("A group renamed after another session is selected is still the one it was typed for")
+  func editingKeepsItsSession() async throws {
+    try await withPanel(Computer()) { panel, session in
+      let tab = panel.workspace.open(
+        try #require(URL(string: "https://example.com/")), in: session, openedBy: .user)
+      panel.perform(.newGroup(tab.id))
+      let browser = panel.workspace.browser(for: session)
+      let group = try #require(browser.groups.first?.id)
+      var editing: DesktopWebPanel.Editing?
+      panel.edit = { editing = $0 }
+      panel.perform(.editGroup(group))
+      panel.model.select(nil)
+      panel.finish(try #require(editing), with: "Docs")
+      #expect(browser.groups.first?.name == "Docs")
+    }
+  }
+
+  @Test("Settings has the web view's page, and none without a form")
+  func settings() async throws {
+    try await withPanel(Computer()) { panel, _ in
+      let pages = panel.model.settingsGroups(hasPermissions: false, scope: .desktop)
+        .flatMap(\.pages)
+      #expect(pages.contains(.webView))
+      #expect(!pages.contains(.tickets))
+      #expect(!SettingsForm.sections(of: .webView, model: panel.model).isEmpty)
+    }
+  }
+
   // MARK: -
 
   private func withPanel(

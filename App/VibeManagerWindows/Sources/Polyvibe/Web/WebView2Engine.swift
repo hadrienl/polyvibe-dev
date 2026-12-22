@@ -16,6 +16,8 @@
     let holder = WinUI.Grid()
     private let folder: URL
     private var environment: Task<CoreWebView2Environment?, Never>?
+    /// Counts the environments made: a page says which one it lost.
+    fileprivate private(set) var generation = 0
     /// A page of each profile read in this run, whose core clears it.
     private var profiles: [BrowserProject: CoreWebView2Profile] = [:]
     /// Chromium's made-up camera and microphone, for the interface proof.
@@ -25,6 +27,8 @@
     /// The shortcuts a page leaves to the application, as `WebView2Page.keyScript` names them.
     let shortcuts: [String]
     var focusChanged: (Bool) -> Void = { _ in }
+    /// The page with the keyboard.
+    private var focused: ObjectIdentifier?
 
     init(folder: URL, shortcuts: [String], usesMockDevices: Bool = false) {
       self.folder = folder
@@ -76,7 +80,26 @@
           .get()
       }
       environment = task
-      return await task.value
+      generation += 1
+      let made = generation
+      let ready = await task.value
+      // Not kept: the next page, or Try Again, starts over.
+      if ready == nil { lost(made) }
+      return ready
+    }
+
+    /// The browser's process stopped, or never started: the next page starts another.
+    fileprivate func lost(_ generation: Int) {
+      guard generation == self.generation else { return }
+      environment = nil
+      profiles = [:]
+    }
+
+    fileprivate func focus(_ page: WebView2Page, _ hasFocus: Bool) {
+      let id = ObjectIdentifier(page)
+      guard hasFocus || focused == id else { return }
+      focused = hasFocus ? id : nil
+      focusChanged(hasFocus)
     }
 
     fileprivate func opened(_ core: CoreWebView2, in project: BrowserProject) {
@@ -118,13 +141,19 @@
   /// its tab.
   @MainActor
   final class WebView2Page: BrowserPage {
-    let element = WinUI.WebView2()
+    /// Another one once the browser's process stopped, which closes it for good.
+    private(set) var element = WinUI.WebView2()
     weak var delegate: (any BrowserPageDelegate)?
     let engine: WebView2Engine
     private let project: BrowserProject
     private var core: CoreWebView2?
     private var isClosed = false
     private var isLoading = false
+    /// It did not start, or its process stopped: the next load starts over.
+    private var isDead = false
+    private var generation = 0
+    /// The navigation under way: one it replaced still says how it ended.
+    private var navigation: UInt64?
     /// What was asked before the core was ready, done in order once it is.
     private var waiting: [@MainActor (CoreWebView2?) -> Void] = []
     private var acceptedHosts: Set<String> = []
@@ -139,14 +168,49 @@
       self.engine = engine
       self.project = project
       element.visibility = .collapsed
+      start()
+    }
+
+    private func start() {
       engine.holder.children.append(element)
       element.gotFocus.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.engine.focusChanged(true) }
+        MainActor.assumeIsolated { if let self { self.engine.focus(self, true) } }
       }
       element.lostFocus.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.engine.focusChanged(false) }
+        MainActor.assumeIsolated { if let self { self.engine.focus(self, false) } }
       }
       Task { [weak self] in await self?.open() }
+    }
+
+    /// A new element in the place of the one that is dead.
+    private func startOver() {
+      guard isDead, !isClosed else { return }
+      isDead = false
+      let visibility = element.visibility
+      removeElement()
+      element = WinUI.WebView2()
+      element.visibility = visibility
+      start()
+    }
+
+    private func removeElement() {
+      if let children = engine.holder.children {
+        for index in 0..<children.size where children.getAt(index) === element {
+          children.removeAt(index)
+          break
+        }
+      }
+      try? element.close()
+    }
+
+    private func processExited() {
+      core = nil
+      bindings = nil
+      navigation = nil
+      isDead = true
+      dropCaptures()
+      engine.focus(self, false)
+      engine.lost(generation)
     }
 
     private func open() async {
@@ -156,6 +220,7 @@
         failedToOpen()
         return
       }
+      generation = engine.generation
       options.profileName = project.identifier
       do {
         try await element.ensureCoreWebView2Async(environment, options).get()
@@ -182,6 +247,7 @@
     }
 
     private func failedToOpen(_ reason: String = "WebView2 did not start.") {
+      isDead = true
       let waiting = waiting
       self.waiting = []
       for action in waiting { action(nil) }
@@ -190,7 +256,13 @@
 
     /// Now if the core is ready, once it is otherwise; with `nil` if it never is.
     fileprivate func whenReady(_ action: @escaping @MainActor (CoreWebView2?) -> Void) {
-      if let core { action(core) } else if isClosed { action(nil) } else { waiting.append(action) }
+      if let core {
+        action(core)
+      } else if isClosed || isDead {
+        action(nil)
+      } else {
+        waiting.append(action)
+      }
     }
 
     private func readyCore() async throws -> CoreWebView2 {
@@ -227,6 +299,7 @@
     }
 
     func load(_ url: URL) {
+      startOver()
       whenReady { core in try? core?.navigate(url.absoluteString) }
     }
 
@@ -270,23 +343,22 @@
     func close() {
       guard !isClosed else { return }
       isClosed = true
+      dropCaptures()
+      engine.focus(self, false)
+      let waiting = waiting
+      self.waiting = []
+      for action in waiting { action(nil) }
+      removeElement()
+      core = nil
+      bindings = nil
+    }
+
+    private func dropCaptures() {
       for capture in captures {
         capture.arguments.state = .deny
         try? capture.deferral.complete()
       }
       captures = []
-      let waiting = waiting
-      self.waiting = []
-      for action in waiting { action(nil) }
-      if let children = engine.holder.children {
-        for index in 0..<children.size where children.getAt(index) === element {
-          children.removeAt(index)
-          break
-        }
-      }
-      try? element.close()
-      core = nil
-      bindings = nil
     }
 
     // MARK: - Scripts and pictures, through the DevTools protocol
@@ -403,7 +475,10 @@
             event.shiftKey ? 'Shift' : ''].filter(Boolean).join('+');
           const say = (kind, value) => { try { vibeInput(kind + ' ' + value); } catch (error) {} };
           window.addEventListener('pointerdown', (event) => {
-            if (event.isTrusted) { say('press', keys(event)); }
+            if (event.isTrusted) { say('press' + event.button, keys(event)); }
+          }, true);
+          window.addEventListener('pointerup', (event) => {
+            if (event.isTrusted) { say('release', ''); }
           }, true);
           window.addEventListener('keydown', (event) => {
             if (!event.isTrusted) { return; }
@@ -416,7 +491,7 @@
               if (!event.repeat) { say('key', name); }
               return;
             }
-            say('press', held);
+            say('type' + (event.key.length === 1 ? event.key : ''), held);
           }, true);
         })();
         """#
@@ -427,9 +502,11 @@
         let event = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
         event["name"] as? String == Self.inputBinding, let payload = event["payload"] as? String
       else { return }
-      let parts = payload.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
-      let value = parts.count > 1 ? String(parts[1]) : ""
-      if parts.first == "key" {
+      // The keys held have no space in them; what was typed may be one.
+      guard let space = payload.lastIndex(of: " ") else { return }
+      let kind = payload[..<space]
+      let value = String(payload[payload.index(after: space)...])
+      if kind == "key" {
         engine.perform(value)
         return
       }
@@ -442,8 +519,20 @@
         default: break
         }
       }
-      press.note(modifiers: modifiers)
-      delegate?.userDidInteract()
+      let handsBack: Bool
+      if kind == "release" {
+        press.release()
+        return
+      } else if kind.hasPrefix("type") {
+        handsBack = BrowserPress.handsTabBack(
+          typing: kind.dropFirst("type".count).unicodeScalars.first, modifiers: modifiers)
+      } else {
+        press.note(modifiers: modifiers)
+        handsBack = BrowserPress.handsTabBack(
+          button: kind == "press0" ? .primary : kind == "press1" ? .middle : .other,
+          modifiers: modifiers)
+      }
+      if handsBack { delegate?.userDidInteract() }
     }
 
     // MARK: - What WebView2 says
@@ -490,6 +579,7 @@
           kind == .browserProcessExited || kind == .renderProcessExited
         else { return }
         MainActor.assumeIsolated {
+          if kind == .browserProcessExited { self?.processExited() }
           self?.setLoading(false)
           self?.delegate?.pageCrashed()
         }
@@ -548,12 +638,14 @@
         }
       }
       guard isMainFrame else { return }
+      navigation = arguments.navigationId
       setLoading(true)
       delegate.pageProgressChanged(0.1)
       delegate.pageStartedNavigation()
     }
 
     private func navigationCompleted(_ arguments: CoreWebView2NavigationCompletedEventArgs) {
+      guard arguments.navigationId == navigation else { return }
       setLoading(false)
       delegate?.pageProgressChanged(1)
       let status = Int(arguments.httpStatusCode)
@@ -596,6 +688,8 @@
     /// sign-in page tells the page that opened it, then closes itself.
     private func newWindowRequested(_ arguments: CoreWebView2NewWindowRequestedEventArgs) {
       arguments.handled = true
+      // As on the Mac: a window opens after a press of the user's, never by itself.
+      guard arguments.isUserInitiated else { return }
       guard let delegate, let deferral = try? arguments.getDeferral() else { return }
       let window = BrowserWindowRequest(
         url: URL(string: arguments.uri) ?? URL(string: "about:blank")!,
@@ -678,17 +772,26 @@
     private func answerCaptures() async {
       let asked = captures
       captures = []
-      guard let first = asked.first else { return }
-      let kinds = Set(asked.map { $0.arguments.permissionKind.rawValue })
-      let camera = kinds.contains(CoreWebView2PermissionKind.camera.rawValue)
-      let request: BrowserMediaRequest =
-        kinds.count > 1 ? .cameraAndMicrophone : camera ? .camera : .microphone
-      let site = URL(string: first.arguments.uri).map { BrowserProject.site(of: $0) }
-      let decision = await delegate?.decideCapture(
-        request, site: site, isOnScreen: isOnScreen)
+      // One question a site: a frame of another site does not get what the page is given.
+      var sites: [String] = []
+      var requests: [String: [(CoreWebView2PermissionRequestedEventArgs, Deferral)]] = [:]
       for capture in asked {
-        capture.arguments.state = decision == .grant ? .allow : .deny
-        try? capture.deferral.complete()
+        let uri = capture.arguments.uri
+        let site = URL(string: uri).map { BrowserProject.site(of: $0) } ?? uri
+        if requests[site] == nil { sites.append(site) }
+        requests[site, default: []].append((capture.arguments, capture.deferral))
+      }
+      for site in sites {
+        let asked = requests[site] ?? []
+        let kinds = Set(asked.map { $0.0.permissionKind.rawValue })
+        let camera = kinds.contains(CoreWebView2PermissionKind.camera.rawValue)
+        let request: BrowserMediaRequest =
+          kinds.count > 1 ? .cameraAndMicrophone : camera ? .camera : .microphone
+        let decision = await delegate?.decideCapture(request, site: site, isOnScreen: isOnScreen)
+        for (arguments, deferral) in asked {
+          arguments.state = decision == .grant ? .allow : .deny
+          try? deferral.complete()
+        }
       }
     }
 

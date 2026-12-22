@@ -16,14 +16,39 @@
     let editing = WebPanelEditing()
     private var page: ModelWatch<PageOnScreen>?
     private var focusRequest = 0
+    private var addressWatch: ModelWatch<AddressShown>?
+    private var addressRequest = 0
 
     /// The native view of the pages, made once the toolkit runs.
     private(set) lazy var holder = WebPageHolder()
+    /// The native address field: SwiftCrossUI's cannot be followed for the keyboard on Windows, and
+    /// takes it from the whole window on GTK.
+    private(set) lazy var address = WebAddressField(
+      placeholder: DesktopWebPanel.label(.address),
+      submit: { [weak self] in
+        guard let self else { return }
+        self.desktop.go(to: $0)
+        // The page takes the keyboard, and the field shows its address.
+        self.holder.focus(self.desktop.pageOnScreen())
+      },
+      focusChanged: { [weak self] in self?.addressFocusChanged($0) })
 
     /// What decides which page is on screen.
     private struct PageOnScreen: Equatable {
-      let page: ObjectIdentifier?
+      /// Held: another page may be made where one that is gone was in memory.
+      let page: (any BrowserPage)?
       let focusRequest: Int
+
+      static func == (one: Self, other: Self) -> Bool {
+        one.page === other.page && one.focusRequest == other.focusRequest
+      }
+    }
+
+    private struct AddressShown: Equatable {
+      let isShown: Bool
+      let tab: BrowserTabID?
+      let address: String
+      let request: Int
     }
 
     init?(environment: DesktopEnvironment) {
@@ -32,6 +57,8 @@
       content = ModelMirror { desktop.content }
       let layout = environment.appModel.layout
       width = ModelMirror { layout.browserWidth }
+      // Kept here, not in the view: the panel comes and goes with the session selected.
+      addressRequest = environment.appModel.addressBarFocusRequest
       desktop.edit = { [editing] in editing.start($0) }
     }
 
@@ -42,17 +69,52 @@
       focusRequest = model.webViewFocusRequest
       page = ModelWatch({ [desktop] in
         PageOnScreen(
-          page: desktop.pageOnScreen().map { ObjectIdentifier($0) },
+          page: desktop.pageOnScreen(),
           focusRequest: model.webViewFocusRequest)
       }) { [weak self] shown in
         guard let self else { return }
-        let page = self.desktop.pageOnScreen()
+        let page = shown.page
         self.holder.show(page)
         if shown.focusRequest != self.focusRequest {
           self.focusRequest = shown.focusRequest
           self.holder.focus(page)
         }
       }
+    }
+
+    /// Follows the address of the tab in front, once the field is in the window.
+    func startAddress() {
+      guard addressWatch == nil else { return }
+      var last: BrowserTabID?
+      addressWatch = ModelWatch({ [desktop] in
+        let content = desktop.content
+        return AddressShown(
+          isShown: content.isShown, tab: content.tab, address: content.address,
+          request: content.addressFocus)
+      }) { [weak self] shown in
+        guard let self else { return }
+        guard shown.isShown else {
+          // Out of the window, the field may not say that the keyboard left it.
+          self.desktop.model.isAddressBarFocused = false
+          return
+        }
+        // Another tab shows its address, whatever was half typed; the same one lets it be.
+        if shown.tab != last || !self.address.isFocused { self.address.set(shown.address) }
+        last = shown.tab
+        guard shown.request > self.addressRequest else { return }
+        self.addressRequest = shown.request
+        Task { @MainActor [weak self] in
+          // The panel may open for it: the field is laid out first.
+          try? await Task.sleep(for: .milliseconds(50))
+          self?.address.focus()
+        }
+      }
+    }
+
+    private func addressFocusChanged(_ isFocused: Bool) {
+      desktop.model.isAddressBarFocused = isFocused
+      // Left half typed: it shows the page again.
+      if !isFocused { address.set(desktop.content.address) }
     }
 
     func resize(by offset: Double, from start: Double) {
@@ -141,9 +203,6 @@
   private struct WebAddressBar: View {
     let panel: WebPanel
     let content: WebPanelContent
-    @State private var text = ""
-    @State private var shownFocus = 0
-    @FocusState private var isFocused: Bool
 
     var body: some View {
       HStack(spacing: 4) {
@@ -165,32 +224,12 @@
         case nil:
           EmptyView()
         }
-        TextField(DesktopWebPanel.label(.address), text: $text)
-          .focused($isFocused)
-          .onSubmit {
-            panel.desktop.go(to: text)
-          }
+        WebAddressView(panel: panel)
         button("↗", .openOutside, .openOutside, isEnabled: content.canOpenOutside)
         button("+", .newTab, .newTab)
         WebMenu.make("⋯", content.more, panel: panel)
       }
       .padding(6)
-      .onChange(of: content.address, initial: true) {
-        if !isFocused { text = content.address }
-      }
-      // Another tab: its address, whatever was half typed for the one before.
-      .onChange(of: content.tab) { text = content.address }
-      .onChange(of: content.addressFocus, initial: true) {
-        // The first reading is no request, unless the panel opened for one: an empty tab.
-        if content.addressFocus != shownFocus, content.addressFocus > 0 { isFocused = true }
-        shownFocus = content.addressFocus
-      }
-      .onChange(of: isFocused) {
-        panel.desktop.model.isAddressBarFocused = isFocused
-        // Left half typed: it shows the page again.
-        if !isFocused { text = content.address }
-      }
-      .onDisappear { panel.desktop.model.isAddressBarFocused = false }
     }
 
     /// A button drawn as a sign: what it does is its tooltip, which screen readers read.

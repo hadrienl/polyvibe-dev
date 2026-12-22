@@ -664,8 +664,9 @@ extension BrowserTabModel: BrowserPageDelegate {
               : "\(request.name) refused: the user did not allow it."))
         return .deny
       }
-      // Answered after the page went elsewhere: the answer was for the page that left.
-      guard document == documentNumber else { return .deny }
+      // Answered after the page went elsewhere: the answer was for the page that left. On the Mac
+      // WebKit drops the request of a document that left by itself.
+      guard engine.mediaRules.enginePrompts || document == documentNumber else { return .deny }
       if isKept { allowedCaptures[site, default: []].insert(request) }
       return .grant
     case .deny(let reason):

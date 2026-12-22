@@ -33,6 +33,66 @@
     }
   }
 
+  /// The address field: a `TextBox` of Polyvibe's own.
+  @MainActor
+  final class WebAddressField {
+    let box = WinUI.TextBox()
+    private(set) var isFocused = false
+
+    init(
+      placeholder: String, submit: @escaping (String) -> Void,
+      focusChanged: @escaping (Bool) -> Void
+    ) {
+      box.placeholderText = placeholder
+      box.keyDown.addHandler { [weak self] _, arguments in
+        guard let arguments, arguments.key == .enter else { return }
+        arguments.handled = true
+        MainActor.assumeIsolated { if let self { submit(self.box.text) } }
+      }
+      box.gotFocus.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          self?.isFocused = true
+          focusChanged(true)
+        }
+      }
+      box.lostFocus.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          self?.isFocused = false
+          focusChanged(false)
+        }
+      }
+    }
+
+    func set(_ text: String) {
+      if box.text != text { box.text = text }
+    }
+
+    /// Takes the keyboard, its text selected.
+    func focus() {
+      _ = try? box.focus(.programmatic)
+      try? box.selectAll()
+    }
+  }
+
+  struct WebAddressView: WinUIElementRepresentable {
+    let panel: WebPanel
+
+    func makeWinUIElement(context _: Context) -> WinUI.TextBox {
+      panel.startAddress()
+      return panel.address.box
+    }
+
+    func updateWinUIElement(_: WinUI.TextBox, context _: Context) {
+      // The address is followed by `WebPanel`, not by SwiftCrossUI.
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.TextBox, context _: Context
+    ) -> ViewSize {
+      ViewSize(max(proposal.width ?? 200, 60), 32)
+    }
+  }
+
   struct WebPageView: WinUIElementRepresentable {
     let panel: WebPanel
 

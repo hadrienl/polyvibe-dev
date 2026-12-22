@@ -42,8 +42,14 @@ typedef enum { WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START } WebKitUserScriptInj
 typedef enum { WEBKIT_SNAPSHOT_REGION_VISIBLE } WebKitSnapshotRegion;
 typedef enum { WEBKIT_SNAPSHOT_OPTIONS_NONE } WebKitSnapshotOptions;
 typedef enum { WEBKIT_WEB_PROCESS_CRASHED } WebKitWebProcessTerminationReason;
-typedef enum { WEBKIT_WEBSITE_DATA_ALL = (1 << 11) - 1 } WebKitWebsiteDataTypes;
+typedef guint WebKitWebsiteDataTypes;
 #endif
+
+// Every kind of data known to date, one bit each; a library that lacks the last ones ignores them.
+#define EVERY_DATA ((WebKitWebsiteDataTypes)((1 << 13) - 1))
+// Codes of `WebKitPolicyError` and `WebKitNetworkError`.
+#define POLICY_INTERRUPTED 102
+#define NETWORK_CANCELLED 302
 
 #define WEBKIT_FUNCTIONS(F)                                                                        \
   F(GType, webkit_web_view_get_type, (void))                                                       \
@@ -127,6 +133,8 @@ typedef enum { WEBKIT_WEBSITE_DATA_ALL = (1 << 11) - 1 } WebKitWebsiteDataTypes;
     (WebKitUserMediaPermissionRequest *))                                                          \
   F(gboolean, webkit_user_media_permission_is_for_video_device,                                    \
     (WebKitUserMediaPermissionRequest *))                                                          \
+  F(gboolean, webkit_user_media_permission_is_for_display_device,                                  \
+    (WebKitUserMediaPermissionRequest *))                                                          \
   F(WebKitWebView *, webkit_download_get_web_view, (WebKitDownload *))                             \
   F(void, webkit_download_set_destination, (WebKitDownload *, const gchar *))                      \
   F(void, webkit_download_cancel, (WebKitDownload *))                                              \
@@ -140,6 +148,20 @@ typedef enum { WEBKIT_WEBSITE_DATA_ALL = (1 << 11) - 1 } WebKitWebsiteDataTypes;
   G_STATIC_ASSERT(__builtin_types_compatible_p(result(*) parameters, __typeof__(&name)));
 WEBKIT_FUNCTIONS(CHECK)
 #undef CHECK
+// And the values written above.
+G_STATIC_ASSERT(WEBKIT_LOAD_STARTED == 0 && WEBKIT_LOAD_REDIRECTED == 1);
+G_STATIC_ASSERT(WEBKIT_LOAD_COMMITTED == 2 && WEBKIT_LOAD_FINISHED == 3);
+G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION == 0);
+G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION == 1);
+G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_RESPONSE == 2);
+G_STATIC_ASSERT(WEBKIT_NAVIGATION_TYPE_LINK_CLICKED == 0);
+G_STATIC_ASSERT(WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE == 1);
+G_STATIC_ASSERT(WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES == 0);
+G_STATIC_ASSERT(WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START == 0);
+G_STATIC_ASSERT(WEBKIT_SNAPSHOT_REGION_VISIBLE == 0 && WEBKIT_SNAPSHOT_OPTIONS_NONE == 0);
+G_STATIC_ASSERT((WEBKIT_WEBSITE_DATA_ALL & ~EVERY_DATA) == 0);
+G_STATIC_ASSERT(WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE == POLICY_INTERRUPTED);
+G_STATIC_ASSERT(WEBKIT_NETWORK_ERROR_CANCELLED == NETWORK_CANCELLED);
 #endif
 
 static struct {
@@ -151,6 +173,7 @@ static struct {
 static const char *AGENT_WORLD = "vibe-agent";
 static const char *APPLICATION_WORLD = "vibe-application";
 static const char *PAGE_KEY = "polyvibe-page";
+static const char *ASKS_KEY = "polyvibe-asks";
 
 int polyvibe_web_load(const char **error) {
   static int loaded = 0;
@@ -204,11 +227,17 @@ static gboolean decide_destination(WebKitDownload *download, const char *name, g
     return TRUE;
   }
   // Answered later: the download waits for its destination.
-  page->callbacks.download(page->context, g_object_ref(download), name);
+  page->callbacks.download(
+      page->context, g_object_ref(download), name,
+      GPOINTER_TO_INT(g_object_get_data(G_OBJECT(download), ASKS_KEY)));
   return TRUE;
 }
 
 static void download_started(WebKitNetworkSession *session, WebKitDownload *download, gpointer d) {
+  WebKitWebView *view = webkit.webkit_download_get_web_view(download);
+  Page *page = view ? g_object_get_data(G_OBJECT(view), PAGE_KEY) : NULL;
+  int asks = page && !page->closed ? page->callbacks.download_asks(page->context) : 1;
+  g_object_set_data(G_OBJECT(download), ASKS_KEY, GINT_TO_POINTER(asks));
   g_signal_connect(download, "decide-destination", G_CALLBACK(decide_destination), NULL);
 }
 
@@ -252,7 +281,7 @@ void polyvibe_web_session_clear(void *session, void *context, void (*done)(void 
   clearing->context = context;
   clearing->done = done;
   webkit.webkit_website_data_manager_clear(
-      webkit.webkit_network_session_get_website_data_manager(session), WEBKIT_WEBSITE_DATA_ALL, 0,
+      webkit.webkit_network_session_get_website_data_manager(session), EVERY_DATA, 0,
       NULL, cleared, clearing);
 }
 
@@ -306,10 +335,10 @@ static void load_changed(WebKitWebView *view, WebKitLoadEvent event, Page *page)
 static int failure_kind(const GError *error) {
   if (error->domain == webkit.webkit_policy_error_quark()) {
     // Turned into a download, or stopped by the policy.
-    return error->code == 102 ? POLYVIBE_WEB_FAILURE_CANCELLED : POLYVIBE_WEB_FAILURE_OTHER;
+    return error->code == POLICY_INTERRUPTED ? POLYVIBE_WEB_FAILURE_CANCELLED : POLYVIBE_WEB_FAILURE_OTHER;
   }
   if (error->domain == webkit.webkit_network_error_quark()) {
-    return error->code == 302 ? POLYVIBE_WEB_FAILURE_CANCELLED : POLYVIBE_WEB_FAILURE_OTHER;
+    return error->code == NETWORK_CANCELLED ? POLYVIBE_WEB_FAILURE_CANCELLED : POLYVIBE_WEB_FAILURE_OTHER;
   }
   if (error->domain == G_RESOLVER_ERROR) {
     return g_network_monitor_get_network_available(g_network_monitor_get_default())
@@ -429,10 +458,14 @@ static gboolean permission_requested(
     return TRUE;
   }
   WebKitUserMediaPermissionRequest *media = (WebKitUserMediaPermissionRequest *)request;
-  page->callbacks.capture(
-      page->context, g_object_ref(request),
-      webkit.webkit_user_media_permission_is_for_audio_device(media),
-      webkit.webkit_user_media_permission_is_for_video_device(media));
+  gboolean audio = webkit.webkit_user_media_permission_is_for_audio_device(media);
+  gboolean video = webkit.webkit_user_media_permission_is_for_video_device(media);
+  // The screen is asked the same way, neither audio nor video: never given.
+  if (webkit.webkit_user_media_permission_is_for_display_device(media) || (!audio && !video)) {
+    webkit.webkit_permission_request_deny(request);
+    return TRUE;
+  }
+  page->callbacks.capture(page->context, g_object_ref(request), audio, video);
   return TRUE;
 }
 
@@ -447,10 +480,24 @@ void polyvibe_web_permission_answer(void *request, int is_allowed) {
 
 // MARK: - The user in the page
 
-static void pressed(GtkGestureClick *click, int count, double x, double y, Page *page) {
-  page->callbacks.pressed(
-      page->context, modifiers_of(gtk_event_controller_get_current_event_state(
-                         GTK_EVENT_CONTROLLER(click))));
+// The events themselves rather than a gesture, which WebKit's own may take the release from.
+static gboolean pointer_event(GtkEventControllerLegacy *controller, GdkEvent *event, Page *page) {
+  int modifiers = modifiers_of(gdk_event_get_modifier_state(event));
+  switch (gdk_event_get_event_type(event)) {
+  case GDK_BUTTON_PRESS:
+    page->callbacks.pressed(page->context, modifiers, (int)gdk_button_event_get_button(event));
+    break;
+  case GDK_TOUCH_BEGIN:
+    page->callbacks.pressed(page->context, modifiers, 1);
+    break;
+  case GDK_BUTTON_RELEASE:
+  case GDK_TOUCH_END:
+    page->callbacks.released(page->context);
+    break;
+  default:
+    break;
+  }
+  return FALSE;
 }
 
 static gboolean key_pressed(
@@ -458,7 +505,7 @@ static gboolean key_pressed(
     Page *page) {
   int modifiers = modifiers_of(state);
   if (page->callbacks.key(page->context, keyval, modifiers)) return TRUE;
-  page->callbacks.pressed(page->context, modifiers);
+  page->callbacks.typed(page->context, modifiers, gdk_keyval_to_unicode(keyval));
   return FALSE;
 }
 
@@ -503,7 +550,8 @@ void *polyvibe_web_page_new(
   g_object_set(
       settings, "enable-developer-extras", TRUE, "enable-media-stream", TRUE,
       "enable-mock-capture-devices", mock_devices ? TRUE : FALSE,
-      "javascript-can-open-windows-automatically", TRUE, NULL);
+      // As on the Mac: a window opens after a press of the user's, never by itself.
+      "javascript-can-open-windows-automatically", FALSE, NULL);
 
   // A window's page shares its opener's session and process: that is what ties the two.
   if (opener) {
@@ -543,11 +591,10 @@ void *polyvibe_web_page_new(
   g_signal_connect(widget, "permission-request", G_CALLBACK(permission_requested), page);
 
   // Before the page: it cannot hide a press from the application.
-  GtkGesture *click = gtk_gesture_click_new();
-  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
-  gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
-  g_signal_connect(click, "pressed", G_CALLBACK(pressed), page);
-  gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(click));
+  GtkEventController *pointer = gtk_event_controller_legacy_new();
+  gtk_event_controller_set_propagation_phase(pointer, GTK_PHASE_CAPTURE);
+  g_signal_connect(pointer, "event", G_CALLBACK(pointer_event), page);
+  gtk_widget_add_controller(widget, pointer);
   GtkEventController *keys = gtk_event_controller_key_new();
   gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
   g_signal_connect(keys, "key-pressed", G_CALLBACK(key_pressed), page);

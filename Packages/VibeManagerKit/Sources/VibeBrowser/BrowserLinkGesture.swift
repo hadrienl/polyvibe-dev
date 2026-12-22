@@ -63,6 +63,31 @@ public struct BrowserPress: Sendable {
     last = (time, modifiers)
   }
 
+  /// The button is let go: a link is followed on the release, however long the press lasted.
+  public mutating func release(at time: ContinuousClock.Instant = .now) {
+    last?.time = time
+  }
+
+  /// Whether a click hands a tab an agent drives back to the user: the main button's, without the
+  /// key of a shortcut, as `SessionWebView.handsTabBack` decides on the Mac (#241).
+  public static func handsTabBack(
+    button: BrowserLinkGesture.Button, modifiers: BrowserLinkGesture.Modifiers
+  ) -> Bool {
+    button == .primary && !modifiers.contains(.command)
+  }
+
+  /// Whether a key does: one that types text. Space, the arrows, a shortcut do not: a page that
+  /// asks for any of them must not win the tab with it.
+  public static func handsTabBack(
+    typing character: Unicode.Scalar?, modifiers: BrowserLinkGesture.Modifiers
+  ) -> Bool {
+    // AltGr, which types characters, is Ctrl and Alt together on Windows.
+    let isShortcut = modifiers.contains(.command) && !modifiers.contains(.option)
+    guard !isShortcut, let character, character.value != 0 else { return false }
+    return !CharacterSet.whitespacesAndNewlines.contains(character)
+      && !CharacterSet.controlCharacters.contains(character)
+  }
+
   /// The press allows nothing more: one press, one question.
   public mutating func spend() {
     last = nil

@@ -199,6 +199,32 @@ struct BrowserEngineTests {
           address, .pageApplication(address, site: "https://example.com")))
   }
 
+  @Test("A tab an agent drives comes back to the user for a click or typed text alone (#241)")
+  func handsTabBack() {
+    #expect(BrowserPress.handsTabBack(button: .primary, modifiers: []))
+    #expect(!BrowserPress.handsTabBack(button: .primary, modifiers: .command))
+    #expect(!BrowserPress.handsTabBack(button: .other, modifiers: []))
+    #expect(BrowserPress.handsTabBack(typing: "a", modifiers: .shift))
+    #expect(BrowserPress.handsTabBack(typing: "@", modifiers: [.command, .option]))
+    #expect(!BrowserPress.handsTabBack(typing: "a", modifiers: .command))
+    #expect(!BrowserPress.handsTabBack(typing: " ", modifiers: []))
+    #expect(!BrowserPress.handsTabBack(typing: "\u{0}", modifiers: []))
+    #expect(!BrowserPress.handsTabBack(typing: nil, modifiers: []))
+  }
+
+  @Test("A long press allows what follows its release")
+  func longPress() {
+    var press = BrowserPress()
+    let start = ContinuousClock.now
+    press.note(modifiers: [], at: start)
+    #expect(!press.allows([], at: start + .seconds(3)))
+    press.release(at: start + .seconds(3))
+    #expect(press.allows([], at: start + .seconds(3)))
+    press.spend()
+    press.release(at: start + .seconds(3))
+    #expect(!press.allows([], at: start + .seconds(3)))
+  }
+
   @Test("What an engine fails with is said as the Mac says it")
   func failures() throws {
     let workspace = workspace()

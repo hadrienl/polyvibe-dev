@@ -53,8 +53,11 @@ typedef struct {
   void (*answered)(void *context, int status);
   /// A line of the page's console, as JSON: `{"level":…,"text":…}`.
   void (*logged)(void *context, const char *json);
-  /// The user pressed a button of the mouse or a key in the page.
-  void (*pressed)(void *context, int modifiers);
+  /// The user pressed a button of the mouse in the page, numbered as below; a finger is the left.
+  void (*pressed)(void *context, int modifiers, int button);
+  void (*released)(void *context);
+  /// The user typed `character`, 0 for a key that types none.
+  void (*typed)(void *context, int modifiers, unsigned int character);
   void (*focused)(void *context, int is_focused);
   /// A key the application may want first; 1 keeps it from the page.
   int (*key)(void *context, unsigned int keyval, int modifiers);
@@ -66,8 +69,11 @@ typedef struct {
   void (*closed)(void *context);
   /// Answered with `polyvibe_web_permission_answer`, which lets `request` go.
   void (*capture)(void *context, void *request, int audio, int video);
+  /// A download starts: whether the user is to be asked about it. Read then, not once the server
+  /// answered.
+  int (*download_asks)(void *context);
   /// Answered with `polyvibe_web_download_answer`, which lets `download` go.
-  void (*download)(void *context, void *download, const char *suggested_name);
+  void (*download)(void *context, void *download, const char *suggested_name, int asks);
 } PolyvibeWebCallbacks;
 
 /// Opens the library: 1 once it is there. `error` is why not, never freed.

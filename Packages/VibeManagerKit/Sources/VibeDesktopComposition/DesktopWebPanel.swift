@@ -123,6 +123,8 @@ public final class DesktopWebPanel {
       case ticket
     }
 
+    /// The session it is typed for: another one may be selected before it is done.
+    public let session: SessionID
     public let target: Target
     public let title: String
     public let text: String
@@ -173,7 +175,7 @@ public final class DesktopWebPanel {
       content.canGoBack = tab.canGoBack
       content.canGoForward = tab.canGoForward
       content.isLoading = tab.isLoading
-      content.canOpenOutside = model.opensOutside(tab.url)
+      content.canOpenOutside = opensOutside(tab.url)
       if tab.failure == nil, let origin = tab.origin {
         content.badge = origin.isLocal ? .local : origin.scheme == "https" ? .secure : nil
       }
@@ -244,7 +246,7 @@ public final class DesktopWebPanel {
       Item(String(localized: "Reload", bundle: .module), .reloadTab(id)),
       Item(
         String(localized: "Open in Browser", bundle: .module), .openTabOutside(id),
-        isEnabled: model.opensOutside(tab.url)),
+        isEnabled: opensOutside(tab.url)),
       Item(String(localized: "Copy Address", bundle: .module), .copyAddress(id)),
     ]
     guard !tab.isPinnedTicket else { return items }
@@ -330,6 +332,11 @@ public final class DesktopWebPanel {
     return items
   }
 
+  /// A file of this computer is not offered: `HookOpener` does not hand it to the browser.
+  private func opensOutside(_ url: URL) -> Bool {
+    model.opensOutside(url) && !url.isFileURL
+  }
+
   // MARK: - In place of the page
 
   private func notice(_ tab: BrowserTabModel?) -> WebPanelContent.Notice? {
@@ -387,7 +394,7 @@ public final class DesktopWebPanel {
   {
     typealias Item = WebPanelContent.Item
     var actions = [Item(String(localized: "Try Again", bundle: .module), .retry)]
-    if model.opensOutside(tab.url) {
+    if opensOutside(tab.url) {
       actions.append(Item(String(localized: "Open in Browser", bundle: .module), .openOutside))
     }
     switch failure {
@@ -491,10 +498,9 @@ public final class DesktopWebPanel {
   public func finish(_ editing: Editing, with text: String) {
     switch editing.target {
     case .group(let id):
-      browser?.renameGroup(id, to: text)
+      workspace.browser(for: editing.session).renameGroup(id, to: text)
     case .ticket:
-      guard let id = model.selectedSessionID else { return }
-      Task { await model.setTicket(text, for: id) }
+      Task { await model.setTicket(text, for: editing.session) }
     }
   }
 
@@ -524,7 +530,8 @@ public final class DesktopWebPanel {
     case .editTicket:
       edit(
         Editing(
-          target: .ticket, title: String(localized: "Ticket address or #number", bundle: .module),
+          session: browser.sessionID, target: .ticket,
+          title: String(localized: "Ticket address or #number", bundle: .module),
           text: browser.ticket?.url.absoluteString ?? ""))
     default: performOnList(action, in: browser)
     }
@@ -550,7 +557,8 @@ public final class DesktopWebPanel {
       guard let group = browser.groups.first(where: { $0.id == id }) else { return }
       edit(
         Editing(
-          target: .group(id), title: String(localized: "Group Name", bundle: .module),
+          session: browser.sessionID, target: .group(id),
+          title: String(localized: "Group Name", bundle: .module),
           text: group.name))
     case .setTicket(let id):
       guard let tab = browser.tab(id) else { return }

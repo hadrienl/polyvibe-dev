@@ -154,8 +154,9 @@ extension AppModel {
     if let tab = activeTabDriving { openOutside(tab.url) }
   }
 
+  /// Not a file of this computer: outside the Mac, no system opens one in the browser by name.
   public var canOpenWebTabOutside: Bool {
-    activeTabDriving.map { opensOutside($0.url) } ?? false
+    activeTabDriving.map { opensOutside($0.url) && !$0.url.isFileURL } ?? false
   }
 
   public func reloadWebTab() {
@@ -240,6 +241,12 @@ extension AppModel {
     if text.hasPrefix("/") || text.hasPrefix("~") {
       return URL(fileURLWithPath: (text as NSString).expandingTildeInPath)
     }
+    #if os(Windows)
+      // `C:\folder\page.html`, or a share: a path, not a host and its port.
+      if text.range(of: #"^([A-Za-z]:[\\/]|\\\\)"#, options: .regularExpression) != nil {
+        return URL(fileURLWithPath: text)
+      }
+    #endif
     if text.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) != nil
       || text.hasPrefix("about:")
     {
