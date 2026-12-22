@@ -290,8 +290,8 @@ public final class DesktopEnvironment {
       requestPreferences: requestPreferences,
       agentUpdatePreferences: UserDefaultsAgentUpdatePreferences(suiteName: data.defaultsSuite),
       approvalPreferences: approvals,
-      terminals: terminals,
       browser: web?.workspace,
+      terminals: terminals,
       ticketContext: ReadTicketContext(
         git: ProcessGitCommandRunner(timeout: .seconds(10), diagnostics: diagnostics.log)),
       ticketResolvers: FileTicketResolverRepository(storeURL: data.ticketResolvers),
