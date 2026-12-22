@@ -174,7 +174,7 @@ public enum MarkdownDocument {
 
   #if canImport(Darwin)
     /// Where the addresses are in `text`, as the Mac's data detector finds them.
-    static func addressRanges(in text: String) -> [Range<String.Index>] {
+    package static func addressRanges(in text: String) -> [Range<String.Index>] {
       let whole = NSRange(text.startIndex..., in: text)
       return addressDetector.matches(in: text, range: whole).compactMap {
         Range($0.range, in: text)
@@ -193,7 +193,7 @@ public enum MarkdownDocument {
     /// detector (#495): from `http://` or `https://` at the start of a word to the first space or
     /// character an address does not hold, less the punctuation that ends a sentence and a closing
     /// bracket that was not opened in the address — what the Mac's detector leaves out too.
-    static func addressRanges(in text: String) -> [Range<String.Index>] {
+    package static func addressRanges(in text: String) -> [Range<String.Index>] {
       var ranges: [Range<String.Index>] = []
       var index = text.startIndex
       while index < text.endIndex {

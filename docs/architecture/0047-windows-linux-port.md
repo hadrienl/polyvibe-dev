@@ -1886,8 +1886,8 @@ The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothi
   row's menu and Ctrl+Shift+Page Up / Page Down (the Mac's ⌥⌘↑ and ⌥⌘↓, as #773 maps them). The
   swipe on a row is not ported: its actions are in the row's menu. A command whose effect another
   part of the window shows is not offered until that part is ported: Restart and Switch Agent
-  (#495), Change Icon and Change Conversation Theme (#509), New Session in This Folder (#497), the
-  folder's usage (#498), Reveal in Finder, Automatic Archive. A command on one session that asks
+  (#495), Change Icon and Change Conversation Theme (#509), New Session in This Folder (#497), Reveal
+  in Finder, Automatic Archive. A command on one session that asks
   the Mac's own question first — Archive or Close while its agent works, a move that closes it — is
   shown disabled, its name ending in "…", until that question is ported with the dialogs; the
   question of a command on several sessions is asked (SwiftCrossUI's alert, which has no message:
@@ -2023,3 +2023,49 @@ runner's application theme preference, broadcasts the change and makes the same 
 restoring its previous preference afterwards. Reports contain only page/row identifiers and
 appearance, never user preference values. These tests complement the persistence tests; they
 are not claims of a GNOME/KDE installation or of a person clicking every control.
+
+## Inspector (#498)
+
+The ticket names five sections of a right column. The Mac took that column apart before the port:
+the Git list and the notes left it for #578, the activity for #575, the usage for #574 and #599,
+the coordination for #606. What is ported is where the Mac shows them now, as the ticket asks
+("the state of `main` at the time of the implementation").
+
+- **What the desktop shows:** under the session, a bar with its agent (its state, every agent it
+  had), its reasoning effort and its usage; the usage button opens a popover with the context, the
+  cost, the runs, the tokens, the coordinator's child sessions and the account's quota. A group's
+  menu in the sidebar opens its folder's usage (#673), on its row. A button over the session opens
+  its notes, in a popover or, detached, in a window of their own that follows the selection.
+- **One presentation:** `SessionInspector` and `NotesPane` (`VibePresentation/Inspector`) read
+  `AppModel`, `UsageModel`, `NotesModel` and `NotesPresentation` and give values: menus,
+  `InspectorLine`s (a value, a caption, a gauge, a section that unfolds) and the notes' header. The
+  words and the rules on missing figures are the Mac's: the types that held them in `VibeUI` moved
+  to `VibePresentation`, and both platforms call them. A sentence that names the Mac has a twin
+  that says "this computer", chosen by `UsagePresentation.isMac`; both are compiled everywhere, so
+  that Xcode keeps both in the catalog.
+- **Native popovers:** SwiftCrossUI has no popover. `GtkPopover` and WinUI's `Flyout` are opened on
+  the widgets SwiftCrossUI and the sidebar made, with their content written by the platform:
+  lines drawn again when one changes, the keyboard kept on the button pressed. The bar's menus are
+  SwiftCrossUI's.
+- **The notes' editor:** a `GtkTextView` and a WinUI `TextBox`, each with its toolkit's undo, which
+  lasts as long as the editor. On Linux an address is a link a click opens; a `TextBox` draws none.
+  Both have a "Links" button that lists the addresses, for the keyboard. Addresses are found as in
+  the conversation (#495): `http://` and `https://` only, where the Mac also finds bare domains and
+  mail addresses. Lines are kept ending as in the file, whatever is pasted. Where the notes are,
+  popover or window, is the model's (`NotesPresentation`), as on the Mac.
+- **Quitting:** the notes are written before the quit starts, for two seconds at most. When some
+  cannot be, the Mac's question is asked: copy them and quit, quit anyway, or stay.
+- **Not ported:** the Git list, the activity, the reorderable sections and the coordination pane,
+  which the Mac removed; "Switch To", whose sheet the desktop does not have; the sign-in steps of a
+  quota; the session's state icon and its Close and Restart buttons, which go with the terminal
+  pane — the state is said in the agent's menu; the popover's resizing by its corner. Ticket titles
+  are read through the web view (#506): their lines are shown when there are some.
+- **Open:** the ticket's criterion "a file changed on disk appears in less than 2 s" is about the
+  Git list #578 removed. It is neither met nor dropped here: the decision is the user's.
+- **The interface proof:** with `POLYVIBE_INSPECTOR_REPORT`, the window opens each part in turn and
+  reports what is on screen (`InspectorProof`); `inspector-linux.sh` (Xvfb) and
+  `inspector-windows.ps1` check each step, screenshot it, and check that the notes are on disk.
+  `DesktopInspectorTests` drives the presentation against the application composed for real.
+- **To verify on a real machine:** the popovers and the notes' window under GNOME and KDE on
+  Wayland, where the compositor places them; focus after a popover closes; Narrator and Orca on the
+  lines and the editor; the notes' window on two screens of different scales.

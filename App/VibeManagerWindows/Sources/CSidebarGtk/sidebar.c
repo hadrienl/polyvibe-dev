@@ -510,6 +510,19 @@ typedef struct {
   const char *title;
 } Level;
 
+int polyvibe_sidebar_row_bounds(void *handle, const char *token, double *x, double *y,
+                                double *width, double *height) {
+  Sidebar *sidebar = handle;
+  GtkWidget *row = g_hash_table_lookup(sidebar->bound, token);
+  graphene_rect_t bounds;
+  if (row == NULL || !gtk_widget_compute_bounds(row, sidebar->box, &bounds)) return 0;
+  *x = bounds.origin.x;
+  *y = bounds.origin.y;
+  *width = bounds.size.width;
+  *height = bounds.size.height;
+  return 1;
+}
+
 void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, size_t count,
                                 double x, double y, const char *at_row) {
   Sidebar *sidebar = handle;

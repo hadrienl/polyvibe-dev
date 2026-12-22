@@ -45,6 +45,8 @@
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// The conversation of the session selected, written into its native text view (#495).
     let conversation = ConversationScreen()
+    /// The bar under the session, its usage and its notes (#498).
+    let inspector: InspectorScreen
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     private let frames: FileWindowFrameStore
@@ -55,7 +57,8 @@
     private var isClosing = false
 
     private init() {
-      let environment = DesktopEnvironment()
+      ExternalOpening.opener = SystemActions.Opener()
+      let environment = DesktopEnvironment(hooks: SystemActions.hooks)
       self.environment = environment
       let model = environment.appModel
       let sidebar = SidebarPresentation(model: model)
@@ -68,12 +71,16 @@
           model.sessions.first { $0.id == id }.map(ShellSessionRow.init)
         }
       }
+      inspector = InspectorScreen(model: model)
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
       // The interface proof's conversation replaces the session selected (#495).
       if proof == nil { followSelection() }
+      inspector.folderAnchor = { [weak self] in
+        self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
+      }
     }
 
     /// Shows the conversation of the session selected, and again each time the selection
@@ -118,6 +125,7 @@
           shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
+        InspectorProof.run(on: inspector, sidebar: sidebar)
       }
     }
 
@@ -137,6 +145,7 @@
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
+      inspector.start(in: window)
       proof?.run(on: conversation)
     }
 
@@ -148,6 +157,22 @@
     private func quit(keeping frame: WindowFrame?) {
       guard !isClosing else { return }
       isClosing = true
+      Task {
+        // Notes that cannot be written are lost with the process: asked first, as on the Mac (#498).
+        if let unsaved = await inspector.notes.flushBeforeQuitting() {
+          switch await inspector.quitQuestion.ask(unsaved) {
+          case .cancel:
+            isClosing = false
+            return
+          case .copy: inspector.notes.copy(unsaved)
+          case .quit: break
+          }
+        }
+        shutDown(keeping: frame)
+      }
+    }
+
+    private func shutDown(keeping frame: WindowFrame?) {
       if let frame { frames.write(frame) }
       report?.closed(savedFrame: frame)
       let environment = environment

@@ -283,7 +283,7 @@ public final class NotesModel {
   /// no opener was given, and the clipboard.
   @ObservationIgnored private let makeContent: @MainActor () -> any NotesText
   @ObservationIgnored private let showInFileManager: @MainActor (URL) -> Void
-  @ObservationIgnored private let copy: @MainActor (String) -> Void
+  @ObservationIgnored package let copy: @MainActor (String) -> Void
 
   package init(
     store: any SessionNotesStore,

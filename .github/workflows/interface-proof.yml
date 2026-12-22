@@ -96,6 +96,11 @@ jobs:
       - name: Settings window and live appearance
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/settings-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\settings"
+      # The inspector (#498): the usage popovers, the notes in theirs then in a window, on the real
+      # window. Its checks fail the job.
+      - name: Inspector
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/inspector-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\inspector"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -171,6 +176,11 @@ jobs:
         run: Scripts/ci/conversation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/conversation"
       - name: Settings window and live portal appearance
         run: Scripts/ci/settings-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/settings"
+      # The inspector (#498): the usage popovers, the notes in theirs then in a window, on the real
+      # window. Its checks fail the job.
+      - name: Inspector
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/inspector-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/inspector"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

@@ -82,6 +82,15 @@
       Self.withCStrings(tokens) { polyvibe_sidebar_set_tokens(handle, $0, $1) }
     }
 
+    /// Where a line is: its row, or the list when it is scrolled away.
+    func anchor(of token: String) -> PopoverAnchor {
+      var (x, y, width, height) = (0.0, 0.0, 0.0, 0.0)
+      guard polyvibe_sidebar_row_bounds(handle, token, &x, &y, &width, &height) != 0 else {
+        return PopoverAnchor(element: widget)
+      }
+      return PopoverAnchor(element: widget, area: (x, y, width, height))
+    }
+
     func setSelection(_ tokens: Set<String>) {
       Self.withCStrings(Array(tokens)) { polyvibe_sidebar_set_selection(handle, $0, $1) }
     }

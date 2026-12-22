@@ -240,6 +240,8 @@ public enum SidebarCommand: Hashable, Sendable {
   case moveDown
   case moveGroupUp
   case moveGroupDown
+  /// The usage of the group's folder (#498).
+  case folderUsage
   case setStatus(SessionTaskStatus)
   case close
   case archive

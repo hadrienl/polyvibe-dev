@@ -22,13 +22,16 @@
       // view's action a widget that is not the split view.
       VStack(spacing: 0) {
         HStack {
+          QuitQuestionView(question: shell.inspector.quitQuestion)
           Spacer()
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
         }.padding(8)
         NavigationSplitView {
           SidebarView(shell: shell)
         } detail: {
-          ShellDetail(session: shell.selectedSession, conversation: shell.conversation)
+          ShellDetail(
+            session: shell.selectedSession, conversation: shell.conversation,
+            inspector: shell.inspector)
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
@@ -45,24 +48,34 @@
   private struct ShellDetail: View {
     @State var session: ModelMirror<ShellSessionRow?>
     let conversation: ConversationScreen
+    let inspector: InspectorScreen
 
-    init(session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen) {
+    init(
+      session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
+      inspector: InspectorScreen
+    ) {
       _session = State(wrappedValue: session)
       self.conversation = conversation
+      self.inspector = inspector
     }
 
     var body: some View {
       VStack(alignment: .leading, spacing: 0) {
-        VStack(alignment: .leading, spacing: 4) {
-          if let selected = session.value {
-            Text(selected.name).font(.headline)
-            if !selected.folder.isEmpty {
-              Text(selected.folder).font(.caption).foregroundColor(.gray)
+        HStack {
+          VStack(alignment: .leading, spacing: 4) {
+            if let selected = session.value {
+              Text(selected.name).font(.headline)
+              if !selected.folder.isEmpty {
+                Text(selected.folder).font(.caption).foregroundColor(.gray)
+              }
             }
           }
+          Spacer()
+          NotesButton(screen: inspector)
         }
         .padding(16)
         ConversationContent(screen: conversation)
+        InspectorBar(screen: inspector)
       }
     }
   }

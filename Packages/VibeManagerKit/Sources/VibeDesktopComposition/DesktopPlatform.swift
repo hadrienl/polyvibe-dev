@@ -80,28 +80,3 @@ extension AppModelPlatform {
       lastAgentMessage: { _ in nil })
   }
 }
-
-/// The text of a session's notes, plain: the editor of #498 will hold its own. Positions are in
-/// UTF-16, as the model gives them.
-@MainActor
-final class PlainNotesText: NotesText {
-  private(set) var string = ""
-
-  func setString(_ string: String) {
-    self.string = string
-  }
-
-  func insert(_ string: String, at location: Int) {
-    var units = Array(self.string.utf16)
-    units.insert(contentsOf: string.utf16, at: min(max(location, 0), units.count))
-    self.string = String(decoding: units, as: UTF16.self)
-  }
-
-  func deleteCharacters(in range: NSRange) {
-    var units = Array(string.utf16)
-    let lower = min(max(range.location, 0), units.count)
-    let upper = min(lower + max(range.length, 0), units.count)
-    units.removeSubrange(lower..<upper)
-    string = String(decoding: units, as: UTF16.self)
-  }
-}

@@ -70,6 +70,10 @@ package enum TicketTitlesPresentation {
       return String(
         localized: "The page of \(id) answered with the error \(String(status)).",
         bundle: .module, comment: "A ticket's identifier, then an HTTP status: “500”.")
+    case .offline where !UsagePresentation.isMac:
+      return String(
+        localized: "The title of \(id) was not read: the computer is offline.", bundle: .module,
+        comment: "A ticket's identifier.")
     case .offline:
       return String(
         localized: "The title of \(id) was not read: the Mac is offline.", bundle: .module,

@@ -10,8 +10,7 @@ import VibeDomain
 ///
 /// What it offers is what Windows and Linux can show today. A command whose effect another part of
 /// the window would show — Restart and Switch Agent (the session, #495), Change Icon and Change
-/// Theme (#509), New Session in This Folder (#497), the folder's usage (#498), Reveal in Finder —
-/// is not offered. A command on one session that would ask the Mac's own question first (Archive
+/// Theme (#509), New Session in This Folder (#497), Reveal in Finder — is not offered. A command on one session that would ask the Mac's own question first (Archive
 /// or Close while its agent works, a move that closes it) is shown disabled, its name ending in
 /// "…": that question comes with the dialogs. The question a command on several sessions asks is
 /// the model's own sentence (`SessionBatchConfirmation`), and is asked (`question`).
@@ -424,6 +423,9 @@ public final class SidebarPresentation {
       SidebarMenuItem(
         title: SidebarWording.toggleGroup(isExpanded: model.isExpanded(group)),
         kind: .action(.toggleGroup), isEnabled: model.canFold))
+    if group.id != nil, SessionInspector.offersFolderUsage(in: model) {
+      items.append(SidebarMenuItem(title: UsageWording.folderUsage, kind: .action(.folderUsage)))
+    }
     if group.id != nil, model.canReorder {
       items += [
         .separator,
@@ -483,6 +485,9 @@ public final class SidebarPresentation {
       guard let key = groupKey(lines), let group = groupFor(key) else { return }
       let offset = command == .moveGroupUp ? -1 : 1
       Task { await model.moveGroup(group, by: offset) }
+    case .folderUsage:
+      // Its popover follows the model, which reads the folder's transcripts while it is open.
+      if let key = groupKey(lines), groupFor(key)?.id != nil { model.usage?.presentedFolder = key }
     case .setStatus(let status):
       guard let first, let session = sessionFor(first), session.taskStatus != status,
         !moveAsks(session, to: status)

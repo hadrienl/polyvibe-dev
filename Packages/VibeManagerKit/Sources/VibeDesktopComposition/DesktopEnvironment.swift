@@ -330,6 +330,8 @@ public final class DesktopEnvironment {
         "route": .token(keepingAgentsRunning ? "keepRunning" : "stopAll"),
         "hosted": .count(hostedRunningCount), "inProcess": .count(launcher.inProcessRunningCount),
       ])
+    // What was typed in the notes first: the window asks about what could not be written (#498).
+    _ = await appModel.notes.flushAll(deadline: .seconds(2))
     appModel.archiveRules?.stop()
     await appModel.layout.flush()
     await appModel.stopWatching()

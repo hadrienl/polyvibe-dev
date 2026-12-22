@@ -91,10 +91,7 @@ package enum QuotaPresentation {
           "just now", locale: locale, bundle: .module,
           comment: "Quota figures read less than a minute ago."))
     }
-    let formatter = RelativeDateTimeFormatter()
-    formatter.locale = locale
-    formatter.unitsStyle = .short
-    return formatter.localizedString(for: date, relativeTo: now)
+    return RelativeTime.short(date, now: now, locale: locale)
   }
 
   /// Why an account has no figure.
@@ -144,5 +141,24 @@ package enum QuotaPresentation {
       + (window.hasReset(at: now) ? [] : [share(of: window, display: display, locale: locale)])
       + [reset].compactMap { $0 }
     return parts.joined(separator: ", ")
+  }
+}
+
+/// “8 min ago”, “8 min. ago”: a moment said from now.
+enum RelativeTime {
+  static func short(_ date: Date, now: Date, locale: Locale) -> String {
+    #if canImport(Darwin)
+      let formatter = RelativeDateTimeFormatter()
+      formatter.locale = locale
+      formatter.unitsStyle = .short
+      return formatter.localizedString(for: date, relativeTo: now)
+    #else
+      // The Foundation of Windows and Linux only has the format style, which counts from the
+      // system's clock (#498).
+      let shifted = Date().addingTimeInterval(date.timeIntervalSince(now))
+      return shifted.formatted(
+        Date.RelativeFormatStyle(
+          presentation: .numeric, unitsStyle: .abbreviated, locale: locale))
+    #endif
   }
 }

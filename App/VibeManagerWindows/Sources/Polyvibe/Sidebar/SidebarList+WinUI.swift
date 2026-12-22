@@ -128,6 +128,11 @@
       }
     }
 
+    /// Where a line is: its row, or the list when it is not in it.
+    func anchor(of token: String) -> PopoverAnchor {
+      PopoverAnchor(element: rows[token]?.item ?? list)
+    }
+
     func setSelection(_ wanted: Set<String>) {
       let changed = wanted != selection
       selection = wanted

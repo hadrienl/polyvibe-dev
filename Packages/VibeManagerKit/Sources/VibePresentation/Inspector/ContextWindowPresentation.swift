@@ -81,10 +81,7 @@ package struct ContextWindowPresentation {
   package func compacted(_ compaction: ContextWindowUsage.Compaction, now usage: ContextWindowUsage)
     -> String
   {
-    let formatter = RelativeDateTimeFormatter()
-    formatter.locale = locale
-    formatter.unitsStyle = .short
-    let when = formatter.localizedString(for: compaction.date, relativeTo: Date())
+    let when = RelativeTime.short(compaction.date, now: Date(), locale: locale)
     if let before = compaction.tokensBefore, usage.measuredAt > compaction.date {
       let from = UsagePresentation.tokens(before)
       let to = UsagePresentation.tokens(usage.usedTokens)
