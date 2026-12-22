@@ -2257,10 +2257,11 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
 - **The voice of Windows** is `Windows.Media.SpeechSynthesis`, called through its C++ ABI. A
   language with no installed voice is refused with what to check, never read by another
   language's voice.
-- **No voice on Linux yet:** Piper, which the ticket names, is now under GPL-3.0, as is espeak-ng, its
-  phonetics; the older MIT repository is archived. Neither can be linked into Polyvibe. The
-  synthesizer is `nil` there, so nothing offers to read, until the choice asked on the ticket is
-  made.
+- **No voice on Linux yet:** Piper, which the ticket names, is now under GPL-3.0, as is espeak-ng,
+  its phonetics: neither can be linked into Polyvibe. It is accepted as a separate program,
+  downloaded on demand. But its current releases hold Python packages only, and its last standalone
+  program is in a repository archived since: which of them is used is asked on the ticket, with the
+  licence of each voice. Until then the synthesizer is `nil` there, and nothing offers to read.
 - **In the window:** `SpeechPresentation` turns both controllers into a `SpeechPanel` of words and
   actions; `Polyvibe/Speech` draws it over the composer. What was said goes to the caret when the
   field has had the keyboard, otherwise to the end of the draft.
