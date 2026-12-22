@@ -41,6 +41,9 @@ jobs:
       - name: Build Polyvibe.exe
         working-directory: App/VibeManagerWindows
         run: swift build -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
+      - name: Native theme images and project icons
+        working-directory: App/VibeManagerWindows
+        run: swift test -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter DesktopThemeTests
       # What runs on a Windows machine without Swift: the executable, its resources, the Swift
       # runtime, the Visual C++ runtime, and the installer of the Windows App Runtime 1.5 that
       # WinUI 3 needs, which the executable runs by itself, quietly, when the runtime is missing, and
@@ -96,6 +99,11 @@ jobs:
       - name: Settings window and live appearance
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/settings-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\settings"
+      # The inspector (#498): the usage popovers, the notes in theirs then in a window, on the real
+      # window. Its checks fail the job.
+      - name: Inspector
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/inspector-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\inspector"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -167,6 +175,15 @@ jobs:
         with:
           name: Polyvibe-linux-x86_64
           path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz
+      # After Package: the tests are linked without `--static-swift-stdlib`, and the executable
+      # packaged must be the one linked with it. The test product alone: `swift test` would also
+      # build every target declared, swift-winui's C ones included, which need Windows' headers.
+      # Built for testing, as `swift test` builds: the tests import Polyvibe `@testable`.
+      - name: Native theme images and project icons
+        working-directory: App/VibeManagerWindows
+        run: |
+          swift build -c release --force-resolved-versions --build-system native -Xswiftc -enable-testing --product VibeManagerWindowsPackageTests
+          swift test -c release --skip-build --force-resolved-versions --build-system native --filter DesktopThemeTests
       - name: Launch and measure
         id: proof
         continue-on-error: true
@@ -191,6 +208,11 @@ jobs:
         run: Scripts/ci/conversation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/conversation"
       - name: Settings window and live portal appearance
         run: Scripts/ci/settings-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/settings"
+      # The inspector (#498): the usage popovers, the notes in theirs then in a window, on the real
+      # window. Its checks fail the job.
+      - name: Inspector
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/inspector-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/inspector"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

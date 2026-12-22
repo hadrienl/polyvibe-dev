@@ -180,16 +180,16 @@ struct SessionUsageLayoutTests {
   func childDetails() {
     let en = Locale(identifier: "en_US")
     let figures = Self.figures()
-    #expect(SessionFamilyUsageSection.cost(of: figures, locale: en) == "≈ $1,234.61")
-    #expect(SessionFamilyUsageSection.cost(of: nil, locale: en) == "—")
+    #expect(SessionFamilyUsage.cost(of: figures, locale: en) == "≈ $1,234.61")
+    #expect(SessionFamilyUsage.cost(of: nil, locale: en) == "—")
     var unpriced = figures
     unpriced.cost = UsageCost.Estimate(unpriced: [UsageModelKey(providerID: "claude", model: nil)])
-    #expect(SessionFamilyUsageSection.cost(of: unpriced, locale: en) == "Unknown price")
+    #expect(SessionFamilyUsage.cost(of: unpriced, locale: en) == "Unknown price")
     // VoiceOver hears the line's cost whole, not its sign.
     #expect(
-      SessionFamilyUsageSection.spokenCost(of: figures, locale: en) == "1,234.61 US dollars")
-    #expect(SessionFamilyUsageSection.spokenCost(of: unpriced, locale: en) == "Unknown price")
-    let lines = SessionFamilyUsageSection.details(
+      SessionFamilyUsage.spokenCost(of: figures, locale: en) == "1,234.61 US dollars")
+    #expect(SessionFamilyUsage.spokenCost(of: unpriced, locale: en) == "Unknown price")
+    let lines = SessionFamilyUsage.details(
       of: figures, agentNames: ["claude": "Claude Code"], locale: en)
     #expect(
       lines == [

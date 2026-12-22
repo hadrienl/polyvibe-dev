@@ -49,3 +49,22 @@ char *polyvibe_monospace_family(void) {
   pango_font_description_free(description);
   return result;
 }
+
+void polyvibe_text_backdrop(void *view, const char *color, const char *image, const char *veil) {
+    GtkWidget *widget = GTK_WIDGET(view);
+    GtkCssProvider *provider = g_object_get_data(G_OBJECT(widget), "theme-css");
+    if (!provider) {
+        provider = gtk_css_provider_new();
+        gtk_widget_add_css_class(widget, "conversation-themed");
+        gtk_style_context_add_provider_for_display(gtk_widget_get_display(widget),
+            GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_set_data_full(G_OBJECT(widget), "theme-css", provider, g_object_unref);
+    }
+    char *layer = image ? g_strdup_printf("linear-gradient(%s,%s),url(\"%s\")", veil, veil, image)
+                        : g_strdup("none");
+    char *css = g_strdup_printf("textview.conversation-themed text { background-color:%s; "
+                                "background-image:%s; background-size:cover; }", color, layer);
+    gtk_css_provider_load_from_string(provider, css);
+    g_free(css);
+    g_free(layer);
+}

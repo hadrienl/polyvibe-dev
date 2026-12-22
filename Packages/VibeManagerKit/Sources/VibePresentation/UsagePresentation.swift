@@ -4,10 +4,30 @@ import VibeDomain
 
 /// How usage figures read. Pure, so the wording can be held to in tests.
 package enum UsagePresentation {
+  /// Whether this is the Mac: a sentence that names it has a twin that says "this computer", for
+  /// Windows and Linux (#498). Both are compiled everywhere, so that Xcode keeps both in the catalog.
+  package static var isMac: Bool {
+    #if canImport(Darwin)
+      true
+    #else
+      false
+    #endif
+  }
+
   package static var tokensExplanation: String {
-    String(
+    if isMac {
+      return String(
+        localized: """
+          Tokens are read from the transcripts Claude Code and Codex write on this Mac. They are \
+          approximate: a transcript the CLI deletes can no longer be read, an interrupted answer may \
+          be written without its usage, calls the CLI makes outside its transcript are not seen, and \
+          sessions started outside Polyvibe are never counted.
+          """,
+        bundle: .module)
+    }
+    return String(
       localized: """
-        Tokens are read from the transcripts Claude Code and Codex write on this Mac. They are \
+        Tokens are read from the transcripts Claude Code and Codex write on this computer. They are \
         approximate: a transcript the CLI deletes can no longer be read, an interrupted answer may \
         be written without its usage, calls the CLI makes outside its transcript are not seen, and \
         sessions started outside Polyvibe are never counted.
@@ -27,20 +47,37 @@ package enum UsagePresentation {
       bundle: .module)
   }
   package static var runningTimeExplanation: String {
-    String(
+    if isMac {
+      return String(
+        localized: """
+          The time the agent's process was running in Polyvibe, whether it was working or \
+          waiting for you. Time the Mac spent asleep is not counted.
+          """,
+        bundle: .module)
+    }
+    return String(
       localized: """
         The time the agent's process was running in Polyvibe, whether it was working or \
-        waiting for you. Time the Mac spent asleep is not counted.
+        waiting for you. Time the computer spent asleep is not counted.
         """,
       bundle: .module)
   }
   package static var privacyNote: String {
-    String(
+    if isMac {
+      return String(
+        localized:
+          "Usage is recorded on this Mac only. Only the public lists of prices and exchange rates are downloaded.",
+        bundle: .module,
+        comment:
+          "What stays on the Mac, under the usage figures: only the public lists of model prices (#574) and of the European Central Bank's exchange rates (#599) are fetched."
+      )
+    }
+    return String(
       localized:
-        "Usage is recorded on this Mac only. Only the public lists of prices and exchange rates are downloaded.",
+        "Usage is recorded on this computer only. Only the public lists of prices and exchange rates are downloaded.",
       bundle: .module,
       comment:
-        "What stays on the Mac, under the usage figures: only the public lists of model prices (#574) and of the European Central Bank's exchange rates (#599) are fetched."
+        "What stays on the computer, under the usage figures: only the public lists of model prices (#574) and of the European Central Bank's exchange rates (#599) are fetched."
     )
   }
 

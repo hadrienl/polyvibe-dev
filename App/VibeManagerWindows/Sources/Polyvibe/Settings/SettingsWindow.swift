@@ -57,6 +57,9 @@
           ScrollView {
             VStack(alignment: .leading, spacing: 20) {
               Text(snapshot.value.names[snapshot.value.page] ?? "").font(.title)
+              if snapshot.value.page == .conversation {
+                DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
+              }
               ForEach(snapshot.value.sections) { section in
                 SettingsSectionView(section: section)
               }

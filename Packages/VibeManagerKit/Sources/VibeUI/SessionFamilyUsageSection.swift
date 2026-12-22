@@ -19,11 +19,13 @@ struct SessionFamilyUsageSection: View {
       Spacer(minLength: 0)
       Menu {
         ForEach(family.children) { child in
-          let title = "\(child.name) · \(Self.cost(of: child.figures, locale: locale))"
+          let title =
+            "\(child.name) · \(SessionFamilyUsage.cost(of: child.figures, locale: locale))"
           if let figures = child.figures, figures.total.hasReportedTokens {
             Menu(title) {
               // By place: two lines may read the same (two agents of one name, one model).
-              let lines = Self.details(of: figures, agentNames: agentNames, locale: locale)
+              let lines = SessionFamilyUsage.details(
+                of: figures, agentNames: agentNames, locale: locale)
               ForEach(lines.indices, id: \.self) { index in
                 Text(verbatim: lines[index])
               }
@@ -37,7 +39,7 @@ struct SessionFamilyUsageSection: View {
           Text(UsagePresentation.unpricedModelsLeftOut(locale: locale))
         }
       } label: {
-        Text(verbatim: Self.cost(of: family.total, locale: locale))
+        Text(verbatim: SessionFamilyUsage.cost(of: family.total, locale: locale))
       }
       .menuStyle(.borderlessButton)
       .fixedSize()
@@ -47,7 +49,8 @@ struct SessionFamilyUsageSection: View {
     // One element, as every line of the popover: the line's name, then its whole value.
     .accessibilityElement(children: .combine)
     .accessibilityLabel(Text(Self.title))
-    .accessibilityValue(Text(verbatim: Self.spokenCost(of: family.total, locale: locale)))
+    .accessibilityValue(
+      Text(verbatim: SessionFamilyUsage.spokenCost(of: family.total, locale: locale)))
   }
 
   private static var title: LocalizedStringResource {
@@ -56,76 +59,5 @@ struct SessionFamilyUsageSection: View {
       comment:
         "A coordinator's usage popover: the line of what it and every session it created cost together; it opens the list of the children."
     )
-  }
-
-  /// The family's cost as VoiceOver says it: “1,377.10 euros”; the line's own text otherwise.
-  static func spokenCost(of figures: SessionUsage, locale: Locale) -> String {
-    guard figures.total.hasReportedTokens, figures.cost.hasPrice else {
-      return cost(of: figures, locale: locale)
-    }
-    return UsagePresentation.spokenCost(figures.cost.total, locale: locale)
-  }
-
-  /// What a session cost: “≈ 37,23 €”, its unknown price when no model of it has one, a dash
-  /// when it reported nothing.
-  static func cost(of figures: SessionUsage?, locale: Locale) -> String {
-    guard let figures, figures.total.hasReportedTokens else { return "—" }
-    if figures.cost.hasPrice { return UsagePresentation.cost(figures.cost.total, locale: locale) }
-    if !figures.cost.unpriced.isEmpty { return UsagePresentation.unknownPrice(locale: locale) }
-    return "—"
-  }
-
-  /// A child's own figures, a line each, as its popover says them: the cost and each model's,
-  /// the running time, the tokens, the responses.
-  static func details(of figures: SessionUsage, agentNames: [String: String], locale: Locale)
-    -> [String]
-  {
-    func line(_ label: String, _ value: String) -> String {
-      String(
-        localized: LocalizedStringResource(
-          "\(label): \(value)", locale: locale, bundle: .module,
-          comment:
-            "A figure of a child session in the menu of its coordinator's usage: its name, then its value, such as “Cost: ≈ €37.23”."
-        ))
-    }
-    func named(_ label: LocalizedStringResource, _ value: String) -> String {
-      var label = label
-      label.locale = locale
-      return line(String(localized: label), value)
-    }
-    var lines = [named(SessionUsageFigures.costTitle, cost(of: figures, locale: locale))]
-    for row in figures.models {
-      guard case .model(let providerID, let model) = row.key, !row.tokens.isZero else { continue }
-      let price = figures.cost.priced[UsageModelKey(providerID: providerID, model: model)]
-      let name =
-        model
-        ?? String(
-          localized: LocalizedStringResource(
-            "Default", locale: locale, bundle: .module,
-            comment: "The model an agent uses when none is chosen."))
-      lines.append(
-        line(
-          "\(agentNames[providerID] ?? providerID) · \(name)",
-          price.map { UsagePresentation.cost($0, locale: locale) }
-            ?? UsagePresentation.unknownPrice(locale: locale)))
-    }
-    lines.append(
-      named(
-        LocalizedStringResource(
-          "Running time", bundle: .module, comment: "A session's usage: how long its agent ran."),
-        UsagePresentation.duration(figures.total.runningTime)))
-    lines.append(
-      named(
-        SessionUsageFigures.tokensTitle,
-        "≈ "
-          + UsagePresentation.tokenParts(figures.total.tokens, locale: locale)
-          .joined(separator: " · ")))
-    lines.append(
-      named(
-        LocalizedStringResource(
-          "Responses", bundle: .module,
-          comment: "A session's usage: how many answers the agent wrote."),
-        "\(figures.total.responses)"))
-    return lines
   }
 }

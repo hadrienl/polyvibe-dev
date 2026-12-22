@@ -71,7 +71,7 @@ void *polyvibe_sidebar_widget(void *sidebar);
 /// What a line shows. A line drawn on screen is drawn again.
 void polyvibe_sidebar_set_row(void *sidebar, const char *token, int kind, const char *title,
                               const char *detail, const char *status, int tone, int attention,
-                              const char *color_hex, const char *monogram, const char *trailing,
+                              const char *color_hex, const char *monogram, const char *icon, const char *trailing,
                               int indent, int expanded, const char *accessible);
 
 /// The lines, in order: those that stayed in place keep their widgets.
@@ -79,6 +79,10 @@ void polyvibe_sidebar_set_tokens(void *sidebar, const char *const *tokens, size_
 
 /// The lines selected, as the model has them; scrolled to when they change.
 void polyvibe_sidebar_set_selection(void *sidebar, const char *const *tokens, size_t count);
+
+/// Where the row of `token` is, in the coordinates of the list's widget; 0 when it is not on screen.
+int polyvibe_sidebar_row_bounds(void *sidebar, const char *token, double *x, double *y,
+                                double *width, double *height);
 
 /// A menu at (x, y) in the list's coordinates; under the row of `at_row` when it is not NULL.
 void polyvibe_sidebar_show_menu(void *sidebar, const PolyvibeMenuEntry *entries, size_t count,

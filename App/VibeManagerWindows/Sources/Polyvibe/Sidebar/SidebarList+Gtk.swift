@@ -73,13 +73,23 @@
       for (token, row) in rows {
         polyvibe_sidebar_set_row(
           handle, token, row.kind.rawValue, row.title, row.detail, row.status, row.tone,
-          row.needsAttention ? 1 : 0, row.colorHex, row.monogram, row.trailing, row.indent,
+          row.needsAttention ? 1 : 0, row.colorHex, row.monogram, row.icon?.path, row.trailing,
+          row.indent,
           row.isExpanded ? 1 : 0, row.accessibilityLabel)
       }
     }
 
     func setOrder(_ tokens: [String]) {
       Self.withCStrings(tokens) { polyvibe_sidebar_set_tokens(handle, $0, $1) }
+    }
+
+    /// Where a line is: its row, or the list when it is scrolled away.
+    func anchor(of token: String) -> PopoverAnchor {
+      var (x, y, width, height) = (0.0, 0.0, 0.0, 0.0)
+      guard polyvibe_sidebar_row_bounds(handle, token, &x, &y, &width, &height) != 0 else {
+        return PopoverAnchor(element: widget)
+      }
+      return PopoverAnchor(element: widget, area: (x, y, width, height))
     }
 
     func setSelection(_ tokens: Set<String>) {

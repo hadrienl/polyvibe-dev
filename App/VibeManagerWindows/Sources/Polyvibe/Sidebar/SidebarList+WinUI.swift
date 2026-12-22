@@ -128,6 +128,11 @@
       }
     }
 
+    /// Where a line is: its row, or the list when it is not in it.
+    func anchor(of token: String) -> PopoverAnchor {
+      PopoverAnchor(element: rows[token]?.item ?? list)
+    }
+
     func setSelection(_ wanted: Set<String>) {
       let changed = wanted != selection
       selection = wanted
@@ -312,6 +317,13 @@
       case .session:
         row.badge.visibility = .visible
         row.badge.background = WinUI.SolidColorBrush(Self.color(line.colorHex))
+        if let icon = line.icon, FileManager.default.fileExists(atPath: icon.path) {
+          let image = WinUI.Image()
+          image.source = WinUI.BitmapImage(WindowsFoundation.Uri(icon.absoluteString))
+          row.badge.child = image
+        } else {
+          row.badge.child = row.badgeText
+        }
         row.badgeText.text = line.monogram
         row.badgeText.foreground = WinUI.SolidColorBrush(
           UWP.Color(a: 255, r: 255, g: 255, b: 255))
@@ -320,6 +332,7 @@
       case .group:
         row.badge.visibility = .visible
         row.badge.background = nil
+        row.badge.child = row.badgeText
         row.badgeText.text = line.isExpanded ? "▾" : "▸"
         Self.setForeground(row.badgeText, nil)
         row.title.fontWeight = UWP.FontWeight(weight: 600)

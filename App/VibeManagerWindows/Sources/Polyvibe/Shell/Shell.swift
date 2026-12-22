@@ -11,9 +11,14 @@
   struct ShellSessionRow: Identifiable, Equatable {
     let id: SessionID
     let name: String
+    let icon: URL?
     let folder: String
 
-    init(_ session: WorkSession) {
+    let composer: ComposerSnapshot?
+
+    init(_ session: WorkSession, icons: FileSessionIconStore, composer: ComposerSnapshot?) {
+      self.composer = composer
+      icon = session.appearance.iconID.map { icons.fileURL(for: $0) }
       id = session.id
       name = session.name
       // The last part of its first folder's path, whichever system wrote it.
@@ -42,9 +47,12 @@
     private var sidebarList: NativeSidebarList?
     let settings: ModelMirror<SettingsSnapshot>
     /// The session selected, as the detail shows it.
+    let themePair: ModelMirror<DesktopConversationThemes>
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// The conversation of the session selected, written into its native text view (#495).
-    let conversation = ConversationScreen()
+    let conversation: ConversationScreen
+    /// The bar under the session, its usage and its notes (#498).
+    let inspector: InspectorScreen
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
@@ -58,41 +66,53 @@
     private var isClosing = false
 
     private init() {
-      let hooks = ShellHooks.make()
-      let environment = DesktopEnvironment(hooks: hooks)
+      ExternalOpening.opener = SystemActions.Opener()
+      let hooks = SystemActions.hooks
+      let codec = DesktopImageCodec()
+      let environment = DesktopEnvironment(
+        hooks: hooks, imageCodec: codec, registerFont: registerDesktopFont,
+        hasFont: desktopHasFont,
+        projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon))
       self.environment = environment
+      let conversation = ConversationScreen()
+      self.conversation = conversation
+      let proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
+      self.proof = proof
       let model = environment.appModel
+      themePair = ModelMirror {
+        let session = model.sessions.first { $0.id == model.selectedSessionID }
+        return DesktopConversationThemes(
+          workspace: model.conversations, session: session?.conversationTheme)
+      }
       let sidebar = SidebarPresentation(model: model)
       self.sidebar = sidebar
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
-      sidebarDriver = SidebarListDriver(presentation: sidebar)
+      let icons = FileSessionIconStore(
+        directory: environment.dataDirectory.appendingPathComponent("Icons"))
+      sidebarDriver = SidebarListDriver(presentation: sidebar, icons: icons)
       settings = ModelMirror { SettingsSnapshot(model: model) }
       selectedSession = ModelMirror {
-        model.selectedSessionID.flatMap { id in
-          model.sessions.first { $0.id == id }.map(ShellSessionRow.init)
+        let session = model.selectedSessionID.flatMap { id in
+          model.sessions.first { $0.id == id }
+        }
+        if proof == nil { conversation.show(session, in: model.conversations) }
+        return session.map { selected in
+          let snapshot = conversation.reader.model.flatMap { reader in
+            reader.sessionID == selected.id ? ComposerSnapshot(reader, app: model) : nil
+          }
+          return ShellSessionRow(selected, icons: icons, composer: snapshot)
         }
       }
+      inspector = InspectorScreen(model: model)
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
-      proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
       menus = ShellMenus(
-        menus: DesktopMenus(model: model, surfaces: .sessionList, openURL: hooks.openURL))
-      // The interface proof's conversation replaces the session selected (#495).
-      if proof == nil { followSelection() }
-    }
-
-    /// Shows the conversation of the session selected, and again each time the selection
-    /// changes — read under Swift's observation, as `ModelMirror` reads, without a SwiftCrossUI
-    /// view laid out again for it.
-    private func followSelection() {
-      let model = environment.appModel
-      let session = Observation.withObservationTracking {
-        model.selectedSessionID.flatMap { id in model.sessions.first { $0.id == id } }
-      } onChange: { [weak self] in
-        Task { @MainActor in self?.followSelection() }
+        menus: DesktopMenus(
+          model: model, surfaces: [.sessionList, .notes], openURL: hooks.openURL))
+      inspector.folderAnchor = { [weak self] in
+        self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
       }
-      conversation.show(session, in: model.conversations)
     }
 
     /// The size the window opens at: the one kept where the system lets an application choose it,
@@ -130,6 +150,9 @@
             model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
           }) { report.selected($0.first, status: $0.last) }
         }
+        InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
+          self?.quit(keeping: nil)
+        }
       }
     }
 
@@ -149,6 +172,7 @@
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
+      inspector.start(in: window)
       proof?.run(on: conversation)
       #if os(Linux)
         ShellMenusGtk.install(on: window, menus: menus)
@@ -163,6 +187,30 @@
     private func quit(keeping frame: WindowFrame?) {
       guard !isClosing else { return }
       isClosing = true
+      Task {
+        // Notes that cannot be written are lost with the process: asked first, as on the Mac (#498).
+        inspector.commitNotes()
+        if let unsaved = await inspector.notes.flushBeforeQuitting() {
+          switch await inspector.quitQuestion.ask(unsaved) {
+          case .cancel:
+            isClosing = false
+            return
+          case .copy:
+            inspector.notes.copy(unsaved)
+            // Where nothing keeps the clipboard, quitting would lose them all the same: the window
+            // stays, with the notes copied, until they are pasted.
+            guard await SystemActions.keepClipboard() else {
+              isClosing = false
+              return
+            }
+          case .quit: break
+          }
+        }
+        shutDown(keeping: frame)
+      }
+    }
+
+    private func shutDown(keeping frame: WindowFrame?) {
       if let frame { frames.write(frame) }
       report?.closed(savedFrame: frame)
       let environment = environment

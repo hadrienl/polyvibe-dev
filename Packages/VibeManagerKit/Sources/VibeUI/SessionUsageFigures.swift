@@ -73,15 +73,8 @@ struct SessionUsageFigures: View {
     LocalizedStringResource("Usage", bundle: .module, comment: "A session's usage, heading.")
   }
 
-  static var costTitle: LocalizedStringResource {
-    LocalizedStringResource(
-      "Cost", bundle: .module, comment: "A session's usage: what it cost.")
-  }
-
-  static var tokensTitle: LocalizedStringResource {
-    LocalizedStringResource(
-      "Tokens", bundle: .module, comment: "A session's usage: the tokens its agent reported.")
-  }
+  static var costTitle: LocalizedStringResource { UsagePresentation.costTitle }
+  static var tokensTitle: LocalizedStringResource { UsagePresentation.tokensTitle }
 
   @ViewBuilder
   private func tokens(_ figures: SessionUsage?) -> some View {
@@ -248,14 +241,18 @@ struct SessionContextWindowLine: View {
   @Environment(\.locale) private var locale
 
   /// Beyond it, the bar changes hue. Not orange: it says an agent waits for the user (ADR 0024).
-  static let almostFullPercent = 80
+  static let almostFullPercent = ContextWindowPresentation.almostFullPercent
+
+  private var wording: ContextWindowPresentation {
+    ContextWindowPresentation(agentName: agentName, locale: locale)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       if let usage, unavailability == nil {
         UsageLine(
           label: Text(Self.title), value: UsagePresentation.context(usage),
-          help: source(usage), accessibilityValue: spoken(usage))
+          help: wording.source(usage), accessibilityValue: wording.spoken(usage))
         if let percent = usage.percentUsed {
           let isAlmostFull = percent > Self.almostFullPercent
           ProgressView(value: Double(percent), total: 100)
@@ -263,121 +260,30 @@ struct SessionContextWindowLine: View {
             .tint(isAlmostFull ? Color.red : Color.accentColor)
             .accessibilityHidden(true)
           if let threshold = usage.compactionThreshold {
-            caption(
-              isAlmostFull
-                ? String(
-                  localized: LocalizedStringResource(
-                    "Automatic compaction soon", locale: locale, bundle: .module,
-                    comment: "The conversation nears the size at which its agent compacts it."))
-                : String(
-                  localized: LocalizedStringResource(
-                    "Compacted automatically at \(UsagePresentation.tokens(threshold))",
-                    locale: locale, bundle: .module,
-                    comment: "The size at which the agent compacts the conversation: “167 k”.")))
+            caption(wording.compaction(at: threshold, isAlmostFull: isAlmostFull))
           }
         } else {
-          caption(
-            String(
-              localized: LocalizedStringResource(
-                "Window size unknown for this model", locale: locale, bundle: .module,
-                comment: "Why the context shows no share: the agent does not say its window.")))
+          caption(wording.unknownWindow)
         }
         if let compaction = usage.lastCompaction {
-          caption(compacted(compaction, now: usage))
+          caption(wording.compacted(compaction, now: usage))
         }
       } else {
         UsageLine(
           label: Text(Self.title), value: "—",
-          help: reason(unavailability ?? .noResponseYet))
-        caption(reason(unavailability ?? .noResponseYet))
+          help: wording.reason(unavailability ?? .noResponseYet))
+        caption(wording.reason(unavailability ?? .noResponseYet))
       }
     }
   }
 
-  static var title: LocalizedStringResource {
-    LocalizedStringResource(
-      "Context", bundle: .module, comment: "A model's context window, in tokens.")
-  }
+  static var title: LocalizedStringResource { ContextWindowPresentation.title }
 
   private func caption(_ text: String) -> some View {
     Text(text)
       .font(.caption)
       .foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
-  }
-
-  private func reason(_ reason: ContextWindowUnavailability) -> String {
-    switch reason {
-    case .trackingOff: UsagePresentation.unavailable(.trackingOff, locale: locale)
-    case .notReportedByAgent: UsagePresentation.unavailable(.notReportedByAgent, locale: locale)
-    case .noResponseYet:
-      String(
-        localized: LocalizedStringResource(
-          "No answer read yet", locale: locale, bundle: .module,
-          comment: "Why the context is unknown: the conversation has not answered yet."))
-    }
-  }
-
-  private func source(_ usage: ContextWindowUsage) -> String {
-    if usage.isEstimate, let window = usage.windowSize, let threshold = usage.compactionThreshold {
-      let name = usage.model ?? agentName ?? "—"
-      return String(
-        localized: LocalizedStringResource(
-          "Estimate: a window of \(UsagePresentation.tokens(window)) for \(name), compacted automatically at \(UsagePresentation.tokens(threshold))",
-          locale: locale, bundle: .module,
-          comment: "How the context share was deduced: window size, model or agent, threshold."
-        ))
-    }
-    return switch usage.source {
-    case .declaredByEndpoint(let name):
-      String(
-        localized: LocalizedStringResource(
-          "Window size declared by the endpoint “\(name)”", locale: locale, bundle: .module,
-          comment: "Where the context window comes from: an endpoint's name."))
-    case .reportedByCLI, nil:
-      String(
-        localized: LocalizedStringResource(
-          "Reported by \(agentName ?? "—")", locale: locale, bundle: .module,
-          comment: "Where the context comes from: an agent's name, such as Codex."))
-    }
-  }
-
-  private func compacted(_ compaction: ContextWindowUsage.Compaction, now usage: ContextWindowUsage)
-    -> String
-  {
-    let formatter = RelativeDateTimeFormatter()
-    formatter.locale = locale
-    formatter.unitsStyle = .short
-    let when = formatter.localizedString(for: compaction.date, relativeTo: Date())
-    if let before = compaction.tokensBefore, usage.measuredAt > compaction.date {
-      let from = UsagePresentation.tokens(before)
-      let to = UsagePresentation.tokens(usage.usedTokens)
-      return String(
-        localized: LocalizedStringResource(
-          "Compacted \(when) (\(from) → \(to))", locale: locale, bundle: .module,
-          comment: "When the conversation was compacted, then its context before and after."))
-    }
-    return String(
-      localized: LocalizedStringResource(
-        "Compacted \(when)", locale: locale, bundle: .module,
-        comment: "When the conversation was compacted, such as “12 min ago”."))
-  }
-
-  /// “92,000 tokens of 167,000 before compaction, 55%”: the figures whole, for VoiceOver.
-  private func spoken(_ usage: ContextWindowUsage) -> String {
-    let used = usage.usedTokens.formatted(.number.locale(locale))
-    if let threshold = usage.compactionThreshold, let percent = usage.percentUsed {
-      let size = threshold.formatted(.number.locale(locale))
-      return String(
-        localized: LocalizedStringResource(
-          "\(used) tokens of \(size) before compaction, \(percent)%", locale: locale,
-          bundle: .module,
-          comment: "The context, read by VoiceOver: tokens used, compaction size, share used."))
-    }
-    return String(
-      localized: LocalizedStringResource(
-        "\(used) tokens", locale: locale, bundle: .module,
-        comment: "The context, read by VoiceOver: a number of tokens."))
   }
 }
 
