@@ -18,6 +18,10 @@ $sessions = [IO.File]::ReadAllText((Join-Path $repository 'Packages\VibeManagerK
 $sessions = $sessions.Replace('/Users/someone/Projects/polyvibe', $project.Replace('\', '\\'))
 $sessions = $sessions -replace '("providerID"\s*:\s*)"claude"', '$1"claude-code"'
 [IO.File]::WriteAllText((Join-Path $data 'sessions.json'), $sessions)
+$agent = Join-Path $data 'agent'
+New-Item -ItemType Directory $agent | Out-Null
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$agent\claude.exe" (Join-Path $repository 'Scripts\ci\terminals-agent\claude.cs')
+if ($LASTEXITCODE -ne 0) { throw "The stand-in for the agent was not built: $LASTEXITCODE" }
 $path = $env:PATH
 $script:process = $null
 function Save-Screen([string] $Name) {
@@ -89,7 +93,7 @@ function Invoke-Phase([string] $Phase, [string[]] $Steps) {
 try {
   $env:VIBE_DATA_DIRECTORY = $data
   $env:VIBE_TERMINAL_HOST = 'off'
-  $env:PATH = (Join-Path $repository 'Scripts\ci\terminals-agent') + ';' + $path
+  $env:PATH = $agent + ';' + $path
   $env:POLYVIBE_TERMINALS_REPORT = Join-Path $Output 'report.json'
   Invoke-Phase 'first' @('agent', 'terminal', 'block', 'blockClosed', 'opened', 'typed', 'second', 'renamed', 'running', 'asked', 'kept', 'resized', 'switched', 'hidden', 'shown', 'third',
     'closed', 'back')
