@@ -340,6 +340,12 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    // No web view yet (#506): a link of an agent's terminal opens in the browser.
+    if launcher.openLink == nil {
+      launcher.openLink = { _, url, _ in
+        TerminalPaneModel.openOutside(url, refused: hooks.beep)
+      }
+    }
   }
 
   /// The session the layout kept as selected, read from its store as the model will read it at

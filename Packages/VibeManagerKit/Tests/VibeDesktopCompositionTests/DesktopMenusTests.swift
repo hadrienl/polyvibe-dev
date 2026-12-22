@@ -81,7 +81,8 @@ struct DesktopMenusTests {
     }
   }
 
-  @Test("The commands on tabs are there with the drawer or the web view, whichever is ported (#504)")
+  @Test(
+    "The commands on tabs are there with the drawer or the web view, whichever is ported (#504)")
   func tabs() async throws {
     try await withComposedApplication { environment in
       let tabs: Set = ["close", "show-next-tab", "show-previous-tab"]

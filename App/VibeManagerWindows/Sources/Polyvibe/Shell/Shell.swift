@@ -106,13 +106,14 @@
         }
       }
       inspector = InspectorScreen(model: model)
-      terminals = TerminalsScreen(model: model)
+      terminals = TerminalsScreen(model: model, conversation: conversation)
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       menus = ShellMenus(
         menus: DesktopMenus(
-          model: model, surfaces: [.sessionList, .notes, .sideTerminals, .agentTerminal], openURL: hooks.openURL))
+          model: model, surfaces: [.sessionList, .notes, .sideTerminals, .agentTerminal],
+          openURL: hooks.openURL))
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
       }

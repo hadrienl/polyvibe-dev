@@ -96,7 +96,9 @@
         Step(name: "switched", act: { model.selectPreviousDrawerTerminal() }) {
           text().contains(marker) && front().map(screen.hasKeyboard) == true
         },
-        Step(name: "hidden", act: { model.toggleDrawer() }) { !model.isDrawerShown },
+        Step(name: "hidden", act: { model.toggleDrawer() }) {
+          !model.isDrawerShown && screen.conversation.composerFocus.hasKeyboard
+        },
         Step(name: "shown", act: { model.toggleDrawer() }) {
           model.isDrawerShown && text().contains(marker)
         },
@@ -104,7 +106,15 @@
         Step(name: "third", act: { model.newDrawerTerminal() }) {
           drawer?.terminals.count == 3 && front().map(screen.hasKeyboard) == true
         },
-        Step(name: "closed", act: { model.requestCloseDrawerTerminal() }) {
+        // On Windows by its shortcut, which the script types: the terminal must give it up.
+        Step(
+          name: "closed",
+          act: {
+            #if os(Linux)
+              model.requestCloseDrawerTerminal()
+            #endif
+          }
+        ) {
           drawer?.terminals.count == 2 && front().map(screen.hasKeyboard) == true
         },
         Step(name: "back", act: { model.selectPreviousDrawerTerminal() }) {
@@ -183,6 +193,7 @@
         "block": screen.snapshot.value?.block?.command ?? "",
         "agentText": screen.snapshot.value.map { screen.text(of: .agent($0.sessionID)) } ?? "",
         "agentGrid": screen.snapshot.value.map { screen.grid(of: .agent($0.sessionID)) } ?? [],
+        "composer": screen.conversation.composerFocus.hasKeyboard,
         "failure": screen.model.restartFailure?.message ?? "",
         "asks": screen.pendingClose.value?.command ?? "",
       ]

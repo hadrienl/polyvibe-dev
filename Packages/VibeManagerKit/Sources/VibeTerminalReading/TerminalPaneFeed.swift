@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import Synchronization
 import VibeApplication
 import VibePresentation
 import VibeTerminalScreen
@@ -107,7 +106,10 @@ public final class TerminalPaneFeed: TerminalViewSource {
   private var fedThrough: Int?
   /// How far its questions were answered, or lost with the output that held them: output fed again
   /// before this place, to draw the screen again, asks nothing.
-  private var answeredThrough = 0
+  /// Kept by the pane too: a drawer's terminals are fed anew each time its session comes back.
+  private var answeredThrough = 0 {
+    didSet { if let session { pane.noteAnswered(answeredThrough, of: session) } }
+  }
   /// A process replaced before the screen was fed all of it: its end is shown first.
   private var unfinished: (session: any TerminalSession, fedThrough: Int)?
   /// The screen is missing output, and is drawn again from the history before anything else.
@@ -166,10 +168,11 @@ public final class TerminalPaneFeed: TerminalViewSource {
   }
 
   /// How much the reader handed over that the screen has not read.
-  private final class Backlog: Sendable {
-    private let count = Mutex(0)
-    var value: Int { count.withLock { $0 } }
-    func add(_ bytes: Int) { count.withLock { $0 += bytes } }
+  private final class Backlog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add(_ bytes: Int) { lock.withLock { count += bytes } }
   }
 
   public init(
@@ -304,6 +307,10 @@ public final class TerminalPaneFeed: TerminalViewSource {
     guard !isClosed else { return }
     let previous = self.place
     if previous != place {
+      if place == .mirror {
+        sizeBeforeMirror = TerminalSize(
+          columns: screen.terminal.cols, rows: screen.terminal.rows)
+      }
       self.place = place
       if previous == .own { pane.setKeyboardFocus(false) }
       if previous == .mirror { restoreOwnSize() }
@@ -321,10 +328,13 @@ public final class TerminalPaneFeed: TerminalViewSource {
     if place == .mirror { reportScreen() }
   }
 
+  /// The size before a panel's block: that of a terminal its own view never measured.
+  private var sizeBeforeMirror: TerminalSize?
+
   /// The size its own view measured is the process's again, and the screen's with it, which goes on
   /// being fed.
   private func restoreOwnSize() {
-    guard let size = pane.viewportSize else { return }
+    guard let size = pane.viewportSize ?? sizeBeforeMirror else { return }
     screen.resize(columns: size.columns, rows: size.rows)
     guard pane.noteViewportSize(size, isMirror: true), let session = pane.session else { return }
     commands.yield(.resize(size, session))
@@ -389,7 +399,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
     if let previous = self.session, let fedThrough { unfinished = (previous, fedThrough) }
     self.session = session
     fedThrough = nil
-    answeredThrough = 0
+    answeredThrough = pane.answeredThrough(of: session)
     needsRepaint = false
     stopSuspension()
     sendSize()

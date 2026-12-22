@@ -389,15 +389,19 @@
     /// Light or dark as the theme is: GTK tells the colour of the widget's text, light on a dark
     /// theme. The Mac's view follows the system's appearance so.
     private func followTheme() {
-      var color = GdkRGBA()
-      gtk_widget_get_color(area.widgetPointer, &color)
-      let luminance =
-        0.2126 * Double(color.red) + 0.7152 * Double(color.green)
-        + 0.0722 * Double(color.blue)
-      let dark = luminance > 0.5
+      let dark = Self.isDark(area.widgetPointer)
       guard dark != isDark else { return }
       isDark = dark
       screen.setTheme(dark ? .dark : .light)
+    }
+
+    static func isDark(_ widget: UnsafeMutablePointer<GtkWidget>) -> Bool {
+      var color = GdkRGBA()
+      gtk_widget_get_color(widget, &color)
+      let luminance =
+        0.2126 * Double(color.red) + 0.7152 * Double(color.green)
+        + 0.0722 * Double(color.blue)
+      return luminance > 0.5
     }
 
     private var isDark: Bool?

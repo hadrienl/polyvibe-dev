@@ -137,8 +137,9 @@
         if let renaming, drawer.tabs.contains(where: { $0.id == renaming }) {
           HStack(spacing: 8) {
             TextField(TerminalWords.name, text: $name)
-              .onSubmit { rename(renaming) }
+              // First: after another modifier, it would be given a container and not the field.
               .inspect(.onCreate) { TerminalSlots.focus($0) }
+              .onSubmit { rename(renaming) }
               .help(TerminalWords.renameHelp)
             Button(TerminalWords.renameNow) { rename(renaming) }
             Button(TerminalWords.cancel) { endRenaming() }
@@ -225,7 +226,7 @@
         )
         .toggleStyle(.button)
         .inspect(.afterUpdate) {
-          NativeAccessibility.setLabel(TerminalWords.spoken(tab), of: $0)
+          TerminalSlots.labelButton(TerminalWords.spoken(tab), in: $0)
         }
         .help(tab.title)
         Button("×") { screen.model.requestCloseDrawerTerminal(tab.id) }
@@ -334,11 +335,22 @@
           // Closed by its buttons, each of which answers.
           isPresented: Binding(get: { asked != nil }, set: { _ in })
         ) {
-          Button(TerminalWords.cancel) { model.cancelCloseDrawerTerminal() }
-          Button(TerminalWords.closeTerminal) {
-            if let asked { model.confirmCloseDrawerTerminal(asked) }
-          }
+          #if os(Windows)
+            // WinUI's backend answers with the third button when the dialog goes without one —
+            // Escape, or the question withdrawn —, and fails if there is none. A dialog does not
+            // show a button without a title.
+            Button(TerminalWords.closeTerminal) { confirm(asked) }
+            Button("") {}
+            Button(TerminalWords.cancel) { model.cancelCloseDrawerTerminal() }
+          #else
+            Button(TerminalWords.cancel) { model.cancelCloseDrawerTerminal() }
+            Button(TerminalWords.closeTerminal) { confirm(asked) }
+          #endif
         }
+    }
+
+    private func confirm(_ asked: PendingTerminalClose?) {
+      if let asked { model.confirmCloseDrawerTerminal(asked) }
     }
   }
 #endif

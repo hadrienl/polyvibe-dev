@@ -5,7 +5,7 @@
 # launch on the same data finds the drawer as it was: its tabs, its height, what its shells showed.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
 $data = Join-Path $env:RUNNER_TEMP ("terminals-" + [guid]::NewGuid())
@@ -62,6 +62,12 @@ function Invoke-Phase([string] $Phase, [string[]] $Steps) {
     $first = $false
     $matched = $false
     $report = $null
+    if ($step -eq 'closed') {
+      # Real keys, in the terminal that has the keyboard: they are the window's, not its shell's.
+      [Microsoft.VisualBasic.Interaction]::AppActivate($script:process.Id) | Out-Null
+      Start-Sleep -Milliseconds 500
+      [System.Windows.Forms.SendKeys]::SendWait('^+w')
+    }
     while ((Get-Date) -lt $deadline) {
       if ($script:process.HasExited) {
         Get-Content $log -Tail 40

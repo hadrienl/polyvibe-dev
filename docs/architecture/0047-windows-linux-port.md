@@ -2241,8 +2241,9 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   shells in the terminal host, what is written down, the restoration. Nothing of it is written
   again; `DrawerSnapshot` (`VibePresentation`) gives it to the native views as a value.
 - **One feed per terminal:** `TerminalPaneFeed` (`VibeTerminalReading`) does for `TerminalScreen`
-  what `TerminalSurfaceCoordinator` does for the Mac's view: the prelude and the history replayed
-  without answering what they ask, the live output in slices of 8 ms at most per turn of the main
+  what `TerminalSurfaceCoordinator` does for the Mac's view: the prelude and the history replayed,
+  no question answered twice (the pane keeps how far they were, for the feed of a session that
+  comes back; the Mac's answers again), the live output in slices of 8 ms at most per turn of the main
   loop, output lost drawn again from the history, the process's size, the keyboard, the links. Put
   away for five seconds, it reads nothing but the program's questions (`TerminalQuerySentinel`),
   and catches up when it is shown. Its tests run on the three platforms.
@@ -2268,6 +2269,14 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   (`DrawerRestoration.softReset`) moves the cursor to the top of the screen, so the "Resumed" line
   and the new prompt were written over the history. Windows and Linux save the cursor around it.
   The Mac's sequence is left as it was: the same defect is likely there, and is not checked.
+  On Windows a terminal gives up the keys of the menu bar's enabled shortcuts before it encodes
+  them for its program. "Close Terminal" keeps its title wherever the keyboard is: opening the menu
+  takes the keyboard from the terminal, and another title would build the menu again while it is
+  open. For the same reason Close and the two commands on tabs are greyed in a menu opened with the
+  mouse; their shortcuts, and the drawer's own buttons, do not need it.
+- **The keyboard goes back to the composer** when the drawer is put away, a block closed, or the
+  conversation shown again (`ComposerFocus`); a session shown as a terminal takes it when selected.
+- **Links** of an agent's terminal open in the browser until there is a web view (#506).
 - **The words** are the Mac's strings, read from its catalogs in the 17 languages.
 - **Not ported:** a tab dragged along the bar (Move Left and Move Right do it), files dropped on a
   terminal, a double click on a tab to rename it, the message shown while a terminal catches up.

@@ -54,6 +54,18 @@
       NativeHooks.afterDelay(seconds: 0.05) { _ = try? field.focus(.programmatic) }
     }
 
+    /// Names the button SwiftCrossUI wrapped in containers.
+    static func labelButton(_ label: String, in element: WinUI.FrameworkElement) {
+      var current = element
+      for _ in 0..<8 {
+        guard let panel = current as? WinUI.Panel, let children = panel.children,
+          children.count > 0, let child = children[0] as? WinUI.FrameworkElement
+        else { break }
+        current = child
+      }
+      NativeAccessibility.setLabel(label, of: current)
+    }
+
     private static func release(_ id: ObjectIdentifier) {
       guard let slot = places.removeValue(forKey: id)?.slot else { return }
       contents[ObjectIdentifier(slot)] = nil
@@ -107,6 +119,7 @@
 
     func updateWinUIElement(_: WinUI.Grid, context: Context) {
       let isDark = context.environment.colorScheme == .dark
+      screen.isDark = isDark
       if let themes = screen.themes {
         conversation.native.applyTheme(isDark ? themes.dark : themes.light)
       }

@@ -708,6 +708,8 @@
         MainActor.assumeIsolated {
           guard let self else { return }
           self.hasXamlFocus = true
+          // Taken: loaded again in another place, the view does not ask for it once more.
+          self.wantsFocus = false
           self.followActivation()
         }
       }
@@ -803,6 +805,9 @@
 
     // MARK: Keyboard
 
+    /// Whether the window has a shortcut on these keys, and would run it now: set by its menu bar.
+    static var isWindowShortcut: @MainActor (Int, TerminalModifiers) -> Bool = { _, _ in false }
+
     private var pressedKeys: Set<Int> = []
     /// A key that types, between its `KeyDown` and the character Windows then sends for it.
     private var pendingKey:
@@ -848,6 +853,12 @@
       {
         pressedKeys.remove(virtualKey)
         return true
+      }
+      if Self.isWindowShortcut(virtualKey, modifiers) {
+        // The menu bar's accelerators come after this event, unless it is said to be handled.
+        pressedKeys.remove(virtualKey)
+        swallowsCharacter = true
+        return false
       }
       if Self.isLeftToWindows(virtualKey, modifiers: modifiers, status: status) {
         pressedKeys.remove(virtualKey)

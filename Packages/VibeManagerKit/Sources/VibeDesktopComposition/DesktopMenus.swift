@@ -176,12 +176,12 @@ public final class DesktopMenus {
   /// The Mac's ⌘W: the side terminal or the web tab in front, never the window (Alt+F4 does).
   private var innerClose: DesktopMenuItem? {
     let target = model.innerCloseTarget
+    // The same wherever the keyboard is, unlike the Mac's: opening the menu takes the keyboard from
+    // the terminal, and another title would build the menu again under the pointer (#504).
     let title =
-      switch target {
-      case .drawerTerminal: String(localized: "Close Terminal", bundle: .module)
-      case .webTab: String(localized: "Close Tab", bundle: .module)
-      case nil: String(localized: "Close", bundle: .module)
-      }
+      surfaces.contains(.webView)
+      ? String(localized: "Close", bundle: .module)
+      : String(localized: "Close Terminal", bundle: .module)
     return button(
       "close", title, .command("w"), needsOneOf: Self.tabs, enabled: target != nil
     ) { [model] in model.closeInnerElement() }

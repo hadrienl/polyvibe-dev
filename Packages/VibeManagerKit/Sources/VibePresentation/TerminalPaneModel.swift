@@ -284,6 +284,18 @@ public final class TerminalPaneModel {
     await session?.resize(to: viewportSize)
   }
 
+  /// How far into a process's output its questions were answered (#504), by whichever feed read it:
+  /// the next one, which reads its history again, does not answer them twice.
+  @ObservationIgnored private var answered: (session: ObjectIdentifier, offset: Int)?
+
+  package func noteAnswered(_ offset: Int, of session: any TerminalSession) {
+    answered = (ObjectIdentifier(session), offset)
+  }
+
+  package func answeredThrough(of session: any TerminalSession) -> Int {
+    answered?.session == ObjectIdentifier(session) ? answered?.offset ?? 0 : 0
+  }
+
   /// The size the process was last given, by the terminal's own view or a mirror of it.
   package private(set) var processSize: TerminalSize?
 

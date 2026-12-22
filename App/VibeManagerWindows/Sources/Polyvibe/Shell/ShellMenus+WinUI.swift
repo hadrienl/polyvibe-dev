@@ -3,6 +3,7 @@
   import UWP
   import WindowsFoundation
   import VibeDesktopComposition
+  import VibeTerminalScreen
   import WinUI
   import WinUIBackend
 
@@ -21,6 +22,10 @@
       bar.keyboardAcceleratorPlacementMode = .hidden
       let state = MenuBarState(bar: bar, menus: menus)
       menus.render("winui") { items in state.build(items) }
+      // A terminal gives them up rather than type them into its shell (#504).
+      WindowsTerminalView.isWindowShortcut = { [menus] key, modifiers in
+        menus.hasShortcut { Self.isShortcut($0, virtualKey: key, modifiers: modifiers) }
+      }
       return bar
     }
 
@@ -148,6 +153,16 @@
   }
 
   extension ShellMenuBar {
+    fileprivate static func isShortcut(
+      _ shortcut: DesktopShortcut, virtualKey key: Int, modifiers: TerminalModifiers
+    ) -> Bool {
+      guard let code = virtualKey(shortcut.key) else { return false }
+      return Int(code.rawValue) == key
+        && shortcut.modifiers.contains(.control) == modifiers.contains(.control)
+        && shortcut.modifiers.contains(.alt) == modifiers.contains(.alt)
+        && shortcut.modifiers.contains(.shift) == modifiers.contains(.shift)
+    }
+
     /// The accelerator of a shortcut: Windows' virtual key, which is the key's place and not the
     /// character it types — `Ctrl+1` is the same key on a French keyboard.
     @MainActor

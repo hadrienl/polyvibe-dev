@@ -66,7 +66,10 @@ private actor ScriptedSession: TerminalSession {
       bytes: Array(printed[trimmed...]), droppedByteCount: trimmed, startOffset: trimmed)
   }
   func write(_ bytes: [UInt8]) { written.append(bytes) }
-  func resize(to size: TerminalSize) { sizes.append(size) }
+  /// As a real one, it ignores a size it already has.
+  func resize(to size: TerminalSize) {
+    if sizes.last != size { sizes.append(size) }
+  }
   func stop(gracePeriod _: Duration) {
     // Nothing runs.
   }
@@ -294,6 +297,33 @@ struct TerminalPaneFeedTests {
     #expect(harness.feed.screen.terminal.cols == 100)
   }
 
+  @Test("An agent only shown in a block has its first size again once the block is closed")
+  func mirrorOnly() async {
+    let harness = await Harness.make(shown: false)
+    let first = TerminalSize(
+      columns: harness.feed.screen.terminal.cols, rows: harness.feed.screen.terminal.rows)
+    harness.feed.show(in: .mirror)
+    harness.feed.resize(columns: 70, rows: 9)
+    harness.feed.show(in: .hidden)
+    await harness.waitUntil { await harness.session.sizes.count == 2 }
+    #expect(await harness.session.sizes == [TerminalSize(columns: 70, rows: 9), first])
+  }
+
+  @Test("A question answered once is not answered to the feed that replays it")
+  func answeredOnce() async {
+    let harness = await Harness.make(history: "\u{1B}[6n")
+    await harness.waitUntil { await harness.session.cursorReports == 1 }
+    harness.feed.close()
+    let next = TerminalPaneFeed(pane: harness.pane, suspensionDelay: .seconds(60)) { work in
+      Task { @MainActor in work() }
+    }
+    next.show(in: .own)
+    await harness.session.print("back\u{1B}[6n")
+    await harness.waitUntil { await harness.session.cursorReports > 1 }
+    try? await Task.sleep(for: .milliseconds(20))
+    #expect(await harness.session.cursorReports == 2)
+  }
+
   @Test("The keyboard asked for before the terminal is shown is given when it is, once")
   func focusRequests() async {
     let harness = await Harness.make(shown: false)
@@ -330,7 +360,7 @@ struct TerminalPaneFeedTests {
   #if !os(macOS)
     @Test(
       "A shell put back starts under the history it had, whatever that left the screen in",
-      arguments: ["", "\u{1B}[2;3r", "\u{1B}[?1049h\u{1B}[Hvim"])
+      arguments: ["", "\u{1B}[2;3r\u{1B}[4;3H", "\u{1B}[?1049h\u{1B}[Hvim"])
     func restoredHistory(leftIn state: String) {
       let screen = TerminalScreen(columns: 60, rows: 10, scrollback: 100)
       screen.feed(Array("first\r\nsecond\r\nthird\r\n$ ".utf8)[...])
@@ -341,12 +371,7 @@ struct TerminalPaneFeedTests {
       screen.feed(Array("new".utf8)[...])
       let lines = TerminalText.visibleScreen(of: screen.terminal)
         .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-      // A scrolling region is set with the cursor at the top: its history is written over there.
-      if state.hasSuffix("r") {
-        #expect(lines.contains("second") || lines.contains("third"))
-      } else {
-        #expect(Array(lines.prefix(4)) == ["first", "second", "third", "$"])
-      }
+      #expect(Array(lines.prefix(4)) == ["first", "second", "third", "$"])
       #expect(lines.last == "new")
     }
   #endif

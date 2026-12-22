@@ -80,6 +80,7 @@
   @MainActor
   final class TerminalsScreen {
     let model: AppModel
+    let conversation: ConversationScreen
     let snapshot: ModelMirror<TerminalsSnapshot?>
     /// The terminal the user asked to close while a command runs in it.
     let pendingClose: ModelMirror<PendingTerminalClose?>
@@ -88,8 +89,9 @@
     private var watches: [AnyObject] = []
     private var preparation: Task<Void, Never>?
 
-    init(model: AppModel) {
+    init(model: AppModel, conversation: ConversationScreen) {
       self.model = model
+      self.conversation = conversation
       snapshot = ModelMirror { TerminalsSnapshot(model) }
       pendingClose = ModelMirror { model.pendingTerminalClose }
     }
@@ -108,6 +110,10 @@
           model.selectedSessionID.flatMap { model.conversations.existingModel(for: $0) }
             .map { [$0.sessionID.description, "\($0.terminalPanelFocusRequest)"] } ?? []
         }) { [weak self] _ in self?.focusBlock() },
+        ModelWatch({ [model] in
+          model.selectedSessionID.flatMap { model.conversations.existingModel(for: $0) }
+            .map { [$0.sessionID.description, "\($0.focusComposerRequest)"] } ?? []
+        }) { [weak self] _ in self?.focusComposer() },
       ]
     }
 
@@ -154,10 +160,14 @@
     }
 
     private var shownDrawer: SessionID?
+    /// The session selected when the terminals were last arranged.
+    private var arrangedSession: SessionID?
 
     private func arrange(_ arrangement: Arrangement) {
       let kept = Set(arrangement.items.map(\.terminal))
+      var closedWithKeyboard = false
       for (terminal, mount) in mounted where !kept.contains(terminal) {
+        if case .side = terminal, mount.feed.screen.isFocused { closedWithKeyboard = true }
         mount.close()
         mounted[terminal] = nil
       }
@@ -175,6 +185,22 @@
       if let drawer = model.selectedDrawer, drawer.sessionID == shownDrawer, !drawer.isOnScreen {
         drawer.isOnScreen = true
       }
+      let isAnotherSession = arrangedSession != model.selectedSessionID
+      arrangedSession = model.selectedSessionID
+      let shownAgent = arrangement.items.first { item in
+        if case .agent = item.terminal { item.place == .own } else { false }
+      }
+      if isAnotherSession, let shownAgent, model.terminalClaimsKeyboardOnActivation {
+        // A session shown as a terminal takes the keyboard when it is selected, as on the Mac.
+        mounted[shownAgent.terminal]?.takeKeyboard()
+      } else if closedWithKeyboard, !isAnotherSession, let id = shownDrawerTerminal {
+        // The tab closed had it: the one that takes its place goes on with it.
+        mounted[.side(id)]?.takeKeyboard()
+      }
+    }
+
+    private var shownDrawerTerminal: TerminalID? {
+      model.selectedDrawer.flatMap { $0.sessionID == shownDrawer ? $0.activeTerminalID : nil }
     }
 
     private func pane(of terminal: ShownTerminal) -> TerminalPaneModel? {
@@ -188,7 +214,7 @@
     func mount(_ terminal: ShownTerminal) -> MountedTerminal? {
       if let mount = mounted[terminal] { return mount }
       guard let pane = pane(of: terminal) else { return nil }
-      let mount = MountedTerminal(pane: pane)
+      let mount = MountedTerminal(pane: pane, isDark: isDark)
       switch terminal {
       case .agent(let id):
         mount.feed.onEscape = { [model] in
@@ -221,6 +247,15 @@
       mounted[.agent(id)]?.takeKeyboard()
     }
 
+    private func focusComposer() {
+      guard let id = model.selectedSessionID,
+        let conversation = model.conversations.existingModel(for: id)
+      else { return }
+      self.conversation.composerFocus.takePending(of: conversation) { [model] in
+        model.selectedSessionID == id && model.canClaimKeyboard
+      }
+    }
+
     // MARK: - What the native slots read
 
     /// Where the window puts a terminal. SwiftCrossUI keeps a native view's first value for as long
@@ -239,6 +274,15 @@
       case .block: shown.block == nil ? nil : .agent(shown.sessionID)
       case .drawer:
         shown.drawer.flatMap { $0.isShown ? $0.activeID : nil }.map(ShownTerminal.side)
+      }
+    }
+
+    /// The appearance of the desktop, told by the slots: a program asks its terminal for its
+    /// colours as it starts, before the terminal was ever shown.
+    var isDark = false {
+      didSet {
+        guard isDark != oldValue else { return }
+        for mount in mounted.values { mount.feed.screen.setTheme(isDark ? .dark : .light) }
       }
     }
 
@@ -294,9 +338,9 @@
     /// What a screen reader calls it.
     var name = "" { didSet { view?.accessibleName = name } }
 
-    init(pane: TerminalPaneModel) {
+    init(pane: TerminalPaneModel, isDark: Bool) {
       feed = TerminalPaneFeed(
-        pane: pane, palette: .light, onMain: { NativeHooks.afterIdle($0) })
+        pane: pane, palette: isDark ? .dark : .light, onMain: { NativeHooks.afterIdle($0) })
       feed.takeKeyboard = { [weak self] in self?.takeKeyboard() }
     }
 

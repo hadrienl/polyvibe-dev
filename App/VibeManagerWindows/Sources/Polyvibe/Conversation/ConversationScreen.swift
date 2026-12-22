@@ -28,6 +28,7 @@
   @MainActor
   final class ConversationScreen {
     let reader = ConversationReader()
+    let composerFocus = ComposerFocus()
     private var shownID: SessionID?
     private var hasShown = false
 
