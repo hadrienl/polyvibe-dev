@@ -1376,8 +1376,9 @@ module first, then the Linux view, then the Windows one.
   reading by its feeding; the session's stream then buffers, and past its bound reports the bytes
   it lost: the screen starts over from the history, as `TerminalSurface` does on the Mac. The
   flood's measures count those replays.
-- **Main loop:** GTK's never drains Dispatch's main queue, where the main actor's tasks go on
-  Linux: nothing in the view waits on a `Task` of the main actor. The wait of a plain click on a
+- **Main loop:** GTK's alone never drains Dispatch's main queue, where the main actor's tasks go on
+  Linux (the window has it do so since #497, see "Creating, finding and answering"): nothing in the
+  view waits on a `Task` of the main actor. The wait of a plain click on a
   link before it opens is GLib's (`TerminalLinkClicks.schedule`).
 - **What CI shows** (`interface-proof.yml`, step « Terminal », artifact `proof-linux`, folder
   `terminal`): the sample (`Scripts/ci/terminal-sample.sh` — styles, 256 and 24-bit colours, wide,

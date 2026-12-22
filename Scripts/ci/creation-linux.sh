@@ -27,14 +27,14 @@ trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
 /usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" 500 \
   <"$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
   >"$data/sessions.json"
-export DISPLAY=:96 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
+export DISPLAY=:95 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
 export VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_BEHAVIOUR=--hold
 export POLYVIBE_CREATION_REPORT="$output/report.json"
 rm -f "$POLYVIBE_CREATION_REPORT"
-Xvfb :96 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
+Xvfb :95 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
 pids+=($!)
 sleep 2
-metacity --display=:96 >"$output/metacity.log" 2>&1 &
+metacity --display=:95 >"$output/metacity.log" 2>&1 &
 pids+=($!)
 sleep 1
 "$executable" >"$output/app.log" 2>&1 &
