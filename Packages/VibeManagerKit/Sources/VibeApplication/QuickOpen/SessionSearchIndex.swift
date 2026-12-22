@@ -197,8 +197,10 @@ struct FoldedText: Sendable {
     #if os(Windows)
       // No `memmem` in Windows' C library (#484).
       return bytes.withUnsafeBufferPointer { haystack in
-        (0...(haystack.count - needle.count)).contains { start in
-          haystack[start..<start + needle.count].elementsEqual(needle)
+        let first = needle[0]
+        return (0...(haystack.count - needle.count)).contains { start in
+          haystack[start] == first
+            && haystack[start..<start + needle.count].elementsEqual(needle)
         }
       }
     #else

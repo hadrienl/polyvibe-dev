@@ -7,7 +7,8 @@ import VibeDomain
 /// that a store of hundreds of sessions costs what ten rows cost.
 public struct QuickOpenForm: Equatable {
   public struct Row: Equatable, Identifiable {
-    public let id: String
+    /// Its place on screen: the view changes the words of a row rather than making it again.
+    public let id: Int
     public let sessionID: SessionID
     public let name: String
     /// "In Progress · Needs Input", and "Archived" before it.
@@ -21,7 +22,9 @@ public struct QuickOpenForm: Equatable {
   /// How far Page Up and Page Down go.
   public static let page = visibleRows - 1
 
-  public let text: String
+  // What is typed is not here: a letter would have the views drawn twice, for itself then for its
+  // answer. The field has it, and the model.
+
   /// "Recent", over the latest sessions.
   public let header: String?
   public let rows: [Row]
@@ -37,7 +40,6 @@ public struct QuickOpenForm: Equatable {
     let palette = model.quickOpen
     let results = palette.results
     let selected = palette.selectedIndex
-    text = palette.text
     header = results.first?.rank == .recent ? Self.recent : nil
     // The selection in the middle, except at both ends.
     let first = max(
@@ -52,7 +54,7 @@ public struct QuickOpenForm: Equatable {
       guard let session = sessions[result.sessionID] else { return nil }
       let state = Self.state(of: session, in: model)
       return Row(
-        id: session.id.description, sessionID: session.id, name: session.name,
+        id: position - shown.startIndex, sessionID: session.id, name: session.name,
         state: (result.isArchived ? [QuickOpenPresentation.archivedLabel, state] : [state])
           .joined(separator: " · "),
         reason: QuickOpenPresentation.reason(result.reason), isSelected: position == selected,
@@ -75,7 +77,7 @@ public struct QuickOpenForm: Equatable {
     indexing = palette.indexing.map {
       QuickOpenPresentation.indexing(done: $0.done, total: $0.total)
     }
-    let showsHelp = palette.text.isEmpty || (palette.answer != nil && results.isEmpty)
+    let showsHelp = palette.answer?.query.isEmpty != false || results.isEmpty
     help = showsHelp ? QuickOpenPresentation.formats : nil
   }
 

@@ -40,14 +40,10 @@
         }
         ForEach(form.rows) { row in
           VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-              Button((row.isSelected ? "› " : "") + row.name) { model.openQuickOpen(row.sessionID) }
-              Spacer()
-              Text(row.state).font(.caption).foregroundColor(.gray)
-            }
-            if let reason = row.reason {
-              Text(reason).font(.caption).foregroundColor(.gray)
-            }
+            Button((row.isSelected ? "› " : "") + row.name) { model.openQuickOpen(row.sessionID) }
+            // One text, always there: each view more is measured several times at each letter.
+            Text([row.state, row.reason].compactMap { $0 }.joined(separator: " · "))
+              .font(.caption).foregroundColor(.gray)
           }
           .padding(4)
           .background(row.isSelected ? Color.blue.opacity(0.22) : Color.clear)
