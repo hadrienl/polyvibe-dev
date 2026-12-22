@@ -147,7 +147,7 @@ public final class DesktopWebPanel {
 
   /// The width the session and the web view share, once the window measured it.
   @MainActor @Observable
-  private final class Room {
+  final class Room {
     var width: Double?
   }
   private let room = Room()
