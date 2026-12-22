@@ -38,6 +38,9 @@
     private let changed: @MainActor (Value) -> Void
     private var last: Value?
     private var isCancelled = false
+    /// Which tracking is current: one is made at each reading, and an older one that fires is let
+    /// go.
+    private var generation = 0
 
     init(
       _ read: @escaping @MainActor () -> Value, changed: @escaping @MainActor (Value) -> Void
@@ -50,11 +53,16 @@
     /// Reads again now, for what changes with the time alone: how old a quota is.
     func refresh() {
       guard !isCancelled else { return }
+      generation += 1
+      let current = generation
       let value = Observation.withObservationTracking {
         read()
       } onChange: { [weak self] in
         // Called as the change begins: the new value is read once it is made.
-        Task { @MainActor in self?.refresh() }
+        Task { @MainActor in
+          guard let self, self.generation == current else { return }
+          self.refresh()
+        }
       }
       guard value != last else { return }
       last = value
@@ -152,6 +160,8 @@
     private var notesClosedAt = Date.distantPast
     private var shownNotes: ShownNotes?
     private var watches: [AnyObject] = []
+    /// The size the notes' window was left at, while the application runs.
+    private var notesWindowSize: (width: Double, height: Double)?
 
     /// The notes on screen.
     private struct ShownNotes {
@@ -176,6 +186,7 @@
       self.window = window
       inspector.follow()
       notes.onOpeningChanged { [weak self] in self?.showNotes() }
+      notes.onLeaveWindow { [weak window] in window?.takeKeyboard() }
       notes.ignoresPress { [weak self] in
         self.map { Date().timeIntervalSince($0.notesClosedAt) < 0.3 } ?? false
       }
@@ -231,7 +242,9 @@
     private func showNotes() {
       let opening = notes.opening
       guard opening != shownNotes?.opening else { return }
-      putNotesAway()
+      // The notes' window follows the selection: the same one, where the user put it.
+      let kept = opening?.isDetached == true ? shownNotes?.window : nil
+      putNotesAway(keepingWindow: kept != nil)
       guard let opening else { return }
       let editing = notes.editor(for: opening)
       let view = NativeNotesView(
@@ -240,7 +253,8 @@
         leave: { [notes] in notes.leave() })
       var detached: NativeNotesWindow?
       if opening.isDetached {
-        let made = NativeNotesWindow(size: notes.size, above: window)
+        let made =
+          kept ?? NativeNotesWindow(size: notesWindowSize ?? notes.size, above: window)
         made.onClosed = { [notes] in notes.windowClosed(opening) }
         made.onActive = { [notes] in notes.windowIsActive($0) }
         detached = made
@@ -267,13 +281,18 @@
       if opening.takesKeyboard { view.focus() }
     }
 
-    private func putNotesAway() {
+    /// What the native editor holds and has not told yet, before the notes are written.
+    func commitNotes() { shownNotes?.view.commit() }
+
+    private func putNotesAway(keepingWindow: Bool = false) {
       guard let shown = shownNotes else { return }
       shownNotes = nil
       shown.header.cancel()
       shown.view.end()
       shown.editing.end()
       if let window = shown.window {
+        guard !keepingWindow else { return }
+        notesWindowSize = window.size ?? notesWindowSize
         window.close()
       } else {
         notesPopover.onClosed = nil

@@ -54,7 +54,9 @@ try {
     if (-not $matched) { throw "The inspector did not reach the step ${step}: $($report | ConvertTo-Json -Compress)" }
     "OK: $step"
   }
-  $written = Get-ChildItem $data -Recurse -Filter '*.txt' | Select-String -SimpleMatch 'https://example.com/498' -List
+  # The application quits by itself, right after a last keystroke: the quit must write it.
+  if (-not $process.WaitForExit(30000)) { throw 'Still running after its quit' }
+  $written = Get-ChildItem $data -Recurse -Filter '*.txt' | Select-String -SimpleMatch 'last words' -List
   if (-not $written) { throw 'The notes typed are not on disk' }
   'OK: the notes are on disk'
 } finally {

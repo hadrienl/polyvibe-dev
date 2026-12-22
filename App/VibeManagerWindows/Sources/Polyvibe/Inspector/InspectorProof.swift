@@ -4,10 +4,13 @@
 
   /// Opt-in run of the inspector for the interface proof (#498), when `POLYVIBE_INSPECTOR_REPORT`
   /// names a file: the session's usage, a folder's, the notes under their button then in their
-  /// window, each held a few seconds for a screenshot, and what was on screen written at each step.
+  /// window, then a quit right after a keystroke, each held a few seconds for a screenshot, and what was on screen written at each step.
   @MainActor
   enum InspectorProof {
-    static func run(on screen: InspectorScreen, sidebar: SidebarPresentation) {
+    static func run(
+      on screen: InspectorScreen, sidebar: SidebarPresentation,
+      quit: @escaping @MainActor () -> Void
+    ) {
       guard let path = ProcessInfo.processInfo.environment["POLYVIBE_INSPECTOR_REPORT"] else {
         return
       }
@@ -45,7 +48,9 @@
       var step = 0
       NativeHooks.every(milliseconds: 4_000) {
         guard step < steps.count else {
-          write(["step": "done"], to: path)
+          // Typed, then quit at once: the quit writes it.
+          screen.typeForProof(note + "\nlast words")
+          quit()
           return false
         }
         let current = steps[step]

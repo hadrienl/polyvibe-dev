@@ -2054,11 +2054,15 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   mail addresses. Lines are kept ending as in the file, whatever is pasted. Where the notes are,
   popover or window, is the model's (`NotesPresentation`), as on the Mac.
 - **Quitting:** the notes are written before the quit starts, for two seconds at most. When some
-  cannot be, the Mac's question is asked: copy them and quit, quit anyway, or stay.
+  cannot be, the Mac's question is asked: copy them and quit, quit anyway, or stay. On Linux the
+  clipboard dies with the process that filled it: where neither a clipboard manager nor the desktop
+  (GNOME, KDE) keeps it, the window stays open with the notes copied, rather than losing them.
 - **Not ported:** the Git list, the activity, the reorderable sections and the coordination pane,
   which the Mac removed; "Switch To", whose sheet the desktop does not have; the sign-in steps of a
   quota; the session's state icon and its Close and Restart buttons, which go with the terminal
-  pane — the state is said in the agent's menu; the popover's resizing by its corner. Ticket titles
+  pane — the state is said in the agent's menu; the popover's resizing by its corner; the
+  notes' window opening where it was left at the last launch — it stays where it is from one session
+  to the next, and keeps its size while the application runs. Ticket titles
   are read through the web view (#506): their lines are shown when there are some.
 - **Open:** the ticket's criterion "a file changed on disk appears in less than 2 s" is about the
   Git list #578 removed. It is neither met nor dropped here: the decision is the user's.

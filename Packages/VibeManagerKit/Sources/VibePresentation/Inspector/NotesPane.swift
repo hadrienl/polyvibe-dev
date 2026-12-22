@@ -14,8 +14,10 @@ package final class PlainNotesText: NotesText {
 
   package init() {}
 
+  /// A file another editor ended in CR LF is shown in line feeds, as GTK and XAML count one unit a
+  /// line break; it is written so once the user edits it, not before.
   package func setString(_ string: String) {
-    self.string = string
+    self.string = Self.normalized(string)
     changedByModel?()
   }
 
@@ -33,6 +35,13 @@ package final class PlainNotesText: NotesText {
     units.removeSubrange(lower..<upper)
     string = String(decoding: units, as: UTF16.self)
     changedByModel?()
+  }
+
+  static func normalized(_ string: String) -> String {
+    // In UTF-8: as a `String`, "\r\n" is one character, and `contains("\r")` says no.
+    guard string.utf8.contains(13) else { return string }
+    return string.replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "\n")
   }
 
   func edited(_ string: String) {
@@ -130,6 +139,11 @@ public final class NotesPane {
   /// Whether the notes' window has the keyboard: the next session's takes it only then.
   public func windowIsActive(_ isActive: Bool) { presentation.isPanelKey = isActive }
 
+  /// Escape in the notes' window gives the keyboard back to the application's, by `activate`.
+  public func onLeaveWindow(_ activate: @escaping @MainActor () -> Void) {
+    presentation.returnFromPanel = { MainActor.assumeIsolated { activate() } }
+  }
+
   /// Whether the press of the button is the click that just closed the popover.
   public func ignoresPress(when closed: @escaping @MainActor () -> Bool) {
     presentation.pressEndsClosingClick = { MainActor.assumeIsolated { closed() } }
@@ -183,7 +197,7 @@ public final class NotesPane {
     }
     var reason = ""
     if case .failed(let error, _) = unsaved[0].state {
-      reason = NotesStatePresentation.sentence(error) + " "
+      reason = (error.errorDescription ?? "") + " "
     }
     return UnsavedNotes(
       title: names.count == 1
@@ -303,16 +317,17 @@ public final class NotesEditing {
   /// Called when the text changes otherwise than by the editor: read from disk, or a ticket's line
   /// put in.
   public func onTextReplaced(_ replaced: @escaping @MainActor () -> Void) {
-    (document.content as? PlainNotesText)?.changedByModel = replaced
+    (document.content as? PlainNotesText)?.changedByModel = {
+      replaced()
+      // The model moves the cursor after a line it put in above it: shown once it has.
+      Task { @MainActor in replaced() }
+    }
   }
 
   /// The text as the user just made it. Lines end as in the file, whatever was pasted.
   public func edited(_ text: String) {
     guard isEditable, let content = document.content as? PlainNotesText else { return }
-    let normalized =
-      text.utf8.contains(13)
-      ? text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-      : text
+    let normalized = PlainNotesText.normalized(text)
     guard normalized != content.string else { return }
     content.edited(normalized)
     document.didChange()

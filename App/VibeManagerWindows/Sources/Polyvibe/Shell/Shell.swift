@@ -125,7 +125,9 @@
           shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
-        InspectorProof.run(on: inspector, sidebar: sidebar)
+        InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
+          self?.quit(keeping: nil)
+        }
       }
     }
 
@@ -159,12 +161,20 @@
       isClosing = true
       Task {
         // Notes that cannot be written are lost with the process: asked first, as on the Mac (#498).
+        inspector.commitNotes()
         if let unsaved = await inspector.notes.flushBeforeQuitting() {
           switch await inspector.quitQuestion.ask(unsaved) {
           case .cancel:
             isClosing = false
             return
-          case .copy: inspector.notes.copy(unsaved)
+          case .copy:
+            inspector.notes.copy(unsaved)
+            // Where nothing keeps the clipboard, quitting would lose them all the same: the window
+            // stays, with the notes copied, until they are pasted.
+            guard await SystemActions.keepClipboard() else {
+              isClosing = false
+              return
+            }
           case .quit: break
           }
         }

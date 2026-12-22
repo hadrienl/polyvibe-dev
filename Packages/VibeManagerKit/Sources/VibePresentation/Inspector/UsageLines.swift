@@ -101,6 +101,11 @@ struct UsageLines {
     }
   }
 
+  /// The dearest first, those without a price last: a folder's.
+  private func dearest(of figures: SessionUsage) -> [ModelRow] {
+    models(of: figures).sorted { ($0.price ?? -1) > ($1.price ?? -1) }
+  }
+
   private func costLine(_ row: ModelRow, indent: Int) -> InspectorLine {
     InspectorLine(
       .value(
@@ -141,14 +146,15 @@ struct UsageLines {
   }
 
   private func tokenLines(
-    _ figures: SessionUsage, title: LocalizedStringResource, indent: Int = 0
+    _ figures: SessionUsage, title: LocalizedStringResource, indent: Int = 0,
+    dearestFirst: Bool = false
   ) -> [InspectorLine] {
     var lines: [InspectorLine] = [
       .value(
         title, "≈ " + UsagePresentation.tokenSummary(figures.total.tokens, locale: locale),
         indent: indent, help: UsagePresentation.tokensExplanation)
     ]
-    lines += models(of: figures).map { row in
+    lines += (dearestFirst ? dearest(of: figures) : models(of: figures)).map { row in
       InspectorLine(
         .value(
           label: row.label, value: UsagePresentation.tokenSummary(row.tokens, locale: locale)),
@@ -314,8 +320,7 @@ struct UsageLines {
           .disclosure(title, summary: summary, isExpanded: isExpanded, .toggle(id))))
       if isExpanded { lines += content }
     }
-    // The dearest first, those without a price last.
-    let rows = models(of: figures).sorted { ($0.price ?? -1) > ($1.price ?? -1) }
+    let rows = dearest(of: figures)
     if hasTokens, !rows.isEmpty {
       section(
         "cost", UsageWording.costByModel, summary: number(rows.count),
@@ -328,7 +333,7 @@ struct UsageLines {
     if hasTokens {
       section(
         "tokens", String(localized: UsagePresentation.tokensTitle), summary: nil,
-        tokenLines(figures, title: UsageWording.total, indent: 1))
+        tokenLines(figures, title: UsageWording.total, indent: 1, dearestFirst: true))
     }
     section(
       "about", UsageWording.about, summary: nil,

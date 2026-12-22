@@ -55,6 +55,44 @@
       #endif
     }
 
+    /// Whether what was just copied outlives the process. Windows keeps it. On Linux the clipboard
+    /// belongs to the process that filled it: its manager takes it over, or, under GNOME and KDE,
+    /// the desktop itself, given a moment to read it.
+    static func keepClipboard() async -> Bool {
+      #if os(Windows)
+        return true
+      #else
+        guard let display = gdk_display_get_default() else { return false }
+        let clipboard = gdk_display_get_clipboard(display)
+        let stored = await withCheckedContinuation { continuation in
+          let box = Unmanaged.passRetained(StoreAnswer(continuation)).toOpaque()
+          gdk_clipboard_store_async(
+            clipboard, G_PRIORITY_DEFAULT, nil,
+            { source, result, data in
+              guard let data else { return }
+              let stored = gdk_clipboard_store_finish(OpaquePointer(source), result, nil) != 0
+              Unmanaged<StoreAnswer>.fromOpaque(data).takeRetainedValue()
+                .continuation.resume(returning: stored)
+            }, box)
+        }
+        if stored { return true }
+        let desktops = (ProcessInfo.processInfo.environment["XDG_CURRENT_DESKTOP"] ?? "")
+          .uppercased().split(separator: ":")
+        guard desktops.contains("GNOME") || desktops.contains("KDE") else { return false }
+        try? await Task.sleep(for: .seconds(1))
+        return true
+      #endif
+    }
+
+    #if os(Linux)
+      private final class StoreAnswer {
+        let continuation: CheckedContinuation<Bool, Never>
+        init(_ continuation: CheckedContinuation<Bool, Never>) {
+          self.continuation = continuation
+        }
+      }
+    #endif
+
     private static func beep() {
       #if os(Windows)
         MessageBeep(UINT(MB_OK))

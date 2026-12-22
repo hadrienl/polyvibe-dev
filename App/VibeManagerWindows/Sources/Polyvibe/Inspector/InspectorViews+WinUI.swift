@@ -281,7 +281,11 @@
       restoreSelection()
     }
 
+    /// `TextChanged` comes on a later turn: what was typed last is read from the box.
+    func commit() { changed() }
+
     func end() {
+      commit()
       keepSelection()
       editing.onTextReplaced {}
       // Nothing more is the user's: the element may live until its flyout has closed.
@@ -330,8 +334,8 @@
       if wanted != current {
         text.text = wanted.replacingOccurrences(of: "\n", with: "\r")
         try? text.clearUndoRedoHistory()
-        restoreSelection()
       }
+      restoreSelection()
       showLinks()
     }
 
@@ -375,6 +379,11 @@
       try? text.select(Int32(start), Int32(length))
       applying = false
     }
+  }
+
+  extension WinUI.Window {
+    /// Brings the application's window forward, with the keyboard.
+    func takeKeyboard() { try? activate() }
   }
 
   /// The notes in a window of their own, above Polyvibe's.
@@ -422,10 +431,18 @@
       }
     }
 
+    var size: (width: Double, height: Double)? {
+      guard let window, let handle = window.getHWND() else { return nil }
+      let scale = max(Double(GetDpiForWindow(handle)) / Double(USER_DEFAULT_SCREEN_DPI), 1)
+      let size = window.appWindow.clientSize
+      return (Double(size.width) / scale, Double(size.height) / scale)
+    }
+
     func setTitle(_ title: String) { window?.title = title }
 
     func open(_ content: WinUI.FrameworkElement, takesKeyboard: Bool) {
       guard let window else { return }
+      page.children.clear()
       page.children.append(content)
       if takesKeyboard {
         try? window.activate()

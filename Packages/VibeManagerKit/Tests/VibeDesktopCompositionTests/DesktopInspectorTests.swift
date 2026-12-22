@@ -289,6 +289,43 @@ struct DesktopInspectorTests {
     editor.end()
   }
 
+  @Test("Notes ending their lines in CR LF are read in line feeds, and not written for it")
+  func carriageReturns() async throws {
+    let composed = try await Self.compose()
+    defer { composed.cleanUp() }
+    let id = try #require(composed.model.sessions.first).id
+    let url = try #require(composed.model.notes.fileURL(for: id))
+    try FileManager.default.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let written = Data("one\r\ntwo".utf8)
+    try written.write(to: url)
+    composed.model.select(id)
+    let pane = NotesPane.desktop(model: composed.model)
+    pane.toggle()
+    let editor = pane.editor(for: try #require(pane.opening))
+    #expect(await Self.eventually { editor.text == "one\ntwo" })
+    editor.edited("one\ntwo")
+    #expect(await pane.flushBeforeQuitting() == nil)
+    #expect(try Data(contentsOf: url) == written)
+    editor.end()
+  }
+
+  @Test("Escape in the notes' window gives the keyboard back")
+  func escape() async throws {
+    let composed = try await Self.compose()
+    defer { composed.cleanUp() }
+    composed.model.select(try #require(composed.model.sessions.first).id)
+    let pane = NotesPane.desktop(model: composed.model)
+    var returned = false
+    pane.onLeaveWindow { returned = true }
+    pane.toggle()
+    pane.detach()
+    pane.windowIsActive(true)
+    pane.leave()
+    #expect(returned)
+    #expect(pane.opening?.isDetached == true)
+  }
+
   @Test("Notes that could not be written are asked about before quitting")
   func unsaved() async throws {
     let composed = try await Self.compose()

@@ -57,12 +57,19 @@ PY
   fi
   echo "OK: $step"
 done
-if ! grep -rqF 'https://example.com/498' "$data" --include='*.txt'; then
+# The application quits by itself, right after a last keystroke: the quit must write it.
+if ! timeout 30 tail --pid="$app" -f /dev/null; then
+  echo "Still running after its quit"
+  exit 1
+fi
+app=
+if ! grep -rqF 'last words' "$data" --include='*.txt'; then
   echo "The notes typed are not on disk"
   find "$data" -type f
   exit 1
 fi
 echo "OK: the notes are on disk"
-if grep -E 'Gtk-(CRITICAL|WARNING)|GLib.*CRITICAL' "$output/app.log" | sort | uniq -c; then
+if grep -E '(Gtk|GLib|GLib-GObject|Gdk)-CRITICAL' "$output/app.log"; then
   echo "GTK complained: see above"
+  exit 1
 fi

@@ -14,9 +14,10 @@
       init(_ closure: Closure) { self.closure = closure }
     }
 
+    @discardableResult
     private static func connect<Closure>(
       _ instance: UnsafeMutableRawPointer, _ name: String, _ handler: GCallback, _ closure: Closure
-    ) {
+    ) -> gulong {
       g_signal_connect_data(
         instance, name, handler, Unmanaged.passRetained(Box(closure) as AnyObject).toOpaque(),
         { data, _ in
@@ -36,16 +37,17 @@
     typealias Press = @MainActor (Int, Double, Double) -> Void
 
     /// `void (instance, data)`: `clicked`, `closed`, `destroy`, `changed`.
+    @discardableResult
     static func on(
       _ instance: UnsafeMutableRawPointer, _ name: String, _ action: @escaping Action
-    ) {
+    ) -> gulong {
       let handler: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void = {
         _, data in
         guard let data else { return }
         let action = Signal.closure(data, as: Action.self)
         MainActor.assumeIsolated { action?() }
       }
-      connect(instance, name, unsafeBitCast(handler, to: GCallback.self), action)
+      return connect(instance, name, unsafeBitCast(handler, to: GCallback.self), action)
     }
 
     /// `void (instance, pspec, data)`: `notify::…`.
@@ -136,6 +138,8 @@
   final class GtkInspectorPopover {
     var onClosed: (@MainActor () -> Void)?
     private var popover: WidgetPointer?
+    /// The widget the popover is on, and the signal that says it goes.
+    private var anchor: (widget: WidgetPointer, destroyed: gulong)?
 
     func open(_ content: WidgetPointer, at anchor: PopoverAnchor) {
       close()
@@ -154,7 +158,10 @@
       }
       Signal.on(raw(popover), "closed") { [weak self] in self?.closed(popover) }
       // The widget goes with its session's bar: a popover still its child would outlive it.
-      Signal.on(raw(parent), "destroy") { [weak self] in self?.closed(popover, now: true) }
+      let destroyed = Signal.on(raw(parent), "destroy") { [weak self] in
+        self?.closed(popover, now: true)
+      }
+      self.anchor = (parent, destroyed)
       gtk_popover_popup(native)
     }
 
@@ -166,6 +173,8 @@
     private func closed(_ closed: WidgetPointer, now: Bool = false) {
       guard popover == closed else { return }
       popover = nil
+      if let anchor, !now { g_signal_handler_disconnect(raw(anchor.widget), anchor.destroyed) }
+      anchor = nil
       if now {
         gtk_widget_unparent(closed)
       } else {
@@ -487,7 +496,11 @@
       g_value_unset(&underline)
     }
 
+    /// `changed` is told at once: only pasted line endings may wait.
+    func commit() { removeCarriageReturns() }
+
     func end() {
+      commit()
       keepSelection()
       editing.onTextReplaced {}
       // Nothing more is the user's: the widget may live until its popover has closed.
@@ -517,6 +530,7 @@
     private func writeText() {
       let wanted = editing.text
       guard wanted != current else {
+        restoreSelection()
         textShown()
         return
       }
@@ -547,7 +561,37 @@
 
     private func changed() {
       guard !applying else { return }
+      let typed = current
+      editing.edited(typed)
+      if typed.utf8.contains(13) {
+        // Not from this signal: GTK is still inserting what was pasted.
+        NativeHooks.postToMain { [weak self] in self?.removeCarriageReturns() }
+      } else {
+        textShown()
+      }
+    }
+
+    /// Lines pasted from Windows end as the model's, so that positions are the same in both: part
+    /// of what an undo takes back.
+    private func removeCarriageReturns() {
+      let scalars = Array(current.unicodeScalars)
+      guard !applying, scalars.contains("\r") else { return }
+      applying = true
+      gtk_text_buffer_begin_user_action(buffer)
+      for index in scalars.indices.reversed() where scalars[index] == "\r" {
+        var start = GtkTextIter()
+        var end = GtkTextIter()
+        gtk_text_buffer_get_iter_at_offset(buffer, &start, gint(index))
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, gint(index + 1))
+        gtk_text_buffer_delete(buffer, &start, &end)
+        if index + 1 == scalars.count || scalars[index + 1] != "\n" {
+          gtk_text_buffer_insert(buffer, &start, "\n", 1)
+        }
+      }
+      gtk_text_buffer_end_user_action(buffer)
+      applying = false
       editing.edited(current)
+      keepSelection()
       textShown()
     }
 
@@ -585,7 +629,11 @@
           gtk_label_set_max_width_chars(OpaquePointer(label), 48)
           gtk_label_set_xalign(OpaquePointer(label), 0)
         }
-        Signal.on(raw(button), "clicked") { [weak self] in self?.editing.open(link) }
+        Signal.on(raw(button), "clicked") { [weak self] in
+          guard let self else { return }
+          gtk_menu_button_popdown(OpaquePointer(links))
+          editing.open(link)
+        }
         gtk_box_append(list.cast(GtkBox.self), button)
       }
       gtk_popover_set_child(popover.cast(GtkPopover.self), list)
@@ -651,6 +699,11 @@
     }
   }
 
+  extension Gtk.ApplicationWindow {
+    /// Brings the application's window forward, with the keyboard.
+    func takeKeyboard() { gtk_window_present(widgetPointer.cast(GtkWindow.self)) }
+  }
+
   /// The notes in a window of their own, above Polyvibe's.
   @MainActor
   final class GtkNotesWindow {
@@ -675,6 +728,11 @@
       Signal.onNotify(raw(window), "is-active") { [weak self] in
         self?.onActive?(gtk_window_is_active(native) != 0)
       }
+    }
+
+    var size: (width: Double, height: Double)? {
+      guard let window else { return nil }
+      return (Double(gtk_widget_get_width(window)), Double(gtk_widget_get_height(window)))
     }
 
     func setTitle(_ title: String) {
