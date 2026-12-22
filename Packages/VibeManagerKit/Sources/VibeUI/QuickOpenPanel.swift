@@ -15,6 +15,7 @@ struct QuickOpenPanel: View {
   static let width: CGFloat = 640
   static let rowHeight: CGFloat = 44
   static let visibleRows = 10
+  static let headerHeight: CGFloat = 24
 
   private var palette: QuickOpenModel { model.quickOpen }
 
@@ -75,8 +76,8 @@ struct QuickOpenPanel: View {
   // MARK: - Results
 
   @ViewBuilder private var content: some View {
-    let results = palette.results
-    if results.isEmpty {
+    let rows = palette.rows
+    if rows.isEmpty {
       if let answer = palette.answer, !answer.query.isEmpty {
         VStack(alignment: .leading, spacing: 4) {
           Text(
@@ -91,7 +92,7 @@ struct QuickOpenPanel: View {
       }
     } else {
       VStack(alignment: .leading, spacing: 0) {
-        if results.first?.rank == .recent {
+        if palette.results.first?.rank == .recent {
           Text(
             "Recent", bundle: .module, comment: "The header of the latest sessions in Open Quickly."
           )
@@ -104,17 +105,28 @@ struct QuickOpenPanel: View {
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(spacing: 0) {
-              ForEach(Array(results.enumerated()), id: \.element.id) { position, result in
-                row(result, position: position, count: results.count)
-                  .id(result.id)
+              ForEach(Array(rows.enumerated()), id: \.element.id) { position, row in
+                Group {
+                  switch row {
+                  case .session(let result):
+                    self.row(result, position: position, count: rows.count)
+                  case .tab(let tab):
+                    if position == palette.results.count { tabsHeader }
+                    tabRow(tab, position: position, count: rows.count)
+                  }
+                }
+                .id(row.id)
               }
             }
             .padding(6)
           }
-          .frame(height: CGFloat(min(results.count, Self.visibleRows)) * Self.rowHeight + 12)
+          .frame(
+            height: CGFloat(min(rows.count, Self.visibleRows)) * Self.rowHeight + 12
+              + (palette.answer?.tabs.isEmpty == false ? Self.headerHeight : 0)
+          )
           .onChange(of: palette.selectedIndex) { _, index in
-            guard results.indices.contains(index) else { return }
-            proxy.scrollTo(results[index].id)
+            guard rows.indices.contains(index) else { return }
+            proxy.scrollTo(rows[index].id)
           }
         }
       }
@@ -126,7 +138,7 @@ struct QuickOpenPanel: View {
       let isSelected = position == palette.selectedIndex
       let reason = QuickOpenPresentation.reason(result.reason)
       Button {
-        palette.select(result.sessionID)
+        palette.select(.session(result.sessionID))
         model.openQuickOpenSelection()
       } label: {
         HStack(spacing: 10) {
@@ -179,8 +191,59 @@ struct QuickOpenPanel: View {
     }
   }
 
+  private var tabsHeader: some View {
+    Text(
+      "Tabs", bundle: .module,
+      comment: "The header of the web view's tabs found by Open Quickly, under the sessions."
+    )
+    .font(.caption.weight(.semibold))
+    .foregroundStyle(.secondary)
+    .padding(.horizontal, 8)
+    .frame(maxWidth: .infinity, minHeight: Self.headerHeight, alignment: .leading)
+    .accessibilityAddTraits(.isHeader)
+  }
+
+  /// A tab of a session's web view (#810): its title, then its site and its session.
+  private func tabRow(_ tab: QuickOpenTab, position: Int, count: Int) -> some View {
+    let isSelected = position == palette.selectedIndex
+    return Button {
+      palette.select(.tab(tab.sessionID, tab.id))
+      model.openQuickOpenSelection()
+    } label: {
+      HStack(spacing: 10) {
+        Image(systemName: "globe")
+          .font(.system(size: 16))
+          .foregroundStyle(.secondary)
+          .frame(width: 26)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(QuickOpenPresentation.highlighted(tab.title, words: tab.highlights))
+            .lineLimit(1)
+            .truncationMode(.tail)
+          Text(verbatim: "\(tab.site) · \(sessionName(of: tab))")
+            .font(.caption)
+            .foregroundStyle(isSelected ? .primary : .secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+      }
+      .padding(.horizontal, 8)
+      .frame(height: Self.rowHeight)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .fill(isSelected ? Color.accentColor.opacity(0.22) : .clear)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(verbatim: spoken(tab, position: position, count: count)))
+    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    .accessibilityIdentifier("quick-open-tab-row")
+  }
+
   @ViewBuilder private var footer: some View {
-    let showsHelp = palette.text.isEmpty || (palette.answer != nil && palette.results.isEmpty)
+    let showsHelp = palette.text.isEmpty || (palette.answer != nil && palette.rows.isEmpty)
     if palette.indexing != nil || showsHelp {
       Divider()
       VStack(alignment: .leading, spacing: 4) {
@@ -222,17 +285,31 @@ struct QuickOpenPanel: View {
       isArchived: result.isArchived, position: position + 1, count: count)
   }
 
+  private func sessionName(of tab: QuickOpenTab) -> String {
+    model.sessions.first { $0.id == tab.sessionID }?.name ?? ""
+  }
+
+  private func spoken(_ tab: QuickOpenTab, position: Int, count: Int) -> String {
+    QuickOpenPresentation.spokenTab(
+      title: tab.title, site: tab.site, session: sessionName(of: tab), position: position + 1,
+      count: count)
+  }
+
   /// The arrows move through the list while the keyboard stays in the field, so VoiceOver is told
   /// the row reached: nothing else would say it.
   private func move(by offset: Int) {
     let before = palette.selectedIndex
     palette.moveSelection(by: offset)
-    guard palette.selectedIndex != before, let result = palette.selectedResult,
-      let session = model.sessions.first(where: { $0.id == result.sessionID })
-    else { return }
-    Announcer.announce(
-      spoken(
-        result, session: session, position: palette.selectedIndex, count: palette.results.count))
+    guard palette.selectedIndex != before, let row = palette.selectedRow else { return }
+    let count = palette.rows.count
+    switch row {
+    case .session(let result):
+      guard let session = model.sessions.first(where: { $0.id == result.sessionID }) else { return }
+      Announcer.announce(
+        spoken(result, session: session, position: palette.selectedIndex, count: count))
+    case .tab(let tab):
+      Announcer.announce(spoken(tab, position: palette.selectedIndex, count: count))
+    }
   }
 }
 

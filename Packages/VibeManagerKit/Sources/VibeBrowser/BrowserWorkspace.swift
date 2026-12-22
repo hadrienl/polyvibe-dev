@@ -69,6 +69,8 @@ public final class BrowserWorkspace {
 
   @ObservationIgnored private var browsers: [SessionID: SessionBrowser] = [:]
   @ObservationIgnored private var restoreTasks: [SessionID: Task<Void, Never>] = [:]
+  /// The tabs of sessions whose web view was not asked for since the launch, read once (#810).
+  @ObservationIgnored private var storedTabs: [SessionID: [BrowserTab]] = [:]
   @ObservationIgnored private var saveTasks: [SessionID: Task<Void, Never>] = [:]
   @ObservationIgnored private var logSaveTasks: [SessionID: Task<Void, Never>] = [:]
   @ObservationIgnored private var answers: [UUID: CheckedContinuation<AnswerOutcome, Never>] = [:]
@@ -219,6 +221,25 @@ public final class BrowserWorkspace {
     return browser
   }
 
+  /// The tabs of these sessions, for Open Quickly (#810). A session whose web view was not asked for
+  /// yet has them read from its document, once: no web view is made and no page is loaded.
+  public func openTabs(of ids: [SessionID]) async -> [SessionID: [BrowserTab]] {
+    var tabs: [SessionID: [BrowserTab]] = [:]
+    for id in ids {
+      if let browser = browsers[id], browser.isRestored {
+        storedTabs[id] = nil
+        tabs[id] = browser.allTabs.map(\.persisted)
+      } else if let stored = storedTabs[id] {
+        tabs[id] = stored
+      } else {
+        let stored = await stateStore.load(id).tabs
+        storedTabs[id] = stored
+        tabs[id] = stored
+      }
+    }
+    return tabs
+  }
+
   /// A tab of any session.
   func tabAnywhere(_ id: BrowserTabID) -> BrowserTabModel? {
     for browser in browsers.values {
@@ -269,6 +290,7 @@ public final class BrowserWorkspace {
   public func forget(_ id: SessionID) async {
     release(id)
     browsers[id] = nil
+    storedTabs[id] = nil
     saveTasks[id]?.cancel()
     logSaveTasks[id]?.cancel()
     await stateStore.remove(id)

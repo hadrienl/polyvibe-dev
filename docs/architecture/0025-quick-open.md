@@ -74,6 +74,19 @@ activity. An archived session that matches exactly therefore comes before a curr
 matches in its summary. With nothing typed, the palette lists the eight sessions last worked in,
 the one on screen left out. 50 results at most.
 
+### The web view's tabs, under the sessions
+
+The open tabs of every current session are searched too (#810), by title and address, every word
+typed being somewhere in the two. They are a list of their own, after the sessions and eight at
+most: a number or a word common in addresses never buries a session. A title that answers comes
+before an address that does, then the session last worked in. An archived session's tabs are left
+out, as are new tabs and simulators.
+
+They are read when the palette opens: from memory for a session whose web view was asked for since
+the launch, from its document otherwise, once. The sessions do not wait for them, no page is loaded,
+and a keystroke still never reads the disk. Return brings the session, its web view and the tab in
+front, with the keyboard in the page. What a page contains is not searched (#811).
+
 ### An overlay of the window, a field of AppKit
 
 The palette is an overlay of `RootView`, not a sheet: the window shows one sheet at a time, a sheet

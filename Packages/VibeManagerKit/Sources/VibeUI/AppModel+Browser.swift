@@ -92,6 +92,22 @@ extension AppModel {
     layout.setShowsBrowserWhenAlternating(true)
   }
 
+  /// A tab chosen in Open Quickly (#810): its session comes on screen, its web view with it, the tab
+  /// in front and the keyboard in its page — the only one that loads.
+  func goToTab(_ tabID: BrowserTabID, in id: SessionID) {
+    guard let workspace = browser, showSession(id) else { return }
+    Task {
+      let browser = await workspace.restoredBrowser(for: id)
+      // Another session chosen meanwhile stays, and a tab closed meanwhile opens nothing.
+      guard selectedSessionID == id, browser.tab(tabID) != nil else { return }
+      browser.activate(tabID)
+      // A page put on screen by a view just made takes the keyboard from here, one already there
+      // from the request.
+      workspace.pageLeftWithKeyboard = true
+      focusWebView()
+    }
+  }
+
   /// Focus Web View, ⌥⌘4: the page takes the keyboard.
   public func focusWebView() {
     showWebView()

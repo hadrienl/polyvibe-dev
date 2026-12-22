@@ -4,6 +4,24 @@ import Observation
 import VibeApplication
 import VibeDomain
 
+/// A row of the palette: a session, or a tab of one's web view (#810).
+public enum QuickOpenRow: Hashable, Identifiable, Sendable {
+  case session(QuickOpenResult)
+  case tab(QuickOpenTab)
+
+  public enum ID: Hashable, Sendable {
+    case session(SessionID)
+    case tab(SessionID, BrowserTabID)
+  }
+
+  public var id: ID {
+    switch self {
+    case .session(let result): .session(result.sessionID)
+    case .tab(let tab): .tab(tab.sessionID, tab.id)
+    }
+  }
+}
+
 /// Open Quickly, ⌘P (#37): what is typed, what it found, which row is selected.
 ///
 /// The search runs on the index's actor, never on the main thread. Each keystroke cancels the one
@@ -24,6 +42,7 @@ public final class QuickOpenModel {
   @ObservationIgnored let index: SessionSearchIndex
   @ObservationIgnored private var search: Task<Void, Never>?
   @ObservationIgnored private var announcement: Task<Void, Never>?
+  @ObservationIgnored private var tabsLoading: Task<Void, Never>?
   @ObservationIgnored private var loading: Task<Void, Never>?
   /// The last change handed to the index. Each one waits for the one before it: an older list
   /// arriving after a newer one would bring back a session just archived or deleted.
@@ -38,6 +57,8 @@ public final class QuickOpenModel {
   @ObservationIgnored private var confirmsWhenAnswered = false
   /// Brings a session chosen on screen.
   @ObservationIgnored var opened: ((QuickOpenResult) -> Void)?
+  /// Brings a tab chosen on screen, in its session.
+  @ObservationIgnored var openedTab: ((QuickOpenTab) -> Void)?
   /// How long the palette waits for the typing to pause before saying the count to VoiceOver.
   @ObservationIgnored var announcementDelay: Duration = .milliseconds(500)
 
@@ -47,6 +68,17 @@ public final class QuickOpenModel {
 
   public var results: [QuickOpenResult] { answer?.results ?? [] }
 
+  /// The sessions, then the tabs: what the arrows walk.
+  public var rows: [QuickOpenRow] {
+    results.map(QuickOpenRow.session) + (answer?.tabs ?? []).map(QuickOpenRow.tab)
+  }
+
+  public var selectedRow: QuickOpenRow? {
+    let rows = rows
+    return rows.indices.contains(selectedIndex) ? rows[selectedIndex] : nil
+  }
+
+  /// The session selected, when the row is one.
   public var selectedResult: QuickOpenResult? {
     results.indices.contains(selectedIndex) ? results[selectedIndex] : nil
   }
@@ -91,7 +123,13 @@ public final class QuickOpenModel {
   // MARK: - Opening and closing
 
   /// Opens the palette, on the recent sessions, or selects its text when it is already open.
-  func present(excluding selected: SessionID?, notes: [SessionID: String]) {
+  ///
+  /// `tabs` gives every session's open tabs. The sessions do not wait for them: the first time,
+  /// some are read from the disk, and what was typed meanwhile is searched again.
+  func present(
+    excluding selected: SessionID?, notes: [SessionID: String],
+    tabs: (@MainActor () async -> [SessionID: [BrowserTab]])? = nil
+  ) {
     guard !isPresented else {
       selectAllRequest += 1
       return
@@ -109,6 +147,15 @@ public final class QuickOpenModel {
     search = Task { [weak self] in
       await index.update(notes: notes)
       await self?.run("")
+    }
+    tabsLoading?.cancel()
+    guard let tabs else { return }
+    tabsLoading = Task { [weak self] in
+      let open = await tabs()
+      guard !Task.isCancelled else { return }
+      await index.update(tabs: open)
+      guard let self, self.isPresented, !self.text.isEmpty else { return }
+      self.refresh()
     }
   }
 
@@ -157,10 +204,10 @@ public final class QuickOpenModel {
     let answer = await index.search(typed, excluding: excluded)
     guard !Task.isCancelled, isPresented, typed == text else { return }
     // The same text searched again — the journals finished loading — keeps the row the user was on.
-    let kept = typed == answeredText ? selectedResult?.sessionID : nil
+    let kept = typed == answeredText ? selectedRow?.id : nil
     self.answer = answer
     answeredText = typed
-    selectedIndex = kept.flatMap { id in answer.results.firstIndex { $0.sessionID == id } } ?? 0
+    selectedIndex = kept.flatMap { id in rows.firstIndex { $0.id == id } } ?? 0
     if confirmsWhenAnswered {
       confirmsWhenAnswered = false
       confirm()
@@ -170,19 +217,20 @@ public final class QuickOpenModel {
   }
 
   func moveSelection(by offset: Int) {
-    guard !results.isEmpty else { return }
-    let target = min(max(selectedIndex + offset, 0), results.count - 1)
+    let count = rows.count
+    guard count > 0 else { return }
+    let target = min(max(selectedIndex + offset, 0), count - 1)
     guard target != selectedIndex else { return }
     selectedIndex = target
     announcement?.cancel()
   }
 
-  func select(_ id: SessionID) {
-    guard let position = results.firstIndex(where: { $0.sessionID == id }) else { return }
+  func select(_ id: QuickOpenRow.ID) {
+    guard let position = rows.firstIndex(where: { $0.id == id }) else { return }
     selectedIndex = position
   }
 
-  /// Return: the selected session is brought on screen, and the palette closes. Pressed before
+  /// Return: the selected session, or tab, is brought on screen, and the palette closes. Pressed before
   /// the answer to what was typed arrived — a URL pasted and Return at once — it waits for it: the
   /// rows on screen answer an older text.
   func confirm() {
@@ -190,17 +238,24 @@ public final class QuickOpenModel {
       confirmsWhenAnswered = true
       return
     }
-    guard let result = selectedResult else { return }
-    // An archived session is in no list of the sidebar: the keyboard goes back where it was.
-    dismiss(restoringFocus: result.isArchived)
-    opened?(result)
+    switch selectedRow {
+    case .session(let result):
+      // An archived session is in no list of the sidebar: the keyboard goes back where it was.
+      dismiss(restoringFocus: result.isArchived)
+      opened?(result)
+    case .tab(let tab):
+      dismiss(restoringFocus: false)
+      openedTab?(tab)
+    case nil:
+      break
+    }
   }
 
   /// The count, said once the typing pauses: never at each keystroke.
   private func scheduleAnnouncement() {
     announcement?.cancel()
     guard !text.isEmpty else { return }
-    let count = results.count
+    let count = rows.count
     let delay = announcementDelay
     announcement = Task { [weak self] in
       try? await Task.sleep(for: delay)
