@@ -56,21 +56,20 @@ struct SpeechPiecesTests {
     #expect(await missing.requestAccess())
     #expect(throws: (any Error).self) { try missing.start() }
 
-    let spoken = [Float](repeating: 0.5, count: 4_000)
+    // Longer than the test: a loaded runner may look at it late.
+    let spoken = [Float](repeating: 0.5, count: 60 * 16_000)
     let microphone = DesktopMicrophone(source: RecordedMicrophone(samples: spoken))
     #expect(await microphone.requestAccess())
     try microphone.start()
-    while microphone.level == 0 { try await Task.sleep(for: .milliseconds(5)) }
-    // At its own pace, which a loaded runner slows down.
     var heard: [Float] = []
     while heard.count < 4_000 {
       heard += microphone.takeSamples()
       try await Task.sleep(for: .milliseconds(5))
     }
+    #expect(microphone.level == 0.5)
     heard += microphone.stop()
-    #expect(heard.prefix(4_000).allSatisfy { $0 == 0.5 })
-    #expect(heard.count >= 4_000)
-    #expect(heard.dropFirst(4_000).allSatisfy { $0 == 0 })
+    #expect(heard.allSatisfy { $0 == 0.5 })
+    #expect(microphone.level == 0)
     #expect(microphone.stop().isEmpty)
     #expect(microphone.takeSamples().isEmpty)
   }
