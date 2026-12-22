@@ -32,7 +32,7 @@ final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable
   private let handle: FileHandle
   private let progress: @Sendable (Double) -> Void
   private let lock = NSLock()
-  private var hash = SHA256()
+  private var digest = SHA256()
   private var received: Int64 = 0
   private var told = 0.0
   private var failure: (any Error)?
@@ -133,7 +133,7 @@ final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable
       } catch {
         return .failure(error)
       }
-      hash.update(data: data)
+      digest.update(data: data)
       let fraction = min(Double(received) / Double(file.size), 0.999)
       // Each step is drawn: a hundred of them, not one for each packet.
       guard fraction - told >= 0.01 else { return .success(nil) }
@@ -152,8 +152,8 @@ final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable
     if let error { return finish(throwing: error) }
     let failure: Failure? = lock.withLock {
       guard received == file.size else { return .truncated }
-      let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-      return digest == file.sha256 ? nil : .corrupted
+      let sum = digest.finalize().map { String(format: "%02x", $0) }.joined()
+      return sum == file.sha256 ? nil : .corrupted
     }
     finish(throwing: failure)
   }

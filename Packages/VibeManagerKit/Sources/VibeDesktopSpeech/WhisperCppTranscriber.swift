@@ -91,7 +91,7 @@ public final class WhisperCppTranscriber: SpeechTranscribing, @unchecked Sendabl
   }
 
   public func prepare(_ variant: DictationModelVariant) async throws {
-    _ = try await onQueue { try self.whisper(variant) }
+    try await onQueue { _ = try self.whisper(variant) }
   }
 
   public func transcribe(
