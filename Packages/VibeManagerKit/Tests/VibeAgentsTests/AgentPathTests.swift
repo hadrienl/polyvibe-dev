@@ -99,13 +99,14 @@ struct AgentPathTests {
       let environment = AgentEnvironmentPolicy.environment(
         base: [
           "Path": #"C:\Windows;C:\npm"#, "SystemRoot": #"C:\Windows"#, "APPDATA": #"C:\a"#,
-          "SECRET_TOKEN": "x",
+          "PSMODULEPATH": #"C:\m"#, "SECRET_TOKEN": "x",
         ],
         overrides: ["PATH": #"C:\only"#])
       #expect(environment["PATH"] == #"C:\only"#)
       #expect(environment["Path"] == nil)
       #expect(environment["SystemRoot"] == #"C:\Windows"#)
       #expect(environment["APPDATA"] == #"C:\a"#)
+      #expect(environment["PSMODULEPATH"] == #"C:\m"#)
       #expect(environment["SECRET_TOKEN"] == nil)
     }
   #endif
