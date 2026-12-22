@@ -1,6 +1,6 @@
 # What the sidebar and the shell added (#493, #494), in the real window, on the sessions a Mac
 # wrote: a stopped session's composer, the question before quitting, a session's icon and theme, the
-# automatic archive's page (`ParityProof`). Each step is checked from the report and screenshotted;
+# automatic archive's page, a question of the settings left without an answer (`ParityProof`). Each step is checked from the report and screenshotted;
 # the application then quits by its menu's command.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
@@ -29,13 +29,14 @@ try {
   $process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
   # Read before it ends: without the handle its exit code is lost.
   $null = $process.Handle
-  foreach ($step in @('stopped', 'question', 'cancelled', 'icon', 'theme', 'archive')) {
+  foreach ($step in @('stopped', 'question', 'cancelled', 'icon', 'theme', 'archive', 'confirm', 'kept')) {
     $deadline = (Get-Date).AddSeconds($(if ($step -eq 'stopped') { 240 } else { 30 }))
     $matched = $false
     $report = $null
     while ((Get-Date) -lt $deadline) {
       if ($process.HasExited) {
         Get-Content (Join-Path $Output 'app.err.log') -Tail 40
+        "Last report: $($report | ConvertTo-Json -Compress)"
         throw "The application ended at $step, exit code $($process.ExitCode)"
       }
       try {
@@ -44,7 +45,8 @@ try {
         $answer = if ($step -in @('stopped', 'question')) { -1 } else { 2 }
         $matched = $report.step -eq $step -and $report.shown -and $report.placeholder -and -not $report.editable -and
           $report.question -eq ($step -eq 'question') -and $report.answer -eq $answer -and
-          (@($report.stages) -join ',') -eq $stages
+          (@($report.stages) -join ',') -eq $stages -and $report.settingsQuestion -eq ($step -eq 'confirm') -and
+          $report.settingsAnswer -eq $(if ($step -eq 'kept') { 1 } else { -1 })
         if ($matched -and $step -eq 'archive') {
           $matched = $report.page -eq 'archiveRules' -and
             (@($report.sections) -join ',') -eq 'head,rules,protections'

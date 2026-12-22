@@ -90,6 +90,25 @@ struct DesktopSettingsTests {
     }
   }
 
+  @Test("A settings button that cannot be undone asks, and cancels when left unanswered")
+  func confirmation() throws {
+    var performed = false
+    let plain = SettingsButton(id: "plain", title: .verbatim("Plain"), perform: {})
+    #expect(WindowQuestion.confirming(plain) == nil)
+    let button = SettingsButton(
+      id: "clear", title: .verbatim("Clear…"),
+      confirmation: SettingsConfirmation(
+        title: .verbatim("Clear?"), message: .verbatim("It is lost."), confirm: .verbatim("Clear")),
+      perform: { performed = true })
+    let question = try #require(WindowQuestion.confirming(button))
+    #expect(question.title == "Clear?")
+    #expect(question.message == "It is lost.")
+    #expect(question.answers == ["Clear", SettingsForm.cancelTitle.string])
+    #expect(question.cancelAnswer == 1)
+    #expect(question.defaultAnswer == 1)
+    #expect(!performed)
+  }
+
   @Test(
     "Each setting changed reads back at once, and again after a relaunch",
     .timeLimit(.minutes(2)))

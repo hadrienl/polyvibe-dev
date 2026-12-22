@@ -44,6 +44,15 @@ extension WindowQuestion {
     QuestionWording.quitting(
       hosted: hosted, inProcess: inProcess, hasSideTerminals: hasSideTerminals)
   }
+
+  /// Before a button of the settings does what cannot be undone; nil when it asks nothing.
+  public static func confirming(_ button: SettingsButton) -> WindowQuestion? {
+    guard let confirmation = button.confirmation else { return nil }
+    return WindowQuestion(
+      id: "settings-\(button.id)", title: confirmation.title.string,
+      message: confirmation.message.string,
+      answers: [confirmation.confirm.string, SettingsForm.cancelTitle.string])
+  }
 }
 
 /// Every question the Mac's window asks before a session's agent is stopped, moved or started, and

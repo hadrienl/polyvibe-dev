@@ -1812,8 +1812,11 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   They are native dialogs, not SwiftCrossUI's alerts, which have no message and no box: a
   `ContentDialog`; a modal `GtkMessageDialog` in C (`question.c`), `GtkAlertDialog` having no
   room for "Don't ask again". Return is Cancel, except for the quit, whose Mac default is Keep
-  Running. SwiftCrossUI's own alerts are still a `ContentDialog` on Windows: a question asked while
-  one is open waits for it, tried again every 200 ms.
+  Running. On Windows, a question asked while another dialog is open waits for it, tried again
+  every 200 ms. The settings' "cannot be undone" questions (`SettingsQuestion`) use the same
+  dialogs, over their own window. SwiftCrossUI's `alert` is not to be used with fewer than three
+  buttons: left by Escape on Windows, it answers for the third and ends the application; on Linux
+  Escape closes it unanswered and it never opens again.
 - **Checked on real machines:** `Scripts/ci/shell-windows.ps1` and `Scripts/ci/shell-linux.sh`, in
   `interface-proof.yml`, launch the packaged executable twice on a copy of the session file a Mac
   wrote (#488): the sessions are shown, the window is moved and resized (`MoveWindow`; sway's

@@ -10,7 +10,14 @@
   final class GtkQuestionDialog {
     private final class Answered {
       let answer: @MainActor (Int, Bool) -> Void
-      init(_ answer: @escaping @MainActor (Int, Bool) -> Void) { self.answer = answer }
+      /// The dialog no longer exists, answered or destroyed with its window.
+      let gone: @MainActor () -> Void
+      init(
+        _ answer: @escaping @MainActor (Int, Bool) -> Void, gone: @escaping @MainActor () -> Void
+      ) {
+        self.answer = answer
+        self.gone = gone
+      }
     }
 
     private let question: WindowQuestion
@@ -25,10 +32,11 @@
     var isOpen: Bool { dialog != nil }
 
     func open(over window: NativeWindow) {
-      let box = Answered { [weak self, answered] answer, dontAskAgain in
-        self?.dialog = nil
-        answered(answer, dontAskAgain)
-      }
+      let box = Answered(
+        { [weak self, answered] answer, dontAskAgain in
+          self?.dialog = nil
+          answered(answer, dontAskAgain)
+        }, gone: { [weak self] in self?.dialog = nil })
       gtk_window_present(
         UnsafeMutableRawPointer(window.widgetPointer).assumingMemoryBound(to: GtkWindow.self))
       let titles = question.answers.map { strdup($0) }
@@ -47,7 +55,9 @@
             MainActor.assumeIsolated { answered.answer(Int(answer), checked != 0) }
           }, Unmanaged.passRetained(box).toOpaque(),
           { context in
-            if let context { Unmanaged<Answered>.fromOpaque(context).release() }
+            guard let context else { return }
+            let answered = Unmanaged<Answered>.fromOpaque(context).takeRetainedValue()
+            MainActor.assumeIsolated { answered.gone() }
           })
       }
     }

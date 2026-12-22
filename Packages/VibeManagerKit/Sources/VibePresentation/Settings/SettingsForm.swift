@@ -34,6 +34,12 @@ public struct SettingsConfirmation: Equatable, Sendable {
   public let message: SettingsText
   /// The button that acts; the other one cancels.
   public let confirm: SettingsText
+
+  public init(title: SettingsText, message: SettingsText, confirm: SettingsText) {
+    self.title = title
+    self.message = message
+    self.confirm = confirm
+  }
 }
 
 /// A button of a row: Remove, Detect Again, Restore Defaults.

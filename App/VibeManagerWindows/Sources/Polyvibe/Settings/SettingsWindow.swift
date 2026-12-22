@@ -73,7 +73,10 @@
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
-      .inspectWindow { NativeHooks.decorate(window: $0) }
+      .inspectWindow {
+        NativeHooks.decorate(window: $0)
+        SettingsQuestion.attach($0)
+      }
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
       .onChange(of: snapshot.value.page, initial: true) {
@@ -84,7 +87,10 @@
         }
         Task { await rules.opened() }
       }
-      .onDisappear { [shell] in shell.environment.archiveRules.closed() }
+      .onDisappear { [shell] in
+        SettingsQuestion.closed()
+        shell.environment.archiveRules.closed()
+      }
     }
 
     private func report() {
@@ -115,8 +121,6 @@
   private struct SettingsRowView: View {
     let row: SettingsRow
     @State private var entered = ""
-    @State private var confirming = false
-    @State private var pending: SettingsButton?
 
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
@@ -127,31 +131,13 @@
         if !row.buttons.isEmpty {
           HStack {
             ForEach(row.buttons) { button in
-              Button(button.title.string) {
-                if button.confirmation != nil {
-                  pending = button
-                  confirming = true
-                } else {
-                  button.perform()
-                }
-              }
-              .disabled(!button.isEnabled)
+              Button(button.title.string) { SettingsQuestion.press(button) }
+                .disabled(!button.isEnabled)
             }
           }
         }
       }
       .disabled(!row.isEnabled)
-      .alert(
-        [pending?.confirmation?.title.string, pending?.confirmation?.message.string]
-          .compactMap { $0 }.joined(separator: "\n\n"),
-        isPresented: $confirming
-      ) {
-        Button(SettingsForm.cancelTitle.string) { pending = nil }
-        Button(pending?.confirmation?.confirm.string ?? "") {
-          pending?.perform()
-          pending = nil
-        }
-      }
     }
 
     @ViewBuilder private var control: some View {

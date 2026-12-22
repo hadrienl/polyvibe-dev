@@ -6,8 +6,8 @@
   /// Opt-in run of what the sidebar and the shell added (#493, #494) for the interface proof, when
   /// `POLYVIBE_PARITY_REPORT` names a file: the composer of a stopped session, the question before
   /// quitting, a session's icon and its theme over its conversation, the automatic archive's page,
-  /// then the File menu's Quit. Each is held a few seconds for a screenshot, and what was on screen
-  /// written at each step.
+  /// a question of the settings left without an answer, then the File menu's Quit. Each is held a
+  /// few seconds for a screenshot, and what was on screen written at each step.
   @MainActor
   enum ParityProof {
     static func run(on shell: Shell) {
@@ -46,6 +46,21 @@
             shell.sidebar.perform(.archiveRules, on: [])
           }
         ),
+        (
+          "confirm",
+          {
+            model.settingsPage = .privacy
+            // Once the window has read its new page.
+            NativeHooks.afterDelay(seconds: 0.5) {
+              let buttons = shell.settings.value.sections.flatMap(\.rows).flatMap(\.buttons)
+              if let clear = buttons.first(where: { $0.id == "clear-usage" }) {
+                SettingsQuestion.press(clear)
+              }
+            }
+          }
+        ),
+        // Left as Escape leaves it: the application must still be there.
+        ("kept", { SettingsQuestion.cancelForProof() }),
       ]
       var step = 0
       NativeHooks.every(milliseconds: 4_000) {
@@ -64,6 +79,8 @@
               "shown": ComposerInput.showsPlaceholderForProof,
               "editable": composer?.editable ?? true,
               "question": shell.dialogs?.isOpen ?? false, "answer": answer ?? -1,
+              "settingsQuestion": SettingsQuestion.isOpen,
+              "settingsAnswer": SettingsQuestion.answerForProof ?? -1,
               "stages": shell.stages.value.map(\.id), "page": "\(shell.settings.value.page)",
               "sections": shell.settings.value.sections.map(\.id),
             ], to: path)

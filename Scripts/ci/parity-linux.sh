@@ -1,7 +1,7 @@
 #!/bin/bash
 # What the sidebar and the shell added (#493, #494), in the real window under Xvfb, on the sessions
 # a Mac wrote: a stopped session's composer, the question before quitting, a session's icon and
-# theme, the automatic archive's page (`ParityProof`). Each step is checked from the report and
+# theme, the automatic archive's page, a question of the settings left by Escape (`ParityProof`). Each step is checked from the report and
 # screenshotted; the application then quits by its menu's command.
 #
 # Usage: parity-linux.sh <Polyvibe executable> <output folder>
@@ -30,7 +30,7 @@ display=$!
 sleep 2
 "$executable" >"$output/app.log" 2>&1 &
 app=$!
-for step in stopped question cancelled icon theme archive; do
+for step in stopped question cancelled icon theme archive confirm kept; do
   matched=0
   for _ in $(seq 1 300); do
     if /usr/bin/python3 - "$POLYVIBE_PARITY_REPORT" "$step" <<'PY' 2>"$output/check.log"
@@ -41,12 +41,14 @@ assert report['shown'] and report['placeholder'] and not report['editable'], rep
 assert report['question'] == (step == 'question'), report
 assert report['answer'] == (-1 if step in ('stopped', 'question') else 2), report
 assert report['stages'] == {'icon': ['appearance'], 'theme': ['theme']}.get(step, []), report
+assert report['settingsQuestion'] == (step == 'confirm'), report
+assert report['settingsAnswer'] == (1 if step == 'kept' else -1), report
 if step == 'archive':
     assert report['page'] == 'archiveRules', report
     assert report['sections'] == ['head', 'rules', 'protections'], report
 PY
     then matched=1; break; fi
-    kill -0 "$app" || { cat "$output/app.log"; echo "The application ended at $step"; exit 1; }
+    kill -0 "$app" || { cat "$output/check.log"; cat "$output/app.log"; echo "The application ended at $step"; exit 1; }
     sleep 0.1
   done
   import -window root "$output/parity-$step.png"
