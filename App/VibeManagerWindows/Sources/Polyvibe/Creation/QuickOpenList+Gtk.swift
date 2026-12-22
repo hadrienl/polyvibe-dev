@@ -18,7 +18,7 @@
       var line: QuickOpenForm.Row?
     }
 
-    let widget: WidgetPointer = gtk_scrolled_window_new()
+    nonisolated(unsafe) let widget: WidgetPointer = gtk_scrolled_window_new()
     private(set) var shown: QuickOpenForm?
     private let position = QuickOpenList.label("caption", "dim-label")
     private let header = QuickOpenList.label("caption", "dim-label")
