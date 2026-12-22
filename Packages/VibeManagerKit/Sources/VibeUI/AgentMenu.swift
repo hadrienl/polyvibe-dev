@@ -2,71 +2,6 @@ import AppKit
 import VibeApplication
 import VibeDomain
 
-/// What the agent's menu shows (#575), in words and symbols: what `AgentMenu` draws, and what a
-/// test reads without opening anything.
-struct AgentMenuContent: Equatable {
-  /// The agent the session runs: its logo, “Claude Code · Opus 5.5”, and its state.
-  struct Current: Equatable {
-    let title: String
-    let state: String
-    let symbolName: String
-  }
-
-  /// One agent of “Switch To”: its logo, its name, and its models.
-  struct Section: Equatable {
-    let name: String
-    let symbolName: String
-    let choices: [Choice]
-  }
-
-  struct Choice: Equatable {
-    let title: String
-    let isCurrent: Bool
-    let target: AgentTarget
-  }
-
-  let current: Current
-  /// Newest first; empty when the session never switched.
-  let history: [AgentHistoryPresentation.Entry]
-  let canSwitch: Bool
-  let sections: [Section]
-
-  /// The logo of an agent this build does not know.
-  static let unknownAgentSymbol = "cpu"
-
-  @MainActor
-  init(
-    session: WorkSession, names: AgentLabels, choices: AgentSwitchChoices?, state: String,
-    canSwitch: Bool
-  ) {
-    let history = AgentHistoryPresentation(session: session, names: names)
-    current = Current(
-      title: session.agent.map { names.label($0) }
-        ?? String(localized: "No agent recorded", bundle: .module),
-      state: Self.withoutFinalStop(state),
-      symbolName: session.agent.flatMap { choices?.agent($0.providerID)?.descriptor.symbolName }
-        ?? Self.unknownAgentSymbol)
-    self.history = history.hasChanges ? history.entries : []
-    self.canSwitch = canSwitch
-    sections = (choices?.offered ?? []).map { agent in
-      Section(
-        name: agent.name, symbolName: agent.descriptor.symbolName,
-        choices: (choices?.choices(for: agent, current: session.agent) ?? []).map { choice in
-          Choice(
-            title: choice.modelName
-              ?? String(localized: "Default model of the agent", bundle: .module),
-            isCurrent: choice.isCurrent, target: choice.target)
-        })
-    }
-  }
-
-  /// “Ready to resume”: a subtitle is no sentence, and ends without a stop. An ellipsis is kept.
-  static func withoutFinalStop(_ text: String) -> String {
-    guard text.hasSuffix("."), !text.hasSuffix("..") else { return text }
-    return String(text.dropLast())
-  }
-}
-
 /// The agent's menu, as AppKit draws it (#575): a real `NSMenu`, so that its submenus open where
 /// macOS opens them, with what a SwiftUI menu cannot give an item — a title in bold, an image on
 /// a section's header, a line read in full rather than greyed out.
@@ -177,7 +112,8 @@ enum AgentMenu {
   static func logo(_ symbolName: String) -> NSImage? {
     let image =
       NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
-      ?? NSImage(systemSymbolName: AgentMenuContent.unknownAgentSymbol, accessibilityDescription: nil)
+      ?? NSImage(
+        systemSymbolName: AgentMenuContent.unknownAgentSymbol, accessibilityDescription: nil)
     let sized = image?.withSymbolConfiguration(
       NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .regular))
     sized?.isTemplate = true

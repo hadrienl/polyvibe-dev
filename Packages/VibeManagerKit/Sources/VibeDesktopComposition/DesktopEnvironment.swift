@@ -69,6 +69,9 @@ public final class DesktopEnvironment {
 
   public init(
     configuration: Configuration = Configuration(), hooks: DesktopHooks = DesktopHooks(),
+    imageCodec: (any ImageCodec)? = nil, registerFont: (@Sendable (URL) -> Bool)? = nil,
+    hasFont: @escaping @Sendable (String) -> Bool = { _ in false },
+    projectIcons: any ProjectIconFinding = NoProjectIcons(),
     makeWebEngine: (@MainActor (URL) throws -> any BrowserEngine)? = nil
   ) {
     let data = Self.dataLocation(
@@ -223,6 +226,17 @@ public final class DesktopEnvironment {
         repository: repository))
     // The transcripts, read to be shown and never kept (#38). Their themes and the bookmarks'
     // measure come with the conversation's view (#495).
+    let themeDirectory = dataFolder.appendingPathComponent("Themes", isDirectory: true)
+    let fonts = registerFont.map {
+      GoogleThemeFonts(
+        directory: themeDirectory.appendingPathComponent("Fonts"),
+        diagnostics: diagnostics, hasFont: hasFont, register: $0)
+    }
+    let images = imageCodec.map {
+      FileThemeImageStore(
+        directory: themeDirectory.appendingPathComponent("Images"),
+        diagnostics: diagnostics, codec: $0)
+    }
     let conversations = ConversationWorkspace(
       follow: FollowConversation(
         agents: registry, tail: FileTranscriptTail(diagnostics: diagnostics.log),
@@ -231,11 +245,28 @@ public final class DesktopEnvironment {
       store: UserDefaultsConversationAppearanceStore(suiteName: data.defaultsSuite),
       agents: registry,
       themes: ConversationThemesModel(
-        diagnostics: diagnostics, isFontInstalled: { _ in false }, fontsDidChange: {},
+        library: FileConversationThemeLibrary(
+          directory: themeDirectory, diagnostics: diagnostics, fonts: fonts, images: images),
+        generators: AgentThemeGenerators(agents: registry), fonts: fonts, images: images,
+        pictureAgents: AgentAvatarGenerators(agents: registry),
+        diagnostics: diagnostics, isFontInstalled: { hasFont($0) }, fontsDidChange: {},
         announce: { Announcer.announce($0) }),
       commands: AgentCommandCatalog(diagnostics: diagnostics.log),
       bookmarks: FileConversationBookmarkStore(directory: data.bookmarks),
-      makeModel: { ConversationModel(sessionID: $0, measureUnits: { _ in [] }) },
+      makeModel: { id in
+        let model = ConversationModel(sessionID: id, measureUnits: { _ in [] })
+        let defaults = UserDefaults(suiteName: data.defaultsSuite) ?? .standard
+        let key = "composer.draft.\(id)"
+        model.draft = defaults.string(forKey: key) ?? ""
+        model.draftChanged = { text in
+          if text.isEmpty {
+            defaults.removeObject(forKey: key)
+          } else {
+            defaults.set(text, forKey: key)
+          }
+        }
+        return model
+      },
       releaseSaid: { MarkdownCache.shared.removeAll() })
     launcher.commandTyped = { [weak conversations] id, command in
       conversations?.commandTyped(command, in: id)
@@ -244,8 +275,8 @@ public final class DesktopEnvironment {
     // The web view (#506): the Mac's tabs, over the engine the window makes for this system.
     let web = makeWebEngine.map { make in
       Self.webView(
-        dataFolder: dataFolder, defaultsSuite: data.defaultsSuite, openURL: hooks.openURL,
-        make: make)
+        dataFolder: dataFolder, defaultsSuite: data.defaultsSuite,
+        launchAddress: hooks.launchAddress, make: make)
     }
     if ExternalOpening.opener == nil {
       ExternalOpening.opener = HookOpener(openURL: hooks.openURL)
@@ -301,6 +332,7 @@ public final class DesktopEnvironment {
       archiveDiagnostics: { files, date in ZipArchiveWriter.archive(files, at: date) },
       journal: journal,
       folderLabels: FileFolderLabelStore(url: data.folders),
+      projectIcons: projectIcons,
       iconStore: FileSessionIconStore(directory: data.icons),
       dropStore: FileSessionDropStore(directory: data.drops),
       appearancePalette: UserDefaultsSessionAppearancePaletteStore(suiteName: data.defaultsSuite),
@@ -333,7 +365,8 @@ public final class DesktopEnvironment {
   }
 
   private static func webView(
-    dataFolder: URL, defaultsSuite: String?, openURL: @escaping @MainActor (URL) -> Void,
+    dataFolder: URL, defaultsSuite: String?,
+    launchAddress: @escaping @MainActor (URL) -> Void,
     make: @escaping @MainActor (URL) throws -> any BrowserEngine
   ) -> (workspace: BrowserWorkspace, engine: DesktopBrowserEngine) {
     let store = FileBrowserStore(
@@ -346,7 +379,7 @@ public final class DesktopEnvironment {
       preferences: DesktopBrowserPreferences(UserDefaultsBrowserSettings(suiteName: defaultsSuite)),
       engine: engine)
     // Opens outside: an application's address the user allowed in the question just answered.
-    workspace.openApplicationAddress = { openURL($0) }
+    workspace.openApplicationAddress = { launchAddress($0) }
     return (workspace, engine)
   }
 
@@ -370,6 +403,8 @@ public final class DesktopEnvironment {
         "route": .token(keepingAgentsRunning ? "keepRunning" : "stopAll"),
         "hosted": .count(hostedRunningCount), "inProcess": .count(launcher.inProcessRunningCount),
       ])
+    // What was typed in the notes first: the window asks about what could not be written (#498).
+    _ = await appModel.notes.flushAll(deadline: .seconds(2))
     appModel.archiveRules?.stop()
     await appModel.layout.flush()
     await appModel.stopWatching()

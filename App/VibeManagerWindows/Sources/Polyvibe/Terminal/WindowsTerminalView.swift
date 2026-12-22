@@ -1169,7 +1169,7 @@
 
     private static let unicodeText = UINT(13)  // CF_UNICODETEXT
 
-    private static func setClipboard(_ text: String) {
+    static func setClipboard(_ text: String) {
       // An owner, without which EmptyClipboard leaves SetClipboardData to fail.
       guard OpenClipboard(GetActiveWindow()) else { return }
       defer { CloseClipboard() }

@@ -18,6 +18,7 @@ struct DesktopWebPanelTests {
     var folder: URL?
     var copied: [String] = []
     var opened: [URL] = []
+    var launched: [URL] = []
 
     init(missing: DesktopWebViewMissing? = nil) { self.missing = missing }
   }
@@ -94,6 +95,25 @@ struct DesktopWebPanelTests {
       panel.answer(question.id, allowing: true)
       #expect(await decision.value == .grant)
       #expect(panel.content.question == nil)
+    }
+  }
+
+  @Test("Another application's address leaves once allowed, by a way the web's links do not take")
+  func applicationAddress() async throws {
+    let computer = Computer()
+    try await withPanel(computer) { panel, session in
+      let tab = panel.workspace.open(
+        try #require(URL(string: "https://example.com/")), in: session, openedBy: .user)
+      let address = try #require(URL(string: "slack://channel"))
+      let opening = Task { await tab.openApplication(address, .externalApplication(address)) }
+      for _ in 0..<200 where panel.content.question == nil {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(computer.launched.isEmpty)
+      panel.answer(try #require(panel.content.question).id, allowing: true)
+      await opening.value
+      #expect(computer.launched == [address])
+      #expect(computer.opened.isEmpty)
     }
   }
 
@@ -175,6 +195,7 @@ struct DesktopWebPanelTests {
     var hooks = DesktopHooks()
     hooks.copy = { computer.copied.append($0) }
     hooks.openURL = { computer.opened.append($0) }
+    hooks.launchAddress = { computer.launched.append($0) }
     let environment = DesktopEnvironment(
       configuration: DesktopEnvironment.Configuration(
         environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],

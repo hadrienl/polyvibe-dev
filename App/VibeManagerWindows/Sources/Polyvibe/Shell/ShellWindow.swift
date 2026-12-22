@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
+  import VibeApplication
   import VibeDomain
   import VibePresentation
 
@@ -25,6 +26,7 @@
           ShellMenuBar(menus: shell.menus)
         #endif
         HStack {
+          QuitQuestionView(question: shell.inspector.quitQuestion)
           Spacer()
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
         }.padding(8)
@@ -32,7 +34,9 @@
           SidebarView(shell: shell)
         } detail: {
           HStack(spacing: 0) {
-            ShellDetail(session: shell.selectedSession, conversation: shell.conversation)
+            ShellDetail(
+              session: shell.selectedSession, conversation: shell.conversation,
+              themes: shell.themePair, inspector: shell.inspector)
             if let web = shell.web { WebPanelView(panel: web) }
           }
         }
@@ -50,25 +54,50 @@
   /// makes it once, the reader writes the session's into it.
   private struct ShellDetail: View {
     @State var session: ModelMirror<ShellSessionRow?>
+    @State var themes: ModelMirror<DesktopConversationThemes>
     let conversation: ConversationScreen
+    let inspector: InspectorScreen
 
-    init(session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen) {
+    init(
+      session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
+      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen
+    ) {
+      _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
+      self.inspector = inspector
     }
 
     var body: some View {
       VStack(alignment: .leading, spacing: 0) {
-        VStack(alignment: .leading, spacing: 4) {
-          if let selected = session.value {
-            Text(selected.name).font(.headline)
-            if !selected.folder.isEmpty {
-              Text(selected.folder).font(.caption).foregroundColor(.gray)
+        HStack {
+          VStack(alignment: .leading, spacing: 4) {
+            if let selected = session.value {
+              HStack {
+                if let icon = selected.icon {
+                  Image(icon).resizable().aspectRatio(contentMode: .fit)
+                    .frame(width: 32, height: 32)
+                }
+                Text(selected.name).font(.headline)
+              }
+              if !selected.folder.isEmpty {
+                Text(selected.folder).font(.caption).foregroundColor(.gray)
+              }
             }
           }
+          Spacer()
+          NotesButton(screen: inspector)
         }
         .padding(16)
-        ConversationContent(screen: conversation)
+        ConversationContent(screen: conversation, themes: themes.value)
+        if let selected = session.value, let model = conversation.reader.model,
+          model.sessionID == selected.id
+        {
+          if let snapshot = selected.composer {
+            DesktopComposer(model: model, snapshot: snapshot, screen: conversation)
+          }
+        }
+        InspectorBar(screen: inspector)
       }
     }
   }

@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import Observation
+  import VibePersistence
   import VibeDomain
   import VibePresentation
 
@@ -58,6 +59,7 @@
     var tone: Int32 = 0
     var needsAttention = false
     var colorHex = ""
+    var icon: URL?
     var monogram = ""
     /// The shortcut of a session, the count of a group.
     var trailing = ""
@@ -65,7 +67,7 @@
     var isExpanded = false
     var accessibilityLabel: String
 
-    init(_ line: SidebarLine) {
+    init(_ line: SidebarLine, icons: FileSessionIconStore) {
       switch line.content {
       case .session(let row):
         kind = .session
@@ -75,6 +77,7 @@
         tone = Self.tone(row.tone)
         needsAttention = row.needsAttention
         colorHex = row.colorHex
+        icon = row.iconID.map { icons.fileURL(for: $0) }
         monogram = row.monogram
         trailing = row.shortcut ?? ""
         indent = row.isChild ? 1 : 0
@@ -147,7 +150,10 @@
     /// let go.
     private var generation = 0
 
-    init(presentation: SidebarPresentation) {
+    private let icons: FileSessionIconStore
+
+    init(presentation: SidebarPresentation, icons: FileSessionIconStore) {
+      self.icons = icons
       self.presentation = presentation
     }
 
@@ -189,7 +195,7 @@
       guard let native else { return }
       var changed: [String: SidebarNativeRow] = [:]
       for line in lines {
-        let row = SidebarNativeRow(line)
+        let row = SidebarNativeRow(line, icons: icons)
         let token = line.id.token
         if given[token] != row {
           changed[token] = row

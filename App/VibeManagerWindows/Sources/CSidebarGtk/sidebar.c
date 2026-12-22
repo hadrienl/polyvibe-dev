@@ -16,6 +16,7 @@ typedef struct {
   int tone;
   int attention;
   char *color;
+  char *icon;
   char *monogram;
   char *trailing;
   int indent;
@@ -29,6 +30,7 @@ static void row_free(gpointer data) {
   g_free(row->detail);
   g_free(row->status);
   g_free(row->color);
+  g_free(row->icon);
   g_free(row->monogram);
   g_free(row->trailing);
   g_free(row->accessible);
@@ -91,6 +93,10 @@ static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointe
   gtk_box_append(GTK_BOX(texts), title);
   gtk_box_append(GTK_BOX(texts), detail);
   gtk_box_append(GTK_BOX(texts), status);
+  GtkWidget *image = gtk_image_new();
+  gtk_image_set_pixel_size(GTK_IMAGE(image), 24);
+  gtk_box_append(GTK_BOX(row), image);
+  g_object_set_data(G_OBJECT(row), "image", image);
   gtk_box_append(GTK_BOX(row), badge);
   gtk_box_append(GTK_BOX(row), texts);
   gtk_box_append(GTK_BOX(row), trailing);
@@ -118,6 +124,10 @@ static void set_text(GtkWidget *label, const char *text) {
 }
 
 static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
+  GtkWidget *image = child(row, "image");
+  gboolean has_image = line && line->icon && g_file_test(line->icon, G_FILE_TEST_IS_REGULAR);
+  gtk_widget_set_visible(image, has_image);
+  if (has_image) gtk_image_set_from_file(GTK_IMAGE(image), line->icon);
   GtkWidget *badge = child(row, "badge");
   GtkWidget *title = child(row, "title");
   GtkWidget *detail = child(row, "detail");
@@ -147,7 +157,7 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
           checked_color(line->color), line->monogram ? line->monogram : "");
       gtk_label_set_markup(GTK_LABEL(badge), markup);
       g_free(markup);
-      gtk_widget_set_visible(badge, TRUE);
+      gtk_widget_set_visible(badge, !has_image);
       break;
     }
     case POLYVIBE_SIDEBAR_GROUP:
@@ -397,7 +407,7 @@ void *polyvibe_sidebar_widget(void *handle) {
 
 void polyvibe_sidebar_set_row(void *handle, const char *token, int kind, const char *title,
                               const char *detail, const char *status, int tone, int attention,
-                              const char *color_hex, const char *monogram, const char *trailing,
+                              const char *color_hex, const char *monogram, const char *icon, const char *trailing,
                               int indent, int expanded, const char *accessible) {
   Sidebar *sidebar = handle;
   Row *line = g_new0(Row, 1);
@@ -408,6 +418,7 @@ void polyvibe_sidebar_set_row(void *handle, const char *token, int kind, const c
   line->tone = tone;
   line->attention = attention;
   line->color = g_strdup(color_hex);
+  line->icon = g_strdup(icon);
   line->monogram = g_strdup(monogram);
   line->trailing = g_strdup(trailing);
   line->indent = indent;
@@ -509,6 +520,19 @@ typedef struct {
   GMenu *section;
   const char *title;
 } Level;
+
+int polyvibe_sidebar_row_bounds(void *handle, const char *token, double *x, double *y,
+                                double *width, double *height) {
+  Sidebar *sidebar = handle;
+  GtkWidget *row = g_hash_table_lookup(sidebar->bound, token);
+  graphene_rect_t bounds;
+  if (row == NULL || !gtk_widget_compute_bounds(row, sidebar->box, &bounds)) return 0;
+  *x = bounds.origin.x;
+  *y = bounds.origin.y;
+  *width = bounds.size.width;
+  *height = bounds.size.height;
+  return 1;
+}
 
 void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, size_t count,
                                 double x, double y, const char *at_row) {
