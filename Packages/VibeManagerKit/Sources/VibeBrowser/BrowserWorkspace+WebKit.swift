@@ -83,7 +83,7 @@ extension BrowserWorkspace {
   /// way, another follows it: the page just put on screen was not among those looked at.
   @discardableResult
   func checkRendering() -> Task<Void, Never> {
-    guard let state = renderingState else { return Task {} }
+    guard let state = renderingState else { return Task { /* Nothing to look at. */  } }
     if let check = state.check {
       state.checkAgain = true
       return check

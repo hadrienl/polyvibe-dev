@@ -1,12 +1,18 @@
 """Checks the two reports of the web view's proof (#506); exits 1 when a criterion is not met.
 
-Usage: web-check.py <first report> <second report>
+Usage: web-check.py, from the folder of report-first.json and report-second.json
 """
 
 import json
 import sys
 
-first, second = (json.load(open(path, encoding="utf-8")) for path in sys.argv[1:3])
+
+def report(name):
+    with open(name, encoding="utf-8") as file:
+        return json.load(file)
+
+
+first, second = report("report-first.json"), report("report-second.json")
 checks = {
     "the first launch went to its end": first["done"] and not first["problems"],
     "the second launch went to its end": second["done"] and not second["problems"],

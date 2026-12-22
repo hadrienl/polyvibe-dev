@@ -19,7 +19,7 @@
     let usesMockDevices: Bool
     /// The page asks for a shortcut of the application's; answers whether it was one.
     var perform: (UInt32, Int32) -> Bool = { _, _ in false }
-    var focusChanged: (Bool) -> Void = { _ in }
+    var focusChanged: (Bool) -> Void = { _ in /* Wired by `WebEngine`. */ }
     /// The page with the keyboard.
     private var focused: ObjectIdentifier?
 
@@ -295,8 +295,8 @@
     }
 
     fileprivate func capture(_ request: UnsafeMutableRawPointer, audio: Bool, video: Bool) {
-      let wanted: BrowserMediaRequest =
-        audio && video ? .cameraAndMicrophone : video ? .camera : .microphone
+      let single: BrowserMediaRequest = video ? .camera : .microphone
+      let wanted = audio && video ? .cameraAndMicrophone : single
       let site = Self.site(of: committed)
       let isOnScreen = isOnScreen
       Task { [weak delegate] in

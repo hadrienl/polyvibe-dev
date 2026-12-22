@@ -41,7 +41,10 @@ exec 3>"$keyboard"
 python3 "$scripts/web-pages.py" 8506 8507 2>"$output/pages.log" &
 pages=$!
 
-field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$1" "$2" 2>/dev/null; }
+field() {
+  local report=$1 key=$2
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$report" "$key" 2>/dev/null
+}
 
 # The container has neither the user namespaces WebKit's sandbox needs nor a GPU: both are turned
 # off here only, never by the application.
@@ -78,7 +81,7 @@ export SWAYSOCK
 SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -n 1)
 launch first
 launch second
-python3 "$scripts/web-check.py" "$output/report-first.json" "$output/report-second.json" || status=1
+(cd "$output" && python3 "$scripts/web-check.py") || status=1
 
 launch missing POLYVIBE_WEB_MISSING=1
 if [[ "$(field "$output/report-missing.json" missing)" == *"apt install"* ]]; then

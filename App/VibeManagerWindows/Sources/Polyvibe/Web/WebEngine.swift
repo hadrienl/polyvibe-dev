@@ -13,8 +13,8 @@
   @MainActor
   enum WebEngine {
     /// The shell, once made: a shortcut typed in a page runs its menu item.
-    static var perform: (String) -> Void = { _ in }
-    static var focusChanged: (Bool) -> Void = { _ in }
+    static var perform: (String) -> Void = { _ in /* Wired by `connect`. */ }
+    static var focusChanged: (Bool) -> Void = { _ in /* Wired by `connect`. */ }
 
     static func connect(menus: ShellMenus, model: AppModel) {
       perform = { [weak menus] in menus?.perform($0) }

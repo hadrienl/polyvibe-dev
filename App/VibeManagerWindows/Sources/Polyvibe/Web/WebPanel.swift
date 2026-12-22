@@ -277,13 +277,18 @@
             case .group(let isCollapsed):
               line(row, title: (isCollapsed ? "▸ " : "▾ ") + row.title)
             case .tab(let isActive, let isUnseen):
-              line(row, title: (isActive ? "● " : isUnseen ? "• " : "") + row.title)
+              line(row, title: Self.mark(isActive: isActive, isUnseen: isUnseen) + row.title)
             }
           }
           Button("+ " + DesktopWebPanel.label(.newTab)) { panel.desktop.perform(.newTab) }
         }
         .padding(6)
       }
+    }
+
+    private static func mark(isActive: Bool, isUnseen: Bool) -> String {
+      if isActive { return "● " }
+      return isUnseen ? "• " : ""
     }
 
     private func line(_ row: WebPanelContent.Row, title: String) -> some View {

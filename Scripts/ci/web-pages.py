@@ -41,15 +41,20 @@ setTimeout(() => window.close(), 500);</script>""",
 }
 
 
+# Made before any request: nothing of a request is written in an answer.
+ANSWERS = {
+    path: f"<!doctype html><meta charset=utf-8><title>{path[1:]} page</title>{body}".encode()
+    for path, body in PAGES.items()
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        path = self.path.split("?")[0]
-        body = PAGES.get(path)
-        page = f"<!doctype html><meta charset=utf-8><title>{path[1:]} page</title>{body}"
-        self.send_response(200 if body else 404)
+        answer = ANSWERS.get(self.path.split("?")[0])
+        self.send_response(404 if answer is None else 200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(page.encode() if body else b"")
+        self.wfile.write(answer or b"")
 
 
 servers = [ThreadingHTTPServer(("127.0.0.1", p), Handler) for p in (port, other)]

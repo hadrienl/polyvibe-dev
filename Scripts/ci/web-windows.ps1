@@ -98,8 +98,10 @@ try {
   Invoke-Web 'first'
   Invoke-Web 'second'
   $env:PYTHONUTF8 = '1'
-  & $python (Join-Path $PSScriptRoot 'web-check.py') (Join-Path $Output 'report-first.json') (Join-Path $Output 'report-second.json')
+  Push-Location $Output
+  & $python (Join-Path $PSScriptRoot 'web-check.py')
   if ($LASTEXITCODE -ne 0) { $script:failed = $true }
+  Pop-Location
   $env:POLYVIBE_WEB_MISSING = '1'
   Invoke-Web 'missing'
   if ((Read-Report (Join-Path $Output 'report-missing.json')).missing -like '*WebView2*') {

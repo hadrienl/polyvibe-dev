@@ -73,7 +73,6 @@ public struct WebPanelContent: Equatable, Sendable {
   public var canGoBack = false
   public var canGoForward = false
   public var isLoading = false
-  public var canOpenOutside = false
   public var showsTabs = false
   public var tabCount = 0
   public var hasUnseenTabs = false
@@ -135,7 +134,7 @@ public final class DesktopWebPanel {
   public let engine: DesktopBrowserEngine
   private let hooks: DesktopHooks
   /// Shows the field that edits a group's name or the ticket.
-  public var edit: (Editing) -> Void = { _ in }
+  public var edit: (Editing) -> Void = { _ in /* Wired by the window. */ }
 
   init(
     model: AppModel, workspace: BrowserWorkspace, engine: DesktopBrowserEngine, hooks: DesktopHooks
@@ -175,9 +174,12 @@ public final class DesktopWebPanel {
       content.canGoBack = tab.canGoBack
       content.canGoForward = tab.canGoForward
       content.isLoading = tab.isLoading
-      content.canOpenOutside = opensOutside(tab.url)
       if tab.failure == nil, let origin = tab.origin {
-        content.badge = origin.isLocal ? .local : origin.scheme == "https" ? .secure : nil
+        if origin.isLocal {
+          content.badge = .local
+        } else if origin.scheme == "https" {
+          content.badge = .secure
+        }
       }
     }
     content.showsTabs = model.isTabSidebarShown

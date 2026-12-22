@@ -23,10 +23,10 @@
     /// Chromium's made-up camera and microphone, for the interface proof.
     private let usesMockDevices: Bool
     /// A shortcut of the application's, typed in the page: `Alt+Left`.
-    var perform: (String) -> Void = { _ in }
+    var perform: (String) -> Void = { _ in /* Wired by `WebEngine`. */ }
     /// The shortcuts a page leaves to the application, as `WebView2Page.keyScript` names them.
     let shortcuts: [String]
-    var focusChanged: (Bool) -> Void = { _ in }
+    var focusChanged: (Bool) -> Void = { _ in /* Wired by `WebEngine`. */ }
     /// The page with the keyboard.
     private var focused: ObjectIdentifier?
 
@@ -528,9 +528,11 @@
           typing: kind.dropFirst("type".count).unicodeScalars.first, modifiers: modifiers)
       } else {
         press.note(modifiers: modifiers)
-        handsBack = BrowserPress.handsTabBack(
-          button: kind == "press0" ? .primary : kind == "press1" ? .middle : .other,
-          modifiers: modifiers)
+        switch kind {
+        case "press0": handsBack = BrowserPress.handsTabBack(button: .primary, modifiers: modifiers)
+        case "press1": handsBack = BrowserPress.handsTabBack(button: .middle, modifiers: modifiers)
+        default: handsBack = BrowserPress.handsTabBack(button: .other, modifiers: modifiers)
+        }
       }
       if handsBack { delegate?.userDidInteract() }
     }
@@ -785,8 +787,8 @@
         let asked = requests[site] ?? []
         let kinds = Set(asked.map { $0.0.permissionKind.rawValue })
         let camera = kinds.contains(CoreWebView2PermissionKind.camera.rawValue)
-        let request: BrowserMediaRequest =
-          kinds.count > 1 ? .cameraAndMicrophone : camera ? .camera : .microphone
+        let single: BrowserMediaRequest = camera ? .camera : .microphone
+        let request = kinds.count > 1 ? .cameraAndMicrophone : single
         let decision = await delegate?.decideCapture(request, site: site, isOnScreen: isOnScreen)
         for (arguments, deferral) in asked {
           arguments.state = decision == .grant ? .allow : .deny
