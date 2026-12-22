@@ -74,8 +74,11 @@ struct DesktopCreationTests {
     }
   }
 
+  /// A minute at most: on Windows the bundled agent is a PowerShell script, which took over twenty
+  /// seconds to start on a busy machine of the CI.
   private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-    for _ in 0..<800 {
+    let deadline = ContinuousClock.now + .seconds(60)
+    while ContinuousClock.now < deadline {
       if condition() { return true }
       try? await Task.sleep(for: .milliseconds(25))
     }
@@ -246,9 +249,12 @@ struct DesktopCreationTests {
       sidebar.menu(for: [group.id]).first { $0.command == .newSession })
     #expect(item.isEnabled)
     sidebar.perform(.newSession, on: [group.id])
+    // The group's folder is the one the disk gives: on Windows `C:\Users\RUNNER~1` is written in
+    // full there.
+    let folder = CanonicalPath.of(workspace.folder.path)
     #expect(
       await eventually {
-        model.newSessionModel?.draft.workingDirectoryPath == workspace.folder.path
+        model.newSessionModel?.draft.workingDirectoryPath.map(CanonicalPath.of) == folder
       })
     #expect(model.isPresentingNewSession)
     await workspace.tearDown()
@@ -264,7 +270,7 @@ struct DesktopCreationTests {
     #expect(await eventually { !QuickOpenForm(model).rows.isEmpty })
 
     // Typed a letter at a time, as a person does; each answer is waited for.
-    var worst: Duration = .zero
+    var times: [Duration] = []
     for text in ["S", "Se", "Session 4", "Session 42", "Session 499", "nothing like it"] {
       let started = ContinuousClock.now
       model.typeQuickOpen(text)
@@ -274,10 +280,10 @@ struct DesktopCreationTests {
         await Task.yield()
       }
       let form = QuickOpenForm(model)
-      worst = max(worst, ContinuousClock.now - started)
+      times.append(ContinuousClock.now - started)
       #expect(form.rows.count <= QuickOpenForm.visibleRows)
     }
-    #expect(worst < .milliseconds(100), "\(worst)")
+    #expect(times.allSatisfy { $0 < .milliseconds(100) }, "\(times)")
     #expect(QuickOpenForm(model).notice != nil)
 
     // The rows follow the selection to the end and back.
