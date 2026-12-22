@@ -2287,7 +2287,6 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
 - **To verify on a real machine:** a real microphone and its refusal on both systems; the sound of
   the voice; the notification; the time a dictation takes on an ordinary processor.
 
-
 What is downloaded on Linux, and its licence. A voice is kept only when its recordings, and those of
 the voice it was trained from, allow any use; Piper itself claims no right over voices.
 
