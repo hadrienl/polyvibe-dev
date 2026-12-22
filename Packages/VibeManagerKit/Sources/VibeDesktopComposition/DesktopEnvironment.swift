@@ -455,7 +455,8 @@ public final class DesktopEnvironment {
   }
 
   /// Claude Code, Codex and Antigravity, as on the Mac; `VIBE_ENABLE_MOCK_AGENT=only` offers the
-  /// mock alone.
+  /// mock alone, with the options `VIBE_MOCK_AGENT_OPTIONS` gives its script: `--hold`, for the
+  /// interface proofs that write to it (#511).
   private static func providers(
     environment: [String: String], diagnostics: any DiagnosticLog,
     transcriptLocations: TranscriptLocationCache, shell: LoginShellEnvironment,
@@ -463,7 +464,8 @@ public final class DesktopEnvironment {
     accountFolders: @escaping @Sendable () -> Set<String>
   ) -> [any AgentProvider] {
     if environment["VIBE_ENABLE_MOCK_AGENT"] == "only" {
-      return [MockAgentProvider(environment: environment)]
+      let options = environment["VIBE_MOCK_AGENT_OPTIONS"]?.split(separator: " ").map(String.init)
+      return [MockAgentProvider(environment: environment, behaviour: options ?? [])]
     }
     shell.warmUp()
     var providers: [any AgentProvider] = [

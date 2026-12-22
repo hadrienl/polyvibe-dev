@@ -15,9 +15,15 @@ $variables = @{
   VIBE_TERMINAL_HOST = 'off'
   VIBE_ENABLE_MOCK_AGENT = 'only'
   VIBE_MOCK_TRANSCRIPT_DIRECTORY = Join-Path $data 'transcripts'
+  # An agent that stays, and whose conversation is known without reading its output.
+  VIBE_MOCK_AGENT_OPTIONS = '--hold --session-id mock-speech'
   POLYVIBE_SPEECH_FOLDER = Join-Path $data 'work'
   POLYVIBE_SPEECH_REPORT = Join-Path $Output 'report.json'
 }
+Add-Type -Namespace PolyvibeSpeech -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool MoveWindow(System.IntPtr window, int x, int y, int width, int height, bool repaint);
+'@
 function Save-Screen([string] $Name) {
   $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
@@ -33,6 +39,14 @@ function Test-Run([string] $Name, [string] $Recording, [string[]] $Steps) {
   $process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output "app-$Name.log") -RedirectStandardError (Join-Path $Output "app-$Name.err.log")
   $null = $process.Handle
   try {
+    # The whole window on the runner's small screen, its composer at the bottom.
+    $deadline = (Get-Date).AddMinutes(2)
+    while ($process.MainWindowHandle -eq [IntPtr]::Zero -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
+      Start-Sleep -Milliseconds 200
+      $process.Refresh()
+    }
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    [PolyvibeSpeech.Native]::MoveWindow($process.MainWindowHandle, $area.X, $area.Y, $area.Width, $area.Height, $true) | Out-Null
     foreach ($step in $Steps) {
       $deadline = (Get-Date).AddMinutes(4)
       while ($true) {
