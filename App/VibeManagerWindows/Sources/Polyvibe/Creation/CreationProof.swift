@@ -18,6 +18,8 @@
     private static var milliseconds: [Double] = []
     /// The part of it before the answer of the search.
     private static var searching: [Double] = []
+    /// The text typed last, until its rows are given.
+    private static var typed: (text: String, at: ContinuousClock.Instant, isAnswered: Bool)?
     /// When the text was typed whose rows are given, and not yet painted.
     private static var unpainted: ContinuousClock.Instant?
     private static var observesFrames = false
@@ -104,6 +106,7 @@
       case "find":
         if !observesFrames, let window = screen.window {
           observesFrames = true
+          QuickOpenList.observeFrameStarts { rowsGiven(on: screen) }
           NativeHooks.observeFrames(of: window) {
             guard let started = unpainted else { return }
             unpainted = nil
@@ -111,30 +114,42 @@
           }
         }
         let started = ContinuousClock.now
+        typed = (argument, started, false)
         model.typeQuickOpen(argument)
         waitForRows(of: argument, since: started, on: screen)
       default: break
       }
     }
 
+    /// Asks for a frame once the rows are given: there is none when the letter changed no row.
     private static func waitForRows(
       of text: String, since started: ContinuousClock.Instant, on screen: CreationScreen
     ) {
       Task {
-        if searching.count == milliseconds.count, screen.model.quickOpen.answer?.query.text == text
-        {
-          searching.append(elapsed(since: started))
-        }
-        if let list = screen.quickOpenList, list.shown == QuickOpenForm(screen.model),
-          screen.model.quickOpen.answer?.query.text == text
-        {
-          unpainted = started
-          list.requestFrame()
+        rowsGiven(on: screen)
+        if typed == nil {
+          if unpainted != nil { screen.quickOpenList?.requestFrame() }
         } else if ContinuousClock.now - started < .seconds(10) {
           try? await Task.sleep(for: .milliseconds(1))
           waitForRows(of: text, since: started, on: screen)
         }
       }
+    }
+
+    /// Whether the list has the rows of the text typed last: the next frame painted shows them.
+    /// Asked as each frame starts too, on Windows: the frame that shows them can come before the
+    /// wait above looks again, and nothing says when another would.
+    private static func rowsGiven(on screen: CreationScreen) {
+      guard let last = typed, screen.model.quickOpen.answer?.query.text == last.text else { return }
+      if !last.isAnswered {
+        typed?.isAnswered = true
+        searching.append(elapsed(since: last.at))
+      }
+      guard let list = screen.quickOpenList, list.shown == QuickOpenForm(screen.model) else {
+        return
+      }
+      typed = nil
+      unpainted = last.at
     }
 
     private static func elapsed(since started: ContinuousClock.Instant) -> Double {

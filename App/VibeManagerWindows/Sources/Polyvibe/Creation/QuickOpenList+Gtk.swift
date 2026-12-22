@@ -93,6 +93,11 @@
     /// For the interface proof: a frame, even when the letter typed changed no row.
     func requestFrame() { gtk_widget_queue_draw(widget) }
 
+    /// Nothing here: a frame asked for always comes, and is told once painted.
+    static func observeFrameStarts(_: @escaping @MainActor () -> Void) {
+      // `requestFrame` is enough on GTK.
+    }
+
     private static func set(_ label: WidgetPointer, to text: String?) {
       gtk_widget_set_visible(label, text == nil ? 0 : 1)
       if let text { gtk_label_set_text(OpaquePointer(label), text) }

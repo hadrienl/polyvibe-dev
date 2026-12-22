@@ -88,14 +88,16 @@
       NativeAccessibility.setLabel(line.accessibilityLabel, of: row.button)
     }
 
-    /// For the interface proof: XAML renders without stopping once this is observed, so that there
-    /// is a frame even when the letter typed changed no row.
-    func requestFrame() {
-      guard !Self.isRendering else { return }
-      Self.isRendering = true
-      WinUI.CompositionTarget.rendering.addHandler { _, _ in }
+    /// For the interface proof: a frame, even when the letter typed changed no row. XAML tells of
+    /// one only when something is to be drawn: an opacity nobody can tell from the other.
+    func requestFrame() { element.opacity = element.opacity == 1 ? 0.999 : 1 }
+
+    /// For the interface proof: calls `handler` as each frame starts, before it is laid out.
+    static func observeFrameStarts(_ handler: @escaping @MainActor () -> Void) {
+      WinUI.CompositionTarget.rendering.addHandler { _, _ in
+        MainActor.assumeIsolated { handler() }
+      }
     }
-    private static var isRendering = false
 
     private static func set(_ label: WinUI.TextBlock, to text: String?) {
       label.visibility = text == nil ? .collapsed : .visible
