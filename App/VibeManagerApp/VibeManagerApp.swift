@@ -373,7 +373,7 @@ struct VibeManagerApp: App {
 
       SessionHistoryCommands(model: environment.appModel, focus: windowFocus)
 
-      WebCommands(model: environment.appModel)
+      WebCommands(model: environment.appModel, focus: windowFocus)
 
       ConversationCopyCommands()
 
@@ -929,6 +929,16 @@ private struct InnerCloseButton: View {
 /// The web view's own menu (#69): moving through its tabs and pages from the keyboard.
 private struct WebCommands: Commands {
   let model: AppModel
+  let focus: WindowFocus
+
+  /// The keys of the search follow the keyboard, like ⌘T: anywhere else, ⌘F stays with the text
+  /// that has it.
+  private func whileInWebView(_ key: KeyEquivalent, _ modifiers: EventModifiers = .command)
+    -> KeyboardShortcut?
+  {
+    focus.front == .workspace && model.closesWebTab
+      ? KeyboardShortcut(key, modifiers: modifiers) : nil
+  }
 
   var body: some Commands {
     CommandMenu("Web") {
@@ -954,6 +964,24 @@ private struct WebCommands: Commands {
       }
       .keyboardShortcut("l", modifiers: .command)
       .disabled(!model.isWebViewAvailable)
+
+      Button("Find in Page…") {
+        model.findInPage()
+      }
+      .keyboardShortcut(whileInWebView("f"))
+      .disabled(!model.canFindInPage)
+
+      Button("Find Next") {
+        model.findAgainInPage()
+      }
+      .keyboardShortcut(whileInWebView("g"))
+      .disabled(!model.canFindInPage)
+
+      Button("Find Previous") {
+        model.findAgainInPage(backwards: true)
+      }
+      .keyboardShortcut(whileInWebView("g", [.command, .shift]))
+      .disabled(!model.canFindInPage)
 
       Button("Reload Page") {
         model.reloadWebTab()

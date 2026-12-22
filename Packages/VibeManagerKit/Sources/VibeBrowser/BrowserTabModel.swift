@@ -76,6 +76,10 @@ public final class BrowserTabModel: NSObject, Identifiable {
   /// An agent is acting on this tab right now: the tab strip marks it.
   public internal(set) var isAgentActing = false
   public private(set) var console = BrowserConsole()
+  /// The search in the page (#806). It outlives the page: a reload keeps the bar and its text.
+  @ObservationIgnored public private(set) lazy var find = BrowserPageFind { [weak self] in
+    self?.webView
+  }
 
   /// Set when the web view exists: the page itself.
   public private(set) var webView: WKWebView?
@@ -573,6 +577,7 @@ extension BrowserTabModel: WKNavigationDelegate, WKUIDelegate {
     }
     (webView as? SessionWebView)?.hoveredLink = nil
     console.reset()
+    find.pageDidChange()
     stopRetrying()
   }
 

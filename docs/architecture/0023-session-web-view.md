@@ -247,6 +247,13 @@ and ⌘W, with the keyboard in none of the session's inner elements — the web 
 side terminals — is unavailable. On the ticket's pinned tab it beeps. The
 web view has its menu: ⌘L, ⌘R, ⌘[ and ⌘], ⌃⇥ and ⌃⇧⇥; ⌥⌘B shows it, ⌥⌘4 focuses it.
 
+### Searching the page
+
+⌘F opens a search bar between the address bar and the page (#806), one for each tab, which outlives
+a reload. `WKWebView.find` selects the match and scrolls to it, without a count of the matches: the
+public API gives none. ⌘F, ⌘G and ⇧⌘G follow the keyboard as ⌘W does: outside the web view they stay
+with the text that has it. In the web view they are the application's, never the page's own.
+
 ### One store of cookies
 
 Every session's web view shares one `WKWebsiteDataStore`, kept on disk and apart from Safari's,

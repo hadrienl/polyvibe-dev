@@ -726,6 +726,10 @@ public final class AppModel {
   /// Whether the web view's address bar holds the keyboard: ⌘W then closes its tab.
   public var isAddressBarFocused = false
   var webPageFocus = false
+  /// Whether the field of the search in the page holds the keyboard (#806).
+  var isFindFieldFocused = false
+  /// ⌘F asked for the keyboard; the find bar takes it once it is on screen.
+  var isFindFocusPending = false
   /// Absent in a workspace assembled without the system around it — tests and previews. The
   /// application always has one.
   public let permissions: PermissionsModel?
