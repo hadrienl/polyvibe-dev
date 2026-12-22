@@ -141,9 +141,18 @@ public final class WindowQuestions {
     case cancel
   }
 
+  /// The first asked, the most pressing first. One at a time: a chain of `??` this long is more
+  /// than the compiler can check.
   private var entry: Entry? {
-    asked ?? identityFailure ?? close ?? setAside ?? coordinatorStop ?? archive ?? statusRestart
-      ?? batch ?? restartFailure ?? actionFailure ?? detachWarning ?? notice
+    let readings: [@MainActor (WindowQuestions) -> Entry?] = [
+      { $0.asked }, { $0.identityFailure }, { $0.close }, { $0.setAside }, { $0.coordinatorStop },
+      { $0.archive }, { $0.statusRestart }, { $0.batch }, { $0.restartFailure },
+      { $0.actionFailure }, { $0.detachWarning }, { $0.notice },
+    ]
+    for reading in readings {
+      if let entry = reading(self) { return entry }
+    }
+    return nil
   }
 
   // MARK: - One session
