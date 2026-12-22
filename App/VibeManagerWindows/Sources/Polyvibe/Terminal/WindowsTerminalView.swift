@@ -29,7 +29,7 @@
     private let cursorLayer = WinUI.Canvas()
     private var rowViews: [RowView] = []
 
-    private let model: TerminalPanelModel
+    private let model: any TerminalViewSource
     private var screen: TerminalScreen { model.screen }
     private let linkClicks = TerminalLinkClicks()
     /// The cursor's blinking, at Windows' caret rhythm: the cursor's layer shown or hidden alone.
@@ -67,8 +67,15 @@
       var regridSeconds = 0.0
     }
     private(set) var counters = Counters()
+    /// What a screen reader calls the terminal.
+    var accessibleName = "Terminal" {
+      didSet {
+        guard accessibleName != oldValue else { return }
+        AutomationProperties.setName(root, accessibleName)
+      }
+    }
 
-    init(model: TerminalPanelModel) {
+    init(model: any TerminalViewSource) {
       self.model = model
       accessibility = WindowsTerminalAccessibility(screen: model.screen)
       root.isTabStop = true
@@ -78,7 +85,7 @@
       root.content = canvas
       canvas.children.append(cursorLayer)
       Canvas.setZIndex(cursorLayer, 1)
-      AutomationProperties.setName(root, "Terminal")
+      AutomationProperties.setName(root, accessibleName)
       AutomationProperties.setAutomationId(root, "PolyvibeTerminal")
       root.makePeer = { [weak self] standard in
         // XAML makes peers on its thread; elsewhere, XAML's own.
@@ -666,6 +673,7 @@
       let focused = hasXamlFocus && GetActiveWindow() != nil
       if focused != screen.isFocused {
         screen.setFocused(focused)
+        model.focusChanged(focused)
         setNeedsDisplay()
       }
       guard hasXamlFocus, !isWatchingActivation else { return }
@@ -835,12 +843,19 @@
         return true
       }
 
+      if virtualKey == Int(VK_TAB), modifiers.subtracting(.shift) == .control,
+        model.movesTab(backward: modifiers.contains(.shift))
+      {
+        pressedKeys.remove(virtualKey)
+        return true
+      }
       if Self.isLeftToWindows(virtualKey, modifiers: modifiers, status: status) {
         pressedKeys.remove(virtualKey)
         return false
       }
       if let key = Self.namedKey(virtualKey) {
         let used = screen.key(TerminalKeyEvent(key: key, modifiers: modifiers, isRepeat: isRepeat))
+        if key == .escape, modifiers.isEmpty { model.escapeTyped() }
         setNeedsDisplay()
         return used
       }
@@ -1106,6 +1121,8 @@
         modifiers: Self.modifiers(args.keyModifiers))
       if case .link(let url, let opensAtOnce) = outcome {
         linkClicks.linkClicked(clickCount: clickCount, command: opensAtOnce) {
+          [model, alternate = args.keyModifiers.contains(.menu)] in
+          guard !model.openLink(url, atOnce: opensAtOnce, alternate: alternate) else { return }
           Self.open(url)
         }
       }

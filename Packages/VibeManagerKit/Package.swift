@@ -17,6 +17,7 @@ let package = Package(
     .library(name: "VibeTerminal", targets: ["VibeTerminal"]),
     .library(name: "VibeGit", targets: ["VibeGit"]),
     .library(name: "VibeTerminalScreen", targets: ["VibeTerminalScreen"]),
+    .library(name: "VibeTerminalReading", targets: ["VibeTerminalReading"]),
     .library(name: "VibeTerminalUI", targets: ["VibeTerminalUI"]),
     .library(name: "VibeBrowser", targets: ["VibeBrowser"]),
     .library(name: "VibeDevices", targets: ["VibeDevices"]),
@@ -98,11 +99,13 @@ let package = Package(
       dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")]
     ),
     // The text of a terminal read back by SwiftTerm without a view (#493): what the launcher reads
-    // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it.
+    // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it. And what feeds
+    // the views of Windows and Linux a pane's output (#504).
     .target(
       name: "VibeTerminalReading",
       dependencies: [
-        "VibeApplication", "VibePresentation", .product(name: "SwiftTerm", package: "SwiftTerm"),
+        "VibeApplication", "VibePresentation", "VibeTerminalScreen",
+        .product(name: "SwiftTerm", package: "SwiftTerm"),
       ]
     ),
     .target(
@@ -303,7 +306,10 @@ let package = Package(
     ),
     .testTarget(
       name: "VibeTerminalReadingTests",
-      dependencies: ["VibeTerminalReading", "VibeApplication", "VibePresentation"]
+      dependencies: [
+        "VibeTerminalReading", "VibeTerminalScreen", "VibeApplication", "VibeDomain",
+        "VibePresentation",
+      ]
     ),
     .testTarget(
       name: "VibeTerminalUITests",

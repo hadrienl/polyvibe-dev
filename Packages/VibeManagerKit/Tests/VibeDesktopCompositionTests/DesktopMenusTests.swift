@@ -81,6 +81,28 @@ struct DesktopMenusTests {
     }
   }
 
+  @Test("The commands on tabs are there with the drawer or the web view, whichever is ported (#504)")
+  func tabs() async throws {
+    try await withComposedApplication { environment in
+      let tabs: Set = ["close", "show-next-tab", "show-previous-tab"]
+      for surfaces: DesktopSurfaces in [.sideTerminals, .webView] {
+        let menus = DesktopMenus(
+          model: environment.appModel, surfaces: surfaces, openURL: { _ in })
+        #expect(Set(Self.flatten(menus.resolve()).map(\.id)).isSuperset(of: tabs))
+      }
+      let menus = DesktopMenus(
+        model: environment.appModel, surfaces: [.sideTerminals, .agentTerminal],
+        openURL: { _ in })
+      let ids = Set(Self.flatten(menus.resolve()).map(\.id))
+      #expect(
+        ids.isSuperset(of: [
+          "toggle-side-terminals", "new-terminal", "focus-side-terminals", "toggle-presentation",
+          "focus-session",
+        ]))
+      #expect(ids.isDisjoint(with: ["zoom-in", "copy-as-markdown", "toggle-web-view"]))
+    }
+  }
+
   @Test("A shortcut runs its command on the model; a disabled one does nothing")
   func perform() async throws {
     try await withComposedApplication { environment in

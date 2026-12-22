@@ -47,6 +47,10 @@ let package = Package(
         .product(
           name: "VibeTerminalScreen", package: "VibeManagerKit",
           condition: .when(platforms: [.linux, .windows])),
+        // The drawer's terminals, fed by their panes (#504).
+        .product(
+          name: "VibeTerminalReading", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
         .product(
           name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.linux, .windows])),
         // The application itself (#493): its models, composed as the Mac composes them.

@@ -664,4 +664,53 @@ struct SessionTerminalsTests {
     await model.requestArchive(stored.id)
     #expect(model.pendingArchive?.id == stored.id)
   }
+
+  @Test("The drawer as the views of Windows and Linux draw it (#504)")
+  func snapshot() async throws {
+    let harness = Harness()
+    let drawer = harness.terminals.drawer(for: SessionID())
+    #expect(!DrawerSnapshot(drawer).isShown)
+    await drawer.show()
+    await drawer.newTerminal()
+    let (first, second) = (drawer.terminals[0], drawer.terminals[1])
+    drawer.isOnScreen = true
+    drawer.rename(second.id, to: "Build")
+
+    var shown = DrawerSnapshot(drawer)
+    #expect(shown.isShown)
+    #expect(shown.tabs.map(\.id) == [first.id, second.id])
+    #expect(shown.activeTab?.title == "Build")
+    #expect(shown.count == 2)
+    #expect(shown.attention == .none)
+
+    // Seen, the terminal in front has no news; the other one does, and the button names it.
+    await harness.shells.shells[second.id]?.emit("seen")
+    await harness.shells.shells[first.id]?.emit("unseen")
+    await waitUntil("the hidden tab has news") {
+      DrawerSnapshot(drawer).tabs[0].news == .output
+    }
+    #expect(DrawerSnapshot(drawer).tabs[1].news == .none)
+    await harness.shells.shells[first.id]?.finish(.exited(code: 3))
+    await waitUntil("the hidden tab ended") { DrawerSnapshot(drawer).tabs[0].news == .ended }
+    shown = DrawerSnapshot(drawer)
+    #expect(shown.tabs[0].state == .ended(.exited(code: 3)))
+    #expect(shown.attention == .ended)
+    #expect(shown.notice == first.title)
+  }
+
+  @Test("The drawer's height leaves room for its session, and a long title keeps both its ends")
+  func fitting() async {
+    let harness = Harness()
+    let drawer = harness.terminals.drawer(for: SessionID())
+    await drawer.show()
+    drawer.setHeight(600)
+    let shown = DrawerSnapshot(drawer)
+    #expect(shown.height(in: 2_000) == 600)
+    #expect(shown.height(in: 500) == 340)
+    #expect(shown.height(in: 100) == SessionTerminalsDocument.heightRange.lowerBound)
+    #expect(DrawerSnapshot.tabTitle("npm run dev") == "npm run dev")
+    let cut = DrawerSnapshot.tabTitle("npm run build --workspace packages/interface")
+    #expect(cut.count == 28)
+    #expect(cut.hasPrefix("npm run build") && cut.hasSuffix("interface"))
+  }
 }

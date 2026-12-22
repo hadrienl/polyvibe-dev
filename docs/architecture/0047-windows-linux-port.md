@@ -1668,9 +1668,7 @@ A side terminal's title and its "busy" state come from a `ShellProcessInspector`
 shell from the system rather than from the terminal: the folder it is in, and the command it runs.
 The Mac's `DarwinShellProcessInspector` is unchanged; `CommandTitle`, which turns a command line
 into a tab's title, moved to a file of its own, shared, the Mac's behaviour with it. The drawer
-(`SessionTerminals`) and its assembly, which give the inspector to the drawer, come with the
-drawer's own port (points 1 and 2 of #504, after #493): until then the inspectors are built and
-tested, not yet used.
+(`SessionTerminals`) and its assembly give the inspector to the drawer: see "Side terminals (#504)".
 
 - **Linux:** `LinuxShellProcessInspector`, the Mac's reading through `/proc`. The folder is the link
   `/proc/<pid>/cwd` (a folder since removed, `… (deleted)`, says nothing); the shell runs a
@@ -2233,3 +2231,58 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **To verify on a real machine:** the popovers and the notes' window under GNOME and KDE on
   Wayland, where the compositor places them; focus after a popover closes; Narrator and Orca on the
   lines and the editor; the notes' window on two screens of different scales.
+
+## Side terminals (#504)
+
+The drawer of side terminals (#43), the agent's terminal in place of its conversation, and the
+block a panel of the agent opens in it (#219). The shell inspector is described above.
+
+- **What is shared, unchanged:** `SessionTerminals` and `SessionTerminalDrawer`: the tabs, their
+  shells in the terminal host, what is written down, the restoration. Nothing of it is written
+  again; `DrawerSnapshot` (`VibePresentation`) gives it to the native views as a value.
+- **One feed per terminal:** `TerminalPaneFeed` (`VibeTerminalReading`) does for `TerminalScreen`
+  what `TerminalSurfaceCoordinator` does for the Mac's view: the prelude and the history replayed
+  without answering what they ask, the live output in slices of 8 ms at most per turn of the main
+  loop, output lost drawn again from the history, the process's size, the keyboard, the links. Put
+  away for five seconds, it reads nothing but the program's questions (`TerminalQuerySentinel`),
+  and catches up when it is shown. Its tests run on the three platforms.
+- **Every agent has its feed from its launch,** shown or not: a program that asks its terminal
+  where the cursor is waits for the answer, and nobody answered it before on Windows and Linux. The
+  drawer's feeds last while its session is selected, as the Mac mounts one drawer.
+- **The views** are those of #503, through `TerminalViewSource`, which the proof window's terminal
+  adopts too. A native view is made once and moves between the slots that show it: an element has
+  one parent. SwiftCrossUI keeps the first value of a native view it wraps
+  (`RepresentingWidget.representable`, on both backends) and never gives it the next one: a slot
+  is told which place it is, and reads what goes there from `TerminalsScreen` at each update. The
+  conversation's themes are read the same way; they used to stay those of the first session shown.
+- **The drawer:** its tabs, each with its close button and a mark for news (a dot, or a ring for a
+  shell that ended), `+`, a menu with the commands of the tab in front (the Mac's context menu),
+  and a button that puts it away. Its handle is dragged, or moved with the arrow keys. The button
+  under the session counts the terminals and says which has news. A shell that ended offers Restart
+  and Close; one that did not start, Try Again; closing asks first while a command runs.
+- **Keyboard:** Ctrl+Shift+J, Ctrl+Shift+T, Alt+Shift+5 and Ctrl+Shift+W from the menus, which now
+  show the commands on tabs as soon as the drawer or the web view is ported. Ctrl+Tab goes through
+  the drawer's tabs when there are several; with one, it stays what #503 made it. Alt+Shift+T goes
+  between the conversation and the agent's terminal (`.agentTerminal`).
+- **A shell put back under its history:** the sequence written after the history
+  (`DrawerRestoration.softReset`) moves the cursor to the top of the screen, so the "Resumed" line
+  and the new prompt were written over the history. Windows and Linux save the cursor around it.
+  The Mac's sequence is left as it was: the same defect is likely there, and is not checked.
+- **The words** are the Mac's strings, read from its catalogs in the 17 languages.
+- **Not ported:** a tab dragged along the bar (Move Left and Move Right do it), files dropped on a
+  terminal, a double click on a tab to rename it, the message shown while a terminal catches up.
+- **The interface proof:** `TerminalsProof`, run by `terminals-linux.sh` (Xvfb) and
+  `terminals-windows.ps1`, with a stand-in for Claude Code (`Scripts/ci/terminals-agent`). The
+  session is opened again on it; on Linux it asks where the cursor is before its terminal was ever
+  shown, and must be answered. Then its terminal in place of the conversation, the block of a panel
+  and its closing with Escape; a drawer opened, typed in, a second tab named, the question before
+  closing it, its height, hidden and shown, a third tab closed while it has the keyboard; then a
+  second launch on the same data, which must find the two tabs, the height and what the first shell
+  showed. The shells run in the application (`VIBE_TERMINAL_HOST=off`): the second launch starts
+  new ones under the old history.
+- **To verify on a real machine:** the block and the agent's terminal with a real agent; shells
+  the host kept running, taken back after a restart; the handle dragged with a mouse and by touch;
+  focus after the drawer is hidden; Narrator and Orca on the tabs.
+- **Still missing for Codex:** the question about trusting its hooks (`HookConsentSheet` on the
+  Mac) has no view on Windows and Linux yet: a Codex session started there while its hooks are not
+  trusted waits for an answer nobody can give. Read in the code, not tried.

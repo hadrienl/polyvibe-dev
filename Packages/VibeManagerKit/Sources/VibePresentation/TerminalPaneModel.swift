@@ -245,7 +245,18 @@ public final class TerminalPaneModel {
 
   /// Called by the surface whenever it has measured itself, before and after the process exists.
   public func reportViewportSize(_ size: TerminalSize) async {
-    guard size.isUsable else { return }
+    guard noteViewportSize(size, isMirror: false) else { return }
+    await session?.resize(to: size)
+  }
+
+  /// Keeps a size a view measured, without telling the process: a view that sends its keys and its
+  /// sizes in one stream of its own does that itself (#504). False for a size nothing can take.
+  package func noteViewportSize(_ size: TerminalSize, isMirror: Bool) -> Bool {
+    guard size.isUsable else { return false }
+    if isMirror {
+      processSize = size
+      return true
+    }
     let isFirst = viewportSize == nil
     viewportSize = size
     processSize = size
@@ -255,15 +266,14 @@ public final class TerminalPaneModel {
       viewportWaiters = []
       waiters.forEach { $0.resume() }
     }
-    await session?.resize(to: size)
+    return true
   }
 
   /// A second view of the terminal — the block a panel of the agent opens in its conversation
   /// (#219) — sizes the process to itself while it is on screen, without taking the place of the
   /// size the terminal's own view measured.
   public func reportMirrorViewportSize(_ size: TerminalSize) async {
-    guard size.isUsable else { return }
-    processSize = size
+    guard noteViewportSize(size, isMirror: true) else { return }
     await session?.resize(to: size)
   }
 
@@ -275,7 +285,7 @@ public final class TerminalPaneModel {
   }
 
   /// The size the process was last given, by the terminal's own view or a mirror of it.
-  private var processSize: TerminalSize?
+  package private(set) var processSize: TerminalSize?
 
   /// A view of the terminal back on screen gives the process its size again, if another view —
   /// the terminal's own, or a panel's block (#219) — changed it meanwhile. Nothing is sent
@@ -385,9 +395,14 @@ public final class TerminalPaneModel {
   /// Input travels through here so that keystrokes and resizes keep the order they were made in.
   public func write(_ bytes: [UInt8]) async {
     guard !bytes.isEmpty else { return }
+    noteInput(bytes)
+    await session?.write(bytes)
+  }
+
+  /// What the pane keeps of input a view sends to the process itself (#504).
+  package func noteInput(_ bytes: [UInt8]) {
     hasReceivedInput = true
     onUserInput?(bytes)
-    await session?.write(bytes)
   }
 
   /// Says that the process is about to be stopped on purpose by someone other than this pane —

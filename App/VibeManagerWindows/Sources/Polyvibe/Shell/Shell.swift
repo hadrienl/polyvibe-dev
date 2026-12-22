@@ -53,6 +53,8 @@
     let conversation: ConversationScreen
     /// The bar under the session, its usage and its notes (#498).
     let inspector: InspectorScreen
+    /// The drawer of side terminals, and the agent's terminal (#504).
+    let terminals: TerminalsScreen
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
@@ -104,12 +106,13 @@
         }
       }
       inspector = InspectorScreen(model: model)
+      terminals = TerminalsScreen(model: model)
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       menus = ShellMenus(
         menus: DesktopMenus(
-          model: model, surfaces: [.sessionList, .notes], openURL: hooks.openURL))
+          model: model, surfaces: [.sessionList, .notes, .sideTerminals, .agentTerminal], openURL: hooks.openURL))
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
       }
@@ -150,6 +153,7 @@
             model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
           }) { report.selected($0.first, status: $0.last) }
         }
+        TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
         }
@@ -173,6 +177,7 @@
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
+      terminals.start()
       proof?.run(on: conversation)
       #if os(Linux)
         ShellMenusGtk.install(on: window, menus: menus)
