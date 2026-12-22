@@ -33,6 +33,27 @@ public enum AgentPanelRecognition {
     return !read[(last + 1)...].contains(where: isPrompt)
   }
 
+  /// How many lines a narrow terminal may wrap a panel's hint onto.
+  private static let hintLines = 3
+
+  /// Whether the screen ends on a panel waiting to be confirmed: an option pointed at, then, last,
+  /// the hint of its keys and nothing but it — `Enter to confirm · Esc to cancel`, other keys
+  /// among them or not. Stricter than `showsPanel`: read while an agent starts, when no prompt is
+  /// drawn yet to tell the words of a conversation from a panel.
+  static func awaitsConfirmation(screen: String) -> Bool {
+    let lines = screen.split(whereSeparator: \.isNewline).map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }.suffix(AgentDialogScreen.bottomDistance)
+    guard let pointed = lines.lastIndex(where: { isPrompt($0) && $0.count > 1 }) else {
+      return false
+    }
+    let under = lines[(pointed + 1)...]
+    let keys = #/(.+·\s*)?enter to confirm\s*·\s*(.+·\s*)?esc to [\w ]+/#.ignoresCase()
+    return (1...hintLines).contains { count in
+      under.suffix(count).joined(separator: " ").wholeMatch(of: keys) != nil
+    }
+  }
+
   /// Codex's asynchronous question takes the prompt's place while its turn continues.
   public static func showsCodexQuestions(screen: String) -> Bool {
     let last =

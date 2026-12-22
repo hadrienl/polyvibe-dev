@@ -99,9 +99,9 @@ public struct AgentDialogScreen: Hashable, Sendable {
     }
   }
 
-  /// Whether to trust the folder the CLI starts in, as Claude Code asks it (2.1.300): `Accessing
-  /// workspace:`, the folder, then `No, exit` and `Yes, I trust this folder`, no option numbered,
-  /// one pointed at.
+  /// Whether to trust the folder the CLI starts in, as Claude Code asks it: `Trust this folder?`
+  /// (2.1.355) or `Accessing workspace:` (2.1.300), the folder, then `No, exit` and `Yes, I trust
+  /// this folder`, no option numbered, one pointed at.
   public struct FolderTrust: Hashable, Sendable {
     /// The folder, its wrapped lines joined.
     public let folder: String
@@ -334,9 +334,13 @@ public struct AgentDialogScreen: Hashable, Sendable {
     return text.dropFirst().trimmingCharacters(in: .whitespaces) == "Submit"
   }
 
-  /// `Accessing workspace:`, the folder, `Quick safety check: …`, then `❯ No, exit` and `Yes, I
-  /// trust this folder` right under it, one pointed at, near the bottom — and nothing else
-  /// pointed at between.
+  /// The titles Claude Code has drawn over the folder to trust: 2.1.355's, then 2.1.300's.
+  static let folderTrustTitles: Set<String> = ["Trust this folder?", "Accessing workspace:"]
+
+  /// The title, the folder up to a blank line, some words of warning, then `❯ No, exit` and `Yes,
+  /// I trust this folder` right under it, one pointed at, near the bottom. The warning is not
+  /// read: its words change from one version to the next. A folder too long for one line is drawn
+  /// behind a `│` on each (2.1.355).
   static func folderTrust(in lines: [String], lastContent: Int) -> FolderTrust? {
     let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
     func label(_ line: String) -> String {
@@ -347,11 +351,13 @@ public struct AgentDialogScreen: Hashable, Sendable {
       let exit = trimmed[..<trust].lastIndex(where: { !$0.isEmpty }),
       label(trimmed[exit]) == "No, exit",
       [exit, trust].filter({ trimmed[$0].hasPrefix("❯") }).count == 1,
-      let title = trimmed[..<exit].lastIndex(of: "Accessing workspace:"),
-      let check = trimmed[title..<exit].firstIndex(where: { $0.hasPrefix("Quick safety check") })
+      let title = trimmed[..<exit].lastIndex(where: folderTrustTitles.contains)
     else { return nil }
-    let folder = trimmed[(title + 1)..<check].joined()
-    guard !folder.isEmpty else { return nil }
+    let folder = trimmed[(title + 1)..<exit].drop(while: \.isEmpty).prefix(while: { !$0.isEmpty })
+      .map { $0.hasPrefix("│") ? $0.dropFirst().trimmingCharacters(in: .whitespaces) : $0 }
+      .joined()
+    // Words that are no path are never shown as the folder to trust.
+    guard ExternalImports.startsPath(folder) else { return nil }
     return FolderTrust(folder: folder, isTrustPointed: trimmed[trust].hasPrefix("❯"))
   }
 

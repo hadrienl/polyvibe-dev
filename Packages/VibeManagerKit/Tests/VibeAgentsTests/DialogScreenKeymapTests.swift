@@ -194,6 +194,38 @@ enum DialogScreens {
 
      Enter to confirm · Esc to cancel
     """
+  /// The same, as Claude Code 2.1.355 words it.
+  static let claudeTrustReworded = """
+    ────────────────────────────────────────────────────────────────
+     Trust this folder?
+
+     /Users/dev/Documents/project
+
+     Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions
+
+     ❯ No, exit
+       Yes, I trust this folder
+
+     enter to confirm · esc to cancel
+    """
+  /// The same in 40 columns: a folder too long for one line is drawn behind a bar.
+  static let claudeTrustNarrow = """
+    ────────────────────────────────────────
+     Trust this folder?
+
+     │ /Users/dev/Documents/projects/a-rath
+     │ er-long-folder-name-so-that-it-wraps
+     │ /in-a-narrow-terminal
+
+     Files here can run code without
+     asking.
+     Learn more
+
+     ❯ No, exit
+       Yes, I trust this folder
+
+     enter to confirm · esc to cancel
+    """
   /// The imports of a `CLAUDE.md` from outside the folder, as Claude Code asks about them before
   /// anything else: no digit.
   static let claudeImports = """
@@ -605,6 +637,40 @@ struct DialogScreenKeymapTests {
       claude.answers(for: .inTerminal(AgentTerminalPrompt(kind: .startup, message: nil))).isEmpty)
     #expect(codex.startupDialog(onScreen: DialogScreens.claudeTrust) == nil)
     #expect(claude.startupDialog(onScreen: DialogScreens.codexUpdate) == nil)
+  }
+
+  @Test(
+    "Claude Code's folder trust as 2.1.355 words it, a long folder behind a bar",
+    arguments: [
+      (DialogScreens.claudeTrustReworded, "/Users/dev/Documents/project"),
+      (
+        DialogScreens.claudeTrustNarrow,
+        "/Users/dev/Documents/projects/"
+          + "a-rather-long-folder-name-so-that-it-wraps/in-a-narrow-terminal"
+      ),
+    ])
+  func claudeTrustReworded(drawn: String, folder: String) throws {
+    let prompt = try #require(claude.startupDialog(onScreen: drawn))
+    #expect(prompt == AgentTerminalPrompt(kind: .trust, message: folder))
+    #expect(!claude.showsPromptAtRest(onScreen: drawn))
+    let trust = AgentRequestContent.inTerminal(prompt)
+    #expect(
+      claude.keystrokes(for: .trustFolder, to: trust, screen: DialogScreens.dialog(drawn))
+        == [TerminalKeys.downArrow, TerminalKeys.enter])
+    let pointed =
+      drawn
+      .replacingOccurrences(of: "❯ No, exit", with: "  No, exit")
+      .replacingOccurrences(of: "  Yes, I trust", with: "❯ Yes, I trust")
+    #expect(
+      claude.keystrokes(for: .trustFolder, to: trust, screen: DialogScreens.dialog(pointed))
+        == [TerminalKeys.enter])
+  }
+
+  @Test("Words over the folder to trust are never taken for it")
+  func claudeTrustOfNoPath() {
+    let drawn = DialogScreens.claudeTrustReworded.replacingOccurrences(
+      of: "/Users/dev/Documents/project", with: "Only trust what you know.")
+    #expect(claude.startupDialog(onScreen: drawn) == nil)
   }
 
   @Test("Claude Code's external imports, read off the screen: allowed by the arrow and Return")
