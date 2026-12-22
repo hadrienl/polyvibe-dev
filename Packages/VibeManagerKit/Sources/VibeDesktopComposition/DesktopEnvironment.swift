@@ -1,6 +1,7 @@
 import Foundation
 import VibeAgents
 import VibeApplication
+import VibeDesktopSpeech
 import VibeDomain
 import VibeGit
 import VibeMarkdown
@@ -16,7 +17,7 @@ import VibeTerminalReading
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
 /// from the application's own executable (ADR 0017, #502). What is not composed yet — the web
 /// view, the extra accounts and the endpoints, the archive rules, the onboarding's preferences,
-/// the import of the agents' conversations, dictation, avatars, the companion, and more — is
+/// the import of the agents' conversations, avatars, the companion, and more — is
 /// listed in ADR 0047, "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
@@ -36,17 +37,21 @@ public final class DesktopEnvironment {
     public var providers: ((any DiagnosticLog) -> [any AgentProvider])?
     /// The user defaults suite of an isolated copy. `nil` derives it from the environment.
     public var defaultsSuite: String?
+    /// What hears and speaks, given the folder of its models. `nil` is the system's (#511).
+    public var speech: (@MainActor (URL) -> DesktopSpeech)?
 
     public init(
       environment: [String: String] = ProcessInfo.processInfo.environment,
       hostLaunch: HostLaunch = .bundled,
       providers: ((any DiagnosticLog) -> [any AgentProvider])? = nil,
-      defaultsSuite: String? = nil
+      defaultsSuite: String? = nil,
+      speech: (@MainActor (URL) -> DesktopSpeech)? = nil
     ) {
       self.environment = environment
       self.hostLaunch = hostLaunch
       self.providers = providers
       self.defaultsSuite = defaultsSuite
+      self.speech = speech
     }
   }
 
@@ -340,6 +345,11 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    let speechModels = dataFolder.appendingPathComponent("SpeechModels", isDirectory: true)
+    compose(
+      configuration.speech?(speechModels)
+        ?? .system(models: speechModels, environment: configuration.environment),
+      hooks: hooks)
   }
 
   /// The session the layout kept as selected, read from its store as the model will read it at

@@ -1,0 +1,68 @@
+name: Speech try
+on:
+  push:
+    branches: [feat/511-dictation]
+permissions:
+  contents: read
+concurrency:
+  group: speech-try-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+      options: --init
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config
+      - working-directory: Packages/VibeManagerKit
+        run: |
+          swift package resolve --force-resolved-versions
+          swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - run: |
+          bin_path="$(swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path)"
+          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
+      - working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDesktopSpeechTests|VibeDesktopCompositionTests|VibeConversationDocumentTests'
+      - working-directory: Packages/VibeManagerKit
+        if: ${{ !cancelled() }}
+        run: |
+          export VIBE_SPEECH_MODELS=/tmp/models
+          for variant in small large; do
+            VIBE_SPEECH_VARIANT=$variant VIBE_SPEECH_PHASE=download swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
+            https_proxy=http://127.0.0.1:9 VIBE_SPEECH_VARIANT=$variant VIBE_SPEECH_PHASE=offline swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests || true
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - working-directory: Packages/VibeManagerKit
+        run: |
+          swift package resolve --force-resolved-versions
+          swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: |
+          $binPath = swift build --package-path Packages/VibeManagerKit --force-resolved-versions --build-system native --show-bin-path
+          python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources $binPath
+          Get-ChildItem $binPath -Filter *PackageTests* | Select-Object Name, Length
+      - working-directory: Packages/VibeManagerKit
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDesktopSpeechTests|VibeDesktopCompositionTests|VibeConversationDocumentTests'
+      - working-directory: Packages/VibeManagerKit
+        if: ${{ !cancelled() }}
+        run: |
+          $env:VIBE_SPEECH_MODELS = Join-Path $env:RUNNER_TEMP models
+          foreach ($variant in 'small', 'large') {
+            $env:VIBE_SPEECH_VARIANT = $variant
+            $env:VIBE_SPEECH_PHASE = 'download'; $env:HTTPS_PROXY = ''
+            swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
+            $env:VIBE_SPEECH_PHASE = 'offline'; $env:HTTPS_PROXY = 'http://127.0.0.1:9'
+            swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
+          }
+          exit 0

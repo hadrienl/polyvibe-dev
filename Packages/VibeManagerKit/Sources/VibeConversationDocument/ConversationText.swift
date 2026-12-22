@@ -124,6 +124,8 @@ public enum ConversationTextAction: Hashable, Sendable {
   case fold(ConversationFold)
   /// The earlier messages of the conversation, a page more.
   case showEarlier
+  /// An answer of the agent, by its entry's identifier: read aloud, or silenced (#511).
+  case readAloud(String)
 }
 
 public struct ConversationFold: Hashable, Sendable {

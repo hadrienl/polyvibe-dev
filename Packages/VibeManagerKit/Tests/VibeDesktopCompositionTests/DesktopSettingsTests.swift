@@ -81,7 +81,7 @@ struct DesktopSettingsTests {
     #expect(
       pages == [
         .general, .conversation, .sessionAppearance, .templates, .coordination, .worktrees,
-        .privacy,
+        .dictation, .privacy,
       ])
     for page in pages {
       #expect(

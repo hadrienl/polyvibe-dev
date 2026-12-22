@@ -708,6 +708,108 @@
         }
       }
     },
+    "Check that the system has a voice for the language chosen in Settings › Voice, then try again.": {
+      "comment": "Under “The answer could not be read aloud.”, on Windows.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأكد من أن النظام يملك صوتًا للغة المختارة في الإعدادات › الصوت، ثم حاول مرة أخرى."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe, ob das System eine Stimme für die unter „Einstellungen“ › „Stimme“ gewählte Sprache hat, und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba que el sistema tenga una voz para el idioma elegido en Ajustes › Voz e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez que le système a une voix pour la langue choisie dans Réglages › Voix, puis réessayez."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जाँचें कि सेटिंग्ज़ › आवाज़ में चुनी गई भाषा के लिए सिस्टम में कोई आवाज़ है, फिर दोबारा कोशिश करें।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlla che il sistema abbia una voce per la lingua scelta in Impostazioni › Voce, poi riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定」›「音声」で選択した言語の音声がシステムにあることを確認してから、もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 › 음성에서 선택한 언어의 음성이 시스템에 있는지 확인한 다음 다시 시도하십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer of het systeem een stem heeft voor de taal die is gekozen in Instellingen › Stem en probeer het opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź, czy system ma głos dla języka wybranego w Ustawienia › Głos, i spróbuj ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique se o sistema tem uma voz para o idioma escolhido em Ajustes › Voz e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте, есть ли в системе голос для языка, выбранного в разделе «Настройки» › «Голос», и повторите попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistemde Ayarlar › Ses'te seçilen dil için bir ses olduğunu kontrol edin, sonra yeniden deneyin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірте, чи є в системі голос для мови, вибраної в «Параметри» › «Голос», і спробуйте ще раз."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请确认系统具有在“设置”›“语音”中所选语言的语音，然后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請確認系統具有在「設定」›「語音」中所選語言的語音，然後再試一次。"
+          }
+        }
+      }
+    },
     "Close": {
       "comment": "⌘W with nothing inside the session to close, or over another window.",
       "extractionState": "manual",
@@ -1317,6 +1419,108 @@
         }
       }
     },
+    "Connect one, or choose one in the system's sound settings.": {
+      "comment": "Under “No microphone is available.”, on Windows and Linux.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وصّل ميكروفونًا، أو اختر واحدًا في إعدادات الصوت في النظام."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließe eines an oder wähle eines in den Toneinstellungen des Systems."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta uno o elige uno en los ajustes de sonido del sistema."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Branchez-en un, ou choisissez-en un dans les réglages de son du système."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "एक कनेक्ट करें, या सिस्टम की ध्वनि सेटिंग्स में एक चुनें।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collegane uno o scegline uno nelle impostazioni audio del sistema."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクを接続するか、システムのサウンド設定で選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크를 연결하거나 시스템의 소리 설정에서 선택하십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sluit er een aan of kies er een in de geluidsinstellingen van het systeem."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podłącz mikrofon lub wybierz go w ustawieniach dźwięku systemu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte um ou escolha um nos ajustes de som do sistema."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите микрофон или выберите его в настройках звука системы."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir tane bağlayın veya sistemin ses ayarlarında birini seçin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Під’єднайте мікрофон або виберіть його в налаштуваннях звуку системи."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请连接一个麦克风，或在系统的声音设置中选择一个。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請連接一個麥克風，或在系統的音效設定中選擇一個。"
+          }
+        }
+      }
+    },
     "Copy as Markdown": {
       "extractionState": "manual",
       "localizations": {
@@ -1414,6 +1618,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷貝為 Markdown"
+          }
+        }
+      }
+    },
+    "Dictation runs on this computer, with Whisper. Its model (%@) is downloaded once and kept: what you say never leaves your computer.": {
+      "comment": "Before the speech model is downloaded; the argument is its size.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعمل الإملاء على هذا الكمبيوتر باستخدام Whisper. يُنزَّل نموذجه (%@) مرة واحدة ويُحتفظ به: ما تقوله لا يغادر جهازك أبدًا."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Diktat läuft auf diesem Computer, mit Whisper. Sein Modell (%@) wird einmal geladen und behalten: Was du sagst, verlässt deinen Computer nie."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El dictado funciona en este ordenador, con Whisper. Su modelo (%@) se descarga una vez y se conserva: lo que dices nunca sale de tu ordenador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dictée fonctionne sur cet ordinateur, avec Whisper. Son modèle (%@) est téléchargé une fois et conservé : ce que vous dites ne quitte jamais votre ordinateur."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डिक्टेशन इसी कंप्यूटर पर Whisper के साथ चलता है। इसका मॉडल (%@) एक बार डाउनलोड होकर रखा जाता है: आप जो कहते हैं, वह कभी आपके कंप्यूटर से बाहर नहीं जाता।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dettatura funziona su questo computer, con Whisper. Il suo modello (%@) viene scaricato una volta e conservato: ciò che dici non lascia mai il tuo computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力はこのコンピュータ上でWhisperを使って動作します。モデル（%@）は一度だけダウンロードされて保持されます。話した内容がコンピュータの外に出ることはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "받아쓰기는 이 컴퓨터에서 Whisper로 실행됩니다. 모델(%@)은 한 번 다운로드되어 보관되며, 말한 내용은 컴퓨터 밖으로 나가지 않습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dicteren werkt op deze computer, met Whisper. Het model (%@) wordt één keer gedownload en bewaard: wat je zegt verlaat je computer nooit."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dyktowanie działa na tym komputerze, z Whisper. Jego model (%@) jest pobierany raz i przechowywany: to, co mówisz, nigdy nie opuszcza Twojego komputera."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ditado funciona neste computador, com o Whisper. O modelo (%@) é baixado uma vez e mantido: o que você diz nunca sai do seu computador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диктовка работает на этом компьютере с помощью Whisper. Её модель (%@) загружается один раз и сохраняется: сказанное никогда не покидает ваш компьютер."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikte bu bilgisayarda Whisper ile çalışır. Modeli (%@) bir kez indirilir ve saklanır: söyledikleriniz bilgisayarınızdan asla çıkmaz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диктування працює на цьому комп’ютері за допомогою Whisper. Його модель (%@) завантажується один раз і зберігається: сказане ніколи не залишає ваш комп’ютер."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写在这台电脑上通过 Whisper 运行。其模型（%@）只需下载一次并保留：你说的话绝不会离开你的电脑。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聽寫在這台電腦上透過 Whisper 執行。其模型（%@）只需下載一次並保留：你說的話絕不會離開你的電腦。"
           }
         }
       }
@@ -7089,6 +7395,108 @@
         }
       }
     },
+    "Speak closer to the microphone, or check the input chosen in the system's sound settings.": {
+      "comment": "Under “Nothing was heard.”, on Windows and Linux.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحدّث أقرب إلى الميكروفون، أو تحقق من الإدخال المختار في إعدادات الصوت في النظام."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprich näher am Mikrofon oder prüfe den Eingang in den Toneinstellungen des Systems."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habla más cerca del micrófono o comprueba la entrada elegida en los ajustes de sonido del sistema."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parlez plus près du micro, ou vérifiez l’entrée choisie dans les réglages de son du système."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "माइक्रोफ़ोन के पास बोलें, या सिस्टम की ध्वनि सेटिंग्स में चुना गया इनपुट जाँचें।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parla più vicino al microfono o controlla l’ingresso scelto nelle impostazioni audio del sistema."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクに近づいて話すか、システムのサウンド設定で選択されている入力を確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크에 더 가까이 말하거나 시스템의 소리 설정에서 선택된 입력을 확인하십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spreek dichter bij de microfoon of controleer de invoer in de geluidsinstellingen van het systeem."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mów bliżej mikrofonu lub sprawdź wejście wybrane w ustawieniach dźwięku systemu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fale mais perto do microfone ou verifique a entrada escolhida nos ajustes de som do sistema."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Говорите ближе к микрофону или проверьте выбранный вход в настройках звука системы."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikrofona daha yakın konuşun veya sistemin ses ayarlarında seçili girişi kontrol edin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Говоріть ближче до мікрофона або перевірте вибраний вхід у налаштуваннях звуку системи."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请靠近麦克风说话，或检查系统声音设置中选择的输入设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請靠近麥克風說話，或檢查系統音效設定中選擇的輸入裝置。"
+          }
+        }
+      }
+    },
     "Status": {
       "extractionState": "manual",
       "localizations": {
@@ -7291,6 +7699,108 @@
         }
       }
     },
+    "The sound server refuses it. Allow it in the system's privacy or sound settings, then dictate again.": {
+      "comment": "The microphone refused to Polyvibe on Linux, by PulseAudio or PipeWire.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يرفضه خادم الصوت. اسمح به في إعدادات الخصوصية أو الصوت في النظام، ثم أعد الإملاء."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Soundserver verweigert es. Erlaube es in den Datenschutz- oder Toneinstellungen des Systems und diktiere dann erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor de sonido lo rechaza. Permítelo en los ajustes de privacidad o de sonido del sistema y vuelve a dictar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur de son le refuse. Autorisez-le dans les réglages de confidentialité ou de son du système, puis dictez à nouveau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साउंड सर्वर इसे अस्वीकार कर रहा है। सिस्टम की गोपनीयता या ध्वनि सेटिंग्स में इसकी अनुमति दें, फिर दोबारा बोलें।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server audio lo rifiuta. Consentilo nelle impostazioni di privacy o audio del sistema, poi detta di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サウンドサーバーが拒否しています。システムのプライバシー設定またはサウンド設定で許可してから、もう一度音声入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사운드 서버가 거부합니다. 시스템의 개인정보 보호 또는 소리 설정에서 허용한 다음 다시 받아쓰십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De geluidsserver weigert het. Sta het toe in de privacy- of geluidsinstellingen van het systeem en dicteer opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serwer dźwięku go odmawia. Zezwól na to w ustawieniach prywatności lub dźwięku systemu, a potem dyktuj ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O servidor de som o recusa. Permita nos ajustes de privacidade ou de som do sistema e dite novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звуковой сервер отказывает в доступе. Разрешите его в настройках конфиденциальности или звука системы, затем продиктуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses sunucusu reddediyor. Sistemin gizlilik veya ses ayarlarında izin verin, sonra yeniden dikte edin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звуковий сервер відмовляє в доступі. Дозвольте його в налаштуваннях приватності або звуку системи, потім продиктуйте знову."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声音服务器拒绝了访问。请在系统的隐私或声音设置中允许，然后重新听写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音效伺服器拒絕了存取。請在系統的隱私權或音效設定中允許，然後重新聽寫。"
+          }
+        }
+      }
+    },
     "Toggle Bookmark": {
       "extractionState": "manual",
       "localizations": {
@@ -7489,6 +7999,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "疑難排解"
+          }
+        }
+      }
+    },
+    "Turn on microphone access, and access for desktop apps, in Settings › Privacy & security › Microphone, then dictate again.": {
+      "comment": "The microphone refused to Polyvibe on Windows: the names of Windows' own settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعّل الوصول إلى الميكروفون، ووصول تطبيقات سطح المكتب، في الإعدادات › الخصوصية والأمان › الميكروفون، ثم أعد الإملاء."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktiviere den Mikrofonzugriff, auch für Desktop-Apps, unter „Einstellungen“ › „Datenschutz und Sicherheit“ › „Mikrofon“ und diktiere dann erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa el acceso al micrófono, también para las aplicaciones de escritorio, en Configuración › Privacidad y seguridad › Micrófono y vuelve a dictar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez l’accès au microphone, y compris pour les applications de bureau, dans Paramètres › Confidentialité et sécurité › Microphone, puis dictez à nouveau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सेटिंग्स › गोपनीयता और सुरक्षा › माइक्रोफ़ोन में माइक्रोफ़ोन का एक्सेस, और डेस्कटॉप ऐप्स का एक्सेस चालू करें, फिर दोबारा बोलें।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attiva l’accesso al microfono, anche per le app desktop, in Impostazioni › Privacy e sicurezza › Microfono, poi detta di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定」›「プライバシーとセキュリティ」›「マイク」でマイクへのアクセスとデスクトップアプリのアクセスをオンにしてから、もう一度音声入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 › 개인 정보 및 보안 › 마이크에서 마이크 액세스와 데스크톱 앱의 액세스를 켠 다음 다시 받아쓰십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zet microfoontoegang aan, ook voor bureaublad-apps, in Instellingen › Privacy en beveiliging › Microfoon en dicteer opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włącz dostęp do mikrofonu, także dla aplikacji klasycznych, w Ustawieniach › Prywatność i zabezpieczenia › Mikrofon, a potem dyktuj ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative o acesso ao microfone, inclusive para aplicativos da área de trabalho, em Configurações › Privacidade e segurança › Microfone e dite novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите доступ к микрофону, в том числе для классических приложений, в разделе «Параметры» › «Конфиденциальность и защита» › «Микрофон», затем продиктуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlar › Gizlilik ve güvenlik › Mikrofon'da mikrofon erişimini ve masaüstü uygulamalarının erişimini açın, sonra yeniden dikte edin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увімкніть доступ до мікрофона, зокрема для класичних програм, у розділі «Параметри» › «Конфіденційність і безпека» › «Мікрофон», потім продиктуйте знову."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置”›“隐私和安全性”›“麦克风”中打开麦克风访问权限以及桌面应用的访问权限，然后重新听写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在「設定」›「隱私權與安全性」›「麥克風」中開啟麥克風存取權以及傳統型應用程式的存取權，然後重新聽寫。"
           }
         }
       }

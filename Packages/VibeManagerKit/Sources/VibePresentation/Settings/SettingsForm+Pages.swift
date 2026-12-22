@@ -32,6 +32,7 @@ public enum SettingsForm {
     case .templates: templates(model.templates)
     case .worktrees: worktrees(model)
     case .privacy: privacy(model, scope: scope)
+    case .dictation: voice(model)
     default: []
     }
   }
