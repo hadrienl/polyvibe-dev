@@ -44,6 +44,10 @@ public final class WhisperCppTranscriber: SpeechTranscribing, @unchecked Sendabl
   /// As the Mac's: a longer prompt slows every dictation down.
   private static let promptTokenLimit: Int32 = 48
 
+  /// In seconds. The large model takes the processor several times what it takes the Mac's Neural
+  /// Engine: a long dictation is waited for rather than lost, and past this given up on.
+  public static let longestTranscription = 600.0
+
   private let directory: URL
   private let file: @Sendable (DictationModelVariant) -> DownloadableFile
   /// Whisper computes for seconds, out of Swift's own threads; one thing at a time, in order, which
@@ -58,6 +62,11 @@ public final class WhisperCppTranscriber: SpeechTranscribing, @unchecked Sendabl
   init(directory: URL, file: @escaping @Sendable (DictationModelVariant) -> DownloadableFile) {
     self.directory = directory
     self.file = file
+    // What a download interrupted with the application left: hundreds of megabytes nobody sees.
+    for left in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    where left.hasSuffix("." + ModelDownload.partialExtension) {
+      try? FileManager.default.removeItem(at: directory.appendingPathComponent(left))
+    }
   }
 
   deinit {
@@ -101,7 +110,8 @@ public final class WhisperCppTranscriber: SpeechTranscribing, @unchecked Sendabl
       let whisper = try self.whisper(variant)
       guard
         let text = polyvibe_whisper_transcribe(
-          whisper, samples, samples.count, language, prompt, Self.promptTokenLimit, Self.threads)
+          whisper, samples, samples.count, language, prompt, Self.promptTokenLimit, Self.threads,
+          Self.longestTranscription)
       else { throw Failure.failed }
       defer { polyvibe_whisper_free_text(text) }
       return String(cString: text)
@@ -117,11 +127,6 @@ public final class WhisperCppTranscriber: SpeechTranscribing, @unchecked Sendabl
       let file = self.location(of: variant)
       if FileManager.default.fileExists(atPath: file.path) {
         try FileManager.default.removeItem(at: file)
-      }
-      // What a download interrupted with the application left.
-      for left in (try? FileManager.default.contentsOfDirectory(atPath: self.directory.path)) ?? []
-      where left.hasSuffix("." + ModelDownload.partialExtension) {
-        try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(left))
       }
     }
   }

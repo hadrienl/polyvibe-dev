@@ -61,13 +61,64 @@ struct SpeechPiecesTests {
     #expect(await microphone.requestAccess())
     try microphone.start()
     while microphone.level == 0 { try await Task.sleep(for: .milliseconds(5)) }
-    try await Task.sleep(for: .milliseconds(400))
-    let heard = microphone.stop()
+    // At its own pace, which a loaded runner slows down.
+    var heard: [Float] = []
+    while heard.count < 4_000 {
+      heard += microphone.takeSamples()
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    heard += microphone.stop()
     #expect(heard.prefix(4_000).allSatisfy { $0 == 0.5 })
     #expect(heard.count >= 4_000)
     #expect(heard.dropFirst(4_000).allSatisfy { $0 == 0 })
     #expect(microphone.stop().isEmpty)
     #expect(microphone.takeSamples().isEmpty)
+  }
+
+  @MainActor
+  @Test("A sound server that never answers is no microphone, after a while")
+  func stuckMicrophone() async {
+    let microphone = DesktopMicrophone(
+      source: RecordedMicrophone(samples: [], answer: nil), patience: .milliseconds(100))
+    #expect(await microphone.requestAccess())
+    #expect(throws: (any Error).self) { try microphone.start() }
+  }
+
+  @MainActor
+  @Test("A microphone opened for a click taken back is closed again")
+  func microphoneNotStarted() async throws {
+    let microphone = DesktopMicrophone(source: RecordedMicrophone(samples: []))
+    #expect(await microphone.requestAccess())
+    try await Task.sleep(for: .milliseconds(1_500))
+    #expect(throws: (any Error).self) { try microphone.start() }
+  }
+
+  @MainActor
+  @Test("A microphone unplugged says so, and what it heard is kept")
+  func lostMicrophone() async throws {
+    let spoken = [Float](repeating: 0.5, count: 4_000)
+    let microphone = DesktopMicrophone(
+      source: RecordedMicrophone(samples: spoken, isLostAtTheEnd: true))
+    var isLost = false
+    microphone.interrupted = { isLost = true }
+    #expect(await microphone.requestAccess())
+    try microphone.start()
+    while !isLost { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(microphone.level == 0)
+    #expect(microphone.stop() == spoken)
+  }
+
+  @Test("What an interrupted download left is removed at the next launch, and nothing else")
+  func leftovers() throws {
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("VibeSpeech-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    for name in ["model.bin", "model.bin.1.partial"] {
+      try Data([1]).write(to: folder.appendingPathComponent(name))
+    }
+    _ = WhisperCppTranscriber(directory: folder)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["model.bin"])
   }
 
   @Test("The models are pinned: a revision of their repository, a hash, the size announced")

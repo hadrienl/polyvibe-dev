@@ -60,18 +60,11 @@ static pa_simple *open_microphone(int *error) {
       NULL, "Polyvibe", PA_STREAM_RECORD, NULL, "Polyvibe", &spec, NULL, &attributes, error);
 }
 
-polyvibe_audio_status polyvibe_microphone_probe(void) {
-  int error = 0;
-  pa_simple *stream = open_microphone(&error);
-  if (!stream) return error == PA_ERR_ACCESS ? POLYVIBE_AUDIO_DENIED : POLYVIBE_AUDIO_MISSING;
-  pulse.close(stream);
-  return POLYVIBE_AUDIO_READY;
-}
-
 struct polyvibe_microphone {
   atomic_bool stopped;
   // Held by its thread and by whoever stops it: the last one frees it.
   atomic_int holders;
+  void (*opened)(void *, polyvibe_audio_status);
   void (*heard)(void *, const float *, size_t);
   void (*release)(void *);
   void *context;
@@ -84,7 +77,11 @@ static void let_go(polyvibe_microphone *microphone) {
 static void *record(void *argument) {
   polyvibe_microphone *microphone = argument;
   int error = 0;
-  pa_simple *stream = atomic_load(&microphone->stopped) ? NULL : open_microphone(&error);
+  pa_simple *stream = open_microphone(&error);
+  microphone->opened(
+      microphone->context, stream                   ? POLYVIBE_AUDIO_READY
+                           : error == PA_ERR_ACCESS ? POLYVIBE_AUDIO_DENIED
+                                                    : POLYVIBE_AUDIO_MISSING);
   float samples[FRAGMENT];
   while (stream && !atomic_load(&microphone->stopped)) {
     if (pulse.read(stream, samples, sizeof samples, &error) < 0) break;
@@ -98,7 +95,8 @@ static void *record(void *argument) {
 }
 
 polyvibe_microphone *polyvibe_microphone_start(
-    void (*heard)(void *, const float *, size_t), void (*release)(void *), void *context) {
+    void (*opened)(void *, polyvibe_audio_status), void (*heard)(void *, const float *, size_t),
+    void (*release)(void *), void *context) {
   polyvibe_microphone *microphone = calloc(1, sizeof *microphone);
   pthread_t thread;
   if (!microphone) {
@@ -107,6 +105,7 @@ polyvibe_microphone *polyvibe_microphone_start(
   }
   atomic_init(&microphone->stopped, false);
   atomic_init(&microphone->holders, 2);
+  microphone->opened = opened;
   microphone->heard = heard;
   microphone->release = release;
   microphone->context = context;

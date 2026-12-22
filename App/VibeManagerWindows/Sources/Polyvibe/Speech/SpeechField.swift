@@ -10,14 +10,31 @@
   #endif
 
   /// The composer's native field, for what was dictated (#511): inserted at its caret, as the Mac
-  /// does, once the user has put one there; and the keyboard given back to it, the click on the
-  /// microphone having taken it.
+  /// does, once the user has put one there, at its end otherwise; and the keyboard given back to
+  /// it, the click on the microphone having taken it.
   @MainActor
   final class SpeechField {
     /// The field had the keyboard since its conversation is on screen: its caret is the user's.
+    /// Otherwise it may be anywhere: the toolkits move it when the draft is put in.
     private var hasCaret = false
 
-    func forgetCaret() { hasCaret = false }
+    /// Another conversation's draft is in the field, or about to be.
+    func forgetCaret() {
+      hasCaret = false
+      // It may keep the keyboard, which then says nothing more: its caret is put at the end, and is
+      // the user's from there.
+      NativeHooks.afterDelay(seconds: 0.1) { [weak self] in
+        guard let self, !hasCaret, hasKeyboard else { return }
+        useCaret()
+      }
+    }
+
+    /// The caret the user put, or the end of the text.
+    private func useCaret() {
+      guard !hasCaret else { return }
+      moveCaretToEnd()
+      hasCaret = true
+    }
 
     #if os(Linux)
       private var view: UnsafeMutablePointer<GtkTextView>?
@@ -40,15 +57,34 @@
         gtk_widget_add_controller(pointer, focus)
       }
 
-      /// Whether the text was inserted at the user's caret; the caller adds it to the draft
-      /// otherwise.
+      private var hasKeyboard: Bool {
+        view.map { gtk_widget_has_focus(Self.widget($0)) != 0 } ?? false
+      }
+
+      private static func widget(
+        _ view: UnsafeMutablePointer<GtkTextView>
+      ) -> UnsafeMutablePointer<GtkWidget> {
+        UnsafeMutableRawPointer(view).assumingMemoryBound(to: GtkWidget.self)
+      }
+
+      private func moveCaretToEnd() {
+        guard let view, let buffer = gtk_text_view_get_buffer(view) else { return }
+        var end = GtkTextIter()
+        gtk_text_buffer_get_end_iter(buffer, &end)
+        gtk_text_buffer_place_cursor(buffer, &end)
+      }
+
+      func focus() {
+        guard let view else { return }
+        useCaret()
+        gtk_widget_grab_focus(Self.widget(view))
+      }
+
+      /// Whether there was a field to insert the text in.
       func insert(_ text: String) -> Bool {
         guard let view, let buffer = gtk_text_view_get_buffer(view) else { return false }
-        defer {
-          gtk_widget_grab_focus(
-            UnsafeMutableRawPointer(view).assumingMemoryBound(to: GtkWidget.self))
-        }
-        guard hasCaret else { return false }
+        useCaret()
+        defer { focus() }
         var start = GtkTextIter()
         var end = GtkTextIter()
         gtk_text_buffer_begin_user_action(buffer)
@@ -88,7 +124,7 @@
       /// The caret put at `offset`, as a click would, for the interface proof.
       func placeCaret(at offset: Int) {
         guard let view, let buffer = gtk_text_view_get_buffer(view) else { return }
-        gtk_widget_grab_focus(UnsafeMutableRawPointer(view).assumingMemoryBound(to: GtkWidget.self))
+        gtk_widget_grab_focus(Self.widget(view))
         var position = GtkTextIter()
         gtk_text_buffer_get_iter_at_offset(buffer, &position, gint(offset))
         gtk_text_buffer_place_cursor(buffer, &position)
@@ -105,12 +141,26 @@
         }
       }
 
-      /// Whether the text was inserted at the user's caret; the caller adds it to the draft
-      /// otherwise.
+      private var hasKeyboard: Bool { box.map { $0.focusState != .unfocused } ?? false }
+
+      private func moveCaretToEnd() {
+        guard let box else { return }
+        box.selectionStart = Int32(box.text.utf16.count)
+        box.selectionLength = 0
+      }
+
+      func focus() {
+        guard box != nil else { return }
+        useCaret()
+        // After the click that asks for it, whose button takes the keyboard.
+        NativeHooks.afterIdle { [weak self] in _ = try? self?.box?.focus(.programmatic) }
+      }
+
+      /// Whether there was a field to insert the text in.
       func insert(_ text: String) -> Bool {
         guard let box else { return false }
-        defer { NativeHooks.afterIdle { [weak box] in _ = try? box?.focus(.programmatic) } }
-        guard hasCaret else { return false }
+        useCaret()
+        defer { focus() }
         let current = box.text as NSString
         let start = min(Int(box.selectionStart), current.length)
         let end = min(start + Int(box.selectionLength), current.length)

@@ -98,7 +98,8 @@ extension AppModel {
     if usage != nil { tools.append(.backupAccounts) }
     tools.append(.worktrees)
     if companion != nil { tools.append(.companion) }
-    if dictation != nil { tools.append(.dictation) }
+    // On the desktop the voice does without the dictation: its language is chosen there (#511).
+    if dictation != nil || (scope == .desktop && readAloud != nil) { tools.append(.dictation) }
     if ticketTitles.canReadPages { tools.append(.tickets) }
     if archiveRules != nil { tools.append(.archiveRules) }
     groups.append(

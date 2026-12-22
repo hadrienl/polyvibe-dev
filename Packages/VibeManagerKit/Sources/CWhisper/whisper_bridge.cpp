@@ -1,5 +1,6 @@
 #include "CWhisper.h"
 
+#include <chrono>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -53,7 +54,7 @@ polyvibe_whisper *polyvibe_whisper_open(const char *path) {
 
 char *polyvibe_whisper_transcribe(
     polyvibe_whisper *whisper, const float *samples, size_t count, const char *language,
-    const char *prompt, int32_t prompt_limit, int32_t threads) {
+    const char *prompt, int32_t prompt_limit, int32_t threads, double limit) {
   if (whisper == nullptr || count > INT_MAX) return nullptr;
   try {
     whisper_full_params parameters = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
@@ -64,6 +65,14 @@ char *polyvibe_whisper_transcribe(
     // Past thirty seconds, the timestamps say where the next window starts: at the end of a
     // sentence rather than in the middle of a word.
     parameters.no_timestamps = count <= size_t(30) * WHISPER_SAMPLE_RATE;
+    // Asked between two computations: what nobody waits for any more does not hold up the next.
+    using clock = std::chrono::steady_clock;
+    clock::time_point end =
+        clock::now() + std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(limit));
+    parameters.abort_callback = [](void *data) {
+      return clock::now() > *static_cast<clock::time_point *>(data);
+    };
+    parameters.abort_callback_user_data = &end;
     parameters.print_progress = false;
     parameters.print_realtime = false;
     parameters.print_special = false;

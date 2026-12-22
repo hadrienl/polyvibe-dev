@@ -21,10 +21,11 @@ polyvibe_whisper *polyvibe_whisper_open(const char *path);
 
 /// What is said in `samples`: mono, 16 kHz, between -1 and 1. `language` is a Whisper code, NULL to
 /// tell it from what is heard. `prompt` guides the spelling: its last `prompt_limit` tokens are
-/// read. The text, in UTF-8, to give back to `polyvibe_whisper_free_text`; NULL on a failure.
+/// read. Given up on after `limit` seconds. The text, in UTF-8, to give back to
+/// `polyvibe_whisper_free_text`; NULL on a failure.
 char *polyvibe_whisper_transcribe(
     polyvibe_whisper *whisper, const float *samples, size_t count, const char *language,
-    const char *prompt, int32_t prompt_limit, int32_t threads);
+    const char *prompt, int32_t prompt_limit, int32_t threads, double limit);
 
 void polyvibe_whisper_free_text(char *text);
 void polyvibe_whisper_close(polyvibe_whisper *whisper);

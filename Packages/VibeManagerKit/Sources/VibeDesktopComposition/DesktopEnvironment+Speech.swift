@@ -13,9 +13,9 @@ extension DesktopEnvironment {
       let dictation = DictationController(
         transcriber: transcriber, recorder: speech.recorder,
         store: UserDefaultsDictationSettingsStore(suiteName: defaultsSuite))
-      // The large model takes the processor several times what the Mac's Neural Engine takes: a
-      // long dictation is waited for rather than lost.
-      dictation.transcriptionLimit = .seconds(600)
+      microphone = speech.recorder as? any InterruptibleRecording
+      // Whisper gives up by itself just before.
+      dictation.transcriptionLimit = .seconds(WhisperCppTranscriber.longestTranscription + 5)
       dictation.modelDidBecomeReady = { [weak appModel] in
         guard let appModel else { return }
         appModel.announceDictationReady()

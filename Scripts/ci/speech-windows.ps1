@@ -48,7 +48,7 @@ function Test-Run([string] $Name, [string] $Recording, [string[]] $Steps) {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [PolyvibeSpeech.Native]::MoveWindow($process.MainWindowHandle, $area.X, $area.Y, $area.Width, $area.Height, $true) | Out-Null
     foreach ($step in $Steps) {
-      $deadline = (Get-Date).AddMinutes(4)
+      $deadline = (Get-Date).AddMinutes(6)
       while ($true) {
         $report = $null
         try { $report = Get-Content $env:POLYVIBE_SPEECH_REPORT -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $report = $null }

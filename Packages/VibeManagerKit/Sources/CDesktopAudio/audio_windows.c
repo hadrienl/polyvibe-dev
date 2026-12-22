@@ -96,19 +96,11 @@ static polyvibe_audio_status open_microphone(microphone_stream *stream) {
   return result == E_ACCESSDENIED ? POLYVIBE_AUDIO_DENIED : POLYVIBE_AUDIO_FAILED;
 }
 
-polyvibe_audio_status polyvibe_microphone_probe(void) {
-  const HRESULT apartment = CoInitializeEx(NULL, COINIT_MULTITHREADED);
-  microphone_stream stream;
-  const polyvibe_audio_status status = open_microphone(&stream);
-  if (status == POLYVIBE_AUDIO_READY) close_microphone(&stream);
-  if (SUCCEEDED(apartment)) CoUninitialize();
-  return status;
-}
-
 struct polyvibe_microphone {
   volatile LONG stopped;
   // Held by its thread and by whoever stops it: the last one frees it.
   volatile LONG holders;
+  void (*opened)(void *, polyvibe_audio_status);
   void (*heard)(void *, const float *, size_t);
   void (*release)(void *);
   void *context;
@@ -152,11 +144,15 @@ static DWORD WINAPI record(void *argument) {
   polyvibe_microphone *microphone = argument;
   const HRESULT apartment = CoInitializeEx(NULL, COINIT_MULTITHREADED);
   microphone_stream stream;
-  if (!is_stopped(microphone) && open_microphone(&stream) == POLYVIBE_AUDIO_READY) {
-    if (SUCCEEDED(IAudioClient_Start(stream.client))) {
-      while (!is_stopped(microphone) && SUCCEEDED(take_packets(microphone, stream.capture))) {
-        Sleep(20);
-      }
+  polyvibe_audio_status status = open_microphone(&stream);
+  if (status == POLYVIBE_AUDIO_READY && FAILED(IAudioClient_Start(stream.client))) {
+    close_microphone(&stream);
+    status = POLYVIBE_AUDIO_FAILED;
+  }
+  microphone->opened(microphone->context, status);
+  if (status == POLYVIBE_AUDIO_READY) {
+    while (!is_stopped(microphone) && SUCCEEDED(take_packets(microphone, stream.capture))) {
+      Sleep(20);
     }
     close_microphone(&stream);
   }
@@ -167,13 +163,15 @@ static DWORD WINAPI record(void *argument) {
 }
 
 polyvibe_microphone *polyvibe_microphone_start(
-    void (*heard)(void *, const float *, size_t), void (*release)(void *), void *context) {
+    void (*opened)(void *, polyvibe_audio_status), void (*heard)(void *, const float *, size_t),
+    void (*release)(void *), void *context) {
   polyvibe_microphone *microphone = calloc(1, sizeof *microphone);
   if (!microphone) {
     release(context);
     return NULL;
   }
   microphone->holders = 2;
+  microphone->opened = opened;
   microphone->heard = heard;
   microphone->release = release;
   microphone->context = context;

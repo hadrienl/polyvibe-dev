@@ -13,9 +13,11 @@ $names = 'VIBE_SPEECH_MODELS', 'VIBE_SPEECH_VARIANT', 'VIBE_SPEECH_PHASE', 'VIBE
 
 function Test-Speech([string] $Title, [string] $Phase, [string] $Microphone) {
   "== $Title"
-  # An empty value removes the variable.
-  $env:VIBE_SPEECH_PHASE = $Phase
-  $env:VIBE_SPEECH_MICROPHONE = $Microphone
+  # Not set rather than empty: the tests are chosen by which are there.
+  foreach ($pair in @(@('VIBE_SPEECH_PHASE', $Phase), @('VIBE_SPEECH_MICROPHONE', $Microphone))) {
+    if ($pair[1]) { Set-Item "Env:$($pair[0])" $pair[1] }
+    else { Remove-Item "Env:$($pair[0])" -ErrorAction SilentlyContinue }
+  }
   swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
   if ($LASTEXITCODE -ne 0) { throw "$Title failed ($LASTEXITCODE)" }
 }

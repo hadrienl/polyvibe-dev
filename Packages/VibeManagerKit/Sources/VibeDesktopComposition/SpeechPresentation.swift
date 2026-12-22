@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import VibeApplication
+import VibeDesktopSpeech
 import VibeLocalizationCompat
 import VibePresentation
 
@@ -63,9 +64,21 @@ public final class SpeechPresentation {
   /// Shows the settings window, whose page is chosen already.
   @ObservationIgnored public var showSettings: () -> Void = {}
   @ObservationIgnored private var following = 0
+  /// The microphone went during the last dictation.
+  private var isMicrophoneLost = false
 
-  public init(model: AppModel) {
-    self.model = model
+  public init(environment: DesktopEnvironment) {
+    model = environment.appModel
+    environment.microphone?.interrupted = { [weak self] in self?.microphoneLost() }
+  }
+
+  /// Unplugged while the user speaks: said, and what was heard until then is inserted.
+  private func microphoneLost() {
+    guard let conversation, let dictation = model.dictation, dictation.phase == .recording,
+      dictation.concerns(ObjectIdentifier(conversation))
+    else { return }
+    toggleDictation()
+    isMicrophoneLost = true
   }
 
   public nonisolated static let audioModeTitle = LocalizedStringResource(
@@ -87,6 +100,7 @@ public final class SpeechPresentation {
       model.dictation?.release(ObjectIdentifier(left))
       model.readAloud?.follow(left.agentAnswers, in: ObjectIdentifier(left), isOnScreen: false)
     }
+    isMicrophoneLost = false
     conversation = next
     following += 1
     follow(following)
@@ -114,6 +128,7 @@ public final class SpeechPresentation {
   /// The microphone's button: starts a dictation, or ends it and inserts what was said.
   public func toggleDictation() {
     guard let conversation, let dictation = model.dictation else { return }
+    isMicrophoneLost = false
     // The microphone would hear the voice.
     model.readAloud?.stop()
     dictation.toggle(
@@ -144,7 +159,9 @@ public final class SpeechPresentation {
     case .acceptDownload: model.dictation?.acceptDownload()
     case .declineDownload, .cancelDownload, .cancelDictation: model.dictation?.cancel()
     case .dictate: toggleDictation()
-    case .dismiss: model.dictation?.dismissProblem()
+    case .dismiss:
+      isMicrophoneLost = false
+      model.dictation?.dismissProblem()
     case .openMicrophoneSettings:
       model.dictation?.dismissProblem()
       openMicrophoneSettings?()
@@ -174,7 +191,12 @@ public final class SpeechPresentation {
         // A recording can always be stopped: the agent may have asked something meanwhile.
         isEnabled: isRecording
           || (conversation.composerState == .ready && dictation.phase == .idle))
-      if isMine, let notice = notice(of: dictation) { notices.append(notice) }
+      if isMicrophoneLost { notices.append(notice(of: .noMicrophone)) }
+      if isMine, dictation.problem == nil || !isMicrophoneLost,
+        let notice = notice(of: dictation)
+      {
+        notices.append(notice)
+      }
     }
     if let readAloud = model.readAloud {
       if readAloud.isReading {

@@ -30,8 +30,7 @@ Xvfb :96 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
 display=$!
 sleep 2
 
-# Launches the application and waits for each step, the first two given more time: the start, and
-# the download.
+# Launches the application and waits for each step: six minutes at most, for the model's download.
 run() {
   local name=$1 step
   shift
@@ -39,11 +38,11 @@ run() {
   "$executable" >"$output/app-$name.log" 2>&1 &
   app=$!
   for step in "$@"; do
-    for tries in $(seq 1 1800); do
+    for tries in $(seq 1 3600); do
       reached=$(/usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["step"])' \
         "$POLYVIBE_SPEECH_REPORT" 2>/dev/null || true)
       [[ "$reached" == "$step" ]] && break
-      if [[ "$reached" == failed* ]] || ! kill -0 "$app" 2>/dev/null || [[ "$tries" == 1800 ]]; then
+      if [[ "$reached" == failed* ]] || ! kill -0 "$app" 2>/dev/null || [[ "$tries" == 3600 ]]; then
         import -window root "$output/speech-stuck.png" || true
         cat "$output/app-$name.log" "$POLYVIBE_SPEECH_REPORT" || true
         echo "Dictation did not reach the step $step"

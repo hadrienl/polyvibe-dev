@@ -151,8 +151,18 @@ struct WhisperTests {
   @Test(
     "The system's microphone answers as it is",
     .enabled(if: environment["VIBE_SPEECH_MICROPHONE"] != nil))
-  func systemMicrophone() {
-    #expect("\(SystemMicrophone().probe())" == Self.environment["VIBE_SPEECH_MICROPHONE"])
+  func systemMicrophone() async {
+    let (answers, given) = AsyncStream.makeStream(of: MicrophoneAnswer.self)
+    let stop = SystemMicrophone().open { event in
+      if case .opened(let answer) = event { given.yield(answer) }
+    }
+    var answer: MicrophoneAnswer?
+    for await first in answers {
+      answer = first
+      break
+    }
+    stop?()
+    #expect(answer.map { "\($0)" } == Self.environment["VIBE_SPEECH_MICROPHONE"])
   }
 
   #if os(Windows)

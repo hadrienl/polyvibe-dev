@@ -24,6 +24,7 @@
               Button(button.title) {
                 SpeechScreen.shared.presentation.showSettings = { openWindow(id: "settings") }
                 SpeechScreen.shared.presentation.perform(button.action)
+                if button.action == .dictate { SpeechScreen.shared.field.focus() }
               }
             }
           }
@@ -49,7 +50,7 @@
       HStack {
         if let microphone = panel.value?.microphone {
           Button((microphone.isRecording ? "■ " : "🎙 ") + microphone.title) {
-            SpeechScreen.shared.presentation.toggleDictation()
+            SpeechScreen.shared.toggleDictation()
           }
           .disabled(!microphone.isEnabled)
         }

@@ -41,7 +41,8 @@ struct SpeechPresentationTests {
     }
   }
 
-  private final class Recorder: AudioRecording {
+  private final class Recorder: InterruptibleRecording {
+    var interrupted: (() -> Void)?
     var isAllowed = true
     var hasInput = true
     var isOpen = false
@@ -111,7 +112,7 @@ struct SpeechPresentationTests {
             DesktopSpeech(transcriber: transcriber, recorder: recorder, synthesizer: synthesizer)
           }),
         hooks: DesktopHooks(notify: { title, _ in notices.all.append(title) }))
-      speech = SpeechPresentation(model: environment.appModel)
+      speech = SpeechPresentation(environment: environment)
       conversation.readAloud = environment.appModel.readAloud
       speech.show(conversation)
     }
@@ -227,6 +228,21 @@ struct SpeechPresentationTests {
     await window.close()
   }
 
+  @Test("A microphone unplugged is said, and what was heard is inserted")
+  func unplugged() async throws {
+    let recorder = Recorder()
+    let window = try Window(transcriber: Transcriber(installed: true), recorder: recorder)
+    window.speech.toggleDictation()
+    await wait { window.notice == "recording" }
+    recorder.interrupted?()
+    #expect(!recorder.isOpen)
+    #expect(window.notice == "no-microphone")
+    await wait { window.conversation.draft == "Bonjour." }
+    window.speech.perform(.dismiss)
+    #expect(window.notice == nil)
+    await window.close()
+  }
+
   @Test("Without what runs Whisper there is no microphone, nor its settings")
   func unsupported() async throws {
     let window = try Window(transcriber: nil)
@@ -266,7 +282,11 @@ struct SpeechPresentationTests {
     await wait { window.notice == "reading-failed" }
     window.speech.perform(.openVoiceSettings)
     #expect(shown == 1)
-    #expect(window.environment.appModel.settingsPage == .dictation)
+    let model = window.environment.appModel
+    #expect(model.settingsPage == .dictation)
+    // There without the dictation too: the language of the voice is chosen on it.
+    let pages = model.settingsGroups(hasPermissions: false, scope: .desktop).flatMap(\.pages)
+    #expect(pages.contains(.dictation))
     #expect(window.notice == nil)
     await window.close()
   }

@@ -22,7 +22,7 @@
 
     private init() {
       let model = Shell.shared.environment.appModel
-      let presentation = SpeechPresentation(model: model)
+      let presentation = SpeechPresentation(environment: Shell.shared.environment)
       self.presentation = presentation
       panel = ModelMirror { presentation.panel }
       level = ModelMirror {
@@ -30,13 +30,22 @@
         min(Int(((model.dictation?.level ?? 0) * 33).rounded(.up)), 10)
       }
       presentation.insert = { [field] text, conversation in
-        guard Shell.shared.conversation.reader.model === conversation, field.insert(text) else {
-          return SpeechPresentation.append(text, to: conversation)
-        }
+        guard Shell.shared.conversation.reader.model === conversation,
+          field.shownText == conversation.draft, field.insert(text)
+        else { return SpeechPresentation.append(text, to: conversation) }
+        // Now, rather than when the field says it changed: drawn in between, it would be given the
+        // draft from before.
+        conversation.draft = field.shownText
       }
       #if os(Windows)
         presentation.openMicrophoneSettings = Self.openMicrophoneSettings
       #endif
+    }
+
+    /// The microphone's button. The field takes the keyboard back: Escape there cancels.
+    func toggleDictation() {
+      presentation.toggleDictation()
+      field.focus()
     }
 
     /// Another conversation on screen. Told on a later turn: it is said while the models are read,

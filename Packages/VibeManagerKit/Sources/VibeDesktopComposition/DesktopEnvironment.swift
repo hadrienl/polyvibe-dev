@@ -56,6 +56,8 @@ public final class DesktopEnvironment {
   }
 
   public let appModel: AppModel
+  /// The dictation's microphone, which may go while it is heard (#511).
+  public internal(set) var microphone: (any InterruptibleRecording)?
   public let diagnostics: Diagnostics
   /// Where this copy keeps what it writes.
   public let dataDirectory: URL

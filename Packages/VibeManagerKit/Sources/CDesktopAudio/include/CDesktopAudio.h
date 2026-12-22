@@ -24,21 +24,19 @@ typedef enum {
   POLYVIBE_AUDIO_CANCELLED = 5,
 } polyvibe_audio_status;
 
-/// Whether the default microphone can be opened: opened, then closed at once, nothing recorded.
-/// Waits for the system: not to be called on the main thread.
-polyvibe_audio_status polyvibe_microphone_probe(void);
-
 typedef struct polyvibe_microphone polyvibe_microphone;
 
-/// Opens the default microphone on a thread of its own, which gives `heard` what it hears: mono, 16
-/// kHz, between -1 and 1. `release` is called once, last, when nothing more will be. NULL when the
-/// thread cannot start, `release` called.
+/// Opens the default microphone on a thread of its own. `opened` is called first, once, with whether
+/// it could be; then `heard`, with what it hears: mono, 16 kHz, between -1 and 1. `release` is called
+/// once, last, when nothing more will be: closed, never opened, or lost on the way. NULL when the
+/// thread cannot start, `release` called and nothing else.
 polyvibe_microphone *polyvibe_microphone_start(
+    void (*opened)(void *context, polyvibe_audio_status status),
     void (*heard)(void *context, const float *samples, size_t count),
     void (*release)(void *context), void *context);
 
-/// Closes it, without waiting: its thread ends within a tenth of a second. `microphone` is no longer
-/// to be used.
+/// Closes it, without waiting: nothing more is heard, and its thread ends within a tenth of a second,
+/// unless the sound server itself no longer answers. `microphone` is no longer to be used.
 void polyvibe_microphone_stop(polyvibe_microphone *microphone);
 
 #ifdef _WIN32
