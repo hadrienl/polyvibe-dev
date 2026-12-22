@@ -2254,10 +2254,12 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   terminal and the agent (#773, above), where Ctrl+K cuts to the end of the line. It shows ten rows
   at most, a window around the selection. The rows are native widgets made once (`QuickOpenList`),
   as the sidebar's list is: a letter lays out nothing.
-- **The main actor is served at once on GTK:** GtkBackend runs Swift's main queue every 50 ms at most.
-  A letter in Open Quickly comes back to the main actor two or three times: 110 to 160 ms on Linux,
-  the main thread idle. `polyvibe_main_queue_serve` has GTK's loop wait on libdispatch's own
-  descriptor, for every task of the application, not Open Quickly's alone.
+- **The main actor is served at once:** GtkBackend runs Swift's main queue every 50 ms, swift-winui
+  from a timer of 50 ms that grows to a second when nothing happens. A letter in Open Quickly comes
+  back to the main actor two or three times: 110 to 160 ms on Linux, 155 to 180 ms on Windows, the
+  main thread idle. `polyvibe_main_queue_serve` has the platform's own loop wait on what libdispatch
+  signals its main queue with, a descriptor on Linux and an event on Windows, for every task of the
+  application: 15 to 21 ms on Linux.
 - **What is typed is never written over (Windows):** WinUI tells a change of text after a moment, and
   SwiftCrossUI's layouts put the model's text back in the field: "Background" typed fast became
   "Bac". `TypedText` keeps the field's own text while it holds something the model was not told, and
