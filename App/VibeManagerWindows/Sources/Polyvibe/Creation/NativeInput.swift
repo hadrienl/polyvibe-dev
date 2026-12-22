@@ -117,6 +117,9 @@
         gtk_widget_child_focus(element.widgetPointer, GTK_DIR_TAB_FORWARD)
       }
 
+      /// GTK tells each change as it is made: what a field holds is what the model was told.
+      static func text(of _: Element) -> String? { nil }
+
       static func hasFocus(_ element: Element) -> Bool {
         gtk_widget_get_state_flags(element.widgetPointer).rawValue
           & GTK_STATE_FLAG_FOCUS_WITHIN.rawValue != 0

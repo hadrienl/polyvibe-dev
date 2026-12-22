@@ -109,6 +109,19 @@ try {
   New-ProofSession 'Front'
   $null = Expect 'both sessions are kept' { param($r) $r.sessions -eq 502 }
 
+  # Typed faster than WinUI tells it, in the composer: no letter lost, in the field nor once sent.
+  $null = Expect 'the composer is ready' { param($r) $r.composerReady }
+  Ask 'focus composer'
+  $null = Expect 'the caret is in the composer' { param($r) $r.composerFocused }
+  Send 'Fix the failing tests'
+  $null = Expect 'the composer holds every letter typed' {
+    param($r) $r.composerText -ceq 'Fix the failing tests' -and
+      $r.composerDraft -ceq 'Fix the failing tests' }
+  Send ' quickly{ENTER}'
+  $null = Expect 'Enter sends every letter typed' {
+    param($r) $r.composerText -eq '' -and $r.composerDraft -eq '' -and
+      $r.echoes -ccontains 'Fix the failing tests quickly' }
+
   Send '^+p'
   $null = Expect 'Ctrl+Shift+P opens Open Quickly, the caret in its field' {
     param($r) $r.stage -eq 'quickOpen' -and $r.quickFocused }

@@ -2258,7 +2258,8 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **What is typed is never written over (Windows):** WinUI tells a change of text after a moment, and
   SwiftCrossUI's layouts put the model's text back in the field: "Background" typed fast became
   "Bac". `TypedText` keeps the field's own text while it holds something the model was not told, and
-  the keys that send read it first.
+  the keys that send read it first. The composer of the conversation follows the same rule; what was
+  typed for a session is told to that session when another is shown.
 - **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.
 - **The floating panel:** drawn with the platform's own widgets, off by default as on the Mac, and
   shown when no window of Polyvibe has the keyboard. It is hidden, never destroyed; closing it hides

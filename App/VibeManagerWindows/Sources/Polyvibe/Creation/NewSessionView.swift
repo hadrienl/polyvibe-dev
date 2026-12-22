@@ -205,11 +205,7 @@
       .inspect(.onCreate) { element in
         screen.register(element, as: name)
         NativeInput.observeKeys(of: element) { key in
-          if key.name == .enter {
-            screen.hearTyped(in: name, model: screen.draft.map(get) ?? "") { text in
-              screen.edit { set($0, text) }
-            }
-          }
+          if key.name == .enter { screen.hearTyped(in: name) }
           return screen.lineKey(key)
         }
       }

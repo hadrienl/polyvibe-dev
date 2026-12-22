@@ -11,6 +11,7 @@
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
+  ///   focus composer  puts the caret in the composer of the session selected
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   @MainActor
   enum CreationProof {
@@ -20,6 +21,8 @@
     /// When the text was typed whose rows are given, and not yet painted.
     private static var unpainted: ContinuousClock.Instant?
     private static var observesFrames = false
+    /// What the terminal of the session selected says: the mock agent repeats what it is sent.
+    private static var terminal = ""
 
     static func run(
       on screen: CreationScreen, requests: RequestPalettePresentation,
@@ -37,6 +40,11 @@
             .split(separator: " ", maxSplits: 1).map(String.init)
           if words.count == 2 { perform(words[0], words[1], on: screen, launcher: launcher) }
         }
+        if let session = model.selectedSessionID.flatMap({ model.pane(for: $0) })?.session {
+          Task { terminal = String(decoding: await session.history().bytes, as: UTF8.self) }
+        }
+        let conversation = Shell.shared.conversation
+        let composer = conversation.composer.element
         let form = QuickOpenForm(model)
         let point = panel.answerPoint
         write(
@@ -59,6 +67,13 @@
             "quickSearching": searching,
             "cards": requests.cards.map(\.sessionName),
             "outcome": requests.outcome?.text ?? "",
+            "composerFocused": composer.map(NativeInput.hasFocus) ?? false,
+            "composerText": composer.flatMap(NativeInput.text) ?? "",
+            "composerDraft": conversation.reader.model?.draft ?? "",
+            "composerReady": conversation.reader.model?.composerState == .ready,
+            "echoes": terminal.components(separatedBy: "echo: ").dropFirst().map {
+              String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
+            },
             "active": panel.isApplicationActive,
             "panel": panel.isOnScreen,
             "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
@@ -83,6 +98,8 @@
           _ = await launcher.writeAnswer(
             Array("event:PermissionRequest \(payload)\r".utf8), to: id)
         }
+      case "focus":
+        if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
       case "panel": model.floatingPanel?.isEnabled = argument == "on"
       case "find":
         if !observesFrames, let window = screen.window {

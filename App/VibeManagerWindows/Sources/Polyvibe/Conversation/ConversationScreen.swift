@@ -28,6 +28,8 @@
   @MainActor
   final class ConversationScreen {
     let reader = ConversationReader()
+    /// What is typed in the composer.
+    let composer = FieldText()
     private var shownID: SessionID?
     private var hasShown = false
 
@@ -47,6 +49,10 @@
     init() {
       reader.openURL = { Self.open($0) }
       reader.reveal = { NativeHooks.reveal(path: $0) }
+    }
+
+    func draft(of model: ConversationModel) -> SwiftCrossUI.Binding<String> {
+      composer.binding(of: model, get: { model.draft }, set: { model.draft = $0 })
     }
 
     /// Shows a session's conversation, or none.
