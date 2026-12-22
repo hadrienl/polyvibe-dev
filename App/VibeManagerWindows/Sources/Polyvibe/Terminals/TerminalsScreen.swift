@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import SwiftCrossUI
+  import SwiftTerm
   import VibeApplication
   import VibeDomain
   import VibePresentation
@@ -314,6 +315,13 @@
     /// What a terminal shows, read from its screen.
     func text(of terminal: ShownTerminal) -> String {
       mounted[terminal].map { TerminalText.visibleScreen(of: $0.feed.screen.terminal) } ?? ""
+    }
+
+    /// Its scrollback, then its screen.
+    func buffer(of terminal: ShownTerminal) -> String {
+      guard let mount = mounted[terminal] else { return "" }
+      let kept: Data = mount.feed.screen.terminal.getBufferAsData()
+      return String(decoding: kept, as: UTF8.self)
     }
 
     func type(_ text: String, in terminal: ShownTerminal) {

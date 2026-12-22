@@ -128,10 +128,12 @@
             }
             .help(TerminalWords.newTerminal)
             .disabled(!drawer.canAddTerminal)
+            .fixedSize()
           if let tab = drawer.activeTab { menu(of: tab) }
           Button("▾") { screen.toggleDrawer() }
             .inspect(.afterUpdate) { NativeAccessibility.setLabel(TerminalWords.hide, of: $0) }
             .help(TerminalWords.hide)
+            .fixedSize()
         }
         .padding(4)
         if let renaming, drawer.tabs.contains(where: { $0.id == renaming }) {
@@ -234,6 +236,8 @@
             NativeAccessibility.setLabel(TerminalWords.close(tab.title), of: $0)
           }
           .help(TerminalWords.closeTerminal)
+          // Its own width, whatever is left in the row: its label is cut to nothing otherwise.
+          .fixedSize()
       }
     }
   }
@@ -329,9 +333,7 @@
       // SwiftCrossUI's alert has a title and no message: both, one after the other.
       Text("").frame(width: 0, height: 0)
         .alert(
-          asked.map {
-            TerminalWords.closeQuestion + "\n\n" + TerminalWords.stillRunning($0.command)
-          } ?? "",
+          asked.map(question) ?? "",
           // Closed by its buttons, each of which answers.
           isPresented: Binding(get: { asked != nil }, set: { _ in })
         ) {
@@ -347,6 +349,16 @@
             Button(TerminalWords.closeTerminal) { confirm(asked) }
           #endif
         }
+    }
+
+    /// WinUI cuts a title after two lines: what runs is said there, the buttons ask the question.
+    private func question(_ asked: PendingTerminalClose) -> String {
+      let running = TerminalWords.stillRunning(asked.command)
+      #if os(Windows)
+        return running
+      #else
+        return TerminalWords.closeQuestion + "\n\n" + running
+      #endif
     }
 
     private func confirm(_ asked: PendingTerminalClose?) {

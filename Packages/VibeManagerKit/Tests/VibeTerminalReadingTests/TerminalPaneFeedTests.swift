@@ -110,12 +110,14 @@ private struct Harness {
 
   static func make(
     prelude: String = "", history: String = "", shown: Bool = true,
-    suspensionDelay: Duration = .seconds(60)
+    suspensionDelay: Duration = .seconds(60), consoleErasesScreen: Bool = false
   ) async -> Harness {
     let session = ScriptedSession(id: TerminalID())
     if !history.isEmpty { await session.print(history) }
     let pane = await Self.pane(session, prelude: prelude)
-    let feed = TerminalPaneFeed(pane: pane, suspensionDelay: suspensionDelay) { work in
+    let feed = TerminalPaneFeed(
+      pane: pane, suspensionDelay: suspensionDelay, consoleErasesScreen: consoleErasesScreen
+    ) { work in
       Task { @MainActor in work() }
     }
     if shown { feed.show(in: .own) }
@@ -373,6 +375,21 @@ struct TerminalPaneFeedTests {
         .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
       #expect(Array(lines.prefix(4)) == ["first", "second", "third", "$"])
       #expect(lines.last == "new")
+    }
+
+    @Test("What was shown above a Windows console, which erases the screen as it starts, is kept")
+    func consoleErasesScreen() async {
+      let start = "\u{1B}[?25l\u{1B}[2J\u{1B}[m\u{1B}[H"
+      let reset = String(decoding: DrawerRestoration.softReset, as: UTF8.self)
+      let harness = await Harness.make(
+        prelude: start + "first\r\nold" + reset + "\r\nresumed\r\n" + start + "second" + reset
+          + "\r\nresumed again\r\n",
+        history: start + "new", consoleErasesScreen: true)
+      await harness.waitUntil { harness.text == "new" }
+      let kept: Data = harness.feed.screen.terminal.getBufferAsData()
+      let lines = String(decoding: kept, as: UTF8.self).split(separator: "\n")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+      #expect(lines == ["first", "old", "resumed", "second", "resumed again", "new"])
     }
   #endif
 }

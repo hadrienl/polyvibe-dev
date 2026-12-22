@@ -98,6 +98,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
 
   private let onMain: OnMain
   private let suspensionDelay: Duration
+  private let consoleErasesScreen: Bool
   private let commands: AsyncStream<Command>.Continuation
 
   /// The process the screen shows. By identity: a pane's processes all have its identifier.
@@ -158,6 +159,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
     /// What is shown above it and is not its own: a prelude, a notice, the end of the process
     /// before. Nothing it asks is answered.
     case above(ArraySlice<UInt8>)
+    /// What is on screen goes into the scrollback: the console that follows begins by erasing it.
+    case scrollAway
     /// The output that follows starts at this place in the process's stream.
     case place(Int)
     case startOver
@@ -181,15 +184,24 @@ public final class TerminalPaneFeed: TerminalViewSource {
     self.pane = pane
     self.onMain = onMain
     suspensionDelay = Self.suspensionDelay
+    #if os(Windows)
+      consoleErasesScreen = true
+    #else
+      consoleErasesScreen = false
+    #endif
     lastFocusRequest = pane.focusRequest
     (screen, commands) = Self.makeScreen(of: pane, palette: palette)
     start()
   }
 
-  package init(pane: TerminalPaneModel, suspensionDelay: Duration, onMain: @escaping OnMain) {
+  package init(
+    pane: TerminalPaneModel, suspensionDelay: Duration, consoleErasesScreen: Bool = false,
+    onMain: @escaping OnMain
+  ) {
     self.pane = pane
     self.onMain = onMain
     self.suspensionDelay = suspensionDelay
+    self.consoleErasesScreen = consoleErasesScreen
     lastFocusRequest = pane.focusRequest
     (screen, commands) = Self.makeScreen(of: pane, palette: .light)
     start()
@@ -482,7 +494,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
         if !prelude.isEmpty, hasFed || isBehind { queue.append(.startOver) }
         queue.append(.above(pane.takePendingNotice()[...]))
       }
-      queue.append(.above(prelude[...]))
+      queue.append(contentsOf: above(prelude))
       queue.append(.place(history.startOffset))
       output = history.bytes[...]
     }
@@ -490,6 +502,33 @@ public final class TerminalPaneFeed: TerminalViewSource {
     queue.append(.output(output))
     queue.append(.caughtUp)
     drainSoon()
+  }
+
+  /// What is shown above a process. A Windows console erases the screen as it starts (#504): before
+  /// each one — those the prelude holds, found after the reset that ends a history, then the one
+  /// about to run — what is on screen goes into the scrollback.
+  private func above(_ prelude: [UInt8]) -> [Item] {
+    guard consoleErasesScreen else { return [.above(prelude[...])] }
+    var items: [Item] = []
+    var rest = prelude[...]
+    while let reset = rest.firstRange(of: DrawerRestoration.softReset),
+      let erase = rest[reset.upperBound...].firstRange(of: Array("\u{1B}[2J".utf8))
+    {
+      items += [.above(rest[..<erase.lowerBound]), .scrollAway]
+      rest = rest[erase.lowerBound...]
+    }
+    return items + [.above(rest), .scrollAway]
+  }
+
+  private func scrollAway() {
+    guard hasFed else { return }
+    feed(DrawerRestoration.softReset[...], replayed: true)
+    let shown = TerminalText.visibleScreen(of: screen.terminal)
+    guard !shown.isEmpty else { return }
+    let lines = shown.split(separator: "\n", omittingEmptySubsequences: false).count
+    let scroll =
+      "\u{1B}[\(screen.terminal.rows);1H" + String(repeating: "\n", count: lines) + "\u{1B}[H"
+    feed(Array(scroll.utf8)[...], replayed: true)
   }
 
   nonisolated private static func part(
@@ -535,6 +574,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
           queue[queueStart] = .above(bytes.dropFirst(slice.count))
           continue
         }
+      case .scrollAway:
+        scrollAway()
       case .place(let offset):
         fedThrough = offset
       case .startOver:

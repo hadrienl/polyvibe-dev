@@ -138,7 +138,7 @@
     private static func restored(_ screen: TerminalsScreen) -> [Step] {
       let model = screen.model
       func text() -> String {
-        model.selectedDrawer?.activeTerminalID.map { screen.text(of: .side($0)) } ?? ""
+        model.selectedDrawer?.activeTerminalID.map { screen.buffer(of: .side($0)) } ?? ""
       }
       return [
         // The stand-in leaves no conversation to resume: the session is opened again by hand, and
@@ -187,6 +187,7 @@
         "active": drawer?.tabs.firstIndex { $0.id == drawer?.activeID } ?? -1,
         "height": screen.shownHeight,
         "text": front.map { screen.text(of: $0) } ?? "",
+        "buffer": front.map { screen.buffer(of: $0) } ?? "",
         "grid": front.map { screen.grid(of: $0) } ?? [],
         "keyboard": front.map { screen.hasKeyboard($0) } ?? false,
         "agentTerminal": screen.snapshot.value?.agentTerminal != nil,

@@ -2269,6 +2269,9 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   (`DrawerRestoration.softReset`) moves the cursor to the top of the screen, so the "Resumed" line
   and the new prompt were written over the history. Windows and Linux save the cursor around it.
   The Mac's sequence is left as it was: the same defect is likely there, and is not checked.
+  A Windows console erases the screen as it starts, so the history would go with it: before each
+  one, what is on screen goes into the scrollback (`TerminalPaneFeed.above`). There, the history
+  and the "Resumed" line are found by scrolling up, not over the new prompt.
   On Windows a terminal gives up the keys of the menu bar's enabled shortcuts before it encodes
   them for its program. "Close Terminal" keeps its title wherever the keyboard is: opening the menu
   takes the keyboard from the terminal, and another title would build the menu again while it is
