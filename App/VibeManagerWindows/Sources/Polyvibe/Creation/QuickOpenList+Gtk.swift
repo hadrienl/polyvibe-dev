@@ -45,6 +45,8 @@
         Signal.on(UnsafeMutableRawPointer(row.button), "clicked") { [weak row] in
           if let line = row?.line { choose(line.sessionID) }
         }
+        // A widget of GTK 4 is born visible, and `show` skips a row that stays empty.
+        gtk_widget_set_visible(row.button, 0)
         gtk_box_append(box, row.button)
       }
       for label in [notice, indexing, help] {
@@ -92,6 +94,9 @@
 
     /// For the interface proof: a frame, even when the letter typed changed no row.
     func requestFrame() { gtk_widget_queue_draw(widget) }
+
+    /// Whether `observeFrameStarts` tells anything.
+    static let tellsFrameStarts = false
 
     /// Nothing here: a frame asked for always comes, and is told once painted.
     static func observeFrameStarts(_: @escaping @MainActor () -> Void) {

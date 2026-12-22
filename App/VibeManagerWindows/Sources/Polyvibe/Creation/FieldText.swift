@@ -30,7 +30,7 @@
         let next = owner.map(ObjectIdentifier.init)
         if next != self.owner {
           hearTyped()
-          if let held = element.flatMap(NativeInput.text) { _ = typed.hear(held) }
+          if let held = element.flatMap(NativeInput.text) { _ = typed.hear(held, model: held) }
           self.owner = next
         }
         told = (get, set)
@@ -41,7 +41,8 @@
             return self.typed.shown(field: held, model: model)
           },
           set: { [weak self] text in
-            if self?.typed.hear(text) != false { set(text) }
+            guard let self else { return set(text) }
+            if let told = self.typed.hear(text, model: get()) { set(told) }
           })
       #else
         return SwiftCrossUI.Binding(get: { get() }, set: { set($0) })
@@ -52,9 +53,10 @@
     func hearTyped() {
       #if os(Windows)
         guard let told, let held = element.flatMap(NativeInput.text),
-          typed.isAhead(field: held, model: told.get()), typed.hear(held)
+          typed.isAhead(field: held, model: told.get()),
+          let text = typed.hear(held, model: told.get())
         else { return }
-        told.set(held)
+        told.set(text)
       #endif
     }
   }

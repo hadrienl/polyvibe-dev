@@ -22,9 +22,12 @@ public struct TypedText {
   /// What the field is to show. Its own text when both say the same, whatever ends their lines:
   /// written again, it would move the caret.
   public mutating func shown(field: String, model: String) -> String {
-    if isAhead(field: field, model: model) { return field }
+    if isAhead(field: field, model: model) { return sinceEmptied(field, model: model) ?? field }
     let text = Self.lines(model)
     guard Self.lines(field) == text else {
+      // The one given before is in the field, never told: asked again before the field is written,
+      // it would pass for something typed.
+      if Self.lines(field) == given { heard = Self.lines(field) }
       given = text
       return model
     }
@@ -33,15 +36,25 @@ public struct TypedText {
     return field
   }
 
-  /// `text` is what the field says it holds. False when that is nothing new: read from the field
-  /// before it said so, or the model's own text come back.
-  public mutating func hear(_ text: String) -> Bool {
-    let text = Self.lines(text)
+  /// `text` is what the field says it holds. Gives back what the model, at `model`, is to be told:
+  /// nil when that is nothing new, read from the field before it said so, or the model's own text
+  /// come back.
+  public mutating func hear(_ text: String, model: String) -> String? {
+    let lines = Self.lines(text)
     defer {
-      heard = text
+      heard = lines
       given = nil
     }
-    return text != given ?? heard
+    guard lines != given ?? heard else { return nil }
+    return sinceEmptied(text, model: model) ?? text
+  }
+
+  /// What was typed after a text the model has emptied since, a message sent: that text is not to
+  /// come back with the letter that follows it. Nil when nothing was emptied under the letters.
+  private func sinceEmptied(_ field: String, model: String) -> String? {
+    let field = Self.lines(field)
+    guard model.isEmpty, !heard.isEmpty, field.hasPrefix(heard) else { return nil }
+    return String(field.dropFirst(heard.count))
   }
 
   /// WinUI ends the lines of a field with "\r".

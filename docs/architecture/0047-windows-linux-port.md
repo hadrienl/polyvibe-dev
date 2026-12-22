@@ -237,7 +237,8 @@ behaviour does not change.
 - **Environment:** the agents' allow list adds what a Windows program needs to start — node fails
   without `SystemRoot`, npm looks for its folder in `APPDATA`, a batch file needs `ComSpec` and
   `PATHEXT`, and without `PSModulePath` each PowerShell an agent opened searched every module of
-  GitHub's machine, 12 to 22 s instead of 0.2 (#497) — and on Linux the session's display and bus (`DISPLAY`, `WAYLAND_DISPLAY`,
+  GitHub's machine, 12 to 22 s instead of 0.2 (#497; started from PowerShell 7, the application
+  hands on that one's modules, as a terminal does) — and on Linux the session's display and bus (`DISPLAY`, `WAYLAND_DISPLAY`,
   `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`). On Windows a key is matched without regard to
   case, so `Path` is kept and an override of `PATH` replaces it.
 - **Following a file:** a transcript, a log of appended lines or agy's database is followed on
@@ -2260,7 +2261,7 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   back to the main actor two or three times: 110 to 160 ms on Linux, 155 to 180 ms on Windows, the
   main thread idle. `polyvibe_main_queue_serve` has the platform's own loop wait on what libdispatch
   signals its main queue with, a descriptor on Linux and an event on Windows, for every task of the
-  application: 15 to 21 ms on Linux. The interface proof marks a letter's rows as given from the
+  application: 15 to 22 ms on both. The interface proof marks a letter's rows as given from the
   start of the frame that paints them (`CompositionTarget.rendering`): looking again after a
   millisecond, it could miss that frame and time another one, seconds later.
 - **What is typed is never written over (Windows):** WinUI tells a change of text after a moment, and

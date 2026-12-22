@@ -106,7 +106,7 @@
       case "find":
         if !observesFrames, let window = screen.window {
           observesFrames = true
-          QuickOpenList.observeFrameStarts { rowsGiven(on: screen) }
+          QuickOpenList.observeFrameStarts { frameStarts(on: screen) }
           NativeHooks.observeFrames(of: window) {
             guard let started = unpainted else { return }
             unpainted = nil
@@ -126,9 +126,10 @@
       of text: String, since started: ContinuousClock.Instant, on screen: CreationScreen
     ) {
       Task {
-        rowsGiven(on: screen)
-        if typed == nil {
-          if unpainted != nil { screen.quickOpenList?.requestFrame() }
+        guard typed?.text == text else { return }
+        if hasRows(screen) {
+          if !QuickOpenList.tellsFrameStarts { frameStarts(on: screen) }
+          screen.quickOpenList?.requestFrame()
         } else if ContinuousClock.now - started < .seconds(10) {
           try? await Task.sleep(for: .milliseconds(1))
           waitForRows(of: text, since: started, on: screen)
@@ -136,20 +137,25 @@
       }
     }
 
-    /// Whether the list has the rows of the text typed last: the next frame painted shows them.
-    /// Asked as each frame starts too, on Windows: the frame that shows them can come before the
-    /// wait above looks again, and nothing says when another would.
-    private static func rowsGiven(on screen: CreationScreen) {
-      guard let last = typed, screen.model.quickOpen.answer?.query.text == last.text else { return }
+    /// The next frame painted shows the rows, if the list has them by now. Told by the frame itself
+    /// where the platform does: the one that shows them can come before the wait above looks again,
+    /// and one started before them can be painted after.
+    private static func frameStarts(on screen: CreationScreen) {
+      guard let last = typed, hasRows(screen) else { return }
+      typed = nil
+      unpainted = last.at
+    }
+
+    /// Whether the list has the rows of the text typed last.
+    private static func hasRows(_ screen: CreationScreen) -> Bool {
+      guard let last = typed, screen.model.quickOpen.answer?.query.text == last.text else {
+        return false
+      }
       if !last.isAnswered {
         typed?.isAnswered = true
         searching.append(elapsed(since: last.at))
       }
-      guard let list = screen.quickOpenList, list.shown == QuickOpenForm(screen.model) else {
-        return
-      }
-      typed = nil
-      unpainted = last.at
+      return screen.quickOpenList?.shown == QuickOpenForm(screen.model)
     }
 
     private static func elapsed(since started: ContinuousClock.Instant) -> Double {

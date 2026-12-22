@@ -92,6 +92,9 @@
     /// one only when something is to be drawn: an opacity nobody can tell from the other.
     func requestFrame() { element.opacity = element.opacity == 1 ? 0.999 : 1 }
 
+    /// Whether `observeFrameStarts` tells anything.
+    static let tellsFrameStarts = true
+
     /// For the interface proof: calls `handler` as each frame starts, before it is laid out.
     static func observeFrameStarts(_ handler: @escaping @MainActor () -> Void) {
       WinUI.CompositionTarget.rendering.addHandler { _, _ in
