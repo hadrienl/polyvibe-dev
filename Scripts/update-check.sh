@@ -136,7 +136,7 @@ build() {
   # environment that keeps the copy isolated across Sparkle's relaunch.
   local plist="$work/Info.plist"
   cp App/VibeManagerApp/Info.plist "$plist"
-  plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$plist"
+  plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$plist"
   plutil -insert LSEnvironment -json \
     "{\"VIBE_DATA_DIRECTORY\":\"$work/data\",\"VIBE_UPDATES\":\"on\",\"VIBE_ENABLE_MOCK_AGENT\":\"1\"}" \
     "$plist"

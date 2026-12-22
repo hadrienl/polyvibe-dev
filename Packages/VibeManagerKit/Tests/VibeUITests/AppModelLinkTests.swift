@@ -59,4 +59,18 @@ struct AppModelLinkTests {
     model.openOutside(page)
     #expect(opened == [page])
   }
+
+  @Test(
+    "A host of this Mac typed without a scheme is taken over plain HTTP, subdomains included",
+    arguments: [
+      ("localhost:5173", "http://localhost:5173"),
+      ("app.localhost:3955/page?a=b", "http://app.localhost:3955/page?a=b"),
+      ("App.LOCALHOST:3955", "http://App.LOCALHOST:3955"),
+      ("127.0.0.1:8080", "http://127.0.0.1:8080"),
+      ("example.com/app.localhost", "https://example.com/app.localhost"),
+      ("app.localhost.example.com", "https://app.localhost.example.com"),
+    ])
+  func typedLocalAddresses(typed: String, expected: String) {
+    #expect(AppModel.address(from: typed)?.absoluteString == expected)
+  }
 }

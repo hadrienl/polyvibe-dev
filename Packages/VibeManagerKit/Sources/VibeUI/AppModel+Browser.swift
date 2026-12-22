@@ -237,7 +237,9 @@ extension AppModel {
       return URL(string: text)
     }
     if !text.contains(" "), text.contains(".") || text.contains(":") || text == "localhost" {
-      let isLocal = text.hasPrefix("localhost") || text.hasPrefix("127.")
+      let host = text.prefix { !":/?#".contains($0) }.lowercased()
+      let isLocal =
+        host.hasPrefix("localhost") || host.hasSuffix(".localhost") || host.hasPrefix("127.")
       return URL(string: (isLocal ? "http://" : "https://") + text)
     }
     var components = URLComponents(string: "https://duckduckgo.com/")
