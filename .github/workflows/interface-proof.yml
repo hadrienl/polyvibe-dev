@@ -157,6 +157,8 @@ jobs:
           # The text in every language, read next to the executable (#483).
           python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources catalogs
           cp catalogs/*.json "$package/"
+          # whisper.cpp's licence (MIT) goes with it (#511).
+          cp Packages/VibeManagerKit/Sources/CWhisper/vendor/LICENSE "$package/whisper.cpp-LICENSE"
           # Its menu entry, its icon and what installs them for the user (#493): the icon drawn from
           # Design's at each size of the hicolor theme, the small drawing below 48 pixels.
           cp App/VibeManagerWindows/Linux/com.hadrienl.VibeManager.desktop \
