@@ -31,7 +31,10 @@
         NavigationSplitView {
           SidebarView(shell: shell)
         } detail: {
-          ShellDetail(session: shell.selectedSession, conversation: shell.conversation)
+          HStack(spacing: 0) {
+            ShellDetail(session: shell.selectedSession, conversation: shell.conversation)
+            if let web = shell.web { WebPanelView(panel: web) }
+          }
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }

@@ -149,6 +149,15 @@ extension AppModel {
     selectedSessionBrowser?.activeTabDriving
   }
 
+  /// Open Page in Browser: the page in front, in the default browser.
+  public func openWebTabOutside() {
+    if let tab = activeTabDriving { openOutside(tab.url) }
+  }
+
+  public var canOpenWebTabOutside: Bool {
+    activeTabDriving.map { opensOutside($0.url) } ?? false
+  }
+
   public func reloadWebTab() {
     activeTabDriving?.reload(ignoringCache: false)
   }
@@ -310,7 +319,9 @@ extension AppModel {
 
   /// Reads the session's branch and forge again, and the ticket they give.
   func refreshTicket(of id: SessionID) {
-    guard let browser = webBrowsing, let session = sessions.first(where: { $0.id == id }) else { return }
+    guard let browser = webBrowsing, let session = sessions.first(where: { $0.id == id }) else {
+      return
+    }
     let stored = session.ticket
     browser.updateTicket(
       stored: stored, branch: ticketContexts[id]?.branch,

@@ -178,7 +178,8 @@ public final class DesktopMenus {
       case nil: String(localized: "Close", bundle: .module)
       }
     return button(
-      "close", title, .command("w"), needs: [.sideTerminals, .webView], enabled: target != nil
+      "close", title, .command("w"),
+      needs: target == .drawerTerminal ? .sideTerminals : .webView, enabled: target != nil
     ) { [model] in model.closeInnerElement() }
   }
 
@@ -560,8 +561,23 @@ public final class DesktopMenus {
 
   // MARK: - Web
 
-  /// The web view's tab, its history and its address come with the web view itself (#506): until
-  /// then the menu is not shown, and its items read only what the model knows.
+  /// The shortcuts a page leaves to the application while it has the keyboard (#506), as a browser
+  /// names their keys: the web view hears them itself, the window does not. On Windows the page's
+  /// process has the keyboard, and the window's own shortcuts are heard from it too.
+  public static let webShortcuts: [String: String] = {
+    var shortcuts = [
+      "F5": "reload-page", "Alt+ArrowLeft": "back", "Alt+ArrowRight": "forward",
+      "Ctrl+Tab": "show-next-tab", "Ctrl+Shift+Tab": "show-previous-tab",
+    ]
+    #if os(Windows)
+      shortcuts["Ctrl+T"] = "new-tab"
+      shortcuts["Ctrl+W"] = "close"
+      shortcuts["Ctrl+L"] = "open-location"
+    #endif
+    return shortcuts
+  }()
+
+  /// The web view's tab, its history and its address (#506).
   private var web: [DesktopMenuItem?] {
     let available = model.isWebViewAvailable
     return [
@@ -598,7 +614,7 @@ public final class DesktopMenus {
       separator,
       button(
         "show-next-tab", String(localized: "Show Next Tab", bundle: .module),
-        DesktopShortcut(.tab, .control).inWebView, needs: [.webView, .sideTerminals]
+        DesktopShortcut(.tab, .control).inWebView, needs: .webView
       ) { [model] in
         if model.movesThroughDrawerTabs {
           model.selectNextDrawerTerminal()
@@ -608,7 +624,7 @@ public final class DesktopMenus {
       },
       button(
         "show-previous-tab", String(localized: "Show Previous Tab", bundle: .module),
-        DesktopShortcut(.tab, [.control, .shift]).inWebView, needs: [.webView, .sideTerminals]
+        DesktopShortcut(.tab, [.control, .shift]).inWebView, needs: .webView
       ) { [model] in
         if model.movesThroughDrawerTabs {
           model.selectPreviousDrawerTerminal()
@@ -619,8 +635,8 @@ public final class DesktopMenus {
       separator,
       button(
         "open-page-in-browser", String(localized: "Open Page in Browser", bundle: .module),
-        needs: .webView, enabled: false
-      ) {},
+        needs: .webView, enabled: model.canOpenWebTabOutside
+      ) { [model] in model.openWebTabOutside() },
     ]
   }
 

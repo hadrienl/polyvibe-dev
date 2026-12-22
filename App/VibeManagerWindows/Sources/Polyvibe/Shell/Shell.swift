@@ -45,6 +45,8 @@
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// The conversation of the session selected, written into its native text view (#495).
     let conversation = ConversationScreen()
+    /// The web view beside it (#506).
+    let web: WebPanel?
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
@@ -59,7 +61,7 @@
 
     private init() {
       let hooks = ShellHooks.make()
-      let environment = DesktopEnvironment(hooks: hooks)
+      let environment = DesktopEnvironment(hooks: hooks, makeWebEngine: WebEngine.make)
       self.environment = environment
       let model = environment.appModel
       let sidebar = SidebarPresentation(model: model)
@@ -76,8 +78,11 @@
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
+      web = WebPanel(environment: environment)
       menus = ShellMenus(
-        menus: DesktopMenus(model: model, surfaces: .sessionList, openURL: hooks.openURL))
+        menus: DesktopMenus(
+          model: model, surfaces: [.sessionList, .webView], openURL: hooks.openURL))
+      WebEngine.connect(menus: menus, model: model)
       // The interface proof's conversation replaces the session selected (#495).
       if proof == nil { followSelection() }
     }

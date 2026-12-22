@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import VibeApplication
+import VibeDomain
 import WebKit
 
 /// How every page of every session is set up (#69).
@@ -9,7 +11,7 @@ import WebKit
 /// copy of the application has a store of its own, named by an identifier written in its data
 /// folder.
 @MainActor
-public final class BrowserWebConfiguration {
+public final class BrowserWebConfiguration: BrowserEngine {
   private let dataStore: WKWebsiteDataStore
   private let agentWorld = WKContentWorld.world(name: PageScripts.agentWorldName)
   private let linksWorld = WKContentWorld.world(name: PageScripts.linksWorldName)
@@ -25,6 +27,16 @@ public final class BrowserWebConfiguration {
     } else {
       dataStore = .nonPersistent()
     }
+  }
+
+  public var mediaRules: BrowserMediaCapture.Rules { .mac }
+
+  /// The project makes no difference: every session shares the one store.
+  public func makePage(in project: BrowserProject) -> any BrowserPage {
+    let webView = makeWebView()
+    let page = WebKitPage(webView, configuration: self)
+    park(webView)
+    return page
   }
 
   func makeWebView() -> SessionWebView {
@@ -86,6 +98,14 @@ public final class BrowserWebConfiguration {
   {
     try await webView.callAsyncJavaScript(
       body, arguments: arguments, in: nil, contentWorld: agentWorld)
+  }
+
+  func contentWorld(_ world: BrowserScriptWorld) -> WKContentWorld {
+    switch world {
+    case .page: .page
+    case .agent: agentWorld
+    case .application: .defaultClient
+    }
   }
 
   static let safariApplicationName = "Version/18.5 Safari/605.1.15"

@@ -14,6 +14,7 @@
     static func make() -> DesktopHooks {
       var hooks = DesktopHooks()
       hooks.openURL = { url in open(url) }
+      hooks.copy = { WebClipboard.copy($0) }
       return hooks
     }
 
