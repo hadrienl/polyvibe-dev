@@ -10,13 +10,20 @@
     import GtkBackend
   #endif
 
-  /// The main area while it shows something else than the session selected.
+  /// The main area while it shows something else than the session selected. It alone follows what
+  /// the stage shows: a letter typed in a draft or in Open Quickly does not lay out the session
+  /// hidden under it.
   struct MainStageView: View {
     let screen: CreationScreen
-    let stage: MainStage
+    @State private var stage: ModelMirror<MainStage>
+
+    init(screen: CreationScreen) {
+      self.screen = screen
+      _stage = State(wrappedValue: screen.stage)
+    }
 
     var body: some View {
-      switch stage {
+      switch stage.value {
       case .none:
         EmptyView()
       case .hooks(let request):
@@ -67,6 +74,7 @@
           HStack(spacing: 8) {
             Button(CreationWording.notNow) { answer(.declined) }
             Button(CreationWording.trackActivity) { answer(.approved) }
+            Spacer()
           }
         }
         .padding(24)
@@ -184,12 +192,14 @@
               screen.selectTemplate($0)
             }
             Button(CreationWording.manageTemplates) { screen.manageTemplates() }
+            Spacer()
           }
         }
         if form.isTemplateStale {
           HStack(spacing: 8) {
             Text(CreationWording.templateChanged).font(.caption)
             Button(CreationWording.reload) { screen.edit { $0.reloadTemplate() } }
+            Spacer()
           }
         }
         ForEach(form.templateFields) { templateField in
@@ -487,6 +497,7 @@
           if isMissing {
             Text(CreationWording.required).font(.caption).foregroundColor(.orange)
           }
+          Spacer()
         }
         content
         ForEach(issues, id: \.self) { IssueText($0) }

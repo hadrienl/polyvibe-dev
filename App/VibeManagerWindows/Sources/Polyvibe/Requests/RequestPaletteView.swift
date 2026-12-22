@@ -10,7 +10,7 @@
   #endif
 
   extension RequestPalettePresentation {
-    /// Ctrl+Alt+P: the cards take the keyboard, on their first button. Folded until now, they are
+    /// Alt+Shift+P: the cards take the keyboard, on their first button. Folded until now, they are
     /// made just after it is pressed.
     fileprivate func takesKeyboard(_ element: NativeInput.Element) {
       RequestPaletteFocus.shared.cards = element

@@ -6,6 +6,7 @@
   import WinAppSDK
   import WinSDK
   import WinUI
+  import WindowsFoundation
 
   /// Whether a window of this process is the system's foreground one, the floating panel's left
   /// out: it never is, opened and clicked without being activated.
@@ -40,6 +41,7 @@
     private let page = WinUI.Grid()
     private let content = WinUI.StackPanel()
     private var shown: FloatingPanelForm?
+    private var firstAnswer: WinUI.Button?
     private var isPlaced = false
 
     private static let width = 360.0
@@ -83,6 +85,20 @@
       return IsWindowVisible(handle)
     }
 
+    var answerPoint: (x: Double, y: Double)? {
+      guard isOnScreen, let firstAnswer, let handle = window.getHWND(),
+        let point = try? firstAnswer.transformToVisual(page).transformPoint(
+          WindowsFoundation.Point(
+            x: Float(firstAnswer.actualWidth / 2), y: Float(firstAnswer.actualHeight / 2)))
+      else { return nil }
+      let scale = max(Double(GetDpiForWindow(handle)) / Double(USER_DEFAULT_SCREEN_DPI), 1)
+      var origin = POINT()
+      ClientToScreen(handle, &origin)
+      return (
+        Double(origin.x) + Double(point.x) * scale, Double(origin.y) + Double(point.y) * scale
+      )
+    }
+
     func show() {
       guard let handle = window.getHWND(), !IsWindowVisible(handle) else { return }
       place(handle)
@@ -120,6 +136,7 @@
     func update(_ form: FloatingPanelForm) {
       guard form != shown else { return }
       shown = form
+      firstAnswer = nil
       content.children.clear()
       if !form.header.isEmpty {
         let row = WinUI.StackPanel()
@@ -175,6 +192,7 @@
       NativeAccessibility.setLabel(
         button.title.count == 1 ? button.help ?? button.title : button.title, of: view)
       let action = button.action
+      if case .answer = action, firstAnswer == nil { firstAnswer = view }
       view.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.onAction?(action, request) }
       }

@@ -24,6 +24,7 @@
             HStack(spacing: 8) {
               Text(AgentSwitchWording.now).font(.headline)
               Text(form.current).foregroundColor(.gray)
+              Spacer()
             }
             FormField(title: AgentSwitchWording.switchTo) {
               VStack(alignment: .leading, spacing: 6) {

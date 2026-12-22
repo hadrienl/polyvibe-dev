@@ -1,0 +1,183 @@
+# A session created in the real window (#497), over 500 sessions: real keys and clicks, the state
+# read from `CreationProof`'s report. Two sessions of the mock agent are created from a real folder,
+# the first is found with Open Quickly and its request answered from the palette, then from the
+# floating panel while another application has the keyboard. The system's folder picker is the only
+# step answered for the user: it is a window of Windows.
+param(
+  [Parameter(Mandatory)] [string] $Executable,
+  [Parameter(Mandatory)] [string] $Output,
+  [int] $LimitMilliseconds = 100
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace PolyvibeCreation -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern System.IntPtr GetForegroundWindow();
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetForegroundWindow(System.IntPtr window);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr FindWindowW(string name, string title);
+[System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+public static extern System.IntPtr GetWindowLongPtr(System.IntPtr window, int index);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetCursorPos(int x, int y);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetProcessDPIAware();
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
+'@
+[PolyvibeCreation.Native]::SetProcessDPIAware() | Out-Null
+New-Item -ItemType Directory -Force $Output | Out-Null
+$Output = (Resolve-Path $Output).Path
+$data = Join-Path $env:RUNNER_TEMP ("creation-" + [guid]::NewGuid())
+$project = Join-Path $data 'My project'
+New-Item -ItemType Directory $project | Out-Null
+$fixture = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePersistenceTests\Fixtures\mac-sessions.json'
+python (Join-Path $PSScriptRoot 'creation-sessions.py') $fixture (Join-Path $data 'sessions.json') 500
+if ($LASTEXITCODE -ne 0) { throw 'The sessions were not written' }
+$reportPath = Join-Path $Output 'report.json'
+Remove-Item $reportPath, "$reportPath.command" -ErrorAction SilentlyContinue
+$process = $null
+$other = $null
+
+function Save-Screen([string] $Name) {
+  $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  try {
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $bitmap.Save((Join-Path $Output "creation-$Name.png"))
+  } finally { $graphics.Dispose(); $bitmap.Dispose() }
+}
+function Stop-Proof([string] $What) {
+  Save-Screen 'failed'
+  Get-Content $reportPath -Raw -ErrorAction SilentlyContinue
+  Get-Content (Join-Path $Output 'app.err.log') -Tail 40 -ErrorAction SilentlyContinue
+  throw "FAILED: $What"
+}
+# Waits for the report to meet `$Condition`, thirty seconds at most; gives the report back.
+function Expect([string] $What, [scriptblock] $Condition, [int] $Seconds = 30) {
+  $deadline = (Get-Date).AddSeconds($Seconds)
+  while ((Get-Date) -lt $deadline) {
+    if ($process.HasExited) { Stop-Proof "the application ended, exit code $($process.ExitCode) ($What)" }
+    try {
+      $r = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      if (& $Condition $r) { Write-Host "OK: $What"; return $r }
+    } catch { }
+    Start-Sleep -Milliseconds 100
+  }
+  Stop-Proof $What
+}
+function Ask([string] $Line) {
+  [System.IO.File]::WriteAllText("$reportPath.part", $Line)
+  Move-Item -Force "$reportPath.part" "$reportPath.command"
+}
+function Send([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys) }
+function New-ProofSession([string] $Name) {
+  Send '^+n'
+  $null = Expect 'Ctrl+Shift+N opens a draft, the caret in its prompt' {
+    param($r) $r.stage -eq 'draft' -and $r.promptFocused -and -not $r.prompt }
+  Ask "folder $project"
+  Send $Name
+  $null = Expect 'the prompt is typed, the folder and the agent chosen' {
+    param($r) $r.prompt -eq $Name -and $r.canCreate }
+  Save-Screen "draft-$Name"
+  Send '{ENTER}'
+  $null = Expect "Enter creates $Name and launches its agent" {
+    param($r) $r.stage -eq 'none' -and $r.selected -eq $Name -and $r.running -contains $Name -and
+      $r.listening -contains $Name }
+}
+
+try {
+  $env:VIBE_DATA_DIRECTORY = $data
+  $env:VIBE_TERMINAL_HOST = 'off'
+  $env:VIBE_ENABLE_MOCK_AGENT = 'only'
+  $env:VIBE_MOCK_BEHAVIOUR = '--hold'
+  $env:POLYVIBE_CREATION_REPORT = $reportPath
+  $process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
+  # Read before it ends: without the handle its exit code is lost.
+  $null = $process.Handle
+  $null = Expect '500 sessions are shown' { param($r) $r.sessions -eq 500 } 240
+  Start-Sleep -Seconds 2
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
+  $null = Expect 'Polyvibe is in front' { param($r) $r.active }
+  New-ProofSession 'Background'
+  New-ProofSession 'Front'
+  $null = Expect 'both sessions are kept' { param($r) $r.sessions -eq 502 }
+
+  Send '^+p'
+  $null = Expect 'Ctrl+Shift+P opens Open Quickly, the caret in its field' {
+    param($r) $r.stage -eq 'quickOpen' -and $r.quickFocused }
+  $measured = 0
+  foreach ($text in @('S', 'Se', 'Session 4', 'Session 42', 'Session 499')) {
+    Ask "find $text"
+    $measured += 1
+    $report = Expect "`"$text`" is found" {
+      param($r) @($r.quickMilliseconds).Count -eq $measured -and @($r.quickRows).Count -gt 0 }
+  }
+  "Search, ms: $($report.quickSearching -join ', '); until drawn: $($report.quickMilliseconds -join ', ')"
+  $null = Expect "Open Quickly answers over 500 sessions in under $LimitMilliseconds ms" {
+    param($r) ($r.quickMilliseconds | Measure-Object -Maximum).Maximum -lt $LimitMilliseconds } 2
+  Send '^a'
+  Send 'backgr'
+  $null = Expect 'the session created is found' {
+    param($r) $r.quickText -eq 'backgr' -and (@($r.quickRows) -join ',') -eq 'Background' }
+  Save-Screen 'quick-open'
+  Send '{ENTER}'
+  $null = Expect 'Enter goes to it' { param($r) $r.stage -eq 'none' -and $r.selected -eq 'Background' }
+  Send '^+p'
+  $null = Expect 'Open Quickly opens again' { param($r) $r.quickFocused -and -not $r.quickText }
+  Send 'Front'
+  $null = Expect 'the other session is found' { param($r) @($r.quickRows)[0] -eq 'Front' }
+  Send '{ENTER}'
+  $null = Expect 'Enter goes to the other' { param($r) $r.stage -eq 'none' -and $r.selected -eq 'Front' }
+
+  Ask 'ask Background'
+  $null = Expect 'a request of the session in the background is in the palette' {
+    param($r) (@($r.cards) -join ',') -eq 'Background' }
+  Save-Screen 'palette'
+  Send '%+p'
+  Start-Sleep -Seconds 1
+  # "Show All" has the keyboard first, then "Allow".
+  Send '{TAB}'
+  Send ' '
+  $null = Expect 'Alt+Shift+P, Tab then Space answers it' {
+    param($r) @($r.cards).Count -eq 0 -and $r.outcome }
+  $null = Expect 'the session on screen is the same, the panel hidden' {
+    param($r) $r.selected -eq 'Front' -and -not $r.panel }
+
+  # Another application in front: the panel shows over it and leaves it the keyboard.
+  $other = Start-Process notepad.exe -PassThru
+  Start-Sleep -Seconds 3
+  [Microsoft.VisualBasic.Interaction]::AppActivate($other.Id) | Out-Null
+  $null = Expect 'Polyvibe is no longer in front' { param($r) -not $r.active }
+  $front = [PolyvibeCreation.Native]::GetForegroundWindow()
+  Ask 'ask Background'
+  $report = Expect 'the panel shows the request' {
+    param($r) $r.panel -and @($r.panelAnswer).Count -eq 2 }
+  Start-Sleep -Seconds 1
+  Save-Screen 'panel'
+  if ([PolyvibeCreation.Native]::GetForegroundWindow() -ne $front) { Stop-Proof 'the panel took the keyboard' }
+  'OK: the other application keeps the keyboard'
+  $panel = [PolyvibeCreation.Native]::FindWindowW([NullString]::Value, 'Pending Requests')
+  if ($panel -eq [IntPtr]::Zero) { Stop-Proof 'the panel''s window is not found' }
+  # GWL_EXSTYLE; WS_EX_TOPMOST 0x8, WS_EX_NOACTIVATE 0x08000000.
+  $style = [PolyvibeCreation.Native]::GetWindowLongPtr($panel, -20).ToInt64()
+  if (($style -band 0x08000008) -ne 0x08000008) { Stop-Proof ('the panel is not topmost: 0x{0:X}' -f $style) }
+  'OK: the panel is above the others'
+  $report = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  [PolyvibeCreation.Native]::SetCursorPos([int]$report.panelAnswer[0], [int]$report.panelAnswer[1]) | Out-Null
+  Start-Sleep -Milliseconds 300
+  [PolyvibeCreation.Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+  [PolyvibeCreation.Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  $null = Expect 'a click in the panel answers' { param($r) @($r.cards).Count -eq 0 -and $r.outcome }
+  if ([PolyvibeCreation.Native]::GetForegroundWindow() -ne $front) { Stop-Proof 'the click took the keyboard' }
+  'OK: the click leaves the keyboard to the other application'
+} finally {
+  foreach ($started in @($other, $process)) {
+    if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
+  }
+  Remove-Item Env:POLYVIBE_CREATION_REPORT, Env:VIBE_DATA_DIRECTORY, Env:VIBE_TERMINAL_HOST, Env:VIBE_ENABLE_MOCK_AGENT, Env:VIBE_MOCK_BEHAVIOUR -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+}

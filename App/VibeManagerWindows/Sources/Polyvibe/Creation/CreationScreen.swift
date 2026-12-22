@@ -53,6 +53,7 @@
 
     let model: AppModel
     let stage: ModelMirror<MainStage>
+    let covered: ModelMirror<Bool>
     /// Opens the window of the settings, on the page the model names.
     var openSettings: (@MainActor () -> Void)?
     private(set) weak var window: NativeWindow?
@@ -66,6 +67,7 @@
     init(model: AppModel) {
       self.model = model
       stage = ModelMirror { MainStage(model) }
+      covered = ModelMirror { MainStage(model).isShown }
     }
 
     func start(in window: NativeWindow) {

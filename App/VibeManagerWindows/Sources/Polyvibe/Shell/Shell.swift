@@ -173,6 +173,8 @@
             model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
           }) { report.selected($0.first, status: $0.last) }
         }
+        CreationProof.run(
+          on: creation, requests: requests, panel: floatingPanel, launcher: environment.launcher)
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
         }

@@ -65,7 +65,7 @@
     let conversation: ConversationScreen
     let inspector: InspectorScreen
     let creation: CreationScreen
-    @State var stage: ModelMirror<MainStage>
+    @State var covered: ModelMirror<Bool>
     @State var failure: ModelMirror<FailureNotice?>
 
     init(
@@ -78,18 +78,18 @@
       self.conversation = conversation
       self.inspector = inspector
       self.creation = creation
-      _stage = State(wrappedValue: creation.stage)
+      _covered = State(wrappedValue: creation.covered)
       _failure = State(wrappedValue: failure)
     }
 
     var body: some View {
-      let isCovered = stage.value.isShown
+      let isCovered = covered.value
       ZStack {
         // Kept in the window under a draft, and hidden: its native views are made once.
         sessionDetail
           .inspect(.afterUpdate) { NativeInput.setShown(!isCovered, $0) }
         if isCovered {
-          MainStageView(screen: creation, stage: stage.value)
+          MainStageView(screen: creation)
         }
       }
     }

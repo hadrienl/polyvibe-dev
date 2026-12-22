@@ -1,0 +1,156 @@
+#!/bin/bash
+# A session created in the real window (#497), under Xvfb and a window manager, over 500 sessions:
+# real keys and clicks (xdotool), the state read from `CreationProof`'s report. Two sessions of the
+# mock agent are created from a real folder, the first is found with Open Quickly and its request
+# answered from the palette, then from the floating panel while another application has the keyboard.
+# The system's folder picker is the only step answered for the user: it is a window of the portal.
+#
+# Usage: creation-linux.sh <Polyvibe executable> <output folder>
+set -euo pipefail
+if [[ -z "${CREATION_IN_SESSION:-}" ]]; then
+  CREATION_IN_SESSION=1 exec dbus-run-session -- "$0" "$@"
+fi
+executable=$(realpath "$1")
+mkdir -p "$2"
+output=$(realpath "$2")
+repository=$(realpath "$(dirname "$0")/../..")
+data=$(mktemp -d)
+project="$data/My project"
+mkdir "$project"
+pids=()
+cleanup() {
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  rm -rf "$data"
+}
+trap cleanup EXIT
+/usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" \
+  "$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
+  "$data/sessions.json" 500
+export DISPLAY=:96 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
+export VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_BEHAVIOUR=--hold
+export POLYVIBE_CREATION_REPORT="$output/report.json"
+rm -f "$POLYVIBE_CREATION_REPORT"
+Xvfb :96 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
+pids+=($!)
+sleep 2
+metacity --display=:96 >"$output/metacity.log" 2>&1 &
+pids+=($!)
+sleep 1
+"$executable" >"$output/app.log" 2>&1 &
+app=$!
+pids+=("$app")
+
+shot() { import -window root "$output/creation-$1.png"; }
+fail() {
+  shot failed
+  cat "$POLYVIBE_CREATION_REPORT" "$output/app.log"
+  echo "FAILED: $1"
+  exit 1
+}
+# Waits for the report to say `$2`, a Python expression over `r`, thirty seconds at most.
+expect() {
+  for _ in $(seq 1 300); do
+    if /usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+sys.exit(0 if eval(sys.argv[2]) else 1)' "$POLYVIBE_CREATION_REPORT" "$2" 2>/dev/null; then
+      echo "OK: $1"
+      return
+    fi
+    kill -0 "$app" 2>/dev/null || fail "the application ended ($1)"
+    sleep 0.1
+  done
+  fail "$1"
+}
+ask() {
+  echo "$1" >"$POLYVIBE_CREATION_REPORT.part"
+  mv "$POLYVIBE_CREATION_REPORT.part" "$POLYVIBE_CREATION_REPORT.command"
+}
+create() {
+  xdotool key ctrl+shift+n
+  expect "Ctrl+Shift+N opens a draft, the caret in its prompt" \
+    "r['stage'] == 'draft' and r['promptFocused'] and not r['prompt']"
+  ask "folder $project"
+  xdotool type --delay 30 "$1"
+  expect "the prompt is typed, the folder and the agent chosen" \
+    "r['prompt'] == '$1' and r['canCreate']"
+  shot "draft-$1"
+  xdotool key Return
+  expect "Enter creates $1 and launches its agent" \
+    "r['stage'] == 'none' and r['selected'] == '$1' and '$1' in r['running'] and '$1' in r['listening']"
+}
+
+expect "500 sessions are shown" "r['sessions'] == 500 and r['active']"
+create Background
+create Front
+expect "both sessions are kept" "r['sessions'] == 502"
+
+xdotool key ctrl+shift+p
+expect "Ctrl+Shift+P opens Open Quickly, the caret in its field" \
+  "r['stage'] == 'quickOpen' and r['quickFocused']"
+measured=0
+for text in S Se "Session 4" "Session 42" "Session 499"; do
+  ask "find $text"
+  measured=$((measured + 1))
+  expect "\"$text\" is found" "len(r['quickMilliseconds']) == $measured and r['quickRows']"
+done
+/usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+for name in ("quickSearching", "quickMilliseconds"): print(name, [round(x, 1) for x in r[name]])' \
+  "$POLYVIBE_CREATION_REPORT"
+# A debug build, or a machine at work, is not what the limit is about: CREATION_LIMIT_MS raises it.
+expect "Open Quickly answers over 500 sessions in under ${CREATION_LIMIT_MS:-100} ms" \
+  "max(r['quickMilliseconds']) < ${CREATION_LIMIT_MS:-100}"
+xdotool key ctrl+a
+xdotool type --delay 30 backgr
+expect "the session created is found" "r['quickText'] == 'backgr' and r['quickRows'] == ['Background']"
+shot quick-open
+xdotool key Return
+expect "Enter goes to it" "r['stage'] == 'none' and r['selected'] == 'Background'"
+xdotool key ctrl+shift+p
+expect "Open Quickly opens again" "r['quickFocused'] and not r['quickText']"
+xdotool type --delay 30 Front
+expect "the other session is found" "r['quickRows'][:1] == ['Front']"
+xdotool key Return
+expect "Enter goes to the other" "r['stage'] == 'none' and r['selected'] == 'Front'"
+
+ask "ask Background"
+expect "a request of the session in the background is in the palette" "r['cards'] == ['Background']"
+shot palette
+xdotool key alt+shift+p
+sleep 1
+# "Show All" has the keyboard first, then "Allow".
+xdotool key Tab space
+expect "Alt+Shift+P, Tab then Space answers it" "not r['cards'] and r['outcome']"
+expect "the session on screen is the same, the panel hidden" "r['selected'] == 'Front' and not r['panel']"
+
+# Another application in front: the panel shows over it and leaves it the keyboard.
+xterm -geometry 200x60+0+0 -T Other >"$output/xterm.log" 2>&1 &
+pids+=($!)
+other=$(xdotool search --sync --name '^Other$' | head -1)
+xdotool windowactivate --sync "$other"
+expect "Polyvibe is no longer in front" "not r['active']"
+ask "ask Background"
+expect "the panel shows the request" "r['panel'] and r['panelAnswer']"
+sleep 1
+shot panel
+[[ "$(xdotool getactivewindow)" == "$other" ]] || fail "the panel took the keyboard"
+echo "OK: the other application keeps the keyboard"
+panel=$(xdotool search --onlyvisible --name '^Pending Requests$' | tail -1)
+[[ -n "$panel" ]] || fail "the panel's window is not found"
+state=$(xprop -id "$panel" _NET_WM_STATE _NET_WM_WINDOW_TYPE)
+echo "$state"
+[[ "$state" == *_NET_WM_STATE_ABOVE* && "$state" == *_NET_WM_WINDOW_TYPE_UTILITY* ]] \
+  || fail "the panel is not above the others"
+xdotool windowraise "$other"
+sleep 1
+top=$(xprop -root _NET_CLIENT_LIST_STACKING | tr -d ',' | awk '{print $NF}')
+[[ $((top)) == "$panel" ]] || fail "the panel ($panel) is under another window ($((top)))"
+echo "OK: the panel stays above the window raised"
+read -r x y < <(/usr/bin/python3 -c 'import json, sys
+print(*[round(x) for x in json.load(open(sys.argv[1]))["panelAnswer"]])' "$POLYVIBE_CREATION_REPORT")
+xdotool mousemove --window "$panel" "$x" "$y" click 1
+expect "a click in the panel answers" "not r['cards'] and r['outcome']"
+if grep -E '(Gtk|GLib|GLib-GObject|Gdk)-CRITICAL' "$output/app.log"; then
+  echo "GTK complained: see above"
+  exit 1
+fi

@@ -1,0 +1,133 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import VibeApplication
+  import VibeDomain
+  import VibePresentation
+
+  /// Opt-in report of a session's creation for the interface proof (#497), when
+  /// `POLYVIBE_CREATION_REPORT` names a file: what the window shows, written four times a second,
+  /// while the script presses the real keys and clicks. What it cannot do from outside is asked by
+  /// a line in the file `<report>.command`:
+  ///   folder <path>   what the system's folder picker answers
+  ///   ask <session>   the mock agent of the session named asks for a permission
+  ///   find <text>     types in Open Quickly, and measures until its rows are drawn
+  @MainActor
+  enum CreationProof {
+    private static var milliseconds: [Double] = []
+    /// The part of it before the answer of the search.
+    private static var searching: [Double] = []
+
+    static func run(
+      on screen: CreationScreen, requests: RequestPalettePresentation,
+      panel: FloatingPanelController, launcher: SessionLauncher
+    ) {
+      guard let path = ProcessInfo.processInfo.environment["POLYVIBE_CREATION_REPORT"] else {
+        return
+      }
+      let model = screen.model
+      let command = URL(fileURLWithPath: path + ".command")
+      NativeHooks.every(milliseconds: 250) {
+        if let line = try? String(contentsOf: command, encoding: .utf8) {
+          try? FileManager.default.removeItem(at: command)
+          let words = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: " ", maxSplits: 1).map(String.init)
+          if words.count == 2 { perform(words[0], words[1], on: screen, launcher: launcher) }
+        }
+        let form = QuickOpenForm(model)
+        let point = panel.answerPoint
+        write(
+          [
+            "stage": name(of: screen.stage.value),
+            "canCreate": model.newSessionModel?.canSubmit ?? false,
+            "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
+            "promptFocused": screen.isFocused(.prompt),
+            "sessions": model.sessions.count,
+            "running": model.sessions.filter { launcher.isRunning($0.id) }.map(\.name),
+            "listening": model.sessions.filter {
+              model.activity(for: $0.id)?.source == .structured
+            }.map(\.name),
+            "selected": model.selectedSession?.name ?? "",
+            "quickFocused": screen.isFocused(.quickOpen),
+            "quickText": model.quickOpen.text,
+            "quickRows": form.rows.map(\.name),
+            "quickMilliseconds": milliseconds,
+            "quickSearching": searching,
+            "cards": requests.cards.map(\.sessionName),
+            "outcome": requests.outcome?.text ?? "",
+            "active": panel.isApplicationActive,
+            "panel": panel.isOnScreen,
+            "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
+          ], to: path)
+        return true
+      }
+    }
+
+    private static func perform(
+      _ command: String, _ argument: String, on screen: CreationScreen,
+      launcher: SessionLauncher
+    ) {
+      let model = screen.model
+      switch command {
+      case "folder":
+        if let draft = model.newSessionModel { Task { await draft.folderChosen(argument) } }
+      case "ask":
+        guard let id = model.sessions.first(where: { $0.name == argument })?.id else { return }
+        let payload =
+          #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make release"}}"#
+        Task {
+          _ = await launcher.writeAnswer(
+            Array("event:PermissionRequest \(payload)\r".utf8), to: id)
+        }
+      case "find":
+        let started = ContinuousClock.now
+        model.typeQuickOpen(argument)
+        waitForRows(of: argument, since: started, on: screen)
+      default: break
+      }
+    }
+
+    private static func waitForRows(
+      of text: String, since started: ContinuousClock.Instant, on screen: CreationScreen
+    ) {
+      Task {
+        if searching.count == milliseconds.count, screen.model.quickOpen.answer?.query.text == text
+        {
+          searching.append(elapsed(since: started))
+        }
+        if case .quickOpen(let form) = screen.stage.value, form == QuickOpenForm(screen.model),
+          screen.model.quickOpen.answer?.query.text == text
+        {
+          // The views follow in the main thread's next turn.
+          NativeHooks.afterDelay(seconds: 0) {
+            milliseconds.append(elapsed(since: started))
+          }
+        } else if ContinuousClock.now - started < .seconds(10) {
+          try? await Task.sleep(for: .milliseconds(1))
+          waitForRows(of: text, since: started, on: screen)
+        }
+      }
+    }
+
+    private static func elapsed(since started: ContinuousClock.Instant) -> Double {
+      let time = (ContinuousClock.now - started).components
+      return Double(time.seconds) * 1_000 + Double(time.attoseconds) / 1e15
+    }
+
+    private static func name(of stage: MainStage) -> String {
+      switch stage {
+      case .none: "none"
+      case .hooks: "hooks"
+      case .switching: "switching"
+      case .quickOpen: "quickOpen"
+      case .draft: "draft"
+      case .creating: "creating"
+      }
+    }
+
+    private static func write(_ content: [String: Any], to path: String) {
+      guard let data = try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])
+      else { return }
+      try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+  }
+#endif

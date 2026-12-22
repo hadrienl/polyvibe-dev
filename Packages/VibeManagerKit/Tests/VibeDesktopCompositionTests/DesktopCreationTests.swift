@@ -168,12 +168,12 @@ struct DesktopCreationTests {
     }
 
     let session = try #require(sidebar.lines.compactMap(\.id.sessionID).first)
-    sidebar.select([.session(session)])
+    sidebar.select([.session(session)], byKeyboard: false)
     #expect(!model.isPresentingNewSession)
     #expect(sidebar.selection == [.session(session)])
     #expect(sidebar.lines.first?.id == line)
 
-    sidebar.select([line])
+    sidebar.select([line], byKeyboard: false)
     #expect(model.isPresentingNewSession)
     #expect(model.newSessionModel === draft)
 

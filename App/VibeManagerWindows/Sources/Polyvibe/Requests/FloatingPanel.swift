@@ -82,5 +82,9 @@
 
     /// Whether it is on screen, for the interface proof.
     var isOnScreen: Bool { native?.isOnScreen ?? false }
+
+    /// The middle of the first answer's button, for the interface proof to click: in the panel's
+    /// window on Linux, on the screen on Windows, in pixels.
+    var answerPoint: (x: Double, y: Double)? { native?.answerPoint }
   }
 #endif

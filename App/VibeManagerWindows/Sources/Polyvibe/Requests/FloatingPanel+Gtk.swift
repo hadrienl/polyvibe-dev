@@ -30,6 +30,7 @@
     private let window: WidgetPointer
     private let content: WidgetPointer
     private var shown: FloatingPanelForm?
+    private var firstAnswer: WidgetPointer?
 
     init(title: String) {
       window = gtk_window_new()
@@ -66,6 +67,16 @@
 
     var isOnScreen: Bool { gtk_widget_get_mapped(window) != 0 }
 
+    var answerPoint: (x: Double, y: Double)? {
+      guard isOnScreen, let firstAnswer else { return nil }
+      var middle = graphene_point_t(
+        x: Float(gtk_widget_get_width(firstAnswer)) / 2,
+        y: Float(gtk_widget_get_height(firstAnswer)) / 2)
+      var point = graphene_point_t()
+      guard gtk_widget_compute_point(firstAnswer, window, &middle, &point) != 0 else { return nil }
+      return (Double(point.x), Double(point.y))
+    }
+
     func show() { polyvibe_panel_show(UnsafeMutableRawPointer(window)) }
 
     func hide() { gtk_widget_set_visible(window, 0) }
@@ -73,6 +84,7 @@
     func update(_ form: FloatingPanelForm) {
       guard form != shown else { return }
       shown = form
+      firstAnswer = nil
       while let child = gtk_widget_get_first_child(content) { gtk_box_remove(box, child) }
       if !form.header.isEmpty {
         let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6)
@@ -120,6 +132,7 @@
         if button.title.count == 1 { NativeAccessibility.setLabel(help, of: widget) }
       }
       let action = button.action
+      if case .answer = action, firstAnswer == nil { firstAnswer = widget }
       Signal.on(UnsafeMutableRawPointer(widget), "clicked") { [weak self] in
         self?.onAction?(action, request)
       }
