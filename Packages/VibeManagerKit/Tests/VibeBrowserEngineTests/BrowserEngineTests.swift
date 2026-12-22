@@ -206,7 +206,7 @@ struct BrowserEngineTests {
     local.pageFailed(BrowserPageFailure(.cancelled, reason: ""))
     #expect(local.failure == nil)
     local.pageFailed(BrowserPageFailure(.cannotConnect, reason: "refused"))
-    #expect(local.failure == .serverNotStarted(origin: "http://localhost:3000"))
+    #expect(local.failure == .serverNotStarted(origin: "localhost:3000"))
     #expect(local.isRetrying)
     local.stopRetrying()
     let secure = workspace.open(

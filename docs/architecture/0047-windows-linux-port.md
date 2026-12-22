@@ -1763,8 +1763,9 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   Output reads the terminal, the conversation's Markdown coming with #495. The window does not
   give its hooks yet: an error is not shown, an address not opened, a beep not played, and the
   application counts as always active — each comes with the view that needs it, the menus first
-  (#493: opening an address). Not composed yet, each with its own ticket: the web view (#506) and
-  with it the coordination tools and the floating panel, the extra accounts and the endpoints
+  (#493: opening an address). The web view is composed since #506 (see Web view). Not composed yet,
+  each with its own ticket: the agents' web tools (#507) and with them the coordination tools and
+  the floating panel, the extra accounts and the endpoints
   (`AgentAccountCatalog`, the account fallback and the gateway's adapter live in the Mac's
   composition), the archive rules and their reports, the resume after a quota and the onboarding
   (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
@@ -1873,7 +1874,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   terminal. Every shortcut of the window is Ctrl+Shift or Alt+Shift with a key, but Ctrl with a
   digit and the zoom (Ctrl+=, Ctrl+-, Ctrl+0), which terminal emulators take for themselves too.
   A browser's keys (F5, Alt+Left, Alt+Right, Ctrl+Tab) are the web view's, applying only while it
-  has the focus: the menu writes them, the web view registers them when #506 ports it. The tests
+  has the focus: the menu writes them, the web view hears them (`DesktopMenus.webShortcuts`, #506). The tests
   check every item's shortcut against this table, against what the system keeps
   (`DesktopShortcut.isReserved`: Ctrl+Alt, Alt+Tab, Alt+F4, F10…) and against what a terminal
   would receive (`reachesTerminal`).
@@ -2068,7 +2069,8 @@ The window offers General, Conversation, Badges, each composed agent, Coordinati
 Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
 absent. Notifications, the floating panel, avatars and alert sounds await their platform views
 (#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
-Other pages disappear when their model is absent: web view (#506), additional accounts and
+The web view's page (#506) has where links open and the clearing of browsing data; the agents'
+permissions come with their tools (#507). Other pages disappear when their model is absent: additional accounts and
 endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Theme import, font selection,
@@ -2100,3 +2102,56 @@ runner's application theme preference, broadcasts the change and makes the same 
 restoring its previous preference afterwards. Reports contain only page/row identifiers and
 appearance, never user preference values. These tests complement the persistence tests; they
 are not claims of a GNOME/KDE installation or of a person clicking every control.
+
+## Web view (#506)
+
+The tabs, their groups, the ticket's tab, the questions and what is kept of them are the Mac's own
+models (`BrowserWorkspace`, `SessionBrowser`, `BrowserTabModel`), which no longer name WebKit: a tab
+holds a `BrowserPage`, made by a `BrowserEngine` (`BrowserEngine.swift`), and hears from it through
+`BrowserPageDelegate`. Every decision — where a link opens, which addresses are followed, what is
+asked, what a failure is called — stays in the tab, once for the three systems. Files that need
+WebKit or AppKit are left out of the target outside the Mac.
+
+- **Mac**: `BrowserWebConfiguration` is the engine and `WebKitPage` the page, over the same
+  `WKWebView` with the same configuration, scripts and data store. Nothing changes for the user.
+- **Windows**: `WebView2Engine`, WebView2's XAML element. The page's scripts run in worlds of their
+  own through the DevTools protocol, as WebKit's content worlds do. The runtime is looked for in the
+  registry, where Microsoft says to: swift-winui's call stops the process when it is missing.
+- **Linux**: `WebKitGTKEngine`, over WebKitGTK 6.0 in C (`CWebKitGtk`). The library is opened when
+  the first page is (`dlopen`), not linked: Polyvibe starts without it. Its declarations are
+  written by hand and compared with the library's headers in CI.
+
+**Missing component.** The panel says so where the page would be: a button to Microsoft's download
+page on Windows; on Linux the command of the distribution read in `/etc/os-release` (apt, dnf,
+pacman, zypper), to copy. Try Again looks for it again without restarting. Polyvibe installs
+nothing itself.
+
+**Profiles.** Cookies and site data are kept apart for each project, as the ticket's criteria ask:
+`BrowserProfiles/` in the data folder, one folder a project, named by a hash of the path of its main
+repository, so that the worktrees of a project share it; sessions without a repository share
+`default`. The Mac differs: one store for every session. Clear Browsing Data (Settings, Web View)
+clears them all.
+
+**Where it differs from the Mac.**
+
+- The camera can be allowed; the Mac refuses it, having no usage declared. Polyvibe asks by
+  itself, over the page, naming the site, with the question of the agents' effects, since WebKitGTK
+  has no question of its own; it is asked once for a document. Everything else a page may ask for —
+  its place, notifications, reading the clipboard — is refused, as on the Mac.
+- An accepted certificate lasts as long as the application for the project on Linux, and stays with
+  the project's profile on Windows; on the Mac, as long as the tab.
+- The question and the list of tabs take room beside the page instead of covering it: on Windows a
+  page is drawn over whatever the window puts on it.
+- WebKitGTK does not say which frame navigates: every navigation is judged as the page's own.
+- The panel stays beside the conversation in a narrow window; the Mac shows one or the other.
+
+**Not here.** What agents do with the web view (its tools, the sites always allowed, the trace of
+their actions, the coordination page) is #507.
+
+**Checked in CI.** `VibeBrowserEngineTests` run the tabs over an engine made up for them on the
+three systems. The interface proof launches Polyvibe on both systems against pages served locally
+(`Scripts/ci/web-linux.sh`, `web-windows.ps1`): several tabs, back and forward, a sign-in window
+that goes to another site and comes back, the microphone and the camera asked then given with
+made-up devices, cookies kept over a restart and absent from another project, and what is said
+without the component. A real microphone and camera, a real provider's sign-in page, a real
+installation of the missing component, and GPU drawing on Linux need a real machine.
