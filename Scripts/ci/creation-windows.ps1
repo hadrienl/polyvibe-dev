@@ -33,8 +33,11 @@ $data = Join-Path $env:RUNNER_TEMP ("creation-" + [guid]::NewGuid())
 $project = Join-Path $data 'My project'
 New-Item -ItemType Directory $project | Out-Null
 $fixture = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePersistenceTests\Fixtures\mac-sessions.json'
-python (Join-Path $PSScriptRoot 'creation-sessions.py') $fixture (Join-Path $data 'sessions.json') 500
-if ($LASTEXITCODE -ne 0) { throw 'The sessions were not written' }
+$python = (Get-Command python -ErrorAction Stop).Source
+$made = Start-Process $python -NoNewWindow -Wait -PassThru `
+  -ArgumentList ('"' + (Join-Path $PSScriptRoot 'creation-sessions.py') + '"'), '500' `
+  -RedirectStandardInput $fixture -RedirectStandardOutput (Join-Path $data 'sessions.json')
+if ($made.ExitCode -ne 0) { throw 'The sessions were not written' }
 $reportPath = Join-Path $Output 'report.json'
 Remove-Item $reportPath, "$reportPath.command" -ErrorAction SilentlyContinue
 $process = $null
@@ -63,7 +66,7 @@ function Expect([string] $What, [scriptblock] $Condition, [int] $Seconds = 30) {
     try {
       $r = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
       if (& $Condition $r) { Write-Host "OK: $What"; return $r }
-    } catch { }
+    } catch { $null = $_ <# Read while it is being replaced: read again. #> }
     Start-Sleep -Milliseconds 100
   }
   Stop-Proof $What
@@ -147,6 +150,8 @@ try {
   $null = Expect 'the session on screen is the same, the panel hidden' {
     param($r) $r.selected -eq 'Front' -and -not $r.panel }
 
+  # Off by default, as on the Mac.
+  Ask 'panel on'
   # Another application in front: the panel shows over it and leaves it the keyboard.
   $other = Start-Process notepad.exe -PassThru
   Start-Sleep -Seconds 3

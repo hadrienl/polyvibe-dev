@@ -140,7 +140,8 @@ struct DesktopCreationTests {
     let allow = try #require(card.answers.first { $0.answer == .allowOnce })
     requests.send(allow.answer, to: card.id)
     #expect(await eventually { requests.cards.isEmpty })
-    #expect(model.requestOutcome?.outcome == .sent)
+    // The card goes with the agent's next event, which may come before the answer is accounted for.
+    #expect(await eventually { model.requestOutcome?.outcome == .sent })
     #expect(requests.outcome?.text.isEmpty == false)
     // Answered from the palette: the session on screen did not change.
     #expect(model.selectedSessionID == front)

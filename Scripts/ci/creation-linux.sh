@@ -23,9 +23,10 @@ cleanup() {
   rm -rf "$data"
 }
 trap cleanup EXIT
-/usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" \
-  "$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
-  "$data/sessions.json" 500
+trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
+/usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" 500 \
+  <"$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
+  >"$data/sessions.json"
 export DISPLAY=:96 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
 export VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_BEHAVIOUR=--hold
 export POLYVIBE_CREATION_REPORT="$output/report.json"
@@ -123,11 +124,15 @@ xdotool key Tab space
 expect "Alt+Shift+P, Tab then Space answers it" "not r['cards'] and r['outcome']"
 expect "the session on screen is the same, the panel hidden" "r['selected'] == 'Front' and not r['panel']"
 
+# Off by default, as on the Mac.
+ask "panel on"
 # Another application in front: the panel shows over it and leaves it the keyboard.
-xterm -geometry 200x60+0+0 -T Other >"$output/xterm.log" 2>&1 &
+xterm -geometry 200x60+0+0 -T Other -e sleep 600 >"$output/xterm.log" 2>&1 &
 pids+=($!)
-other=$(xdotool search --sync --name '^Other$' | head -1)
-xdotool windowactivate --sync "$other"
+mapfile -t others < <(timeout 20 xdotool search --sync --onlyvisible --name '^Other$')
+other=${others[0]:-}
+[[ -n "$other" ]] || fail "the other application's window is not found"
+xdotool windowactivate "$other"
 expect "Polyvibe is no longer in front" "not r['active']"
 ask "ask Background"
 expect "the panel shows the request" "r['panel'] and r['panelAnswer']"
@@ -135,7 +140,7 @@ sleep 1
 shot panel
 [[ "$(xdotool getactivewindow)" == "$other" ]] || fail "the panel took the keyboard"
 echo "OK: the other application keeps the keyboard"
-panel=$(xdotool search --onlyvisible --name '^Pending Requests$' | tail -1)
+panel=$(xdotool search --onlyvisible --name '^Pending Requests$' | tail -1 || true)
 [[ -n "$panel" ]] || fail "the panel's window is not found"
 state=$(xprop -id "$panel" _NET_WM_STATE _NET_WM_WINDOW_TYPE)
 echo "$state"

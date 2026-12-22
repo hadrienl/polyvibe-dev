@@ -1766,7 +1766,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   give its hooks yet: an error is not shown, an address not opened, a beep not played, and the
   application counts as always active — each comes with the view that needs it, the menus first
   (#493: opening an address). Not composed yet, each with its own ticket: the web view (#506) and
-  with it the coordination tools and the floating panel, the extra accounts and the endpoints
+  with it the coordination tools, the extra accounts and the endpoints
   (`AgentAccountCatalog`, the account fallback and the gateway's adapter live in the Mac's
   composition), the archive rules and their reports, the resume after a quota and the onboarding
   (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
@@ -1979,9 +1979,9 @@ The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothi
   through groups and children to `move(_:toIndex:)` — is replaced by Move Up and Move Down in the
   row's menu and Ctrl+Shift+Page Up / Page Down (the Mac's ⌥⌘↑ and ⌥⌘↓, as #773 maps them). The
   swipe on a row is not ported: its actions are in the row's menu. A command whose effect another
-  part of the window shows is not offered until that part is ported: Restart and Switch Agent
-  (#495), Change Icon and Change Conversation Theme (#509), New Session in This Folder (#497), Reveal
-  in Finder, Automatic Archive. A command on one session that asks
+  part of the window shows is not offered until that part is ported: Restart, Change
+  Icon and Change Conversation Theme (#509), Reveal in Finder, Automatic Archive; New Session in
+  This Folder and Switch Agent are, since #497. A command on one session that asks
   the Mac's own question first — Archive or Close while its agent works, a move that closes it — is
   shown disabled, its name ending in "…", until that question is ported with the dialogs; the
   question of a command on several sessions is asked (SwiftCrossUI's alert, which has no message:
@@ -2144,8 +2144,8 @@ Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
 
 The window offers General, Conversation, Badges, each composed agent, Coordination, Worktrees,
 Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
-absent. Notifications, the floating panel, avatars and alert sounds await their platform views
-(#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
+absent. Notifications shows the floating panel and the palette only (#497); the system's
+notifications, avatars and alert sounds await their platform views (#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 Other pages disappear when their model is absent: web view (#506), additional accounts and
 endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
@@ -2214,7 +2214,8 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   clipboard dies with the process that filled it: where neither a clipboard manager nor the desktop
   (GNOME, KDE) keeps it, the window stays open with the notes copied, rather than losing them.
 - **Not ported:** the Git list, the activity, the reorderable sections and the coordination pane,
-  which the Mac removed; "Switch To", whose sheet the desktop does not have; the sign-in steps of a
+  which the Mac removed; "Switch To" in the bar — the switch opens from the
+  sidebar and the menus (#497); the sign-in steps of a
   quota; the session's state icon and its Close and Restart buttons, which go with the terminal
   pane — the state is said in the agent's menu; the popover's resizing by its corner; the
   notes' window opening where it was left at the last launch — it stays where it is from one session
@@ -2233,3 +2234,52 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **To verify on a real machine:** the popovers and the notes' window under GNOME and KDE on
   Wayland, where the compositor places them; focus after a popover closes; Narrator and Orca on the
   lines and the editor; the notes' window on two screens of different scales.
+
+## Creating, finding and answering (#497)
+
+- **One presentation:** `NewSessionForm`, `AgentSwitchForm`, `QuickOpenForm`, `RequestCardForm` and
+  `FloatingPanelForm` (`VibePresentation`) read the Mac's own models — `NewSessionModel`,
+  `AgentSwitchModel`, `QuickOpenModel`, the pending requests, `FloatingRequestPanelModel` — and give
+  values; the views draw them and call the models' commands. The Mac's views are unchanged.
+- **In the window, not in dialogs:** the draft, Open Quickly, the switch of agent and the consent to
+  a CLI's hooks are stages of the main area (`MainStage`), over the session, which stays in the
+  window and is hidden. WinUI shows one `ContentDialog` at a time and stops the application on a
+  second. Only the stage follows what is typed: the session under it is not laid out again. Asking
+  for a new session or Open Quickly while a switch is open cancels the switch.
+- **The draft:** a line of the sidebar, as on the Mac, left and found again. Its folder is typed,
+  picked among the recent ones, dropped, or chosen in the system's picker: `IFileOpenDialog` with
+  `FOS_PICKFOLDERS` on Windows, `GtkFileDialog` on Linux, which goes through the desktop's portal.
+  Enter creates and launches, Alt+Enter adds to To Do, Shift+Enter starts a line, Escape discards.
+- **Open Quickly is Ctrl+Shift+P, not the ticket's Ctrl+K:** Ctrl with a letter belongs to the
+  terminal and the agent (#773, above), where Ctrl+K cuts to the end of the line. It shows ten rows
+  at most, a window around the selection.
+- **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.
+- **The floating panel:** drawn with the platform's own widgets, off by default as on the Mac, and
+  shown when no window of Polyvibe has the keyboard. It is hidden, never destroyed; closing it hides
+  it until the next request.
+  Windows: `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW` and `HWND_TOPMOST`: neither showing nor clicking it
+  takes the keyboard. The foreground is followed with `SetWinEventHook`.
+  X11: a utility window with a user time of 0, mapped without `gtk_window_present`, then
+  `_NET_WM_STATE_ABOVE` asked of the window manager once GDK has mapped it. A click gives it the
+  keyboard, as any window.
+  Wayland: no protocol GTK 4.14 speaks lets an application put a window above the others, nor open one
+  without the keyboard being the compositor's choice. The panel is an ordinary window opened with the
+  setting and kept open, whose content alone changes with the requests. To keep it above:
+  - GNOME: Alt+Space on the panel, then "Always on Top";
+  - KDE Plasma: Alt+F3 on the panel (Alt+Space is KRunner's), then "More Actions", "Keep Above
+    Others". A window rule on its title keeps it so.
+- **Not ported:** a large paste turned into a file in the draft; the undo of Discard; the draft's
+  symbol and colour; a preview of the option under the pointer; in the panel, the avatar, the global
+  shortcut ⌃⌥⌘P and an answer in free words, for which it opens the session; the panel's place from
+  one launch to the next.
+- **The interface proof:** `creation-linux.sh` (Xvfb, metacity) and `creation-windows.ps1` press real
+  keys and click over 500 sessions: two sessions created from a real folder, one found with Open
+  Quickly, its request answered from the palette, then from the panel while another application keeps
+  the keyboard. `CreationProof` reports what is on screen, and stands in for the folder picker, a
+  window of the system, and for the agent that asks. Open Quickly's limit of 100 ms is measured there
+  on the release build, from the text to the rows drawn, and in `DesktopCreationTests` without the
+  window.
+- **To verify on a real machine:** the panel on GNOME and KDE under Wayland — that opening it with the
+  setting leaves the keyboard alone, and "Always on Top" —, under KWin on X11, over a full-screen
+  application and on several screens; the folder picker of each desktop; files dropped on the draft;
+  an input method in the prompt; Narrator and Orca on the draft, the palette and the panel.
