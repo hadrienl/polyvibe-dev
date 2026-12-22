@@ -386,6 +386,44 @@ struct QuotaResumeWorkspaceTests {
     model.quotaResume.ticker?.cancel()
   }
 
+  @Test(
+    "Its usage never read, a session refused waits for the reset the refusal says, then goes on",
+    arguments: [QuotaUnavailability.failed, .temporarilyUnavailable])
+  func saidByTheRefusal(_ reason: QuotaUnavailability) async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    workspace.reporter.reading = .unavailable(reason)
+    await terminal.print(Self.limitMenu)
+    converse(
+      in: workspace,
+      endingOn: .notice(.error("You've hit your 5-hour limit · resets 8:40pm (Europe/Paris)")))
+    var working = AgentActivityState(source: .structured)
+    working.activity = .working
+    let idle = AgentActivityState(source: .structured)
+    model.activityCells.set(idle, for: id)
+    model.activityDidChange(id, from: working, to: idle)
+    let deadline = ContinuousClock.now + .seconds(30)
+    while model.quotaResume.waits[id] == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let wait = try #require(model.quotaResume.waits[id])
+    #expect(wait.windowIDs.isEmpty)
+    model.quotaResume.ticker?.cancel()
+
+    // The reset past, the account still not answering: the menu is closed, the session told.
+    model.setQuotaWait(
+      QuotaWait(
+        providerID: "stub", windowIDs: [], resetsAt: Date().addingTimeInterval(-300),
+        resumesAt: Date().addingTimeInterval(-120)), for: id)
+    await model.resumeDueSessions()
+    #expect(await terminal.written == [TerminalKeys.escape])
+    await terminal.print("\u{1B}[2J\u{1B}[H")
+    model.quotaResume.retries[id] = nil
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).contains("The account's usage limit has lifted."))
+  }
+
   @Test("The quota is asked again when it could not be read at the refusal")
   func readAgain() async throws {
     let workspace = try await makeWorkspace()

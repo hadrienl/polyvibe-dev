@@ -4,7 +4,7 @@ import VibeDomain
 /// A session stopped at its account's limit, that goes on once the quota is back (#681).
 public struct QuotaWait: Hashable, Codable, Sendable {
   public let providerID: String
-  /// The windows waited for, by their identifiers.
+  /// The windows waited for, by their identifiers: none when the refusal alone said the reset.
   public let windowIDs: [String]
   /// When the windows waited for come back, by what the CLI said.
   public let resetsAt: Date
@@ -74,6 +74,20 @@ public enum QuotaResumeRules {
     guard dates.count == awaited.count, let resetsAt = dates.max() else { return nil }
     return QuotaWait(
       providerID: providerID, windowIDs: awaited.map(\.id), resetsAt: resetsAt,
+      resumesAt: resetsAt.addingTimeInterval(margin))
+  }
+
+  /// What a session refused waits for, by the refusal's own words: said at once, when the
+  /// account's usage may not be — its CLI busy, or its provider asked too often by all the
+  /// sessions stopped together. `nil` when they say no reset.
+  public static func wait(
+    saidBy refusal: ConversationEntry?, of providerID: String, at now: Date
+  ) -> QuotaWait? {
+    guard let refusal, case .notice(.error(let text)) = refusal.content,
+      let resetsAt = QuotaResetText.reset(inRefusal: text, at: refusal.date ?? now)
+    else { return nil }
+    return QuotaWait(
+      providerID: providerID, windowIDs: [], resetsAt: resetsAt,
       resumesAt: resetsAt.addingTimeInterval(margin))
   }
 

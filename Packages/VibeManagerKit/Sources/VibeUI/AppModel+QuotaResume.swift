@@ -17,7 +17,8 @@ extension AppModel {
   }
 
   /// Whether a turn that just ended may have stopped at the account's limit: its conversation is
-  /// read only then. The account is asked again when its last reading is old.
+  /// read only then. The account is asked again when its last reading is old; one that cannot be
+  /// read now says nothing, and the conversation tells.
   func mayBeLimited(_ providerID: String) async -> Bool {
     let recent = clock.now().addingTimeInterval(-QuotaResumeRules.readingAge)
     var entry = usage?.quotas.entry(for: providerID)
@@ -31,13 +32,26 @@ extension AppModel {
     if isUnread || entry.map({ $0.readAt < recent }) ?? true {
       entry = await quotaReading(of: providerID, since: recent, isUrgent: false)
     }
-    return QuotaResumeRules.mayBeLimited(entry?.reading.quota, at: clock.now())
+    guard let entry else { return false }
+    switch entry.reading {
+    case .unavailable(.failed), .unavailable(.temporarilyUnavailable),
+      .unavailable(.unrecognized):
+      return true
+    case .measured(let quota):
+      // Figures kept from before, their account not answering now.
+      return entry.readAt < recent || QuotaResumeRules.mayBeLimited(quota, at: clock.now())
+    case .unavailable: return false
+    }
   }
 
   /// The session stopped at its account's limit: it waits for the quota, when its end is known.
-  /// - Parameter turn: the session's turns when the one refused ended: one more, and it moved on.
+  /// - Parameters:
+  ///   - turn: the session's turns when the one refused ended: one more, and it moved on.
+  ///   - refusal: what the conversation ends on. The reset it says is taken at its word, and the
+  ///     account only asked once it has come.
   func waitForQuota(
-    _ id: SessionID, of providerID: String, since date: Date, turn: Int? = nil
+    _ id: SessionID, of providerID: String, since date: Date, turn: Int? = nil,
+    refusal: ConversationEntry? = nil
   ) async {
     // Refused long after it was resumed, it worked meanwhile.
     if let resumed = quotaResume.resumes[id],
@@ -46,12 +60,20 @@ extension AppModel {
       quotaResume.resumes[id] = nil
     }
     guard quotaResume.isEnabled, isStoppedAtLimit(id, of: providerID),
-      quotaResume.resumes[id].map({ $0.count < QuotaResumeRules.maximumAttempts }) ?? true,
-      let entry = await readingAtRefusal(of: id, providerID, since: date, turn: turn),
-      let wait = QuotaResumeRules.wait(
-        for: entry.reading.quota, of: providerID, at: clock.now()),
-      quotaResume.isEnabled, isStoppedAtLimit(id, of: providerID), quotaResume.turns[id] == turn
+      quotaResume.resumes[id].map({ $0.count < QuotaResumeRules.maximumAttempts }) ?? true
     else { return }
+    var wait = QuotaResumeRules.wait(saidBy: refusal, of: providerID, at: date)
+    if wait == nil {
+      let entry = await readingAtRefusal(of: id, providerID, since: date, turn: turn)
+      wait = QuotaResumeRules.wait(for: entry?.reading.quota, of: providerID, at: clock.now())
+    }
+    guard quotaResume.isEnabled, isStoppedAtLimit(id, of: providerID), quotaResume.turns[id] == turn
+    else { return }
+    guard let wait else {
+      diagnostics.record(
+        .session, .notice, "session.quotaWaitUnknown", ["session": diagnostics.pseudonym(id)])
+      return
+    }
     diagnostics.record(
       .session, .info, "session.quotaWait", ["session": diagnostics.pseudonym(id)])
     setQuotaWait(wait, for: id)
@@ -181,16 +203,18 @@ extension AppModel {
     let entry = await quotaReading(of: wait.providerID, since: wait.resumesAt)
     // Cancelled, or gone on, meanwhile.
     guard quotaResume.waits[id] == wait else { return }
-    guard let entry, entry.readAt >= wait.resumesAt, let quota = entry.reading.quota else {
+    let now = clock.now()
+    if let entry, entry.readAt >= wait.resumesAt, let quota = entry.reading.quota {
+      guard QuotaResumeRules.isBack(wait, in: quota, at: now) else {
+        if let next = QuotaResumeRules.wait(for: quota, of: wait.providerID, at: now) {
+          return setQuotaWait(next, for: id)
+        }
+        return postpone(wait, of: id, by: QuotaResumeRules.unknownResetDelay)
+      }
+    } else if !wait.windowIDs.isEmpty {
       return postpone(wait, of: id, by: QuotaResumeRules.failedReadingDelay)
     }
-    let now = clock.now()
-    guard QuotaResumeRules.isBack(wait, in: quota, at: now) else {
-      if let next = QuotaResumeRules.wait(for: quota, of: wait.providerID, at: now) {
-        return setQuotaWait(next, for: id)
-      }
-      return postpone(wait, of: id, by: QuotaResumeRules.unknownResetDelay)
-    }
+    // Not read, the reset the refusal said is past: a session refused again waits again.
     if showsLimitMenu { return await dismissLimitMenu(of: id, wait) }
     // A key typed since in a prompt that cannot be read may be a draft: the session is the user's.
     if await mayHoldUnreadDraft(id) { return forgetQuotaWait(id) }
