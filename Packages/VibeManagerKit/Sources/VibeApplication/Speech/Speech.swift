@@ -107,6 +107,47 @@ public protocol SpeechSynthesizing: AnyObject, Sendable {
   /// voice at once.
   func speak(_ text: String, voice: SpeechVoice, language: SpeechLanguage) async throws
   func remove() async throws
+
+  /// The languages it reads.
+  var languages: [SpeechLanguage] { get }
+  /// The program it runs, where the voice is not Polyvibe's nor the system's (#511).
+  var program: SpeechProgram? { get }
+  /// The language the user chose: what `installedSize`, `downloadSize` and `download` are about,
+  /// where each language has a voice of its own.
+  func choose(_ language: SpeechLanguage)
+  /// Removes what a download cancelled had put on the disk.
+  func removeUnfinishedDownload() async throws
+}
+
+/// One model for every language, unless said otherwise.
+extension SpeechSynthesizing {
+  public var languages: [SpeechLanguage] { SpeechLanguage.allCases }
+  public var program: SpeechProgram? { nil }
+  public func choose(_ language: SpeechLanguage) {
+    // Nothing depends on it.
+  }
+  public func removeUnfinishedDownload() async throws { try await remove() }
+}
+
+/// A program of its own that reads aloud, downloaded once the user agrees to it (#511): what they
+/// are told before. Names, not translated.
+public struct SpeechProgram: Equatable, Sendable {
+  public let name: String
+  public let license: String
+  /// The sites it comes from.
+  public let sources: String
+  /// The voice of the language chosen, with its licence.
+  public let voice: String?
+  /// What the system lacks to run it; `nil` when it can.
+  public let missing: String?
+
+  public init(name: String, license: String, sources: String, voice: String?, missing: String?) {
+    self.name = name
+    self.license = license
+    self.sources = sources
+    self.voice = voice
+    self.missing = missing
+  }
 }
 
 /// What is read of an answer: its sentences, without what a voice cannot say.

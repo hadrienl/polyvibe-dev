@@ -31,6 +31,8 @@ public final class ReadAloudController {
   /// What the model weighs on disk; `nil` when it is not downloaded.
   public private(set) var installedSize: Int64?
   public var downloadSize: Int64 { synthesizer.downloadSize }
+  public var languages: [SpeechLanguage] { synthesizer.languages }
+  public var program: SpeechProgram? { synthesizer.program }
 
   public var settings: SpeechSettings {
     didSet {
@@ -41,6 +43,10 @@ public final class ReadAloudController {
       if oldValue.readsAnswers, !settings.readsAnswers {
         queue.removeAll { $0.conversation != readsConversation }
         if let readsFor, readsFor != readsConversation { stopReading() }
+      }
+      if settings.language != oldValue.language {
+        synthesizer.choose(settings.language)
+        installedSize = synthesizer.installedSize()
       }
       // Another voice or language: prepared now, rather than at the next answer.
       if settings.voice != oldValue.voice || settings.language != oldValue.language, isWarm {
@@ -94,7 +100,11 @@ public final class ReadAloudController {
   public init(synthesizer: any SpeechSynthesizing, store: any SpeechSettingsStore) {
     self.synthesizer = synthesizer
     self.store = store
-    settings = store.settings
+    var settings = store.settings
+    // The user's language, which this voice may not read.
+    if !synthesizer.languages.contains(settings.language) { settings.language = .english }
+    self.settings = settings
+    synthesizer.choose(settings.language)
     installedSize = synthesizer.installedSize()
   }
 
@@ -288,7 +298,7 @@ public final class ReadAloudController {
       guard generation == downloadGeneration else {
         // Cancelled, it went to its end all the same: what it wrote goes, unless the model is
         // being downloaded again.
-        if phase == .idle { try? await synthesizer.remove() }
+        if phase == .idle { try? await synthesizer.removeUnfinishedDownload() }
         installedSize = synthesizer.installedSize()
         return
       }
@@ -316,7 +326,7 @@ public final class ReadAloudController {
     phase = .idle
     problem = nil
     removal = Task { [synthesizer] in
-      try? await synthesizer.remove()
+      try? await synthesizer.removeUnfinishedDownload()
       installedSize = synthesizer.installedSize()
     }
   }
