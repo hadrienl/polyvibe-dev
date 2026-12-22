@@ -9,16 +9,20 @@ public struct QuickOpenTab: Hashable, Sendable, Identifiable {
   public let title: String
   /// The site, as the web view names it: `github.com`, `localhost:5173`.
   public let site: String
+  /// A piece of its page around what matched, when only the page's text answers (#811).
+  public let excerpt: String?
   /// The words to set in bold.
   public let highlights: [String]
 
   public init(
-    sessionID: SessionID, id: BrowserTabID, title: String, site: String, highlights: [String]
+    sessionID: SessionID, id: BrowserTabID, title: String, site: String, excerpt: String? = nil,
+    highlights: [String]
   ) {
     self.sessionID = sessionID
     self.id = id
     self.title = title
     self.site = site
+    self.excerpt = excerpt
     self.highlights = highlights
   }
 }

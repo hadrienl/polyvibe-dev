@@ -79,11 +79,11 @@ public enum QuickOpenPresentation {
   }
 
   /// A tab's row, for VoiceOver: "Pull request #62, github.com, tab in Quick open, 6 of 7".
-  static func spokenTab(title: String, site: String, session: String, position: Int, count: Int)
-    -> String
-  {
+  static func spokenTab(
+    title: String, site: String, excerpt: String? = nil, session: String, position: Int, count: Int
+  ) -> String {
     [
-      title, site,
+      title, site, excerpt,
       String(
         localized: "Tab in \(session)", bundle: .module,
         comment: "Said by VoiceOver for a web view's tab found by Open Quickly: its session's name."
@@ -91,7 +91,7 @@ public enum QuickOpenPresentation {
       String(
         localized: "\(position) of \(count)", bundle: .module,
         comment: "A result's position in Open Quickly, then how many there are."),
-    ].joined(separator: ", ")
+    ].compactMap { $0 }.joined(separator: ", ")
   }
 
   static var archivedLabel: String {

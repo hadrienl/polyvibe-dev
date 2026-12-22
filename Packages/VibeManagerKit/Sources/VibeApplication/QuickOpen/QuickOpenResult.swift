@@ -64,17 +64,21 @@ public struct QuickOpenAnswer: Hashable, Sendable {
   public let results: [QuickOpenResult]
   /// The open tabs that answer, under the sessions (#810).
   public let tabs: [QuickOpenTab]
+  /// The open tabs whose page alone answers, under those (#811).
+  public let pages: [QuickOpenTab]
   /// A ticket or request the query named precisely, found in no session: the palette says it was
   /// understood.
   public let unmatchedResource: QuickOpenReason?
 
   public init(
     query: QuickOpenQuery, results: [QuickOpenResult], tabs: [QuickOpenTab] = [],
+    pages: [QuickOpenTab] = [],
     unmatchedResource: QuickOpenReason? = nil
   ) {
     self.query = query
     self.results = results
     self.tabs = tabs
+    self.pages = pages
     self.unmatchedResource = unmatchedResource
   }
 }

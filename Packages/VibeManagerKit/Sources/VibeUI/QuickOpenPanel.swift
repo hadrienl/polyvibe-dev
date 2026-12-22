@@ -111,7 +111,21 @@ struct QuickOpenPanel: View {
                   case .session(let result):
                     self.row(result, position: position, count: rows.count)
                   case .tab(let tab):
-                    if position == palette.results.count { tabsHeader }
+                    if tab.id == palette.answer?.tabs.first?.id {
+                      header(
+                        Text(
+                          "Tabs", bundle: .module,
+                          comment:
+                            "The header of the web view's tabs found by Open Quickly, under the sessions."
+                        ))
+                    } else if tab.id == palette.answer?.pages.first?.id {
+                      header(
+                        Text(
+                          "In Pages", bundle: .module,
+                          comment:
+                            "The header of the web view's tabs whose page contains what was typed in Open Quickly."
+                        ))
+                    }
                     tabRow(tab, position: position, count: rows.count)
                   }
                 }
@@ -123,6 +137,7 @@ struct QuickOpenPanel: View {
           .frame(
             height: CGFloat(min(rows.count, Self.visibleRows)) * Self.rowHeight + 12
               + (palette.answer?.tabs.isEmpty == false ? Self.headerHeight : 0)
+              + (palette.answer?.pages.isEmpty == false ? Self.headerHeight : 0)
           )
           .onChange(of: palette.selectedIndex) { _, index in
             guard rows.indices.contains(index) else { return }
@@ -191,16 +206,13 @@ struct QuickOpenPanel: View {
     }
   }
 
-  private var tabsHeader: some View {
-    Text(
-      "Tabs", bundle: .module,
-      comment: "The header of the web view's tabs found by Open Quickly, under the sessions."
-    )
-    .font(.caption.weight(.semibold))
-    .foregroundStyle(.secondary)
-    .padding(.horizontal, 8)
-    .frame(maxWidth: .infinity, minHeight: Self.headerHeight, alignment: .leading)
-    .accessibilityAddTraits(.isHeader)
+  private func header(_ title: Text) -> some View {
+    title
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(.secondary)
+      .padding(.horizontal, 8)
+      .frame(maxWidth: .infinity, minHeight: Self.headerHeight, alignment: .leading)
+      .accessibilityAddTraits(.isHeader)
   }
 
   /// A tab of a session's web view (#810): its title, then its site and its session.
@@ -216,14 +228,29 @@ struct QuickOpenPanel: View {
           .foregroundStyle(.secondary)
           .frame(width: 26)
         VStack(alignment: .leading, spacing: 2) {
-          Text(QuickOpenPresentation.highlighted(tab.title, words: tab.highlights))
-            .lineLimit(1)
-            .truncationMode(.tail)
-          Text(verbatim: "\(tab.site) · \(sessionName(of: tab))")
-            .font(.caption)
-            .foregroundStyle(isSelected ? .primary : .secondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
+          HStack(spacing: 6) {
+            Text(QuickOpenPresentation.highlighted(tab.title, words: tab.highlights))
+              .lineLimit(1)
+              .truncationMode(.tail)
+            if tab.excerpt != nil {
+              Spacer(minLength: 8)
+              Text(verbatim: sessionName(of: tab))
+                .font(.caption)
+                .foregroundStyle(isSelected ? .primary : .secondary)
+                .lineLimit(1)
+            }
+          }
+          Group {
+            if let excerpt = tab.excerpt {
+              Text(QuickOpenPresentation.highlighted(excerpt, words: tab.highlights))
+            } else {
+              Text(verbatim: "\(tab.site) · \(sessionName(of: tab))")
+            }
+          }
+          .font(.caption)
+          .foregroundStyle(isSelected ? .primary : .secondary)
+          .lineLimit(1)
+          .truncationMode(.tail)
         }
       }
       .padding(.horizontal, 8)
@@ -291,8 +318,8 @@ struct QuickOpenPanel: View {
 
   private func spoken(_ tab: QuickOpenTab, position: Int, count: Int) -> String {
     QuickOpenPresentation.spokenTab(
-      title: tab.title, site: tab.site, session: sessionName(of: tab), position: position + 1,
-      count: count)
+      title: tab.title, site: tab.site, excerpt: tab.excerpt, session: sessionName(of: tab),
+      position: position + 1, count: count)
   }
 
   /// The arrows move through the list while the keyboard stays in the field, so VoiceOver is told

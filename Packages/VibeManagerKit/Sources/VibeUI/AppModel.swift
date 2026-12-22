@@ -1271,6 +1271,8 @@ public final class AppModel {
       excluding: selectedSessionID, notes: notes.searchIndex,
       tabs: { [weak self] in
         guard let self, let browser = self.browser else { return [:] }
+        // What the page on screen says now, handed over once it has answered (#811).
+        if let id = self.selectedSessionID { Task { await browser.refreshPageText(of: id) } }
         return await browser.openTabs(
           of: self.sessions.filter { $0.taskStatus != .archived }.map(\.id))
       })
