@@ -2260,7 +2260,8 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   Windows: `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW` and `HWND_TOPMOST`: neither showing nor clicking it
   takes the keyboard. The foreground is followed with `SetWinEventHook`.
   X11: a utility window with a user time of 0, mapped without `gtk_window_present`, then
-  `_NET_WM_STATE_ABOVE` asked of the window manager once GDK has mapped it. A click gives it the
+  `_NET_WM_STATE_ABOVE` asked of the window manager once GDK has mapped it, as is its place: the
+  bottom right of the main screen, then where it was left. A click gives it the
   keyboard, as any window.
   Wayland: no protocol GTK 4.14 speaks lets an application put a window above the others, nor open one
   without the keyboard being the compositor's choice. The panel is an ordinary window opened with the

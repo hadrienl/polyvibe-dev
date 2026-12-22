@@ -27,14 +27,18 @@
     var onAction: (@MainActor (FloatingPanelForm.Action, AgentRequestID?) -> Void)?
     var onClosed: (@MainActor () -> Void)?
     let floats: Bool
+    private static let width: Int32 = 360
     private let window: WidgetPointer
     private let content: WidgetPointer
+    private let scroller: OpaquePointer
     private var shown: FloatingPanelForm?
     private var firstAnswer: WidgetPointer?
 
     init(title: String) {
       window = gtk_window_new()
       content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6)
+      let scrolled: WidgetPointer = gtk_scrolled_window_new()
+      scroller = OpaquePointer(scrolled)
       floats = polyvibe_panel_prepare(UnsafeMutableRawPointer(window)) != 0
       for set in [
         gtk_widget_set_margin_top, gtk_widget_set_margin_bottom, gtk_widget_set_margin_start,
@@ -42,14 +46,9 @@
       ] {
         set(content, 12)
       }
-      let scrolled = gtk_scrolled_window_new()
-      let scroller = OpaquePointer(scrolled)
       gtk_scrolled_window_set_policy(scroller, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
-      gtk_scrolled_window_set_propagate_natural_height(scroller, 1)
-      gtk_scrolled_window_set_max_content_height(scroller, 420)
       gtk_scrolled_window_set_child(scroller, content)
       gtk_window_set_title(native, title)
-      gtk_window_set_default_size(native, 360, -1)
       gtk_window_set_child(native, scrolled)
       Signal.onRequest(UnsafeMutableRawPointer(window), "close-request") { [weak self] in
         self?.onClosed?()
@@ -77,9 +76,14 @@
       return (Double(point.x), Double(point.y))
     }
 
-    func show() { polyvibe_panel_show(UnsafeMutableRawPointer(window)) }
+    func show() {
+      guard !isOnScreen else { return }
+      polyvibe_panel_show(UnsafeMutableRawPointer(window))
+      // Its fonts are known once it is realized.
+      fit()
+    }
 
-    func hide() { gtk_widget_set_visible(window, 0) }
+    func hide() { polyvibe_panel_hide(UnsafeMutableRawPointer(window)) }
 
     func update(_ form: FloatingPanelForm) {
       guard form != shown else { return }
@@ -101,6 +105,16 @@
         case .button(let button): gtk_box_append(box, make(button, for: form.request))
         }
       }
+      fit()
+    }
+
+    /// As tall as what it says, and scrolled past 420: the window alone would open at the least
+    /// height a scrolled view accepts.
+    private func fit() {
+      var natural: Int32 = 0
+      gtk_widget_measure(content, GTK_ORIENTATION_VERTICAL, Self.width, nil, &natural, nil, nil)
+      gtk_scrolled_window_set_min_content_height(scroller, min(natural, 420))
+      gtk_window_set_default_size(native, Self.width, -1)
     }
 
     private func make(_ line: FloatingPanelForm.Line) -> WidgetPointer {

@@ -9,6 +9,9 @@
 // The floating panel of #497, and whether the application is in front, which says when it shows.
 
 static const char *PANEL = "polyvibe-panel";
+#ifdef GDK_WINDOWING_X11
+static const char *PLACE = "polyvibe-panel-place";
+#endif
 
 typedef struct {
   PolyvibeActivity changed;
@@ -94,12 +97,60 @@ static void x11_add_state(GdkSurface *surface, const char *first, const char *se
              SubstructureRedirectMask | SubstructureNotifyMask, &event);
 }
 
+typedef struct {
+  int x, y;
+} Place;
+
+// Where it is on the root window, kept as it hides: a window manager places a window anew each time
+// it is mapped.
+static void x11_keep_place(void *window) {
+  GdkSurface *surface = x11_surface(window);
+  if (!surface || !gtk_widget_get_mapped(GTK_WIDGET(window))) return;
+  Display *display = gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
+  Place *place = g_new0(Place, 1);
+  Window child;
+  XTranslateCoordinates(display, gdk_x11_surface_get_xid(surface), DefaultRootWindow(display), 0,
+                        0, &place->x, &place->y, &child);
+  g_object_set_data_full(G_OBJECT(window), PLACE, place, g_free);
+}
+
+// Where it was, or at first the bottom right of the main screen's work area.
+static void x11_place(void *window, GdkSurface *surface) {
+  GdkDisplay *gdk = gdk_surface_get_display(surface);
+  Place *kept = g_object_get_data(G_OBJECT(window), PLACE);
+  Place place = {0, 0};
+  if (kept) {
+    place = *kept;
+  } else {
+    GdkMonitor *monitor = gdk_x11_display_get_primary_monitor(gdk);
+    if (!monitor) return;
+    GdkRectangle area;
+    gdk_x11_monitor_get_workarea(monitor, &area);
+    int scale = gdk_surface_get_scale_factor(surface);
+    place.x = (area.x + area.width - gdk_surface_get_width(surface) - 24) * scale;
+    place.y = (area.y + area.height - gdk_surface_get_height(surface) - 24) * scale;
+  }
+  Display *display = gdk_x11_display_get_xdisplay(gdk);
+  XEvent event = {0};
+  event.xclient.type = ClientMessage;
+  event.xclient.window = gdk_x11_surface_get_xid(surface);
+  event.xclient.message_type = XInternAtom(display, "_NET_MOVERESIZE_WINDOW", False);
+  event.xclient.format = 32;
+  // The window's own corner, its frame left out; x and y given; from an application.
+  event.xclient.data.l[0] = StaticGravity | 1 << 8 | 1 << 9 | 1 << 12;
+  event.xclient.data.l[1] = place.x;
+  event.xclient.data.l[2] = place.y;
+  XSendEvent(display, DefaultRootWindow(display), False,
+             SubstructureRedirectMask | SubstructureNotifyMask, &event);
+}
+
 // Once it is mapped: GDK writes the state itself as it maps, so the window manager is asked.
 static gboolean x11_after_map(gpointer window) {
   GdkSurface *surface = x11_surface(window);
   if (surface && gtk_widget_get_mapped(GTK_WIDGET(window))) {
     x11_add_state(surface, "_NET_WM_STATE_ABOVE", "_NET_WM_STATE_STICKY");
     x11_add_state(surface, "_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER");
+    x11_place(window, surface);
     XFlush(gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface)));
   }
   g_object_unref(window);
@@ -130,4 +181,11 @@ void polyvibe_panel_show(void *window) {
 #ifdef GDK_WINDOWING_X11
   g_timeout_add(50, x11_after_map, g_object_ref(window));
 #endif
+}
+
+void polyvibe_panel_hide(void *window) {
+#ifdef GDK_WINDOWING_X11
+  x11_keep_place(window);
+#endif
+  gtk_widget_set_visible(GTK_WIDGET(window), FALSE);
 }

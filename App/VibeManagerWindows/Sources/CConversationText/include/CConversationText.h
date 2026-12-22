@@ -49,5 +49,7 @@ void polyvibe_activity_observe(PolyvibeActivity changed, void *context);
 /// Wayland, where the window is an ordinary one.
 int polyvibe_panel_prepare(void *window);
 void polyvibe_panel_show(void *window);
+/// It comes back where it was.
+void polyvibe_panel_hide(void *window);
 
 #endif
