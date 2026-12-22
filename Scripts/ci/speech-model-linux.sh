@@ -33,9 +33,11 @@ head -c 256 /dev/urandom >"$sound/wrong"
 chown -R sound "$sound"
 chmod 755 "$sound"
 chmod 644 "$sound/cookie" "$sound/wrong"
+# `norewinds`: 50 ms ahead, as a sound card; otherwise the output is given two seconds of silence
+# before the first sound, during which a voice cannot be stopped.
 runuser -u sound -- env HOME="$sound" XDG_RUNTIME_DIR="$sound" pulseaudio -n --daemonize=no \
   --exit-idle-time=-1 --disallow-exit \
-  -L "module-null-sink sink_name=quiet" \
+  -L "module-null-sink sink_name=quiet norewinds=1" \
   -L "module-native-protocol-unix socket=$sound/socket auth-cookie=$sound/cookie" \
   >"$sound/log" 2>&1 &
 server=$!
