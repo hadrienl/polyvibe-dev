@@ -349,110 +349,117 @@
 
     // MARK: - From C
 
-    private static func page(_ context: UnsafeMutableRawPointer?) -> WebKitGTKPage? {
-      context.map { Unmanaged<WebKitGTKPage>.fromOpaque($0).takeUnretainedValue() }
+    /// The page `context` is, on the main actor: GTK calls on the main thread, which is its.
+    @discardableResult
+    private nonisolated static func page<Value: Sendable>(
+      _ context: UnsafeMutableRawPointer?, _ body: @MainActor (WebKitGTKPage) -> Value
+    ) -> Value? {
+      guard let context else { return nil }
+      nonisolated(unsafe) let held = context
+      return MainActor.assumeIsolated {
+        body(Unmanaged<WebKitGTKPage>.fromOpaque(held).takeUnretainedValue())
+      }
     }
 
-    /// GTK calls on the main thread, which is the main actor's.
     private static let callbacks = PolyvibeWebCallbacks(
       title: { context, title in
         let title = title.map { String(cString: $0) }
-        MainActor.assumeIsolated { page(context)?.delegate?.pageTitleChanged(title) }
+        page(context) { $0.delegate?.pageTitleChanged(title) }
       },
       address: { context, uri in
         let url = uri.flatMap { URL(string: String(cString: $0)) }
-        MainActor.assumeIsolated { page(context)?.delegate?.pageAddressChanged(url) }
+        page(context) { $0.delegate?.pageAddressChanged(url) }
       },
       loading: { context, isLoading in
-        MainActor.assumeIsolated { page(context)?.delegate?.pageLoadingChanged(isLoading != 0) }
+        page(context) { $0.delegate?.pageLoadingChanged(isLoading != 0) }
       },
       progress: { context, progress in
-        MainActor.assumeIsolated { page(context)?.delegate?.pageProgressChanged(progress) }
+        page(context) { $0.delegate?.pageProgressChanged(progress) }
       },
       history: { context, back, forward in
-        MainActor.assumeIsolated {
-          page(context)?.delegate?.pageHistoryChanged(
+        page(context) {
+          $0.delegate?.pageHistoryChanged(
             canGoBack: back != 0, canGoForward: forward != 0)
         }
       },
       started: { context in
-        MainActor.assumeIsolated { page(context)?.delegate?.pageStartedNavigation() }
+        page(context) { $0.delegate?.pageStartedNavigation() }
       },
       committed: { context, uri in
         let url = uri.flatMap { URL(string: String(cString: $0)) }
-        MainActor.assumeIsolated { page(context)?.committed(url) }
+        page(context) { $0.committed(url) }
       },
       finished: { context in
-        MainActor.assumeIsolated { page(context)?.delegate?.pageFinishedNavigation() }
+        page(context) { $0.delegate?.pageFinishedNavigation() }
       },
       failed: { context, kind, uri, reason in
         let uri = uri.map { String(cString: $0) } ?? ""
         let reason = reason.map { String(cString: $0) } ?? ""
-        MainActor.assumeIsolated { page(context)?.failed(kind, uri: uri, reason: reason) }
+        page(context) { $0.failed(kind, uri: uri, reason: reason) }
       },
       crashed: { context in
-        MainActor.assumeIsolated { page(context)?.delegate?.pageCrashed() }
+        page(context) { $0.delegate?.pageCrashed() }
       },
       answered: { context, status in
-        MainActor.assumeIsolated {
-          page(context)?.delegate?.pageAnswered(status: status == 0 ? nil : Int(status))
+        page(context) {
+          $0.delegate?.pageAnswered(status: status == 0 ? nil : Int(status))
         }
       },
       logged: { context, json in
         guard let json, let entry = BrowserConsoleEntry(json: String(cString: json)) else { return }
-        MainActor.assumeIsolated { page(context)?.delegate?.pageLogged(entry) }
+        page(context) { $0.delegate?.pageLogged(entry) }
       },
       pressed: { context, modifiers, button in
-        MainActor.assumeIsolated { page(context)?.pressed(modifiers, button: button) }
+        page(context) { $0.pressed(modifiers, button: button) }
       },
       released: { context in
-        MainActor.assumeIsolated { page(context)?.released() }
+        page(context) { $0.released() }
       },
       typed: { context, modifiers, character in
-        MainActor.assumeIsolated { page(context)?.typed(character, modifiers) }
+        page(context) { $0.typed(character, modifiers) }
       },
       focused: { context, isFocused in
-        MainActor.assumeIsolated { page(context)?.focusChanged(isFocused != 0) }
+        page(context) { $0.focusChanged(isFocused != 0) }
       },
       key: { context, keyval, modifiers in
-        MainActor.assumeIsolated { page(context)?.key(keyval, modifiers) ?? false } ? 1 : 0
+        page(context) { $0.key(keyval, modifiers) } == true ? 1 : 0
       },
       navigate: { context, uri, isLink, button, modifiers, isUserGesture in
         let uri = uri.map { String(cString: $0) } ?? ""
-        let allowed = MainActor.assumeIsolated {
-          page(context)?.navigate(
+        let allowed = page(context) {
+          $0.navigate(
             to: uri, isLink: isLink != 0, button: button, modifiers: modifiers,
-            isUserGesture: isUserGesture != 0) ?? true
+            isUserGesture: isUserGesture != 0)
         }
-        return Int32(allowed ? POLYVIBE_WEB_ALLOW : POLYVIBE_WEB_CANCEL)
+        return Int32(allowed ?? true ? POLYVIBE_WEB_ALLOW : POLYVIBE_WEB_CANCEL)
       },
       open_window: { context, uri, isLink, button, modifiers in
         let uri = uri.map { String(cString: $0) } ?? ""
         nonisolated(unsafe) var made: UnsafeMutableRawPointer?
-        MainActor.assumeIsolated {
-          made = page(context)?.openWindow(
+        page(context) {
+          made = $0.openWindow(
             uri: uri, isLink: isLink != 0, button: button, modifiers: modifiers)
         }
         return made
       },
       closed: { context in
-        MainActor.assumeIsolated { page(context)?.delegate?.pageClosedItself() }
+        page(context) { $0.delegate?.pageClosedItself() }
       },
       capture: { context, request, audio, video in
         guard let request else { return }
         nonisolated(unsafe) let asked = request
-        MainActor.assumeIsolated {
-          page(context)?.capture(asked, audio: audio != 0, video: video != 0)
+        page(context) {
+          $0.capture(asked, audio: audio != 0, video: video != 0)
         }
       },
       download_asks: { context in
-        MainActor.assumeIsolated { page(context)?.delegate?.asksBeforeEffects ?? true } ? 1 : 0
+        page(context) { $0.delegate?.asksBeforeEffects ?? true } ?? true ? 1 : 0
       },
       download: { context, download, name, asks in
         guard let download else { return }
         let name = name.map { String(cString: $0) } ?? ""
         nonisolated(unsafe) let asked = download
-        MainActor.assumeIsolated { page(context)?.download(asked, name: name, asks: asks != 0) }
+        page(context) { $0.download(asked, name: name, asks: asks != 0) }
       })
   }
 #endif
