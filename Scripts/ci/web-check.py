@@ -26,6 +26,8 @@ checks = {
     "the sign-in window opens and comes back": first["popupTabs"] == 1
     and "proof-code" in (first.get("signedIn") or "")
     and first["tabsAfterSignIn"] == first["tabs"],
+    "the page is back once the panel is closed and opened": first["pageBack"]
+    and second["pageBack"],
     "microphone and camera asked": len(first["questions"]) == 2
     and all("127.0.0.1" in question for question in first["questions"]),
     "microphone and camera given": first["captures"]

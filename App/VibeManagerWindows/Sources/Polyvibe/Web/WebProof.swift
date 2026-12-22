@@ -25,6 +25,7 @@
       var popupTabs = 0
       var signedIn: String?
       var tabsAfterSignIn = 0
+      var pageBack = false
       var questions: [String] = []
       var captures: [String] = []
       var pictureBytes = 0
@@ -113,6 +114,14 @@
       content.signedIn = sign.title
       await until("the sign-in window closes") { browser.allTabs.count == before }
       content.tabsAfterSignIn = browser.allTabs.count
+
+      // The panel closed, then opened again: the page is back in it.
+      model.toggleWebView()
+      await until("the panel closes") { !desktop.content.isShown }
+      try? await Task.sleep(for: .seconds(1))
+      model.toggleWebView()
+      await until("the page is back with the panel") { sign.page?.isOnScreen == true }
+      content.pageBack = sign.page?.isOnScreen == true
 
       // The microphone, then the camera: each asked over the page, then given.
       for kind in ["audio", "video"] {

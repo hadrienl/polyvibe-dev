@@ -194,11 +194,9 @@
     }
 
     private func removeElement() {
-      if let children = engine.holder.children {
-        for index in 0..<children.size where children.getAt(index) === element {
-          children.removeAt(index)
-          break
-        }
+      var index: UInt32 = 0
+      if let children = engine.holder.children, children.indexOf(element, &index) {
+        children.removeAt(index)
       }
       try? element.close()
     }

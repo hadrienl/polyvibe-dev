@@ -6,6 +6,22 @@
   import SwiftCrossUI
   import VibeBrowser
 
+  /// Gives a widget that outlives its view a new parent each time the view is made: SwiftCrossUI
+  /// leaves it in the view it dropped, and GTK refuses a widget that has a parent.
+  @MainActor
+  private func hosted(_ widget: Gtk.Widget) -> Gtk.Widget {
+    let pointer = widget.widgetPointer
+    if let parent = gtk_widget_get_parent(pointer) {
+      gtk_box_remove(UnsafeMutableRawPointer(parent).assumingMemoryBound(to: GtkBox.self), pointer)
+    }
+    let host = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)!
+    // The widget fills its host, which takes no more than the size it is given.
+    gtk_widget_set_vexpand(pointer, 1)
+    gtk_widget_set_vexpand(host, 0)
+    gtk_box_append(UnsafeMutableRawPointer(host).assumingMemoryBound(to: GtkBox.self), pointer)
+    return Gtk.Widget(host)
+  }
+
   /// The box the page in front is shown in. The others are in no window: WebKit keeps them running.
   @MainActor
   final class WebPageHolder {
@@ -78,7 +94,7 @@
 
     func makeGtkWidget(context _: Context) -> Gtk.Widget {
       panel.startAddress()
-      return panel.address.widget
+      return hosted(panel.address.widget)
     }
 
     func updateGtkWidget(_: Gtk.Widget, context _: Context) {
@@ -97,7 +113,7 @@
 
     func makeGtkWidget(context _: Context) -> Gtk.Widget {
       panel.start()
-      return panel.holder.widget
+      return hosted(panel.holder.widget)
     }
 
     func updateGtkWidget(_: Gtk.Widget, context _: Context) {

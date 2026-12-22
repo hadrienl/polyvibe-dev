@@ -5,26 +5,44 @@
   import WinUI
   import WinUIBackend
 
+  /// Gives an element that outlives its view a new parent each time the view is made: SwiftCrossUI
+  /// leaves it in the view it dropped, and an element in two parents ends Polyvibe.
+  @MainActor
+  final class WebElementHost {
+    private var last: WinUI.Grid?
+
+    func host(_ element: WinUI.UIElement) -> WinUI.Grid {
+      last?.children.clear()
+      let grid = WinUI.Grid()
+      grid.children.append(element)
+      last = grid
+      return grid
+    }
+  }
+
   /// The grid every page is in, the one in front visible.
   @MainActor
   final class WebPageHolder {
     /// A grid of its own until the engine is there: the runtime may be missing.
     let grid = WinUI.Grid()
+    let host = WebElementHost()
+    /// The engine's grid, once in this one. Not asked of its `parent`, which is nil as long as the
+    /// panel is out of the window: put back at launch, it was added twice, which ends Polyvibe.
+    private var pages: WinUI.Grid?
 
     func show(_ page: (any BrowserPage)?) {
-      let page = page as? WebView2Page
-      if let page { adopt(page.engine.holder) }
-      page?.engine.show(page)
-      if page == nil {
-        for index in 0..<(grid.children?.size ?? 0) {
-          (grid.children.getAt(index) as? WinUI.Grid)?.visibility = .collapsed
-        }
+      guard let page = page as? WebView2Page else {
+        pages?.visibility = .collapsed
+        return
       }
+      adopt(page.engine.holder)
+      page.engine.show(page)
     }
 
     private func adopt(_ pages: WinUI.Grid) {
       pages.visibility = .visible
-      guard pages.parent == nil else { return }
+      guard self.pages !== pages else { return }
+      self.pages = pages
       grid.children.append(pages)
     }
 
@@ -37,6 +55,7 @@
   @MainActor
   final class WebAddressField {
     let box = WinUI.TextBox()
+    let host = WebElementHost()
     private(set) var isFocused = false
 
     init(
@@ -77,17 +96,17 @@
   struct WebAddressView: WinUIElementRepresentable {
     let panel: WebPanel
 
-    func makeWinUIElement(context _: Context) -> WinUI.TextBox {
+    func makeWinUIElement(context _: Context) -> WinUI.Grid {
       panel.startAddress()
-      return panel.address.box
+      return panel.address.host.host(panel.address.box)
     }
 
-    func updateWinUIElement(_: WinUI.TextBox, context _: Context) {
+    func updateWinUIElement(_: WinUI.Grid, context _: Context) {
       // The address is followed by `WebPanel`, not by SwiftCrossUI.
     }
 
     func sizeThatFits(
-      _ proposal: ProposedViewSize, winUIElement _: WinUI.TextBox, context _: Context
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
     ) -> ViewSize {
       ViewSize(max(proposal.width ?? 200, 60), 32)
     }
@@ -98,7 +117,7 @@
 
     func makeWinUIElement(context _: Context) -> WinUI.Grid {
       panel.start()
-      return panel.holder.grid
+      return panel.holder.host.host(panel.holder.grid)
     }
 
     func updateWinUIElement(_: WinUI.Grid, context _: Context) {
