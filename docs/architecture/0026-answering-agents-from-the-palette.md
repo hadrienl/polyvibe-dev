@@ -144,8 +144,8 @@ again, shows the arrow moved — otherwise it would exit. Exiting is left to the
 titles it `Trust this folder?`, words its warning anew and draws a long folder behind a `│`: both
 titles are read, the warning is not.
 
-A dialog of a start worded as none known, but whose last line is `enter to confirm · esc to …`, is
-still one: the card of the guess is shown, to be answered in the terminal, rather than an empty
+A dialog of a start worded as none known, but with an option pointed at and ending on the hint of
+its keys, `enter to confirm · esc to …`, is still one: the card of the guess is shown, to be answered in the terminal, rather than an empty
 conversation.
 
 It asks the same way about the files a `CLAUDE.md` or a rule imports from outside the folder:

@@ -666,6 +666,13 @@ struct DialogScreenKeymapTests {
         == [TerminalKeys.enter])
   }
 
+  @Test("Words over the folder to trust are never taken for it")
+  func claudeTrustOfNoPath() {
+    let drawn = DialogScreens.claudeTrustReworded.replacingOccurrences(
+      of: "/Users/dev/Documents/project", with: "Only trust what you know.")
+    #expect(claude.startupDialog(onScreen: drawn) == nil)
+  }
+
   @Test("Claude Code's external imports, read off the screen: allowed by the arrow and Return")
   func claudeImports() throws {
     let files = "/Users/hadrien/.claude/RTK.md\n/Users/hadrien/.claude/rules/git.md"

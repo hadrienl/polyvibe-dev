@@ -356,7 +356,8 @@ public struct AgentDialogScreen: Hashable, Sendable {
     let folder = trimmed[(title + 1)..<exit].drop(while: \.isEmpty).prefix(while: { !$0.isEmpty })
       .map { $0.hasPrefix("│") ? $0.dropFirst().trimmingCharacters(in: .whitespaces) : $0 }
       .joined()
-    guard !folder.isEmpty else { return nil }
+    // Words that are no path are never shown as the folder to trust.
+    guard ExternalImports.startsPath(folder) else { return nil }
     return FolderTrust(folder: folder, isTrustPointed: trimmed[trust].hasPrefix("❯"))
   }
 
