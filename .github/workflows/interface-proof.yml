@@ -128,14 +128,6 @@ jobs:
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
             wtype libwebkitgtk-6.0-dev
-      # The web view (#506) opens WebKitGTK while it runs and declares its functions itself: the
-      # declarations are compared with the library's own headers.
-      - name: WebKitGTK's declarations
-        run: |
-          cc -fsyntax-only -Wall -Werror -DPOLYVIBE_CHECK_WEBKIT_HEADERS \
-            -IApp/VibeManagerWindows/Sources/CWebKitGtk/include \
-            -IApp/VibeManagerWindows/Sources/CPolyvibeGtk/include \
-            $(pkg-config --cflags webkitgtk-6.0) App/VibeManagerWindows/Sources/CWebKitGtk/web.c
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
@@ -175,6 +167,15 @@ jobs:
       - name: Launch failed
         if: steps.proof.outcome == 'failure'
         run: echo "::warning title=Interface proof (Linux)::The proof window did not run to its end on the runner; see the step's log and the proof-linux artifact (#491)."
+      # The web view (#506) opens WebKitGTK while it runs and declares its functions itself: the
+      # declarations are compared with the library's own headers.
+      - name: WebKitGTK's declarations
+        if: ${{ !cancelled() }}
+        run: |
+          clang -fsyntax-only -Wall -Werror -DPOLYVIBE_CHECK_WEBKIT_HEADERS \
+            -IApp/VibeManagerWindows/Sources/CWebKitGtk/include \
+            -IApp/VibeManagerWindows/Sources/CPolyvibeGtk/include \
+            $(pkg-config --cflags webkitgtk-6.0) App/VibeManagerWindows/Sources/CWebKitGtk/web.c
       # The terminal of the Terminal panel (#503): its screenshots and measures, and checks that
       # fail the job — the screen's text, the scale, a hundred mebibytes read without a pause of a
       # second.
@@ -193,7 +194,7 @@ jobs:
       # The web view (#506), on WebKitGTK under sway: the same run as on Windows. Its checks fail
       # the job.
       - name: Web view
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/web-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/web"
       - name: Settings window and live portal appearance
         run: Scripts/ci/settings-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/settings"
