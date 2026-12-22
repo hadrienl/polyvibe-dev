@@ -46,11 +46,11 @@ function Test-Step($Report, [string] $Step) {
   if ($tabs.Count -ne $(if ($Step -eq 'third') { 3 } elseif ($second) { 2 } else { 1 })) { return $false }
   if ($second -and $Step -ne 'second' -and $tabs[1] -ne 'Build') { return $false }
   if (($Report.asks -ne '') -ne ($Step -eq 'asked')) { return $false }
-  if ($Step -in @('typed', 'switched', 'shown', 'back') -and
+  if ($Step -in @('typed', 'switched', 'shown', 'web', 'session', 'back') -and
     $Report.text -notlike '*POLYVIBE-42*') { return $false }
   # A console erases the screen as it starts: what the shell before showed is in the scrollback.
   if ($Step -eq 'restored' -and $Report.buffer -notlike '*POLYVIBE-42*') { return $false }
-  if ($Step -in @('resized', 'switched', 'shown', 'back', 'restored') -and
+  if ($Step -in @('resized', 'switched', 'shown', 'web', 'session', 'back', 'restored') -and
     [math]::Abs($Report.height - 300) -ge 1) { return $false }
   if ($Step -ne 'hidden' -and ($Report.grid[0] -le 40 -or $Report.grid[1] -lt 3)) { return $false }
   return $true
@@ -97,7 +97,7 @@ try {
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:PATH = $agent + ';' + $path
   $env:POLYVIBE_TERMINALS_REPORT = Join-Path $Output 'report.json'
-  Invoke-Phase 'first' @('agent', 'terminal', 'block', 'blockClosed', 'opened', 'typed', 'second', 'renamed', 'running', 'asked', 'kept', 'resized', 'switched', 'hidden', 'shown', 'third',
+  Invoke-Phase 'first' @('agent', 'terminal', 'block', 'blockClosed', 'opened', 'typed', 'second', 'renamed', 'running', 'asked', 'kept', 'resized', 'switched', 'hidden', 'shown', 'web', 'session', 'third',
     'closed', 'back')
   Invoke-Phase 'restored' @('restored')
   'OK: the drawer came back after a restart'

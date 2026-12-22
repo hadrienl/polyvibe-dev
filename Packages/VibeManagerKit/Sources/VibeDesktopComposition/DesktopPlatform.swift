@@ -17,6 +17,9 @@ public struct DesktopHooks: Sendable {
   public var reveal: @MainActor (URL) -> Void
   /// Opens an address with the system's own application.
   public var openURL: @MainActor (URL) -> Void
+  /// Opens the address of another application, `slack://…`, which the user allowed in the web
+  /// view's question (#506). `openURL` is for the web and mail only.
+  public var launchAddress: @MainActor (URL) -> Void
   /// Puts a text on the clipboard.
   public var copy: @MainActor (String) -> Void
   /// Says that a gesture did nothing.
@@ -28,6 +31,7 @@ public struct DesktopHooks: Sendable {
     isApplicationActive: @escaping @MainActor () -> Bool = { true },
     reveal: @escaping @MainActor (URL) -> Void = { _ in },
     openURL: @escaping @MainActor (URL) -> Void = { _ in },
+    launchAddress: @escaping @MainActor (URL) -> Void = { _ in },
     copy: @escaping @MainActor (String) -> Void = { _ in },
     beep: @escaping @MainActor () -> Void = {}
   ) {
@@ -36,6 +40,7 @@ public struct DesktopHooks: Sendable {
     self.isApplicationActive = isApplicationActive
     self.reveal = reveal
     self.openURL = openURL
+    self.launchAddress = launchAddress
     self.copy = copy
     self.beep = beep
   }

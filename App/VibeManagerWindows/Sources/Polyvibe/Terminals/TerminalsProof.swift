@@ -33,6 +33,8 @@
       let model = screen.model
       var drawer: SessionTerminalDrawer? { model.selectedDrawer }
       func front() -> ShownTerminal? { drawer?.activeTerminalID.map(ShownTerminal.side) }
+      var width: Int?
+      var polls = 0
       func text() -> String { front().map { screen.text(of: $0) } ?? "" }
       func agent() -> ShownTerminal? { model.selectedSessionID.map(ShownTerminal.agent) }
       func agentText() -> String { agent().map { screen.text(of: $0) } ?? "" }
@@ -101,6 +103,24 @@
         },
         Step(name: "shown", act: { model.toggleDrawer() }) {
           model.isDrawerShown && text().contains(marker)
+        },
+        // The web view beside the session, or over it in a narrow window (#506): the drawer stays
+        // under both, as wide as before. Two seconds for the window to be laid out.
+        Step(
+          name: "web",
+          act: {
+            width = front().map { screen.grid(of: $0) }?.first
+            model.showWebView()
+          }
+        ) {
+          polls += 1
+          return polls > 8 && model.layout.columns.browser != .hidden && model.isDrawerShown
+            && width != nil && front().map { screen.grid(of: $0) }?.first == width
+        },
+        // Closed, or the session back in front of it.
+        Step(name: "session", act: { model.toggleWebView() }) {
+          model.isDrawerShown
+            && (!model.isWebViewOpen || !model.layout.showsBrowserWhenAlternating)
         },
         // Closed while it is on screen and has the keyboard: its view goes with it.
         Step(name: "third", act: { model.newDrawerTerminal() }) {

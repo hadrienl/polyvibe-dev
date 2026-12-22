@@ -11,22 +11,27 @@
   #endif
 
   /// The session's part of the detail (#504): its conversation or its agent's terminal, the block
-  /// of a panel, the composer, then the drawer of side terminals under them.
+  /// of a panel and the composer, the web view beside them or in turn with them (#506), then the
+  /// drawer of side terminals under both, the whole width, as on the Mac: in sight whichever of the
+  /// two is.
   struct SessionArea<Composer: View>: View {
     @State var snapshot: ModelMirror<TerminalsSnapshot?>
     let screen: TerminalsScreen
     let conversation: ConversationScreen
     let themes: DesktopConversationThemes
+    let web: WebPanel?
     let composer: Composer
 
     init(
       screen: TerminalsScreen, conversation: ConversationScreen,
-      themes: DesktopConversationThemes, @ViewBuilder composer: () -> Composer
+      themes: DesktopConversationThemes, web: WebPanel?,
+      @ViewBuilder composer: () -> Composer
     ) {
       _snapshot = State(wrappedValue: screen.snapshot)
       self.screen = screen
       self.conversation = conversation
       self.themes = themes
+      self.web = web
       self.composer = composer()
     }
 
@@ -39,22 +44,32 @@
         let drawer = shown?.drawer.flatMap { $0.isShown ? $0 : nil }
         let height = drawer?.height(in: total) ?? 0
         VStack(alignment: .leading, spacing: 0) {
-          if let shown, let agent = shown.agentTerminal {
-            TerminalStateRow(
-              screen: screen, terminal: .agent(shown.sessionID), failure: agent.failure,
-              isStarting: agent.isStarting)
+          if let web {
+            WebArrangementView(panel: web) { session(shown, height: total - height) }
+          } else {
+            session(shown, height: total - height)
           }
-          SessionContent(screen: screen, conversation: conversation)
-          if let shown, let block = shown.block {
-            TerminalBlock(
-              screen: screen, sessionID: shown.sessionID, block: block,
-              height: blockTerminalHeight(in: total - height))
-          }
-          if shown?.agentTerminal == nil { composer }
           if let drawer {
             TerminalDrawer(screen: screen, drawer: drawer, height: height)
           }
         }
+      }
+    }
+
+    private func session(_ shown: TerminalsSnapshot?, height: Double) -> some View {
+      VStack(alignment: .leading, spacing: 0) {
+        if let shown, let agent = shown.agentTerminal {
+          TerminalStateRow(
+            screen: screen, terminal: .agent(shown.sessionID), failure: agent.failure,
+            isStarting: agent.isStarting)
+        }
+        SessionContent(screen: screen, conversation: conversation)
+        if let shown, let block = shown.block {
+          TerminalBlock(
+            screen: screen, sessionID: shown.sessionID, block: block,
+            height: blockTerminalHeight(in: height))
+        }
+        if shown?.agentTerminal == nil { composer }
       }
     }
   }

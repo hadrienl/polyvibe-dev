@@ -65,9 +65,9 @@ assert len(report['tabs']) == (3 if step == 'third' else 2 if second else 1), re
 if second and step != 'second':
     assert report['tabs'][1] == 'Build', report
 assert bool(report['asks']) == (step == 'asked'), report
-if step in ('typed', 'switched', 'shown', 'back', 'restored'):
+if step in ('typed', 'switched', 'shown', 'web', 'session', 'back', 'restored'):
     assert 'POLYVIBE-42' in report['text'], report
-if step in ('resized', 'switched', 'shown', 'back', 'restored'):
+if step in ('resized', 'switched', 'shown', 'web', 'session', 'back', 'restored'):
     assert abs(report['height'] - 300) < 1, report
 if step != 'hidden':
     assert report['grid'][0] > 40 and report['grid'][1] >= 3, report
@@ -97,6 +97,7 @@ PY
 }
 
 run first agent terminal block blockClosed opened typed second renamed running asked kept resized switched hidden shown \
+  web session \
   third closed back
 run restored restored
 echo "OK: the drawer came back after a restart"

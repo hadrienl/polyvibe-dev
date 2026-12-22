@@ -55,6 +55,8 @@
     let inspector: InspectorScreen
     /// The drawer of side terminals, and the agent's terminal (#504).
     let terminals: TerminalsScreen
+    /// The web view beside it (#506).
+    let web: WebPanel?
     /// Where the window was left at the last launch, read before it opens.
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
@@ -74,7 +76,8 @@
       let environment = DesktopEnvironment(
         hooks: hooks, imageCodec: codec, registerFont: registerDesktopFont,
         hasFont: desktopHasFont,
-        projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon))
+        projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon),
+        makeWebEngine: WebEngine.make)
       self.environment = environment
       let conversation = ConversationScreen()
       self.conversation = conversation
@@ -110,19 +113,25 @@
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
+      web = WebPanel(environment: environment)
       menus = ShellMenus(
         menus: DesktopMenus(
-          model: model, surfaces: [.sessionList, .notes, .sideTerminals, .agentTerminal],
+          model: model,
+          surfaces: [.sessionList, .notes, .sideTerminals, .agentTerminal, .webView],
           openURL: hooks.openURL))
+      WebEngine.connect(menus: menus, model: model)
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
       }
     }
 
-    /// The size the window opens at: the one kept where the system lets an application choose it,
-    /// the Mac's default otherwise.
+    /// The size the window opens at: the one kept where the system lets an application choose it;
+    /// at first, the Mac's height, and wide enough for the session and its web view side by side
+    /// beside a sidebar that does not fold (#506), as far as the screen has room for the window and
+    /// its frame.
     var initialSize: (width: Int, height: Int) {
-      WindowPlacement.defaultSize(restoring: restoredFrame) ?? (1_180, 760)
+      if let kept = WindowPlacement.defaultSize(restoring: restoredFrame) { return kept }
+      return (NativeHooks.workAreaInPoints().map { min(1_300, $0.width - 32) } ?? 1_300, 760)
     }
 
     /// The sidebar's native list, made the first time the window shows it: WinUI and GTK make
@@ -148,6 +157,7 @@
           shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
+        if let web { WebProof(environment: ProcessInfo.processInfo.environment)?.run(panel: web) }
         if let report {
           let model = environment.appModel
           selectionReport = ModelWatch({

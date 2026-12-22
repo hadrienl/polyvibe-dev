@@ -35,7 +35,8 @@
         } detail: {
           ShellDetail(
             session: shell.selectedSession, conversation: shell.conversation,
-            themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals)
+            themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
+            web: shell.web)
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
@@ -55,17 +56,19 @@
     let conversation: ConversationScreen
     let inspector: InspectorScreen
     let terminals: TerminalsScreen
+    let web: WebPanel?
 
     init(
       session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
       themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen,
-      terminals: TerminalsScreen
+      terminals: TerminalsScreen, web: WebPanel?
     ) {
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
       self.inspector = inspector
       self.terminals = terminals
+      self.web = web
     }
 
     var body: some View {
@@ -89,7 +92,9 @@
           NotesButton(screen: inspector)
         }
         .padding(16)
-        SessionArea(screen: terminals, conversation: conversation, themes: themes.value) {
+        SessionArea(
+          screen: terminals, conversation: conversation, themes: themes.value, web: web
+        ) {
           if let selected = session.value, let model = conversation.reader.model,
             model.sessionID == selected.id
           {
