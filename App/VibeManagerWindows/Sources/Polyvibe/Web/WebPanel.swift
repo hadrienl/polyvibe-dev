@@ -4,6 +4,7 @@
   import SwiftCrossUI
   import VibeBrowser
   import VibeDesktopComposition
+  import VibeDomain
   import VibePresentation
 
   /// The web view's panel (#506): what its views observe, and the native view the page in front is
