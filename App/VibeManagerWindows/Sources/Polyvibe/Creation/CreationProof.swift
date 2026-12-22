@@ -55,6 +55,7 @@
             "quickText": model.quickOpen.text,
             "quickRows": form.rows.map(\.name),
             "quickMilliseconds": milliseconds,
+            "quickReading": model.quickOpen.indexing.map { [$0.done, $0.total] } ?? [],
             "quickSearching": searching,
             "cards": requests.cards.map(\.sessionName),
             "outcome": requests.outcome?.text ?? "",
