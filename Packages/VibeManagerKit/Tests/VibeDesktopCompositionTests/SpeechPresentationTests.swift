@@ -97,6 +97,7 @@ struct SpeechPresentationTests {
     }
     func choose(_ language: SpeechLanguage) { lock.withLock { self.language = language } }
     func installedSize() -> Int64? { lock.withLock { installed.contains(language) ? 9 : nil } }
+    func storedSize() -> Int64? { lock.withLock { installed.isEmpty ? nil : 9 } }
     var downloadSize: Int64 { 142_000_000 }
     func download(progress: @escaping @Sendable (Double) -> Void) async throws {
       progress(1)
@@ -352,7 +353,8 @@ struct SpeechPresentationTests {
     #expect(window.notices.all.count == 1)
     #expect(!readAloud.isReading)
     readAloud.settings.language = .french
-    #expect(row()?.buttons.map(\.id) == ["download"])
+    // What another language left can still be deleted.
+    #expect(row()?.buttons.map(\.id) == ["download", "delete"])
     readAloud.settings.language = .english
     #expect(row()?.buttons.map(\.id) == ["delete"])
     readAloud.read("Hello.", id: "a")

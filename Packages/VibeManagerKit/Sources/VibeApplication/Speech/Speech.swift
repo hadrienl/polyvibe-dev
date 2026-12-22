@@ -115,6 +115,8 @@ public protocol SpeechSynthesizing: AnyObject, Sendable {
   /// The language the user chose: what `installedSize`, `downloadSize` and `download` are about,
   /// where each language has a voice of its own.
   func choose(_ language: SpeechLanguage)
+  /// What `remove` would give back, ready to read or not; `nil` when there is nothing.
+  func storedSize() -> Int64?
   /// Removes what a download cancelled had put on the disk.
   func removeUnfinishedDownload() async throws
 }
@@ -126,6 +128,7 @@ extension SpeechSynthesizing {
   public func choose(_ language: SpeechLanguage) {
     // Nothing depends on it.
   }
+  public func storedSize() -> Int64? { installedSize() }
   public func removeUnfinishedDownload() async throws { try await remove() }
 }
 

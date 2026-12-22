@@ -42,7 +42,7 @@
         progress(0.5)
         if fails { throw ModelDownload.Failure.corrupted }
         if hangs { try await Task.sleep(for: .seconds(600)) }
-        try Data("file".utf8).write(to: destination)
+        try Data(#"{"audio": {"sample_rate": 16000}}"#.utf8).write(to: destination)
       }
     }
 
@@ -69,6 +69,7 @@
           #!/bin/sh
           [ "$1 $2 $3 $4 $5" = "-I -S -X utf8 -c" ] || exit 9
           case "$6" in
+            *version_info*) [ "$7" = 3.12 ] ;;
             *zipfile*) echo unpacked > "$7/piper_tts.py" ;;
             *) \(reads) ;;
           esac
@@ -82,8 +83,10 @@
       func synthesizer(hasPython: Bool = true) -> PiperSpeechSynthesizer {
         PiperSpeechSynthesizer(
           directory: directory,
-          python: hasPython
-            ? PiperPython(path: root.appendingPathComponent("python").path, version: "3.12") : nil,
+          pythons: [PiperPython(path: "/usr/bin/false", version: "3.12")]
+            + (hasPython
+              ? [PiperPython(path: root.appendingPathComponent("python").path, version: "3.12")]
+              : []),
           speaker: speaker,
           fetch: { [network] in try await network.fetch($0, to: $1, progress: $2) })
       }
@@ -125,6 +128,7 @@
 
       piper.choose(.english)
       #expect(piper.installedSize() == nil)
+      #expect(piper.storedSize() == size)
       #expect((60_000_000..<70_000_000).contains(piper.downloadSize))
       await #expect(throws: PiperSpeechSynthesizer.Failure.noVoice) {
         try await piper.speak("One.", voice: .serena, language: .english)
@@ -190,12 +194,21 @@
       let machine = try Machine(reads: Self.speaks)
       defer { machine.remove() }
       let piper = machine.synthesizer(hasPython: false)
-      #expect(piper.program?.missing == "Python 3.12, 3.13, 3.14")
+      #expect(piper.program?.missing == nil)
       #expect(piper.installedSize() == nil)
       await #expect(throws: PiperSpeechSynthesizer.Failure.noPython) {
         try await piper.download { _ in }
       }
       #expect(machine.network.asked.isEmpty)
+      // The one there does not run: known once tried.
+      #expect(piper.program?.missing == "Python 3.12, 3.13, 3.14")
+      #expect(piper.storedSize() == nil)
+    }
+
+    @Test("Doubled brackets are read as text, not as phonemes")
+    func brackets() {
+      #expect(PiperSpeechSynthesizer.plain("Use [[ -f a ]] or a[0].") == "Use [ [ -f a ] ] or a[0].")
+      #expect(!PiperSpeechSynthesizer.plain("[[[[a]]]]").contains("[["))
     }
 
     @Test("Stopped, the program is stopped with it; failing, it is an error")

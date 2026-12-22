@@ -53,7 +53,7 @@ public struct DesktopSpeech {
     #elseif os(Linux) && arch(x86_64)
       PiperSpeechSynthesizer(
         directory: models.appendingPathComponent("Piper", isDirectory: true),
-        python: PiperPython.find(in: PiperPython.folders(environment: environment)),
+        pythons: PiperPython.all(environment: environment),
         speaker: isSilent ? SilentSpeaker() : SystemSpeaker())
     #else
       nil

@@ -2264,8 +2264,8 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
   language's voice.
 - **The voice of Linux** is Piper 1.9.2, under GPL-3.0 as is espeak-ng, its phonetics: neither can be
   linked into Polyvibe, nor is either in the repository or the packages. `PiperSpeechSynthesizer`
-  runs it as a program of its own, the text on its input and a WAVE file on its output, one run for
-  each passage while the one before is heard. The standalone program of 2023 no longer receives
+  runs it as a program of its own, the text on its input and the sound on its output, neither written
+  to the disk, one run for each passage while the one before is heard. The standalone program of 2023 no longer receives
   fixes and is not used: the official Python package is, with the system's Python.
 - **Nothing is installed in Python.** The packages are wheels, unpacked with the standard library in
   `SpeechModels/Piper`: neither pip nor venv, which Ubuntu leaves out, is needed. Python runs with

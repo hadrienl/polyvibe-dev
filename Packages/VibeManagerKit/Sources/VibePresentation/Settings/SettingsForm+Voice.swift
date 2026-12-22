@@ -131,6 +131,8 @@ extension SettingsForm {
           id: "reading-language",
           title: .localized(
             LocalizedStringResource("Language", bundle: .module, comment: "The language dictated.")),
+          // The download under way is the voice of this language.
+          isEnabled: readAloud.program == nil || !isDownloading(readAloud),
           control: .choice(
             selection: readAloud.settings.language.code,
             options: languages(readAloud.languages.map(\.code)),
@@ -162,6 +164,13 @@ extension SettingsForm {
       bundle: .module)
   }
 
+  private static func isDownloading(_ readAloud: ReadAloudController) -> Bool {
+    switch readAloud.phase {
+    case .downloading, .preparing: true
+    case .idle, .loading, .reading: false
+    }
+  }
+
   /// The program that reads, where it is not the system's (#511): its voice and the voice's licence,
   /// what the download weighs before it is asked for, and the way to delete it.
   private static func programRow(
@@ -177,11 +186,6 @@ extension SettingsForm {
         bundle: .module)
     } else if let size = readAloud.installedSize {
       detail = LocalizedStringResource("Downloaded · \(bytes(size)) on disk", bundle: .module)
-      buttons.append(
-        SettingsButton(
-          id: "delete", title: .localized(LocalizedStringResource("Delete", bundle: .module)),
-          isEnabled: readAloud.phase == .idle
-        ) { Task { await readAloud.removeModel() } })
     } else {
       detail =
         readAloud.problem == .downloadFailed
@@ -207,6 +211,14 @@ extension SettingsForm {
             isEnabled: readAloud.phase == .idle
           ) { readAloud.downloadModel() })
       }
+    }
+    // Whatever is on the disk can be deleted, even where nothing can read with it any more.
+    if readAloud.storedSize != nil, !isDownloading(readAloud) {
+      buttons.append(
+        SettingsButton(
+          id: "delete", title: .localized(LocalizedStringResource("Delete", bundle: .module)),
+          isEnabled: readAloud.phase == .idle
+        ) { Task { await readAloud.removeModel() } })
     }
     return SettingsRow(
       id: "reading-program",

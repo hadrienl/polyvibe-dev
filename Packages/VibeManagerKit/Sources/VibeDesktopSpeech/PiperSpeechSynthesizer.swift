@@ -4,7 +4,7 @@
   import VibeProcess
 
   /// The voices of Piper (#511), a program of its own run by the system's Python: the text goes in,
-  /// a WAVE file comes out. Nothing of it is part of Polyvibe; it is downloaded when the user asks
+  /// its sound comes out, and neither is ever written to the disk. Nothing of it is part of Polyvibe; it is downloaded when the user asks
   /// for it in Settings, kept in one folder, and deleted with it.
   ///
   /// The voice is the one of the language chosen: the names of `SpeechVoice` are the Mac's model's.
@@ -21,27 +21,27 @@
       @Sendable (DownloadableFile, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
 
     private let directory: URL
-    private let python: PiperPython?
     private let speaker: any SpeechPlaying
     private let fetch: Fetch
     private let lock = NSLock()
     private var language = SpeechLanguage.english
+    /// The first is used; one that turns out not to run is dropped before anything is downloaded.
+    private var pythons: [PiperPython]
     /// What the download under way, or the last one, put on the disk.
     private var added: [URL] = []
 
     public convenience init(directory: URL, environment: [String: String]) {
       self.init(
         directory: directory,
-        python: PiperPython.find(in: PiperPython.folders(environment: environment)),
-        speaker: SystemSpeaker())
+        pythons: PiperPython.all(environment: environment), speaker: SystemSpeaker())
     }
 
     init(
-      directory: URL, python: PiperPython?, speaker: any SpeechPlaying,
+      directory: URL, pythons: [PiperPython], speaker: any SpeechPlaying,
       fetch: @escaping Fetch = { try await ModelDownload.fetch($0, to: $1, progress: $2) }
     ) {
       self.directory = directory
-      self.python = python
+      self.pythons = pythons
       self.speaker = speaker
       self.fetch = fetch
       // What a launch that ended in the middle of a download left.
@@ -53,6 +53,8 @@
         try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
       }
     }
+
+    private var python: PiperPython? { lock.withLock { pythons.first } }
 
     // MARK: - What it is
 
@@ -107,6 +109,20 @@
       return PiperRelease.voices.values.filter(isInstalled).reduce(program) { $0 + $1.size }
     }
 
+    /// All that deleting it would give back, even when it cannot read: another language chosen, or
+    /// the Python it was downloaded for gone.
+    public func storedSize() -> Int64? {
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+      guard !names.isEmpty else { return nil }
+      let programs = names.compactMap { name in
+        try? String(
+          contentsOf: directory.appendingPathComponent(name).appendingPathComponent(Self.sizeFile),
+          encoding: .utf8)
+      }
+      return PiperRelease.voices.values.filter(isInstalled)
+        .reduce(programs.compactMap { Int64($0) }.reduce(0, +)) { $0 + $1.size }
+    }
+
     /// What is missing for the language chosen: the voice alone once the program is there.
     public var downloadSize: Int64 {
       missing(for: lock.withLock { language }).reduce(0) { $0 + $1.size }
@@ -122,7 +138,7 @@
     }
 
     public func download(progress: @escaping @Sendable (Double) -> Void) async throws {
-      guard let python else { throw Failure.noPython }
+      let python = try await workingPython()
       let language = lock.withLock {
         added = []
         return self.language
@@ -164,7 +180,7 @@
           // Those of another version of Piper or of Python: of no use any more.
           for name in try FileManager.default.contentsOfDirectory(atPath: directory.path)
           where name.hasPrefix("piper-") {
-            try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            throwAway(directory.appendingPathComponent(name))
           }
           let destination = programFolder(python)
           mine.append(destination)
@@ -175,7 +191,7 @@
         try Task.checkCancellation()
       } catch {
         // Its own list: a cancellation may have emptied the other before the last file came.
-        for item in mine { try? FileManager.default.removeItem(at: item) }
+        for item in mine { throwAway(item) }
         lock.withLock { added = [] }
         throw error
       }
@@ -183,6 +199,21 @@
       // The first run is the slowest, Python compiling the packages: now rather than at the first
       // answer. If it fails, reading will say so.
       _ = try? await synthesize("1", language: language)
+    }
+
+    /// The first Python that runs; the others are forgotten, and `program` says none is left.
+    private func workingPython() async throws -> PiperPython {
+      while let python {
+        let result = try? await BoundedProcess.run(
+          BoundedProcessRequest(
+            executablePath: python.path,
+            arguments: PiperPython.arguments(script: PiperPython.check, [python.version]),
+            environment: environment, timeout: .seconds(20)))
+        try Task.checkCancellation()
+        if result?.termination == .exited(0) { return python }
+        lock.withLock { pythons.removeAll { $0 == python } }
+      }
+      throw Failure.noPython
     }
 
     private func unpack(_ archives: [URL], into folder: URL, with python: PiperPython) async throws
@@ -211,7 +242,15 @@
         defer { self.added = [] }
         return self.added
       }
-      for item in added { try? FileManager.default.removeItem(at: item) }
+      for item in added { throwAway(item) }
+    }
+
+    /// Under another name first: a program still ending cannot leave half of itself where it would
+    /// be taken for whole. What could not be deleted is by the next launch.
+    private func throwAway(_ item: URL) {
+      let renamed = directory.appendingPathComponent(Self.stagingPrefix + UUID().uuidString)
+      try? FileManager.default.moveItem(at: item, to: renamed)
+      try? FileManager.default.removeItem(at: renamed)
     }
 
     public func removeUnfinishedDownload() async throws { discard() }
@@ -219,6 +258,9 @@
     public func remove() async throws {
       lock.withLock { added = [] }
       guard FileManager.default.fileExists(atPath: directory.path) else { return }
+      for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
+        throwAway(directory.appendingPathComponent(name))
+      }
       try FileManager.default.removeItem(at: directory)
     }
 
@@ -244,6 +286,12 @@
       guard let voice = PiperRelease.voices[language], isInstalled(voice) else {
         throw Failure.noVoice
       }
+      // The sound comes bare: as a WAVE file, Piper would write it to a temporary file first, which
+      // a voice stopped would leave there.
+      let rate = try JSONDecoder().decode(
+        Configuration.self, from: Data(contentsOf: file(voice.configuration))
+      ).audio.sample_rate
+      guard rate > 0 else { throw Failure.failed }
       let result = try await BoundedProcess.run(
         BoundedProcessRequest(
           executablePath: python.path,
@@ -251,16 +299,35 @@
             script: PiperPython.run,
             [
               programFolder(python).path, "--model", file(voice.model).path, "--config",
-              file(voice.configuration).path, "--output-file", "-",
+              file(voice.configuration).path, "--output-raw",
             ]),
           environment: environment, workingDirectoryPath: directory.path,
           // A passage takes a second or two; a processor at its limit, much more.
           timeout: .seconds(120), outputByteLimit: 1 << 26,
-          standardInput: BoundedProcessInput(data: Data((text + "\n").utf8))))
-      guard result.termination == .exited(0), !result.outputTruncated,
-        let wave = WaveFile(result.standardOutput)
-      else { throw Failure.failed }
-      return wave
+          standardInput: BoundedProcessInput(data: Data((Self.plain(text) + "\n").utf8))))
+      guard result.termination == .exited(0), !result.outputTruncated else { throw Failure.failed }
+      let bytes = [UInt8](result.standardOutput)
+      return WaveFile(
+        rate: rate, channels: 1,
+        samples: stride(from: 0, to: bytes.count - 1, by: 2).map {
+          Int16(bitPattern: UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8)
+        })
+    }
+
+    /// Piper takes what is between doubled brackets for phonemes: a shell's test would be garbled.
+    static func plain(_ text: String) -> String {
+      // Twice, for three brackets in a row.
+      (0..<2).reduce(text) { text, _ in
+        text.replacingOccurrences(of: "[[", with: "[ [").replacingOccurrences(of: "]]", with: "] ]")
+      }
+    }
+
+    /// What Piper's configuration of a voice says of its sound.
+    private struct Configuration: Decodable {
+      struct Audio: Decodable {
+        let sample_rate: Int
+      }
+      let audio: Audio
     }
 
     /// Nothing of the user's: neither their variables nor their folder.

@@ -55,4 +55,8 @@ run env PULSE_COOKIE="$sound/wrong" VIBE_SPEECH_MICROPHONE=denied
 
 echo "== French and English, offline"
 run unshare --net env PULSE_COOKIE="$sound/cookie" VIBE_SPEECH_MICROPHONE=ready \
-  VIBE_SPEECH_PHASE=offline VIBE_SPEECH_PULSE=server VIBE_SPEECH_SPEAKERS=ready
+  VIBE_SPEECH_PHASE=offline VIBE_SPEECH_PULSE=server
+
+# By themselves: the microphone above hears what the speakers play.
+echo "== The speakers"
+run env PULSE_COOKIE="$sound/cookie" VIBE_SPEECH_SPEAKERS=ready

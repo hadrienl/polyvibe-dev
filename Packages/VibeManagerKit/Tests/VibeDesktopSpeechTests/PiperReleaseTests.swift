@@ -30,16 +30,18 @@ struct PiperReleaseTests {
 
   @Test("Python is found by its version, the system's before the user's, or not at all")
   func python() {
-    let folders = PiperPython.folders(environment: ["PATH": "/home/me/bin:relative:/usr/bin"])
-    func find(_ present: String...) -> PiperPython? {
-      PiperPython.find(in: folders) { present.contains($0) }
+    func find(_ present: String...) -> [String] {
+      PiperPython.all(environment: ["PATH": "/home/me/bin:relative:/usr/bin"]) {
+        present.contains($0)
+      }.map(\.path)
     }
     #expect(
       find("/usr/bin/python3.12", "/usr/bin/python3.14")
-        == PiperPython(path: "/usr/bin/python3.12", version: "3.12"))
+        == ["/usr/bin/python3.12", "/usr/bin/python3.14"])
+    // A version manager's stand-in never goes before the system's, whatever its version.
     #expect(
-      find("/home/me/bin/python3.13", "/usr/local/bin/python3.13")
-        == PiperPython(path: "/usr/local/bin/python3.13", version: "3.13"))
-    #expect(find("/usr/bin/python3", "/usr/bin/python3.11", "relative/python3.12") == nil)
+      find("/home/me/bin/python3.12", "/usr/local/bin/python3.13")
+        == ["/usr/local/bin/python3.13", "/home/me/bin/python3.12"])
+    #expect(find("/usr/bin/python3", "/usr/bin/python3.11", "relative/python3.12").isEmpty)
   }
 }

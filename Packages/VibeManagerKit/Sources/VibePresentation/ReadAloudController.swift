@@ -30,6 +30,8 @@ public final class ReadAloudController {
   public private(set) var problem: Problem?
   /// What the model weighs on disk; `nil` when it is not downloaded.
   public private(set) var installedSize: Int64?
+  /// What deleting it would give back, whether it can read or not; `nil` when there is nothing.
+  public private(set) var storedSize: Int64?
   public var downloadSize: Int64 { synthesizer.downloadSize }
   public var languages: [SpeechLanguage] { synthesizer.languages }
   public var program: SpeechProgram? { synthesizer.program }
@@ -46,7 +48,9 @@ public final class ReadAloudController {
       }
       if settings.language != oldValue.language {
         synthesizer.choose(settings.language)
-        installedSize = synthesizer.installedSize()
+        measure()
+        // Without a voice for it, what the audio mode was going to read is not.
+        if !isModelInstalled { queue = [] }
       }
       // Another voice or language: prepared now, rather than at the next answer.
       if settings.voice != oldValue.voice || settings.language != oldValue.language, isWarm {
@@ -105,7 +109,12 @@ public final class ReadAloudController {
     if !synthesizer.languages.contains(settings.language) { settings.language = .english }
     self.settings = settings
     synthesizer.choose(settings.language)
+    measure()
+  }
+
+  private func measure() {
     installedSize = synthesizer.installedSize()
+    storedSize = synthesizer.storedSize()
   }
 
   public var isModelInstalled: Bool { installedSize != nil }
@@ -290,7 +299,7 @@ public final class ReadAloudController {
         }
       } catch {
         guard generation == downloadGeneration else { return }
-        installedSize = synthesizer.installedSize()
+        measure()
         phase = .idle
         problem = .downloadFailed
         return
@@ -299,10 +308,10 @@ public final class ReadAloudController {
         // Cancelled, it went to its end all the same: what it wrote goes, unless the model is
         // being downloaded again.
         if phase == .idle { try? await synthesizer.removeUnfinishedDownload() }
-        installedSize = synthesizer.installedSize()
+        measure()
         return
       }
-      installedSize = synthesizer.installedSize()
+      measure()
       phase = .idle
       modelDidBecomeReady?()
     }
@@ -327,7 +336,7 @@ public final class ReadAloudController {
     problem = nil
     removal = Task { [synthesizer] in
       try? await synthesizer.removeUnfinishedDownload()
-      installedSize = synthesizer.installedSize()
+      measure()
     }
   }
 
@@ -343,6 +352,6 @@ public final class ReadAloudController {
     warming = nil
     isWarm = false
     try? await synthesizer.remove()
-    installedSize = synthesizer.installedSize()
+    measure()
   }
 }
