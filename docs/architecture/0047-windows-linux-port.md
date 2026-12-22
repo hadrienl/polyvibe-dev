@@ -2064,8 +2064,12 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   notes' window opening where it was left at the last launch — it stays where it is from one session
   to the next, and keeps its size while the application runs. Ticket titles
   are read through the web view (#506): their lines are shown when there are some.
-- **Open:** the ticket's criterion "a file changed on disk appears in less than 2 s" is about the
-  Git list #578 removed. It is neither met nor dropped here: the decision is the user's.
+- **"A file changed on disk appears in less than 2 s":** the ticket's criterion was about the Git
+  list #578 removed. It is held on the Git data the platforms share instead, and the list is not
+  made again: `ReadSessionGit`, which the handover summary reads when it opens, says a file
+  modified, created or deleted at its first reading, in less than two seconds
+  (`SessionGitDelayTests`, on the three platforms, with the real git). Nothing watches the
+  repository meanwhile, as on the Mac.
 - **The interface proof:** with `POLYVIBE_INSPECTOR_REPORT`, the window opens each part in turn and
   reports what is on screen (`InspectorProof`); `inspector-linux.sh` (Xvfb) and
   `inspector-windows.ps1` check each step, screenshot it, and check that the notes are on disk.
