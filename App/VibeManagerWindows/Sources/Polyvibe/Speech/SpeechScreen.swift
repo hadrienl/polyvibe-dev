@@ -20,6 +20,7 @@
     /// How loud the microphone is, in tenths: drawn again only when it changes by one.
     let level: ModelMirror<Int>
     let field = SpeechField()
+    private let hiding: ModelWatch<Bool>
 
     private init() {
       let model = Shell.shared.environment.appModel
@@ -29,6 +30,12 @@
       level = ModelMirror {
         // About 0.3 is a voice close to the microphone.
         min(Int(((model.dictation?.level ?? 0) * 33).rounded(.up)), 10)
+      }
+      // The composer under a draft or Open Quickly, or replaced by the agent's terminal.
+      hiding = ModelWatch({
+        MainStage(model).isShown || TerminalsSnapshot(model)?.agentTerminal != nil
+      }) { isHidden in
+        if isHidden { presentation.composerHidden() }
       }
       presentation.insert = { [field] text, conversation in
         // The last letters typed first: WinUI tells them after a moment, its lines ended its own way.

@@ -106,6 +106,13 @@ public final class SpeechPresentation {
     follow(following)
   }
 
+  /// The composer left the screen, its conversation still selected: nothing would say any more that
+  /// the microphone is open, nor stop it. What was already said is still written in the draft.
+  public func composerHidden() {
+    guard let conversation else { return }
+    model.dictation?.release(ObjectIdentifier(conversation))
+  }
+
   /// The audio mode: each answer that arrives in the conversation on screen is read (#357).
   private func follow(_ token: Int) {
     guard token == following, let conversation, let readAloud = model.readAloud else { return }

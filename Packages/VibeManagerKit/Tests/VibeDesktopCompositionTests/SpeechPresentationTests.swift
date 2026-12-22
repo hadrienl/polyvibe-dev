@@ -222,6 +222,10 @@ struct SpeechPresentationTests {
     #expect(!recorder.isOpen)
     window.speech.toggleDictation()
     await wait { recorder.isOpen }
+    window.speech.composerHidden()
+    #expect(!recorder.isOpen)
+    window.speech.toggleDictation()
+    await wait { recorder.isOpen }
     window.speech.show(ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] }))
     #expect(!recorder.isOpen)
     #expect(window.conversation.draft.isEmpty)

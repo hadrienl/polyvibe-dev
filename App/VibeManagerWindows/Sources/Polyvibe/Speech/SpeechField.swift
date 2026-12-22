@@ -30,7 +30,7 @@
     }
 
     /// The caret the user put, or the end of the text.
-    private func useCaret() {
+    func useCaret() {
       guard !hasCaret else { return }
       moveCaretToEnd()
       hasCaret = true
@@ -80,11 +80,11 @@
         gtk_widget_grab_focus(Self.widget(view))
       }
 
-      /// Whether there was a field to insert the text in.
+      /// Whether there was a field to insert the text in. The keyboard stays where it is, as on the
+      /// Mac: the user may be typing elsewhere since, in a terminal for one.
       func insert(_ text: String) -> Bool {
         guard let view, let buffer = gtk_text_view_get_buffer(view) else { return false }
         useCaret()
-        defer { focus() }
         var start = GtkTextIter()
         var end = GtkTextIter()
         gtk_text_buffer_begin_user_action(buffer)
@@ -156,11 +156,11 @@
         NativeHooks.afterIdle { [weak self] in _ = try? self?.box?.focus(.programmatic) }
       }
 
-      /// Whether there was a field to insert the text in.
+      /// Whether there was a field to insert the text in. The keyboard stays where it is, as on the
+      /// Mac: the user may be typing elsewhere since, in a terminal for one.
       func insert(_ text: String) -> Bool {
         guard let box else { return false }
         useCaret()
-        defer { focus() }
         let current = box.text as NSString
         let start = min(Int(box.selectionStart), current.length)
         let end = min(start + Int(box.selectionLength), current.length)

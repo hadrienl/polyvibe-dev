@@ -2472,6 +2472,8 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
 - **In the window:** `SpeechPresentation` turns both controllers into a `SpeechPanel` of words and
   actions; `Polyvibe/Speech` draws it over the composer. What was said goes to the caret when the
   field has had the keyboard, otherwise to the end of the draft.
+  The keyboard stays where the user has it by then. A recording is thrown away when the composer
+  leaves the screen: another conversation, the agent's terminal, a new session, Open Quickly.
 - **Not ported:** the spoken discussion (#357).
 - **Simulated in the tests:** the runners have neither a microphone nor a sound card. A recording
   takes the microphone's place (`POLYVIBE_SPEECH_RECORDING`), and what is read is synthesized but
