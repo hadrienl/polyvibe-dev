@@ -66,6 +66,17 @@ struct FileThemeImageStoreTests {
     }
   }
 
+  @Test("A PNG truncated after its header is rejected")
+  func truncatedPNG() async {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = FileThemeImageStore(directory: directory)
+    // The PNG signature and complete IHDR chunk, without any image data.
+    let header = Data(png(width: 8, height: 8).prefix(33))
+    await #expect(throws: ThemeImageError.notAnImage) {
+      try await store.keep(header)
+    }
+  }
+
   @Test("Only an https address is fetched, and only what answers 200")
   func fetch() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }

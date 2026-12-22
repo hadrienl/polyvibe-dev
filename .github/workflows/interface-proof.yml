@@ -41,6 +41,9 @@ jobs:
       - name: Build Polyvibe.exe
         working-directory: App/VibeManagerWindows
         run: swift build -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
+      - name: Native theme images and project icons
+        working-directory: App/VibeManagerWindows
+        run: swift test -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter DesktopThemeTests
       # What runs on a Windows machine without Swift: the executable, its resources, the Swift
       # runtime, the Visual C++ runtime, and the installer of the Windows App Runtime 1.5 that
       # WinUI 3 needs, which the executable runs by itself, quietly, when the runtime is missing, and
@@ -172,6 +175,15 @@ jobs:
         with:
           name: Polyvibe-linux-x86_64
           path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz
+      # After Package: the tests are linked without `--static-swift-stdlib`, and the executable
+      # packaged must be the one linked with it. The test product alone: `swift test` would also
+      # build every target declared, swift-winui's C ones included, which need Windows' headers.
+      # Built for testing, as `swift test` builds: the tests import Polyvibe `@testable`.
+      - name: Native theme images and project icons
+        working-directory: App/VibeManagerWindows
+        run: |
+          swift build -c release --force-resolved-versions --build-system native -Xswiftc -enable-testing --product VibeManagerWindowsPackageTests
+          swift test -c release --skip-build --force-resolved-versions --build-system native --filter DesktopThemeTests
       - name: Launch and measure
         id: proof
         continue-on-error: true

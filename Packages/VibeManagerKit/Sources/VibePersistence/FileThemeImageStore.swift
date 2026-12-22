@@ -1,8 +1,14 @@
-import CryptoKit
 import Foundation
-import ImageIO
-import UniformTypeIdentifiers
 import VibeApplication
+
+#if canImport(Darwin)
+  import CryptoKit
+  import ImageIO
+  import UniformTypeIdentifiers
+#else
+  import Crypto
+  import FoundationNetworking
+#endif
 
 /// The pictures behind personal themes (#118), in `Themes/Images/`:
 ///
@@ -15,7 +21,7 @@ import VibeApplication
 /// and two themes can share one. Nothing is kept as it arrived — a picture is decoded by ImageIO,
 /// within bounds, then encoded again without its metadata — and an address is only ever https.
 public struct FileThemeImageStore: ThemeImageStoring {
-  public typealias Fetch = GoogleThemeFonts.Fetch
+  public typealias Fetch = @Sendable (URL) async throws -> (Data, Int)
 
   /// More than any photograph a theme needs; less than what would cost anything to read.
   static let maximumDownload = 25 * 1024 * 1024
@@ -24,14 +30,26 @@ public struct FileThemeImageStore: ThemeImageStoring {
   /// Beyond this many pixels, a picture is not decoded at all.
   static let maximumPixels = 120_000_000
 
+  private let codec: any ImageCodec
   private let directory: URL
   private let fetchData: Fetch
   private let diagnostics: Diagnostics
 
+  #if canImport(Darwin)
+    public init(
+      directory: URL, diagnostics: Diagnostics = .disabled,
+      fetch: @escaping Fetch = FileThemeImageStore.urlSession
+    ) {
+      self.init(directory: directory, diagnostics: diagnostics, codec: ImageIOCodec(), fetch: fetch)
+    }
+  #endif
+
   public init(
     directory: URL, diagnostics: Diagnostics = .disabled,
+    codec: any ImageCodec,
     fetch: @escaping Fetch = FileThemeImageStore.urlSession
   ) {
+    self.codec = codec
     self.directory = directory
     self.diagnostics = diagnostics
     self.fetchData = fetch
@@ -42,20 +60,30 @@ public struct FileThemeImageStore: ThemeImageStoring {
   public static let urlSession: Fetch = { url in
     let request = URLRequest(
       url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-    let (bytes, response) = try await URLSession.shared.bytes(for: request)
-    // A redirection elsewhere than https is not followed into: the final address is checked.
-    guard response.url?.scheme?.lowercased() == "https" else { return (Data(), 0) }
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard status == 200 else { return (Data(), status) }
-    guard response.expectedContentLength <= Int64(maximumDownload) else {
-      throw ThemeImageError.tooLarge
-    }
-    var data = Data()
-    for try await byte in bytes {
-      data.append(byte)
-      if data.count > maximumDownload { throw ThemeImageError.tooLarge }
-    }
-    return (data, status)
+    #if canImport(Darwin)
+      let (bytes, response) = try await URLSession.shared.bytes(for: request)
+      // A redirection elsewhere than https is not followed into: the final address is checked.
+      guard response.url?.scheme?.lowercased() == "https" else { return (Data(), 0) }
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      guard status == 200 else { return (Data(), status) }
+      guard response.expectedContentLength <= Int64(maximumDownload) else {
+        throw ThemeImageError.tooLarge
+      }
+      var data = Data()
+      for try await byte in bytes {
+        data.append(byte)
+        if data.count > maximumDownload { throw ThemeImageError.tooLarge }
+      }
+      return (data, status)
+    #else
+      guard
+        let (body, response) = try await BoundedDownload.fetch(
+          request, configuration: .ephemeral, limit: maximumDownload
+        )
+      else { throw ThemeImageError.tooLarge }
+      guard response.url?.scheme?.lowercased() == "https" else { return (Data(), 0) }
+      return (body, response.statusCode)
+    #endif
   }
 
   public func fetch(_ url: URL) async throws -> String {
@@ -96,7 +124,8 @@ public struct FileThemeImageStore: ThemeImageStoring {
 
   private func keepData(_ data: Data) throws -> String {
     guard data.count <= Self.maximumDownload else { throw ThemeImageError.tooLarge }
-    let encoded = try Self.reencoded(data)
+    let encoded = try codec.jpeg(
+      data, maximumSide: Self.maximumSide, maximumPixels: Self.maximumPixels)
     let digest = SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
     let name = "\(digest).jpg"
     let target = directory.appendingPathComponent(name, isDirectory: false)
@@ -108,7 +137,7 @@ public struct FileThemeImageStore: ThemeImageStoring {
       guard
         FileManager.default.createFile(
           atPath: staging.path, contents: encoded, attributes: [.posixPermissions: 0o600]),
-        rename(staging.path, target.path) == 0
+        PlatformFiles.rename(staging.path, to: target.path)
       else { throw ThemeImageError.couldNotWrite }
     } catch {
       try? FileManager.default.removeItem(at: staging)
@@ -116,34 +145,41 @@ public struct FileThemeImageStore: ThemeImageStoring {
     }
     return name
   }
-
-  /// The picture decoded within bounds, at most `maximumSide` on its longest side, encoded again
-  /// as a JPEG without metadata.
-  static func reencoded(_ data: Data) throws -> Data {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-      CGImageSourceGetCount(source) > 0,
-      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-      let width = properties[kCGImagePropertyPixelWidth] as? Int,
-      let height = properties[kCGImagePropertyPixelHeight] as? Int,
-      width > 0, height > 0
-    else { throw ThemeImageError.notAnImage }
-    guard width * height <= maximumPixels else { throw ThemeImageError.tooLarge }
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), maximumSide),
-    ]
-    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-      throw ThemeImageError.notAnImage
-    }
-    let output = NSMutableData()
-    guard
-      let destination = CGImageDestinationCreateWithData(
-        output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
-    else { throw ThemeImageError.couldNotWrite }
-    CGImageDestinationAddImage(
-      destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-    guard CGImageDestinationFinalize(destination) else { throw ThemeImageError.couldNotWrite }
-    return output as Data
-  }
 }
+
+#if canImport(Darwin)
+  public struct ImageIOCodec: ImageCodec {
+    public init() {}
+
+    /// The picture decoded within bounds, at most `maximumSide` on its longest side, encoded again
+    /// as a JPEG without metadata.
+    public func jpeg(_ data: Data, maximumSide: Int, maximumPixels: Int) throws -> Data {
+      guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+        CGImageSourceGetCount(source) > 0,
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        let width = properties[kCGImagePropertyPixelWidth] as? Int,
+        let height = properties[kCGImagePropertyPixelHeight] as? Int,
+        width > 0, height > 0
+      else { throw ThemeImageError.notAnImage }
+      guard width <= maximumPixels / height else { throw ThemeImageError.tooLarge }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), maximumSide),
+      ]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+      else {
+        throw ThemeImageError.notAnImage
+      }
+      let output = NSMutableData()
+      guard
+        let destination = CGImageDestinationCreateWithData(
+          output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
+      else { throw ThemeImageError.couldNotWrite }
+      CGImageDestinationAddImage(
+        destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+      guard CGImageDestinationFinalize(destination) else { throw ThemeImageError.couldNotWrite }
+      return output as Data
+    }
+  }
+#endif

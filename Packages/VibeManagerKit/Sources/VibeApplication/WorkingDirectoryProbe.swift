@@ -32,11 +32,13 @@ public struct FileManagerWorkingDirectoryProbe: WorkingDirectoryProbe {
     var isDirectory: ObjCBool = false
     guard manager.fileExists(atPath: path, isDirectory: &isDirectory) else { return .missing }
     guard isDirectory.boolValue else { return .notADirectory }
-    // A directory also has to be enterable, not merely listable: the terminal is started inside
-    // it, and `chdir` needs the execute bit.
-    guard manager.isReadableFile(atPath: path), manager.isExecutableFile(atPath: path) else {
-      return .unreadable
-    }
+    guard manager.isReadableFile(atPath: path) else { return .unreadable }
+    #if !os(Windows)
+      // A directory also has to be enterable, not merely listable: the terminal is started inside
+      // it, and `chdir` needs the execute bit. Windows has no such bit, and its Foundation asks
+      // the shell for an executable type, which no directory has (#496).
+      guard manager.isExecutableFile(atPath: path) else { return .unreadable }
+    #endif
     return .usable
   }
 }

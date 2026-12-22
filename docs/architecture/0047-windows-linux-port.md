@@ -412,10 +412,10 @@ system calls under them, and where the secrets go, differ.
   these items, and write the sites, as it may write the web view's cookies (ADR 0023).
 - **Without effect:** Full Disk Access is granted outside the Mac, which has no TCC; the code
   identity is `.unidentified`, and the launch event says the application is unsigned until the
-  signing of #514. Sounds, pictures and fonts (`AudioFileAlertSoundDecoder`,
-  `FileSystemProjectIconFinder`, `FileThemeImageStore`, `GoogleThemeFonts`) are left out of the
-  build outside the Mac, behind their ports, `ThemeFontLibrary` added for the fonts; #509 and #510
-  bring theirs.
+  signing of #514. Sounds (`AudioFileAlertSoundDecoder`) are left out of the build outside the
+  Mac, behind their port, until #510; pictures and fonts (`FileSystemProjectIconFinder`,
+  `FileThemeImageStore`, `GoogleThemeFonts`) build on the three platforms since #509, behind
+  `ImageCodec` and `ThemeFontLibrary`.
 - **Tests:** `VibePersistenceTests` runs on the three platforms. Left out outside the Mac:
   `ProjectIconTests`, `FileThemeImageStoreTests`, `ThemeImportTests`, `GoogleThemeFontsTests`
   (AppKit, ImageIO, CoreText) and the audio decoder's suite (AVFoundation), the keychain suites
@@ -837,8 +837,10 @@ dropped into a session is typed for it as for sh.
   only leaves out some of its checks on a platform is not counted. Every one runs on the Mac.
   - Both platforms, by module:
     - `VibePersistenceTests` (64): the suites of sounds, pictures and fonts, whose code is left out
-      of the build behind its ports until #509 and #510 (`ProjectIconTests` 23, `ThemeImportTests`
-      15, `GoogleThemeFontsTests` 7, `FileThemeImageStoreTests` 4, the audio decoder 3); the Mac
+      draw their fixtures with AppKit and CoreGraphics, or whose code is left out of the build until
+      #510 (`ProjectIconTests` 23, `ThemeImportTests` 15, `GoogleThemeFontsTests` 7,
+      `FileThemeImageStoreTests` 4, the audio decoder 3; WIC's and gdk-pixbuf's codecs are tested
+      by `DesktopThemeTests`, #509); the Mac
       keychain (`EndpointStoreTests/keychain`, `KeychainBrowserGrantVaultTests` 3), whose place the
       Credential Manager's and the Secret Service's suites take; TCC's witnesses (5), without a
       subject there; the cross-checks against Apple's Compression (2); the generator of the Mac's
@@ -2055,7 +2057,7 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   `TextHighlighter` over the paragraph's characters — behind the text only, not the whole width.
   Code takes Cascadia Mono, then Consolas, as the terminal does.
 - **Not ported, as the ticket's view goes:** tables are aligned columns of monospaced text, not a
-  grid; the themes the user picks on the Mac (#118), message dates and day separators, the button
+  grid; message dates and day separators, the button
   that runs a command link (shown as its path), the answers to a request under a tool (#496 and
   later), images, the count on the jump to the bottom, bookmarks and the overview band.
 - **The interface proof:** `POLYVIBE_CONVERSATION_REPORT` has the window show a made-up conversation
@@ -2069,6 +2071,67 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   character off would show it); that a `Run` holding `\n` breaks the line in a `TextBlock` on every
   Windows 10 1809+ build; selection by keyboard and Narrator's and Orca's reading of the view;
   GNOME's monospaced font on a desktop that sets one.
+
+## Icons, themes and fonts (#509)
+
+Project icons, the conversation's personal themes (#118, ADR 0033) and their Google fonts work on
+Windows and Linux with the Mac's code: `FileSystemProjectIconFinder`, `FileThemeImageStore`,
+`FileConversationThemeLibrary`, `GoogleThemeFonts` and `ConversationThemesModel` are shared; only
+decoding a picture and activating a font are the system's.
+
+- **`ImageCodec`:** decodes the first image, applies its orientation, checks its pixel count
+  before the bitmap is allocated, and encodes a metadata-free JPEG (theme pictures) or a PNG
+  (project icons, `DesktopImageCodec.projectIcon`). On the Mac it is ImageIO, as before. On
+  Windows, WIC (`CThemeWIC`: the frame's EXIF orientation, `/app1/ifd/{ushort=274}` or
+  `/ifd/{ushort=274}`, turned into a `WICBitmapTransform`, then a scaler and a JPEG or PNG
+  encoder; of an icon file, its largest frame). On Linux, gdk-pixbuf (`CThemeImages`: the data
+  written to a `GdkPixbufLoader` in chunks, whose `size-prepared` stops an image over the limit by
+  a size of zero before it is allocated, as `gdk_pixbuf_get_file_info` does;
+  `gdk_pixbuf_apply_embedded_orientation`). A file that is not a picture,
+  or a PNG cut after its header, is an error the store reports (`ThemeImageError`), not a crash.
+- **Project icons:** the Mac's search for a repository's icon and its ranking, the largest
+  first; outside the Mac the width is read from the header (a PNG's `IHDR`, the largest entry of
+  an icon file's directory), where ImageIO reads it on the Mac. An SVG is drawn where gdk-pixbuf has its SVG loader (librsvg, on
+  GNOME and KDE); WIC has none, so Windows passes to the next candidate. The icon is stored as on
+  the Mac (`FileSessionIconStore`) and shown in the sidebar's rows (a `GtkImage` instead of the
+  monogram; a WinUI `Image` in the badge) and beside the session's name.
+- **Themes:** the conversation's page, colours and families are the session's theme
+  (`ConversationThemesModel.displayed`, light and dark as the system is). On Linux the
+  `GtkTextView` paints the colour, the picture and its veil through CSS
+  (`polyvibe_text_backdrop`, `background-size: cover`); on Windows, where swift-winui 0.2.2 does
+  not project `ImageBrush`, the page is a `Grid` holding an `Image` (`UniformToFill`, clipped to
+  the page), a `Border` of the veil's colour and the `ScrollViewer`. The line read stays at the
+  top when the theme changes: GTK takes its anchor before the tags are rewritten. The
+  workshop — create a theme with an agent, name and save it, import a Mac's archive
+  (`ChosenArchive`, `importArchive`) — is on the Conversation page of Settings
+  (`DesktopThemeWorkshop`); leaving the page or closing the window drops the theme on trial, as
+  on the Mac (`onDisappear`: SwiftCrossUI lets a closed window's view graph go,
+  `WindowNode.windowReference = nil`, and its nodes call it as they are freed). Its strings are in the 17 languages.
+- **Fonts:** a family already installed is used (`desktopHasFont`: `EnumFontFamiliesExW` on
+  Windows, fontconfig's `FcFontList` on Linux); otherwise it is fetched from Google once, kept
+  beside the themes, and activated for this process only. On Windows,
+  `AddFontResourceExW(FR_PRIVATE)` serves GDI; XAML's text, drawn by DirectWrite from the
+  system's collection, does not see a private GDI font, so WinUI is given the face's file
+  (`desktopFontSource`: `file:///…/1.ttf#Family, Family`), its Regular face — the subfamily of
+  the `name` table, ids 2 and 17 — else the first one, since one file is given per family. On
+  Linux, `FcConfigAppFontAddFile`, then `pango_fc_font_map_config_changed`, queued on GTK's main
+  loop (`g_idle_add_full`): Pango's font map keeps the families it listed, and the default one
+  is per thread. CoreText reads a face's families on the Mac;
+  elsewhere the sfnt `name` table (ids 1 and 16, Unicode and Windows platforms), bounded,
+  decides whether a fetched or imported file holds the family asked for.
+- **Tests:** `DesktopThemeTests` (Windows and Linux jobs of the interface proof) keeps a theme
+  picture through the native codec, finds a repository's icon, refuses a truncated PNG and, by
+  its size, one whose header declares 40,000 pixels a side. `ProjectIconHeaderTests` reads the
+  widths on the three platforms. The
+  Mac's suites stay as they were, and pass.
+- **To verify on a real machine** (no recipe could be run: neither a Windows nor a Linux desktop
+  was available, the runners have no session to look at): a real repository's icon in the
+  sidebar; a theme made on the Mac, exported and imported on Windows and on Linux, recognisable
+  (colours, picture, families); that WinUI draws a family from a `file:///…#Family` source in an
+  unpackaged application, and that GTK redraws with a family Pango learns of after its first
+  layout — a family that stays in its fallback would show it; that closing Settings drops a
+  theme on trial; a corrupt PNG chosen
+  as a theme's picture, refused with its message.
 
 ## Settings (#499)
 
@@ -2086,7 +2149,7 @@ absent. Notifications, the floating panel, avatars and alert sounds await their 
 Other pages disappear when their model is absent: web view (#506), additional accounts and
 endpoints (#493), dictation (#511), companion (#512), ticket page reading, archive rules and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
-can remove and restore them, and add, remove and restore colours. Theme import, font selection,
+can remove and restore them, and add, remove and restore colours. Font selection,
 symbol additions/reordering and template import/export still need their editors.
 Project worktree overrides can be added by repository path, edited and removed. These omissions are explicit;
 there are no placeholder switches for unimplemented platform services. The quit preference

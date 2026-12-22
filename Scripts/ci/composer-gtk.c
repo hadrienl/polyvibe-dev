@@ -1,0 +1,65 @@
+// Exercises the same GtkTextView signals used in the application, under the proof's Wayland compositor.
+#include "CConversationText.h"
+#include <gtk/gtk.h>
+#include <string.h>
+
+static int pastes, text_count, image_count;
+static const char *expected;
+static int key(unsigned int symbol) { return 0; }
+static void file(const char *path) {}
+static void *start(void) { return &pastes; }
+static int insertion(void *session, const char *text, const char *selection) {
+  g_assert_true(session == &pastes);
+  g_assert_cmpstr(text, ==, expected);
+  ++text_count;
+  return strlen(text) < 1000;
+}
+static void finish(void *session, const unsigned char *png, unsigned long length) {
+  g_assert_true(session == &pastes);
+  if (png) {
+    g_assert_cmpuint(length, >, 8);
+    g_assert_cmpmem(png, 8, "\x89PNG\r\n\x1a\n", 8);
+    ++image_count;
+  }
+  ++pastes;
+}
+static void paste(GtkWidget *view) {
+  int previous = pastes;
+  g_signal_emit_by_name(view, "paste-clipboard");
+  while (previous == pastes) g_main_context_iteration(NULL, TRUE);
+}
+
+int main(void) {
+  gtk_init();
+  GtkWidget *view = gtk_text_view_new();
+  g_object_ref_sink(view);
+  polyvibe_composer_connect(view, key, file, start, finish, insertion);
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+  GdkClipboard *clipboard = gtk_widget_get_clipboard(view);
+
+  char *large = g_strnfill(100000, 'x');
+  gtk_text_buffer_set_text(buffer, large, -1);
+  g_assert_cmpint(text_count, ==, 0);
+  g_assert_cmpint(gtk_text_buffer_get_char_count(buffer), ==, 100000);
+  gtk_text_buffer_set_text(buffer, "", 0);
+  expected = large;
+  gdk_clipboard_set_text(clipboard, expected);
+  paste(view);
+  g_assert_cmpint(text_count, ==, 1);
+  g_assert_cmpint(gtk_text_buffer_get_char_count(buffer), ==, 0);
+  expected = "日本語 é";
+  gdk_clipboard_set_text(clipboard, expected);
+  paste(view);
+  g_assert_cmpint(gtk_text_buffer_get_char_count(buffer), ==, 5);
+
+  GBytes *pixel = g_bytes_new_static("\xff\xff\xff\xff", 4);
+  GdkTexture *texture = gdk_memory_texture_new(1, 1, GDK_MEMORY_R8G8B8A8, pixel, 4);
+  gdk_clipboard_set_texture(clipboard, texture);
+  paste(view);
+  g_assert_cmpint(image_count, ==, 1);
+  g_object_unref(texture);
+  g_bytes_unref(pixel);
+  g_free(large);
+  g_object_unref(view);
+  return 0;
+}
