@@ -55,8 +55,10 @@
           Button(file.lastPathComponent + " ×") { model.removeAttachment(file) }
         }
         TextEditor(text: Binding(get: { model.draft }, set: { model.draft = $0 }))
-          .inspect(.onCreate) { ComposerInput.connect($0, screen: screen) }
-          .inspect(.afterUpdate) {
+          // One inspection for both: a second one is handed the first one's container, not the
+          // field.
+          .inspect([.onCreate, .afterUpdate]) {
+            ComposerInput.connectOnce($0, screen: screen)
             ComposerInput.show(
               $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
           }

@@ -34,6 +34,23 @@
       }
     }
 
+    /// The field connected: its keys and its clipboard are taken once, when it is made.
+    #if os(Linux)
+      private static weak var connected: Gtk.Widget?
+      static func connectOnce(_ widget: Gtk.Widget, screen: ConversationScreen) {
+        guard connected !== widget else { return }
+        connected = widget
+        connect(widget, screen: screen)
+      }
+    #else
+      private static weak var connected: WinUI.FrameworkElement?
+      static func connectOnce(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
+        guard connected !== widget else { return }
+        connected = widget
+        connect(widget, screen: screen)
+      }
+    #endif
+
     /// What the empty field says, as the Mac's composer does: what it is for, or why it takes
     /// nothing now.
     static func placeholder(of model: ConversationModel) -> String {
@@ -88,7 +105,7 @@
     #endif
 
     #if os(Linux)
-      static func connect(_ widget: Gtk.Widget, screen: ConversationScreen) {
+      private static func connect(_ widget: Gtk.Widget, screen: ConversationScreen) {
         polyvibe_composer_connect(
           widget.widgetPointer,
           { symbol in
@@ -146,7 +163,7 @@
           })
       }
     #else
-      static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
+      private static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
         guard let box = widget as? WinUI.TextBox else { return }
         var composing = false
         box.textCompositionStarted.addHandler { _, _ in composing = true }
