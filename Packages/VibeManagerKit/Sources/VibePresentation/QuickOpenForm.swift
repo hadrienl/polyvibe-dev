@@ -78,8 +78,10 @@ public struct QuickOpenForm: Equatable {
     } else {
       notice = nil
     }
+    // By twentieths: said journal by journal, it drew the window again five hundred times.
     indexing = palette.indexing.map {
-      QuickOpenPresentation.indexing(done: $0.done, total: $0.total)
+      let step = max(1, $0.total / 20)
+      return QuickOpenPresentation.indexing(done: $0.done / step * step, total: $0.total)
     }
     let showsHelp = palette.answer?.query.isEmpty != false || results.isEmpty
     help = showsHelp ? QuickOpenPresentation.formats : nil
