@@ -159,10 +159,10 @@ final class WebKitPage: NSObject, BrowserPage {
 
 // Every navigation is allowed on purpose: the tab is a browser (ADR 0023). Top-level schemes are
 // filtered by `BrowserTabModel.decideNavigation` and by `BrowserActionPolicy`; what an agent does
-// on a page is decided there. Hence NOSONAR below, for swift:S7485 (unrestricted navigation) alone:
-// the rule is for an application showing its own pages, and was accepted for this same code before
-// it moved here from `BrowserTabModel` (#506).
-extension WebKitPage: WKNavigationDelegate, WKUIDelegate {  // NOSONAR
+// on a page is decided there. SonarCloud's swift:S7485 (unrestricted navigation) is accepted
+// for that reason: the rule is for an application showing its own pages. Its Swift analysis ignores
+// NOSONAR.
+extension WebKitPage: WKNavigationDelegate, WKUIDelegate {
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
     delegate?.pageStartedNavigation()
   }
