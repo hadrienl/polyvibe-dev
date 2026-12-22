@@ -1029,6 +1029,7 @@ public final class AppModel {
       })
 
     quickOpen.opened = { [weak self] result in self?.goToSession(result.sessionID) }
+    quickOpen.openedTab = { [weak self] tab in self?.goToTab(tab.id, in: tab.sessionID) }
     journal?.journalDidChange = { [quickOpen] id, journal in
       quickOpen.journalChanged(journal, for: id)
     }
@@ -1266,7 +1267,13 @@ public final class AppModel {
 
   /// ⌘P: opens the palette, or selects its text when it is already open.
   public func presentQuickOpen() {
-    quickOpen.present(excluding: selectedSessionID, notes: notes.searchIndex)
+    quickOpen.present(
+      excluding: selectedSessionID, notes: notes.searchIndex,
+      tabs: { [weak self] in
+        guard let self, let browser = self.browser else { return [:] }
+        return await browser.openTabs(
+          of: self.sessions.filter { $0.taskStatus != .archived }.map(\.id))
+      })
   }
 
   /// Return in the palette: the session chosen is brought on screen.
@@ -1279,18 +1286,25 @@ public final class AppModel {
   /// reload would take the selection away from it. The keyboard then goes to the session — its
   /// terminal or its composer (#105) — when its agent runs, and to its row otherwise.
   public func goToSession(_ id: SessionID) {
-    guard let session = sessions.first(where: { $0.id == id }) else { return }
+    guard showSession(id) else { return }
+    // One request or the other, never both: a stopped agent's row takes the keyboard.
+    if launcher?.isRunning(id) != true || !focusSession() { focusSidebar() }
+  }
+
+  /// Brings a session on screen without giving it the keyboard. `false` when it is gone, or
+  /// archived: nothing of it takes the keyboard then.
+  func showSession(_ id: SessionID) -> Bool {
+    guard let session = sessions.first(where: { $0.id == id }) else { return false }
     if !filter.matchesNarrowing(session, notes: notes.searchIndex[id]) { clearNarrowing() }
     if session.taskStatus == .archived {
       // In no list of the sidebar: the keyboard stays where the palette left it.
       showArchived(id)
-      return
+      return false
     }
     // Chosen in Open Quickly: the user goes there, away from a new session's draft (#177).
     leaveNewSessionDraft()
     follow(id)
-    // One request or the other, never both: a stopped agent's row takes the keyboard.
-    if launcher?.isRunning(id) != true || !focusSession() { focusSidebar() }
+    return true
   }
 
   func reconcileSelection() {

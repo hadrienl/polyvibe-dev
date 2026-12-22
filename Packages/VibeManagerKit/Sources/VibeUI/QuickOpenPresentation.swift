@@ -78,6 +78,22 @@ public enum QuickOpenPresentation {
     return parts.joined(separator: ", ")
   }
 
+  /// A tab's row, for VoiceOver: "Pull request #62, github.com, tab in Quick open, 6 of 7".
+  static func spokenTab(title: String, site: String, session: String, position: Int, count: Int)
+    -> String
+  {
+    [
+      title, site,
+      String(
+        localized: "Tab in \(session)", bundle: .module,
+        comment: "Said by VoiceOver for a web view's tab found by Open Quickly: its session's name."
+      ),
+      String(
+        localized: "\(position) of \(count)", bundle: .module,
+        comment: "A result's position in Open Quickly, then how many there are."),
+    ].joined(separator: ", ")
+  }
+
   static var archivedLabel: String {
     String(
       localized: "Archived", bundle: .module,
@@ -91,13 +107,13 @@ public enum QuickOpenPresentation {
         comment: "Said by VoiceOver when Open Quickly finds nothing.")
       : String(
         localized: "\(count) results", bundle: .module,
-        comment: "Said by VoiceOver: how many sessions Open Quickly found.")
+        comment: "Said by VoiceOver: how many sessions and tabs Open Quickly found.")
   }
 
   /// The empty state: what was typed matched nothing.
   static func noMatch(_ text: String) -> String {
     String(
-      localized: "No session matches “\(text)”.", bundle: .module,
+      localized: "No session or tab matches “\(text)”.", bundle: .module,
       comment: "Open Quickly found nothing for what was typed.")
   }
 

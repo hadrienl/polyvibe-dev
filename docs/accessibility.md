@@ -14,7 +14,7 @@ Keyboard Access on (see [release checklist](release-checklist.md)).
 
 | Shortcut | Command | Menu |
 |---|---|---|
-| ⌘P | Open Quickly: find a session by ticket, request URL, branch, folder or title; arrows, ⌃N / ⌃P and Page Up / Down move, Return opens, Escape closes | File |
+| ⌘P | Open Quickly: find a session by ticket, request URL, branch, folder or title, or an open tab of the web view by title or address; arrows, ⌃N / ⌃P and Page Up / Down move, Return opens, Escape closes | File |
 | ⌥⌘1 | Focus Sidebar: the session list takes the keyboard | View |
 | ⌥⌘2 | Focus Session: the selected session's terminal, or its composer in the conversation view | View |
 | ⌥⌘3 | Focus Context: the Git list, the context column shown if it was hidden | View |

@@ -62,15 +62,19 @@ public struct QuickOpenResult: Hashable, Sendable, Identifiable {
 public struct QuickOpenAnswer: Hashable, Sendable {
   public let query: QuickOpenQuery
   public let results: [QuickOpenResult]
+  /// The open tabs that answer, under the sessions (#810).
+  public let tabs: [QuickOpenTab]
   /// A ticket or request the query named precisely, found in no session: the palette says it was
   /// understood.
   public let unmatchedResource: QuickOpenReason?
 
   public init(
-    query: QuickOpenQuery, results: [QuickOpenResult], unmatchedResource: QuickOpenReason? = nil
+    query: QuickOpenQuery, results: [QuickOpenResult], tabs: [QuickOpenTab] = [],
+    unmatchedResource: QuickOpenReason? = nil
   ) {
     self.query = query
     self.results = results
+    self.tabs = tabs
     self.unmatchedResource = unmatchedResource
   }
 }

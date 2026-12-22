@@ -30971,7 +30971,7 @@
       }
     },
     "%lld results" : {
-      "comment" : "Said by VoiceOver: how many sessions Open Quickly found.",
+      "comment" : "Said by VoiceOver: how many sessions and tabs Open Quickly found.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -107698,103 +107698,103 @@
         }
       }
     },
-    "No session matches “%@”." : {
+    "No session or tab matches “%@”." : {
       "comment" : "Open Quickly found nothing for what was typed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا توجد جلسة تطابق «%@»."
+            "value" : "لا توجد جلسة أو علامة تبويب تطابق «%@»."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Sitzung entspricht „%@“."
+            "value" : "Keine Sitzung und kein Tab entspricht „%@“."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ninguna sesión coincide con “%@”."
+            "value" : "Ninguna sesión ni pestaña coincide con “%@”."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucune session ne correspond à « %@ »."
+            "value" : "Aucune session ni aucun onglet ne correspond à « %@ »."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कोई सेशन “%@” से मेल नहीं खाता।"
+            "value" : "कोई सेशन या टैब “%@” से मेल नहीं खाता।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessuna sessione corrisponde a “%@”."
+            "value" : "Nessuna sessione e nessun pannello corrisponde a “%@”."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%@」に一致するセッションはありません。"
+            "value" : "「%@」に一致するセッションやタブはありません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”와(과) 일치하는 세션이 없습니다."
+            "value" : "“%@”와(과) 일치하는 세션이나 탭이 없습니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geen sessie komt overeen met ‘%@’."
+            "value" : "Geen sessie of tabblad komt overeen met ‘%@’."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Żadna sesja nie pasuje do „%@”."
+            "value" : "Żadna sesja ani karta nie pasuje do „%@”."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhuma sessão corresponde a “%@”."
+            "value" : "Nenhuma sessão ou aba corresponde a “%@”."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нет сессий, соответствующих «%@»."
+            "value" : "Нет сессий и вкладок, соответствующих «%@»."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” ile eşleşen oturum yok."
+            "value" : "“%@” ile eşleşen oturum veya sekme yok."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Жоден сеанс не відповідає «%@»."
+            "value" : "Жоден сеанс і жодна вкладка не відповідають «%@»."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有与“%@”匹配的会话。"
+            "value" : "没有与“%@”匹配的会话或标签页。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有符合「%@」的工作階段。"
+            "value" : "沒有符合「%@」的工作階段或標籤頁。"
           }
         }
       }
@@ -148822,6 +148822,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "系統預設值"
+          }
+        }
+      }
+    },
+    "Tab in %@" : {
+      "comment" : "Said by VoiceOver for a web view's tab found by Open Quickly: its session's name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "علامة تبويب في %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab in %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pestaña de %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onglet de %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ में टैब"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pannello in %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のタブ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 탭"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tabblad in %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta w: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aba em %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вкладка в %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içindeki sekme"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вкладка в %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@中的标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@中的標籤頁"
           }
         }
       }
