@@ -20,4 +20,8 @@ void polyvibe_terminal_area_set_caret(void *area, unsigned int caret);
 /// The text's length, in characters.
 unsigned int polyvibe_terminal_area_length(void *area);
 
+// A widget's accessible name (#493: the main menu's button, an icon only).
+// `gtk_accessible_update_property` takes its values as C varargs, which Swift cannot pass.
+void polyvibe_widget_set_accessible_label(void *widget, const char *label);
+
 #endif

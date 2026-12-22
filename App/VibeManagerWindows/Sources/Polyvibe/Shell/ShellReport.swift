@@ -14,6 +14,7 @@
       var loaded = false
       var sessions: [String] = []
       var selected: String?
+      var selectedStatus: String?
       var storedSelectionAtLaunch: String?
       var restoredFrame: WindowFrame?
       var savedFrame: WindowFrame?
@@ -53,6 +54,14 @@
 
     func started(apartment: String?) {
       content.apartment = apartment
+      write()
+    }
+
+    /// The session selected since the launch, by its name, and its status: what a shortcut
+    /// changed.
+    func selected(_ name: String?, status: String?) {
+      content.selected = name
+      content.selectedStatus = status
       write()
     }
 
