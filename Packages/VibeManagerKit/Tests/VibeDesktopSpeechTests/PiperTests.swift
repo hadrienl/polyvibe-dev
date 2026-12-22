@@ -321,7 +321,7 @@
         _ = await task.result
       }
       print("SPEECH speakers: \(wave.duration) s played in \(whole), stopped in \(stop)")
-      #expect(stop < .seconds(1))
+      #expect(stop < .milliseconds(600))
     }
     static let speakers = environment["VIBE_SPEECH_SPEAKERS"]
   }

@@ -52,8 +52,9 @@ polyvibe_audio_status polyvibe_speaker_play(
   const size_t step = (size_t)(rate / 20 + 1) * channels;
   const uint32_t server_default = (uint32_t)-1;
   const pa_buffer_attr attributes = {
-      server_default, (uint32_t)(4 * step * sizeof *samples), server_default, server_default,
-      server_default};
+      server_default, (uint32_t)(4 * step * sizeof *samples), server_default,
+      // Asked for more as soon as a step is played: a write never waits longer than that.
+      (uint32_t)(step * sizeof *samples), server_default};
   int error = 0;
   pa_simple *stream = pulse.open(
       NULL, "Polyvibe", PA_STREAM_PLAYBACK, NULL, "Polyvibe", &spec, NULL, &attributes, &error);
