@@ -214,7 +214,7 @@ struct WindowQuestionsTests {
     var opened = false
     sidebar.openSettings = { opened = true }
     environment.appModel.setColumn(.done)
-    #expect(sidebar.footer.menu.contains { $0.command == .archiveRules })
+    #expect(sidebar.footerMenu.contains { $0.command == .archiveRules })
     sidebar.perform(.archiveRules, on: [])
     #expect(opened)
     #expect(environment.appModel.settingsPage == .archiveRules)
