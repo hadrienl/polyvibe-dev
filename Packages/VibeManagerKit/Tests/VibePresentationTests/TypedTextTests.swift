@@ -7,37 +7,45 @@ import Testing
   @Test("Letters typed and not told yet stay in the field")
   func lettersNotToldYet() {
     var typed = TypedText()
-    #expect(typed.hear("Bac"))
-    #expect(typed.shown(field: "Background", model: "Bac") == "Background")
+    let isNew = typed.hear("Bac")
+    #expect(isNew)
+    let shown = typed.shown(field: "Background", model: "Bac")
+    #expect(shown == "Background")
     #expect(typed.isAhead(field: "Background", model: "Bac"))
-    #expect(typed.hear("Background"))
-    #expect(typed.shown(field: "Background", model: "Background") == "Background")
+    let restIsNew = typed.hear("Background")
+    #expect(restIsNew)
+    #expect(!typed.isAhead(field: "Background", model: "Background"))
   }
 
   @Test("The model's text takes the place of a text it was told")
   func modelChanges() {
     var typed = TypedText()
     // Asked twice for one layout, before the field is written.
-    #expect(typed.shown(field: "", model: "Template") == "Template")
-    #expect(typed.shown(field: "", model: "Template") == "Template")
+    let asked = [
+      typed.shown(field: "", model: "Template"), typed.shown(field: "", model: "Template"),
+    ]
+    #expect(asked == ["Template", "Template"])
     // Written, then changed again before any other layout.
-    #expect(typed.shown(field: "Template", model: "Other") == "Other")
-    #expect(!typed.hear("Other"))
-    #expect(typed.shown(field: "Other", model: "") == "")
+    let changed = typed.shown(field: "Template", model: "Other")
+    #expect(changed == "Other")
+    let isNew = typed.hear("Other")
+    #expect(!isNew)
+    let emptied = typed.shown(field: "Other", model: "")
+    #expect(emptied.isEmpty)
   }
 
   @Test("Read before a key that sends, a text is told once")
   func toldOnce() {
     var typed = TypedText()
-    #expect(typed.hear("Fix"))
-    #expect(typed.hear("Fix it"))
-    #expect(!typed.hear("Fix it"))
+    let told = [typed.hear("Fix"), typed.hear("Fix it"), typed.hear("Fix it")]
+    #expect(told == [true, true, false])
   }
 
   @Test("Lines ended as WinUI ends them are the same text")
   func lineBreaks() {
     var typed = TypedText()
-    #expect(typed.shown(field: "a\rb", model: "a\nb") == "a\rb")
+    let shown = typed.shown(field: "a\rb", model: "a\nb")
+    #expect(shown == "a\rb")
     #expect(!typed.isAhead(field: "a\rb", model: "a\nb"))
     #expect(typed.isAhead(field: "a\rbc", model: "a\nb"))
   }

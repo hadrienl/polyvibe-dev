@@ -2253,8 +2253,11 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **Open Quickly is Ctrl+Shift+P, not the ticket's Ctrl+K:** Ctrl with a letter belongs to the
   terminal and the agent (#773, above), where Ctrl+K cuts to the end of the line. It shows ten rows
   at most, a window around the selection. The rows are native widgets made once (`QuickOpenList`),
-  as the sidebar's list is: laid out by SwiftCrossUI, a letter took 130 to 200 ms in a release build
-  on Linux, two thirds of it computing layouts.
+  as the sidebar's list is: a letter lays out nothing.
+- **The main actor is served at once on GTK:** GtkBackend runs Swift's main queue every 50 ms at most.
+  A letter in Open Quickly comes back to the main actor two or three times: 110 to 160 ms on Linux,
+  the main thread idle. `polyvibe_main_queue_serve` has GTK's loop wait on libdispatch's own
+  descriptor, for every task of the application, not Open Quickly's alone.
 - **What is typed is never written over (Windows):** WinUI tells a change of text after a moment, and
   SwiftCrossUI's layouts put the model's text back in the field: "Background" typed fast became
   "Bac". `TypedText` keeps the field's own text while it holds something the model was not told, and

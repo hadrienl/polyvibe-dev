@@ -54,4 +54,7 @@ void polyvibe_panel_show(void *window);
 /// It comes back where it was.
 void polyvibe_panel_hide(void *window);
 
+/// Runs Swift's main actor as soon as it has something to do, from GTK's main loop (#497). Once.
+void polyvibe_main_queue_serve(void);
+
 #endif
