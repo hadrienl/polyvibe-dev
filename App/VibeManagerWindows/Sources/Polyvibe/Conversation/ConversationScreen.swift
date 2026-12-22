@@ -77,18 +77,36 @@
     }
   }
 
+  struct DesktopConversationThemes: Equatable {
+    let light: ConversationTheme
+    let dark: ConversationTheme
+
+    @MainActor init(workspace: ConversationWorkspace, session: String?) {
+      func resolved(_ dark: Bool) -> ConversationTheme {
+        workspace.themes.displayed(
+          workspace.appearance, session: session, isDark: dark,
+          increasedContrast: false, reducedTransparency: false)
+      }
+      light = resolved(false)
+      dark = resolved(true)
+    }
+  }
+
   #if os(Linux)
     /// The conversation's text view in SwiftCrossUI's layout, as large as the detail.
     struct ConversationContent: GtkWidgetRepresentable {
       let screen: ConversationScreen
+      let themes: DesktopConversationThemes
 
       func makeGtkWidget(context: Context) -> Gtk.ScrolledWindow {
-        screen.native.setDark(context.environment.colorScheme == .dark)
+        screen.native.applyTheme(
+          context.environment.colorScheme == .dark ? themes.dark : themes.light)
         return screen.native.scrolled
       }
 
       func updateGtkWidget(_: Gtk.ScrolledWindow, context: Context) {
-        screen.native.setDark(context.environment.colorScheme == .dark)
+        screen.native.applyTheme(
+          context.environment.colorScheme == .dark ? themes.dark : themes.light)
       }
 
       func sizeThatFits(
@@ -101,18 +119,21 @@
     /// The conversation's text view in SwiftCrossUI's layout, as large as the detail.
     struct ConversationContent: WinUIElementRepresentable {
       let screen: ConversationScreen
+      let themes: DesktopConversationThemes
 
-      func makeWinUIElement(context: Context) -> WinUI.ScrollViewer {
-        screen.native.setDark(context.environment.colorScheme == .dark)
-        return screen.native.scrollViewer
+      func makeWinUIElement(context: Context) -> WinUI.Grid {
+        screen.native.applyTheme(
+          context.environment.colorScheme == .dark ? themes.dark : themes.light)
+        return screen.native.page
       }
 
-      func updateWinUIElement(_: WinUI.ScrollViewer, context: Context) {
-        screen.native.setDark(context.environment.colorScheme == .dark)
+      func updateWinUIElement(_: WinUI.Grid, context: Context) {
+        screen.native.applyTheme(
+          context.environment.colorScheme == .dark ? themes.dark : themes.light)
       }
 
       func sizeThatFits(
-        _ proposal: ProposedViewSize, winUIElement _: WinUI.ScrollViewer, context _: Context
+        _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
       ) -> ViewSize {
         ViewSize(proposal.width ?? 640, proposal.height ?? 400)
       }

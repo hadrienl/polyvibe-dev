@@ -1,6 +1,11 @@
-import CoreText
 import Foundation
 import VibeApplication
+
+#if canImport(CoreText)
+  import CoreText
+#else
+  import FoundationNetworking
+#endif
 
 /// The fonts a personal theme asks for (#118): installed on the Mac, or a family of Google Fonts,
 /// fetched once, kept beside the themes and activated for this application only — nothing is
@@ -38,16 +43,39 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
   /// launch, kept in memory only.
   private var exported: [String: [Data]] = [:]
 
-  public init(
-    directory: URL, diagnostics: Diagnostics = .disabled,
-    fetch: @escaping Fetch = GoogleThemeFonts.urlSession,
-    faceFamilies: @escaping FaceFamilies = GoogleThemeFonts.families(in:)
-  ) {
-    self.directory = directory
-    self.diagnostics = diagnostics
-    self.fetch = fetch
-    self.faceFamilies = faceFamilies
-  }
+  private let hasFont: @Sendable (String) -> Bool
+  private let register: @Sendable (URL) -> Bool
+
+  #if canImport(CoreText)
+    public init(
+      directory: URL, diagnostics: Diagnostics = .disabled,
+      fetch: @escaping Fetch = GoogleThemeFonts.urlSession,
+      faceFamilies: @escaping FaceFamilies = GoogleThemeFonts.families(in:)
+    ) {
+      self.hasFont = Self.isInstalled
+      self.register = {
+        CTFontManagerRegisterFontsForURL($0 as CFURL, .process, nil)
+        return true
+      }
+      self.directory = directory
+      self.diagnostics = diagnostics
+      self.fetch = fetch
+      self.faceFamilies = faceFamilies
+    }
+
+  #else
+    public init(
+      directory: URL, diagnostics: Diagnostics = .disabled,
+      hasFont: @escaping @Sendable (String) -> Bool, register: @escaping @Sendable (URL) -> Bool
+    ) {
+      self.directory = directory
+      self.diagnostics = diagnostics
+      self.hasFont = hasFont
+      self.register = register
+      self.fetch = Self.urlSession
+      self.faceFamilies = Self.families(in:)
+    }
+  #endif
 
   public static let urlSession: Fetch = { url in
     var request = URLRequest(
@@ -60,7 +88,7 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
 
   public func prepare(_ family: String) async -> FontAvailability {
     guard ConversationThemeFile.isFontFamily(family) else { return .unknown }
-    if Self.isInstalled(family) { return .available }
+    if hasFont(family) { return .available }
     if activateKept(family) { return .available }
     return await download(family)
   }
@@ -106,7 +134,7 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
   /// fetched from Google. Whether the family can now be drawn.
   public func install(_ family: String, faces: [Data]) -> Bool {
     guard ConversationThemeFile.isFontFamily(family) else { return false }
-    if Self.isInstalled(family) || activateKept(family) { return true }
+    if hasFont(family) || activateKept(family) { return true }
     let fonts = faces.filter {
       $0.count <= Self.maximumFileSize && faceFamilies($0).contains(family)
     }
@@ -256,45 +284,101 @@ public actor GoogleThemeFonts: ThemeFontLibrary {
     guard !files.isEmpty else { return false }
     for file in files {
       // Already active — by another theme, or an earlier call — is not a failure.
-      CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+      guard register(file) else { return false }
     }
     registered.insert(family)
     return true
   }
 
-  static func isInstalled(_ family: String) -> Bool {
-    if systemFamilies.contains(family) { return true }
-    let families = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
-    return families.contains(family)
-  }
-
-  /// Whether every face of `family` on this Mac comes with macOS: Menlo, Avenir, Helvetica Neue…
-  /// Google serves none of them.
-  static func comesWithMacOS(_ family: String) -> Bool {
-    if systemFamilies.contains(family) { return true }
-    let descriptor = CTFontDescriptorCreateWithAttributes(
-      [kCTFontFamilyNameAttribute: family] as CFDictionary)
-    let faces =
-      CTFontDescriptorCreateMatchingFontDescriptors(descriptor, nil) as? [CTFontDescriptor] ?? []
-    let files = faces.compactMap {
-      CTFontDescriptorCopyAttribute($0, kCTFontURLAttribute) as? URL
+  #if canImport(CoreText)
+    static func isInstalled(_ family: String) -> Bool {
+      if systemFamilies.contains(family) { return true }
+      let families = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
+      return families.contains(family)
     }
-    return !files.isEmpty && files.allSatisfy { $0.path.hasPrefix("/System/") }
-  }
 
-  /// The families of the faces in `data`, as CoreText draws them; none for what is not a font.
-  public static func families(in data: Data) -> Set<String> {
-    let faces = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor]
-    return Set(
-      (faces ?? []).compactMap {
-        CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String
-      })
-  }
+    /// Whether every face of `family` on this Mac comes with macOS: Menlo, Avenir, Helvetica Neue…
+    /// Google serves none of them.
+    static func comesWithMacOS(_ family: String) -> Bool {
+      if systemFamilies.contains(family) { return true }
+      let descriptor = CTFontDescriptorCreateWithAttributes(
+        [kCTFontFamilyNameAttribute: family] as CFDictionary)
+      let faces =
+        CTFontDescriptorCreateMatchingFontDescriptors(descriptor, nil) as? [CTFontDescriptor] ?? []
+      let files = faces.compactMap {
+        CTFontDescriptorCopyAttribute($0, kCTFontURLAttribute) as? URL
+      }
+      return !files.isEmpty && files.allSatisfy { $0.path.hasPrefix("/System/") }
+    }
 
-  /// Whether `data` holds at least one face CoreText can read.
-  static func isFont(_ data: Data) -> Bool {
-    guard let descriptors = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [Any]
-    else { return false }
-    return !descriptors.isEmpty
-  }
+    /// The families of the faces in `data`, as CoreText draws them; none for what is not a font.
+    public static func families(in data: Data) -> Set<String> {
+      let faces = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor]
+      return Set(
+        (faces ?? []).compactMap {
+          CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String
+        })
+    }
+
+    /// Whether `data` holds at least one face CoreText can read.
+    static func isFont(_ data: Data) -> Bool {
+      guard let descriptors = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [Any]
+      else { return false }
+      return !descriptors.isEmpty
+    }
+  #else
+    static func comesWithMacOS(_ family: String) -> Bool { false }
+    static func isFont(_ data: Data) -> Bool { !families(in: data).isEmpty }
+
+    /// Google serves individual sfnt faces. Read their bounded UTF-16 family names before
+    /// registering an imported file under the family requested by its theme.
+    static func families(in data: Data) -> Set<String> { names(in: data, ids: [1, 16]) }
+
+    /// Whether the face in `data` is its family's upright, normal-weight one: its subfamily (name
+    /// ids 2 and 17) is "Regular". Windows hands WinUI a single file per family, which must be it.
+    public static func isRegularFace(_ data: Data) -> Bool {
+      names(in: data, ids: [2, 17]).contains("Regular")
+    }
+
+    /// The names of the sfnt `name` table whose ids are in `ids`, in the Unicode and Windows
+    /// platforms' UTF-16; none for what is not a TrueType or OpenType face.
+    private static func names(in data: Data, ids: Set<Int>) -> Set<String> {
+      let bytes = [UInt8](data)
+      func word(_ offset: Int) -> Int {
+        Int(bytes[offset]) << 8 | Int(bytes[offset + 1])
+      }
+      func long(_ offset: Int) -> Int {
+        word(offset) << 16 | word(offset + 2)
+      }
+      guard bytes.count >= 12, [0x00010000, 0x4F54544F].contains(long(0)),
+        word(4) <= (bytes.count - 12) / 16
+      else { return [] }
+      for index in 0..<word(4) {
+        let entry = 12 + index * 16
+        guard long(entry) == 0x6E616D65 else { continue }
+        let start = long(entry + 8)
+        let length = long(entry + 12)
+        guard length >= 6, start <= bytes.count - length else { return [] }
+        let count = word(start + 2)
+        let strings = word(start + 4)
+        guard count <= (length - 6) / 12, strings >= 6 + count * 12 else { return [] }
+        var result: Set<String> = []
+        for index in 0..<count {
+          let record = start + 6 + 12 * index
+          let platform = word(record)
+          let name = word(record + 6)
+          guard platform == 0 || platform == 3, ids.contains(name) else { continue }
+          let size = word(record + 8)
+          let offset = strings + word(record + 10)
+          guard size > 0, size.isMultiple(of: 2), offset <= length - size else { continue }
+          let first = start + offset
+          if let family = String(bytes: bytes[first..<(first + size)], encoding: .utf16BigEndian) {
+            result.insert(family)
+          }
+        }
+        return result
+      }
+      return []
+    }
+  #endif
 }

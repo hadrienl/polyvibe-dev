@@ -11,12 +11,14 @@
   struct ShellSessionRow: Identifiable, Equatable {
     let id: SessionID
     let name: String
+    let icon: URL?
     let folder: String
 
     let composer: ComposerSnapshot?
 
-    init(_ session: WorkSession, composer: ComposerSnapshot?) {
+    init(_ session: WorkSession, icons: FileSessionIconStore, composer: ComposerSnapshot?) {
       self.composer = composer
+      icon = session.appearance.iconID.map { icons.fileURL(for: $0) }
       id = session.id
       name = session.name
       // The last part of its first folder's path, whichever system wrote it.
@@ -45,6 +47,7 @@
     private var sidebarList: NativeSidebarList?
     let settings: ModelMirror<SettingsSnapshot>
     /// The session selected, as the detail shows it.
+    let themePair: ModelMirror<DesktopConversationThemes>
     let selectedSession: ModelMirror<ShellSessionRow?>
     /// The conversation of the session selected, written into its native text view (#495).
     let conversation: ConversationScreen
@@ -62,17 +65,28 @@
 
     private init() {
       let hooks = ShellHooks.make()
-      let environment = DesktopEnvironment(hooks: hooks)
+      let codec = DesktopImageCodec()
+      let environment = DesktopEnvironment(
+        hooks: hooks, imageCodec: codec, registerFont: registerDesktopFont,
+        hasFont: desktopHasFont,
+        projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon))
       self.environment = environment
       let conversation = ConversationScreen()
       self.conversation = conversation
       let proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
       self.proof = proof
       let model = environment.appModel
+      themePair = ModelMirror {
+        let session = model.sessions.first { $0.id == model.selectedSessionID }
+        return DesktopConversationThemes(
+          workspace: model.conversations, session: session?.conversationTheme)
+      }
       let sidebar = SidebarPresentation(model: model)
       self.sidebar = sidebar
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
-      sidebarDriver = SidebarListDriver(presentation: sidebar)
+      let icons = FileSessionIconStore(
+        directory: environment.dataDirectory.appendingPathComponent("Icons"))
+      sidebarDriver = SidebarListDriver(presentation: sidebar, icons: icons)
       settings = ModelMirror { SettingsSnapshot(model: model) }
       selectedSession = ModelMirror {
         let session = model.selectedSessionID.flatMap { id in
@@ -83,7 +97,7 @@
           let snapshot = conversation.reader.model.flatMap { reader in
             reader.sessionID == selected.id ? ComposerSnapshot(reader, app: model) : nil
           }
-          return ShellSessionRow(selected, composer: snapshot)
+          return ShellSessionRow(selected, icons: icons, composer: snapshot)
         }
       }
       frames = FileWindowFrameStore(directory: environment.dataDirectory)

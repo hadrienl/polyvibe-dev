@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
+  import VibeApplication
   import VibeDomain
   import VibePresentation
 
@@ -31,7 +32,9 @@
         NavigationSplitView {
           SidebarView(shell: shell)
         } detail: {
-          ShellDetail(session: shell.selectedSession, conversation: shell.conversation)
+          ShellDetail(
+            session: shell.selectedSession, conversation: shell.conversation,
+            themes: shell.themePair)
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
@@ -47,9 +50,14 @@
   /// makes it once, the reader writes the session's into it.
   private struct ShellDetail: View {
     @State var session: ModelMirror<ShellSessionRow?>
+    @State var themes: ModelMirror<DesktopConversationThemes>
     let conversation: ConversationScreen
 
-    init(session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen) {
+    init(
+      session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
+      themes: ModelMirror<DesktopConversationThemes>
+    ) {
+      _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
     }
@@ -58,14 +66,19 @@
       VStack(alignment: .leading, spacing: 0) {
         VStack(alignment: .leading, spacing: 4) {
           if let selected = session.value {
-            Text(selected.name).font(.headline)
+            HStack {
+              if let icon = selected.icon {
+                Image(icon).resizable().aspectRatio(contentMode: .fit).frame(width: 32, height: 32)
+              }
+              Text(selected.name).font(.headline)
+            }
             if !selected.folder.isEmpty {
               Text(selected.folder).font(.caption).foregroundColor(.gray)
             }
           }
         }
         .padding(16)
-        ConversationContent(screen: conversation)
+        ConversationContent(screen: conversation, themes: themes.value)
         if let selected = session.value, let model = conversation.reader.model,
           model.sessionID == selected.id
         {

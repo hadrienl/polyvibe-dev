@@ -79,6 +79,13 @@ let package = Package(
       ]
     )
   ]
+  package.targets.append(
+    .testTarget(
+      name: "DesktopThemeTests",
+      dependencies: [
+        "Polyvibe", .product(name: "VibeApplication", package: "VibeManagerKit"),
+        .product(name: "VibePersistence", package: "VibeManagerKit"),
+      ]))
   #if os(Linux)
     // The terminal's text for screen readers (#744): GTK's `GtkAccessibleText` is an interface a
     // GObject class implements in C; GTK 4's flags come from pkg-config.
@@ -91,16 +98,27 @@ let package = Package(
       .target(name: "CConversationText", dependencies: ["CPolyvibeGtk"]),
       // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
+      .target(
+        name: "CThemeImages", dependencies: ["CPolyvibeGtk"],
+        linkerSettings: [.linkedLibrary("fontconfig"), .linkedLibrary("pangoft2-1.0")]),
     ]
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CTerminalAccessible")
       target.dependencies.append("CConversationText")
       target.dependencies.append("CSidebarGtk")
+      target.dependencies.append("CThemeImages")
     }
   #endif
   #if os(Windows)
     // The terminal's text for UI Automation (#744): WinUI's text pattern, which swift-winui does
     // not project to Swift, written in C on the Windows SDK's COM headers.
+    package.targets.append(
+      .target(
+        name: "CThemeWIC",
+        linkerSettings: [
+          .linkedLibrary("gdi32"), .linkedLibrary("windowscodecs"), .linkedLibrary("ole32"),
+          .linkedLibrary("uuid"),
+        ]))
     package.targets.append(.target(name: "CTerminalUIA"))
     // The single-threaded apartment WinUI expects, which swift-winui does not start in (#756).
     package.targets.append(
@@ -110,6 +128,7 @@ let package = Package(
         name: "CComposerClipboard",
         linkerSettings: [.linkedLibrary("gdi32"), .linkedLibrary("user32")]))
     for target in package.targets where target.name == "Polyvibe" {
+      target.dependencies.append("CThemeWIC")
       target.dependencies.append("CTerminalUIA")
       target.dependencies.append("CWinUIApartment")
       target.dependencies.append("CComposerClipboard")

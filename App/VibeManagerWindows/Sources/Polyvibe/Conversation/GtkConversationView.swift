@@ -32,7 +32,7 @@
     private var blocks: [ConversationTextBlock] = []
     private var lengths: [Int] = []
     private var tags: [String: UnsafeMutablePointer<GtkTextTag>] = [:]
-    private var isDark = false
+    private var theme: ConversationTheme = .desktop(isDark: false)
     private let monospace: String
     private var isLoadingEarlier = false
 
@@ -95,13 +95,24 @@
       }
     }
 
-    /// Light or dark, as the system is: the page written again in the theme's colours.
-    func setDark(_ isDark: Bool) {
-      guard isDark != self.isDark else { return }
-      self.isDark = isDark
+    /// The session's theme, light or dark as the system is: the page written again in its colours
+    /// and families, over its picture.
+    func applyTheme(_ theme: ConversationTheme) {
+      guard theme != self.theme else { return }
+      self.theme = theme
+      // Taken while the text is still laid out with its tags: without them the lines wrap
+      // otherwise, and the line at the top would be another.
+      let anchor = blocks.isEmpty || isAtEnd ? nil : topAnchor()
+      for tag in tags.values { gtk_text_tag_table_remove(table, tag) }
+      tags.removeAll()
+      let image = theme.backdrop.localImage?.absoluteString
+      let color = theme.background
+      let veil =
+        "rgba(\(Int(color.red * 255)),\(Int(color.green * 255)),\(Int(color.blue * 255)),\(theme.backdrop.shownVeil))"
+      polyvibe_text_backdrop(UnsafeMutableRawPointer(view), color.hex, image, veil)
+
       let shown = blocks
       guard !shown.isEmpty else { return }
-      let anchor = isAtEnd ? nil : topAnchor()
       replace(0..<shown.count, with: shown)
       // The same blocks, of the same lengths: the line at the top is where it was.
       if let anchor { scroll(to: anchor) }
@@ -165,17 +176,16 @@
 
     // MARK: - Tags
 
-    private var theme: ConversationTheme { .desktop(isDark: isDark) }
-
     private func tag(for style: ConversationSpanStyle) -> UnsafeMutablePointer<GtkTextTag> {
       let name =
-        "span-\(isDark ? "d" : "l")-\(style.isBold)-\(style.isItalic)-\(style.isMonospaced)"
+        "span-\(theme.isDark ? "d" : "l")-\(style.isBold)-\(style.isItalic)-\(style.isMonospaced)"
         + "-\(style.isStrikethrough)-\(style.isUnderlined)-\(style.color)-\(style.scale)"
       if let tag = tags[name] { return tag }
       let tag = polyvibe_text_tag_new(
         UnsafeMutableRawPointer(table), name, style.isBold ? 1 : 0, style.isItalic ? 1 : 0,
         style.isStrikethrough ? 1 : 0, style.isUnderlined ? 1 : 0, style.scale,
-        style.isMonospaced ? monospace : nil, theme.color(style.color).hex, nil, 0, 0
+        style.isMonospaced ? (theme.codeFontFamily ?? monospace) : theme.messageFontFamily,
+        theme.color(style.color).hex, nil, 0, 0
       ).assumingMemoryBound(to: GtkTextTag.self)
       tags[name] = tag
       return tag
@@ -184,7 +194,7 @@
     private func tag(for style: ConversationParagraphStyle) -> UnsafeMutablePointer<GtkTextTag> {
       let background = style.background.map { "\($0)" } ?? "none"
       let name =
-        "paragraph-\(isDark ? "d" : "l")-\(style.indent)-\(background)-\(style.spaceAbove)"
+        "paragraph-\(theme.isDark ? "d" : "l")-\(style.indent)-\(background)-\(style.spaceAbove)"
       if let tag = tags[name] { return tag }
       let band = style.background.map { Self.opaque(theme.color($0), over: theme.background).hex }
       let tag = polyvibe_text_tag_new(
