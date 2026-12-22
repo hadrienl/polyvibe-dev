@@ -2252,7 +2252,9 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   Enter creates and launches, Alt+Enter adds to To Do, Shift+Enter starts a line, Escape discards.
 - **Open Quickly is Ctrl+Shift+P, not the ticket's Ctrl+K:** Ctrl with a letter belongs to the
   terminal and the agent (#773, above), where Ctrl+K cuts to the end of the line. It shows ten rows
-  at most, a window around the selection.
+  at most, a window around the selection. The rows are native widgets made once (`QuickOpenList`),
+  as the sidebar's list is: laid out by SwiftCrossUI, a letter took 130 to 200 ms in a release build
+  on Linux, two thirds of it computing layouts.
 - **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.
 - **The floating panel:** drawn with the platform's own widgets, off by default as on the Mac, and
   shown when no window of Polyvibe has the keyboard. It is hidden, never destroyed; closing it hides
@@ -2278,7 +2280,7 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   Quickly, its request answered from the palette, then from the panel while another application keeps
   the keyboard. `CreationProof` reports what is on screen, and stands in for the folder picker, a
   window of the system, and for the agent that asks. Open Quickly's limit of 100 ms is measured there
-  on the release build, from the text to the rows drawn, and in `DesktopCreationTests` without the
+  on the release build, from the text to the frame with its rows painted, and in `DesktopCreationTests` without the
   window.
 - **To verify on a real machine:** the panel on GNOME and KDE under Wayland — that opening it with the
   setting leaves the keyboard alone, and "Always on Top" —, under KWin on X11, over a full-screen

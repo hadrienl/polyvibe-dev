@@ -30,8 +30,8 @@
         HookConsentView(request: request) { screen.model.answerHookConsent($0) }
       case .switching(let form):
         AgentSwitchView(screen: screen, form: form)
-      case .quickOpen(let form):
-        QuickOpenView(screen: screen, form: form)
+      case .quickOpen:
+        QuickOpenView(screen: screen)
       case .draft(let form):
         NewSessionView(screen: screen, form: form)
       case .creating(let name, let progress):

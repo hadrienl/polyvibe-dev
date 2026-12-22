@@ -13,7 +13,8 @@
     case none
     case hooks(HookConsentRequest)
     case switching(AgentSwitchForm)
-    case quickOpen(QuickOpenForm)
+    /// Without what it found, which `QuickOpenList` is given: the views are drawn once.
+    case quickOpen
     case draft(NewSessionForm)
     case creating(name: String, progress: String)
 
@@ -24,7 +25,7 @@
       } else if let pending = model.pendingSwitch {
         self = .switching(AgentSwitchForm(pending))
       } else if model.quickOpen.isPresented {
-        self = .quickOpen(QuickOpenForm(model))
+        self = .quickOpen
       } else if model.isPresentingNewSession, let draft = model.newSessionModel {
         self = .draft(NewSessionForm(draft, themes: model.conversations.themes))
       } else if let creation = model.shownCreation {
@@ -73,6 +74,9 @@
     private var switchWatch: ModelWatch<Bool>?
     private var quickOpenWatch: ModelWatch<Bool>?
     private var wasQuickOpen = false
+    /// What Open Quickly found, on screen, for the time it is the stage.
+    private(set) var quickOpenList: QuickOpenList?
+    private var quickOpenRows: ModelWatch<QuickOpenForm?>?
     private var issuesWatch: ModelWatch<Field?>?
 
     init(model: AppModel) {
@@ -98,6 +102,12 @@
       }
       quickOpenWatch = ModelWatch({ [model] in model.quickOpen.isPresented }) {
         [weak self] isPresented in self?.quickOpenChanged(isPresented)
+      }
+      quickOpenRows = ModelWatch({ [model] () -> QuickOpenForm? in
+        guard model.quickOpen.isPresented, case .quickOpen = MainStage(model) else { return nil }
+        return QuickOpenForm(model)
+      }) { [weak self] form in
+        if let form { self?.quickOpenList?.show(form) } else { self?.quickOpenList = nil }
       }
       // The sidebar stays in reach under a stage: going elsewhere from there closes it.
       placeWatch = ModelWatch({ [model] in
@@ -193,6 +203,13 @@
       } else if wasQuickOpen {
         if model.isPresentingNewSession { placeCaret() } else { _ = model.focusSession() }
       }
+    }
+
+    func makeQuickOpenList() -> QuickOpenList {
+      let list = QuickOpenList { [model] in model.openQuickOpen($0) }
+      list.show(QuickOpenForm(model))
+      quickOpenList = list
+      return list
     }
 
     /// The keyboard stays in the field of Open Quickly: the list is moved through from there.

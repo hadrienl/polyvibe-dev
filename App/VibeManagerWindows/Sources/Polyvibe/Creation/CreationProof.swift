@@ -11,12 +11,15 @@
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
-  ///   find <text>     types in Open Quickly, and measures until its rows are drawn
+  ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   @MainActor
   enum CreationProof {
     private static var milliseconds: [Double] = []
     /// The part of it before the answer of the search.
     private static var searching: [Double] = []
+    /// When the text was typed whose rows are given, and not yet painted.
+    private static var unpainted: ContinuousClock.Instant?
+    private static var observesFrames = false
 
     static func run(
       on screen: CreationScreen, requests: RequestPalettePresentation,
@@ -81,6 +84,14 @@
         }
       case "panel": model.floatingPanel?.isEnabled = argument == "on"
       case "find":
+        if !observesFrames, let window = screen.window {
+          observesFrames = true
+          NativeHooks.observeFrames(of: window) {
+            guard let started = unpainted else { return }
+            unpainted = nil
+            milliseconds.append(elapsed(since: started))
+          }
+        }
         let started = ContinuousClock.now
         model.typeQuickOpen(argument)
         waitForRows(of: argument, since: started, on: screen)
@@ -96,13 +107,11 @@
         {
           searching.append(elapsed(since: started))
         }
-        if case .quickOpen(let form) = screen.stage.value, form == QuickOpenForm(screen.model),
+        if let list = screen.quickOpenList, list.shown == QuickOpenForm(screen.model),
           screen.model.quickOpen.answer?.query.text == text
         {
-          // The views follow in the main thread's next turn.
-          NativeHooks.afterDelay(seconds: 0) {
-            milliseconds.append(elapsed(since: started))
-          }
+          unpainted = started
+          list.requestFrame()
         } else if ContinuousClock.now - started < .seconds(10) {
           try? await Task.sleep(for: .milliseconds(1))
           waitForRows(of: text, since: started, on: screen)

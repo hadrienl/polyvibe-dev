@@ -7,7 +7,7 @@ import VibeDomain
 /// that a store of hundreds of sessions costs what ten rows cost.
 public struct QuickOpenForm: Equatable {
   public struct Row: Equatable, Identifiable {
-    /// Its place on screen: the view changes the words of a row rather than making it again.
+    /// Its place on screen: the words of a row change, the row stays.
     public let id: Int
     public let sessionID: SessionID
     public let name: String
@@ -16,14 +16,18 @@ public struct QuickOpenForm: Equatable {
     public let reason: String?
     public let isSelected: Bool
     public let accessibilityLabel: String
+
+    /// Its name, marked when it is the one Enter opens: a colour alone would not say it.
+    public var title: String { (isSelected ? "› " : "") + name }
+    /// Its state and why it is there, on one line.
+    public var detail: String { [state, reason].compactMap { $0 }.joined(separator: " · ") }
   }
 
   public static let visibleRows = 10
   /// How far Page Up and Page Down go.
   public static let page = visibleRows - 1
 
-  // What is typed is not here: a letter would have the views drawn twice, for itself then for its
-  // answer. The field has it, and the model.
+  // What is typed is not here: the field has it, and the model.
 
   /// "Recent", over the latest sessions.
   public let header: String?

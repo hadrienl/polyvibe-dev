@@ -9,10 +9,10 @@
   #endif
 
   /// Open Quickly on Windows and Linux (#497), over the main area. The keyboard stays in the
-  /// field; the rows are ten at most, the selection among them (`QuickOpenForm`).
+  /// field; what it finds is a native list, `QuickOpenList`, so that a letter typed lays out
+  /// nothing here.
   struct QuickOpenView: View {
     let screen: CreationScreen
-    let form: QuickOpenForm
 
     var body: some View {
       let model = screen.model
@@ -20,9 +20,6 @@
         HStack(spacing: 8) {
           Text(QuickOpenForm.title).font(.headline)
           Spacer()
-          if let position = form.position {
-            Text(position).font(.caption).foregroundColor(.gray)
-          }
           Button("×") { model.closeQuickOpen() }
         }
         TextField(
@@ -35,25 +32,7 @@
           NativeInput.observeKeys(of: element) { screen.quickOpenKey($0) }
           screen.focus(.quickOpen)
         }
-        if let header = form.header {
-          Text(header).font(.caption).foregroundColor(.gray)
-        }
-        ForEach(form.rows) { row in
-          VStack(alignment: .leading, spacing: 2) {
-            Button((row.isSelected ? "› " : "") + row.name) { model.openQuickOpen(row.sessionID) }
-            // One text, always there: each view more is measured several times at each letter.
-            Text([row.state, row.reason].compactMap { $0 }.joined(separator: " · "))
-              .font(.caption).foregroundColor(.gray)
-          }
-          .padding(4)
-          .background(row.isSelected ? Color.blue.opacity(0.22) : Color.clear)
-        }
-        if let notice = form.notice { Text(notice) }
-        if let indexing = form.indexing {
-          Text(indexing).font(.caption).foregroundColor(.gray)
-        }
-        if let help = form.help { Text(help).font(.caption).foregroundColor(.gray) }
-        Spacer()
+        QuickOpenListView(screen: screen)
       }
       .padding(20)
       .frame(maxWidth: 680, maxHeight: .infinity)
