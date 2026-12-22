@@ -95,6 +95,17 @@
         title = row.title
         indent = 1
         accessibilityLabel = row.title
+      case .draft(let row):
+        kind = .session
+        title = row.name
+        detail = row.status
+        colorHex = row.colorHex
+        monogram = "+"
+        accessibilityLabel = row.accessibilityLabel
+      case .creation(let row):
+        kind = .fold
+        title = row.name + " · " + row.status
+        accessibilityLabel = row.accessibilityLabel
       }
     }
 

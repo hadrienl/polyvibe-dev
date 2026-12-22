@@ -42,6 +42,7 @@ jobs:
           - { target: VibeMarkdown, required: true }
           - { target: VibeConversationDocument, required: true }
           - { target: VibeDesktopSpeech, required: true }
+          - { target: VibeBrowser, required: true }
           - { target: VibeDesktopComposition, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,7 +151,7 @@ jobs:
           python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibePresentationTests|VibeDesktopCompositionTests|VibeMarkdownTests|VibeConversationDocumentTests'
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibePresentationTests|VibeDesktopCompositionTests|VibeBrowserEngineTests|VibeMarkdownTests|VibeConversationDocumentTests'
 
   # VibeDesktopSpeech's tests (#511): a model's download, the microphone. Then Whisper for real, on
   # recordings in French and in English, offline once its model is downloaded, and through

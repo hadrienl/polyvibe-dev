@@ -195,12 +195,7 @@ struct FoldedText: Sendable {
     guard !needle.isEmpty else { return true }
     guard needle.count <= bytes.count else { return false }
     #if os(Windows)
-      // No `memmem` in Windows' C library (#484).
-      return bytes.withUnsafeBufferPointer { haystack in
-        (0...(haystack.count - needle.count)).contains { start in
-          haystack[start..<start + needle.count].elementsEqual(needle)
-        }
-      }
+      return Self.find(needle, in: bytes)
     #else
       return bytes.withUnsafeBytes { haystack in
         needle.withUnsafeBytes { needle in
@@ -211,6 +206,28 @@ struct FoldedText: Sendable {
         }
       }
     #endif
+  }
+
+  /// `memmem`, which Windows' C library does not have (#484): `memchr` goes from one first byte of
+  /// the needle to the next, so that a keystroke does not walk every text byte by byte (#497).
+  static func find(_ needle: [UInt8], in bytes: [UInt8]) -> Bool {
+    guard let first = needle.first else { return true }
+    return bytes.withUnsafeBytes { haystack in
+      needle.withUnsafeBytes { needle in
+        guard let start = haystack.baseAddress, let wanted = needle.baseAddress else {
+          return false
+        }
+        var offset = 0
+        while haystack.count - offset >= needle.count {
+          // Only where the whole needle still fits.
+          let places = haystack.count - offset - needle.count + 1
+          guard let found = memchr(start + offset, Int32(first), places) else { return false }
+          if memcmp(found, wanted, needle.count) == 0 { return true }
+          offset = UnsafeRawPointer(found) - start + 1
+        }
+        return false
+      }
+    }
   }
 
   func containsAll(_ needles: [[UInt8]]) -> Bool {

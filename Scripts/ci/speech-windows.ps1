@@ -16,7 +16,7 @@ $variables = @{
   VIBE_ENABLE_MOCK_AGENT = 'only'
   VIBE_MOCK_TRANSCRIPT_DIRECTORY = Join-Path $data 'transcripts'
   # An agent that stays, and whose conversation is known without reading its output.
-  VIBE_MOCK_AGENT_OPTIONS = '--hold --session-id mock-speech'
+  VIBE_MOCK_BEHAVIOUR = '--hold --session-id mock-speech'
   POLYVIBE_SPEECH_FOLDER = Join-Path $data 'work'
   POLYVIBE_SPEECH_REPORT = Join-Path $Output 'report.json'
 }

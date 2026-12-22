@@ -7,7 +7,7 @@ import VibeDomain
 import VibePresentation
 
 @MainActor
-@Suite("The desktop composer with the bundled agent", .timeLimit(.minutes(2)))
+@Suite("The desktop composer with the bundled agent", .timeLimit(.minutes(3)))
 struct DesktopComposerTests {
   @Test func attachmentAndDraftAcrossLaunches() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -86,7 +86,8 @@ struct DesktopComposerTests {
 
   private func wait(_ condition: () async -> Bool) async throws {
     let clock = ContinuousClock()
-    let deadline = clock.now + .seconds(25)
+    // The bundled agent is a PowerShell script on Windows, slow to start on a busy machine.
+    let deadline = clock.now + .seconds(60)
     while !(await condition()) {
       try #require(clock.now < deadline)
       try await Task.sleep(for: .milliseconds(50))

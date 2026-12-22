@@ -105,9 +105,21 @@ public final class AgentSwitchModel {
 
   /// The text in the editor. Regenerated when the target changes, until the user edits it.
   public var summaryText: String = "" {
-    didSet { isSummaryEdited = summaryText != generatedSummary?.text }
+    // WinUI's field gives its lines back ending in "\r".
+    didSet {
+      isSummaryEdited =
+        PromptText.normalizingLineBreaks(summaryText)
+        != generatedSummary.map { PromptText.normalizingLineBreaks($0.text) }
+    }
   }
   public private(set) var isSummaryEdited = false
+  /// The generated text itself while it is not edited, whatever the field made of its lines.
+  var summaryToSend: String {
+    guard !isSummaryEdited, let generatedSummary else {
+      return PromptText.normalizingLineBreaks(summaryText)
+    }
+    return generatedSummary.text
+  }
   public private(set) var generatedSummary: SessionContextBrief?
   /// Said when the session's notes did not fit in the generated summary.
   public private(set) var leftOutNotes: String?
@@ -418,7 +430,8 @@ public final class AgentSwitchModel {
     // Another agent may be picked while this one's models load: its list is not this one's.
     let providerID = providerID
     let loaded: [AgentModel]
-    if let listed = catalogues[providerID] ?? (providerID == current.providerID ? currentModels : nil),
+    if let listed = catalogues[providerID]
+      ?? (providerID == current.providerID ? currentModels : nil),
       !listed.isEmpty
     {
       // Read with the list a moment ago.

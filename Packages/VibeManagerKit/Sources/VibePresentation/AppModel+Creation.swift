@@ -102,7 +102,7 @@ extension AppModel {
 
   /// A draft's row clicked: that draft becomes the current one, and the one it replaces is put
   /// aside — or dropped, if nothing was changed in it.
-  public func showNewSessionDraft(_ draft: NewSessionModel) {
+  public func showNewSessionDraft(_ draft: NewSessionModel, takingKeyboard: Bool = true) {
     if draft !== newSessionModel {
       setAsideDrafts.removeAll { $0 === draft }
       if let current = newSessionModel, !current.isPristine || current.isSubmitting {
@@ -110,16 +110,18 @@ extension AppModel {
       }
       newSessionModel = draft
     }
-    showNewSessionDraft()
+    showNewSessionDraft(takingKeyboard: takingKeyboard)
   }
 
   /// Brings the draft on screen, the keyboard in its composer.
-  public func showNewSessionDraft() {
+  /// `takingKeyboard`: the caret goes to its prompt. Not when an arrow key reached its line in the
+  /// sidebar of Windows and Linux: Enter, then, would send it.
+  public func showNewSessionDraft(takingKeyboard: Bool = true) {
     guard newSessionModel != nil else { return }
     // The popover would only be hidden under the draft, and come back by itself after it (#578).
     widgetPopoversDismissed()
     isPresentingNewSession = true
-    newSessionFocusRequest += 1
+    if takingKeyboard { newSessionFocusRequest += 1 }
     onboarding.send(.draftOpened)
   }
 

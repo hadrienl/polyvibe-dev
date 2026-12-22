@@ -80,8 +80,8 @@ struct DesktopSettingsTests {
       .flatMap(\.pages)
     #expect(
       pages == [
-        .general, .conversation, .sessionAppearance, .templates, .coordination, .worktrees,
-        .dictation, .privacy,
+        .general, .conversation, .sessionAppearance, .requests, .templates, .coordination,
+        .worktrees, .dictation, .privacy,
       ])
     for page in pages {
       #expect(

@@ -3,6 +3,7 @@
   import Synchronization
   import VibeApplication
   import VibeTerminal
+  import VibeTerminalReading
   import VibeTerminalScreen
 
   /// A shell in the proof window's Terminal panel (#503): the session that runs it, and the
@@ -13,7 +14,7 @@
   /// per turn of the main loop at the lowest priority, below drawing: a flood of output is drawn
   /// as it goes, and the window keeps answering.
   @MainActor
-  final class TerminalPanelModel {
+  final class TerminalPanelModel: TerminalViewSource {
     static let sliceSize = 64 * 1024
     /// How long one turn of the main loop reads output before it draws and handles events again.
     static let turnBudget = Duration.milliseconds(8)

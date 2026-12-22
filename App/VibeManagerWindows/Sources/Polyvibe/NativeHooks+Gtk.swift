@@ -1,4 +1,5 @@
 #if os(Linux)
+  import CConversationText
   import CGtk
   import Foundation
   import Glibc
@@ -21,9 +22,10 @@
       gtk_window_set_titlebar(windowPointer(window), header)
     }
 
-    /// Nothing to keep: GTK's main loop is the process's.
+    /// GTK's main loop is the process's: nothing to keep, but it is told to serve the main actor
+    /// at once, which GtkBackend does every 50 ms.
     static func prepare(window _: NativeWindow) {
-      // GLib's default main context needs no handle.
+      polyvibe_main_queue_serve()
     }
 
     /// Calls `handler` each time the window's frame clock has painted a frame (`after-paint`),

@@ -15,8 +15,9 @@
   enum SystemActions {
     static var hooks: DesktopHooks {
       DesktopHooks(
-        reveal: { NativeHooks.reveal(path: $0.path) }, openURL: { _ = open($0) }, copy: copy,
-        beep: beep, notify: { SystemNotification.post(title: $0, text: $1) })
+        reveal: { NativeHooks.reveal(path: $0.path) }, openURL: { _ = open($0) },
+        launchAddress: { _ = launch($0) }, copy: copy, beep: beep,
+        notify: { SystemNotification.post(title: $0, text: $1) })
     }
 
     /// Hands a page or a mail address to the system, as `ExternalOpening` allows it.
@@ -31,10 +32,16 @@
     private static func open(_ url: URL) -> Bool {
       // An address of the web or of a mailbox, whoever asks.
       guard ExternalOpening.plan(for: url) != nil else { return false }
+      return launch(url)
+    }
+
+    /// Hands an address to the system whatever its scheme: `open` checked it, or the user allowed
+    /// it in the web view's question, which names it (#506).
+    private static func launch(_ url: URL) -> Bool {
       #if os(Windows)
         return "open".withCString(encodedAs: UTF16.self) { verb in
           url.absoluteString.withCString(encodedAs: UTF16.self) { address in
-            // Opens outside: a web or mail address, checked by `ExternalOpening.plan`.
+            // Opens outside: an address checked by `ExternalOpening.plan` or allowed by the user.
             let result = ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
             // Above 32: started.
             return Int(bitPattern: result) > 32
@@ -45,7 +52,7 @@
         // browser already open comes forward instead of opening behind the window.
         let context = gdk_display_get_default().flatMap { gdk_display_get_app_launch_context($0) }
         defer { if let context { g_object_unref(UnsafeMutableRawPointer(context)) } }
-        // Opens outside: a web or mail address, checked by `ExternalOpening.plan`.
+        // Opens outside: an address checked by `ExternalOpening.plan` or allowed by the user.
         return g_app_info_launch_default_for_uri(
           url.absoluteString, context.map { UnsafeMutablePointer<GAppLaunchContext>($0) }, nil) != 0
       #endif

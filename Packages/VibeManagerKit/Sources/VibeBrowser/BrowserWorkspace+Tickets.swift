@@ -1,7 +1,6 @@
 import Foundation
 import VibeApplication
 import VibeDomain
-import WebKit
 
 /// A ticket of a session, as the tab it is read in is remembered.
 struct TicketTabKey: Hashable {
@@ -53,7 +52,7 @@ extension BrowserWorkspace: TicketPageReading {
     -> TicketPageOutcome
   {
     guard let url = ticket.url else { return .abandoned }
-    let tab = BrowserTabModel(url: url, openedBy: .user, configuration: configuration)
+    let tab = BrowserTabModel(url: url, openedBy: .user, engine: engine)
     defer { tab.discard() }
     return await readTicketPage(
       tab, ticket: ticket, resolvers: resolvers, waitsForSignIn: false, isStillThere: { true },
@@ -66,7 +65,7 @@ extension BrowserWorkspace: TicketPageReading {
     guard let tab = ticketTab(for: ticket, resolvers: resolvers, in: session, opening: true)
     else { return }
     browser(for: session).activate(tab.id)
-    tab.ensureWebView()
+    tab.ensurePage()
     touch(tab)
     setVisible(true, for: session)
   }
@@ -138,7 +137,7 @@ extension BrowserWorkspace: TicketPageReading {
     var titleDeadline: ContinuousClock.Instant?
     var candidate: (title: String, raw: String, since: ContinuousClock.Instant)?
     var waiting = Waiting.no
-    tab.ensureWebView()
+    tab.ensurePage()
     defer { signInWaits[tab.id] = nil }
 
     func wait(_ state: Waiting, host: String, status: Int) {
@@ -154,7 +153,7 @@ extension BrowserWorkspace: TicketPageReading {
       try? await Task.sleep(for: Self.ticketPollInterval)
       guard !Task.isCancelled, isStillThere(), tab.isLoaded else { return .abandoned }
       let now = clock.now
-      if tab.isLoading || tab.webView?.isLoading == true {
+      if tab.isLoading || tab.page?.isLoadingPage == true {
         if waiting == .no, now > loadDeadline { return .failed(.timedOut) }
         continue
       }
@@ -165,7 +164,7 @@ extension BrowserWorkspace: TicketPageReading {
       }
       // Where the document is now: a single-page application moves without a navigation, so the
       // address of the last one committed is not enough.
-      guard let current = tab.webView?.url ?? tab.committedURL else {
+      guard let current = tab.page?.address ?? tab.committedURL else {
         if waiting == .no, now > loadDeadline { return .failed(.timedOut) }
         continue
       }

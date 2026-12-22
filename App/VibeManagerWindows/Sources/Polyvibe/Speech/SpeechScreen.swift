@@ -2,6 +2,7 @@
   import Foundation
   import VibeApplication
   import VibeDesktopComposition
+  import VibeDomain
   import VibePresentation
 
   #if os(Windows)
@@ -30,8 +31,11 @@
         min(Int(((model.dictation?.level ?? 0) * 33).rounded(.up)), 10)
       }
       presentation.insert = { [field] text, conversation in
+        // The last letters typed first: WinUI tells them after a moment, its lines ended its own way.
+        Shell.shared.conversation.composer.hearTyped()
         guard Shell.shared.conversation.reader.model === conversation,
-          field.shownText == conversation.draft, field.insert(text)
+          PromptText.normalizingLineBreaks(field.shownText)
+            == PromptText.normalizingLineBreaks(conversation.draft), field.insert(text)
         else { return SpeechPresentation.append(text, to: conversation) }
         // Now, rather than when the field says it changed: drawn in between, it would be given the
         // draft from before.
