@@ -186,7 +186,7 @@
 
       func quiet() async -> DesktopQuiet {
         guard isStarted else { return .unknown }
-        switch polyvibe_toasts_quiet() {
+        return switch polyvibe_toasts_quiet() {
         case 0: .audible
         case 1: .quiet
         default: .unknown
