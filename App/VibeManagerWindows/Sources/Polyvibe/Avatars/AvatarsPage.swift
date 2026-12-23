@@ -13,10 +13,10 @@
     static let rowPoints = 44
     static let facePoints = 120
     static let tilePoints = 56
-    static let tileWidth = 76
+    static let tileWidth = 76.0
     /// The two sides: together, what the settings window has room for at its first size.
-    static let listWidth = 236
-    static let previewWidth = 412
+    static let listWidth = 236.0
+    static let previewWidth = 412.0
 
     private let screen: AvatarsScreen
     @SwiftCrossUI.State private var form: ModelMirror<Form>
@@ -31,10 +31,16 @@
     /// GTK, content wider than the window makes SwiftCrossUI and GTK resize it in turn without end,
     /// down to its title bar.
     var body: some SwiftCrossUI.View {
-      ScrollView(.horizontal) { content }
-        .onAppear { screen.appear() }
-        .onDisappear { screen.disappear() }
-        .onChange(of: form.value.question?.id) { ask() }
+      ScrollView(.horizontal) {
+        #if os(Linux)
+          content.inspect(.onCreate) { NativeHooks.scrollsPageVertically(from: $0) }
+        #else
+          content
+        #endif
+      }
+      .onAppear { screen.appear() }
+      .onDisappear { screen.disappear() }
+      .onChange(of: form.value.question?.id) { ask() }
     }
 
     private var content: some SwiftCrossUI.View {
@@ -201,7 +207,7 @@
 
     private static let columns = 5
     /// Beside the picture.
-    private static let titleWidth = AvatarsPage.previewWidth - AvatarsPage.facePoints - 12
+    private static let titleWidth = AvatarsPage.previewWidth - Double(AvatarsPage.facePoints) - 12
 
     private var expressions: some SwiftCrossUI.View {
       VStack(alignment: .leading, spacing: 8) {

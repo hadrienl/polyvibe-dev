@@ -2612,9 +2612,9 @@ pictures are read and drawn by each system.
   `AvatarPagePresentation` turns the library into an `AvatarPageForm` of lines and buttons, compared
   to know what to draw again; `AvatarLibraryPresentation` holds the decisions shared with the Mac.
 - **Two traps of SwiftCrossUI** met by the page. Content wider than the window makes it and GTK
-  resize the window in turn without end: the page scrolls sideways, and so asks for no width. A
-  representable keeps the value it was made with: a picture goes through `AvatarSlot`, an object
-  that stays the same.
+  resize the window in turn without end: the page scrolls sideways, and so asks for no width; its
+  wheel is handed to the page below, which GTK would not do. A representable keeps the value it was
+  made with: a picture goes through `AvatarSlot`, an object that stays the same.
 - **Different from the Mac:** the actions are buttons rather than a ••• menu; an archive is chosen
   in the file dialog, not dropped on the page.
 - **Proof:** `CreationProof` checks that the avatar moves in the panel and folds it;
