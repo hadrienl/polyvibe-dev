@@ -33,12 +33,21 @@
         }
       }
     #else
-      /// In the window, without a size: UI Automation takes a notification from an element only.
-      fileprivate static let element = AnnouncerElement()
+      /// In the window, without a size: UI Automation takes a notification from an element only. An
+      /// empty text, whose automation peer is XAML's own: a peer of the application's knows nothing
+      /// of its neighbours, and a client's walk of the window ended on it.
+      fileprivate static let element: WinUI.TextBlock = {
+        let block = WinUI.TextBlock()
+        block.width = 0
+        block.height = 0
+        WinUI.AutomationProperties.setAccessibilityView(block, .raw)
+        return block
+      }()
 
       static func install(on _: NativeWindow) {
         Announcer.speak = { text, priority in
-          guard let peer = element.announcingPeer() else { return }
+          // swift-winui projects no `FrameworkElementAutomationPeer` to ask for the element's peer.
+          guard let peer = try? element.onCreateAutomationPeer() else { return }
           try? peer.raiseNotificationEvent(
             .other, priority == .high ? .importantMostRecent : .all, text, "PolyvibeAnnouncement")
         }
@@ -47,47 +56,14 @@
   }
 
   #if os(Windows)
-    /// swift-winui projects no `FrameworkElementAutomationPeer` to ask for an element's peer: this
-    /// one is the application's own, as the terminal's is (#744).
-    private final class AnnouncerElement: WinUI.ContentControl {
-      private var peer: WinUI.AutomationPeer?
-
-      override init() {
-        super.init()
-        isTabStop = false
-        width = 0
-        height = 0
-      }
-
-      override func onCreateAutomationPeer() throws -> WinUI.AutomationPeer! { announcingPeer() }
-
-      func announcingPeer() -> WinUI.AutomationPeer? {
-        if let peer { return peer }
-        let made = AnnouncerPeer()
-        peer = made
-        return made
-      }
-    }
-
-    /// Of the raw view only: nothing for Narrator to stop on.
-    private final class AnnouncerPeer: WinUI.AutomationPeer {
-      override func getAutomationControlTypeCore() throws -> WinUI.AutomationControlType { .text }
-      override func getClassNameCore() throws -> String { "PolyvibeAnnouncer" }
-      override func getNameCore() throws -> String { "" }
-      override func isContentElementCore() throws -> Bool { false }
-      override func isControlElementCore() throws -> Bool { false }
-      override func isKeyboardFocusableCore() throws -> Bool { false }
-      override func isEnabledCore() throws -> Bool { true }
-    }
-
     /// Where the element that announces is, in the window's views.
     struct AnnouncerView: WinUIElementRepresentable {
-      func makeWinUIElement(context _: Context) -> WinUI.ContentControl { SystemAnnouncer.element }
-      func updateWinUIElement(_: WinUI.ContentControl, context _: Context) {
+      func makeWinUIElement(context _: Context) -> WinUI.TextBlock { SystemAnnouncer.element }
+      func updateWinUIElement(_: WinUI.TextBlock, context _: Context) {
         // It shows nothing.
       }
       func sizeThatFits(
-        _: ProposedViewSize, winUIElement _: WinUI.ContentControl, context _: Context
+        _: ProposedViewSize, winUIElement _: WinUI.TextBlock, context _: Context
       ) -> ViewSize { ViewSize(0, 0) }
     }
   #endif

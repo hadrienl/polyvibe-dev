@@ -66,6 +66,9 @@ def walk(window=None):
         if window is not None and path == "/application" and element["name"] != window:
             continue
         elements.append(element)
+        # The title bar's own buttons are GTK's: named by it, and left out of Tab's way.
+        if any(c is not None and c.get_name() == "Minimize" for c in children):
+            continue
         stack += [(c, path + "/" + element["role"]) for c in reversed(children) if c is not None]
     return elements
 
@@ -163,6 +166,8 @@ def main():
     expect("it can be created", lambda r: r["prompt"] == "Reader" and r["canCreate"])
     take("draft")
     key("ctrl+shift+n")
+    # The report is written four times a second: it may still tell of Tab's last stops.
+    time.sleep(0.7)
     expect("the prompt has the keyboard again", lambda r: r["promptFocused"])
     key("Return")
     expect(

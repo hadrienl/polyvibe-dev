@@ -122,6 +122,15 @@
     }
 
     static func setLabel(_ label: String, of widget: WidgetPointer) {
+      // GTK names a button after the text drawn in it, and that comes before the label given.
+      gtk_accessible_reset_relation(OpaquePointer(widget), GTK_ACCESSIBLE_RELATION_LABELLED_BY)
+      // Tab goes on to the next control, as on Windows: a text that keeps it is a trap (#500).
+      if g_type_check_instance_is_a(
+        UnsafeMutableRawPointer(widget).assumingMemoryBound(to: GTypeInstance.self),
+        gtk_text_view_get_type()) != 0
+      {
+        gtk_text_view_set_accepts_tab(widget.cast(GtkTextView.self), 0)
+      }
       setText(label, GTK_ACCESSIBLE_PROPERTY_LABEL, of: widget)
     }
 

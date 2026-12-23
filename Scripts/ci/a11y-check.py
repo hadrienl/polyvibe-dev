@@ -66,6 +66,11 @@ def problems(screen):
     if not screen.get("cycled"):
         yield f"Tab does not come back after {len(stops)} stops"
     reached = {stop["id"] for stop in stops}
+    # What Tab reaches and the tree does not hold: a walk of the window stops before its end.
+    held = {element["id"] for element in screen["elements"]}
+    for stop in stops:
+        if stop["role"] in CONTROLS and stop["id"] not in held:
+            yield f"not in the tree, reached by Tab: {stop['role']} {stop['name']!r}"
     for element in screen["elements"]:
         if (
             element["role"] in CONTROLS
@@ -87,6 +92,8 @@ def main():
     for file in files:
         screen = json.loads(file.read_text(encoding="utf-8-sig"))
         found = list(dict.fromkeys(problems(screen)))
+        if not any(e["role"] in CONTROLS for e in screen["elements"]):
+            found.append("no control in the tree")
         failed += len(found)
         stops = screen.get("tabs")
         print(f"== {file.stem}: {len(screen['elements'])} elements"

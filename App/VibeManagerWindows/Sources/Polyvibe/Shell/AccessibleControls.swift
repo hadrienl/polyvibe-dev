@@ -93,12 +93,11 @@
     #else
       static func setLabel(_ label: String, ofControlIn widget: Gtk.Widget) {
         guard let control = control(in: widget.widgetPointer) else { return }
-        setLabel(label, of: control)
-        // The keyboard goes to the button inside a drop-down, which says the choice made: what it
-        // is the choice of is its description.
-        if isA(control, gtk_drop_down_get_type()), let button = gtk_widget_get_first_child(control)
-        {
-          setText(label, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, of: button)
+        if isA(control, gtk_drop_down_get_type()) {
+          // Its name is the choice made, which GTK follows; what it is the choice of describes it.
+          setText(label, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, of: control)
+        } else {
+          setLabel(label, of: control)
         }
       }
 

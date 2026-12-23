@@ -33,15 +33,19 @@ export VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_BEHAVIOUR=--hold GTK_A11Y=atspi
 export POLYVIBE_CREATION_REPORT="$data/report.json"
 if [[ -n "${A11Y_LANGUAGE:-}" ]]; then export LANGUAGE="$A11Y_LANGUAGE" LC_ALL=C.UTF-8; fi
 if [[ "${A11Y_CONTRAST:-}" == 1 ]]; then
-  # What GTK is told by GNOME's settings: its theme, and 144 dots per inch for text in place of 96.
+  # What GTK is told by GNOME's settings: its theme, and 144 dots per inch for text in place of 96,
+  # which X11 gives itself (below).
   export XDG_CONFIG_HOME="$data/config"
   mkdir -p "$XDG_CONFIG_HOME/gtk-4.0"
-  printf '[Settings]\ngtk-theme-name=HighContrast\ngtk-xft-dpi=147456\n' \
+  printf '[Settings]\ngtk-theme-name=HighContrast\n' \
     >"$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
 fi
 Xvfb "$DISPLAY" -screen 0 1500x1000x24 >"$output/xvfb.log" 2>&1 &
 pids+=($!)
 sleep 2
+if [[ "${A11Y_CONTRAST:-}" == 1 ]]; then
+  xprop -root -f RESOURCE_MANAGER 8s -set RESOURCE_MANAGER $'Xft.dpi:\t144\n'
+fi
 metacity --display="$DISPLAY" >"$output/metacity.log" 2>&1 &
 pids+=($!)
 /usr/libexec/at-spi-bus-launcher --launch-immediately >"$output/at-spi.log" 2>&1 &

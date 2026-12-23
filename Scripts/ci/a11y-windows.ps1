@@ -183,6 +183,8 @@ try {
   Expect 'it can be created' { param($r) $r.prompt -eq 'Reader' -and $r.canCreate }
   Save-Tree 'draft'
   Send '^+n'
+  # The report is written four times a second: it may still tell of Tab's last stops.
+  Start-Sleep -Milliseconds 700
   Expect 'the prompt has the keyboard again' { param($r) $r.promptFocused }
   Send '{ENTER}'
   Expect 'the session runs' { param($r) $r.selected -eq 'Reader' -and $r.listening -contains 'Reader' }
