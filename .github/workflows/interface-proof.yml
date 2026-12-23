@@ -210,6 +210,29 @@ jobs:
           -Previous "$env:RUNNER_TEMP\previous\Polyvibe-windows-x64-setup.exe"
           -Next "$env:RUNNER_TEMP\installer\Polyvibe-windows-x64-setup.exe"
           -NextVersion $env:POLYVIBE_VERSION -Output "$env:RUNNER_TEMP\proof"
+      # Two versions of the package just made, the first looking for its updates on this machine, with
+      # a key of the moment: nothing of a release's (#515).
+      - name: Update from the application
+        if: ${{ !cancelled() && env.POLYVIBE_VERSION != '' }}
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
+          $work = Join-Path $env:RUNNER_TEMP "update"
+          python Scripts/sign-desktop-update.py keys "$work\key"
+          if ($LASTEXITCODE -ne 0) { throw "No key" }
+          $env:POLYVIBE_UPDATE_PUBLIC_KEY = Get-Content -Raw "$work\key\public-key.txt"
+          $env:POLYVIBE_UPDATE_FEED = "http://127.0.0.1:8765/appcast-windows.xml"
+          . Scripts/windows/tools.ps1
+          Set-PolyvibeVersion -Package $package -Version "0.9.0" -Build 1
+          Scripts/windows/installer.ps1 -Package $package -Output "$work\previous" -Compression none -InstallerOnly
+          Set-PolyvibeVersion -Package $package -Version "99.0.0" -Build 2.1
+          Scripts/windows/installer.ps1 -Package $package -Output "$work\next" -Compression none -InstallerOnly
+          $env:DESKTOP_UPDATE_ED_PRIVATE_KEY = Get-Content -Raw "$work\key\private-key.txt"
+          python Scripts/sign-desktop-update.py sign windows-x64 "$work\next\Polyvibe-windows-x64-setup.exe" 99.0.0 2.1 "$work\item"
+          if ($LASTEXITCODE -ne 0) { throw "Not signed" }
+          Remove-Item Env:DESKTOP_UPDATE_ED_PRIVATE_KEY
+          Scripts/ci/update-windows.ps1 -Previous "$work\previous\Polyvibe-windows-x64-setup.exe" `
+            -Next "$work\next\Polyvibe-windows-x64-setup.exe" -NextVersion 99.0.0 `
+            -Item "$work\item\Polyvibe-99.0.0-windows-x64.update.json" -Port 8765 -Output "$env:RUNNER_TEMP\proof\update"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -410,6 +433,11 @@ jobs:
         run: >
           Scripts/ci/appimage-linux.sh "$RUNNER_TEMP/appimage/Polyvibe-linux-x86_64.AppImage"
           "$RUNNER_TEMP/next/Polyvibe.AppImage" 99.0.0 "$RUNNER_TEMP/proof/appimage"
+      # Two versions of the package, the first looking for its updates on this machine, with a key of
+      # the moment: nothing of a release's (#515).
+      - name: Update from the application
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/update-linux.sh "$RUNNER_TEMP/Polyvibe-linux-x86_64" "$RUNNER_TEMP/proof/update"
       - name: Application window, from the AppImage
         if: ${{ !cancelled() }}
         run: >

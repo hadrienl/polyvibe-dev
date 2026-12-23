@@ -48,11 +48,12 @@ public struct WinSparkleInstaller: Equatable, Sendable {
   /// - Parameters:
   ///   - product: its product version, `1.2.0-rc.1+host.1`: the version, then the core of the
   ///     terminal host's protocol, as `Scripts/windows/installer.ps1` writes them.
-  ///   - comments: the build, `140.1`: Windows' own four numbers have no room for a final version's.
-  public init?(product: String, comments: String) {
+  ///   - file: the text of its file version, the build, `140.1`: Windows' own four numbers have no
+  ///     room for a final version's.
+  public init?(product: String, file: String) {
     let parts = product.trimmingCharacters(in: .whitespaces).split(separator: "+", maxSplits: 1)
     guard let version = parts.first,
-      let build = UpdateBuild(comments.trimmingCharacters(in: .whitespaces))
+      let build = UpdateBuild(file.trimmingCharacters(in: .whitespaces))
     else { return nil }
     self.version = String(version)
     self.build = build
@@ -214,7 +215,7 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
     guard let ready else { return }
     // Silent: the user has answered already. The installer waits for this process to end, and opens
     // Polyvibe again if asked, the version before when it fails (installer.iss).
-    let arguments = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE"]
+    let arguments = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG", "/UPDATE"]
     if !engine.run(
       installer: ready.path, arguments: arguments + (relaunching ? ["/RELAUNCH"] : []))
     {

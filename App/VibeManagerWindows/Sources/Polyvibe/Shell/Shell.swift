@@ -87,7 +87,7 @@
     private var started = false
     private var isClosing = false
     /// The updates (#515), once the window can ask.
-    private var updates: UpdateRelauncher?
+    private(set) var updates: UpdateRelauncher?
 
     private init() {
       ExternalOpening.opener = SystemActions.Opener()

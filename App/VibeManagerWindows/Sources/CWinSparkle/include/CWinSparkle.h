@@ -30,7 +30,7 @@ int64_t polyvibe_sparkle_last_check(void);
 /// Looks now, in a window that says what it found.
 void polyvibe_sparkle_check(void);
 
-/// Copies the text `name` — "ProductVersion", "Comments" — of the version resource of the program at
+/// Copies the text `name` — "ProductVersion", "FileVersion" — of the version resource of the program at
 /// `path` into `text`, of `capacity` characters, ended by a zero; 0 when there is none.
 int polyvibe_program_text(const uint16_t *path, const uint16_t *name, uint16_t *text, int capacity);
 /// Starts the program at `path` with its command line, which outlives this process; 0 on failure.

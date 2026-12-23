@@ -34,14 +34,18 @@ menus, les réglages, les icônes et les thèmes, les avatars, les
 notifications et leurs sons, la dictée et la lecture à voix haute. Un agent peut
 aussi piloter la vue web, et Polyvibe demande avant qu'il agisse sur un autre site.
 
-Pas encore là : le compagnon iPhone et les mises à jour automatiques.
+Pas encore là : le compagnon iPhone.
 
 
 Changer de version, supprimer
 -----------------------------
 
-Fermez Polyvibe, arrêtez les agents laissés en arrière-plan, puis remplacez ou
-supprimez le dossier.
+Polyvibe cherche ses nouvelles versions (menu Aide, et Réglages > Mises à jour)
+et installe celle que vous acceptez avec son installeur : il passe alors dans le
+menu Démarrer, et ce dossier ne sert plus.
+
+Pour changer de version à la main, ou le supprimer : fermez Polyvibe, arrêtez
+les agents laissés en arrière-plan, puis remplacez ou supprimez le dossier.
 
 Vos données n'y sont pas : elles sont dans
 %LOCALAPPDATA%\com.hadrienl.VibeManager et restent en place. Pour essayer sans

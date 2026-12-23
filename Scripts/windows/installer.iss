@@ -1,10 +1,14 @@
 ﻿; Polyvibe's Windows installer (#513): for the current user, without administrator rights. Compiled by
-; installer.ps1, which gives Source, WebView2Setup, Version, FileVersion and Compression.
+; installer.ps1, which gives Source, WebView2Setup, Version, FileVersion, Build, HostProtocol and
+; Compression.
 ;
 ; - Installing over a version replaces the program and never touches the user's data, which is not in
 ;   its folder (%LOCALAPPDATA%\com.hadrienl.VibeManager). Polyvibe's window must be closed first. The
 ;   agents left running are not stopped: their terminal host runs from Polyvibe.exe, which is renamed
 ;   rather than written over, and the new version takes them back (ExecutablePeerVerifier).
+; - Polyvibe runs it for an update (#515), as the last thing it does: /VERYSILENT /UPDATE, which waits
+;   for that window to be gone, and /RELAUNCH, which opens Polyvibe again, the version before if the
+;   installation failed.
 ; - Uninstalling removes the program and keeps the data. Agents still running are stopped, once the
 ;   user has agreed.
 
@@ -18,7 +22,9 @@ AppVerName=Polyvibe {#Version}
 AppPublisher=Hadrien Lanneau
 AppPublisherURL=https://github.com/hadrienl/polyvibe
 VersionInfoVersion={#FileVersion}
-VersionInfoProductTextVersion={#Version}
+; Read by the version before (WinSparkleInstaller).
+VersionInfoTextVersion={#Build}
+VersionInfoProductTextVersion={#Version}+host.{#HostProtocol}
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\Polyvibe
 ; The program stays at one path: the agents' hooks and tools name it.
@@ -129,6 +135,41 @@ var
   SetAsideFiles: TStringList;
   IsInstalled: Boolean;
 
+function HasParameter(const Name: String): Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  for Index := 1 to ParamCount do
+    if CompareText(ParamStr(Index), Name) = 0 then Result := True;
+end;
+
+// Before Inno Setup looks at the mutex itself, and gives up: Polyvibe started this and is ending. A
+// minute at most.
+function InitializeSetup: Boolean;
+var
+  Attempt: Integer;
+begin
+  Result := True;
+  if HasParameter('/UPDATE') then
+    for Attempt := 1 to 240 do
+    begin
+      if not CheckForMutexes('{#Mutex}') then Break;
+      Sleep(250);
+    end;
+end;
+
+// Polyvibe where it is installed: {app} is not known when the installation did not begin.
+procedure Relaunch;
+var
+  Folder: String;
+  Code: Integer;
+begin
+  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{0E80CD9A-6703-46CE-83D5-B6986CCA3603}_is1', 'InstallLocation', Folder) then Exit;
+  if not Exec(AddBackslash(Folder) + 'Polyvibe.exe', '', Folder, SW_SHOWNORMAL, ewNoWait, Code) then
+    Log('Not opened again: ' + SysErrorMessage(Code));
+end;
+
 // WebView2's own place in the registry, per machine then per user.
 function IsWebView2Missing: Boolean;
 var
@@ -210,8 +251,7 @@ begin
   end;
 end;
 
-// Cancelled or failed: Inno Setup has taken its files back, and the renamed ones their names.
-procedure DeinitializeSetup;
+procedure RestoreAside;
 var
   Index, Middle: Integer;
   Line, Path: String;
@@ -224,6 +264,13 @@ begin
     Path := Copy(Line, 1, Middle - 1);
     if not FileExists(Path) then RenameFile(Copy(Line, Middle + 1, Length(Line)), Path);
   end;
+end;
+
+// Cancelled or failed: Inno Setup has taken its files back, and the renamed ones their names.
+procedure DeinitializeSetup;
+begin
+  RestoreAside;
+  if HasParameter('/RELAUNCH') then Relaunch;
 end;
 
 // The processes that run from the program's folder, whatever their file is called now: their number,

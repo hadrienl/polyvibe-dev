@@ -58,9 +58,9 @@
 
     func installer(at path: String) -> WinSparkleInstaller? {
       guard let product = Self.text("ProductVersion", of: path),
-        let comments = Self.text("Comments", of: path)
+        let file = Self.text("FileVersion", of: path)
       else { return nil }
-      return WinSparkleInstaller(product: product, comments: comments)
+      return WinSparkleInstaller(product: product, file: file)
     }
 
     func run(installer path: String, arguments: [String]) -> Bool {
