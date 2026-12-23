@@ -21,7 +21,6 @@ if item:
       <title>Polyvibe {item['version']}</title>
       <sparkle:version>{item['build']}</sparkle:version>
       <sparkle:shortVersionString>{item['version']}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>10.0.17763</sparkle:minimumSystemVersion>
       <description><![CDATA[<p>What is new.</p>]]></description>
       <enclosure url="{archive}" length="{item['length']}" type="application/octet-stream" sparkle:os="windows-x64" sparkle:edSignature="{item['edSignature']}"/>
     </item>"""

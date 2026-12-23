@@ -52,7 +52,7 @@ function Set-Feed([string] $Archives, [string] $Of) {
 }
 Set-Feed $address
 $server = Start-Process $python -PassThru -NoNewWindow -RedirectStandardOutput "$Output\server.out.log" -RedirectStandardError "$Output\server.log" `
-  -WorkingDirectory $served -ArgumentList "`"$(Join-Path $PSScriptRoot 'update-server.py')`"", $Port
+  -ArgumentList '-m', 'http.server', $Port, '--bind', '127.0.0.1', '--directory', "`"$served`""
 
 $reportPath = Join-Path $Output 'report.json'
 Remove-Item $reportPath, "$reportPath.command" -ErrorAction SilentlyContinue
@@ -70,6 +70,7 @@ function Stop-Proof([string] $What) {
   Save-Screen 'failed'
   Get-Content $reportPath -Raw -ErrorAction SilentlyContinue | Write-Host
   Get-Content "$Output\server.log" -Tail 20 -ErrorAction SilentlyContinue | Write-Host
+  Get-Content "$served\appcast-windows.xml" -ErrorAction SilentlyContinue | Write-Host
   foreach ($window in Get-SparkleWindow) {
     $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) |
       ForEach-Object { Write-Host "  $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" }

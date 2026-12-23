@@ -2801,6 +2801,9 @@ put off is about to be installed.
   failed. Polyvibe also says when to look: WinSparkle's own timer ends at the first check without a
   network, and does not read a setting changed. The installer says its version, its build and the host's protocol in its version resource,
   which the signature covers: an older one, offered under a higher number, is refused.
+- **No `minimumSystemVersion` in the Windows feed:** `Polyvibe.exe` has no manifest naming Windows 10,
+  so Windows tells WinSparkle it runs on Windows 8 and every version would be dropped as too recent.
+  The installer checks the minimum itself (`MinVersion`).
 - **Limits of WinSparkle:** it downloads nothing unasked, so Settings has no such choice on Windows; its
   windows are in English for Hindi, which it does not have.
 - **The portable archive** updates by the installer: Polyvibe is then installed for the user, and the

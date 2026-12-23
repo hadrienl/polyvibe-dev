@@ -137,8 +137,9 @@ public enum DesktopAppcast {
         "      <link>\(page)</link>",
         "      <sparkle:version>\(entry.build.description)</sparkle:version>",
         "      <sparkle:shortVersionString>\(escaped(item.version))</sparkle:shortVersionString>",
-        // Windows 10 1809, as installer.iss has it.
-        "      <sparkle:minimumSystemVersion>10.0.17763</sparkle:minimumSystemVersion>",
+        // No minimumSystemVersion: Windows tells a program whose manifest does not name Windows 10
+        // that it runs on Windows 8, and WinSparkle would drop every version. Polyvibe only runs
+        // where that minimum is met, and the installer checks it again (installer.iss).
       ]
       if let date = entry.release.publishedAt.flatMap(AppcastWriter.date) {
         lines.append("      <pubDate>\(AppcastWriter.rfc822(date))</pubDate>")

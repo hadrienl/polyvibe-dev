@@ -55,6 +55,8 @@ struct DesktopAppcastTests {
     #expect(unstable.contains("2.0.0") && unstable.contains("2.1.0-rc.1"))
     #expect(stable.contains(#"sparkle:os="windows-x64" sparkle:edSignature="c2ln""#))
     #expect(stable.contains("Faster &amp; better") && !stable.contains("checks"))
+    // WinSparkle would drop every version: it is told that it runs on Windows 8.
+    #expect(!stable.contains("minimumSystemVersion"))
     for feed in result.files.values { #expect(!feed.contains("3.0.0")) }
     let parsed = try #require(
       JSONSerialization.jsonObject(with: Data(linux.utf8)) as? [String: [[String: Any]]])
