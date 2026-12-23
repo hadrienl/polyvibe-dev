@@ -116,6 +116,8 @@
         }
       }
 
+      func isLocked() async -> Bool { polyvibe_session_locked() }
+
       func close() {
         guard isStarted else { return }
         // A copy on a folder of its own leaves nothing of itself in the user's registry.
@@ -160,6 +162,10 @@
 
       func quiet() async -> DesktopQuiet {
         await Task.detached { polyvibe_notifications_quiet() != 0 }.value ? .quiet : .audible
+      }
+
+      func isLocked() async -> Bool {
+        await Task.detached { polyvibe_session_locked() != 0 }.value
       }
 
       func close() { polyvibe_notifications_flush() }

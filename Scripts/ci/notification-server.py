@@ -1,6 +1,7 @@
 """A desktop's notifications, for the proof of Polyvibe's (#508): KDE's service or GNOME's, on the
 session bus. Every call is written to a file, one JSON object a line; a line in `<file>.command`
-answers as the user would: `<token> <action>`, or `inhibit on|off` for KDE's Do Not Disturb.
+answers as the user would: an action's name, `inhibit on|off` for KDE's Do Not Disturb, or `lock
+on|off` for the session's lock, told as systemd does: the system bus is this one in the proof.
 
 Usage: notification-server.py kde|gnome <file>
 """
@@ -32,12 +33,16 @@ GNOME = """<node><interface name="org.gtk.Notifications">
 <method name="RemoveNotification"><arg type="s" direction="in"/><arg type="s" direction="in"/>
 </method></interface></node>"""
 
+LOGIN = """<node><interface name="org.freedesktop.login1.Session">
+<property name="LockedHint" type="b" access="read"/></interface></node>"""
+
 desktop, path = sys.argv[1:]
 is_kde = desktop == "kde"
 name = "org.freedesktop.Notifications" if is_kde else "org.gtk.Notifications"
 place = "/org/freedesktop/Notifications" if is_kde else "/org/gtk/Notifications"
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 inhibited = False
+locked = False
 shown = {}  # The answers offered, by their names: how each one is given back.
 
 
@@ -103,7 +108,7 @@ def answer(action):
 
 
 def command():
-    global inhibited
+    global inhibited, locked
     try:
         with open(path + ".command", encoding="utf-8") as file:
             words = file.read().split()
@@ -112,6 +117,8 @@ def command():
         return True
     if words[0] == "inhibit":
         inhibited = words[1] == "on"
+    elif words[0] == "lock":
+        locked = words[1] == "on"
     else:
         answer(words[0])
     write(did=" ".join(words))
@@ -126,6 +133,10 @@ def badge(_bus, _sender, _path, _interface, _signal, parameters):
 node = Gio.DBusNodeInfo.new_for_xml(KDE if is_kde else GNOME)
 bus.register_object(place, node.interfaces[0], called,
                     lambda *_: GLib.Variant("b", inhibited), None)
+bus.register_object("/org/freedesktop/login1/session/auto",
+                    Gio.DBusNodeInfo.new_for_xml(LOGIN).interfaces[0], None,
+                    lambda *_: GLib.Variant("b", locked), None)
+Gio.bus_own_name_on_connection(bus, "org.freedesktop.login1", Gio.BusNameOwnerFlags.NONE, None, None)
 bus.signal_subscribe(None, "com.canonical.Unity.LauncherEntry", "Update", None, None,
                      Gio.DBusSignalFlags.NONE, badge)
 Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE,

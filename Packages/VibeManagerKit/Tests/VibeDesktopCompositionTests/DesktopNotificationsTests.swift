@@ -14,6 +14,7 @@ final class StandInNotificationCenter: DesktopNotificationCenter {
   var playsSystemSound = false
   var allowed: Bool? = true
   var quietness = DesktopQuiet.audible
+  var locked = false
   /// How long the system takes to answer, for each question.
   var delays: [Duration] = []
   private(set) var shown: [DesktopNotification] = []
@@ -29,6 +30,7 @@ final class StandInNotificationCenter: DesktopNotificationCenter {
     if !delays.isEmpty { try? await Task.sleep(for: delays.removeFirst()) }
     return quietness
   }
+  func isLocked() async -> Bool { locked }
   func close() { isClosed = true }
 }
 
@@ -133,10 +135,30 @@ struct DesktopNotificationsTests {
     let token = try #require(window.center.shown.first).token
     window.center.answered?(token, .allow)
     #expect(window.center.withdrawn == [token])
+    await wait { window.environment.appModel.requestOutcome != nil }
     #expect(window.timesInFront == 0)
     // Answered twice: the second has nothing left to answer.
     window.center.answered?(token, .refuse)
     #expect(window.timesInFront == 0)
+    await window.close()
+  }
+
+  @Test("Nobody allows from the lock screen: the request waits, its session in front")
+  func lockScreen() async throws {
+    let window = try Window()
+    window.center.locked = true
+    let ids = ["1", "2"].map { AgentRequestID(sessionID: SessionID(), key: $0) }
+    for id in ids { window.notifier.post(Self.request(id)) }
+    await wait { window.center.shown.count == 2 }
+    let tokens = window.center.shown.map(\.token)
+    window.center.answered?(tokens[0], .allow)
+    await wait { window.timesInFront == 1 }
+    #expect(window.environment.appModel.requestOutcome == nil)
+
+    // Refusing gives the agent nothing: the Mac takes it from there too.
+    window.center.answered?(tokens[1], .refuse)
+    await wait { window.environment.appModel.requestOutcome?.answer == .deny }
+    #expect(window.timesInFront == 1)
     await window.close()
   }
 

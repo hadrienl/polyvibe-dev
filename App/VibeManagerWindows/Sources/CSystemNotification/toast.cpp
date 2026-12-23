@@ -6,6 +6,7 @@
 #include <windows.ui.notifications.h>
 #include <winstring.h>
 #include <wrl/client.h>
+#include <wtsapi32.h>
 
 #include <string>
 
@@ -259,6 +260,20 @@ int polyvibe_toasts_quiet(void) {
     return mode == ToastNotificationMode_Unrestricted ? 0 : 1;
   }
   return quiet_profile();
+}
+
+bool polyvibe_session_locked(void) {
+  LPWSTR buffer = nullptr;
+  DWORD size = 0;
+  if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+                                   WTSSessionInfoEx, &buffer, &size)) {
+    return true;
+  }
+  const auto *info = reinterpret_cast<const WTSINFOEXW *>(buffer);
+  const bool unlocked = size >= sizeof(WTSINFOEXW) && info->Level == 1 &&
+                        info->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_UNLOCK;
+  WTSFreeMemory(buffer);
+  return !unlocked;
 }
 
 void polyvibe_toasts_close(bool forgets) {

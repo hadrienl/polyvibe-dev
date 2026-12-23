@@ -170,6 +170,24 @@ int polyvibe_notifications_quiet(void) {
          application_setting("enable-sound-alerts") == 0;
 }
 
+int polyvibe_session_locked(void) {
+  GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+  if (!bus) return FALSE;
+  GVariant *reply = call(bus, "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+                         "org.freedesktop.DBus.Properties", "Get",
+                         g_variant_new("(ss)", "org.freedesktop.login1.Session", "LockedHint"),
+                         "(v)");
+  g_object_unref(bus);
+  if (!reply) return FALSE;
+  GVariant *value = NULL;
+  g_variant_get(reply, "(v)", &value);
+  const gboolean locked =
+      g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN) && g_variant_get_boolean(value);
+  g_variant_unref(value);
+  g_variant_unref(reply);
+  return locked;
+}
+
 void polyvibe_notifications_flush(void) {
   GApplication *application = g_application_get_default();
   GDBusConnection *bus = application ? g_application_get_dbus_connection(application) : NULL;

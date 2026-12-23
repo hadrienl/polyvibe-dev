@@ -59,6 +59,8 @@ public protocol DesktopNotificationCenter: AnyObject {
   /// `nil` when the system does not say.
   func isAllowed() async -> Bool?
   func quiet() async -> DesktopQuiet
+  /// Whether the user's session is locked now.
+  func isLocked() async -> Bool
   /// The application quits: what was asked reaches the system first.
   func close()
 }

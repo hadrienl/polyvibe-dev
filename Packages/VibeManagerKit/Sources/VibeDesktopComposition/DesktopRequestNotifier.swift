@@ -201,7 +201,16 @@ public final class DesktopRequestNotifier: RequestNotifying {
     switch (target, action) {
     case (.request(let id), .allow):
       center.withdraw([token])
-      Task { await model.answer(.allowOnce, to: id) }
+      Task {
+        // As on the Mac, nobody allows from the lock screen: the request waits behind it, shown.
+        // One unlocked by the click itself is unlocked by now, and allows.
+        guard await !center.isLocked() else {
+          activate()
+          model.openSession(for: id)
+          return
+        }
+        await model.answer(.allowOnce, to: id)
+      }
     case (.request(let id), .refuse):
       center.withdraw([token])
       Task { await model.answer(.deny, to: id) }

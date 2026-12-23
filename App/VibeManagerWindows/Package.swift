@@ -161,6 +161,7 @@ let package = Package(
           .linkedLibrary("advapi32"), .linkedLibrary("comctl32"), .linkedLibrary("gdi32"),
           .linkedLibrary("ole32"),
           .linkedLibrary("runtimeobject"), .linkedLibrary("shell32"), .linkedLibrary("user32"),
+          .linkedLibrary("wtsapi32"),
         ]))
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CThemeWIC")

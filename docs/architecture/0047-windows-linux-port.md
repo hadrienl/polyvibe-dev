@@ -2668,6 +2668,11 @@ said, when, and what an answer does are common, and tested without a system.
   (`SettingsRow.buttonLines`): a page wider than its window at its narrowest very probably makes
   SwiftCrossUI and GTK lay each other out without end (#510). No width is imposed on the window; a
   test checks the texts of one line in the 17 languages, and the Linux proof opens both pages.
+- **"Allow" from the lock screen** is refused, as on the Mac: the application asks whether the
+  session is locked when the answer arrives (`WTSSessionInfoEx` on Windows, systemd's `LockedHint`
+  on Linux, which GNOME and KDE set), and opens the session instead; the request waits. No document
+  of Microsoft's says whether a toast's button works there. GNOME draws none on its lock screen.
+  "Refuse" is taken, as on the Mac.
 - **Lock screen.** Windows may show a toast's text there, and has no way for an application to hide
   it alone; the content is the kind of request unless the user chooses more.
 - **Proofs.** `notifications-linux.sh` answers as KDE's service then GNOME's (`notification-server.py`)
@@ -2678,4 +2683,4 @@ said, when, and what an answer does are common, and tested without a system.
 - **To verify on a real machine:** a click in Windows' notification center, and one under a real
   GNOME and a real KDE; Do Not Disturb on Windows 10 and on both desktops; the sounds heard; the
   taskbar's number at several scales, and after Explorer starts again; the lock screen: what is
-  shown there, and whether "Allow" can be pressed without unlocking, which the Mac refuses.
+  shown there, and that "Allow" does not answer from it.

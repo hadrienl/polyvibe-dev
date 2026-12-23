@@ -42,6 +42,8 @@ trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
 export DISPLAY=:96 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
 export VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_BEHAVIOUR=--hold
 export POLYVIBE_CREATION_REPORT="$output/report.json"
+# systemd's place is held by notification-server.py, which says when the session is locked.
+export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
 export GSETTINGS_BACKEND=keyfile XDG_CONFIG_HOME="$data/config" XDG_RUNTIME_DIR="$data/run"
 mkdir -p "$XDG_CONFIG_HOME"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -278,6 +280,12 @@ sleep 1
 ask "askfor Background"
 if [[ "$desktop" == kde ]]; then written='&lt;notes.txt; rm -rf project &gt;log'; else written='<notes.txt; rm -rf project >log'; fi
 expect "a command is shown as it is written" "len(shown) == 4 and '$written' in shown[3]['body']"
+
+answer "lock on"
+expect "the session is locked" "c[-1].get('did') == 'lock on'"
+answer allow
+expect "Allow does not answer from the lock screen: the session is opened, its request waits" \
+  "r['active'] and r['selected'] == 'Background' and r['cards'] == ['Background']"
 
 kill "$app"
 wait "$app" || true

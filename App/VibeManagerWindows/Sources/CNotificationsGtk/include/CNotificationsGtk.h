@@ -23,6 +23,9 @@ int polyvibe_notifications_allowed(void);
 /// — within two seconds: not to be called on GTK's thread. GNOME's own switch of the application's
 /// sounds counts too.
 int polyvibe_notifications_quiet(void);
+/// Whether the user's session is locked, as GNOME and KDE tell systemd; 0 where nobody says. Not to
+/// be called on GTK's thread: it waits for an answer.
+int polyvibe_session_locked(void);
 /// Waits for the desktop to have been sent what was asked.
 void polyvibe_notifications_flush(void);
 /// Ubuntu's dock, KDE's taskbar and others show the number; GNOME alone shows none.

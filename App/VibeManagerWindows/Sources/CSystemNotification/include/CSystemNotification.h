@@ -29,6 +29,8 @@ int polyvibe_toasts_allowed(void);
 /// 1 while Do Not Disturb, or Windows 10's Focus Assist, keeps the toasts quiet, 0 while it does
 /// not, -1 when Windows does not say.
 int polyvibe_toasts_quiet(void);
+/// Whether the user's session is locked; true too when Windows does not say.
+bool polyvibe_session_locked(void);
 /// Takes away every toast, and with `forgets` the registration itself.
 void polyvibe_toasts_close(bool forgets);
 
