@@ -480,13 +480,13 @@ struct UpdatesTests {
 
     var offered: [UpdateCandidate] = []
     updater.relaunchGate = { candidate, _ in offered.append(candidate) }
-    engine.installer = WinSparkleInstaller(product: "0.9.0+host.1", file: "9")
+    engine.installer = WinSparkleInstaller(product: "0.9.0", file: "9+host.1")
     updater.received(.installer(path: copy.image.path))
     while asked.isEmpty { await Task.yield() }
     #expect(asked == ["update-refused"])
     #expect(offered.isEmpty)
 
-    engine.installer = WinSparkleInstaller(product: "1.1.0+host.2", file: "10.1")
+    engine.installer = WinSparkleInstaller(product: "1.1.0", file: "10.1+host.2")
     updater.received(.installer(path: copy.image.path))
     #expect(offered == [UpdateCandidate(version: "1.1.0", hostProtocol: 2)])
     #expect(await updater.prepareInstallation())
@@ -508,14 +508,14 @@ struct UpdatesTests {
 
     // From the portable archive, the next version could not reach the host.
     engine.isInstalled = false
-    engine.installer = WinSparkleInstaller(product: "1.1.0+host.1", file: "10.1")
+    engine.installer = WinSparkleInstaller(product: "1.1.0", file: "10.1+host.1")
     updater.received(.installer(path: copy.image.path))
     #expect(offered.last?.hostProtocol == 0)
   }
 
   @Test("An installer says its version, its build and its host's protocol")
   func installerVersion() {
-    let whole = WinSparkleInstaller(product: "1.2.0-rc.1+host.3 ", file: "140.1")
+    let whole = WinSparkleInstaller(product: "1.2.0-rc.1 ", file: "140.1+host.3 ")
     #expect(whole?.version == "1.2.0-rc.1")
     #expect(whole?.hostProtocol == 3)
     #expect(whole?.build == UpdateBuild("140.1"))

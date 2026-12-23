@@ -42,16 +42,16 @@ public struct WinSparkleInstaller: Equatable, Sendable {
   public var hostProtocol: Int?
 
   /// - Parameters:
-  ///   - product: its product version, `1.2.0-rc.1+host.1`: the version, then the core of the
-  ///     terminal host's protocol, as `Scripts/windows/installer.ps1` writes them.
-  ///   - file: the text of its file version, the build, `140.1`: Windows' own four numbers have no
-  ///     room for a final version's.
+  ///   - product: its product version, `1.2.0-rc.1`, which is Polyvibe.exe's.
+  ///   - file: the text of its file version, `140.1+host.1`: the build, for which Windows' own four
+  ///     numbers have no room, then the core of the terminal host's protocol, as
+  ///     `Scripts/windows/installer.ps1` writes them.
   public init?(product: String, file: String) {
-    let parts = product.trimmingCharacters(in: .whitespaces).split(separator: "+", maxSplits: 1)
-    guard let version = parts.first,
-      let build = UpdateBuild(file.trimmingCharacters(in: .whitespaces))
+    let version = product.trimmingCharacters(in: .whitespaces)
+    let parts = file.trimmingCharacters(in: .whitespaces).split(separator: "+", maxSplits: 1)
+    guard !version.isEmpty, let build = parts.first.flatMap({ UpdateBuild(String($0)) })
     else { return nil }
-    self.version = String(version)
+    self.version = version
     self.build = build
     hostProtocol = parts.count > 1 && parts[1].hasPrefix("host.") ? Int(parts[1].dropFirst(5)) : nil
   }

@@ -22,9 +22,10 @@ AppVerName=Polyvibe {#Version}
 AppPublisher=Hadrien Lanneau
 AppPublisherURL=https://github.com/hadrienl/polyvibe
 VersionInfoVersion={#FileVersion}
-; Read by the version before (WinSparkleInstaller).
-VersionInfoTextVersion={#Build}
-VersionInfoProductTextVersion={#Version}+host.{#HostProtocol}
+; Read by the version before (WinSparkleInstaller). The product's version stays Polyvibe.exe's, which
+; the code signature asks for (#514).
+VersionInfoTextVersion={#Build}+host.{#HostProtocol}
+VersionInfoProductTextVersion={#Version}
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\Polyvibe
 ; The program stays at one path: the agents' hooks and tools name it.
