@@ -247,7 +247,9 @@ struct DesktopAgentsTests {
       #expect(await eventually { !launcher.isRunning(id) })
       await model.restart(id)
       #expect(model.pendingRestart == nil, "\(agent)")
-      #expect(await eventually { workspace.notes("starts", of: agent).count == 2 }, "\(agent)")
+      #expect(
+        await eventually { workspace.notes("starts", of: agent).count == 2 },
+        "\(agent): \(String(describing: model.restartFailure))")
       let arguments = workspace.notes("starts", of: agent).last?["arguments"] as? [String] ?? []
       let identifier = try #require(session.agent?.resumeIdentifier)
       #expect(arguments.contains(identifier), "\(agent)")

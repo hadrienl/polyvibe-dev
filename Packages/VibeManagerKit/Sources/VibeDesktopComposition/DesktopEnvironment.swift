@@ -110,8 +110,12 @@ public final class DesktopEnvironment {
     let repository = FileSessionRepository(storeURL: data.store, diagnostics: diagnostics.log)
     let notes = FileSessionNotesStore(directory: data.notes, diagnostics: diagnostics)
     let agentHomes = AgentHomes()
-    let transcriptLocations = TranscriptLocationCache(
-      locator: AgentTranscriptLocator(homes: agentHomes))
+    // Where the agents this environment starts write theirs.
+    let transcripts = AgentTranscriptLocator(
+      claudeProjects: ClaudeCodeHome.projectsDirectory(environment: configuration.environment),
+      codexSessions: CodexHome.sessionsDirectory(environment: configuration.environment),
+      homes: agentHomes)
+    let transcriptLocations = TranscriptLocationCache(locator: transcripts)
     let loginShell = LoginShellEnvironment(
       inherited: configuration.environment, probe: SystemProcessProbe())
     let approvals = UserDefaultsAgentApprovalPreferences(suiteName: data.defaultsSuite)
@@ -145,7 +149,7 @@ public final class DesktopEnvironment {
     let usageLedger = FileUsageLedger(directory: data.usage)
     let usageTracking = FileUsageTrackingStore(directory: data.usage)
     let usageRecorder = UsageRecorder(ledger: usageLedger, tracking: usageTracking)
-    let usageReader = AgentUsageReader(locator: AgentTranscriptLocator(homes: agentHomes))
+    let usageReader = AgentUsageReader(locator: transcripts)
     let prices = dataFolder.appendingPathComponent("Prices", isDirectory: true)
     let modelPrices = ModelPriceUpdater(
       fetcher: URLSessionModelPriceFetcher(),

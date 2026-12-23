@@ -107,8 +107,10 @@ struct StandInAgent {
     // The CLIs' own commands start no turn.
     if !isCodex, message.hasPrefix("/effort ") { return note(["command": message], in: "commands") }
     if isCodex, message == "/model" { return chooseEffort() }
-    // Codex names its session with its first message.
-    if isCodex, !FileManager.default.fileExists(atPath: named("codex-session").path) {
+    // Codex names its session with its first message; left unnamed when it writes none down.
+    if isCodex, message.hasPrefix("remember"),
+      !FileManager.default.fileExists(atPath: named("codex-session").path)
+    {
       try? Data().write(to: named("codex-session"))
       report("SessionStart", ["source": "startup"])
     }
@@ -151,6 +153,9 @@ struct StandInAgent {
       ]
     say("\u{1B}[2J\u{1B}[H" + dialog.joined(separator: "\r\n") + "\r\n")
     note(["key": keys()], in: "keys")
+    say("".withScreenCleared)
+    // The tool ran: said before the turn ends, as the CLIs do.
+    report("PostToolUse", ["tool_name": "Bash", "tool_input": ["command": command]])
   }
 
   /// Codex's `/model` panel: the model, then its level, moved by the arrows; `s` takes the level.
