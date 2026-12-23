@@ -101,9 +101,10 @@ struct StandInAgent {
     }
     report("UserPromptSubmit", ["prompt": message])
     note(["message": message], in: "messages")
-    for line in message.components(separatedBy: "\n") where line.contains("call ") {
-      let call = line[line.range(of: "call ")!.upperBound...]
-        .split(separator: " ", maxSplits: 1).map(String.init)
+    for line in message.components(separatedBy: "\n") {
+      guard let start = line.range(of: "call ")?.upperBound else { continue }
+      let call = line[start...].split(separator: " ", maxSplits: 1).map(String.init)
+      guard !call.isEmpty else { continue }
       let answer = self.call(call[0], call.count > 1 ? call[1] : "{}")
       note(["tool": call[0], "answer": answer ?? "none"], in: "answers")
     }
