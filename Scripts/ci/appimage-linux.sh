@@ -70,7 +70,9 @@ open_and_close() {
   timeout 30 tail --pid="$app" -f /dev/null
   grep -q '"shutDown" *: *true' "$report"
 }
-known_version() { grep -rqF "\"$version\"" "$share" "$HOME/.local/state"; }
+# Foundation finds the logs' folder by the account's home, not by the HOME given here.
+state=$(getent passwd "$(id -u)" | cut -d: -f6)/.local/state
+known_version() { grep -rqsF "\"$version\"" "$share" "$HOME/.local/state" "$state"; }
 
 open_and_close first "$image"
 ok "the AppImage opens on the user's data"
@@ -109,7 +111,7 @@ before=$(sha256sum <"$data/sessions.json")
 open_and_close next "$image"
 grep -qxF "X-Polyvibe-Version=$version" "$entry"
 ok "the next version opens on the same sessions, and the entry has followed"
-known_version || { find "$HOME" -name "*.jsonl" -exec tail -n 5 {} +; false; }
+known_version || { find "$HOME" "$state" -name "*.jsonl" -exec tail -n 5 {} +; false; }
 ok "the application knows its version"
 
 "$image" --uninstall

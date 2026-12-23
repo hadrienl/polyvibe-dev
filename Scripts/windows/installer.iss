@@ -211,7 +211,7 @@ end;
 function ProgramProcesses(Stop: Boolean): Integer;
 var
   Locator, Service, Found, Process: Variant;
-  Folder: String;
+  Folder, Path: String;
   Index: Integer;
 begin
   Result := 0;
@@ -223,12 +223,16 @@ begin
     for Index := 0 to Found.Count - 1 do
     begin
       Process := Found.ItemIndex(Index);
+      // Null for a process Windows says nothing of.
       if not VarIsNull(Process.ExecutablePath) then
-        if Pos(Folder, Lowercase(Process.ExecutablePath)) = 1 then
+      begin
+        Path := Process.ExecutablePath;
+        if Pos(Folder, Lowercase(Path)) = 1 then
         begin
           Result := Result + 1;
           if Stop then Process.Terminate(0);
         end;
+      end;
     end;
   except
     Log('The processes could not be read: ' + GetExceptionMessage);

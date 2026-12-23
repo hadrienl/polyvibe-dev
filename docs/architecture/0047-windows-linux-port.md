@@ -2627,6 +2627,10 @@ artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515
   packaging fails on any other. `libxml2.so.2` was one: only `XMLParser` needed it, for the European
   Central Bank's rates, and Ubuntu 26.04 has `libxml2.so.16` in its place, so Polyvibe would not have
   started there. Outside the Mac those rates are now read without it.
+- **A session of `URLSession` is never let go of on Linux** (`keptOnLinux`): with the curl of Fedora 43
+  and 44, Foundation ends the process when one is freed, at the first fetch of the models' prices
+  (swiftlang/swift-corelibs-foundation#5203, open). Ubuntu 24.04's curl does not show it. A new
+  `URLSession(configuration:)` in a shared module must call it.
 - **On Windows**, `Scripts/ci/check-windows-libraries.py` reads what each program and DLL of the package
   imports: all of it must be in the package or be Windows' own.
 - **`LISEZMOI.txt`**, in the portable archive and in the `tar.gz`, says how to start, replace and remove
