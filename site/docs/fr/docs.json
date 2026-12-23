@@ -9,6 +9,6 @@
   "groups": [
     { "title": "Premiers pas", "pages": ["index", "install"] },
     { "title": "Au quotidien", "pages": ["sessions", "organize", "archive", "conversation", "voice", "requests", "terminals"] },
-    { "title": "Aller plus loin", "pages": ["templates", "agents", "coordination", "companion", "personalize", "settings", "shortcuts", "troubleshooting"] }
+    { "title": "Aller plus loin", "pages": ["templates", "agents", "coordination", "companion", "personalize", "settings", "shortcuts", "troubleshooting", "code-signing"] }
   ]
 }

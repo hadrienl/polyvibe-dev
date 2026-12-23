@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "Pull request ticket'a atıfta bulunur ve sürüm notları yayında ondan bahseder.",
   "footer.tagline": "Ücretsiz ve açık kaynak.",
   "footer.all_versions": "Tüm sürümler",
+  "footer.signing": "Kod imzalama politikası",
   "nav.aria": "Ana gezinme",
   "hero.shot_alt": "Polyvibe penceresi: solda oturum listesi, ortada bir ajanla konuşma.",
   "pain.list_aria": "Paralel oturum örneği",

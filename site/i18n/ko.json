@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "풀 리퀘스트가 이슈를 언급하고, 출시 때 변경 내역에도 적혀요.",
   "footer.tagline": "무료 오픈 소스.",
   "footer.all_versions": "모든 버전",
+  "footer.signing": "코드 서명 정책",
   "nav.aria": "주 메뉴",
   "hero.shot_alt": "Polyvibe 창: 왼쪽에는 세션 목록, 가운데에는 에이전트와의 대화.",
   "pain.list_aria": "동시에 진행되는 세션 예시",

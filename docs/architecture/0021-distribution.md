@@ -1,7 +1,8 @@
 # 0021 — Distribution: Developer ID, notarized, a disk image on GitHub Releases
 
 - Status: accepted; amended by [0033](0033-automatic-updates.md): the application updates itself
-  with Sparkle, from a feed computed from the published releases
+  with Sparkle, from a feed computed from the published releases; completed for Windows and Linux
+  (#514), at the end of the decisions
 - Date: 2026-09-24
 - Issue: [#19](https://github.com/hadrienl/vibe-manager/issues/19)
 
@@ -93,6 +94,26 @@ only bumps a number is a commit nobody reviews.
 `VIBE_ENABLE_MOCK_AGENT`, it is what lets the smoke test run against the notarized build (security
 review A8).
 
+### Windows and Linux (#514)
+
+Decided by the maintainer on 2026-12-23.
+
+- **Windows: a free signature by SignPath Foundation**, for open source projects, and no paid offer.
+  It asks for a version already published, so the maintainer applies once there is one. Nothing is
+  granted: until SignPath accepts, and if it refuses, Windows versions go out unsigned, with
+  SmartScreen's warning and the way to check a file explained to users. That holds back no release.
+- **What it implies:** Windows will name SignPath Foundation as the publisher, each signature is
+  approved by hand, and the files are built on GitHub's runners. Only `Polyvibe.exe` and the
+  installer are signed.
+- **The workflow's step exists and sleeps:** without a token `.github/actions/sign-windows` signs
+  nothing and succeeds; with one, any failure stops the release.
+- **Linux: a SHA-256 sum beside each file**, as for Windows. **No GPG signature in the first version:**
+  it would be one more key to keep, and Linux requires none. The updates have a signature of their
+  own (#515).
+
+The order of the steps, the inventory of what is shipped and what is left to do are in
+[code signing](../code-signing.md).
+
 ## Consequences
 
 - A release is a tag, an approval, and the time of two notarizations.
@@ -104,7 +125,10 @@ review A8).
 ## Rejected alternatives
 
 - **An unsigned build with instructions to bypass Gatekeeper.** Teaches users to disable a
-  protection, and leaves A6 open.
+  protection, and leaves A6 open. *(Accepted on Windows while there is no free signature, #514: the
+  instructions are for one file, once its sum is checked, and never turn SmartScreen off.)*
+- **A paid certificate for Windows** (#514), Azure Artifact Signing among them: the project keeps to
+  what is free.
 - **Signing on the maintainer's Mac only.** The safest place for the key, and the first decision of
   this record; replaced by the protected environment for the convenience of releasing from
   anywhere.

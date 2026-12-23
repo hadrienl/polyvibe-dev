@@ -322,6 +322,15 @@ when a tag `v<version>` is pushed on `main` (the Release workflow, in a protecte
 decisions are documented in
 [`docs/architecture/0021-distribution.md`](docs/architecture/0021-distribution.md).
 
+## Code signing policy
+
+The macOS application is signed with a Developer ID and notarized. The Windows files are not signed
+yet: the project intends to apply to SignPath Foundation, which has granted nothing so far. Who
+approves releases, the privacy policy, how to check a download and what Windows' warning means are in
+the [Code signing policy](https://polyvibe.dev/en/docs/code-signing.html)
+([source](site/docs/en/code-signing.html)); how releases are signed is in
+[`docs/code-signing.md`](docs/code-signing.md).
+
 ## Configuration
 
 Shared, Debug and Release build settings live in `Configuration/*.xcconfig`. Local signing

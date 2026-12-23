@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "La pull request cita il ticket, e il changelog lo menziona al rilascio.",
   "footer.tagline": "Gratis e open source.",
   "footer.all_versions": "Tutte le versioni",
+  "footer.signing": "Politica di firma del codice",
   "nav.aria": "Navigazione principale",
   "hero.shot_alt": "Finestra di Polyvibe: l'elenco delle sessioni a sinistra, una conversazione con un agente al centro.",
   "pain.list_aria": "Esempio di sessioni in parallelo",
