@@ -214,6 +214,9 @@
       // The window's queue, which the conversation's view posts its idle work to (#495).
       NativeHooks.prepare(window: window)
       NativeHooks.decorate(window: window)
+      #if os(Windows)
+        WindowPlacement.showIcon(on: window)
+      #endif
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }

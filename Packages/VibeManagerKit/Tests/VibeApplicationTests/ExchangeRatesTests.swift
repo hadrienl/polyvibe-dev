@@ -47,6 +47,14 @@ struct ExchangeRatesTests {
     #expect(rates.perDollar("XXX") == nil)
   }
 
+  @Test("Written with double quotes, on one line, it is the same document")
+  func otherLayout() throws {
+    let text = Self.daily.replacingOccurrences(of: "'", with: "\"")
+      .replacingOccurrences(of: "\n", with: " ")
+    let rates = try ExchangeRates.parseECB(Data(text.utf8), fetchedAt: fetchedAt)
+    #expect(rates == (try ExchangeRates.parseECB(Data(Self.daily.utf8), fetchedAt: fetchedAt)))
+  }
+
   @Test("A document without the dollar, the day or enough currencies is not the list")
   func refused() {
     #expect(throws: ExchangeRates.ParseError.self) {
@@ -61,6 +69,12 @@ struct ExchangeRatesTests {
     }
     #expect(throws: ExchangeRates.ParseError.self) {
       try ExchangeRates.parseECB(Data("<html>Maintenance</html>".utf8), fetchedAt: fetchedAt)
+    }
+    // Cut while it was downloaded, every rate already there.
+    #expect(throws: ExchangeRates.ParseError.self) {
+      try ExchangeRates.parseECB(
+        Data(Self.daily.replacingOccurrences(of: "</gesmes:Envelope>", with: "").utf8),
+        fetchedAt: fetchedAt)
     }
   }
 

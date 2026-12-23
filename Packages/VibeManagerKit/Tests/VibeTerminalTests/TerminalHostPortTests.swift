@@ -302,6 +302,42 @@
     #endif
   }
 
+  #if os(Windows)
+    @Suite("The terminal host on Windows, installed over (#513)", .timeLimit(.minutes(3)))
+    struct WindowsReplacedHostTests {
+      @Test("The version installed over a host still running takes it back")
+      func replacedHostIsTakenBack() async throws {
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+          .appendingPathComponent("vmr-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let program = folder.appendingPathComponent("Host.exe")
+        try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
+        let location = PortedHost.temporaryLocation()
+        defer { try? FileManager.default.removeItem(at: location.directory) }
+        try await PortedHost.start(program, at: location, verifyingExecutable: true)
+
+        // As the installer does: the file that runs renamed, the new one under its name.
+        try FileManager.default.moveItem(
+          at: program, to: folder.appendingPathComponent("Host.exe.1.replaced"))
+        try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
+        #expect(
+          try PortedHost.probe(program, at: location, verifyingExecutable: true) == "connected 0")
+        await PortedHost.application(location, launcher: nil).relinquish(keepRunning: false)
+      }
+
+      @Test("Only the installer's own suffix is another name of the program")
+      func replacedNames() {
+        let program = ExecutableIdentity(path: #"C:\Apps\Polyvibe.exe"#)
+        #expect(ExecutableIdentity(path: #"c:\apps\polyvibe.exe.12.replaced"#) == program)
+        for suffix in [".replaced", "..replaced", ".a.replaced"] {
+          #expect(ExecutableIdentity(path: #"c:\apps\polyvibe.exe"# + suffix) != program)
+        }
+        #expect(ExecutableIdentity(path: #"c:\other\polyvibe.exe.1.replaced"#) != program)
+      }
+    }
+  #endif
+
   #if os(Linux)
     @Suite("The terminal host on Linux (#502)", .timeLimit(.minutes(3)))
     struct LinuxTerminalHostTests {

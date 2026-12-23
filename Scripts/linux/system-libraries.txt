@@ -1,0 +1,26 @@
+# The libraries Polyvibe expects from the system on Linux (#513), and nothing else: GTK 4 and what
+# comes with it, libsecret, curl, and the C and C++ runtimes. Ubuntu 24.04's and Fedora's desktops
+# have them all. WebKitGTK and PulseAudio's are opened while it runs, if they are there.
+# Read by check-libraries.sh: a library the executable names must be here.
+ld-linux-x86-64.so.2
+libX11.so.6
+libc.so.6
+libcairo-gobject.so.2
+libcairo.so.2
+libcurl.so.4
+libfontconfig.so.1
+libgcc_s.so.1
+libgdk_pixbuf-2.0.so.0
+libgio-2.0.so.0
+libglib-2.0.so.0
+libgobject-2.0.so.0
+libgraphene-1.0.so.0
+libgtk-4.so.1
+libharfbuzz.so.0
+libm.so.6
+libpango-1.0.so.0
+libpangocairo-1.0.so.0
+libpangoft2-1.0.so.0
+libsecret-1.so.0
+libstdc++.so.6
+libvulkan.so.1

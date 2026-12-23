@@ -35,6 +35,24 @@
       SetWindowPlacement(hwnd, &placement)
     }
 
+    /// The executable's icon (#513), in the title bar, the taskbar and Alt+Tab: WinUI gives its
+    /// windows none. Resource 1, the one `Scripts/windows/package.ps1` puts in the executable;
+    /// without it — a build not packaged — the window keeps Windows' own.
+    static func showIcon(on window: NativeWindow) {
+      guard let hwnd = window.getHWND(), let module = GetModuleHandleW(nil) else { return }
+      let resource = UnsafePointer<WCHAR>(bitPattern: 1)
+      for (kind, width, height) in [
+        (ICON_SMALL, SM_CXSMICON, SM_CYSMICON), (ICON_BIG, SM_CXICON, SM_CYICON),
+      ] {
+        guard
+          let icon = LoadImageW(
+            module, resource, UINT(IMAGE_ICON), GetSystemMetrics(width), GetSystemMetrics(height),
+            UINT(LR_SHARED))
+        else { continue }
+        SendMessageW(hwnd, UINT(WM_SETICON), WPARAM(kind), LPARAM(Int(bitPattern: icon)))
+      }
+    }
+
     static func current(of window: NativeWindow) -> WindowFrame? {
       guard let hwnd = window.getHWND() else { return nil }
       var placement = WINDOWPLACEMENT()

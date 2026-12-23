@@ -1787,8 +1787,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
 - **One executable:** `PolyvibeEntry` is the terminal host when given `--terminal-host`, a side
   terminal's shell on Linux when given `--terminal-exec`, the proof window of #491 when given
   `--proof` or a `POLYVIBE_PROOF_` variable (the interface proof's runs set them), and Polyvibe
-  otherwise; `--measure`, the proof's measure, opens the proof window too. The Windows artifact's
-  `LISEZMOI.txt` says so.
+  otherwise; `--measure`, the proof's measure, opens the proof window too.
 - **The window's place:** kept in `window.json` in the data folder (`FileWindowFrameStore`), written
   as the window closes. On Windows, the placement Windows itself keeps — the normal rectangle in
   pixels of the work area, and whether the window is maximized — read by `GetWindowPlacement` and
