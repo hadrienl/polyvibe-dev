@@ -45,7 +45,7 @@ assert report['settingsQuestion'] == (step == 'confirm'), report
 assert report['settingsAnswer'] == (1 if step == 'kept' else -1), report
 if step == 'archive':
     assert report['page'] == 'archiveRules', report
-    assert report['sections'] == ['head', 'rules', 'protections'], report
+    assert report['sections'] == ['head', 'rules', 'protections', 'notice'], report
 PY
     then matched=1; break; fi
     kill -0 "$app" || { cat "$output/check.log"; cat "$output/app.log"; echo "The application ended at $step"; exit 1; }
