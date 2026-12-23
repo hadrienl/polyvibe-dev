@@ -86,7 +86,7 @@ struct StandInAgent {
       guard count > 0 else { exit(0) }
       for byte in buffer[0..<count] {
         if byte == 0x03 { exit(0) }
-        guard byte == 0x0D else {
+        guard byte == 0x0D || (byte == 0x09 && isCodex && !isPasting(typed)) else {
           typed.append(byte)
           continue
         }
@@ -96,6 +96,15 @@ struct StandInAgent {
       }
       draw(text(typed))
     }
+  }
+
+  /// Whether a paste is under way: a Tab in it is text. Typed, it sends the message to Codex as
+  /// Return does, queued behind a turn or at once without one (`chat_composer.rs`, 0.174): the
+  /// application uses it for an agent its hooks say is at work.
+  private func isPasting(_ bytes: [UInt8]) -> Bool {
+    let text = String(decoding: bytes, as: UTF8.self)
+    return text.components(separatedBy: "\u{1B}[200~").count
+      > text.components(separatedBy: "\u{1B}[201~").count
   }
 
   /// What was typed, the marks of a paste aside.
