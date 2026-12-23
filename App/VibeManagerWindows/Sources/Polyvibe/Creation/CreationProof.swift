@@ -16,6 +16,7 @@
   ///   focus composer  puts the caret in the composer of the session selected
   ///   announce <text> says it to the screen reader (#500)
   ///   settings <number> opens the settings' window on a page (#500)
+  ///   cut <number>    looks for titles of the settings drawn cut, and gives the number back (#500)
   ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   @MainActor
@@ -30,6 +31,8 @@
     private static var observesFrames = false
     /// What the terminal of the session selected says: the mock agent repeats what it is sent.
     private static var terminal = ""
+    /// The number of the last `cut`, and the titles it found.
+    private static var cut: (number: Int, titles: [String]) = (-1, [])
 
     static func run(
       on screen: CreationScreen, requests: RequestPalettePresentation,
@@ -88,6 +91,8 @@
             "increasedContrast": DesktopDisplay.shared.increasedContrast,
             "settingsPages": Shell.shared.settings.value.groups.flatMap(\.pages).count,
             "textScale": DesktopDisplay.shared.textScale,
+            "cutNumber": cut.number,
+            "cutTitles": cut.titles,
           ], to: path)
         return true
       }
@@ -112,6 +117,10 @@
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
       case "announce": Announcer.announce(argument)
+      case "cut":
+        #if os(Linux)
+          if let number = Int(argument) { cut = (number, SettingsQuestion.cutTitlesForProof) }
+        #endif
       case "sample":
         if let count = Int(argument) {
           Shell.shared.conversation.reader.show(ConversationSample.model(count: count))

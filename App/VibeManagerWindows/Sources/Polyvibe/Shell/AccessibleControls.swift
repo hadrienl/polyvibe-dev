@@ -116,6 +116,26 @@
         return nil
       }
 
+      /// For the interface proof: the titles of the buttons under `widget` drawn with an ellipsis
+      /// for want of room. The accessible tree has them whole.
+      static func cutTitles(in widget: WidgetPointer, isInButton: Bool = false) -> [String] {
+        guard gtk_widget_get_mapped(widget) != 0 else { return [] }
+        if isInButton, isA(widget, gtk_label_get_type()) {
+          let label = OpaquePointer(widget)
+          guard let layout = gtk_label_get_layout(label), pango_layout_is_ellipsized(layout) != 0
+          else { return [] }
+          return [String(cString: gtk_label_get_text(label))]
+        }
+        let isInButton = isInButton || isA(widget, gtk_button_get_type())
+        var titles: [String] = []
+        var child = gtk_widget_get_first_child(widget)
+        while let current = child {
+          titles += cutTitles(in: current, isInButton: isInButton)
+          child = gtk_widget_get_next_sibling(current)
+        }
+        return titles
+      }
+
       private static func isA(_ widget: WidgetPointer, _ type: GType) -> Bool {
         widget.withMemoryRebound(to: GTypeInstance.self, capacity: 1) {
           g_type_check_instance_is_a($0, type) != 0

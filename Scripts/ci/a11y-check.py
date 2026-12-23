@@ -3,7 +3,8 @@ what a screen reader would be given, and what the keyboard reaches.
 
 Every control in sight must have a name with a letter or a digit in it, and not one that starts or
 ends with a mark drawn for the eye; Tab must go through more than one control and come back to the
-first, reaching every kind of control the screen shows.
+first, reaching every kind of control the screen shows. A button's title drawn with an ellipsis for
+want of room is a problem: the tree has it whole, so the application tells of it (Linux only).
 
 With A11Y_LANGUAGE and A11Y_CATALOGS (the folder of the compiled catalogs), a text in sight that is a
 sentence of the catalogs left in English is a problem too.
@@ -49,6 +50,8 @@ ENGLISH = untranslated()
 
 
 def problems(screen):
+    for title in screen.get("cut", ()):
+        yield f"drawn cut: {title!r}"
     for element in screen["elements"]:
         for text in (element.get("name"), element.get("description")):
             if text in ENGLISH:

@@ -126,8 +126,8 @@ def shot(name):
     subprocess.run(["import", "-window", "root", str(OUTPUT / f"{name}.png")], check=False)
 
 
-def take(name, window="Polyvibe", with_tabs=True):
-    screen = {"screen": name, "elements": walk(window)}
+def take(name, window="Polyvibe", with_tabs=True, cut=()):
+    screen = {"screen": name, "elements": walk(window), "cut": list(cut)}
     shot(name)
     if with_tabs:
         screen["tabs"], screen["cycled"] = tabs()
@@ -191,7 +191,11 @@ def settings(window, with_tabs):
             return
         ask(f"settings {page}")
         time.sleep(3 if page == 0 else 1.5)
-        take(f"settings-{page:02}", window=window, with_tabs=with_tabs and page == 0)
+        ask(f"cut {page}")
+        report = expect(
+            f"the titles of page {page} are looked at", lambda r, n=page: r["cutNumber"] == n, 10)
+        take(f"settings-{page:02}", window=window, with_tabs=with_tabs and page == 0,
+             cut=report["cutTitles"])
     sys.exit(f"FAILED: {pages} pages of settings")
 
 

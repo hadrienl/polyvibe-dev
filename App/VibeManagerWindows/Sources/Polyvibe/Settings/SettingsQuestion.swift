@@ -43,5 +43,12 @@
 
     static var isOpen: Bool { dialog?.isOpen ?? false }
     static func cancelForProof() { dialog?.cancel() }
+
+    #if os(Linux)
+      /// The buttons of the settings whose title is drawn cut.
+      static var cutTitlesForProof: [String] {
+        window.map { NativeAccessibility.cutTitles(in: $0.widgetPointer) } ?? []
+      }
+    #endif
   }
 #endif
