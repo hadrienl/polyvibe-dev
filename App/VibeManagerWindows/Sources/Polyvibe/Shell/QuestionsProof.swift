@@ -49,7 +49,8 @@
             try? await Task.sleep(for: .milliseconds(200))
           }
           try? await Task.sleep(for: .milliseconds(600))
-          let answers = shell.dialogs?.answersForProof ?? ([], [])
+          let answers: (shown: [String], cut: [String]) =
+            shell.dialogs?.answersForProof ?? ([], [])
           report.readings.append(
             Reading(language: sample.language, shown: answers.shown, cut: answers.cut))
           write(report, to: path)
