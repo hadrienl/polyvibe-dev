@@ -1,6 +1,7 @@
 #if os(Windows)
   import Foundation
   import UWP
+  import VibeDesktopComposition
   import VibePresentation
   import WinAppSDK
   import WinSDK
@@ -13,6 +14,19 @@
   enum NativeAccessibility {
     static func setLabel(_ label: String, of element: WinUI.FrameworkElement) {
       AutomationProperties.setName(element, label)
+    }
+  }
+
+  /// `DesktopPalette`, for the elements the application makes itself.
+  @MainActor
+  enum NativePalette {
+    /// In the application's own scheme, for an element not in the window yet.
+    static func color(_ role: DesktopPalette.Role, isDark: Bool? = nil) -> UWP.Color {
+      let color = DesktopPalette.color(
+        role, isDark: isDark ?? (WinUI.Application.current?.requestedTheme == .dark),
+        increasedContrast: DesktopDisplay.shared.increasedContrast)
+      func byte(_ value: Double) -> UInt8 { UInt8((value * 255).rounded()) }
+      return UWP.Color(a: 255, r: byte(color.red), g: byte(color.green), b: byte(color.blue))
     }
   }
 
@@ -185,7 +199,7 @@
       let label = WinUI.TextBlock()
       label.text = text
       label.textWrapping = .wrap
-      if tone == .secondary { label.opacity = 0.7 }
+      if tone == .secondary, !DesktopDisplay.shared.increasedContrast { label.opacity = 0.7 }
       if tone == .critical { label.fontWeight = UWP.FontWeight(weight: 600) }
       if let colour = colour(tone) { label.foreground = WinUI.SolidColorBrush(colour) }
       return label
@@ -194,8 +208,8 @@
     private static func colour(_ tone: InspectorLine.Tone) -> UWP.Color? {
       switch tone {
       case .primary, .secondary: nil
-      case .warning: UWP.Color(a: 255, r: 202, g: 80, b: 16)
-      case .critical: UWP.Color(a: 255, r: 196, g: 43, b: 28)
+      case .warning: NativePalette.color(.warning)
+      case .critical: NativePalette.color(.error)
       }
     }
   }

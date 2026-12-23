@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import VibeApplication
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
 
@@ -12,6 +13,8 @@
   ///   ask <session>   the mock agent of the session named asks for a permission
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
   ///   focus composer  puts the caret in the composer of the session selected
+  ///   announce <text> says it to the screen reader (#500)
+  ///   settings <number> opens the settings' window on a page (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   @MainActor
   enum CreationProof {
@@ -79,6 +82,10 @@
             "active": panel.isApplicationActive,
             "panel": panel.isOnScreen,
             "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
+            "announced": Announcer.lastAnnouncement ?? "",
+            "increasedContrast": DesktopDisplay.shared.increasedContrast,
+            "settingsPages": Shell.shared.settings.value.groups.flatMap(\.pages).count,
+            "textScale": DesktopDisplay.shared.textScale,
           ], to: path)
         return true
       }
@@ -102,6 +109,13 @@
         }
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
+      case "announce": Announcer.announce(argument)
+      case "settings":
+        let pages = Shell.shared.settings.value.groups.flatMap(\.pages)
+        if let index = Int(argument), pages.indices.contains(index) {
+          model.settingsPage = pages[index]
+        }
+        Shell.shared.openSettings?()
       case "panel": model.floatingPanel?.isEnabled = argument == "on"
       case "find":
         if !observesFrames, let window = screen.window {

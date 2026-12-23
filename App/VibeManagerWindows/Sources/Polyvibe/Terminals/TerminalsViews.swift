@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
   import VibeApplication
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
 
@@ -135,17 +136,13 @@
               }
             }
           }
-          .frame(height: 36)
-          Button("+") { screen.model.newDrawerTerminal() }
-            .inspect(.afterUpdate) {
-              NativeAccessibility.setLabel(TerminalWords.newTerminal, of: $0)
-            }
+          .frame(height: 36 * DesktopDisplay.shared.textScale)
+          Button("+", spoken: TerminalWords.newTerminal) { screen.model.newDrawerTerminal() }
             .help(TerminalWords.newTerminal)
             .disabled(!drawer.canAddTerminal)
             .fixedSize()
           if let tab = drawer.activeTab { menu(of: tab) }
-          Button("▾") { screen.toggleDrawer() }
-            .inspect(.afterUpdate) { NativeAccessibility.setLabel(TerminalWords.hide, of: $0) }
+          Button("▾", spoken: TerminalWords.hide) { screen.toggleDrawer() }
             .help(TerminalWords.hide)
             .fixedSize()
         }
@@ -154,7 +151,10 @@
           HStack(spacing: 8) {
             TextField(TerminalWords.name, text: $name)
               // First: after another modifier, it would be given a container and not the field.
-              .inspect(.onCreate) { TerminalSlots.focus($0) }
+              .inspect(.onCreate) {
+                TerminalSlots.focus($0)
+                NativeAccessibility.setLabel(TerminalWords.name, of: $0)
+              }
               .onSubmit { rename(renaming) }
               .help(TerminalWords.renameHelp)
             Button(TerminalWords.renameNow) { rename(renaming) }
@@ -190,25 +190,28 @@
       var menu = Menu("⋯") { Text("") }
       menu.items = [
         .button(
-          Button(TerminalWords.rename) {
+          SwiftCrossUI.Button(TerminalWords.rename) {
             name = tab.editableName
             renaming = tab.id
           })
       ]
       if index > 0 {
         menu.items.append(
-          .button(Button(TerminalWords.moveLeft) { native?.move(tab.id, to: index - 1) }))
+          .button(
+            SwiftCrossUI.Button(TerminalWords.moveLeft) { native?.move(tab.id, to: index - 1) }))
       }
       if index < drawer.tabs.count - 1 {
         menu.items.append(
-          .button(Button(TerminalWords.moveRight) { native?.move(tab.id, to: index + 1) }))
+          .button(
+            SwiftCrossUI.Button(TerminalWords.moveRight) { native?.move(tab.id, to: index + 1) }))
       }
       menu.items.append(
         .button(
-          Button(TerminalWords.closeTerminal) { [model = screen.model] in
+          SwiftCrossUI.Button(TerminalWords.closeTerminal) { [model = screen.model] in
             model.requestCloseDrawerTerminal(tab.id)
           }))
-      return menu.help(tab.title)
+      return menu.spoken([DesktopWebPanel.label(.more), tab.title].joined(separator: ", "))
+        .help(tab.title)
     }
 
     private func rename(_ id: TerminalID) {
@@ -233,6 +236,7 @@
       HStack(spacing: 0) {
         Toggle(
           DrawerSnapshot.tabTitle(tab.title) + TerminalMark.of(tab.news),
+          spoken: TerminalWords.spoken(tab),
           isOn: Binding(
             get: { isActive },
             set: { isOn in
@@ -241,17 +245,13 @@
             })
         )
         .toggleStyle(.button)
-        .inspect(.afterUpdate) {
-          TerminalSlots.labelButton(TerminalWords.spoken(tab), in: $0)
-        }
         .help(tab.title)
-        Button("×") { screen.model.requestCloseDrawerTerminal(tab.id) }
-          .inspect(.afterUpdate) {
-            NativeAccessibility.setLabel(TerminalWords.close(tab.title), of: $0)
-          }
-          .help(TerminalWords.closeTerminal)
-          // Its own width, whatever is left in the row: its label is cut to nothing otherwise.
-          .fixedSize()
+        Button("×", spoken: TerminalWords.close(tab.title)) {
+          screen.model.requestCloseDrawerTerminal(tab.id)
+        }
+        .help(TerminalWords.closeTerminal)
+        // Its own width, whatever is left in the row: its label is cut to nothing otherwise.
+        .fixedSize()
       }
     }
   }
@@ -280,14 +280,16 @@
           VStack(alignment: .leading, spacing: 2) {
             Text(TerminalWords.unavailable).fontWeight(.bold)
             Text(failure.message)
-            if let suggestion = failure.suggestion { Text(suggestion).foregroundColor(.gray) }
+            if let suggestion = failure.suggestion {
+              Text(suggestion).foregroundColor(.secondaryText)
+            }
           }
           Spacer()
           Button(TerminalWords.tryAgain) { screen.retry(terminal) }
         }
         .padding(8)
       } else if isStarting {
-        Text(TerminalWords.starting).foregroundColor(.gray).padding(4)
+        Text(TerminalWords.starting).foregroundColor(.secondaryText).padding(4)
       }
     }
   }
@@ -312,16 +314,15 @@
             }
             .fixedSize()
           }
-          Button(title(of: shown.drawer)) { screen.toggleDrawer() }
-            .inspect(.afterUpdate) {
-              NativeAccessibility.setLabel(TerminalWords.spoken(shown.drawer), of: $0)
-            }
-            .help(
-              shown.drawer.map { $0.isShown ? TerminalWords.hide : TerminalWords.show }
-                ?? TerminalWords.reopen
-            )
-            .disabled(shown.drawer == nil)
-            .fixedSize()
+          Button(title(of: shown.drawer), spoken: TerminalWords.spoken(shown.drawer)) {
+            screen.toggleDrawer()
+          }
+          .help(
+            shown.drawer.map { $0.isShown ? TerminalWords.hide : TerminalWords.show }
+              ?? TerminalWords.reopen
+          )
+          .disabled(shown.drawer == nil)
+          .fixedSize()
         }
       }
     }

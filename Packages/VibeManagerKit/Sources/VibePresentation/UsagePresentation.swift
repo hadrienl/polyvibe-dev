@@ -6,13 +6,7 @@ import VibeDomain
 package enum UsagePresentation {
   /// Whether this is the Mac: a sentence that names it has a twin that says "this computer", for
   /// Windows and Linux (#498). Both are compiled everywhere, so that Xcode keeps both in the catalog.
-  package static var isMac: Bool {
-    #if canImport(Darwin)
-      true
-    #else
-      false
-    #endif
-  }
+  package static var isMac: Bool { HostPlatform.isMac }
 
   package static var tokensExplanation: String {
     if isMac {

@@ -287,10 +287,16 @@ public final class AgentSwitchModel {
           """,
         bundle: .module, comment: "The new agent's name, then the current agent's name.")
     case .conversationHistory:
-      let copies = String(
-        localized:
-          "The new agent will read copies of the available conversation logs, including tool calls and results. Copies are kept on this Mac and may contain sensitive information. Internal state and running operations are not restored.",
-        bundle: .module)
+      let copies =
+        UsagePresentation.isMac
+        ? String(
+          localized:
+            "The new agent will read copies of the available conversation logs, including tool calls and results. Copies are kept on this Mac and may contain sensitive information. Internal state and running operations are not restored.",
+          bundle: .module)
+        : String(
+          localized:
+            "The new agent will read copies of the available conversation logs, including tool calls and results. Copies are kept on this computer and may contain sensitive information. Internal state and running operations are not restored.",
+          bundle: .module)
       guard historyAvailability?.isPartial == true else { return copies }
       return copies + " "
         + String(

@@ -138,7 +138,9 @@ public enum AgentLaunchError: Error, Equatable, Sendable, LocalizedError {
   public var errorDescription: String? {
     switch self {
     case .unavailable:
-      return String(localized: "The coding agent is not available on this Mac.", bundle: .module)
+      return HostPlatform.isMac
+        ? String(localized: "The coding agent is not available on this Mac.", bundle: .module)
+        : String(localized: "The coding agent is not available on this computer.", bundle: .module)
     case .unsupportedModel(let id):
       return String(localized: "The model \(id) is not offered by this agent.", bundle: .module)
     case .modelSelectionUnsupported:

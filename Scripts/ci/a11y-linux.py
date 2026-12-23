@@ -133,6 +133,10 @@ def ask(line):
 
 def main():
     expect("the sessions are shown", lambda r: r["sessions"] and r["active"], 90)
+    contrast = os.environ.get("A11Y_CONTRAST") == "1"
+    expect(
+        "the contrast and the text's size are the desktop's",
+        lambda r: r["increasedContrast"] == contrast and r["textScale"] == (1.5 if contrast else 1))
     time.sleep(2)
     take("main")
 
@@ -162,6 +166,22 @@ def main():
     expect("the request is in the palette", lambda r: r["cards"] == ["Reader"])
     time.sleep(1)
     take("palette", with_tabs=False)
+
+    ask("announce Heard by Orca")
+    expect("it is announced", lambda r: r["announced"] == "Heard by Orca")
+    log = OUTPUT / "announcements.log"
+    deadline = time.time() + 10
+    while "Heard by Orca" not in log.read_text() and time.time() < deadline:
+        time.sleep(0.2)
+    if "Heard by Orca" not in log.read_text():
+        sys.exit("FAILED: the announcement did not reach the accessibility bus")
+    print("OK: the announcement reached the accessibility bus", flush=True)
+
+    pages = json.loads(REPORT.read_text())["settingsPages"]
+    for page in range(pages):
+        ask(f"settings {page}")
+        time.sleep(3 if page == 0 else 1.5)
+        take(f"settings-{page:02}", window="Settings", with_tabs=page == 0)
 
 
 main()

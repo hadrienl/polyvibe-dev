@@ -1,4 +1,5 @@
 #if os(Linux) || os(Windows)
+  import Foundation
   import SwiftCrossUI
   import VibePresentation
 
@@ -18,9 +19,11 @@
       let model = screen.model
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 8) {
-          Text(QuickOpenForm.title).font(.headline)
+          Text(QuickOpenForm.title).font(.ui(.headline))
           Spacer()
-          Button("×") { model.closeQuickOpen() }
+          Button("×", spoken: String(localized: "Close", bundle: .target("VibeUI"))) {
+            model.closeQuickOpen()
+          }
         }
         TextField(
           QuickOpenForm.placeholder,

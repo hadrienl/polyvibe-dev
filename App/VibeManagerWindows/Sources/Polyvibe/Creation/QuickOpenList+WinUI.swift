@@ -3,6 +3,7 @@
   import SwiftCrossUI
   import UWP
   import VibeDomain
+  import VibeDesktopComposition
   import VibePresentation
   import WinUI
   import WinUIBackend
@@ -110,7 +111,7 @@
     private static func caption() -> WinUI.TextBlock {
       let label = WinUI.TextBlock()
       label.fontSize = 12
-      label.opacity = 0.7
+      label.opacity = DesktopDisplay.shared.increasedContrast ? 1 : 0.7
       label.textTrimming = .characterEllipsis
       return label
     }

@@ -122,11 +122,17 @@
     }
 
     static func setLabel(_ label: String, of widget: WidgetPointer) {
+      setText(label, GTK_ACCESSIBLE_PROPERTY_LABEL, of: widget)
+    }
+
+    static func setText(
+      _ text: String, _ property: GtkAccessibleProperty, of widget: WidgetPointer
+    ) {
       var value = GValue()
       // G_TYPE_STRING, a macro Swift does not import.
       g_value_init(&value, GType(16 << 2))
-      g_value_set_string(&value, label)
-      var property = GTK_ACCESSIBLE_PROPERTY_LABEL
+      g_value_set_string(&value, text)
+      var property = property
       gtk_accessible_update_property_value(OpaquePointer(widget), 1, &property, &value)
       g_value_unset(&value)
     }
@@ -204,8 +210,7 @@
         """
         progressbar.polyvibe-warning > trough > progress { background-color: #c64600; border-color: #c64600; }
         progressbar.polyvibe-critical > trough > progress { background-color: #c01c28; border-color: #c01c28; }
-        label.polyvibe-warning { color: #c64600; }
-        label.polyvibe-critical { color: #c01c28; font-weight: bold; }
+        label.polyvibe-critical { font-weight: bold; }
         """, -1)
       gtk_style_context_add_provider_for_display(
         display, OpaquePointer(provider), guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION))

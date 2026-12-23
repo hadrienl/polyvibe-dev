@@ -42,7 +42,10 @@
       buffer = gtk_text_view_get_buffer(view)
       table = gtk_text_buffer_get_tag_table(buffer)
       gtk_text_view_set_editable(view, 0)
-      gtk_text_view_set_cursor_visible(view, 0)
+      // The caret shows where the arrows are: Enter opens the link or the fold under it.
+      gtk_text_view_set_cursor_visible(view, 1)
+      gtk_text_view_set_accepts_tab(view, 0)
+      NativeAccessibility.setLabel(ComposerWords.conversation, of: text)
       gtk_text_view_set_wrap_mode(view, GTK_WRAP_WORD_CHAR)
       gtk_text_view_set_left_margin(view, Int32(Self.margin))
       gtk_text_view_set_right_margin(view, Int32(Self.margin))
@@ -249,7 +252,7 @@
       gtk_text_buffer_delete_mark(buffer, mark)
     }
 
-    // MARK: - Clicks
+    // MARK: - Clicks and keys
 
     private func connectSignals() {
       let widget = text.widgetPointer
@@ -269,6 +272,13 @@
           gtk_widget_set_cursor_from_name(widget, action(atX: x, y: y) == nil ? "text" : "pointer")
         }
         gtk_widget_add_controller(widget, motion)
+      }
+      NativeInput.observeKeys(of: text) { [weak self] key in
+        guard let self, key.name == .enter, key.isPlain, let action = self.actionAtCaret() else {
+          return false
+        }
+        self.perform(action)
+        return true
       }
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "value-changed") { [unowned self] in
         guard !isLoadingEarlier, gtk_adjustment_get_value(adjustment) <= 0,
@@ -290,6 +300,18 @@
       guard gtk_text_view_get_iter_at_location(view, &iter, bufferX, bufferY) != 0 else {
         return nil
       }
+      return action(at: iter)
+    }
+
+    /// The action of the span the caret is in, moved there with the arrows.
+    private func actionAtCaret() -> ConversationTextAction? {
+      var iter = GtkTextIter()
+      gtk_text_buffer_get_iter_at_mark(buffer, &iter, gtk_text_buffer_get_insert(buffer))
+      return action(at: iter)
+    }
+
+    private func action(at iter: GtkTextIter) -> ConversationTextAction? {
+      var iter = iter
       return ConversationTextLookup.action(
         at: Int(gtk_text_iter_get_offset(&iter)), in: blocks, lengths: lengths
       ) { $0.unicodeScalars.count }

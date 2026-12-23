@@ -5,7 +5,9 @@
 param(
   [Parameter(Mandatory)] [string] $Executable,
   [Parameter(Mandatory)] [string] $Output,
-  [switch] $ReportOnly
+  [switch] $ReportOnly,
+  # Under Windows' high contrast.
+  [switch] $Contrast
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, Microsoft.VisualBasic
@@ -24,6 +26,38 @@ $reportPath = Join-Path $data 'report.json'
 $process = $null
 $automation = [System.Windows.Automation.AutomationElement]
 $utf8 = New-Object System.Text.UTF8Encoding $false
+
+# High contrast on or off, as the setting does; and what the window announces, heard by a client.
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes -TypeDefinition @'
+using System;
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+public static class A11y {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct HighContrast { public uint Size; public uint Flags; public IntPtr Scheme; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool SystemParametersInfo(uint action, uint size, ref HighContrast value, uint tell);
+  public static bool SetContrast(bool on) {
+    var value = new HighContrast();
+    value.Size = (uint)Marshal.SizeOf(value);
+    if (!SystemParametersInfo(0x42, value.Size, ref value, 0)) return false;
+    value.Flags = on ? value.Flags | 1u : value.Flags & ~1u;
+    return SystemParametersInfo(0x43, value.Size, ref value, 2);
+  }
+  public static readonly ConcurrentQueue<string> Heard = new ConcurrentQueue<string>();
+  public static bool Listen(AutomationElement window) {
+    var field = typeof(AutomationElementIdentifiers).GetField("NotificationEvent");
+    if (field == null) return false;
+    Automation.AddAutomationEventHandler((AutomationEvent)field.GetValue(null), window,
+      TreeScope.Subtree, (sender, e) => {
+        var text = e.GetType().GetProperty("DisplayString");
+        Heard.Enqueue(text == null ? e.GetType().Name : (string)text.GetValue(e, null));
+      });
+    return true;
+  }
+}
+'@
 
 function Save-Screen([string] $Name) {
   $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -84,12 +118,16 @@ function Describe($element) {
     states = @($states); automationId = "$($c.AutomationId)"
   }
 }
-function Get-Tree([string] $Title) {
+function Get-Window([string] $Title) {
   $window = $automation::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children,
     (New-Object System.Windows.Automation.AndCondition @(
       (New-Object System.Windows.Automation.PropertyCondition $automation::ProcessIdProperty, $process.Id),
       (New-Object System.Windows.Automation.PropertyCondition $automation::NameProperty, $Title))))
   if (-not $window) { throw "No window named $Title" }
+  $window
+}
+function Get-Tree([string] $Title) {
+  $window = Get-Window $Title
   $scope = $cache.Activate()
   try {
     $found = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -123,6 +161,7 @@ function Save-Tree([string] $Name, [string] $Title = 'Polyvibe', [switch] $NoTab
 }
 
 try {
+  if ($Contrast -and -not [A11y]::SetContrast($true)) { throw 'High contrast could not be turned on' }
   $env:VIBE_DATA_DIRECTORY = $data
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
@@ -134,6 +173,7 @@ try {
   Start-Sleep -Seconds 2
   [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
   Expect 'Polyvibe is in front' { param($r) $r.active }
+  Expect 'the contrast is the system''s' { param($r) $r.increasedContrast -eq [bool] $Contrast }
   Save-Tree 'main'
 
   Send '^+n'
@@ -161,8 +201,23 @@ try {
   Expect 'the request is in the palette' { param($r) (@($r.cards) -join ',') -eq 'Reader' }
   Start-Sleep -Seconds 1
   Save-Tree 'palette' -NoTabs
+
+  if ([A11y]::Listen((Get-Window 'Polyvibe'))) {
+    Ask 'announce Heard by Narrator'
+    Expect 'it is announced' { param($r) $r.announced -eq 'Heard by Narrator' }
+    Start-Sleep -Seconds 2
+    Write-Host "UI Automation heard: $(@([A11y]::Heard.ToArray()) -join ' | ')"
+  } else { Write-Host 'This .NET Framework has no notification event: announcements not heard' }
+
+  $pages = ([System.IO.File]::ReadAllText($reportPath) | ConvertFrom-Json).settingsPages
+  for ($page = 0; $page -lt $pages; $page++) {
+    Ask "settings $page"
+    Start-Sleep -Seconds $(if ($page -eq 0) { 4 } else { 2 })
+    Save-Tree ('settings-{0:00}' -f $page) 'Settings' -NoTabs:($page -ne 0)
+  }
   if ($process.HasExited) { throw "The application ended, exit code $($process.ExitCode)" }
 } finally {
+  if ($Contrast) { [A11y]::SetContrast($false) | Out-Null }
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   Remove-Item Env:POLYVIBE_CREATION_REPORT, Env:VIBE_DATA_DIRECTORY, Env:VIBE_TERMINAL_HOST, Env:VIBE_ENABLE_MOCK_AGENT, Env:VIBE_MOCK_BEHAVIOUR -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue

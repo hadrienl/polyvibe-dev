@@ -198,7 +198,8 @@
 
     private func editingBar(_ current: DesktopWebPanel.Editing) -> some View {
       HStack(spacing: 6) {
-        TextField(current.title, text: $editing.text).onSubmit { finish(current) }
+        TextField(current.title, text: $editing.text).spoken(current.title)
+          .onSubmit { finish(current) }
         Button(DesktopWebPanel.label(.save)) { finish(current) }
         Button(DesktopWebPanel.label(.cancel)) { editing.current = nil }
       }
@@ -230,25 +231,25 @@
         }
         switch content.badge {
         case .local:
-          Text(DesktopWebPanel.label(.local)).font(.caption).foregroundColor(.gray)
+          Text(DesktopWebPanel.label(.local)).font(.ui(.caption)).foregroundColor(.secondaryText)
         case .secure:
-          Text("🔒").font(.caption).help(DesktopWebPanel.label(.secure))
+          Text("🔒").font(.ui(.caption)).help(DesktopWebPanel.label(.secure))
         case nil:
           EmptyView()
         }
         WebAddressView(panel: panel)
         button("+", .newTab, .newTab)
-        WebMenu.make("⋯", content.more, panel: panel)
+        WebMenu.make("⋯", content.more, panel: panel).spoken(DesktopWebPanel.label(.more))
       }
       .padding(6)
     }
 
-    /// A button drawn as a sign: what it does is its tooltip, which screen readers read.
+    /// A button drawn as a sign: what it does is its tooltip, and its name.
     private func button(
       _ sign: String, _ label: DesktopWebPanel.Label, _ action: WebPanelAction,
       isEnabled: Bool = true
     ) -> some View {
-      Button(sign) { panel.desktop.perform(action) }
+      Button(sign, spoken: DesktopWebPanel.label(label)) { panel.desktop.perform(action) }
         .disabled(!isEnabled)
         // On one line: the address gives way, not the number of tabs.
         .fixedSize()
@@ -263,7 +264,7 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: 8) {
-        Text(question.text).font(.headline)
+        Text(question.text).font(.ui(.headline))
         HStack(spacing: 8) {
           Button(question.deny) { panel.desktop.answer(question.id, allowing: false) }
           Button(question.allow) { panel.desktop.answer(question.id, allowing: true) }
@@ -284,14 +285,16 @@
           ForEach(rows) { row in
             switch row.kind {
             case .heading:
-              Text(row.title).font(.caption).foregroundColor(.gray)
+              Text(row.title).font(.ui(.caption)).foregroundColor(.secondaryText)
             case .group(let isCollapsed):
               line(row, title: (isCollapsed ? "▸ " : "▾ ") + row.title)
             case .tab(let isActive, let isUnseen):
               line(row, title: Self.mark(isActive: isActive, isUnseen: isUnseen) + row.title)
             }
           }
-          Button("+ " + DesktopWebPanel.label(.newTab)) { panel.desktop.perform(.newTab) }
+          Button("+ " + DesktopWebPanel.label(.newTab), spoken: DesktopWebPanel.label(.newTab)) {
+            panel.desktop.perform(.newTab)
+          }
         }
         .padding(6)
       }
@@ -327,7 +330,7 @@
       menu.items = items.map { item -> MenuItem in
         if !item.children.isEmpty { return .submenu(make(item.title, item.children, panel: panel)) }
         guard item.isEnabled, let action = item.action else { return .text(Text(item.title)) }
-        return .button(Button(item.title) { panel.desktop.perform(action) })
+        return .button(SwiftCrossUI.Button(item.title) { panel.desktop.perform(action) })
       }
       return menu
     }
@@ -341,10 +344,10 @@
     var body: some View {
       VStack(spacing: 12) {
         Spacer()
-        Text(notice.title).font(.title2)
-        Text(notice.message).foregroundColor(.gray)
+        Text(notice.title).font(.ui(.title2))
+        Text(notice.message).foregroundColor(.secondaryText)
         if let command = notice.command {
-          Text(command).font(.system(size: 13, design: .monospaced))
+          Text(command).font(.ui(.system(size: 13, design: .monospaced)))
         }
         HStack(spacing: 8) {
           ForEach(Array(notice.actions.enumerated()), id: \.offset) { entry in

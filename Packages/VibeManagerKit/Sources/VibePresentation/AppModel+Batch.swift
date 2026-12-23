@@ -331,12 +331,19 @@ extension AppModel {
       }
       if starting > Self.batchRestartWarningThreshold {
         sentences.append(
-          String(
-            localized: """
-              Their agents start one after the other, which can take several minutes and slow \
-              this Mac down.
-              """,
-            bundle: .module))
+          UsagePresentation.isMac
+            ? String(
+              localized: """
+                Their agents start one after the other, which can take several minutes and slow \
+                this Mac down.
+                """,
+              bundle: .module)
+            : String(
+              localized: """
+                Their agents start one after the other, which can take several minutes and slow \
+                this computer down.
+                """,
+              bundle: .module))
         confirmTitle = String(
           localized: "Move and Restart", bundle: .module,
           comment: "Moves several sessions In Progress and restarts their agents.")

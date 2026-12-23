@@ -2,6 +2,7 @@
   import Foundation
   import SwiftCrossUI
   import UWP
+  import VibeDesktopComposition
   import WinSDK
   import WinUI
   import WinUIBackend
@@ -41,12 +42,19 @@
     private var dragged: String?
     /// When a key went down last: a selection that follows it closely came from the keyboard.
     private var lastKey: Date = .distantPast
+    private var contrast: ModelWatch<Bool>?
 
     init(driver: SidebarListDriver, name: String) {
       self.driver = driver
       list.selectionMode = .extended
       list.isItemClickEnabled = false
       AutomationProperties.setName(list, name)
+      list.actualThemeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.redraw() }
+      }
+      contrast = ModelWatch({ DesktopDisplay.shared.increasedContrast }) { [weak self] _ in
+        self?.redraw()
+      }
       list.selectionChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.selectionChanged() }
       }
@@ -265,9 +273,7 @@
         label.textWrapping = .noWrap
       }
       row.detail.fontSize = 12
-      row.detail.opacity = 0.7
       row.status.fontSize = 12
-      row.trailing.opacity = 0.6
       row.trailing.verticalAlignment = .center
       row.texts.orientation = .vertical
       row.texts.children.append(row.title)
@@ -387,8 +393,18 @@
         ? nil : WinUI.SolidColorBrush(UWP.Color(a: 255, r: 0, g: 120, b: 212))
     }
 
+    /// What is said beside a title: fainter, but not where the user asked for contrast.
+    private var dimmed: Double { DesktopDisplay.shared.increasedContrast ? 1 : 0.7 }
+
+    /// The rows drawn again: light, dark or high contrast, their colours are not XAML's.
+    private func redraw() {
+      for row in rows.values { if let line = row.line { apply(line, to: row) } }
+    }
+
     private func apply(_ line: SidebarNativeRow, to row: Row) {
       AutomationProperties.setName(row.item, line.accessibilityLabel)
+      row.detail.opacity = dimmed
+      row.trailing.opacity = dimmed
       row.panel.margin = WinUI.Thickness(
         left: Double(line.indent) * 16, top: 4, right: 0, bottom: 4)
       if line.kind == .group, let icon = line.icon,
@@ -426,13 +442,13 @@
       case .fold:
         row.badge.visibility = .collapsed
         row.title.fontWeight = UWP.FontWeight(weight: 400)
-        row.title.opacity = 0.7
+        row.title.opacity = dimmed
       }
       Self.set(row.title, line.title)
       Self.set(row.detail, line.detail)
       Self.set(row.status, line.status)
       Self.set(row.trailing, line.trailing)
-      Self.setForeground(row.status, Self.toneBrush(line.tone))
+      Self.setForeground(row.status, toneBrush(line.tone))
       // What waits for the user is set apart by more than its colour.
       row.status.fontWeight = UWP.FontWeight(weight: line.needsAttention ? 600 : 400)
     }
@@ -463,14 +479,18 @@
         b: UInt8(value & 0xFF))
     }
 
-    /// The state's colour, after its words: the theme's text for the rest.
-    private static func toneBrush(_ tone: Int32) -> WinUI.Brush? {
+    /// The state's colour, after its words: the theme's text for the rest, and in high contrast,
+    /// where a selected row takes the user's own colours.
+    private func toneBrush(_ tone: Int32) -> WinUI.Brush? {
+      let role: DesktopPalette.Role
       switch tone {
-      case 1: WinUI.SolidColorBrush(UWP.Color(a: 255, r: 0, g: 120, b: 212))
-      case 2: WinUI.SolidColorBrush(UWP.Color(a: 255, r: 202, g: 80, b: 16))
-      case 3: WinUI.SolidColorBrush(UWP.Color(a: 255, r: 196, g: 43, b: 28))
-      default: nil
+      case 1: role = .accent
+      case 2: role = .warning
+      case 3: role = .error
+      default: return nil
       }
+      guard !DesktopDisplay.shared.increasedContrast else { return nil }
+      return WinUI.SolidColorBrush(NativePalette.color(role, isDark: list.actualTheme == .dark))
     }
   }
 

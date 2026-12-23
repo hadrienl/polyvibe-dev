@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: a11y-trial
@@ -15,14 +14,30 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: gh run download 51223537390 --name Polyvibe-windows-x64 --dir "$env:RUNNER_TEMP\app"
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - shell: powershell
-        run: Scripts/ci/a11y-windows.ps1 -Executable "$env:RUNNER_TEMP\app\Polyvibe.exe" -Output "$env:RUNNER_TEMP\a11y" -ReportOnly
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - name: Build
+        working-directory: App/VibeManagerWindows
+        run: |
+          swift package resolve --force-resolved-versions
+          swift build -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
+      - name: Package
+        run: |
+          $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
+          python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$binPath"
+          Scripts/ci/package-polyvibe-windows.ps1 -BinPath $binPath -Output "$env:RUNNER_TEMP\app"
+      - name: Audit
+        shell: powershell
+        run: Scripts/ci/a11y-windows.ps1 -Executable "$env:RUNNER_TEMP\app\Polyvibe.exe" -Output "$env:RUNNER_TEMP\a11y\usual" -ReportOnly
+      - name: Audit in high contrast
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: Scripts/ci/a11y-windows.ps1 -Executable "$env:RUNNER_TEMP\app\Polyvibe.exe" -Output "$env:RUNNER_TEMP\a11y\contrast" -ReportOnly -Contrast
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
@@ -30,20 +45,32 @@ jobs:
           path: ${{ runner.temp }}/a11y
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-1 xvfb imagemagick dbus at-spi2-core \
-            python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme fonts-dejavu-core \
-            libsecret-1-0 xdotool metacity x11-utils
-      - run: |
-          gh run download 51223537390 --name Polyvibe-linux-x86_64 --dir "$RUNNER_TEMP/app"
-          tar -xzf "$RUNNER_TEMP/app/Polyvibe-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/app"
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - run: Scripts/ci/a11y-linux.sh "$RUNNER_TEMP/app/Polyvibe-linux-x86_64/Polyvibe" "$RUNNER_TEMP/a11y" --report-only
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libgtk-4-dev xvfb imagemagick dbus libglib2.0-bin \
+            at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
+            fonts-dejavu-core libsecret-1-dev libwebkitgtk-6.0-dev xdotool metacity x11-utils
+      - name: Build
+        working-directory: App/VibeManagerWindows
+        run: |
+          swift package resolve --force-resolved-versions
+          swift build -c release --force-resolved-versions --build-system native --static-swift-stdlib --product Polyvibe
+      - name: Package
+        shell: bash
+        run: |
+          bin_path="$(swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native --static-swift-stdlib --show-bin-path)"
+          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
+          echo "POLYVIBE=$bin_path/Polyvibe" >> "$GITHUB_ENV"
+      - name: Audit
+        run: Scripts/ci/a11y-linux.sh "$POLYVIBE" "$RUNNER_TEMP/a11y/usual" --report-only
+      - name: Audit in high contrast, with larger text
+        if: ${{ !cancelled() }}
+        run: A11Y_CONTRAST=1 Scripts/ci/a11y-linux.sh "$POLYVIBE" "$RUNNER_TEMP/a11y/contrast" --report-only
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

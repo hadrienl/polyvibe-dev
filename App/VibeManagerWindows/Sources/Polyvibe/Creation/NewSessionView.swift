@@ -37,10 +37,10 @@
       case .creating(let name, let progress):
         VStack(spacing: 14) {
           Spacer()
-          Text(name).font(.title2)
+          Text(name).font(.ui(.title2))
           HStack(spacing: 8) {
             ProgressView()
-            Text(progress).foregroundColor(.gray)
+            Text(progress).foregroundColor(.secondaryText)
           }
           Spacer()
         }
@@ -60,17 +60,20 @@
     var body: some View {
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
-          Text(CreationWording.hooksTitle(request.agentName)).font(.title2)
+          Text(CreationWording.hooksTitle(request.agentName)).font(.ui(.title2))
           Text(CreationWording.hooksReason(request.agentName))
-          Text(CreationWording.hooksApproval(request.agentName)).foregroundColor(.gray)
-          Button((showsCommands ? "▾ " : "▸ ") + CreationWording.hooksCommands) {
+          Text(CreationWording.hooksApproval(request.agentName)).foregroundColor(.secondaryText)
+          Button(
+            (showsCommands ? "▾ " : "▸ ") + CreationWording.hooksCommands,
+            spoken: SpokenState.expanded(CreationWording.hooksCommands, showsCommands)
+          ) {
             showsCommands.toggle()
           }
           if showsCommands {
             Text(request.commands.joined(separator: "\n\n"))
-              .font(.system(.caption, design: .monospaced))
+              .font(.ui(.system(.caption, design: .monospaced)))
           }
-          Text(CreationWording.hooksLater).font(.caption).foregroundColor(.gray)
+          Text(CreationWording.hooksLater).font(.ui(.caption)).foregroundColor(.secondaryText)
           HStack(spacing: 8) {
             Button(CreationWording.notNow) { answer(.declined) }
             Button(CreationWording.trackActivity) { answer(.approved) }
@@ -96,6 +99,8 @@
   /// the same, and removes past the end when it falls by two. `current` is the choice at the time
   /// one is made: GtkBackend keeps the first handler it was given, and `selection` with it.
   struct ChoicePicker: View {
+    /// What is chosen, which a text over the menu says to the eye only.
+    let title: String
     let choices: [NewSessionForm.Choice]
     let selection: String?
     let current: @MainActor () -> String?
@@ -120,6 +125,7 @@
           })
       )
       .pickerStyle(.menu)
+      .spoken(title)
     }
   }
 
@@ -137,9 +143,9 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 10) {
-          Text(CreationWording.newSession).font(.headline)
+          Text(CreationWording.newSession).font(.ui(.headline))
           Spacer()
-          Text(CreationWording.nothingStarts).font(.caption).foregroundColor(.gray)
+          Text(CreationWording.nothingStarts).font(.ui(.caption)).foregroundColor(.secondaryText)
           Button(CreationWording.discard) { screen.model.discardNewSessionDraft() }
             .disabled(form.isSubmitting)
         }
@@ -179,7 +185,9 @@
     private var options: some View {
       VStack(alignment: .leading, spacing: 16) {
         FormField(title: CreationWording.sessionName, issues: form.nameIssues) {
-          field(.name, form.namePlaceholder, get: { $0.draft.name }, set: { $0.draft.name = $1 })
+          field(
+            .name, CreationWording.sessionName, form.namePlaceholder, get: { $0.draft.name },
+            set: { $0.draft.name = $1 })
         }
         template
         folder
@@ -191,7 +199,7 @@
 
     /// A one-line field of the draft, read from the model itself: typing never waits for the view.
     private func field(
-      _ name: CreationScreen.Field, _ placeholder: String,
+      _ name: CreationScreen.Field, _ title: String, _ placeholder: String,
       get: @escaping @MainActor (NewSessionModel) -> String,
       set: @escaping @MainActor (NewSessionModel, String) -> Void
     ) -> some View {
@@ -204,6 +212,7 @@
       )
       .inspect(.onCreate) { element in
         screen.register(element, as: name)
+        NativeAccessibility.setLabel(title, of: element)
         NativeInput.observeKeys(of: element) { key in
           if key.name == .enter { screen.hearTyped(in: name) }
           return screen.lineKey(key)
@@ -216,8 +225,8 @@
         FormField(title: CreationWording.template, help: form.templateHelp) {
           HStack(spacing: 8) {
             ChoicePicker(
-              choices: form.templates, selection: form.selectedTemplate,
-              current: live(\.selectedTemplate)
+              title: CreationWording.template, choices: form.templates,
+              selection: form.selectedTemplate, current: live(\.selectedTemplate)
             ) {
               screen.selectTemplate($0)
             }
@@ -227,7 +236,7 @@
         }
         if form.isTemplateStale {
           HStack(spacing: 8) {
-            Text(CreationWording.templateChanged).font(.caption)
+            Text(CreationWording.templateChanged).font(.ui(.caption))
             Button(CreationWording.reload) { screen.edit { $0.reloadTemplate() } }
             Spacer()
           }
@@ -240,10 +249,10 @@
             issues: templateField.issues
           ) {
             if templateField.isMultiline {
-              multilineField(templateField.id)
+              multilineField(templateField.id, templateField.label)
             } else {
               field(
-                .template(templateField.id), templateField.help,
+                .template(templateField.id), templateField.label, templateField.help,
                 get: { $0.value(for: templateField.id) },
                 set: { $0.setValue($1, for: templateField.id) })
             }
@@ -252,7 +261,7 @@
       }
     }
 
-    private func multilineField(_ name: String) -> some View {
+    private func multilineField(_ name: String, _ title: String) -> some View {
       let screen = screen
       return TextEditor(
         text: screen.text(
@@ -261,6 +270,7 @@
       )
       .inspect(.onCreate) { element in
         screen.register(element, as: .template(name))
+        NativeAccessibility.setLabel(title, of: element)
         // Enter goes to the line here, as on the Mac.
         NativeInput.observeKeys(of: element) { screen.fieldKey($0) }
       }
@@ -275,16 +285,20 @@
         VStack(alignment: .leading, spacing: 6) {
           ForEach(form.folders) { folder in
             HStack(spacing: 8) {
-              Button((folder.isSelected ? "✓ " : "") + folder.name) { choose(folder) }
-                .disabled(folder.missing != nil)
-              Text(folder.missing ?? folder.location).font(.caption).foregroundColor(.gray)
+              Button(
+                (folder.isSelected ? "✓ " : "") + folder.name,
+                spoken: SpokenState.selected(folder.name, folder.isSelected)
+              ) {
+                choose(folder)
+              }
+              .disabled(folder.missing != nil)
+              Text(folder.missing ?? folder.location).font(.ui(.caption))
+                .foregroundColor(.secondaryText)
               Spacer()
-              Button("×") { forget(folder) }
-                .help(CreationWording.removeFromRecents)
-                .inspect(.onCreate) { button in
-                  NativeAccessibility.setLabel(
-                    "\(CreationWording.removeFromRecents): \(folder.name)", of: button)
-                }
+              Button("×", spoken: "\(CreationWording.removeFromRecents): \(folder.name)") {
+                forget(folder)
+              }
+              .help(CreationWording.removeFromRecents)
             }
           }
           if let more = form.moreFolders {
@@ -292,7 +306,7 @@
           }
           HStack(spacing: 8) {
             field(
-              .folder, CreationWording.chooseFolder,
+              .folder, CreationWording.workingFolder, CreationWording.chooseFolder,
               get: { $0.draft.workingDirectoryPath ?? "" },
               set: { $0.draft.workingDirectoryPath = $1.isEmpty ? nil : $1 })
             Button(CreationWording.choose) { screen.chooseFolder() }
@@ -325,7 +339,7 @@
       ) {
         VStack(alignment: .leading, spacing: 6) {
           if let notice = form.agentsNotice {
-            Text(notice).foregroundColor(.gray)
+            Text(notice).foregroundColor(.secondaryText)
           }
           AgentChoices(agents: form.agents) { id in
             if let draft = screen.draft { Task { await draft.select(agent: id) } }
@@ -344,7 +358,8 @@
       VStack(alignment: .leading, spacing: 16) {
         FormField(title: CreationWording.model, help: form.modelHelp, issues: form.modelIssues) {
           ChoicePicker(
-            choices: form.models, selection: form.selectedModel, current: live(\.selectedModel)
+            title: CreationWording.model, choices: form.models,
+            selection: form.selectedModel, current: live(\.selectedModel)
           ) {
             screen.selectModel($0)
           }
@@ -353,7 +368,8 @@
         if !form.efforts.isEmpty {
           FormField(title: CreationWording.effort) {
             ChoicePicker(
-              choices: form.efforts, selection: form.selectedEffort, current: live(\.selectedEffort)
+              title: CreationWording.effort, choices: form.efforts,
+              selection: form.selectedEffort, current: live(\.selectedEffort)
             ) { level in
               screen.edit { $0.draft.effort = level }
             }
@@ -364,18 +380,22 @@
 
     private var moreOptions: some View {
       VStack(alignment: .leading, spacing: 12) {
-        Button((showsOptions ? "▾ " : "▸ ") + CreationWording.moreOptions) {
+        Button(
+          (showsOptions ? "▾ " : "▸ ") + CreationWording.moreOptions,
+          spoken: SpokenState.expanded(CreationWording.moreOptions, showsOptions)
+        ) {
           showsMoreOptions.toggle()
         }
         if showsOptions {
           FormField(title: CreationWording.ticket, help: CreationWording.ticketHelp) {
             field(
-              .ticket, "https://github.com/owner/repo/issues/12",
+              .ticket, CreationWording.ticket, "https://github.com/owner/repo/issues/12",
               get: { $0.draft.ticketText }, set: { $0.draft.ticketText = $1 })
           }
           FormField(title: CreationWording.theme) {
             ChoicePicker(
-              choices: form.themes, selection: form.selectedTheme, current: live(\.selectedTheme)
+              title: CreationWording.theme, choices: form.themes,
+              selection: form.selectedTheme, current: live(\.selectedTheme)
             ) { theme in
               screen.edit { $0.chooseConversationTheme(theme) }
             }
@@ -390,7 +410,7 @@
       VStack(alignment: .leading, spacing: 8) {
         if let rendered = form.rendered {
           HStack {
-            Text(rendered.caption).font(.caption).foregroundColor(.gray)
+            Text(rendered.caption).font(.ui(.caption)).foregroundColor(.secondaryText)
             Spacer()
             Button(CreationWording.editAsText) {
               screen.edit { $0.editAsText() }
@@ -400,16 +420,23 @@
           ScrollView { Text(rendered.text) }.frame(height: 110)
         } else {
           ForEach(form.suggestions) { match in
-            Button((form.selectedSuggestion == match.id ? "› " : "") + match.command.invocation) {
+            Button(
+              (form.selectedSuggestion == match.id ? "› " : "") + match.command.invocation,
+              spoken: SpokenState.selected(
+                match.command.invocation, form.selectedSuggestion == match.id)
+            ) {
               screen.edit { $0.insertCommand(match.command) }
               screen.focus(.prompt)
             }
           }
           ForEach(form.attachments, id: \.self) { file in
-            Button(file.lastPathComponent + " ×") { screen.edit { $0.removeAttachment(file) } }
+            Button(file.lastPathComponent + " ×", spoken: ComposerWords.remove(file)) {
+              screen.edit { $0.removeAttachment(file) }
+            }
           }
           if form.prompt.isEmpty {
-            Text(CreationWording.promptPlaceholder).font(.caption).foregroundColor(.gray)
+            Text(CreationWording.promptPlaceholder).font(.ui(.caption))
+              .foregroundColor(.secondaryText)
           }
           prompt
         }
@@ -428,7 +455,7 @@
             .toggleStyle(.checkbox)
           }
           if let summary = form.summary {
-            Text(summary).font(.caption).foregroundColor(.gray)
+            Text(summary).font(.ui(.caption)).foregroundColor(.secondaryText)
           }
           Spacer()
           Button(CreationWording.addToToDo) { screen.send(launching: false) }
@@ -439,10 +466,10 @@
           .disabled(!form.canSubmit)
         }
         if let status = form.status {
-          Text(status).font(.caption)
-            .foregroundColor(form.statusTone == .warning ? .orange : .gray)
+          Text(status).font(.ui(.caption))
+            .foregroundColor(form.statusTone == .warning ? .warningText : .secondaryText)
         }
-        Text(CreationWording.keys).font(.caption).foregroundColor(.gray)
+        Text(CreationWording.keys).font(.ui(.caption)).foregroundColor(.secondaryText)
       }
     }
 
@@ -483,10 +510,15 @@
         ForEach(agents) { agent in
           VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-              Button((agent.isSelected ? "✓ " : "") + agent.name) { select(agent.id) }
-                .disabled(!agent.isUsable)
-              Text(agent.detail).font(.caption)
-                .foregroundColor(agent.isUsable ? .gray : .red)
+              Button(
+                (agent.isSelected ? "✓ " : "") + agent.name,
+                spoken: SpokenState.selected(agent.name, agent.isSelected)
+              ) {
+                select(agent.id)
+              }
+              .disabled(!agent.isUsable)
+              Text(agent.detail).font(.ui(.caption))
+                .foregroundColor(agent.isUsable ? .secondaryText : .errorText)
               // Without it, GTK cuts the names short: the row is laid out at its own ideal width.
               Spacer()
             }
@@ -529,16 +561,16 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 5) {
         HStack(spacing: 8) {
-          Text(title).font(.headline)
+          Text(title).font(.ui(.headline))
           if isMissing {
-            Text(CreationWording.required).font(.caption).foregroundColor(.orange)
+            Text(CreationWording.required).font(.ui(.caption)).foregroundColor(.warningText)
           }
           Spacer()
         }
         content
         ForEach(issues, id: \.self) { IssueText($0) }
         if issues.isEmpty, let help {
-          Text(help).font(.caption).foregroundColor(.gray)
+          Text(help).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
       }
     }
@@ -548,7 +580,7 @@
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-      Text(text).font(.caption).foregroundColor(.red)
+      Text(text).font(.ui(.caption)).foregroundColor(.errorText)
     }
   }
 #endif
