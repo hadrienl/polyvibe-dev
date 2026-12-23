@@ -172,7 +172,7 @@
             front().map { screen.type(Self.clearLine, in: $0) }
             room = front().flatMap(screen.roomUnder)
             size = SystemActions.window.map { NativeHooks.size(of: $0) }
-            SystemActions.window.map { NativeHooks.resize($0, width: 1000, height: 600) }
+            SystemActions.window.map { NativeHooks.resize($0, width: Self.narrow, height: 600) }
             model.showWebView()
             drawer?.setHeight(2_000)
             polls = 0
@@ -204,6 +204,16 @@
           return polls > 8 && abs(screen.shownHeight - Self.height) < 1
         },
       ]
+    }
+
+    /// Narrow enough for the web view to take turns with the session. Not less on GTK, where the
+    /// window announces a minimum of about 1,090 and falls to its title bar under it.
+    private static var narrow: Int {
+      #if os(Windows)
+        1000
+      #else
+        1140
+      #endif
     }
 
     /// A name a shell would read as two words.
