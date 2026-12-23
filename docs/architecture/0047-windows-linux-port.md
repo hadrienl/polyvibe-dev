@@ -2604,8 +2604,8 @@ said, when, and what an answer does are common, and tested without a system.
   identifier). Toasts are taken away on quitting: nobody would hear a click on them. A copy on a
   folder of its own also removes its key.
 - **Linux: `GNotification`**, with an action of the application, which carries the click's activation
-  token: Wayland lets the window come forward. KDE gives that token in a signal GLib passes on only
-  after 2.80, Ubuntu 24.04's: the application listens to it itself. GNOME shows it only for an application whose `.desktop`
+  token: Wayland lets the window come forward. KDE gives that token in a signal GLib drops, up to
+  2.86 at least (Ubuntu 24.04 has 2.80): the application listens to it itself. GNOME shows it only for an application whose `.desktop`
   file is installed (#493). A session renamed keeps its former name in the notification already
   there: whether it is still shown is not known, and one dismissed must not come back.
 - **Sounds.** Played by the application, as no toast plays a file of the user's without a package,

@@ -7,7 +7,7 @@ static GtkWindow *main_window;
 static char *click;
 
 // What lets the window come forward, given just before the answer by KDE's service among others.
-// GLib passes it on only since 2.82: Ubuntu 24.04 has 2.80.
+// GLib drops it, up to 2.86 at least: Ubuntu 24.04 has 2.80.
 static void click_given(GDBusConnection *bus, const char *sender, const char *path,
                         const char *interface, const char *signal, GVariant *parameters,
                         gpointer data) {
