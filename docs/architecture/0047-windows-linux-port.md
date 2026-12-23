@@ -2441,8 +2441,11 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
 - **Agents npm installed (`claude.cmd`, `codex.cmd`):** `cmd.exe` runs them, ends a command at its
   first line break and reads 8191 characters at most. A first message that cannot be passed whole,
   or takes more than 1024 characters, is typed into the agent once its prompt is there
-  (`PromptDelivery.typedMessageOnceReady`): its hooks have reported, or its screen shows its prompt
-  empty twice in a row with no panel over it. If it cannot be typed it goes back to the composer.
+  (`PromptDelivery.typedMessageOnceReady`): its screen shows its prompt
+  empty with no panel over it, twice in a row when its hooks have not reported, and again just
+  before the first key. It takes the session's input as a coordinator's message does, and goes first.
+  It is kept in `AgentLaunches/<session>` until then: an agent left running at a dialog is typed it
+  by the next instance. After ten minutes it goes back to the composer.
   An agent that is a program is started as on the Mac.
 - **What Polyvibe adds to such a launch** goes to files in `AgentLaunches/<session>`
   (`AgentLaunchFitting`): Claude Code's settings and instructions, by `--settings` and
@@ -2451,10 +2454,10 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
 - **The hooks on Windows** are the application's own executable, `Polyvibe.exe --agent-hook <agent>
   <event>` (`AgentActivityHookProgram`), which writes the line the scripts write; what it keeps of
   the input is looked up in the scripts' own tables. Linux keeps the Mac's `/bin/sh` scripts.
-  - Claude Code starts it without a shell (`args`, since 2.1.139). An older one is given no hooks:
+  - Claude Code starts it without a shell (`args`, since 2.1.139). An older one, or one of unknown version, is given no hooks:
     its activity is then read from its screen.
   - Codex always goes through a shell, `cmd.exe` or PowerShell. Its command reads the same to both:
-    `cmd.exe /d /s /c "%VIBE_AGENT_HOOK% codex Stop"`. The path is in the environment, not in the
+    `cmd.exe /d /s /c "call %VIBE_AGENT_HOOK% codex Stop"`. The path is in the environment, not in the
     command, whose fingerprint Codex keeps with its approval: moving or updating Polyvibe does not
     ask again.
 - **No named pipe for the hooks, unlike the ticket:** they append to a file, as on the Mac. An agent

@@ -123,3 +123,35 @@ public struct PrepareAgentLaunch: Sendable {
     return plan
   }
 }
+
+/// The first messages still to be typed into their agents (#505), in the folder of their session's
+/// launch files, for the user alone.
+public struct FirstMessageStore: Sendable {
+  private let directory: URL
+
+  /// - Parameter directory: the launches' files, as given to `PrepareAgentLaunch`.
+  public init(directory: URL) {
+    self.directory = directory
+  }
+
+  private func file(of id: SessionID) -> URL {
+    directory.appendingPathComponent(id.rawValue.uuidString, isDirectory: true)
+      .appendingPathComponent("first-message.txt", isDirectory: false)
+  }
+
+  public func save(_ message: String, for id: SessionID) {
+    let file = file(of: id)
+    try? FileManager.default.createDirectory(
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    try? Data(message.utf8).write(to: file, options: .atomic)
+  }
+
+  public func message(for id: SessionID) -> String? {
+    (try? Data(contentsOf: file(of: id))).map { String(decoding: $0, as: UTF8.self) }
+  }
+
+  public func remove(for id: SessionID) {
+    try? FileManager.default.removeItem(at: file(of: id))
+  }
+}

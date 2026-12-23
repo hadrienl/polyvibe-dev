@@ -19,9 +19,11 @@ import VibeProcess
 /// tables the scripts are written from, by the agent and the event.
 public enum AgentActivityHookProgram {
   public static let flag = "--agent-hook"
-  /// Holds the quoted path of the application and `flag`: what Codex's commands start with, so that
+  /// Holds the application, by `pathKey`, and `flag`: what Codex's commands start with, so that
   /// they never change — its approval is kept by their fingerprint — wherever the application is.
   public static let environmentKey = "VIBE_AGENT_HOOK"
+  /// Holds the application's path.
+  public static let pathKey = "VIBE_AGENT_HOOK_PATH"
 
   /// The program the agents' hooks run on Windows, set once by the application's composition; this
   /// process's own file until then.
@@ -211,7 +213,11 @@ enum AgentActivityHookForm: Hashable, Sendable {
     switch self {
     case .shell: [:]
     case .program(let path):
-      [AgentActivityHookProgram.environmentKey: "\"\(path)\" \(AgentActivityHookProgram.flag)"]
+      [
+        AgentActivityHookProgram.environmentKey:
+          "\"%\(AgentActivityHookProgram.pathKey)%\" \(AgentActivityHookProgram.flag)",
+        AgentActivityHookProgram.pathKey: path,
+      ]
     }
   }
 
@@ -221,6 +227,10 @@ enum AgentActivityHookForm: Hashable, Sendable {
   /// or PowerShell when that is the session's shell (0.174, `core/src/session/mod.rs`): a quoted
   /// path alone would be a mere string to PowerShell, and `&` before it an error to `cmd.exe`.
   /// Both start a `cmd.exe` here, which `/s` has drop the outer quotes and nothing else.
+  ///
+  /// The path is named by a variable of its own, and read last: written in the command by the first
+  /// `cmd.exe`, it would be outside quotes there, where the `&` of `C:\R&D` ends a command. `call`
+  /// reads the line once more, for PowerShell, which leaves both variables to the one `cmd.exe`.
   func command(
     agent: AgentActivityHookProgram.Agent, event: String,
     payload: AgentActivityHookCommand.Payload
@@ -229,7 +239,7 @@ enum AgentActivityHookForm: Hashable, Sendable {
     case .shell:
       AgentActivityHookCommand.command(event: event, payload: payload)
     case .program:
-      "cmd.exe /d /s /c \"%\(AgentActivityHookProgram.environmentKey)% \(agent.rawValue) \(event)\""
+      "cmd.exe /d /s /c \"call %\(AgentActivityHookProgram.environmentKey)% \(agent.rawValue) \(event)\""
     }
   }
 }

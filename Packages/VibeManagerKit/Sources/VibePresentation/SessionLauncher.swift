@@ -119,6 +119,15 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   public var commandTyped: (@MainActor (SessionID, String) -> Void)?
   /// Told of the message a session was to start on, when it could not be typed (#505).
   public var messageNotTyped: (@MainActor (SessionID, String) -> Void)?
+  /// Takes a session's input until the closure it returns is called, as the coordinators' messages
+  /// and the user's own do: two texts never interleave.
+  public var claimTyping: (@MainActor (SessionID) async -> @MainActor () -> Void)?
+  /// What a session's agent does, as far as its hooks say.
+  public var typingState: (@MainActor (SessionID) -> TypingState)?
+  /// Where a message still to be typed is kept (#505); `nil` where an agent is always handed it.
+  public var firstMessageStore: FirstMessageStore?
+  private var firstMessages: [SessionID: (terminal: any TerminalSession, task: Task<Void, Never>)] =
+    [:]
 
   /// The side terminals of each session's drawer (#43), which follow what happens to its agent.
   public weak var sideTerminals: (any SessionSideTerminals)?
@@ -332,6 +341,12 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     watchForExit(id: session.id, terminal: terminal)
     signpostFirstOutput(of: terminal)
     await activity?.processStarted(session.id, decoder: reported.decoder)
+    // Before anything else may be typed into it.
+    if case .typedMessageOnceReady(let message) = plan.promptDelivery {
+      startFirstMessage(message, for: session.id, once: terminal)
+    } else {
+      startFirstMessage(nil, for: session.id, once: terminal)
+    }
     followOutput(of: session.id, terminal: terminal)
     await startObserver(
       for: session, plan: plan, hooksApproved: reported.hooksApproved, terminal: terminal)
@@ -351,10 +366,6 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       Task { [weak self] in
         await self?.type(command, into: id, once: terminal, isReadyFor: providerID)
       }
-    }
-    if case .typedMessageOnceReady(let message) = plan.promptDelivery {
-      let id = session.id
-      Task { [weak self] in await self?.typeFirstMessage(message, into: id, once: terminal) }
     }
     // Not waited for: a drawer left open comes back with its session, and its shells take their
     // own time to start.
@@ -421,49 +432,96 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     commandTyped?(id, command)
   }
 
-  /// Types the message a session starts on into its agent, once its prompt is there (#505): one
-  /// that could not be an argument of its program. Its hooks say an agent is ready, or its screen
-  /// does, showing its prompt empty: Codex's hooks say nothing before a first message, and it may
-  /// run without any. Until then a screen of the CLI's own — a folder to trust — is left to the
-  /// user. A message that could not be typed is handed to `messageNotTyped`, never lost.
+  // MARK: - A first message to type (#505)
+
+  /// Whether the message this session starts on is still to be typed: nothing else goes first.
+  func awaitsFirstMessage(_ id: SessionID) -> Bool { firstMessages[id] != nil }
+
+  /// What a launch, or the agent of the previous instance, still has to be typed. Kept on disk
+  /// until it is, should the application quit and leave the agent waiting at a dialog of its start.
+  private func startFirstMessage(
+    _ message: String?, for id: SessionID, once terminal: any TerminalSession
+  ) {
+    firstMessages.removeValue(forKey: id)?.task.cancel()
+    guard let message else {
+      firstMessageStore?.remove(for: id)
+      return
+    }
+    firstMessageStore?.save(message, for: id)
+    firstMessages[id] = (
+      terminal,
+      Task { [weak self] in
+        guard let self else { return }
+        let isOver = await self.typeFirstMessage(message, into: id, once: terminal)
+        guard isOver, self.firstMessages[id].map({ $0.terminal === terminal }) ?? true,
+          self.pane(for: id)?.session === terminal
+        else { return }
+        self.firstMessages[id] = nil
+        self.firstMessageStore?.remove(for: id)
+      }
+    )
+  }
+
+  /// Types the message a session starts on into its agent, once its prompt is there: one that could
+  /// not be an argument of its program. Its screen says so, showing its prompt empty and no panel —
+  /// twice in a row for an agent whose hooks have said nothing: Codex's are silent before a first
+  /// message, and it may run without any. A dialog of the CLI's own — a folder to trust — and what
+  /// the user types are left to them, and looked at again just before the first key.
+  ///
+  /// Whether it is over. A message still not typed after `commandReadinessLimit` is handed to
+  /// `messageNotTyped`; one whose agent stopped or was replaced goes with it, the next start of the
+  /// session carrying it again. `false` when the application lets go of the agent: the next
+  /// instance takes it up.
   private func typeFirstMessage(
     _ message: String, into id: SessionID, once terminal: any TerminalSession
-  ) async {
+  ) async -> Bool {
     let clock = ContinuousClock()
     let deadline = clock.now + Self.commandReadinessLimit
-    var isReady = false
-    // Read twice in a row: a prompt may be drawn just before a dialog that covers it.
+    var isCurrent: Bool {
+      pane(for: id)?.session === terminal && pane(for: id)?.status == .running
+    }
     var readings = 0
-    while clock.now < deadline, !Task.isCancelled, pane(for: id)?.session === terminal,
-      pane(for: id)?.status == .running
-    {
-      if case .structured = await activity?.state(for: id)?.source {
-        isReady = true
-        break
-      }
-      readings = await showsEmptyPrompt(of: id) ? readings + 1 : 0
-      if readings == 2 {
-        isReady = true
-        break
+    while clock.now < deadline, !Task.isCancelled, isCurrent {
+      var isStructured = false
+      if case .structured = await activity?.state(for: id)?.source { isStructured = true }
+      readings = await canTypeFirstMessage(into: id) ? readings + 1 : 0
+      if readings >= (isStructured ? 1 : 2) {
+        try? await Task.sleep(for: Self.commandSettleDelay)
+        guard !Task.isCancelled else { return false }
+        let release = await claimTyping?(id)
+        defer { release?() }
+        if isCurrent, await canTypeFirstMessage(into: id) {
+          // As a message, whatever it starts with: alone, a `!` would open the agent's shell.
+          let text = message.hasPrefix("!") ? "\\" + message : message
+          let state = typingState
+          let outcome = await typeMessage(text, into: id) { state?(id) ?? .atRest }
+          if outcome == .submitted || outcome == .queued { return true }
+          if outcome != .notTyped {
+            // In the agent's prompt, for the user to send; or gone with the agent it was typed into.
+            diagnostics.record(
+              .session, .notice, "session.firstMessageLeftInInput",
+              ["session": diagnostics.pseudonym(id)])
+            return true
+          }
+        }
+        readings = 0
       }
       try? await Task.sleep(for: .milliseconds(500))
     }
-    if isReady {
-      try? await Task.sleep(for: Self.commandSettleDelay)
-      if pane(for: id)?.session === terminal {
-        // As a message, whatever it starts with: alone, a `!` would open the agent's shell.
-        let text = message.hasPrefix("!") ? "\\" + message : message
-        switch await typeMessage(text, into: id, state: { .atRest }) {
-        case .submitted, .queued: return
-        // It is in the agent's prompt, for the user to send.
-        case .leftInInput, .notTaken: return
-        case .notTyped: break
-        }
-      }
-    }
+    guard !Task.isCancelled else { return false }
     diagnostics.record(
       .session, .notice, "session.firstMessageNotTyped", ["session": diagnostics.pseudonym(id)])
-    messageNotTyped?(id, message)
+    if isCurrent { messageNotTyped?(id, message) }
+    return true
+  }
+
+  /// Whether a first message typed now would land in an empty prompt, and nowhere else.
+  private func canTypeFirstMessage(into id: SessionID) async -> Bool {
+    if let typed = pane(for: id)?.lastKeyboardInputAt, ContinuousClock.now - typed < .seconds(2) {
+      return false
+    }
+    guard case .atRest = typingState?(id) ?? .atRest else { return false }
+    return await showsEmptyPrompt(of: id)
   }
 
   /// Whether a session's agent shows its prompt with nothing typed in it, and no panel over it.
@@ -843,6 +901,9 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
         workingDirectoryPath: RestartSession.workingDirectoryPath(of: session), environment: [:])
     }
     await activity?.processAdopted(session.id, decoder: decoder)
+    if let message = firstMessageStore?.message(for: session.id) {
+      startFirstMessage(message, for: session.id, once: terminal)
+    }
     await forwardConversationAlreadyNamed(session.id)
     followOutput(of: session.id, terminal: terminal)
     // Still waited for, until the observer says otherwise: quitting again before the agent has
@@ -911,6 +972,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       await !terminal.state().isFinished
     else { return false }
     exitTasks.removeValue(forKey: id)?.cancel()
+    firstMessages.removeValue(forKey: id)?.task.cancel()
     _ = nextExitGeneration(for: id)
     if let observer = forgetRuntime(of: id) {
       // Asked once the watch is over: its last look may just have stored the identifier.

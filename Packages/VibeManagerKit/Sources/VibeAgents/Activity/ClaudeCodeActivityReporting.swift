@@ -311,8 +311,9 @@ extension ClaudeCodeAgentProvider: AgentActivityReporting {
   func reportingActivity(_ plan: AgentLaunchPlan, to log: URL, form: AgentActivityHookForm)
     -> AgentLaunchPlan
   {
-    if case .program = form, let version = plan.version,
-      version < ClaudeCodeActivityHooks.minimumProgramVersion
+    // Before that version, or perhaps before it, a hook would start the application itself.
+    if case .program = form,
+      plan.version.map({ $0 < ClaudeCodeActivityHooks.minimumProgramVersion }) ?? true
     {
       return plan
     }

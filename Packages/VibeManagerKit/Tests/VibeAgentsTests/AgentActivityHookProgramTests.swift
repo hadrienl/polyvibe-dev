@@ -96,13 +96,16 @@ struct AgentActivityHookProgramTests {
     let commands = CodexActivityHooks.commands(form: Self.program)
     #expect(commands.count == CodexActivityHooks.hooks.count)
     // Its words are fixed: Codex remembers its approval by them.
-    #expect(commands.last == #"cmd.exe /d /s /c "%VIBE_AGENT_HOOK% codex SessionEnd""#)
+    #expect(commands.last == #"cmd.exe /d /s /c "call %VIBE_AGENT_HOOK% codex SessionEnd""#)
     #expect(
       Self.program.environment
-        == ["VIBE_AGENT_HOOK": #""C:\Program Files\Polyvibe\Polyvibe.exe" --agent-hook"#])
+        == [
+          "VIBE_AGENT_HOOK": #""%VIBE_AGENT_HOOK_PATH%" --agent-hook"#,
+          "VIBE_AGENT_HOOK_PATH": #"C:\Program Files\Polyvibe\Polyvibe.exe"#,
+        ])
   }
 
-  @Test("A Claude Code too old to start a program is given no hook")
+  @Test("A Claude Code too old to start a program, or whose version is unknown, is given no hook")
   func oldClaudeCode() {
     let provider = ClaudeCodeAgentProvider.make(environment: ["HOME": "/Users/a"])
     func reported(_ version: AgentVersion?) -> [String] {
@@ -115,6 +118,6 @@ struct AgentActivityHookProgramTests {
     }
     #expect(reported(AgentVersion(major: 2, minor: 1, patch: 138)).isEmpty)
     #expect(reported(AgentVersion(major: 2, minor: 1, patch: 139)).first == "--settings")
-    #expect(reported(nil).first == "--settings")
+    #expect(reported(nil).isEmpty)
   }
 }

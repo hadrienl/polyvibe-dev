@@ -4,7 +4,8 @@
 
 - Claude Code runs a hook given as a program and its arguments (`args`), without a shell, from a
   settings file, and reads its instructions from a file.
-- Codex runs `cmd.exe /d /s /c "%VIBE_AGENT_HOOK% codex Stop"`, whichever shell it goes through.
+- Codex runs `cmd.exe /d /s /c "call %VIBE_AGENT_HOOK% codex Stop"`, whichever shell it goes
+  through, from a folder whose name holds an `&`.
   Elsewhere than on Windows its hooks are scripts, proven by VibeAgentsTests: skipped.
 
 A Python script stands for the application's hook program: what is checked is that the CLI starts it
@@ -126,7 +127,14 @@ def main():
         CLAUDE_CONFIG_DIR=str(root / "claude-config"), ANTHROPIC_BASE_URL=base,
         ANTHROPIC_API_KEY="sk-ant-stub-not-a-key", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
         DISABLE_AUTOUPDATER="1", CODEX_HOME=str(codex_home), STUB_API_KEY="stub-not-a-key",
-        VIBE_AGENT_HOOK=f'"{sys.executable}" "{recorder}" --agent-hook')
+        VIBE_AGENT_HOOK='"%VIBE_AGENT_HOOK_PATH%" --agent-hook')
+    if sys.platform == "win32":
+        # The application, by one path: a batch file that starts the recorder, in a folder whose
+        # name `cmd.exe` would cut at its `&` outside quotes.
+        program = root / "R&D tools" / "hook.cmd"
+        program.parent.mkdir()
+        program.write_text(f'@"{sys.executable}" "{recorder}" %*\r\n', "utf-8", newline="")
+        env["VIBE_AGENT_HOOK_PATH"] = str(program)
 
     events = ["SessionStart", "UserPromptSubmit", "Stop"]
     settings = root / "settings.json"
@@ -169,7 +177,7 @@ def main():
     log = root / "codex.log"
     options = []
     for event in events:
-        command = f'cmd.exe /d /s /c "%VIBE_AGENT_HOOK% codex {event}"'
+        command = f'cmd.exe /d /s /c "call %VIBE_AGENT_HOOK% codex {event}"'
         options += [
             "-c", f'hooks.{event}=[{{hooks=[{{type="command",timeout=10,command={json.dumps(command)}}}]}}]']
     run(

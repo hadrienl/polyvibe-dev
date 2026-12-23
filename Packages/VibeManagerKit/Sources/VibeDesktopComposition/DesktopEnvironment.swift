@@ -190,6 +190,7 @@ public final class DesktopEnvironment {
           arguments: BrowserBridge.arguments(socketPath: toolAddress, server: .coordination))
       },
       worktrees: { worktreeLocations.worktreeLocations })
+    let launchFiles = dataFolder.appendingPathComponent("AgentLaunches", isDirectory: true)
     let launcher = SessionLauncher(
       supervisor: supervisor,
       repository: repository,
@@ -203,11 +204,12 @@ public final class DesktopEnvironment {
       provideTools: provideTools,
       prepareLaunch: PrepareAgentLaunch(
         agents: registry,
-        files: dataFolder.appendingPathComponent("AgentLaunches", isDirectory: true)),
+        files: launchFiles),
       diagnostics: diagnostics,
       screenReading: .swiftTerm,
       refuseLink: hooks.beep)
     self.launcher = launcher
+    launcher.firstMessageStore = FirstMessageStore(directory: launchFiles)
     let agentProcesses = AgentProcessRegistry()
     launcher.processDidStart = { id, pid in agentProcesses.record(id, pid) }
     prepareForQuit = PrepareForQuit(repository: repository, runtime: launcher, recorder: recorder)

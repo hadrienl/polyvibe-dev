@@ -330,6 +330,7 @@ extension AppModel {
 
   private func findTypingBlock(of id: SessionID, overQuotaNotice: Bool) async -> TypingBlock? {
     guard launcher?.isRunning(id) == true else { return .notRunning }
+    if launcher?.awaitsFirstMessage(id) == true { return .firstMessage }
     // Sub-agents at work in the background leave the prompt free for a message (#532).
     switch typingState(of: id, overQuotaNotice: overQuotaNotice) {
     case .working: return .working
@@ -398,7 +399,7 @@ extension AppModel {
     return outcome
   }
 
-  private func typingState(of id: SessionID, overQuotaNotice: Bool = false) -> TypingState {
+  func typingState(of id: SessionID, overQuotaNotice: Bool = false) -> TypingState {
     switch activity(for: id)?.promptActivity {
     case .working: .working
     case .awaitingUser: overQuotaNotice && waitsOnQuotaNoticeOnly(id) ? .atRest : .awaitingUser

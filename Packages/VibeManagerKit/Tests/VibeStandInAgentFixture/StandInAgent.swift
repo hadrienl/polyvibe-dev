@@ -65,6 +65,7 @@ struct StandInAgent {
       ["arguments": arguments, "folder": FileManager.default.currentDirectoryPath], in: "starts")
     openTerminal()
     if !isCodex { report("SessionStart", ["source": "startup"]) }
+    if FileManager.default.fileExists(atPath: named("trust").path) { askTrust() }
     // A first message handed as an argument.
     if let separator = arguments.firstIndex(of: "--"), separator + 1 < arguments.count,
       !(isCodex && arguments.first == "resume")
@@ -159,6 +160,17 @@ struct StandInAgent {
     say("".withScreenCleared)
     // The tool ran: said before the turn ends, as the CLIs do.
     report("PostToolUse", ["tool_name": "Bash", "tool_input": ["command": command]])
+  }
+
+  /// The folder to trust, asked at the start when the test left a file `trust` in its folder.
+  private func askTrust() {
+    say(
+      [
+        " Do you trust the files in this folder?", "",
+        " \(isCodex ? "›" : "❯") 1. Yes, proceed", "   2. No, exit", "",
+        " Enter to confirm · Esc to cancel",
+      ].joined(separator: "\r\n").withScreenCleared)
+    note(["key": keys()], in: "keys")
   }
 
   /// Codex's `/model` panel: the model, then its level, moved by the arrows; `s` takes the level.

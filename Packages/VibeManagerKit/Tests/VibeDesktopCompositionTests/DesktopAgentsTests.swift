@@ -175,6 +175,40 @@ struct DesktopAgentsTests {
     }
   }
 
+  #if os(Windows)
+    @Test("A first message to type waits for the agent's dialog, and goes before a coordinator's")
+    func firstMessageWaits() async throws {
+      for agent in Self.agents {
+        let workspace = try Workspace()
+        let model = workspace.model
+        let trust = workspace.root.appendingPathComponent(
+          agent == "codex" ? "codex/trust" : "claude/trust")
+        try Data().write(to: trust)
+        await model.load()
+        let id = try await start(agent, "Trust", prompt: "One\ntwo", in: workspace)
+        #expect(await eventually { !workspace.notes("starts", of: agent).isEmpty }, "\(agent)")
+        // Longer than an agent at its prompt is given: nothing is typed into the dialog.
+        try await Task.sleep(for: .seconds(5))
+        #expect(workspace.notes("keys", of: agent).isEmpty, "\(agent)")
+        #expect(await model.typingBlock(of: id) == .firstMessage, "\(agent)")
+        #expect(await !model.typeCoordinationMessage("Later", into: id), "\(agent)")
+
+        let pane = try #require(workspace.environment.launcher.pane(for: id))
+        await pane.write([0x0D])
+        #expect(await eventually { workspace.messages(of: agent) == ["One\ntwo"] }, "\(agent)")
+        #expect(workspace.notes("keys", of: agent).count == 1, "\(agent)")
+        var isTyped = false
+        for _ in 0..<60 where !isTyped {
+          isTyped = await model.typeCoordinationMessage("Later", into: id)
+          if !isTyped { try await Task.sleep(for: .milliseconds(500)) }
+        }
+        #expect(
+          await eventually { workspace.messages(of: agent) == ["One\ntwo", "Later"] }, "\(agent)")
+        await workspace.tearDown()
+      }
+    }
+  #endif
+
   @Test("A session opened again without its conversation hands its summary over whole")
   func reopened() async throws {
     for agent in Self.agents {
@@ -313,7 +347,7 @@ struct DesktopAgentsTests {
     }
   }
 
-  @Test("Codex's hooks are asked about once; declined, or the application closing, nothing waits")
+  @Test("Codex's hooks are asked about once; declined, the session starts without them")
   func consent() async throws {
     let approved = try Workspace()
     await approved.model.load()
