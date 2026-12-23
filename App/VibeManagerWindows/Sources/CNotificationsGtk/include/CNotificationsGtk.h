@@ -7,7 +7,10 @@ typedef void (*polyvibe_notification_answer)(const char *token, const char *acti
 
 /// The user's answers are actions of the application, which the desktop activates.
 void polyvibe_notifications_start(polyvibe_notification_answer answer);
-/// `actions` and `labels`: the buttons, `count` of them. A click on the notification itself answers
+/// Whether the desktop reads a notification's body as markup, as KDE's service does and GNOME's
+/// does not: `<` hides what follows it there. Called off GTK's thread too: it waits for an answer.
+int polyvibe_notifications_read_markup(void);
+/// `body` as the desktop reads it. `actions` and `labels`: the buttons, `count` of them. A click on the notification itself answers
 /// "open".
 void polyvibe_notification_show(const char *token, const char *title, const char *body,
                                 const char *const *actions, const char *const *labels, int count);

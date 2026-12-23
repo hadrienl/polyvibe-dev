@@ -25,6 +25,14 @@ extension SettingsRow {
     return lines.map(ButtonLine.init(buttons:))
   }
 
+  /// `name`, cut so that a button or a menu showing it stays on one line.
+  public static func fitted(_ name: String) -> String {
+    guard estimatedWidth(of: name) > 300 else { return name }
+    var kept = name
+    while !kept.isEmpty, estimatedWidth(of: kept) > 290 { kept.removeLast() }
+    return kept + "…"
+  }
+
   /// A control's width with `text` on one line, on the wide side: no font is measured here. Chinese,
   /// Japanese and Korean characters are twice as wide as the others.
   static func estimatedWidth(of text: String) -> Int {

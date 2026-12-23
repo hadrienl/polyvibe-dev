@@ -225,6 +225,13 @@ expect "and nothing is heard" "len(r['sounds']) == 3"
 answer allow
 expect "Allow answers it, without coming in front" "not r['cards'] and not r['active']"
 
+# A command that KDE would read as markup, hiding a part of it beside "Allow".
+ask "content detail"
+sleep 1
+ask "askfor Background"
+if [[ "$desktop" == kde ]]; then written='&lt;notes.txt; rm -rf project &gt;log'; else written='<notes.txt; rm -rf project >log'; fi
+expect "a command is shown as it is written" "len(shown) == 4 and '$written' in shown[3]['body']"
+
 kill "$app"
 wait "$app" || true
 if grep -E '(Gtk|GLib|GLib-GIO|GLib-GObject|Gdk)-CRITICAL' "$output/app.log"; then

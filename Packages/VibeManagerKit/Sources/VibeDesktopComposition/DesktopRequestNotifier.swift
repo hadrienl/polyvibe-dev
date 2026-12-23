@@ -25,6 +25,10 @@ public final class DesktopRequestNotifier: RequestNotifying {
   /// The notifications shown and not taken away since, by token. One taken away while the system was
   /// asked must not arrive.
   private var targets: [String: Target] = [:]
+  /// The one being posted: they are shown in the order they came, however long the system takes to
+  /// answer for each.
+  private var posting: Task<Void, Never>?
+  private var isClosed = false
 
   init(
     model: AppModel, center: any DesktopNotificationCenter,
@@ -40,7 +44,10 @@ public final class DesktopRequestNotifier: RequestNotifying {
 
   public func post(_ notification: RequestNotification) {
     var buttons: [DesktopNotification.Button] = []
-    if notification.offersAllow {
+    // Allowed only when it is shown in full.
+    let body = DesktopNotification.bounded(
+      notification.body, to: DesktopNotification.longestBody)
+    if notification.offersAllow, body == notification.body {
       buttons.append(
         .init(action: .allow, title: String(localized: "Allow", bundle: .target("VibeUI"))))
     }
@@ -53,7 +60,9 @@ public final class DesktopRequestNotifier: RequestNotifying {
         action: .openSession, title: String(localized: "Open Session", bundle: .target("VibeUI"))))
     show(
       DesktopNotification(
-        token: Self.token(of: notification.id), title: notification.title, body: notification.body,
+        token: Self.token(of: notification.id),
+        title: DesktopNotification.bounded(
+          notification.title, to: DesktopNotification.longestTitle), body: body,
         buttons: buttons, onlyReplaces: notification.isSilent),
       for: .request(notification.id), sounds: !notification.isSilent)
   }
@@ -63,7 +72,10 @@ public final class DesktopRequestNotifier: RequestNotifying {
     show(
       DesktopNotification(
         token: Self.token("\(notification.sessionID.rawValue.uuidString)|outcome"),
-        title: notification.title, body: notification.body,
+        title: DesktopNotification.bounded(
+          notification.title, to: DesktopNotification.longestTitle),
+        body: DesktopNotification.bounded(
+          notification.body, to: DesktopNotification.longestBody),
         buttons: [
           .init(
             action: .openSession,
@@ -116,7 +128,10 @@ public final class DesktopRequestNotifier: RequestNotifying {
   /// it does not say whether it does, nothing is heard rather than disturbing.
   public func postAlertSound(title _: String, body _: String) {
     Task {
-      if await center.isAllowed() != false, await center.quiet() != .audible { return }
+      // Turned off for Polyvibe alone, the sound is still the application's to play.
+      let isAllowed = await center.isAllowed() != false
+      let quiet = await center.quiet()
+      guard !isClosed, quiet == .audible || (!isAllowed && quiet == .unknown) else { return }
       model?.alertSounds?.playAlert()
     }
   }
@@ -125,9 +140,12 @@ public final class DesktopRequestNotifier: RequestNotifying {
     _ notification: DesktopNotification, for target: Target, sounds: Bool,
     sound fixed: AlertSoundChoice? = nil
   ) {
+    guard !isClosed else { return }
     let token = notification.token
     targets[token] = target
-    Task {
+    let previous = posting
+    posting = Task {
+      await previous?.value
       guard await center.isAllowed() != false else {
         targets[token] = nil
         return
@@ -161,6 +179,7 @@ public final class DesktopRequestNotifier: RequestNotifying {
 
   /// The application quits: nobody would hear a click on what is left.
   func close() {
+    isClosed = true
     withdraw(Array(targets.keys))
     center.setBadge(nil)
     center.close()

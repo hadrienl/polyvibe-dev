@@ -180,7 +180,8 @@ public enum SettingsForm {
             options: sounds.choices.map {
               SettingsOption(
                 id: $0.rawValue,
-                title: .verbatim(AlertSoundPresentation.name(of: $0, in: sounds)))
+                title: .verbatim(
+                  SettingsRow.fitted(AlertSoundPresentation.name(of: $0, in: sounds))))
             },
             set: {
               guard let choice = AlertSoundChoice(rawValue: $0), choice != sounds.inUse else {

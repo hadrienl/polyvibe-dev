@@ -23,6 +23,14 @@ public struct DesktopAlertSoundDecoder: AlertSoundDecoding {
         polyvibe_audio_decode($0, maximumDuration + 0.05, &samples, &count, &rate, &duration)
       }
     }
+    // No decoder here: a WAVE file of the plainest kind is read without one.
+    if status == POLYVIBE_AUDIO_MISSING, let data = try? Data(contentsOf: url),
+      let wave = AlertSoundWave.decode(data)
+    {
+      let sound = DecodedAlertSound(samples: wave.samples, sampleRate: wave.sampleRate)
+      if sound.duration > maximumDuration + 0.05 { throw .tooLong(sound.duration) }
+      return sound
+    }
     if status == POLYVIBE_AUDIO_TOO_LONG { throw .tooLong(duration) }
     guard status == POLYVIBE_AUDIO_READY, let samples else { throw .unreadable }
     defer { polyvibe_audio_free(samples) }

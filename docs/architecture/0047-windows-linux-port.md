@@ -2612,7 +2612,11 @@ said, when, and what an answer does are common, and tested without a system.
   Windows' scheme, and `message-new-instant` of the desktop's sound theme on Linux, or its beep.
   Imports are read by Media Foundation and by GStreamer, loaded when a file is read: the N editions
   of Windows and a bare Linux start without them. M4A is not promised on Linux, where its decoder is
-  not installed by default: the message names WAV and MP3.
+  not installed by default: the message names WAV and MP3. Without a decoder, only a WAV of one
+  channel and 16 bits is read.
+- **What an agent wrote** is cut at 400 characters, as Windows refuses a large toast; "Allow" is not
+  offered for a command cut. KDE's service reads the body as markup, where a `<` would hide a part of
+  a command: it is escaped there, and left as it is for GNOME.
 - **Do Not Disturb.** The system decides for the notification; the application asks before it plays.
   Windows 11 says it (`NotificationMode`). Windows 10 has no API: the state is read from the shell's
   undocumented `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED`. Where neither answers, the application
@@ -2636,4 +2640,5 @@ said, when, and what an answer does are common, and tested without a system.
   back from Windows' notification center and answers by the COM class, as Windows does.
 - **To verify on a real machine:** a real click on the banner, in the notification center, under
   GNOME and under KDE; Do Not Disturb on Windows 10 and 11 and on both desktops; the sounds heard;
-  the taskbar's number at several scales; the lock screen.
+  the taskbar's number at several scales, and after Explorer starts again; the lock screen: what is
+  shown there, and whether "Allow" can be pressed without unlocking, which the Mac refuses.

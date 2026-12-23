@@ -18,6 +18,18 @@ public struct DesktopNotification: Equatable, Sendable {
   public let title: String
   public let body: String
   public let buttons: [Button]
+  /// The longest texts shown: Windows refuses a toast of more than five kilobytes, and no
+  /// notification shows this much.
+  static let longestTitle = 120
+  static let longestBody = 400
+
+  /// `text` within `length` characters, an ellipsis at the end of one cut.
+  static func bounded(_ text: String, to length: Int) -> String {
+    // A character may be many scalars long: an agent wrote this.
+    let kept = String(text.unicodeScalars.prefix(length))
+    return kept.unicodeScalars.count < text.unicodeScalars.count ? kept + "…" : text
+  }
+
   /// Whether the system plays its own sound with it.
   public var playsSystemSound = false
   /// Only takes the place of one still shown, without a banner: a session renamed (#183).

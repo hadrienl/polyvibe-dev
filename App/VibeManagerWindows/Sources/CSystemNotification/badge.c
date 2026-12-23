@@ -2,7 +2,9 @@
 #define INITGUID
 #include "CSystemNotification.h"
 #include <windows.h>
+#include <commctrl.h>
 #include <shobjidl.h>
+#include <wchar.h>
 
 // Drawn four times larger, then brought down: GDI draws neither smooth edges nor transparency.
 enum { SCALE = 4 };
@@ -70,7 +72,10 @@ static HICON draw(int count) {
   return icon;
 }
 
-void polyvibe_badge_set(void *window, int count, const wchar_t *description) {
+static int shown;
+static wchar_t shown_description[256];
+
+static void apply(HWND window) {
   static ITaskbarList3 *taskbar = NULL;
   if (!taskbar) {
     if (FAILED(CoCreateInstance(&CLSID_TaskbarList, NULL, CLSCTX_INPROC_SERVER,
@@ -78,7 +83,27 @@ void polyvibe_badge_set(void *window, int count, const wchar_t *description) {
       return;
     ITaskbarList3_HrInit(taskbar);
   }
-  HICON icon = count > 0 ? draw(count) : NULL;
-  ITaskbarList3_SetOverlayIcon(taskbar, (HWND)window, icon, description);
+  HICON icon = shown > 0 ? draw(shown) : NULL;
+  ITaskbarList3_SetOverlayIcon(taskbar, window, icon, shown_description);
   if (icon) DestroyIcon(icon);
+}
+
+// The button is made after the window, and made again when Explorer starts again: without a badge.
+static LRESULT CALLBACK watch(HWND window, UINT message, WPARAM wide, LPARAM extra, UINT_PTR id,
+                              DWORD_PTR created) {
+  (void)id;
+  const LRESULT result = DefSubclassProc(window, message, wide, extra);
+  if (message == (UINT)created) apply(window);
+  return result;
+}
+
+void polyvibe_badge_set(void *window, int count, const wchar_t *description) {
+  static BOOL is_watched = FALSE;
+  if (!is_watched) {
+    is_watched = SetWindowSubclass((HWND)window, watch, 1,
+                                   RegisterWindowMessageW(L"TaskbarButtonCreated"));
+  }
+  shown = count;
+  wcsncpy_s(shown_description, 256, description, _TRUNCATE);
+  apply((HWND)window);
 }

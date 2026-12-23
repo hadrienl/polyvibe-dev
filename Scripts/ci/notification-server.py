@@ -62,7 +62,7 @@ def answers_of_kde(identifier, actions):
 def called(_bus, _sender, _path, _interface, method, parameters, invocation):
     arguments = parameters.unpack()
     if method == "GetCapabilities":
-        invocation.return_value(GLib.Variant("(as)", (["actions", "body"],)))
+        invocation.return_value(GLib.Variant("(as)", (["actions", "body", "body-markup"],)))
     elif method == "GetServerInformation":
         invocation.return_value(GLib.Variant("(ssss)", ("Plasma", "KDE", "6.0", "1.2")))
     elif method == "Notify":

@@ -17,6 +17,9 @@ extension DesktopNotification {
       + (playsSystemSound ? "" : "<audio silent=\"true\"/>") + "</toast>"
   }
 
+  /// The body for a desktop that reads it as markup, shown as it was written.
+  public var markupBody: String { Self.escaped(body) }
+
   /// What `toast` was given as arguments: the action, and the notification's token.
   public static func answer(from arguments: String) -> (action: Action, token: String)? {
     let parts = arguments.split(separator: "|", maxSplits: 1).map(String.init)

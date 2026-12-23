@@ -171,8 +171,13 @@ bool polyvibe_toasts_start(
   clear();
   auto manager = factory<IToastNotificationManagerStatics>(
       RuntimeClass_Windows_UI_Notifications_ToastNotificationManager);
-  return manager && SUCCEEDED(manager->CreateToastNotifierWithId(
-                        Text(identifier).value, &notifier));
+  if (manager &&
+      SUCCEEDED(manager->CreateToastNotifierWithId(Text(identifier).value, &notifier))) {
+    return true;
+  }
+  CoRevokeClassObject(registration);
+  registration = 0;
+  return false;
 }
 
 bool polyvibe_toast_show(const wchar_t *tag, const wchar_t *xml, bool quietly) {

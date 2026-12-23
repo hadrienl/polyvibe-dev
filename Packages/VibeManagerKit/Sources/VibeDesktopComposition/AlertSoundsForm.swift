@@ -20,7 +20,6 @@ public final class AlertSoundsForm {
   /// The page came on screen: which agents can compose, and what is in the library now.
   public func opened() async {
     await sounds.refresh()
-    sounds.showOutlines()
     await sounds.refreshOptions()
   }
 
@@ -110,7 +109,7 @@ public final class AlertSoundsForm {
         id: "play",
         title: text(
           LocalizedStringResource(
-            "Play “\(AlertSoundPresentation.name(of: choice, in: sounds))”",
+            "Play “\(SettingsRow.fitted(AlertSoundPresentation.name(of: choice, in: sounds)))”",
             bundle: .target("VibeUI"))),
         perform: { [sounds] in sounds.play(choice) }),
       SettingsButton(

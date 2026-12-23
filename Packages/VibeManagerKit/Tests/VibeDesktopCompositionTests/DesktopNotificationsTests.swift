@@ -14,6 +14,8 @@ final class StandInNotificationCenter: DesktopNotificationCenter {
   var playsSystemSound = false
   var allowed: Bool? = true
   var quietness = DesktopQuiet.audible
+  /// How long the system takes to answer, for each question.
+  var delays: [Duration] = []
   private(set) var shown: [DesktopNotification] = []
   private(set) var withdrawn: [String] = []
   private(set) var badge: Int?
@@ -23,7 +25,10 @@ final class StandInNotificationCenter: DesktopNotificationCenter {
   func withdraw(_ tokens: [String]) { withdrawn += tokens }
   func setBadge(_ count: Int?) { badge = count }
   func isAllowed() async -> Bool? { allowed }
-  func quiet() async -> DesktopQuiet { quietness }
+  func quiet() async -> DesktopQuiet {
+    if !delays.isEmpty { try? await Task.sleep(for: delays.removeFirst()) }
+    return quietness
+  }
   func close() { isClosed = true }
 }
 
@@ -159,6 +164,55 @@ struct DesktopNotificationsTests {
     await wait { window.player.played.count == 1 }
     #expect(!window.center.shown[2].playsSystemSound)
     #expect(window.player.played != ["system"])
+    await window.close()
+  }
+
+  @Test("Shown in the order they came, and no more once the application quits")
+  func order() async throws {
+    let window = try Window()
+    window.center.delays = [.milliseconds(200)]
+    let session = SessionID()
+    for body in ["Replied", "Stopped"] {
+      window.notifier.postOutcome(
+        SessionOutcomeNotification(sessionID: session, title: "Release", body: body))
+    }
+    await wait { window.center.shown.count == 2 }
+    #expect(window.center.shown.map(\.body) == ["Replied", "Stopped"])
+    let notifier = window.notifier
+    await window.close()
+    notifier.postOutcome(
+      SessionOutcomeNotification(sessionID: session, title: "Release", body: "Late"))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(window.center.shown.count == 2)
+  }
+
+  @Test("A command too long to be shown whole is cut, and cannot be allowed from there")
+  func long() async throws {
+    let window = try Window()
+    window.notifier.post(
+      RequestNotification(
+        id: AgentRequestID(sessionID: SessionID(), key: "1"), title: "Release",
+        body: String(repeating: "<é", count: 3_000), offersAllow: true, offersDeny: true))
+    await wait { window.center.shown.count == 1 }
+    let shown = window.center.shown[0]
+    #expect(shown.buttons.map(\.action) == [.refuse, .openSession])
+    #expect(shown.body.hasSuffix("…"))
+    #expect(shown.toast.utf8.count < 5_000)
+    #expect(!shown.markupBody.contains("<"))
+    await window.close()
+  }
+
+  @Test("The sound alone keeps quiet with the system, even when Polyvibe may not notify")
+  func soundAlone() async throws {
+    let window = try Window()
+    window.center.allowed = false
+    window.center.quietness = .quiet
+    window.notifier.postAlertSound(title: "", body: "")
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(window.player.played.isEmpty)
+    window.center.quietness = .audible
+    window.notifier.postAlertSound(title: "", body: "")
+    await wait { window.player.played == ["system"] }
     await window.close()
   }
 
@@ -321,6 +375,10 @@ struct DesktopNotificationsTests {
     #expect(lines.flatMap(\.buttons).map(\.title.string) == titles)
     #expect(row(["OK", "Cancel"]).buttonLines.count == 1)
     #expect(row([]).buttonLines.isEmpty)
+    for name in [String(repeating: "W", count: 60), String(repeating: "音", count: 60)] {
+      #expect(SettingsRow.estimatedWidth(of: "Play “\(SettingsRow.fitted(name))”") <= 400)
+    }
+    #expect(SettingsRow.fitted("Two rising notes") == "Two rising notes")
     #expect(row([String(repeating: "W", count: 90)]).buttonLines.count == 1)
   }
 }

@@ -23,6 +23,9 @@
     private var badge = 0
     #if os(Windows)
       private var window: NativeWindow?
+    #else
+      /// Until the desktop says otherwise: an entity shown is better than a command hidden.
+      private var readsMarkup = true
     #endif
 
     func start(in window: NativeWindow) {
@@ -136,7 +139,8 @@
         let labels = notification.buttons.map { strdup($0.title) }
         defer { for text in actions + labels { free(text) } }
         polyvibe_notification_show(
-          notification.token, notification.title, notification.body,
+          notification.token, notification.title,
+          readsMarkup ? notification.markupBody : notification.body,
           actions.map { UnsafePointer($0) }, labels.map { UnsafePointer($0) }, Int32(actions.count))
       }
 
@@ -146,6 +150,8 @@
       }
 
       func isAllowed() async -> Bool? {
+        // Asked before each notification, as the service may have changed.
+        readsMarkup = await Task.detached { polyvibe_notifications_read_markup() != 0 }.value
         let answer = polyvibe_notifications_allowed()
         return answer < 0 ? nil : answer == 1
       }

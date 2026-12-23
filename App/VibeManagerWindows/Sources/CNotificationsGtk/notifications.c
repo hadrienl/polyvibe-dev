@@ -22,6 +22,42 @@ void polyvibe_notifications_start(polyvibe_notification_answer answer) {
   g_object_unref(action);
 }
 
+static GVariant *call(GDBusConnection *bus, const char *name, const char *path,
+                      const char *interface, const char *method, GVariant *parameters,
+                      const char *type) {
+  return g_dbus_connection_call_sync(bus, name, path, interface, method, parameters,
+                                     G_VARIANT_TYPE(type), G_DBUS_CALL_FLAGS_NONE, 2000, NULL,
+                                     NULL);
+}
+
+int polyvibe_notifications_read_markup(void) {
+  GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+  if (!bus) return TRUE;
+  // GLib gives GNOME's service the notification when it is there, and the common one otherwise.
+  GVariant *reply =
+      call(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+           "NameHasOwner", g_variant_new("(s)", "org.gtk.Notifications"), "(b)");
+  gboolean is_gnome = FALSE;
+  if (reply) {
+    g_variant_get(reply, "(b)", &is_gnome);
+    g_variant_unref(reply);
+  }
+  gboolean reads = !is_gnome;
+  if (!is_gnome) {
+    reply = call(bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                 "org.freedesktop.Notifications", "GetCapabilities", NULL, "(as)");
+    if (reply) {
+      const char **names = NULL;
+      g_variant_get(reply, "(^a&s)", &names);
+      reads = g_strv_contains(names, "body-markup");
+      g_free(names);
+      g_variant_unref(reply);
+    }
+  }
+  g_object_unref(bus);
+  return reads;
+}
+
 void polyvibe_notification_show(const char *token, const char *title, const char *body,
                                 const char *const *actions, const char *const *labels, int count) {
   GApplication *application = g_application_get_default();

@@ -11,6 +11,8 @@
   /// a line in the file `<report>.command`:
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
+  ///   askfor <session>  the same, for a command that reads as markup
+  ///   content detail  shows the command in the notifications, as its setting does
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
   ///   focus composer  puts the caret in the composer of the session selected
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
@@ -128,14 +130,18 @@
       switch command {
       case "folder":
         if let draft = model.newSessionModel { Task { await draft.folderChosen(argument) } }
-      case "ask":
+      case "ask", "askfor":
         guard let id = model.sessions.first(where: { $0.name == argument })?.id else { return }
+        let work =
+          command == "ask" ? "make release" : "cat <notes.txt; rm -rf project >log"
         let payload =
-          #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make release"}}"#
+          #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"\#(work)"}}"#
         Task {
           _ = await launcher.writeAnswer(
             Array("event:PermissionRequest \(payload)\r".utf8), to: id)
         }
+      case "content":
+        model.requestNotificationContent = argument == "detail" ? .detail : .kind
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
       case "allow":
