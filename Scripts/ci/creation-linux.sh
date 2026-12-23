@@ -151,9 +151,24 @@ sleep 1
 top=$(xprop -root _NET_CLIENT_LIST_STACKING | tr -d ',' | awk '{print $NF}')
 [[ $((top)) == "$panel" ]] || fail "the panel ($panel) is under another window ($((top)))"
 echo "OK: the panel stays above the window raised"
-read -r x y < <(/usr/bin/python3 -c 'import json, sys
-print(*[round(x) for x in json.load(open(sys.argv[1]))["panelAnswer"]])' "$POLYVIBE_CREATION_REPORT")
-xdotool mousemove --window "$panel" "$x" "$y" click 1
+click_in_panel() {
+  local x y
+  read -r x y < <(/usr/bin/python3 -c 'import json, sys
+print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$1")
+  xdotool mousemove --window "$panel" "$x" "$y" click 1
+}
+# The avatar (#510): it speaks and blinks, and a click on it folds the requests.
+expect "the avatar moves in the panel, its mouth with it" \
+  "len(r['avatarExpressions']) >= 3 and any(x.startswith('mouth') for x in r['avatarExpressions'])"
+click_in_panel panelAvatar
+expect "a click on the avatar folds the requests" \
+  "r['panel'] and r['panelFolded'] and not r['panelAnswer'] and r['panelAvatar']"
+sleep 1
+shot panel-folded
+click_in_panel panelAvatar
+expect "another shows them again" "not r['panelFolded'] and r['panelAnswer']"
+sleep 1
+click_in_panel panelAnswer
 expect "a click in the panel answers" "not r['cards'] and r['outcome']"
 if grep -E '(Gtk|GLib|GLib-GObject|Gdk)-CRITICAL' "$output/app.log"; then
   echo "GTK complained: see above"

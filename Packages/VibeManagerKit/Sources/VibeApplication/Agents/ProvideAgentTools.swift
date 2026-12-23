@@ -75,11 +75,21 @@ public struct ProvideAgentTools {
     guard let setup = setup() else { return plan }
     var environment = setup.environment
     if let prefix = setup.pathPrefix {
+      #if os(Windows)
+        // Windows ignores the case of a variable's name: its `PATH` is written `Path`.
+        let separator: Character = ";"
+        let key =
+          plan.environment.keys.first { $0.caseInsensitiveCompare("PATH") == .orderedSame }
+          ?? "PATH"
+      #else
+        let separator: Character = ":"
+        let key = "PATH"
+      #endif
       let path =
-        plan.environment["PATH"].flatMap { $0.isEmpty ? nil : $0 }
+        plan.environment[key].flatMap { $0.isEmpty ? nil : $0 }
         ?? TerminalEnvironment.fallbackPath
-      let parts = path.split(separator: ":").map(String.init)
-      environment["PATH"] = parts.contains(prefix) ? path : "\(prefix):\(path)"
+      let parts = path.split(separator: separator).map(String.init)
+      environment[key] = parts.contains(prefix) ? path : "\(prefix)\(separator)\(path)"
     }
     let serving = await agents.provider(id: plan.providerID) as? any AgentToolServing
     let withEnvironment = plan.adding(options: [], environment: environment)

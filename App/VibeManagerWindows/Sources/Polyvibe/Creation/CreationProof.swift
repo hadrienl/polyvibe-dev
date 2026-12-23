@@ -1,6 +1,8 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import VibeApplication
+  import VibeConversationDocument
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
 
@@ -10,11 +12,44 @@
   /// a line in the file `<report>.command`:
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
+  ///   askfor <session>  the same, for a command that reads as markup
+  ///   content detail  shows the command in the notifications, as its setting does
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
   ///   focus composer  puts the caret in the composer of the session selected
+  ///   announce <text> says it to the screen reader (#500)
+  ///   settings <number> opens the settings' window on a page (#500)
+  ///   cut <number>    looks for titles of the settings drawn cut, and gives the number back (#500)
+  ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
+  ///   allow first     answers the first request of the palette
+  ///   page <name>     opens a page of the settings: "sounds", "requests"
+  ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
   enum CreationProof {
+    /// The sounds played, which a runner cannot hear, by the names of their files.
+    private static var sounds: [String] = []
+
+    /// Plays as the application does, and writes down what it played; `nil` outside a proof.
+    static func soundPlayer(beep: @escaping @MainActor () -> Void) -> (any AlertSoundPlaying)? {
+      guard ProcessInfo.processInfo.environment["POLYVIBE_CREATION_REPORT"] != nil else {
+        return nil
+      }
+      return SoundPlayer(beep: beep)
+    }
+
+    private final class SoundPlayer: AlertSoundPlaying {
+      private let player: DesktopAlertSoundPlayer
+      init(beep: @escaping @MainActor () -> Void) { player = DesktopAlertSoundPlayer(beep: beep) }
+      func play(_ url: URL) {
+        sounds.append(url.lastPathComponent)
+        player.play(url)
+      }
+      func playSystemAlert() {
+        sounds.append("system")
+        player.playSystemAlert()
+      }
+    }
+
     private static var milliseconds: [Double] = []
     /// The part of it before the answer of the search.
     private static var searching: [Double] = []
@@ -25,6 +60,8 @@
     private static var observesFrames = false
     /// What the terminal of the session selected says: the mock agent repeats what it is sent.
     private static var terminal = ""
+    /// The number of the last `cut`, and the titles it found.
+    private static var cut: (number: Int, titles: [String]) = (-1, [])
 
     static func run(
       on screen: CreationScreen, requests: RequestPalettePresentation,
@@ -40,7 +77,9 @@
           try? FileManager.default.removeItem(at: command)
           let words = line.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: " ", maxSplits: 1).map(String.init)
-          if words.count == 2 { perform(words[0], words[1], on: screen, launcher: launcher) }
+          if words.count == 2 {
+            perform(words[0], words[1], on: screen, requests: requests, launcher: launcher)
+          }
         }
         if let session = model.selectedSessionID.flatMap({ model.pane(for: $0) })?.session {
           Task { terminal = String(decoding: await session.history().bytes, as: UTF8.self) }
@@ -49,6 +88,7 @@
         let composer = conversation.composer.element
         let form = QuickOpenForm(model)
         let point = panel.answerPoint
+        let avatar = panel.avatarPoint
         write(
           [
             "stage": name(of: screen.stage.value),
@@ -77,8 +117,23 @@
               String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
             },
             "active": panel.isApplicationActive,
+            "settings": model.settingsPage == .alertSounds
+              ? "sounds" : model.settingsPage == .requests ? "requests" : "",
+            "sounds": sounds,
+            "alertSound": model.alertSounds.map { $0.inUse.rawValue } ?? "",
+            "soundProblem": model.alertSounds?.problem.map { String(describing: $0) } ?? "",
+            "allowed": model.systemAllowsNotifications.map { $0 ? "yes" : "no" } ?? "unknown",
             "panel": panel.isOnScreen,
+            "panelAvatar": avatar.map { [$0.x, $0.y] } ?? [],
+            "panelFolded": model.floatingPanel?.isCollapsed ?? false,
+            "avatarExpressions": panel.expressionsShown.map(\.rawValue).sorted(),
             "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
+            "announced": Announcer.lastAnnouncement ?? "",
+            "increasedContrast": DesktopDisplay.shared.increasedContrast,
+            "settingsPages": Shell.shared.settings.value.groups.flatMap(\.pages).count,
+            "textScale": DesktopDisplay.shared.textScale,
+            "cutNumber": cut.number,
+            "cutTitles": cut.titles,
           ], to: path)
         return true
       }
@@ -86,22 +141,56 @@
 
     private static func perform(
       _ command: String, _ argument: String, on screen: CreationScreen,
-      launcher: SessionLauncher
+      requests: RequestPalettePresentation, launcher: SessionLauncher
     ) {
       let model = screen.model
       switch command {
       case "folder":
         if let draft = model.newSessionModel { Task { await draft.folderChosen(argument) } }
-      case "ask":
+      case "ask", "askfor":
         guard let id = model.sessions.first(where: { $0.name == argument })?.id else { return }
+        let work =
+          command == "ask" ? "make release" : "cat <notes.txt; rm -rf project >log"
         let payload =
-          #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make release"}}"#
+          #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"\#(work)"}}"#
         Task {
           _ = await launcher.writeAnswer(
             Array("event:PermissionRequest \(payload)\r".utf8), to: id)
         }
+      case "content":
+        model.requestNotificationContent = argument == "detail" ? .detail : .kind
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
+      case "allow":
+        guard let request = requests.cards.first else { return }
+        Task { await model.answer(.allowOnce, to: request.id) }
+      case "import":
+        guard let sounds = model.alertSounds else { return }
+        Task {
+          await sounds.importFile(URL(fileURLWithPath: argument))
+          if let sound = sounds.selectedEntry { sounds.use(.custom(sound.id)) }
+        }
+      case "page":
+        model.settingsPage = argument == "sounds" ? .alertSounds : .requests
+        Shell.shared.openSettings?()
+      case "announce": Announcer.announce(argument)
+      case "cut":
+        #if os(Linux)
+          // No answer without a window: the script fails, instead of taking nothing for whole.
+          if let number = Int(argument), let titles = SettingsQuestion.cutTitlesForProof {
+            cut = (number, titles)
+          }
+        #endif
+      case "sample":
+        if let count = Int(argument) {
+          Shell.shared.conversation.reader.show(ConversationSample.model(count: count))
+        }
+      case "settings":
+        let pages = Shell.shared.settings.value.groups.flatMap(\.pages)
+        if let index = Int(argument), pages.indices.contains(index) {
+          model.settingsPage = pages[index]
+        }
+        Shell.shared.openSettings?()
       case "panel": model.floatingPanel?.isEnabled = argument == "on"
       case "find":
         if !observesFrames, let window = screen.window {

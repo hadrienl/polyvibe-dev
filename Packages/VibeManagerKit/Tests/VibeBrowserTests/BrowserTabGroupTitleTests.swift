@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Testing
 import VibeApplication
@@ -40,7 +39,7 @@ struct BrowserTabGroupTitleTests {
   }
 
   private func workspace(_ titler: FakeTitler) -> BrowserWorkspace {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     workspace.groupTitler = titler
     return workspace
@@ -126,7 +125,7 @@ struct BrowserTabGroupTitleTests {
   @Test("A group keeps its number whatever closes around it, and after a relaunch")
   func stableNumbers() async throws {
     let store = InMemoryBrowserStateStore()
-    _ = NSApplication.shared
+    prepareEngine()
     let first = BrowserWorkspace(stateStore: store)
     let browser = await first.restoredBrowser(for: session)
     let a = first.open(page("a"), in: session, openedBy: .user)

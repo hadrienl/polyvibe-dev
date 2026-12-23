@@ -446,17 +446,6 @@ extension AvatarLibraryView {
   }
 }
 
-extension AvatarLibraryPresentation {
-  /// Whether the expressions of an avatar can be drawn again: a draft, or a kept avatar that says
-  /// what it looks like, or lacks expressions. Never the default one, which has no description.
-  static func canRedraw(_ entry: AvatarLibraryEntry) -> Bool {
-    guard entry.id != .default, entry.problem != .unreadable else { return false }
-    if entry.isDraft { return true }
-    if case .incomplete = entry.problem { return true }
-    return !(entry.manifest?.description ?? "").isEmpty
-  }
-}
-
 /// The scene of the preview: where the avatar plays its role.
 struct AvatarStage<Content: View>: View {
   @ViewBuilder let content: Content

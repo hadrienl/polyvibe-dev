@@ -23,6 +23,10 @@ public static extern System.IntPtr GetWindowLongPtr(System.IntPtr window, int in
 public static extern bool SetCursorPos(int x, int y);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+public static extern bool SystemParametersInfoW(uint action, uint parameter, ref int value, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+public static extern bool SystemParametersInfoW(uint action, uint parameter, System.IntPtr value, uint flags);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
 '@
@@ -42,6 +46,11 @@ $reportPath = Join-Path $Output 'report.json'
 Remove-Item $reportPath, "$reportPath.command" -ErrorAction SilentlyContinue
 $process = $null
 $other = $null
+# Windows Server has its animations off: the avatar would keep still. SPI_GETCLIENTAREAANIMATION
+# 0x1042, SPI_SETCLIENTAREAANIMATION 0x1043; put back at the end.
+$animated = 0
+[PolyvibeCreation.Native]::SystemParametersInfoW(0x1042, 0, [ref] $animated, 0) | Out-Null
+[PolyvibeCreation.Native]::SystemParametersInfoW(0x1043, 0, [IntPtr] 1, 0) | Out-Null
 
 function Save-Screen([string] $Name) {
   $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -76,6 +85,13 @@ function Ask([string] $Line) {
   Move-Item -Force "$reportPath.part" "$reportPath.command"
 }
 function Send([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys) }
+function Invoke-PanelClick([string] $Place) {
+  $r = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  [PolyvibeCreation.Native]::SetCursorPos([int]$r.$Place[0], [int]$r.$Place[1]) | Out-Null
+  Start-Sleep -Milliseconds 300
+  [PolyvibeCreation.Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+  [PolyvibeCreation.Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
 function New-ProofSession([string] $Name) {
   Send '^+n'
   $null = Expect 'Ctrl+Shift+N opens a draft, the caret in its prompt' {
@@ -184,15 +200,24 @@ try {
   $style = [PolyvibeCreation.Native]::GetWindowLongPtr($panel, -20).ToInt64()
   if (($style -band 0x08000008) -ne 0x08000008) { Stop-Proof ('the panel is not topmost: 0x{0:X}' -f $style) }
   'OK: the panel is above the others'
-  $report = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  [PolyvibeCreation.Native]::SetCursorPos([int]$report.panelAnswer[0], [int]$report.panelAnswer[1]) | Out-Null
-  Start-Sleep -Milliseconds 300
-  [PolyvibeCreation.Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-  [PolyvibeCreation.Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  # The avatar (#510): it speaks and blinks, and a click on it folds the requests.
+  $null = Expect 'the avatar moves in the panel, its mouth with it' {
+    param($r) @($r.avatarExpressions).Count -ge 3 -and @($r.avatarExpressions -like 'mouth*').Count -gt 0 }
+  Invoke-PanelClick 'panelAvatar'
+  $null = Expect 'a click on the avatar folds the requests' {
+    param($r) $r.panel -and $r.panelFolded -and @($r.panelAnswer).Count -eq 0 -and @($r.panelAvatar).Count -eq 2 }
+  Start-Sleep -Seconds 1
+  Save-Screen 'panel-folded'
+  Invoke-PanelClick 'panelAvatar'
+  $null = Expect 'another shows them again' {
+    param($r) -not $r.panelFolded -and @($r.panelAnswer).Count -eq 2 }
+  Start-Sleep -Seconds 1
+  Invoke-PanelClick 'panelAnswer'
   $null = Expect 'a click in the panel answers' { param($r) @($r.cards).Count -eq 0 -and $r.outcome }
   if ([PolyvibeCreation.Native]::GetForegroundWindow() -ne $front) { Stop-Proof 'the click took the keyboard' }
   'OK: the click leaves the keyboard to the other application'
 } finally {
+  [PolyvibeCreation.Native]::SystemParametersInfoW(0x1043, 0, [IntPtr] $animated, 0) | Out-Null
   foreach ($started in @($other, $process)) {
     if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
   }

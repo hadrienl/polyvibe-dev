@@ -1,14 +1,21 @@
-import Darwin
 import Foundation
 import VibeBrowser
 import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
 
 // The bridge and the `vibe` command, run the way the application's binary runs them, except that
 // any process of the same user is taken for the application: the test binary is not signed as
 // this one.
 let arguments = CommandLine.arguments
 guard arguments.count >= 2 else { exit(64) }
-signal(SIGPIPE, SIG_IGN)
+#if !os(Windows)
+  signal(SIGPIPE, SIG_IGN)
+#endif
 switch arguments[1] {
 case BrowserBridge.commandLineFlag:
   exit(

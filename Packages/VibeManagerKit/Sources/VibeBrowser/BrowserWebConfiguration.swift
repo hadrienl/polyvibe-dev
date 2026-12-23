@@ -92,14 +92,6 @@ public final class BrowserWebConfiguration: BrowserEngine {
       handler, contentWorld: .page, name: PageScripts.consoleHandlerName)
   }
 
-  /// Runs one of the agent's helpers in its own world.
-  func callAgent(_ body: String, arguments: [String: Any], in webView: WKWebView) async throws
-    -> Any?
-  {
-    try await webView.callAsyncJavaScript(
-      body, arguments: arguments, in: nil, contentWorld: agentWorld)
-  }
-
   func contentWorld(_ world: BrowserScriptWorld) -> WKContentWorld {
     switch world {
     case .page: .page

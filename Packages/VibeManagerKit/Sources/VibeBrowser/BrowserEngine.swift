@@ -197,6 +197,22 @@ public struct BrowserPageFailure: Error, Equatable, Sendable {
     self.host = host
     self.reason = reason
   }
+
+  /// From what Chromium's network says: `net::ERR_CONNECTION_REFUSED`.
+  public init(netError: String) {
+    let name = netError.replacingOccurrences(of: "net::", with: "")
+    let kind: Kind =
+      switch name {
+      case "ERR_ABORTED": .cancelled
+      case "ERR_CONNECTION_REFUSED": .cannotConnect
+      case "ERR_INTERNET_DISCONNECTED": .offline
+      case "ERR_NAME_NOT_RESOLVED", "ERR_ADDRESS_UNREACHABLE", "ERR_TIMED_OUT",
+        "ERR_CONNECTION_TIMED_OUT", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED":
+        .unreachable
+      default: name.hasPrefix("ERR_CERT_") ? .insecure : .other
+      }
+    self.init(kind, reason: kind == .cancelled ? "" : name)
+  }
 }
 
 /// The project a page is read for (#506): where an engine keeps the cookies of each project apart,

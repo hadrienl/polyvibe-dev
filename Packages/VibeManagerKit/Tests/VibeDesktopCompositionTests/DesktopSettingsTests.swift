@@ -95,6 +95,20 @@ struct DesktopSettingsTests {
     }
   }
 
+  @Test("A symbol of the badges is called by its name, not by its SF Symbol's (#500)")
+  func symbolNames() throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    let tools = Self.row(
+      "symbol-wrench.and.screwdriver", of: .sessionAppearance, in: environment.appModel)
+    let title = tools?.title.string
+    #expect(title == "Tools")
+  }
+
   @Test("A settings button that cannot be undone asks, and cancels when left unanswered")
   func confirmation() throws {
     var performed = false
@@ -412,14 +426,18 @@ struct DesktopSettingsTests {
   }
 
   @Test("Nothing the window says names macOS, the Finder or iCloud, nor the other system")
-  func noOtherSystem() throws {
+  func noOtherSystem() async throws {
     let data = try Self.temporaryData()
     defer { try? FileManager.default.removeItem(at: data) }
     let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
     defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    // Turned off in the system: the page of the notifications says so.
+    let notifications = StandInNotificationCenter()
+    notifications.allowed = false
     let environment = DesktopEnvironment(
-      configuration: Self.configuration(data: data, suite: suite))
+      configuration: Self.configuration(data: data, suite: suite), notifications: notifications)
     let model = environment.appModel
+    await model.refreshNotificationPermission()
     // Both states of what shows or hides a row: the theme of each mode, the quota's warning.
     model.conversations.appearance.followsSystemAppearance = false
     var texts: [SettingsText] = []
@@ -432,6 +450,9 @@ struct DesktopSettingsTests {
     }
     model.conversations.appearance.followsSystemAppearance = true
     texts += SettingsForm.sections(of: .conversation, model: model).flatMap(\.texts)
+    texts.append(.localized(SettingsPage.alertSounds.title))
+    // Less the title of a row that has only buttons.
+    texts += environment.alertSounds.sections.flatMap(\.texts).filter { $0 != .verbatim("") }
     #expect(texts.count > 80)
     for language in Self.languages {
       for text in texts {

@@ -49,6 +49,8 @@
     let sidebarDriver: SidebarListDriver
     private var sidebarList: NativeSidebarList?
     let settings: ModelMirror<SettingsSnapshot>
+    /// The page of the avatars, in the settings (#510).
+    let avatars: AvatarsScreen?
     /// The session selected, as the detail shows it.
     let themePair: ModelMirror<DesktopConversationThemes>
     let selectedSession: ModelMirror<ShellSessionRow?>
@@ -75,6 +77,8 @@
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
     let menus: ShellMenus
+    /// The system's notifications (#508).
+    private let notifications: SystemNotifications
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
     private let proof: ConversationProof?
@@ -87,11 +91,16 @@
       ExternalOpening.opener = SystemActions.Opener()
       let hooks = SystemActions.hooks
       let codec = DesktopImageCodec()
+      let notifications = SystemNotifications()
+      self.notifications = notifications
+      var configuration = DesktopEnvironment.Configuration()
+      configuration.alertSoundPlayer = CreationProof.soundPlayer(beep: hooks.beep)
       let environment = DesktopEnvironment(
-        hooks: hooks, imageCodec: codec, registerFont: registerDesktopFont,
+        configuration: configuration, hooks: hooks, imageCodec: codec,
+        registerFont: registerDesktopFont,
         hasFont: desktopHasFont,
         projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon),
-        makeWebEngine: WebEngine.make)
+        makeWebEngine: WebEngine.make, notifications: notifications)
       self.environment = environment
       let conversation = ConversationScreen()
       self.conversation = conversation
@@ -117,7 +126,11 @@
         directory: environment.dataDirectory.appendingPathComponent("Icons"))
       sidebarDriver = SidebarListDriver(presentation: sidebar, icons: icons)
       let archiveRules = environment.archiveRules
-      settings = ModelMirror { SettingsSnapshot(model: model, archiveRules: archiveRules) }
+      let alertSounds = environment.alertSounds
+      settings = ModelMirror {
+        SettingsSnapshot(model: model, archiveRules: archiveRules, alertSounds: alertSounds)
+      }
+      avatars = model.desktopAvatars.map { AvatarsScreen(library: $0) }
       selectedSession = ModelMirror {
         let session = model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }
@@ -184,7 +197,14 @@
           shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
-        if let web { WebProof(environment: ProcessInfo.processInfo.environment)?.run(panel: web) }
+        if let web {
+          let variables = ProcessInfo.processInfo.environment
+          if let agent = WebAgentProof(environment: variables) {
+            agent.run(panel: web)
+          } else {
+            WebProof(environment: variables)?.run(panel: web)
+          }
+        }
         if let report {
           let model = environment.appModel
           selectionReport = ModelWatch({
@@ -192,6 +212,7 @@
           }) { report.selected($0.first, status: $0.last) }
         }
         creation.runProof(environment)
+        if let avatars { AvatarsProof.run(on: avatars, model: environment.appModel) }
         TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
         SpeechProof.run(on: environment.appModel)
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
@@ -206,6 +227,7 @@
     func attach(window: NativeWindow) {
       guard self.window == nil else { return }
       self.window = window
+      SystemActions.window = window
       #if os(Windows)
         // The apartment WinUI runs in, for the interface proof (#756).
         WinUIApartment.started()
@@ -214,9 +236,14 @@
       // The window's queue, which the conversation's view posts its idle work to (#495).
       NativeHooks.prepare(window: window)
       NativeHooks.decorate(window: window)
+      #if os(Windows)
+        WindowPlacement.showIcon(on: window)
+      #endif
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
+      notifications.start(in: window)
+      SystemAnnouncer.install(on: window)
       inspector.start(in: window)
       dialogs = QuestionDialogs(questions: questions, window: window)
       let model = environment.appModel

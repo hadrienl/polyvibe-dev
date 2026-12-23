@@ -50,9 +50,37 @@ public struct BrowserProfileFolders: Sendable {
 /// A script a page could not run, in the engine's words.
 public struct BrowserScriptFailure: Error, Equatable, Sendable {
   public let message: String
+  /// It does not parse as the kind of script it was run as: nothing of it ran.
+  public let isSyntaxError: Bool
 
   public init(message: String) {
     self.message = message
+    isSyntaxError = message.hasPrefix("SyntaxError")
+  }
+
+  /// What a script threw, as Chromium's DevTools protocol says it in `exceptionDetails`: the
+  /// error's own words, without the stack it writes after them.
+  public init(devTools details: [String: Any]) {
+    let exception = details["exception"] as? [String: Any]
+    let text =
+      exception?["description"] as? String ?? exception?["value"] as? String
+      ?? details["text"] as? String ?? "The script failed."
+    let stack = text.range(of: "\n    at ")
+    message = stack.map { String(text[..<$0.lowerBound]) } ?? text
+    // A script that ran may throw a `SyntaxError` too, `JSON.parse`'s: it has a stack, or comes from
+    // a promise. Taken for one that does not parse, it would run twice.
+    let isPromise = (details["text"] as? String)?.contains("in promise") ?? false
+    isSyntaxError = message.hasPrefix("SyntaxError") && stack == nil && !isPromise
+  }
+
+  /// What a script threw, as WebKitGTK says it: after the address, the line and the column where
+  /// it happened, when it knows them.
+  public init(webKitGTK text: String) {
+    let place = text.range(of: #"^\S*:\d+(:\d+)?: "#, options: .regularExpression)
+    message = place.map { String(text[$0.upperBound...]) } ?? text
+    // `JSON.parse`'s comes from a script that ran.
+    isSyntaxError =
+      message.hasPrefix("SyntaxError") && !message.hasPrefix("SyntaxError: JSON Parse error")
   }
 
   /// The value a script gave, from its JSON; `nil` for `undefined`, `null` and what is no JSON.
@@ -61,6 +89,30 @@ public struct BrowserScriptFailure: Error, Equatable, Sendable {
     let value = try JSONSerialization.jsonObject(
       with: Data(json.utf8), options: [.fragmentsAllowed])
     return value is NSNull ? nil : value
+  }
+}
+
+extension URL {
+  /// A file of another computer, as Windows reaches it: `file://server/share`, or a path that starts
+  /// with two slashes. Opening it signs in there as the user (#507).
+  var isFileElsewhere: Bool {
+    guard scheme?.lowercased() == "file" else { return false }
+    return !["", "localhost"].contains(host?.lowercased() ?? "")
+      || path.replacingOccurrences(of: "\\", with: "/").hasPrefix("//")
+  }
+}
+
+/// What a picture of a page is limited to (#507).
+public enum BrowserPicture {
+  /// Pixels on its longer side, as `page_screenshot` says it.
+  public static let maximumSide = 1_568
+
+  /// The width and the height a PNG gives in its first chunk.
+  public static func size(ofPNG data: Data) -> (width: Int, height: Int)? {
+    let head = [UInt8](data.prefix(24))
+    guard head.count == 24, head.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
+    let number = { (start: Int) in head[start..<start + 4].reduce(0) { $0 << 8 | Int($1) } }
+    return (number(16), number(20))
   }
 }
 

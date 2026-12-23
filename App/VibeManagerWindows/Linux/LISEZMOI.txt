@@ -1,0 +1,54 @@
+Polyvibe pour Linux - archive tar.gz (version de développement)
+===============================================================
+
+Le plus simple est l'AppImage, Polyvibe-linux-x86_64.AppImage : rendez-la
+exécutable, ouvrez-la, et elle s'ajoute au menu des applications. Cette archive
+contient le même programme, à lancer sur place ou à installer.
+
+Il faut Ubuntu 24.04 ou plus récent, ou une distribution équivalente, sur un
+processeur x86_64, avec GTK 4.14, libsecret et libcurl. La vue web a besoin de
+WebKitGTK 6.0 ; sans lui, le reste de Polyvibe fonctionne.
+
+
+Lancer ou installer
+-------------------
+
+Sur place, depuis le dossier extrait :
+
+    ./Polyvibe
+
+Ou pour votre compte, sans droits d'administrateur, avec une entrée dans le menu
+des applications (Développement) :
+
+    ./install.sh
+
+Le programme va dans ~/.local/lib/polyvibe. Pour passer à une nouvelle version,
+fermez Polyvibe et lancez le install.sh de la nouvelle archive. Pour le
+supprimer :
+
+    ~/.local/lib/polyvibe/install.sh --uninstall
+
+
+Ce qui fonctionne
+-----------------
+
+Les sessions Claude Code et Codex, la conversation et le champ de saisie, le
+terminal de l'agent et les terminaux à côté, la vue web, l'inspecteur, les
+menus, les réglages, les icônes et les thèmes, les avatars, les
+notifications et leurs sons, la dictée et la lecture à voix haute (sa voix se
+télécharge dans Réglages). Un agent peut aussi piloter la vue web, et Polyvibe
+demande avant qu'il agisse sur un autre site.
+
+Pas encore là : le compagnon iPhone et les mises à jour automatiques.
+
+
+Vos données
+-----------
+
+Elles sont dans ~/.local/share/com.hadrienl.VibeManager et restent en place
+quand vous changez de version ou supprimez Polyvibe. Pour essayer sans y
+toucher :
+
+    VIBE_DATA_DIRECTORY="$HOME/polyvibe-essai" ./Polyvibe
+
+Licences : LICENSE.txt et THIRD-PARTY-NOTICES.txt.

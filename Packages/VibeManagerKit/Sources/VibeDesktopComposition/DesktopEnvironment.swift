@@ -18,7 +18,7 @@ import VibeTerminalReading
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
 /// from the application's own executable (ADR 0017, #502). What is not composed yet — the
 /// extra accounts and the endpoints, the archive's reports, the onboarding's preferences, the
-/// import of the agents' conversations, avatars, the companion, and more — is listed in ADR 0047,
+/// import of the agents' conversations, the companion, and more — is listed in ADR 0047,
 /// "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
@@ -43,6 +43,8 @@ public final class DesktopEnvironment {
     public var agentHelperExecutable: String?
     /// What hears and speaks, given the folder of its models. `nil` is the system's (#511).
     public var speech: (@MainActor (URL) -> DesktopSpeech)?
+    /// What plays the alert sounds. `nil` is the system's output (#508).
+    public var alertSoundPlayer: (any AlertSoundPlaying)?
 
     public init(
       environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -50,7 +52,8 @@ public final class DesktopEnvironment {
       providers: ((any DiagnosticLog) -> [any AgentProvider])? = nil,
       defaultsSuite: String? = nil,
       agentHelperExecutable: String? = TerminalHost.applicationExecutablePath(),
-      speech: (@MainActor (URL) -> DesktopSpeech)? = nil
+      speech: (@MainActor (URL) -> DesktopSpeech)? = nil,
+      alertSoundPlayer: (any AlertSoundPlaying)? = nil
     ) {
       self.environment = environment
       self.hostLaunch = hostLaunch
@@ -58,6 +61,7 @@ public final class DesktopEnvironment {
       self.defaultsSuite = defaultsSuite
       self.agentHelperExecutable = agentHelperExecutable
       self.speech = speech
+      self.alertSoundPlayer = alertSoundPlayer
     }
   }
 
@@ -77,6 +81,10 @@ public final class DesktopEnvironment {
   public let archiveRules: ArchiveRulesForm
   /// The web view's panel (#506); `nil` where the window gives no engine: a test.
   public let webPanel: DesktopWebPanel?
+  /// The settings' page of the alert sounds (#508).
+  public let alertSounds: AlertSoundsForm
+  /// The system's notifications; `nil` where the window gives none: a test.
+  private var notifier: DesktopRequestNotifier?
   private let activityTracker: TrackAgentActivity
   private let prepareForQuit: PrepareForQuit
   private let detachForQuit: DetachForQuit
@@ -88,7 +96,8 @@ public final class DesktopEnvironment {
     imageCodec: (any ImageCodec)? = nil, registerFont: (@Sendable (URL) -> Bool)? = nil,
     hasFont: @escaping @Sendable (String) -> Bool = { _ in false },
     projectIcons: any ProjectIconFinding = NoProjectIcons(),
-    makeWebEngine: (@MainActor (URL) throws -> any BrowserEngine)? = nil
+    makeWebEngine: (@MainActor (URL) throws -> any BrowserEngine)? = nil,
+    notifications: (any DesktopNotificationCenter)? = nil
   ) {
     let data = Self.dataLocation(
       environment: configuration.environment,
@@ -186,8 +195,13 @@ public final class DesktopEnvironment {
     self.activityTracker = activityTracker
     let hookConsents = UserDefaultsAgentHookConsentStore(suiteName: data.defaultsSuite)
     let worktreeLocations = UserDefaultsWorktreeLocationPreferences(suiteName: data.defaultsSuite)
-    // The coordination tools (#505), through this executable's bridge. The web view's come with
-    // #507.
+    // The web view (#506): the Mac's tabs, over the engine the window makes for this system.
+    let web = makeWebEngine.map { make in
+      Self.webView(
+        dataFolder: dataFolder, defaultsSuite: data.defaultsSuite,
+        launchAddress: hooks.launchAddress, log: diagnostics.log, make: make)
+    }
+    // The web view's tools (#507) and the coordination's (#505), through this executable's bridge.
     let toolBridge = configuration.agentHelperExecutable
     // For the whole process: this executable already is its default, and another copy composed in it
     // must not take back the one a test gave.
@@ -195,8 +209,28 @@ public final class DesktopEnvironment {
       AgentActivityHookProgram.executablePath = toolBridge
     }
     let toolAddress = hostLocation.toolChannelAddress()
+    let webTools: @MainActor () -> AgentToolServer? = {
+      [preferences = web?.workspace.preferences] in
+      guard preferences?.givesAgentsWebView == true, let toolBridge, let toolAddress else {
+        return nil
+      }
+      return AgentToolServer(
+        name: BrowserToolCatalog.serverName, executablePath: toolBridge,
+        arguments: BrowserBridge.arguments(socketPath: toolAddress, server: .browser))
+    }
+    let commands =
+      web == nil
+      ? nil : toolBridge.flatMap { AgentCommands.install(at: hostLocation, executable: $0) }
     let provideTools = ProvideAgentTools(
-      agents: registry, setup: { nil },
+      agents: registry,
+      setup: {
+        guard let server = webTools(), let toolAddress else { return nil }
+        return ProvideAgentTools.Setup(
+          servers: [server], pathPrefix: commands?.path,
+          environment: [BrowserBridge.socketEnvironmentKey: toolAddress].merging(
+            commands?.environment ?? [:]
+          ) { $1 })
+      },
       coordination: {
         guard let toolBridge, let toolAddress else { return nil }
         return AgentToolServer(
@@ -318,12 +352,6 @@ public final class DesktopEnvironment {
       }
     }
     let requestPreferences = UserDefaultsRequestPreferences(suiteName: data.defaultsSuite)
-    // The web view (#506): the Mac's tabs, over the engine the window makes for this system.
-    let web = makeWebEngine.map { make in
-      Self.webView(
-        dataFolder: dataFolder, defaultsSuite: data.defaultsSuite,
-        launchAddress: hooks.launchAddress, make: make)
-    }
     if ExternalOpening.opener == nil {
       ExternalOpening.opener = HookOpener(openURL: hooks.openURL)
     }
@@ -395,7 +423,7 @@ public final class DesktopEnvironment {
         directory: dataFolder.appendingPathComponent("Asides", isDirectory: true),
         preferences: asidePreferences,
         prices: { await modelPrices.current() },
-        toolServers: { [] }),
+        toolServers: { webTools().map { [$0] } ?? [] }),
       asidePreferences: asidePreferences,
       beep: hooks.beep,
       platform: .desktop(hooks))
@@ -413,10 +441,34 @@ public final class DesktopEnvironment {
     self.archiveRules = ArchiveRulesForm(model: appModel, rules: archiveRules)
     appModel.floatingPanel = FloatingRequestPanelModel(
       preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
+    // The alert sound (#508), and the user's own beside this copy's data.
+    let alertSounds = Self.alertSounds(
+      in: dataFolder, defaultsSuite: data.defaultsSuite, agents: registry,
+      player: configuration.alertSoundPlayer ?? DesktopAlertSoundPlayer(beep: hooks.beep))
+    appModel.alertSounds = alertSounds
+    self.alertSounds = AlertSoundsForm(sounds: alertSounds)
+    Task { await alertSounds.load() }
+    // An agent whose turn ends with work of its own still running has not finished (#393).
+    let backgroundWork = BackgroundWorkProbe(
+      agents: registry, hint: { [activityTracker] id in await activityTracker.sourceEvent(for: id) }
+    )
+    appModel.isWaitingOnBackgroundWork = { [weak appModel] session in
+      guard let start = await appModel?.agentProcessStart(session.id) else { return false }
+      return await backgroundWork.isWaiting(session, processStart: start)
+    }
+    // The avatar that presents them (#510), and the library it is chosen from.
+    let avatars = Self.avatars(in: dataFolder, agents: registry, diagnostics: diagnostics)
+    appModel.avatarLibrary = avatars
+    Task { await avatars.load() }
     if let toolAddress, toolBridge != nil {
       toolChannel = Self.toolChannel(
-        at: toolAddress, in: hostLocation, model: appModel, launcher: launcher,
-        processes: agentProcesses, diagnostics: diagnostics)
+        at: toolAddress, in: hostLocation, model: appModel, browser: web?.workspace,
+        launcher: launcher, processes: agentProcesses, diagnostics: diagnostics)
+    }
+    // An aside's process speaks for its session on the web view's channel while it answers (#677).
+    appModel.asides.processChanged = { [weak browser = web?.workspace] id, pid in
+      agentProcesses.recordAside(id, pid)
+      if pid == nil { browser?.cancelAsideRequests(of: id) }
     }
     // Without a web view, a link of an agent's terminal opens in the browser.
     if launcher.openLink == nil {
@@ -435,30 +487,50 @@ public final class DesktopEnvironment {
     let speechModels = dataFolder.appendingPathComponent("SpeechModels", isDirectory: true)
     compose(
       configuration.speech?(speechModels)
-        ?? .ofThisSystem(models: speechModels, environment: configuration.environment),
-      hooks: hooks)
+        ?? .ofThisSystem(models: speechModels, environment: configuration.environment))
+    if let notifications {
+      appModel.openNotificationSettings = hooks.openNotificationSettings
+      let notifier = DesktopRequestNotifier(
+        model: appModel, center: notifications, activate: hooks.activate)
+      self.notifier = notifier
+      appModel.requestNotifier = notifier
+    }
   }
 
-  /// Answers the coordination tools (#352, #505) for the processes of every session but a child, as
-  /// the Mac's composition does; they refuse until the user turns coordination on.
+  /// Answers the web view's tools (#507) for the processes of every session and of their asides, and
+  /// the coordination tools (#352, #505) for those of every session but a child, as the Mac's
+  /// composition does; the second refuse until the user turns coordination on.
   private static func toolChannel(
     at address: String, in location: TerminalHostLocation, model: AppModel,
-    launcher: SessionLauncher, processes: AgentProcessRegistry, diagnostics: Diagnostics
+    browser: BrowserWorkspace?, launcher: SessionLauncher, processes: AgentProcessRegistry,
+    diagnostics: Diagnostics
   ) -> BrowserChannelListener {
     let tools = CoordinationToolRunner(model: model)
-    let channel = BrowserChannelListener(
-      socketPath: address, prepare: { try location.prepare() },
-      servers: [
+    var servers = [
+      BrowserChannelListener.Server(
+        definition: .coordination, runner: tools,
+        sessions: { [weak launcher] in
+          guard let launcher else { return [] }
+          let admitted = tools.admittedSessions()
+          return await launcher.runningProcessIdentifiers().compactMap { id, pid in
+            admitted.contains(id) ? processes.process(id, pid) : nil
+          }
+        })
+    ]
+    if let browser {
+      servers.append(
         BrowserChannelListener.Server(
-          definition: .coordination, runner: tools,
+          definition: .browser, runner: browser,
           sessions: { [weak launcher] in
-            guard let launcher else { return [] }
-            let admitted = tools.admittedSessions()
+            // Agents not given the web view are not let in by another door either.
+            guard browser.preferences.givesAgentsWebView, let launcher else { return [] }
             return await launcher.runningProcessIdentifiers().compactMap { id, pid in
-              admitted.contains(id) ? processes.process(id, pid) : nil
-            }
-          })
-      ])
+              processes.process(id, pid)
+            } + processes.asides
+          }))
+    }
+    let channel = BrowserChannelListener(
+      socketPath: address, prepare: { try location.prepare() }, servers: servers)
     do {
       try channel.start()
     } catch {
@@ -469,16 +541,28 @@ public final class DesktopEnvironment {
 
   private static func webView(
     dataFolder: URL, defaultsSuite: String?,
-    launchAddress: @escaping @MainActor (URL) -> Void,
+    launchAddress: @escaping @MainActor (URL) -> Void, log: any DiagnosticLog,
     make: @escaping @MainActor (URL) throws -> any BrowserEngine
   ) -> (workspace: BrowserWorkspace, engine: DesktopBrowserEngine) {
     let store = FileBrowserStore(
       directory: dataFolder.appendingPathComponent("Browser", isDirectory: true))
     let profiles = dataFolder.appendingPathComponent("BrowserProfiles", isDirectory: true)
     let engine = DesktopBrowserEngine { try make(profiles) }
-    // The sites an agent may always act on come with its tools (#507): none is kept until then.
+    // The sites always allowed, in the system's vault for the user's secrets (#239, #488).
+    let service = "com.hadrienl.VibeManager.browser-grants"
+    let account = defaultsSuite ?? "standard"
+    #if os(Windows)
+      let vault = CredentialManagerBrowserGrantVault(service: service, account: account)
+    #elseif os(Linux)
+      let vault = DeferredBrowserGrantVault {
+        LibsecretBrowserGrantVault(service: service, account: account)
+      }
+    #else
+      let vault = InMemoryBrowserGrantVault()
+    #endif
     let workspace = BrowserWorkspace(
       stateStore: store, logStore: store,
+      permissions: VaultBrowserPermissionStore(vault: vault, log: log),
       preferences: DesktopBrowserPreferences(UserDefaultsBrowserSettings(suiteName: defaultsSuite)),
       engine: engine)
     // Opens outside: an application's address the user allowed in the question just answered.
@@ -515,6 +599,7 @@ public final class DesktopEnvironment {
     // What was typed in the notes first: the window asks about what could not be written (#498).
     _ = await appModel.notes.flushAll(deadline: .seconds(2))
     appModel.archiveRules?.stop()
+    notifier?.close()
     await appModel.layout.flush()
     await appModel.stopWatching()
     appModel.answerHookConsent(.undecided)

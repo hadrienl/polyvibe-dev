@@ -14,6 +14,11 @@
     let mediaRules = BrowserMediaCapture.Rules.desktop
     /// Every page is in it, the one in front visible: a page waiting its turn keeps running.
     let holder = WinUI.Grid()
+    /// Under the session and the web view, unseen: where a page that is not shown is drawn for its
+    /// picture (#507).
+    static weak var studio: WinUI.Grid?
+    /// The page the panel shows, or would once it is in the window.
+    fileprivate private(set) weak var front: WebView2Page?
     private let folder: URL
     private var environment: Task<CoreWebView2Environment?, Never>?
     /// Counts the environments made: a page says which one it lost.
@@ -129,11 +134,27 @@
 
     /// Shows `page` in the panel, the others out of sight; `nil` shows none.
     func show(_ page: WebView2Page?) {
+      front = page
+      page?.leaveStudio()
       for child in 0..<(holder.children?.size ?? 0) {
         guard let element = holder.children.getAt(child) else { continue }
         element.visibility = .collapsed
       }
       page?.element.visibility = .visible
+      page?.shown()
+    }
+  }
+
+  /// The picture, or the end of the wait for it: whichever comes first.
+  @MainActor
+  private final class PictureRace {
+    private var continuation: CheckedContinuation<String?, Never>?
+
+    init(_ continuation: CheckedContinuation<String?, Never>) { self.continuation = continuation }
+
+    func finish(_ picture: String?) {
+      continuation?.resume(returning: picture)
+      continuation = nil
     }
   }
 
@@ -149,6 +170,13 @@
     private var core: CoreWebView2?
     private var isClosed = false
     private var isLoading = false
+    /// A load was asked for and WebView2 has not said it started: a tab is not settled yet.
+    private var isAboutToLoad = false
+    /// It has the size of a page no window shows.
+    private var isSizedOutOfSight = false
+    /// Its element is in the studio, for the pictures being taken.
+    private var isInStudio = false
+    private var pictures = 0
     /// It did not start, or its process stopped: the next load starts over.
     private var isDead = false
     private var generation = 0
@@ -163,6 +191,9 @@
       [(arguments: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral)] = []
     /// Kept: its event comes from it.
     private var bindings: CoreWebView2DevToolsProtocolEventReceiver?
+    private var failures: CoreWebView2DevToolsProtocolEventReceiver?
+    /// Why Chromium could not load the document of the navigation under way: `net::ERR_…`.
+    private var netError: String?
 
     init(engine: WebView2Engine, project: BrowserProject) {
       self.engine = engine
@@ -194,17 +225,27 @@
     }
 
     private func removeElement() {
-      var index: UInt32 = 0
-      if let children = engine.holder.children, children.indexOf(element, &index) {
-        children.removeAt(index)
-      }
+      isInStudio = false
+      takeOut()
       try? element.close()
+    }
+
+    /// Takes the element out of the grid it is in: two parents would end Polyvibe.
+    private func takeOut() {
+      for grid in [engine.holder, WebView2Engine.studio] {
+        var index: UInt32 = 0
+        if let children = grid?.children, children.indexOf(element, &index) {
+          children.removeAt(index)
+        }
+      }
     }
 
     private func processExited() {
       core = nil
       bindings = nil
       navigation = nil
+      isAboutToLoad = false
+      isSizedOutOfSight = false
       isDead = true
       dropCaptures()
       engine.focus(self, false)
@@ -234,6 +275,7 @@
       configure(core)
       connect(core)
       await installScripts(core)
+      await sizeOutOfSight(core)
       guard !isClosed else {
         failedToOpen()
         return
@@ -246,6 +288,7 @@
 
     private func failedToOpen(_ reason: String = "WebView2 did not start.") {
       isDead = true
+      isAboutToLoad = false
       let waiting = waiting
       self.waiting = []
       for action in waiting { action(nil) }
@@ -280,6 +323,9 @@
       settings.areHostObjectsAllowed = false
       settings.isPasswordAutosaveEnabled = false
       settings.isGeneralAutofillEnabled = false
+      // As on the Mac: `alert` returns, `confirm` says no. WebView2's own dialog would hold the page
+      // of a session that is not on screen, and the tool that waits for it (#507).
+      settings.areDefaultScriptDialogsEnabled = false
     }
 
     // MARK: - The page
@@ -290,15 +336,18 @@
       }
     }
 
-    var isLoadingPage: Bool { isLoading }
+    var isLoadingPage: Bool { isLoading || isAboutToLoad }
 
     var isOnScreen: Bool {
-      element.visibility == .visible && element.isLoaded && engine.holder.isLoaded
+      !isInStudio && element.visibility == .visible && element.isLoaded && engine.holder.isLoaded
     }
 
     func load(_ url: URL) {
       startOver()
-      whenReady { core in try? core?.navigate(url.absoluteString) }
+      isAboutToLoad = true
+      whenReady { [weak self] core in
+        do { try core?.navigate(url.absoluteString) } catch { self?.isAboutToLoad = false }
+      }
     }
 
     func reload(ignoringCache: Bool) {
@@ -315,6 +364,7 @@
     }
 
     func stopLoading() {
+      isAboutToLoad = false
       try? core?.stop()
     }
 
@@ -390,6 +440,8 @@
       let core = try await readyCore()
       var parameters: [String: Any] = [
         "expression": expression, "awaitPromise": true, "returnByValue": true,
+        // As WebKit takes what the agent's tools run: a link it clicks may open its window.
+        "userGesture": world != .application,
       ]
       if let name = Self.name(of: world) {
         let tree = try await protocolCall(core, "Page.getFrameTree")
@@ -406,10 +458,7 @@
       }
       let answer = try await protocolCall(core, "Runtime.evaluate", parameters)
       if let details = answer["exceptionDetails"] as? [String: Any] {
-        let exception = details["exception"] as? [String: Any]
-        throw BrowserScriptFailure(
-          message: exception?["description"] as? String ?? details["text"] as? String
-            ?? "The script failed.")
+        throw BrowserScriptFailure(devTools: details)
       }
       let value = (answer["result"] as? [String: Any])?["value"]
       return value is NSNull ? nil : value
@@ -425,11 +474,148 @@
 
     func capture() async throws -> Data {
       let core = try await readyCore()
-      let answer = try await protocolCall(core, "Page.captureScreenshot", ["format": "png"])
-      guard let text = answer["data"] as? String, let data = Data(base64Encoded: text) else {
-        throw BrowserScriptFailure(message: "The page could not be captured.")
+      pictures += 1
+      defer {
+        pictures -= 1
+        if pictures == 0 { leaveStudio() }
+      }
+      await enterStudio()
+      let laidOut = try await visiblePart(core)
+      // Shown, but not laid out yet: it is given a size for the picture.
+      let isSized = laidOut.width > 0 && laidOut.height > 0
+      if !isSized {
+        _ = try await protocolCall(
+          core, "Emulation.setDeviceMetricsOverride", Self.outOfSightSize)
+      }
+      let picture: Data
+      do {
+        picture = try await self.picture(core)
+      } catch {
+        if !isSized { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
+        throw error
+      }
+      if !isSized { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
+      return picture
+    }
+
+    /// The size of a page no window shows, that of the Mac's parking window.
+    private static let outOfSightSize: [String: Any] = [
+      "width": 1_280, "height": 800, "deviceScaleFactor": 1, "mobile": false,
+    ]
+
+    /// A page an agent opens in a session that is not on screen has no size (#507): it is given
+    /// one until it is shown, so that it is read as it is captured.
+    private func sizeOutOfSight(_ core: CoreWebView2) async {
+      guard element.visibility != .visible else { return }
+      isSizedOutOfSight = true
+      _ = try? await protocolCall(
+        core, "Emulation.setDeviceMetricsOverride", Self.outOfSightSize)
+      // Shown meanwhile, before its core was there to be told.
+      if element.visibility == .visible { clearSize(core) }
+    }
+
+    /// It is in the panel, which gives it its size.
+    fileprivate func shown() {
+      if let core { clearSize(core) }
+    }
+
+    private func clearSize(_ core: CoreWebView2) {
+      guard isSizedOutOfSight else { return }
+      isSizedOutOfSight = false
+      Task { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
+    }
+
+    /// WebView2 draws only a page that is visible in a window: one that is not, behind another tab
+    /// or in a session that is not on screen, is put in the studio, fully transparent.
+    private func enterStudio() async {
+      guard !isOnScreen, !isInStudio, let studio = WebView2Engine.studio, studio.isLoaded else {
+        return
+      }
+      isInStudio = true
+      takeOut()
+      element.opacity = 0
+      element.isTabStop = false
+      element.horizontalAlignment = .left
+      element.verticalAlignment = .top
+      // The size it has in the panel, so that its page is not laid out again.
+      let room = engine.holder
+      element.width = room.actualWidth > 0 ? room.actualWidth : 1_280
+      element.height = room.actualHeight > 0 ? room.actualHeight : 800
+      studio.children.append(element)
+      element.visibility = .visible
+      for _ in 0..<40 where isInStudio && !element.isLoaded {
+        try? await Task.sleep(for: .milliseconds(25))
+      }
+      // The browser hears a moment later that it is visible.
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    /// Back among the pages, as the panel has it.
+    fileprivate func leaveStudio() {
+      guard isInStudio else { return }
+      isInStudio = false
+      takeOut()
+      element.visibility = engine.front === self ? .visible : .collapsed
+      element.opacity = 1
+      element.isTabStop = true
+      element.horizontalAlignment = .stretch
+      element.verticalAlignment = .stretch
+      element.width = .nan
+      element.height = .nan
+      engine.holder.children.append(element)
+    }
+
+    /// The visible part of the page, at most 1568 pixels on its longer side, as on the Mac.
+    private func picture(_ core: CoreWebView2) async throws -> Data {
+      let data = try await screenshot(core, ["format": "png"])
+      guard let size = BrowserPicture.size(ofPNG: data) else { return data }
+      let longest = max(size.width, size.height)
+      guard longest > BrowserPicture.maximumSide else { return data }
+      let part = try await visiblePart(core)
+      return try await screenshot(
+        core,
+        [
+          "format": "png",
+          "clip": [
+            "x": part.x, "y": part.y, "width": part.width, "height": part.height,
+            // A pixel less: the browser rounds the picture's sides up.
+            "scale": Double(BrowserPicture.maximumSide - 1) / Double(longest),
+          ],
+        ])
+    }
+
+    private func screenshot(_ core: CoreWebView2, _ parameters: [String: Any]) async throws
+      -> Data
+    {
+      // Limited: a page Windows does not draw may never give its picture.
+      let answer: String? = await withCheckedContinuation { continuation in
+        let race = PictureRace(continuation)
+        Task {
+          let answer = try? await protocolCall(core, "Page.captureScreenshot", parameters)
+          race.finish(answer?["data"] as? String)
+        }
+        Task {
+          try? await Task.sleep(for: .seconds(15))
+          race.finish(nil)
+        }
+      }
+      guard let text = answer, let data = Data(base64Encoded: text) else {
+        throw BrowserScriptFailure(
+          message:
+            "The page could not be captured. Windows draws no page while Polyvibe's window is"
+            + " minimized.")
       }
       return data
+    }
+
+    /// Where the page is scrolled to, and how much of it shows, in its own pixels.
+    private func visiblePart(_ core: CoreWebView2) async throws
+      -> (x: Double, y: Double, width: Double, height: Double)
+    {
+      let metrics = try await protocolCall(core, "Page.getLayoutMetrics")
+      let view = metrics["cssVisualViewport"] as? [String: Any] ?? [:]
+      let number = { (name: String) in (view[name] as? NSNumber)?.doubleValue ?? 0 }
+      return (number("pageX"), number("pageY"), number("clientWidth"), number("clientHeight"))
     }
 
     /// The name of the function, in a world the page does not see, by which it says what the user
@@ -451,6 +637,17 @@
         guard let json = arguments?.parameterObjectAsJson else { return }
         MainActor.assumeIsolated { self?.bindingCalled(json) }
       }
+      failures = try? core.getDevToolsProtocolEventReceiver("Network.loadingFailed")
+      failures?.devToolsProtocolEventReceived.addHandler { [weak self] _, arguments in
+        guard let json = arguments?.parameterObjectAsJson,
+          let said = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+          said["type"] as? String == "Document", let error = said["errorText"] as? String
+        else { return }
+        MainActor.assumeIsolated { self?.netError = error }
+      }
+      // Only the failures are read: nothing of what is loaded is kept for them.
+      _ = try? await protocolCall(
+        core, "Network.enable", ["maxTotalBufferSize": 0, "maxResourceBufferSize": 0])
       _ = try? await protocolCall(
         core, "Runtime.addBinding",
         ["name": Self.inputBinding, "executionContextName": Self.inputWorld])
@@ -589,6 +786,10 @@
         else { return }
         MainActor.assumeIsolated { self?.delegate?.pageLogged(entry) }
       }
+      core.scriptDialogOpening.addHandler { _, arguments in
+        // A page left as asked, whatever it would say first. The others are answered no.
+        if arguments?.kind == .beforeunload { try? arguments?.accept() }
+      }
       core.windowCloseRequested.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.delegate?.pageClosedItself() }
       }
@@ -624,6 +825,7 @@
     private func navigationStarting(
       _ arguments: CoreWebView2NavigationStartingEventArgs, isMainFrame: Bool
     ) {
+      if isMainFrame { isAboutToLoad = false }
       guard let url = URL(string: arguments.uri), let delegate else { return }
       // Another application's address comes again when it is about to open: decided there.
       if BrowserPageSchemes.contains(url) {
@@ -639,22 +841,42 @@
       }
       guard isMainFrame else { return }
       navigation = arguments.navigationId
+      netError = nil
       setLoading(true)
       delegate.pageProgressChanged(0.1)
       delegate.pageStartedNavigation()
     }
 
     private func navigationCompleted(_ arguments: CoreWebView2NavigationCompletedEventArgs) {
-      guard arguments.navigationId == navigation else { return }
-      setLoading(false)
-      delegate?.pageProgressChanged(1)
+      let ended = arguments.navigationId
+      guard ended == navigation else { return }
       let status = Int(arguments.httpStatusCode)
-      delegate?.pageAnswered(status: status == 0 ? nil : status)
       // An answer of 404 is a page like another: WebView2 counts it as a failure.
       if arguments.isSuccess || status != 0 {
-        delegate?.pageFinishedNavigation()
+        return navigationEnded(status: status == 0 ? nil : status, failure: nil)
+      }
+      let failure = Self.failure(arguments.webErrorStatus)
+      guard failure.kind == .other else { return navigationEnded(status: nil, failure: failure) }
+      // WebView2 says "unknown" of a connection refused. Chromium's own word for it comes by
+      // another way, maybe a moment later.
+      Task { [weak self] in
+        for _ in 0..<20 where self?.netError == nil && self?.navigation == ended {
+          try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard let self, self.navigation == ended, !self.isClosed else { return }
+        self.navigationEnded(
+          status: nil, failure: self.netError.map(BrowserPageFailure.init(netError:)) ?? failure)
+      }
+    }
+
+    private func navigationEnded(status: Int?, failure: BrowserPageFailure?) {
+      setLoading(false)
+      delegate?.pageProgressChanged(1)
+      delegate?.pageAnswered(status: status)
+      if let failure {
+        delegate?.pageFailed(failure)
       } else {
-        delegate?.pageFailed(Self.failure(arguments.webErrorStatus))
+        delegate?.pageFinishedNavigation()
       }
     }
 

@@ -103,6 +103,18 @@ else
   status=1
 fi
 
+# The agents' tools (#507): a stand-in for Claude Code, installed where its installer puts it, in a
+# session of its own. The other site is this computer under a name that is not its own.
+agent="$output/agent"
+mkdir -p "$agent/project" "$data/home/.local/bin"
+away=http://web.polyvibe.test:8506
+grep -q web.polyvibe.test /etc/hosts || echo "127.0.0.1 web.polyvibe.test" >>/etc/hosts
+printf '#!/bin/sh\nexec "%s" "%s" "%s" http://127.0.0.1:8506 %s "$@"\n' \
+  "$(command -v python3)" "$scripts/web-agent.py" "$agent" "$away" >"$data/home/.local/bin/claude"
+chmod 755 "$data/home/.local/bin/claude"
+launch agent POLYVIBE_WEB_AGENT="$agent" HOME="$data/home" CLAUDE_CONFIG_DIR="$data/home/.claude"
+(cd "$output" && python3 "$scripts/web-agent-check.py" "$away") || status=1
+
 exec 3>&-
 kill "$pages" "$sway"
 exit "$status"

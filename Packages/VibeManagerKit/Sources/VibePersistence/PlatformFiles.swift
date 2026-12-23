@@ -14,7 +14,7 @@ import Foundation
 /// there. swift-corelibs-foundation does not implement `replaceItemAt` on Windows, and only
 /// replaces a file that exists on Linux; the C runtime's `rename` refuses to replace a file that
 /// exists on Windows.
-enum PlatformFiles {
+package enum PlatformFiles {
   /// Puts `temporary` in the place of `destination`, whether it exists yet or not: a crash leaves
   /// one or the other.
   static func replace(_ destination: URL, with temporary: URL) throws {
@@ -64,6 +64,62 @@ enum PlatformFiles {
       return Darwin.rename(source, destination) == 0
     #else
       return Glibc.rename(source, destination) == 0
+    #endif
+  }
+
+  /// Gives the folder `source` the name `destination`, which nothing has (#510). On Windows a file
+  /// of the folder held open — an antivirus reading what was just written — refuses it a moment:
+  /// tried again for a fifth of a second.
+  package static func moveFolder(_ source: URL, to destination: URL) throws {
+    #if os(Windows)
+      for _ in 0..<10 {
+        do {
+          return try FileManager.default.moveItem(at: source, to: destination)
+        } catch {
+          guard FileManager.default.fileExists(atPath: source.path),
+            !FileManager.default.fileExists(atPath: destination.path)
+          else { throw error }
+          Sleep(20)
+        }
+      }
+    #endif
+    try FileManager.default.moveItem(at: source, to: destination)
+  }
+
+  /// What tells a file or a folder apart from the one that had its name before (#510): its inode —
+  /// its index on an NTFS volume — and when it last changed, in nanoseconds. A link is not
+  /// followed.
+  package static func identity(ofItemAtPath path: String) -> (id: UInt64, modified: Int64)? {
+    #if os(Windows)
+      let handle = withWidePath(URL(fileURLWithPath: path)) { path in
+        CreateFileW(
+          path, DWORD(FILE_READ_ATTRIBUTES),
+          DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING),
+          DWORD(FILE_FLAG_BACKUP_SEMANTICS) | DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+      }
+      guard let handle, handle != INVALID_HANDLE_VALUE else { return nil }
+      defer { CloseHandle(handle) }
+      var info = BY_HANDLE_FILE_INFORMATION()
+      guard GetFileInformationByHandle(handle, &info) else { return nil }
+      let ticks =
+        Int64(info.ftLastWriteTime.dwHighDateTime) << 32
+        | Int64(info.ftLastWriteTime.dwLowDateTime)
+      // Hundreds of nanoseconds since 1601, counted from 1970 to fit in nanoseconds.
+      return (
+        UInt64(info.nFileIndexHigh) << 32 | UInt64(info.nFileIndexLow),
+        (ticks - 116_444_736_000_000_000) * 100
+      )
+    #else
+      var info = stat()
+      guard lstat(path, &info) == 0 else { return nil }
+      #if canImport(Darwin)
+        let modified = info.st_mtimespec
+      #else
+        let modified = info.st_mtim
+      #endif
+      return (
+        UInt64(info.st_ino), Int64(modified.tv_sec) * 1_000_000_000 + Int64(modified.tv_nsec)
+      )
     #endif
   }
 

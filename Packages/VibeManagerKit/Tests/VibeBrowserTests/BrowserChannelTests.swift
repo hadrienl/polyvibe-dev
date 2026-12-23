@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import Testing
 import VibeApplication
@@ -7,7 +6,11 @@ import VibeProcess
 
 @testable import VibeBrowser
 
-nonisolated(unsafe) private var fixtureAnchor = 0
+#if canImport(Darwin)
+  import Darwin
+
+  nonisolated(unsafe) private var fixtureAnchor = 0
+#endif
 
 @MainActor
 private final class RecordingRunner: BrowserToolRunning {
@@ -23,26 +26,40 @@ private final class RecordingRunner: BrowserToolRunning {
 @MainActor
 struct BrowserChannelTests {
   private static func fixtureURL() throws -> URL {
-    var info = Dl_info()
-    let found = withUnsafeMutablePointer(to: &fixtureAnchor) { dladdr($0, &info) }
-    try #require(found != 0 && info.dli_fname != nil)
-    var url = URL(fileURLWithPath: String(cString: info.dli_fname))
-    while url.pathComponents.count > 1, url.pathExtension != "xctest" {
-      url.deleteLastPathComponent()
-    }
-    let fixture = url.deletingLastPathComponent().appendingPathComponent("VibeBrowserBridgeFixture")
+    #if canImport(Darwin)
+      var info = Dl_info()
+      let found = withUnsafeMutablePointer(to: &fixtureAnchor) { dladdr($0, &info) }
+      try #require(found != 0 && info.dli_fname != nil)
+      var url = URL(fileURLWithPath: String(cString: info.dli_fname))
+      while url.pathComponents.count > 1, url.pathExtension != "xctest" {
+        url.deleteLastPathComponent()
+      }
+      let name = "VibeBrowserBridgeFixture"
+    #else
+      let url = try #require(Bundle.main.executableURL)
+      #if os(Windows)
+        let name = "VibeBrowserBridgeFixture.exe"
+      #else
+        let name = "VibeBrowserBridgeFixture"
+      #endif
+    #endif
+    let fixture = url.deletingLastPathComponent().appendingPathComponent(name)
     try #require(FileManager.default.isExecutableFile(atPath: fixture.path))
     return fixture
   }
 
-  /// A short path: `sun_path` holds 104 bytes.
+  /// A short path: `sun_path` holds 104 bytes. A pipe of its own on Windows.
   private static func socketPath() -> String {
-    "/tmp/vbb-\(UUID().uuidString.prefix(8)).sock"
+    #if os(Windows)
+      #"\\.\pipe\vbb-"# + UUID().uuidString
+    #else
+      "/tmp/vbb-\(UUID().uuidString.prefix(8)).sock"
+    #endif
   }
 
   /// This test process, as a session's terminal: the bridge it starts descends from it.
   private static func thisProcess(as session: SessionID) throws -> SessionProcess {
-    let entry = try #require(ProcessAncestry.entry(of: getpid()))
+    let entry = try #require(ProcessAncestry.entry(of: ProcessInfo.processInfo.processIdentifier))
     return SessionProcess(
       sessionID: session, processIdentifier: entry.processIdentifier,
       startedAt: ProcessStartTime(
@@ -131,9 +148,16 @@ struct BrowserChannelTests {
     try first.start()
     defer { first.stop() }
     let second = make()
-    #expect(throws: POSIXError.self) { try second.start() }
-    second.stop()
-    #expect(FileManager.default.fileExists(atPath: path))
+    #if os(Windows)
+      #expect(throws: (any Error).self) { try second.start() }
+      second.stop()
+      // The pipe is still the first one's.
+      #expect(throws: (any Error).self) { try make().start() }
+    #else
+      #expect(throws: POSIXError.self) { try second.start() }
+      second.stop()
+      #expect(FileManager.default.fileExists(atPath: path))
+    #endif
   }
 
   @Test("A process from nowhere is refused, and its bridge says the web view is not there")

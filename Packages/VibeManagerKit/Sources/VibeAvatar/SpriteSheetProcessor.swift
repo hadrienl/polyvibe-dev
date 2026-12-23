@@ -1,6 +1,9 @@
-import CoreGraphics
 import Foundation
 import VibeApplication
+
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
 
 /// Turns what a generator drew into sprites (#41): a sheet cut along its grid, or one image drawn
 /// again, each with its background removed, checked, framed and written again as a PNG.
@@ -44,6 +47,13 @@ enum SpriteSheetProcessor {
         BackgroundRemoval.keyed(sheet, background: $0)
       }
     }
+    if keyedSheet == nil,
+      let kept = try keptSprites(
+        of: sheet, expressions: expressions, columns: grid.columns, cellWidth: cellWidth,
+        cellHeight: cellHeight)
+    {
+      return kept
+    }
     var cells: [(AvatarExpression, RGBAImage, SpriteCellMeasurement)] = []
     for (index, expression) in expressions.enumerated() {
       let x = (index % grid.columns) * cellWidth
@@ -70,12 +80,59 @@ enum SpriteSheetProcessor {
     return result
   }
 
+  /// The sprites of a sheet that keeps its background (#510): each cell whole, for lack of a
+  /// character to frame. The grid already places them alike. `nil` when the background of every
+  /// cell can go; one that cannot keeps them all, so that they look alike.
+  private static func keptSprites(
+    of sheet: RGBAImage, expressions: [AvatarExpression], columns: Int, cellWidth: Int,
+    cellHeight: Int
+  ) throws -> [AvatarExpression: Data]? {
+    guard !BackgroundRemoval.separatesSubjects else { return nil }
+    let cells = expressions.indices.map { index in
+      sheet.cropped(
+        x: (index % columns) * cellWidth, y: (index / columns) * cellHeight, width: cellWidth,
+        height: cellHeight)
+    }
+    guard cells.contains(where: BackgroundRemoval.isKept) else { return nil }
+    var result: [AvatarExpression: Data] = [:]
+    for (expression, cell) in zip(expressions, cells) {
+      result[expression] = try keptSprite(of: cell, as: expression)
+    }
+    return result
+  }
+
+  /// An image that keeps its background, whole in its sprite.
+  private static func keptSprite(of image: RGBAImage, as expression: AvatarExpression) throws
+    -> Data
+  {
+    guard !BackgroundRemoval.isEmpty(image) else { throw AvatarProblem.emptyCell(expression) }
+    let side = Double(max(image.width, image.height))
+    return try ImageCodec.png(
+      ImageCodec.render(
+        image,
+        from: CGRect(
+          x: (Double(image.width) - side) / 2, y: (Double(image.height) - side) / 2, width: side,
+          height: side),
+        into: AvatarSpriteSet.spriteSide))
+  }
+
   /// One expression drawn again, framed like `reference` — the set's neutral sprite — when there
   /// is one: same height, standing on the same line, centred the same way.
   static func sprite(
     fromImage data: Data, as expression: AvatarExpression, matching reference: Data?
   ) throws -> Data {
-    let image = try removingBackground(ImageCodec.decode(data), as: expression)
+    let drawing = try ImageCodec.decode(data)
+    if BackgroundRemoval.isKept(in: drawing) {
+      // Among characters cut out, one in a square would flash: refused, as on the Mac when Vision
+      // finds nobody. It can be drawn again.
+      if let reference, let set = try? ImageCodec.decode(reference),
+        !BackgroundRemoval.isKept(in: set)
+      {
+        throw AvatarProblem.backgroundNotRemoved(expression)
+      }
+      return try keptSprite(of: drawing, as: expression)
+    }
+    let image = try removingBackground(drawing, as: expression)
     let measurement = measure(image)
     try SpriteSetValidation.validate(measurement, as: expression)
     guard let box = measurement.content else { throw AvatarProblem.emptyCell(expression) }
@@ -110,7 +167,14 @@ enum SpriteSheetProcessor {
 
   /// An image of an archive: square, background removed if it has one, checked alone, and scaled
   /// whole to the sprite's side — its author framed it.
-  static func sprite(fromDrawing image: RGBAImage, as expression: AvatarExpression) throws -> Data {
+  ///
+  /// `keepsBackground`: another image of the archive keeps its own, so this one does too (#510).
+  static func sprite(
+    fromDrawing image: RGBAImage, as expression: AvatarExpression, keepsBackground: Bool = false
+  ) throws -> Data {
+    if keepsBackground || BackgroundRemoval.isKept(in: image) {
+      return try keptSprite(of: image, as: expression)
+    }
     let cleared = try removingBackground(image, as: expression)
     try SpriteSetValidation.validate(measure(cleared), as: expression)
     return try ImageCodec.png(

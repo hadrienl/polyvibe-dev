@@ -56,15 +56,30 @@ final class WebKitPage: NSObject, BrowserPage {
   func spendPress() { webView.spendPress() }
 
   func evaluate(_ script: String, in world: BrowserScriptWorld) async throws -> Any? {
-    try await webView.evaluateJavaScript(
-      script, in: nil, contentWorld: configuration.contentWorld(world))
+    do {
+      return try await webView.evaluateJavaScript(
+        script, in: nil, contentWorld: configuration.contentWorld(world))
+    } catch {
+      throw Self.scriptFailure(error)
+    }
   }
 
   func call(_ body: String, arguments: [String: Any], in world: BrowserScriptWorld) async throws
     -> Any?
   {
-    try await webView.callAsyncJavaScript(
-      body, arguments: arguments, in: nil, contentWorld: configuration.contentWorld(world))
+    do {
+      return try await webView.callAsyncJavaScript(
+        body, arguments: arguments, in: nil, contentWorld: configuration.contentWorld(world))
+    } catch {
+      throw Self.scriptFailure(error)
+    }
+  }
+
+  /// WebKit's own message for a script that threw carries what the script said.
+  private static func scriptFailure(_ error: any Error) -> any Error {
+    guard let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
+    else { return error }
+    return BrowserScriptFailure(message: message)
   }
 
   func capture() async throws -> Data {

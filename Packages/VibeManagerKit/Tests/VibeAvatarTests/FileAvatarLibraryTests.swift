@@ -2,8 +2,35 @@ import Foundation
 import Testing
 import VibeApplication
 import VibeAvatarLibraryTesting
+import VibePersistence
 
 @testable import VibeAvatar
+
+#if canImport(Glibc)
+  import Glibc
+#endif
+
+/// What the platform the tests run on can show (#510), as VibePersistenceTests' `TestPlatform`.
+enum TestPlatform {
+  /// Whether files have POSIX modes: Windows has the data folder's access list instead.
+  static let hasModes: Bool = {
+    #if os(Windows)
+      return false
+    #else
+      return true
+    #endif
+  }()
+
+  /// Whether taking a file's mode away refuses it to this process: not for root, whom a Linux
+  /// container runs its tests as.
+  static let modesRefuseThisProcess: Bool = {
+    #if os(Windows)
+      return false
+    #else
+      return geteuid() != 0
+    #endif
+  }()
+}
 
 /// Writes `library.json` as the application does, until a test makes it fail: a full disk.
 final class IndexWrites: @unchecked Sendable {
@@ -16,8 +43,7 @@ final class IndexWrites: @unchecked Sendable {
 
   func write(_ data: Data, to url: URL) throws {
     if let failure = lock.withLock({ failure }) { throw failure }
-    try data.write(to: url, options: .atomic)
-    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    try AtomicFileWriter.write(data, to: url)
   }
 }
 
@@ -107,6 +133,12 @@ struct FileAvatarLibraryTests {
       writeIndexFile: { [writes = folder.writes] in try writes.write($0, to: $1) })
   }
 
+  /// Whether `url` has the mode `expected`, where files have one.
+  func isMode(_ expected: Int, _ url: URL) throws -> Bool {
+    guard TestPlatform.hasModes else { return true }
+    return try mode(url) == expected
+  }
+
   func mode(_ url: URL) throws -> Int? {
     try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
   }
@@ -142,7 +174,9 @@ struct FileAvatarLibraryTests {
     #expect(json["inUse"] as? String == fox.description)
   }
 
-  @Test("Folders only their owner opens, files only their owner reads")
+  @Test(
+    "Folders only their owner opens, files only their owner reads",
+    .enabled(if: TestPlatform.hasModes))
   func permissions() async throws {
     let folder = TemporaryFolder()
     let library = library(folder)
@@ -186,6 +220,35 @@ struct FileAvatarLibraryTests {
     #expect(try await library(folder).entries().count == 2)
     #expect(try names(in: folder.library) == ["library.json", fox.uuidString])
   }
+
+  #if !canImport(Darwin)
+    @Test("A replacement interrupted half way gives the avatar its previous folder back")
+    func interruptedReplacement() async throws {
+      let folder = TemporaryFolder()
+      let writing = library(folder)
+      let fox = try await writing.keep(
+        writing.saveDraft(contract.avatar("Fox", marker: 3), basedOn: nil))
+      try await writing.setInUse(fox)
+      let previous = folder.library.appendingPathComponent(".replaced-\(fox.description)")
+      try FileManager.default.moveItem(
+        at: folder.library.appendingPathComponent(fox.description), to: previous)
+
+      // Read alone, without a change: another launch, or the same one.
+      for library in [library(folder), writing] {
+        #expect(try await library.entries().map(\.id) == [.default, fox])
+        #expect(try await library.inUse() == fox)
+        #expect(try await library.load(fox) == contract.avatar("Fox", marker: 3))
+      }
+      #expect(try names(in: folder.library) == ["library.json", fox.description])
+
+      // The replacement went through, and its process ended before clearing the previous folder.
+      try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: false)
+      _ = try await library(folder).duplicate(fox)
+      #expect(!FileManager.default.fileExists(atPath: previous.path))
+      #expect(try names(in: folder.library).allSatisfy { !$0.hasPrefix(".previous-") })
+      #expect(try await library(folder).load(fox) == contract.avatar("Fox", marker: 3))
+    }
+  #endif
 
   struct DiskFull: Error {}
 
@@ -362,9 +425,8 @@ struct FileAvatarLibraryTests {
     #expect(entries.last?.state == .kept)
     #expect(try await library.inUse() == entries.last?.id)
     #expect(!FileManager.default.fileExists(atPath: folder.legacy.path))
-    #expect(
-      try mode(folder.library.appendingPathComponent(try #require(entries.last).id.description))
-        == 0o700)
+    let last = try #require(entries.last)
+    #expect(try isMode(0o700, folder.library.appendingPathComponent(last.id.description)))
   }
 
   @Test("Relaunched, the migration is not done again")
@@ -398,8 +460,8 @@ struct FileAvatarLibraryTests {
       try names(in: folder.library.appendingPathComponent(entry.id.description))
         == ["manifest.json", "neutral.png"])
     let migrated = folder.library.appendingPathComponent(entry.id.description)
-    #expect(try mode(migrated) == 0o700)
-    #expect(try mode(migrated.appendingPathComponent("neutral.png")) == 0o600)
+    #expect(try isMode(0o700, migrated))
+    #expect(try isMode(0o600, migrated.appendingPathComponent("neutral.png")))
   }
 
   @Test("An incomplete avatar of an earlier version is taken in, and says what it lacks")
@@ -485,7 +547,9 @@ struct FileAvatarLibraryTests {
     #expect(try await self.library(folder).inUse() == inUse)
   }
 
-  @Test("An old folder that cannot be moved away is taken once, and the user's choice stands")
+  @Test(
+    "An old folder that cannot be moved away is taken once, and the user's choice stands",
+    .enabled(if: TestPlatform.modesRefuseThisProcess))
   func legacyStuck() async throws {
     let folder = TemporaryFolder()
     try FileManager.default.createDirectory(at: folder.library, withIntermediateDirectories: true)
@@ -530,7 +594,9 @@ struct FileAvatarLibraryTests {
     #expect(!FileManager.default.fileExists(atPath: folder.legacy.path))
   }
 
-  @Test("An index that cannot be read, rather than decoded, is left alone, and said")
+  @Test(
+    "An index that cannot be read, rather than decoded, is left alone, and said",
+    .enabled(if: TestPlatform.modesRefuseThisProcess))
   func indexReadError() async throws {
     let folder = TemporaryFolder()
     let fox = try Self.writeFolder(contract.avatar("Fox"), in: folder)
@@ -544,7 +610,9 @@ struct FileAvatarLibraryTests {
     #expect(try names(in: folder.library) == ["library.json", fox.uuidString])
   }
 
-  @Test("A damaged index that cannot be set aside: read from the folders, and nothing changed")
+  @Test(
+    "A damaged index that cannot be set aside: read from the folders, and nothing changed",
+    .enabled(if: TestPlatform.modesRefuseThisProcess))
   func readOnlyLibrary() async throws {
     let folder = TemporaryFolder()
     let fox = try Self.writeFolder(contract.avatar("Fox"), in: folder)
@@ -565,11 +633,22 @@ struct FileAvatarLibraryTests {
   func busy() async throws {
     let folder = TemporaryFolder()
     _ = try await library(folder).entries()
-    let descriptor = open(
-      folder.library.appendingPathComponent("library.lock").path, O_RDWR | O_CLOEXEC)
-    #expect(descriptor >= 0)
-    defer { close(descriptor) }
-    #expect(flock(descriptor, LOCK_EX) == 0)
+    let lock = folder.library.appendingPathComponent("library.lock")
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    await withCheckedContinuation { held in
+      Thread.detachNewThread {
+        do {
+          try FileLock.holding(lock, timeout: .seconds(5), busy: DiskFull()) {
+            held.resume()
+            release.wait()
+          }
+        } catch {
+          Issue.record(error)
+          held.resume()
+        }
+      }
+    }
 
     let library = FileAvatarLibrary(directory: folder.library, lockTimeout: .milliseconds(100))
     await #expect(throws: FileAvatarLibrary.Busy.self) {
@@ -577,7 +656,9 @@ struct FileAvatarLibraryTests {
     }
   }
 
-  @Test("An old folder that cannot be copied: left, tried and reported once, taken at next launch")
+  @Test(
+    "An old folder that cannot be copied: left, tried and reported once, taken at next launch",
+    .enabled(if: TestPlatform.modesRefuseThisProcess))
   func legacyCopyFailure() async throws {
     let folder = TemporaryFolder()
     try FileManager.default.createDirectory(at: folder.library, withIntermediateDirectories: true)

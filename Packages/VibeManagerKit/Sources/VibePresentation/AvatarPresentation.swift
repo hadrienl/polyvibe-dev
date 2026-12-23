@@ -39,6 +39,21 @@ public enum AvatarPresentation {
     String(localized: name(of: expression))
   }
 
+  /// What the user calls an avatar, whatever its images: the default one's name in their language,
+  /// or the one it was given.
+  public static func name(of entry: AvatarLibraryEntry) -> String {
+    if entry.id == .default { return AvatarLibraryRules.defaultAvatarName }
+    let name = entry.manifest?.name ?? ""
+    return name.isEmpty ? importedName : name
+  }
+
+  static var importedName: String {
+    String(
+      localized: LocalizedStringResource(
+        "Imported avatar", bundle: .module,
+        comment: "The name of an avatar read from an archive."))
+  }
+
   public static func reason(_ unavailability: AvatarGenerationUnavailability)
     -> LocalizedStringResource
   {

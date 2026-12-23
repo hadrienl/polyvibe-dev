@@ -23,6 +23,7 @@
       // view's action a widget that is not the split view.
       VStack(spacing: 0) {
         #if os(Windows)
+          AnnouncerView()
           ShellMenuBar(menus: shell.menus)
         #endif
         HStack {
@@ -93,10 +94,10 @@
                   Image(icon).resizable().aspectRatio(contentMode: .fit)
                     .frame(width: 32, height: 32)
                 }
-                Text(selected.name).font(.headline)
+                Text(selected.name).font(.ui(.headline))
               }
               if !selected.folder.isEmpty {
-                Text(selected.folder).font(.caption).foregroundColor(.gray)
+                Text(selected.folder).font(.ui(.caption)).foregroundColor(.secondaryText)
               }
             }
           }

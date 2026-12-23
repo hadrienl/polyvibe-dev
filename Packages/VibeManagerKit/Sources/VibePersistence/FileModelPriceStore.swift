@@ -159,6 +159,7 @@ public struct URLSessionModelPriceFetcher: ModelPriceFetching {
     ) async throws -> (Data, HTTPURLResponse)? {
       let download = BoundedDownload(limit: limit, idle: configuration.timeoutIntervalForRequest)
       let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
+        .keptOnLinux()
       defer { session.invalidateAndCancel() }
       // Made before anything can cancel: FoundationNetworking stops the process when a task is
       // asked of a session already invalidated.

@@ -1,6 +1,6 @@
-import Darwin
 import Foundation
 import VibeApplication
+import VibePersistence
 
 /// The library of avatars on disk (#154), in `Avatars/` beside the session store:
 ///
@@ -32,6 +32,10 @@ import VibeApplication
 /// folder taken, and only then is `Avatar/` renamed away in one step: an interruption starts over,
 /// at worst with a second copy, never with less; a folder that cannot be moved is not taken twice.
 ///
+/// On Windows and Linux (#510), where Foundation swaps no folders, the previous folder of an avatar
+/// replaced is first renamed `.replaced-<uuid>`: found without its avatar, it is put back, never
+/// cleared.
+///
 /// Readings go back to `library.json` when another instance rewrote it, without the lock.
 public actor FileAvatarLibrary: AvatarLibrary {
   static let indexFileName = "library.json"
@@ -42,6 +46,8 @@ public actor FileAvatarLibrary: AvatarLibrary {
   /// cleared, under the lock, once their change is over.
   static let stagingPrefix = ".staging-"
   static let backupPrefix = ".previous-"
+  /// An avatar's folder while another takes its place, outside the Mac: `.replaced-<uuid>`.
+  static let replacedPrefix = ".replaced-"
   /// An avatar's previous folder that could not be put back: kept, out of the way, never cleared.
   static let recoveredPrefix = "recovered-"
 
@@ -246,7 +252,7 @@ public actor FileAvatarLibrary: AvatarLibrary {
       let aside = directory.appendingPathComponent(
         Self.backupPrefix + UUID().uuidString, isDirectory: true)
       let hadFolder = isDirectory(folder(uuid))
-      if hadFolder { try fileManager.moveItem(at: folder(uuid), to: aside) }
+      if hadFolder { try PlatformFiles.moveFolder(folder(uuid), to: aside) }
       do {
         try commit(next)
       } catch {
@@ -295,6 +301,7 @@ public actor FileAvatarLibrary: AvatarLibrary {
   /// The index as last read. Read again, without the lock, when another instance rewrote it; under
   /// the lock — rebuilt, migrated — when it is missing, unreadable, or `Avatar/` is to be taken.
   private func prepared() throws -> AvatarLibraryIndex {
+    if !interruptedReplacements().isEmpty { return try locked { try refreshed() } }
     let indexPath = indexURL.path
     if let index, Self.stamp(of: indexPath) == indexStamp, !legacyWaiting(for: index) {
       return index
@@ -307,6 +314,13 @@ public actor FileAvatarLibrary: AvatarLibrary {
         !legacyWaiting(for: read)
       {
         let next = reconciled(read)
+        #if !canImport(Darwin)
+          // An avatar without its folder may be one another instance is replacing, between its two
+          // steps: read again under the lock, once it is done.
+          if next.records.count(where: { read.record($0.id) != nil }) < read.records.count {
+            return try locked { try refreshed() }
+          }
+        #endif
         index = next
         indexStamp = stamp
         return next
@@ -385,7 +399,7 @@ public actor FileAvatarLibrary: AvatarLibrary {
         // A clone on APFS: nothing is read or written twice.
         try fileManager.copyItem(at: legacy, to: staging)
         secure(staging)
-        try fileManager.moveItem(at: staging, to: folder(id))
+        try PlatformFiles.moveFolder(staging, to: folder(id))
       } catch {
         removeQuietly(staging)
         legacyCopyFailed = mark
@@ -476,12 +490,9 @@ public actor FileAvatarLibrary: AvatarLibrary {
   /// What tells a file or a folder apart from the one there before: its inode, and when it last
   /// changed. A file written atomically is a new inode.
   static func stamp(of path: String) -> AvatarLibraryIndex.LegacyMark? {
-    var info = stat()
-    guard lstat(path, &info) == 0 else { return nil }
-    let modified = info.st_mtimespec
-    return AvatarLibraryIndex.LegacyMark(
-      inode: UInt64(info.st_ino),
-      modifiedNanoseconds: Int64(modified.tv_sec) * 1_000_000_000 + Int64(modified.tv_nsec))
+    PlatformFiles.identity(ofItemAtPath: path).map {
+      AvatarLibraryIndex.LegacyMark(inode: $0.id, modifiedNanoseconds: $0.modified)
+    }
   }
 
   private static func code(of error: any Error) -> DiagnosticValue {
@@ -505,11 +516,56 @@ public actor FileAvatarLibrary: AvatarLibrary {
   /// images of an avatar whose replacement had already been moved in, the old `Avatar/` once
   /// taken. Under the lock, no other change is under way.
   private func removeLeftovers() {
+    for (id, previous) in interruptedReplacements() {
+      do {
+        try PlatformFiles.moveFolder(previous, to: folder(id))
+      } catch {
+        diagnostics.record(
+          .store, .error, "avatar.replacedNotRestored", ["code": Self.code(of: error)])
+      }
+    }
     let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
     for name in names where name.hasPrefix(Self.stagingPrefix) || name.hasPrefix(Self.backupPrefix)
     {
       removeQuietly(directory.appendingPathComponent(name))
     }
+    #if !canImport(Darwin)
+      // Its avatar is there: the replacement went through.
+      for name in names where name.hasPrefix(Self.replacedPrefix) {
+        guard let id = Self.replacedAvatar(name), isDirectory(folder(id)) else { continue }
+        removeQuietly(cleared(directory.appendingPathComponent(name)))
+      }
+    #endif
+  }
+
+  #if !canImport(Darwin)
+    /// `previous`, whose avatar has its new folder, under a name `interruptedReplacements` does not
+    /// read: deleted by halves — Windows deletes no file held open —, it would otherwise come back
+    /// once its avatar is deleted.
+    private func cleared(_ previous: URL) -> URL {
+      let backup = directory.appendingPathComponent(
+        Self.backupPrefix + UUID().uuidString, isDirectory: true)
+      return (try? PlatformFiles.moveFolder(previous, to: backup)) == nil ? previous : backup
+    }
+  #endif
+
+  /// The avatars whose folder was moved aside for another that never came, and that folder.
+  private func interruptedReplacements() -> [(id: UUID, previous: URL)] {
+    #if canImport(Darwin)
+      return []
+    #else
+      let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
+      return names.compactMap { name in
+        guard let id = Self.replacedAvatar(name), !isDirectory(folder(id)) else { return nil }
+        return (id, directory.appendingPathComponent(name, isDirectory: true))
+      }
+    #endif
+  }
+
+  /// The avatar the folder `.replaced-<uuid>` was.
+  private static func replacedAvatar(_ name: String) -> UUID? {
+    guard name.hasPrefix(replacedPrefix) else { return nil }
+    return UUID(uuidString: String(name.dropFirst(replacedPrefix.count)))
   }
 
   /// Runs `body` holding `library.lock`: one change at a time, whichever instance makes it. The
@@ -517,21 +573,8 @@ public actor FileAvatarLibrary: AvatarLibrary {
   /// past `lockTimeout`, `FileAvatarLibrary.Busy`.
   private func locked<T>(_ body: () throws -> T) throws -> T {
     try createFolder(directory, intermediate: true)
-    let path = directory.appendingPathComponent(Self.lockFileName).path
-    let descriptor = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-    guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-    defer { close(descriptor) }
-    let deadline = ContinuousClock.now + lockTimeout
-    while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-      let code = errno
-      guard code == EWOULDBLOCK || code == EINTR else {
-        throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-      }
-      guard ContinuousClock.now < deadline else { throw Busy() }
-      usleep(10_000)
-    }
-    defer { flock(descriptor, LOCK_UN) }
-    return try body()
+    return try FileLock.holding(
+      directory.appendingPathComponent(Self.lockFileName), timeout: lockTimeout, busy: Busy(), body)
   }
 
   // MARK: - The folders
@@ -546,7 +589,7 @@ public actor FileAvatarLibrary: AvatarLibrary {
   {
     let staging = try stage(avatar)
     do {
-      try fileManager.moveItem(at: staging, to: folder(id))
+      try PlatformFiles.moveFolder(staging, to: folder(id))
     } catch {
       removeQuietly(staging)
       throw error
@@ -554,21 +597,40 @@ public actor FileAvatarLibrary: AvatarLibrary {
     try commit(next)
   }
 
-  /// Swaps an avatar's folder for one holding `avatar`, in a single step. The previous folder is
+  /// Swaps an avatar's folder for one holding `avatar`: in a single step on the Mac, and elsewhere
+  /// in two that `removeLeftovers` takes back when only the first was made. The previous folder is
   /// kept aside, and returned, until the caller knows the change is whole.
   private func replaceFolder(of id: UUID, with avatar: AvatarSpriteSet) throws -> URL {
     guard isDirectory(folder(id)) else { throw AvatarLibraryError.notFound }
     let staging = try stage(avatar)
-    let backupName = Self.backupPrefix + UUID().uuidString
-    do {
-      _ = try fileManager.replaceItemAt(
-        folder(id), withItemAt: staging, backupItemName: backupName,
-        options: .withoutDeletingBackupItem)
-    } catch {
-      removeQuietly(staging)
-      throw error
-    }
-    return directory.appendingPathComponent(backupName, isDirectory: true)
+    #if canImport(Darwin)
+      let backupName = Self.backupPrefix + UUID().uuidString
+      do {
+        _ = try fileManager.replaceItemAt(
+          folder(id), withItemAt: staging, backupItemName: backupName,
+          options: .withoutDeletingBackupItem)
+      } catch {
+        removeQuietly(staging)
+        throw error
+      }
+      return directory.appendingPathComponent(backupName, isDirectory: true)
+    #else
+      let previous = directory.appendingPathComponent(
+        Self.replacedPrefix + id.uuidString, isDirectory: true)
+      do {
+        try PlatformFiles.moveFolder(folder(id), to: previous)
+        do {
+          try PlatformFiles.moveFolder(staging, to: folder(id))
+        } catch {
+          restore(id, from: previous)
+          throw error
+        }
+      } catch {
+        removeQuietly(staging)
+        throw error
+      }
+      return cleared(previous)
+    #endif
   }
 
   /// Puts an avatar's previous folder back. Should that fail, it is kept under a name nothing
@@ -576,9 +638,17 @@ public actor FileAvatarLibrary: AvatarLibrary {
   private func restore(_ id: UUID, from backup: URL) {
     do {
       if isDirectory(folder(id)) {
-        _ = try fileManager.replaceItemAt(folder(id), withItemAt: backup)
+        #if canImport(Darwin)
+          _ = try fileManager.replaceItemAt(folder(id), withItemAt: backup)
+        #else
+          let replacement = directory.appendingPathComponent(
+            Self.stagingPrefix + UUID().uuidString, isDirectory: true)
+          try PlatformFiles.moveFolder(folder(id), to: replacement)
+          try PlatformFiles.moveFolder(backup, to: folder(id))
+          removeQuietly(replacement)
+        #endif
       } else {
-        try fileManager.moveItem(at: backup, to: folder(id))
+        try PlatformFiles.moveFolder(backup, to: folder(id))
       }
     } catch {
       try? fileManager.moveItem(
@@ -697,8 +767,12 @@ public actor FileAvatarLibrary: AvatarLibrary {
 
   /// Written whole or not at all, then readable by its owner only.
   private static func writeFile(_ data: Data, to url: URL) throws {
-    try data.write(to: url, options: .atomic)
-    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    #if canImport(Darwin)
+      try data.write(to: url, options: .atomic)
+      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    #else
+      try AtomicFileWriter.write(data, to: url)
+    #endif
   }
 
   private func writeFile(_ data: Data, to url: URL) throws {

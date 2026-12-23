@@ -98,6 +98,8 @@ public final class DesktopBrowserEngine: BrowserEngine {
   public private(set) var missing: DesktopWebViewMissing?
   @ObservationIgnored private let make: @MainActor () throws -> any BrowserEngine
   @ObservationIgnored public private(set) var engine: (any BrowserEngine)?
+  /// The component was missing, and is there now.
+  @ObservationIgnored var found: @MainActor () -> Void = { /* Set by the panel. */  }
 
   public init(make: @escaping @MainActor () throws -> any BrowserEngine) {
     self.make = make
@@ -110,7 +112,11 @@ public final class DesktopBrowserEngine: BrowserEngine {
     do {
       let engine = try make()
       self.engine = engine
-      missing = nil
+      if missing != nil {
+        missing = nil
+        // Once the page that found it is made.
+        Task { found() }
+      }
       return engine
     } catch let reason as DesktopWebViewMissing {
       if missing != reason { missing = reason }
@@ -132,13 +138,18 @@ public final class DesktopBrowserEngine: BrowserEngine {
 /// The page of a tab opened while the system's component is missing: it loads nothing.
 @MainActor
 final class MissingPage: BrowserPage {
+  /// Read by an agent.
+  static let reason =
+    "this computer has no web view yet. Polyvibe's web view tells the user what to install."
   weak var delegate: (any BrowserPageDelegate)?
   let address: URL? = nil
   let isLoadingPage = false
   let isOnScreen = false
 
-  // The panel says what is missing: there is nothing to do here.
-  func load(_ url: URL) { /* No engine. */  }
+  // The panel says what is missing. An agent is told by the load that fails (#507).
+  func load(_ url: URL) {
+    delegate?.pageFailed(BrowserPageFailure(.other, reason: Self.reason))
+  }
   func reload(ignoringCache: Bool) { /* No engine. */  }
   func stopLoading() { /* No engine. */  }
   func goBack() { /* No engine. */  }
@@ -148,17 +159,17 @@ final class MissingPage: BrowserPage {
   func close() { /* No engine. */  }
 
   func evaluate(_ script: String, in world: BrowserScriptWorld) async throws -> Any? {
-    throw BrowserScriptFailure(message: "This computer has no web view.")
+    throw BrowserScriptFailure(message: Self.reason)
   }
 
   func call(_ body: String, arguments: [String: Any], in world: BrowserScriptWorld) async throws
     -> Any?
   {
-    throw BrowserScriptFailure(message: "This computer has no web view.")
+    throw BrowserScriptFailure(message: Self.reason)
   }
 
   func capture() async throws -> Data {
-    throw BrowserScriptFailure(message: "This computer has no web view.")
+    throw BrowserScriptFailure(message: Self.reason)
   }
 }
 
@@ -201,4 +212,26 @@ struct HookOpener: ExternalOpener {
       return true
     }
   }
+}
+
+/// A vault made when it is first read, away from the window: finding out whether a Secret Service
+/// answers may start one.
+final class DeferredBrowserGrantVault: BrowserGrantVault, @unchecked Sendable {
+  private let lock = NSLock()
+  private let make: @Sendable () -> any BrowserGrantVault
+  private var made: (any BrowserGrantVault)?
+
+  init(_ make: @escaping @Sendable () -> any BrowserGrantVault) { self.make = make }
+
+  private var vault: any BrowserGrantVault {
+    lock.withLock {
+      if let made { return made }
+      let vault = make()
+      made = vault
+      return vault
+    }
+  }
+
+  func open() throws -> BrowserGrantVaultContent { try vault.open() }
+  func save(_ data: Data) throws { try vault.save(data) }
 }

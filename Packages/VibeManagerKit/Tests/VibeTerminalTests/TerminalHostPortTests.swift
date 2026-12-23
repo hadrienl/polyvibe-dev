@@ -195,7 +195,8 @@
       let state = await session.state()
       #expect(
         saidStopped,
-        "The session ended as \(state); the agent's stop: \(log.events(named: "host.agentStopped"))")
+        "The session ended as \(state); the agent's stop: \(log.events(named: "host.agentStopped"))"
+      )
       #expect(await eventually(timeout: .seconds(20)) { !isProcessAlive(agent) })
       #expect(!log.events(named: "host.connectionLost").isEmpty)
       await application.relinquish(keepRunning: false)
@@ -288,6 +289,62 @@
       #endif
     }
 
+    @Test("Another user of the machine cannot reach the agents' tools (#507)")
+    func otherUserIsRefusedTheTools() async throws {
+      guard let other = PortedHost.otherUser else {
+        if PortedHost.isContinuousIntegration {
+          Issue.record("VIBE_TEST_OTHER_USER must name a user the CI made for this test")
+        }
+        return
+      }
+      let location = PortedHost.temporaryLocation()
+      defer { try? FileManager.default.removeItem(at: location.directory) }
+      let peers = ToolPeers()
+      #if os(Windows)
+        let address = try #require(location.toolChannelAddress())
+        let listener = try ToolChannelListener(address: address)
+        defer { listener.stop() }
+        listener.start { peers.admit($0) }
+        let password = try #require(other.password)
+        let error = WindowsImpersonation.openPipe(address, as: other.name, password: password)
+        #expect(error == DWORD(ERROR_ACCESS_DENIED))
+        #expect(peers.seen.isEmpty)
+        let mine = try #require(ToolChannelConnection.connect(to: address))
+        #expect(await eventually { peers.seen == [Int32(GetCurrentProcessId())] })
+        mine.close()
+      #else
+        try #require(getuid() == 0, "Running as another user takes root")
+        let fixture = try worldReadableCopy(of: hostFixtureURL())
+        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        try location.prepare()
+        // Where the fixture looks, opened to everyone: the kernel's word alone is left.
+        let listener = try ToolChannelListener(address: location.socketPath)
+        defer { listener.stop() }
+        listener.start { peers.admit($0) }
+        chmod(location.directory.path, 0o755)
+        chmod(location.socketPath, 0o666)
+        _ = try PortedHost.probe(
+          fixture, at: location, verifyingExecutable: false, asUser: other.name)
+        #expect(await eventually { peers.seen == [nil] })
+        let mine = try #require(ToolChannelConnection.connect(to: location.socketPath))
+        #expect(await eventually { peers.seen == [nil, getpid()] })
+        mine.close()
+      #endif
+    }
+
+    /// Whom the channel takes each connection for: `nil` is nobody it answers.
+    private final class ToolPeers: @unchecked Sendable {
+      private let lock = NSLock()
+      private var processes: [Int32?] = []
+      var seen: [Int32?] { lock.withLock { processes } }
+
+      func admit(_ connection: ToolChannelConnection) {
+        let process = connection.ownPeerProcessIdentifier()
+        lock.withLock { processes.append(process) }
+        if process == nil { connection.close() }
+      }
+    }
+
     #if os(Linux)
       /// The fixture where another user may run it: the build's folder may be closed to them.
       private func worldReadableCopy(of fixture: URL) throws -> URL {
@@ -301,6 +358,42 @@
       }
     #endif
   }
+
+  #if os(Windows)
+    @Suite("The terminal host on Windows, installed over (#513)", .timeLimit(.minutes(3)))
+    struct WindowsReplacedHostTests {
+      @Test("The version installed over a host still running takes it back")
+      func replacedHostIsTakenBack() async throws {
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+          .appendingPathComponent("vmr-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let program = folder.appendingPathComponent("Host.exe")
+        try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
+        let location = PortedHost.temporaryLocation()
+        defer { try? FileManager.default.removeItem(at: location.directory) }
+        try await PortedHost.start(program, at: location, verifyingExecutable: true)
+
+        // As the installer does: the file that runs renamed, the new one under its name.
+        try FileManager.default.moveItem(
+          at: program, to: folder.appendingPathComponent("Host.exe.1.replaced"))
+        try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
+        #expect(
+          try PortedHost.probe(program, at: location, verifyingExecutable: true) == "connected 0")
+        await PortedHost.application(location, launcher: nil).relinquish(keepRunning: false)
+      }
+
+      @Test("Only the installer's own suffix is another name of the program")
+      func replacedNames() {
+        let program = ExecutableIdentity(path: #"C:\Apps\Polyvibe.exe"#)
+        #expect(ExecutableIdentity(path: #"c:\apps\polyvibe.exe.12.replaced"#) == program)
+        for suffix in [".replaced", "..replaced", ".a.replaced"] {
+          #expect(ExecutableIdentity(path: #"c:\apps\polyvibe.exe"# + suffix) != program)
+        }
+        #expect(ExecutableIdentity(path: #"c:\other\polyvibe.exe.1.replaced"#) != program)
+      }
+    }
+  #endif
 
   #if os(Linux)
     @Suite("The terminal host on Linux (#502)", .timeLimit(.minutes(3)))

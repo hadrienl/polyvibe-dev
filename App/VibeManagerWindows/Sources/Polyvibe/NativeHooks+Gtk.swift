@@ -272,6 +272,36 @@
       UnsafeMutableRawPointer(window.widgetPointer).assumingMemoryBound(to: GtkWindow.self)
     }
 
+    /// The wheel over `content`, in a view that scrolls sideways within a page that scrolls down:
+    /// up to GTK 4.20, a view that can scroll one way keeps what goes the other way, and the page
+    /// would not move. What `content` itself scrolls, such as a text, comes first.
+    static func scrollsPageVertically(from content: Gtk.Widget) {
+      guard let scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES)
+      else { return }
+      // Not kept: the controller goes with the widget.
+      let widget = content.widgetPointer
+      GtkSignals.onScroll(UnsafeMutableRawPointer(scroll), "scroll") { dx, dy in
+        let type = gtk_scrolled_window_get_type()
+        guard abs(dy) > abs(dx),
+          let sideways = gtk_widget_get_ancestor(widget, type),
+          let across = gtk_scrolled_window_get_hadjustment(OpaquePointer(sideways)),
+          gtk_adjustment_get_upper(across) > gtk_adjustment_get_page_size(across),
+          let parent = gtk_widget_get_parent(sideways),
+          let page = gtk_widget_get_ancestor(parent, type),
+          let down = gtk_scrolled_window_get_vadjustment(OpaquePointer(page))
+        else { return false }
+        // Shift turns the wheel sideways.
+        let state = gtk_event_controller_get_current_event_state(scroll)
+        guard state.rawValue & GDK_SHIFT_MASK.rawValue == 0 else { return false }
+        // GTK's own step for a notch of the wheel; a touchpad gives points.
+        let isWheel = gtk_event_controller_scroll_get_unit(scroll) == GDK_SCROLL_UNIT_WHEEL
+        let step = isWheel ? pow(gtk_adjustment_get_page_size(down), 2.0 / 3.0) : 1
+        gtk_adjustment_set_value(down, gtk_adjustment_get_value(down) + dy * step)
+        return true
+      }
+      gtk_widget_add_controller(widget, scroll)
+    }
+
     private static func verticalAdjustment(_ scrollView: NativeScrollView)
       -> UnsafeMutablePointer<GtkAdjustment>?
     {

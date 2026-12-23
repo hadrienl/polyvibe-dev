@@ -121,7 +121,8 @@ extension FileAlertSoundLibraryTests {
   }
 }
 
-// AVFoundation reads the sounds on the Mac; Windows and Linux get theirs with #509.
+// AVFoundation reads the sounds on the Mac; `AlertSoundOutputTests` does as much on Windows
+// and Linux (#508).
 #if canImport(AVFoundation)
   @Suite("Audio files read for an import (#393)")
   struct AudioFileAlertSoundDecoderTests {

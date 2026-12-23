@@ -51,6 +51,7 @@ public final class AlertSoundLibraryModel {
     case writing
     case renaming
     case deleting
+    case exporting
   }
 
   /// What the list selects: a sound, or a composition that is not one yet.
@@ -282,6 +283,7 @@ public final class AlertSoundLibraryModel {
     guard let directory,
       let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
     else { return [] }
+    // Those of macOS, and of Windows (#508).
     let audio: Set<String> = ["aiff", "aif", "caf", "wav", "m4a"]
     return names.filter { audio.contains(($0 as NSString).pathExtension.lowercased()) }
       .map { ($0 as NSString).deletingPathExtension }
@@ -683,6 +685,24 @@ public final class AlertSoundLibraryModel {
   public func exportData(_ id: AlertSoundID) async -> Data? {
     guard let url = try? await library.fileURL(of: id) else { return nil }
     return await Task.detached { try? Data(contentsOf: url) }.value
+  }
+
+  /// The name of the file a sound is exported to, in a form every system accepts.
+  package static func exportFileName(_ name: String) -> String {
+    let forbidden = CharacterSet(charactersIn: "/:\\<>\"|?*").union(.controlCharacters)
+    return name.components(separatedBy: forbidden).joined(separator: "-") + ".wav"
+  }
+
+  /// Writes a sound of the user's own where they chose, on Windows and Linux; `nil` for a place
+  /// where nothing can be written.
+  package func export(_ id: AlertSoundID, to url: URL?) async {
+    problem = nil
+    guard let url, let data = await exportData(id),
+      await Task.detached(operation: { (try? data.write(to: url, options: .atomic)) != nil }).value
+    else {
+      problem = .exporting
+      return
+    }
   }
 
   // MARK: - Agents

@@ -1018,52 +1018,9 @@ struct NewAvatarCard: View {
 
 // MARK: - Words
 
-/// What the page of the avatars says, apart from the views: tested without drawing them.
-enum AvatarLibraryPresentation {
-  /// What can be done to an avatar, and what can be done now.
-  struct Actions: Equatable {
-    enum Action: CaseIterable {
-      case use, rename, duplicate, export, delete
-    }
-
-    var offered: [Action]
-    var disabled: Set<Action>
-
-    func contains(_ action: Action) -> Bool { offered.contains(action) }
-    func enabled(_ action: Action) -> Bool { contains(action) && !disabled.contains(action) }
-  }
-
-  /// The actions of an avatar's menu. The default one is used, duplicated and exported; a kept
-  /// one also renamed and deleted; a draft only renamed and discarded — it is kept first.
-  static func actions(
-    for entry: AvatarLibraryEntry, inUse: AvatarID, canCreate: Bool, canRename: Bool
-  ) -> Actions {
-    var offered: [Actions.Action] = []
-    var disabled: Set<Actions.Action> = []
-    if !entry.isDraft {
-      offered.append(.use)
-      if entry.id == inUse || entry.problem != nil { disabled.insert(.use) }
-    }
-    if entry.id != .default {
-      offered.append(.rename)
-      if !canRename { disabled.insert(.rename) }
-    }
-    if !entry.isDraft {
-      offered.append(.duplicate)
-      if !canCreate || entry.problem != nil { disabled.insert(.duplicate) }
-      offered.append(.export)
-      if entry.problem == .unreadable { disabled.insert(.export) }
-    }
-    if entry.id != .default { offered.append(.delete) }
-    return Actions(offered: offered, disabled: disabled)
-  }
-
-  /// The generations the list shows as rows of their own: a new avatar under way, and those that
-  /// failed or were not written. One that redraws an avatar is shown on that avatar's row.
-  static func listedJobs(_ jobs: [AvatarLibraryModel.Job]) -> [AvatarLibraryModel.Job] {
-    jobs.filter { !($0.isUnderWay && $0.avatar != nil) }
-  }
-
+/// What the page of the avatars says on the Mac, apart from the views: tested without drawing
+/// them. What it decides is shared with Windows and Linux, in `VibePresentation`.
+extension AvatarLibraryPresentation {
   /// Why no new avatar can be started now; `nil` when one can.
   @MainActor
   static func creationUnavailability(_ avatars: AvatarLibraryModel) -> LocalizedStringResource? {
@@ -1119,15 +1076,6 @@ enum AvatarLibraryPresentation {
     }
   }
 
-  /// The name an agent is shown under: the one it is registered with, else its identifier.
-  @MainActor
-  static func agentName(_ provider: String, avatars: AvatarLibraryModel) -> String {
-    if let option = avatars.options.first(where: { $0.id.rawValue == provider }) {
-      return option.descriptor.displayName
-    }
-    return provider.isEmpty ? "?" : provider.prefix(1).uppercased() + provider.dropFirst()
-  }
-
   /// What a generation is called before it is an avatar: its description's first line.
   static func name(of job: AvatarLibraryModel.Job) -> Text {
     // Its whole first line: the row cuts it where it must, and says it whole in its tooltip.
@@ -1137,11 +1085,6 @@ enum AvatarLibraryPresentation {
     return Text(newAvatarTitle)
   }
 
-  /// "0:42": the time a generation has taken.
-  static func elapsed(_ interval: TimeInterval) -> String {
-    Duration.seconds(Int(max(interval, 0))).formatted(.time(pattern: .minuteSecond))
-  }
-
   static func relative(_ locale: Locale) -> Date.RelativeFormatStyle {
     Date.RelativeFormatStyle(presentation: .named, unitsStyle: .abbreviated, locale: locale)
   }
@@ -1149,12 +1092,6 @@ enum AvatarLibraryPresentation {
   /// What the rows of the list accept: files — the Finder's drag says no more — of which the zip
   /// archives alone are read.
   static let droppedTypes: [UTType] = [.fileURL]
-
-  /// Whether taking a failed generation's description replaces another being written.
-  static func replacesDescription(_ current: String, with other: String) -> Bool {
-    let written = current.trimmingCharacters(in: .whitespacesAndNewlines)
-    return !written.isEmpty && written != other.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
 
   /// The first zip archive of what was dropped.
   static func archive(in urls: [URL]) -> URL? {

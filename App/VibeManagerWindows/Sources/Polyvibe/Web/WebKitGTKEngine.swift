@@ -190,7 +190,7 @@
           guard let context else { return }
           let finish = Unmanaged<CallbackBox<Finish>>.fromOpaque(context).takeRetainedValue().value
           if let error {
-            finish(.failure(BrowserScriptFailure(message: String(cString: error))))
+            finish(.failure(BrowserScriptFailure(webKitGTK: String(cString: error))))
           } else {
             finish(.success(json.map { String(cString: $0) }))
           }

@@ -143,7 +143,7 @@ stays shared.
 - **What swift-corelibs-foundation lacks:** durations through `Duration.UnitsFormatStyle` where the
   Mac has `DateComponentsFormatter` (same units, translated by ICU; the wording may differ slightly,
   « 7 h et 20 min » for « 7 h 20 min »), lists through `.list(type: .and)` for `ListFormatter`,
-  `XMLParser` from `FoundationXML`, `abbreviatingWithTildeInPath` written for `NSString`, a JSON
+  `XMLParser` from `FoundationXML` (no longer used since #513), `abbreviatingWithTildeInPath` written for `NSString`, a JSON
   boolean told by its `char` type rather than `CFBooleanGetTypeID`, and a byte search in Swift where
   Windows has no `memmem`.
 - **Windows' compiler:** the runner's Visual Studio 18 STL asks for Clang 22, and Swift 6.4.2 has
@@ -414,8 +414,8 @@ system calls under them, and where the secrets go, differ.
   these items, and write the sites, as it may write the web view's cookies (ADR 0023).
 - **Without effect:** Full Disk Access is granted outside the Mac, which has no TCC; the code
   identity is `.unidentified`, and the launch event says the application is unsigned until the
-  signing of #514. Sounds (`AudioFileAlertSoundDecoder`) are left out of the build outside the
-  Mac, behind their port, until #510; pictures and fonts (`FileSystemProjectIconFinder`,
+  signing of #514. `AudioFileAlertSoundDecoder` is left out of the build outside the
+  Mac, where `DesktopAlertSoundDecoder` (#508) reads the sounds behind the same port; pictures and fonts (`FileSystemProjectIconFinder`,
   `FileThemeImageStore`, `GoogleThemeFonts`) build on the three platforms since #509, behind
   `ImageCodec` and `ThemeFontLibrary`.
 - **Tests:** `VibePersistenceTests` runs on the three platforms. Left out outside the Mac:
@@ -625,7 +625,7 @@ cause, and fixes what can be fixed in the application.
   processor, memory, display adapters, screen, scale, Windows edition — not the computer's name —
   so a runner (« Microsoft Hyper-V Video », no GPU) is never taken for a person's computer. The CI run (`--measure`) drives the same interactions:
   20 characters, 8 sessions, 3 pages, 4 panel toggles, 10 resize steps of 10 px, 2 new sessions.
-- **The package** carries `LISEZMOI.txt`: three steps, the double-click included. The Windows App
+- **The package** carries `LISEZMOI.txt`: how to start it, the double-click included. The Windows App
   Runtime 1.5 is installed at the first launch when its package is missing, silently
   (`WindowsAppRuntimeInstaller.exe --quiet`, no window, before WinUI starts): the runner has no
   runtime, and its first launch installed it in 5.9 – 7.6 s, exit code 0. swift-winui would
@@ -1767,14 +1767,13 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   give its hooks yet: an error is not shown, an address not opened, a beep not played, and the
   application counts as always active — each comes with the view that needs it, the menus first
   (#493: opening an address). The web view is composed since #506 (see Web view). Not composed yet,
-  each with its own ticket: the agents' web tools (#507) and with them the coordination
-  tools, the extra accounts and the endpoints
+  each with its own ticket: the extra accounts and the endpoints
   (`AgentAccountCatalog`, the account fallback and the gateway's adapter live in the Mac's
   composition), the automatic archive's
   reports, the resume after a quota and the onboarding
   (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
   conversations (#693), the collection of diagnostics and the report of interactions that fail,
-  avatars and alert sounds (#509, #510), the companion (#512), and
+  the companion (#512), and
   the Mac's hang detector and memory sampler. Sessions resume at launch as on the Mac (a clean quit,
   or agents left running, brings them back): the agents run in the host, which keeps them whether a
   view shows them or not, and closing the window stops them or leaves them as the Mac would.
@@ -1787,8 +1786,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
 - **One executable:** `PolyvibeEntry` is the terminal host when given `--terminal-host`, a side
   terminal's shell on Linux when given `--terminal-exec`, the proof window of #491 when given
   `--proof` or a `POLYVIBE_PROOF_` variable (the interface proof's runs set them), and Polyvibe
-  otherwise; `--measure`, the proof's measure, opens the proof window too. The Windows artifact's
-  `LISEZMOI.txt` says so.
+  otherwise; `--measure`, the proof's measure, opens the proof window too.
 - **The window's place:** kept in `window.json` in the data folder (`FileWindowFrameStore`), written
   as the window closes. On Windows, the placement Windows itself keeps — the normal rectangle in
   pixels of the work area, and whether the window is maximized — read by `GetWindowPlacement` and
@@ -2016,7 +2014,7 @@ The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothi
 - **What the Mac does that is not ported:** the swipe on a row: its actions are in the row's menu.
   The choice of a symbol for a badge: Windows and Linux have no SF Symbols, the badge is the session's
   colour and the first letter of its name, and a symbol chosen on a Mac is kept. The automatic
-  archive's reports (#408), its test bench and its notifications. A name is edited in a bar above the
+  archive's reports (#408) and its test bench; its notifications came with #508. A name is edited in a bar above the
   list, not in the row; a group's name refused is told under the field, which stays open. The
   column tabs are SwiftCrossUI's toggle buttons, not a linked GTK group. The ticket's mockup could
   not be opened from the session that ported the sidebar; the ticket's words were followed.
@@ -2169,11 +2167,11 @@ preference store is introduced. `ModelMirror` follows the page and its values th
 Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
 
 The window offers General, Conversation, Voice (#511), Badges, each composed agent, Coordination, Worktrees,
-Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
-absent. Notifications shows the floating panel and the palette only (#497); the system's
-notifications, avatars and alert sounds await their platform views (#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
-The web view's page (#506) has where links open and the clearing of browsing data; the agents'
-permissions come with their tools (#507). Other pages disappear when their model is absent: additional accounts and
+Templates, and Privacy. Full Disk Access, entitlements, and the Mac's system settings are
+absent. Notifications shows the floating panel and the palette (#497), the system's
+notifications, the alert sound and the number on the icon (#508), and leads to the sounds' page; the avatars have theirs (#510, below); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
+The web view's page (#506) has where links open and the clearing of browsing data, and since #507
+what agents are given and the sites always allowed. Other pages disappear when their model is absent: additional accounts and
 endpoints (#493), companion (#512), ticket page reading and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Font selection,
@@ -2254,9 +2252,6 @@ clears them all.
   the 900 points are counted beside it. The window first opens 1,300 points wide rather than the
   Mac's 1,180, less on a smaller screen, so that both fit; a size already kept is not changed.
 
-**Not here.** What agents do with the web view (its tools, the sites always allowed, the trace of
-their actions, the coordination page) is #507.
-
 **Checked in CI.** `VibeBrowserEngineTests` run the tabs over an engine made up for them on the
 three systems. The interface proof launches Polyvibe on both systems against pages served locally
 (`Scripts/ci/web-linux.sh`, `web-windows.ps1`): several tabs, back and forward, a sign-in window
@@ -2265,6 +2260,50 @@ made-up devices, cookies kept over a restart and absent from another project, th
 then wide (the page whole, the choice shown, side by side again), and what is said without the
 component. A real microphone and camera, a real provider's sign-in page, a real
 installation of the missing component, and GPU drawing on Linux need a real machine.
+
+## Agents' tools of the web view (#507)
+
+`vibe-browser` runs over the port of the pages (`BrowserPage`, #506): one `BrowserWorkspace+Tools`
+for the three systems, with the Mac's policy, questions, limits and answers. What differs is under it.
+
+- **The channel** is the one of #505: a Unix socket, `SO_PEERCRED` read on Linux, or a named pipe
+  open to its user alone on Windows. A process of another user is refused before its ancestry is
+  looked at. The session's aside is admitted too, as its own caller.
+- **The tools** are the Mac's without `devices_list` and `device_open`: the simulators and the
+  phones stay the Mac's. The scripts run in the agents' own world; what each engine says of a script
+  that fails is brought to one form (`BrowserScriptFailure`), and a picture is brought under the size
+  the Mac gives (`BrowserPicture`).
+- **A page in no window** is laid out at 1280×800, so that an agent reads and captures the page of a
+  session that is not on screen. WebView2 draws only a page that is visible: for its picture, one that
+  is not is put under the session for a moment, transparent. With the window minimized it cannot be
+  captured, and the tool says so.
+- **A server not started** is an unknown error for WebView2 (status 0). What Chromium's network says
+  of it is read from `Network.loadingFailed`, so that the page and the tool say that nothing listens.
+- **Addresses on Windows:** `C:\site\index.html` is a file's address. A file of another computer
+  (`\\server\share`) is refused, to a page and its frames too: opening it would sign in there as the
+  user. A picture a file's page names there is loaded, as in any browser.
+- **Dialogs of a page** (`alert`, `confirm`, `prompt`) are answered at once, as on the Mac: nothing
+  is shown and `confirm` says no. The engine's own dialog would hold a page nobody sees.
+- **The sites always allowed** are kept in the Credential Manager and in the Secret Service, one
+  entry for the application's data. Neither has the Mac's access list: another program of the same
+  user could write there, as it could already act as the user. Without a Secret Service they last as
+  long as the application.
+- **What the user sees:** the question with its three answers, said to a screen reader; the tabs an
+  agent opened and the one it acts in; the trace of its actions behind a button of the address bar.
+  The question and the trace are bands over the page rather than popovers: on Windows a page is drawn
+  over whatever the window puts on it. The question says that it expires after two minutes, where the
+  Mac counts down.
+- **`vibe` in an agent's shell** opens a page, as on the Mac: a script on Linux; on Windows one for
+  `cmd.exe`, one for PowerShell and one for Git's shell. Where PowerShell refuses every script, `vibe`
+  fails there and says why: `vibe.cmd` would run what follows an `&` in an address. On Linux `xdg-open` and `BROWSER` lead a web address to the web
+  view, as `open` does on the Mac. On Windows `start` is a word of `cmd.exe` itself and cannot be
+  replaced: what it opens goes to the default browser.
+- **Proof:** `VibeBrowserTests` run on the three systems, without those tied to WebKit; the channel's
+  tests refuse another user. The interface proof has a stand-in for Claude Code
+  (`Scripts/ci/web-agent.py`), started by Polyvibe in a session, call every tool through the bridge on
+  WebView2 and WebKitGTK: with another session on screen, then on its own, where a site away from
+  this computer is asked, refused and always allowed. No signed-in agent runs in the CI: that is for a
+  real machine (#518).
 
 ## Inspector (#498)
 
@@ -2446,7 +2485,7 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   - KDE Plasma: Alt+F3 on the panel (Alt+Space is KRunner's), then "More Actions", "Keep Above
     Others". A window rule on its title keeps it so.
 - **Not ported:** a large paste turned into a file in the draft; the undo of Discard; the draft's
-  symbol and colour; a preview of the option under the pointer; in the panel, the avatar, the global
+  symbol and colour; a preview of the option under the pointer; in the panel, the global
   shortcut ⌃⌥⌘P and an answer in free words, for which it opens the session; the panel's place from
   one launch to the next.
 - **The interface proof:** `creation-linux.sh` (Xvfb, metacity) and `creation-windows.ps1` press real
@@ -2491,8 +2530,7 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
 - **The tools:** an agent starts the application's executable as its bridge (`--browser-bridge`),
   which reaches the application by a Unix socket, or on Windows by a named pipe of the user's own
   (`ToolChannelConnection`, `ToolChannelListener`, which the Mac uses too). A bridge is admitted by
-  its ancestry, as on the Mac. `vibe-sessions` is served; `vibe-browser` comes with the web view's
-  tools (#507).
+  its ancestry, as on the Mac. `vibe-sessions` and `vibe-browser` (#507) are served.
 - **Codex's consent** is a stage of the main area (#497). Codex starts once it is answered; closing
   the application answers "undecided".
 - **Proof:** `DesktopAgentsTests` composes the application for real, on Windows and Linux, with
@@ -2581,3 +2619,230 @@ the voice it was trained from, allow any use; Piper itself claims no right over 
 
 Left out for their licence, or that of the voice they come from: the voices trained from lessac
 (research only), hfc_female (non-commercial), ryan, tom, gilles, and siwis low.
+
+## Avatars (#510)
+
+The library, the archives, the generation and the animation are the Mac's (ADR 0029, ADR 0032); the
+pictures are read and drawn by each system.
+
+- **Pictures:** `ImageCodec` reads, scales and writes with ImageIO on the Mac, WIC on Windows and
+  gdk-pixbuf on Linux (`CDesktopImages`). The size is read from the header first: the limits of the
+  Mac hold before anything is decoded, and a huge picture is refused, not loaded. Colour profiles
+  are not applied: a picture in Display P3 looks slightly different from the Mac.
+- **A flat background is removed** as on the Mac, by the same shared code: the magenta agents are
+  asked to draw on is keyed out, without a question, as the Mac does. **One that is not flat is
+  kept**: the Mac separates its subject with Vision, which has no equivalent here. The image is then
+  shown whole; when one cell of a sheet is so, all its cells are, so that the expressions look
+  alike; an archive's images follow the same rule. An expression drawn again whose background
+  cannot go is refused when the others are cut out. `BackgroundRemoval.separatesSubjects` is the
+  one difference.
+- **Archives** are the same files everywhere. Each system's tests import what the other two wrote.
+- **Files on disk** follow the Mac's layout, `Avatars` in the data folder, with `FileLock` and
+  `AtomicFileWriter`.
+- **In the panel** the avatar is beside the requests, at the bottom right, a button that folds and
+  unfolds them. `FloatingPanelAvatar` gives `AvatarAnimator` the events the Mac's view gives it;
+  nothing runs while the panel is hidden. Motion is reduced when the system asks for it:
+  `gtk-enable-animations` on Linux, "Animation effects" on Windows. The panel can now stay on
+  screen without a request, its avatar alone, as on the Mac. Under Wayland, where the panel is an
+  ordinary window that stays open, the avatar moves as long as the panel is on, and that choice is
+  not offered.
+- **The page** is Settings › Notifications › Avatars, reached by "Manage Avatars…", with a way back.
+  `AvatarPagePresentation` turns the library into an `AvatarPageForm` of lines and buttons, compared
+  to know what to draw again; `AvatarLibraryPresentation` holds the decisions shared with the Mac.
+- **Three traps of SwiftCrossUI** met by the page. Content wider than the window makes it and GTK
+  resize the window in turn without end: the page scrolls sideways, and so asks for no width; its
+  wheel is handed to the page below, which GTK would not do. A representable keeps the value it was
+  made with: a picture goes through `AvatarSlot`, an object that stays the same. A row
+  offers its first child an equal share of what the others' minimums leave, which can be less than
+  its title needs even when the row has room for all: each button keeps its own size (`fixedSize`).
+- **Different from the Mac:** the actions are buttons rather than a ••• menu; an archive is chosen
+  in the file dialog, not dropped on the page.
+- **Proof:** `CreationProof` checks that the avatar moves in the panel and folds it;
+  `AvatarsProof` imports, keeps, uses and exports an archive in the real page. The system's file
+  dialogs are answered for the user.
+- **To verify on a real machine:** the file dialogs; the avatar on a screen at 150 %; a screen
+  reader on the page; a generation with a real agent.
+
+## Accessibility and languages (#500)
+
+- **Narrator's crash (#787)** is still in the swift-winui pinned (0.2.2): `Upstream` in « UI
+  Automation without killing the window ». The application's own apartment keeps it away, and the
+  audit below reads the whole tree of the real window on each change to the interface.
+- **Names.** SwiftCrossUI has no accessibility API and puts a button's text in a panel, where UI
+  Automation does not look for a name: 14 of the 18 buttons of the main window had none. `Button`
+  and `Toggle` of `Shell/AccessibleControls.swift` shadow SwiftCrossUI's in the whole target, so
+  that a button without a name cannot be written by oversight. Menu items keep SwiftCrossUI's.
+  GTK names a button after its text before any label given to it: `setLabel` drops that relation.
+  A drop-down keeps the choice made as its name, and is described by what it chooses.
+- **Announcements.** `Announcer.speak` was the Mac's alone. Linux calls `gtk_accessible_announce`
+  (GTK 4.14), but not without the accessibility bus: GTK's test context takes over
+  and has no such function, so that any announcement ended the application (a request, a session
+  moved, the count of a search). The proof of the notifications runs without that bus too (#508).
+  On Windows a notification needs an automation peer: the one XAML makes for an empty text of the
+  window. A peer of the application's own, tried first, ended a client's walk of the window on
+  itself: 2 elements read in place of the whole window.
+- **Tab** put a tab in SwiftCrossUI's text editors on Linux and never left them: the prompt and the
+  composer were traps for the keyboard. No text accepts it any more.
+- **Contrast.** SwiftCrossUI's orange on white is at 2.3 to 1, its gray at 3.6. `DesktopPalette`
+  replaces them, in the views and in the native controls; `DesktopDisplayTests` computes each
+  pair. High contrast is read from `SPI_GETHIGHCONTRAST`, from the portal's `contrast`, and from
+  the name of GTK's theme, which is how GNOME says it.
+- **Larger text.** WinUI enlarges its text by itself, SwiftCrossUI's GTK sizes are in points of
+  the application: the root font follows `gtk-xft-dpi`. The terminal's cells and glyphs are measured
+  at that same resolution: Cairo's own layouts know 96 dots per inch only.
+- **The audit** (`Scripts/ci/a11y-linux.sh`, `a11y-windows.ps1`, `a11y-check.py`) reads the real
+  window from another process, over AT-SPI and UI Automation.
+- **Languages.** The audit runs in the 16 translations and refuses a sentence of the catalogs left in
+  English. Arabic is not mirrored: SwiftCrossUI has no layout from right to left.
+- **To verify on a real machine:** what Narrator and Orca say aloud and in what order, Accessibility
+  Insights, Windows' four contrast themes, the "Text size" setting of Windows, KDE.
+
+## Packages (#513)
+
+What a person downloads: `Polyvibe-windows-x64-setup.exe` and `Polyvibe-windows-x64.zip`,
+`Polyvibe-linux-x86_64.AppImage` and `Polyvibe-linux-x86_64.tar.gz`. `Scripts/windows` and
+`Scripts/linux` make them; `interface-proof.yml` runs the same scripts, and keeps the results as
+artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515).
+
+- **Windows, the installer:** Inno Setup 6.7.4, for the current user
+  (`%LOCALAPPDATA%\Programs\Polyvibe`), without administrator rights nor a question about the folder:
+  the agents' hooks and tools name the program, which stays at one path. Windows 10 1809 at least.
+- **The Windows App Runtime** is not embedded in the application (« self-contained »), unlike the
+  ticket: swift-winui starts it through Microsoft's bootstrapper, which looks for the installed
+  package. The installer runs Microsoft's own installer of it when it is missing; if that fails, the
+  first launch tries again, as before (#491).
+- **WebView2** comes with Windows 11. Where it is missing the installer runs Microsoft's
+  bootstrapper, which downloads it. Without a network the installation goes on: the web view says
+  what to install (#506). The bootstrapper's permanent address gives a file that changes; the file
+  is taken at its own address and pinned.
+- **Installing over a version:** the window must be closed first (`AppMutex`, the mutex of #756); a
+  silent installation gives up while it is open. The agents left running are not stopped, which
+  Restart Manager would do: Windows refuses to write over a program that runs but lets it be renamed,
+  so the installer renames each file (`Polyvibe.exe.1.replaced`) just before it puts the new one in place.
+  Windows then gives the running host its new name, and `ExecutablePeerVerifier` knows that suffix:
+  the new version takes the host back. The renamed files go at the end, those in use at the next
+  installation. One that fails or is cancelled gives them all their names back.
+- **Uninstalling** removes the program and the name of its notifications (#508), and keeps the data (`%LOCALAPPDATA%\com.hadrienl.VibeManager`)
+  and the secrets in the Credential Manager. The host and its agents are stopped, after a question.
+  Nothing offers to erase the data.
+- **Languages:** the installer speaks the 17, in the language of Windows. Hindi and Chinese are not in
+  Inno Setup: their community translations are in `Scripts/windows/languages`. The messages they lack,
+  in English then, are of features this installer does not use.
+- **Linux, the AppImage:** appimagetool 1.9.1 and the static runtime 20251108, which needs no libfuse
+  on the machine, only FUSE itself. It carries the program with the Swift runtime linked in, and
+  nothing of the system's. The host started from an image mounts it for itself (#502) and goes on
+  when the file is replaced. `ARGV0`, which the runtime sets, is taken out of the environment: zsh
+  gives its value as their name to the programs it runs.
+- **In the menu:** opened as an application, the AppImage installs its entry and its icon in
+  `~/.local/share`, and does it again when it has moved or changed version. `TryExec` hides the entry
+  once the image is deleted; `Polyvibe-linux-x86_64.AppImage --uninstall` removes both. A copy on
+  data of its own (`VIBE_DATA_DIRECTORY`) installs nothing, and a program installed from the `tar.gz`
+  keeps its entry.
+- **The `tar.gz`:** `install.sh` (#493), now installed with the program for its `--uninstall`. No
+  `.deb`: it was optional, and would need a repository to be updated.
+- **The system's libraries on Linux** are listed in `Scripts/linux/system-libraries.txt`, and the
+  packaging fails on any other. `libxml2.so.2` was one: only `XMLParser` needed it, for the European
+  Central Bank's rates, and Ubuntu 26.04 has `libxml2.so.16` in its place, so Polyvibe would not have
+  started there. Outside the Mac those rates are now read without it.
+- **A session of `URLSession` is never let go of on Linux** (`keptOnLinux`): with the curl of Fedora 43
+  and 44, Foundation ends the process when one is freed, at the first fetch of the models' prices
+  (swiftlang/swift-corelibs-foundation#5203, open). Ubuntu 24.04's curl does not show it. A new
+  `URLSession(configuration:)` in a shared module must call it.
+- **On Windows**, `Scripts/ci/check-windows-libraries.py` reads what each program and DLL of the package
+  imports: all of it must be in the package or be Windows' own.
+- **`LISEZMOI.txt`**, in the portable archive and in the `tar.gz`, says how to start, replace and remove
+  Polyvibe, and what is not ported yet: to be kept true by the tickets that port it.
+- **The version** is the Mac's (`MARKETING_VERSION`) unless the release gives one. It is in the
+  executable's resources on Windows, with the icon (rcedit 2.0.0), and in an `Info.plist` beside the
+  program on both, which Foundation reads as on the Mac. That file has no identifier: Foundation would
+  name the user's defaults after it.
+- **Licences:** `THIRD-PARTY-NOTICES.txt` is written while packaging, from the checkouts of the
+  packages built and `Scripts/licenses` for the rest. A dependency nobody has classed stops the
+  packaging. The packages are under MIT, BSD, Apache 2.0 or similar licences. The AppImage's runtime
+  has libfuse (LGPL 2.1) linked in; its sources, and how to build it again, are public and named
+  there. Microsoft's files are redistributed unmodified, as their terms allow. Inno Setup,
+  appimagetool and rcedit are free, and stay on the machine that packages, but for Inno Setup's own
+  installer code, whose licence allows it.
+- **Opened from the Start menu or Explorer**, a Windows program has no standard error, and Foundation's
+  `FileHandle.standardError` then ends the process: since #756 Polyvibe wrote a line there at every
+  launch and closed at once. The CI had not seen it, its runs redirecting that output;
+  `installer-windows.ps1` redirects nothing.
+- **Proof in the CI:** `installer-windows.ps1` installs as a user who is no administrator, installs over
+  a version whose program still runs, opens each, and uninstalls. `appimage-linux.sh` does the same
+  with the real AppImage, mounted, and `shell-linux.sh` runs on it. `distribution-linux.sh` opens the
+  package on Ubuntu 24.04 and 26.04, Fedora 43 and 44, with the declared libraries only. That a new
+  version takes its host back is `WindowsReplacedHostTests`.
+- **To verify on a real machine (#518):** the installer's windows, SmartScreen, a Windows 10 1809
+  without WebView2 nor the Windows App Runtime, the icon in the taskbar, GNOME's and KDE's menus, and
+  FUSE on Fedora.
+
+## Notifications and alert sounds (#508)
+
+`DesktopRequestNotifier` (`VibeDesktopComposition`) is the Mac's `SystemRequestNotifier` over a small
+port, `DesktopNotificationCenter`, which the application implements with each system's calls: what is
+said, when, and what an answer does are common, and tested without a system.
+
+- **What a notification does.** A click shows the request in the palette, as on the Mac; an "Open
+  Session" button leads to its session; "Allow" and "Refuse" are there when the Mac offers them, and
+  answer without bringing the window forward. An outcome replaces the one before for the same
+  session. The automatic archive's runs (#408) are told too, silently, and their switch is on the
+  archive's page; a click brings the application forward, its report having no window here. The
+  downloads of #511 use the same way, and their temporary hook is gone.
+- **Windows: `Windows.UI.Notifications`, not `AppNotificationManager`** as the ticket named it.
+  `AppNotificationManager` belongs to the Windows App SDK, which swift-winui does not project, and
+  for an application without a package it registers a COM server of its own that *starts* the
+  executable. The system's own API, called through its COM interfaces in C++
+  (`CSystemNotification`), shows the same toasts. The application's name and icon are a key of the
+  user's registry (`AppUserModelId`); the answers come from the banner and from the notification
+  center by a COM class the running process registers, one for each copy (its CLSID comes from the
+  identifier). Toasts are taken away on quitting: nobody would hear a click on them.
+  A click does not always bring along the right to come forward: refused, the application sends an
+  input that moves nothing, which gives it, and asks again. A copy on a
+  folder of its own also removes its key.
+- **Linux: `GNotification`**, with an action of the application, which carries the click's activation
+  token: Wayland lets the window come forward. KDE gives that token in a signal GLib drops, up to
+  2.86 at least (Ubuntu 24.04 has 2.80): the application listens to it itself. GNOME shows the
+  notification only for an application whose `.desktop` file is installed (#493). A session renamed keeps its former name in the notification already
+  there: whether it is still shown is not known, and one dismissed must not come back.
+- **Sounds.** Played by the application, as no toast plays a file of the user's without a package,
+  and no Linux desktop plays one with a GNotification. The default is the notifications' sound of
+  Windows' scheme, and `message-new-instant` of the desktop's sound theme on Linux, or its beep.
+  Imports are read by Media Foundation and by GStreamer, loaded when a file is read: the N editions
+  of Windows and a bare Linux start without them. M4A is not promised on Linux, where its decoder is
+  not installed by default: the message names WAV and MP3. Without a decoder, only a WAV of one
+  channel and 16 bits is read.
+- **What an agent wrote** is cut at 400 characters, as Windows refuses a large toast; "Allow" is not
+  offered for a command cut. KDE's service reads the body as markup, where a `<` would hide a part of
+  a command: it is escaped there, and left as it is for GNOME.
+- **Do Not Disturb.** The system decides for the notification; the application asks before it plays.
+  Windows 11 says it (`NotificationMode`). Windows 10 has no API: the state is read from the shell's
+  undocumented `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED`. Where neither answers, the application
+  plays nothing and the toast carries the system's sound, which the system silences. GNOME's setting
+  (`show-banners`, and the application's own switches) and KDE's `Inhibited` property are read on
+  Linux; another desktop is taken as audible.
+- **The number.** A red disc drawn in memory over the taskbar's button (`ITaskbarList3`), "9+" past
+  nine, described for screen readers; `com.canonical.Unity.LauncherEntry` on Linux, which Ubuntu's
+  dock and KDE show and GNOME alone does not. No `StatusNotifierItem`: the ticket made it optional,
+  GNOME does not show it, and it would say nothing more.
+- **The sounds' page** has the Mac's: composing with an agent, importing, renaming, deleting,
+  changing and its versions. Export goes through the avatars' panel (#510). Not ported: the drawn wave. Windows' own sounds are in the
+  list of Notifications, not on this page. A row's buttons go on as many lines as they need
+  (`SettingsRow.buttonLines`): a page wider than its window at its narrowest very probably makes
+  SwiftCrossUI and GTK lay each other out without end (#510). No width is imposed on the window; a
+  test checks the texts of one line in the 17 languages, and the Linux proof opens both pages.
+- **"Allow" from the lock screen** is refused, as on the Mac: the application asks whether the
+  session is locked when the answer arrives (`WTSSessionInfoEx` on Windows, systemd's `LockedHint`
+  on Linux, which GNOME and KDE set), and opens the session instead; the request waits. No document
+  of Microsoft's says whether a toast's button works there. GNOME draws none on its lock screen.
+  "Refuse" is taken, as on the Mac.
+- **Lock screen.** Windows may show a toast's text there, and has no way for an application to hide
+  it alone; the content is the kind of request unless the user chooses more.
+- **Proofs.** `notifications-linux.sh` answers as KDE's service then GNOME's (`notification-server.py`)
+  and measures the pitch of what the sound server plays. `notifications-windows.ps1` reads the toasts
+  back from Windows' notification center, clicks a real banner, turns Do Not Disturb on by the
+  notification center's bell, and gives the other answers by the COM class, as Windows does. UI
+  Automation sees nothing of the shell's windows there: they are found by their place.
+- **To verify on a real machine:** a click in Windows' notification center, and one under a real
+  GNOME and a real KDE; Do Not Disturb on Windows 10 and on both desktops; the sounds heard; the
+  taskbar's number at several scales, and after Explorer starts again; the lock screen: what is
+  shown there, and that "Allow" does not answer from it.

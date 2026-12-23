@@ -64,18 +64,19 @@
       VStack(alignment: .leading, spacing: 6) {
         if showsArchived {
           HStack(spacing: 8) {
-            Button("‹ " + sidebar.listName) { showArchived(false) }
-            Text(shown.footer.archivedTitle).font(.headline)
+            Button("‹ " + sidebar.listName, spoken: sidebar.listName) { showArchived(false) }
+            Text(shown.footer.archivedTitle).font(.ui(.headline))
           }
         } else {
           tabs(shown.tabs)
         }
         TextField(sidebar.searchPlaceholder, text: searchBinding(shown.searchText))
+          .spoken(sidebar.searchPlaceholder)
         if let rename = shown.rename {
           renameBar(rename)
         }
         if showsArchived, !shown.hasArchived {
-          Text(sidebar.noArchivedSession).foregroundColor(.gray)
+          Text(sidebar.noArchivedSession).foregroundColor(.secondaryText)
         } else if !showsArchived, let empty = shown.emptyState {
           emptyView(empty)
         }
@@ -97,8 +98,10 @@
     private func tabs(_ tabs: [SidebarColumnTab]) -> some View {
       HStack(spacing: 2) {
         ForEach(tabs) { tab in
-          Toggle(Self.label(of: tab), isOn: tabBinding(tab))
-            .toggleStyle(.button)
+          Toggle(
+            Self.label(of: tab), spoken: tab.accessibilityLabel, isOn: tabBinding(tab)
+          )
+          .toggleStyle(.button)
         }
       }
     }
@@ -133,6 +136,7 @@
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 6) {
           TextField(rename.placeholder, text: renameBinding(rename))
+            .spoken(rename.placeholder)
             .onSubmit { commit(rename) }
           Button(rename.confirmTitle) { commit(rename) }
           Button(rename.cancelTitle) {
@@ -142,7 +146,7 @@
           }
         }
         if let renameIssue, renameIssue.target == rename.target {
-          Text(renameIssue.text).font(.caption).foregroundColor(.red)
+          Text(renameIssue.text).font(.ui(.caption)).foregroundColor(.errorText)
         }
       }
     }
@@ -171,8 +175,8 @@
 
     private func emptyView(_ empty: SidebarEmptyState) -> some View {
       VStack(alignment: .leading, spacing: 4) {
-        Text(empty.title).font(.headline)
-        Text(empty.message).font(.caption).foregroundColor(.gray)
+        Text(empty.title).font(.ui(.headline))
+        Text(empty.message).font(.ui(.caption)).foregroundColor(.secondaryText)
         if let clear = empty.clearFilterTitle {
           Button(clear) { sidebar.perform(.clearFilter, on: []) }
         }
@@ -198,10 +202,10 @@
       items.map { item -> MenuItem in
         switch item.kind {
         case .action(let command):
-          return .button(Button(item.title) { sidebar.perform(command, on: []) })
+          return .button(SwiftCrossUI.Button(item.title) { sidebar.perform(command, on: []) })
         case .toggle(let command, let isOn):
           return .toggle(
-            Toggle(
+            SwiftCrossUI.Toggle(
               item.title,
               isOn: Binding(get: { isOn }, set: { _ in sidebar.perform(command, on: []) })))
         case .separator:

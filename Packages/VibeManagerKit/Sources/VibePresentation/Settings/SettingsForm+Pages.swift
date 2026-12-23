@@ -45,8 +45,7 @@ public enum SettingsForm {
 
   // MARK: - Requests
 
-  /// The floating panel and the palette (#497). The notifications and the sounds of the Mac's page
-  /// come with their own ports.
+  /// The floating panel and the palette (#497), the notifications and the alert sound (#508).
   private static func requests(_ model: AppModel) -> [SettingsFormSection] {
     var sections: [SettingsFormSection] = []
     if let panel = model.floatingPanel {
@@ -69,7 +68,7 @@ public enum SettingsForm {
                   comment: "Under the floating panel's setting, on Windows and Linux.")
               ),
               control: .toggle(isOn: panel.isEnabled, set: { panel.isEnabled = $0 }))
-          ],
+          ] + avatar(model) + (keepsPanelAboveByHand ? [] : [idle(panel)]),
           footer: keepsPanelAboveByHand
             ? text(
               LocalizedStringResource(
@@ -79,13 +78,15 @@ public enum SettingsForm {
                   "Under the floating panel's setting, on Linux. “Always on Top” is the item of GNOME's window menu."
               )) : nil))
     }
+    if model.requestNotifier != nil { sections.append(notifications(model)) }
+    if let sounds = model.alertSounds { sections.append(sound(sounds, model: model)) }
     sections.append(
       SettingsFormSection(
         id: "palette",
         title: text(
           LocalizedStringResource(
             "Palette", bundle: .module, comment: "A section of the Settings window.")),
-        rows: [
+        rows: (model.requestNotifier == nil ? [] : [badge(model)]) + [
           SettingsRow(
             id: "expands-palette",
             title: text(
@@ -95,6 +96,185 @@ public enum SettingsForm {
               isOn: model.expandsPaletteOnRequest, set: { model.expandsPaletteOnRequest = $0 }))
         ]))
     return sections
+  }
+
+  /// The system's notifications, greyed out while the floating panel replaces them, as on the Mac.
+  private static func notifications(_ model: AppModel) -> SettingsFormSection {
+    let isReplaced = model.floatingPanel?.isEnabled ?? false
+    var rows = [
+      SettingsRow(
+        id: "notifies-requests",
+        title: text(
+          LocalizedStringResource("Notify me of requests and replies", bundle: .module)),
+        detail: text(
+          LocalizedStringResource(
+            "Also when an agent stops. Only while Polyvibe is not in front.", bundle: .module)),
+        isEnabled: !isReplaced,
+        control: .toggle(isOn: model.notifiesRequests, set: { model.notifiesRequests = $0 })),
+      SettingsRow(
+        id: "notification-content",
+        title: text(LocalizedStringResource("Notifications show", bundle: .module)),
+        isEnabled: !isReplaced && model.notifiesRequests,
+        control: .choice(
+          selection: model.requestNotificationContent == .detail ? "detail" : "kind",
+          options: [
+            SettingsOption(
+              id: "kind",
+              title: text(LocalizedStringResource("The kind of request", bundle: .module))
+            ),
+            SettingsOption(
+              id: "detail",
+              title: text(LocalizedStringResource("The command or the question", bundle: .module))),
+          ],
+          set: { model.requestNotificationContent = $0 == "detail" ? .detail : .kind })),
+    ]
+    if model.systemAllowsNotifications == false, model.notifiesRequests, !isReplaced {
+      rows.append(
+        SettingsRow(
+          id: "notifications-off",
+          title: text(
+            LocalizedStringResource("Notifications are turned off for Polyvibe.", bundle: .module)),
+          tone: .warning, control: .text,
+          buttons: model.openNotificationSettings.map { open in
+            [
+              SettingsButton(
+                id: "open-notification-settings",
+                title: text(
+                  LocalizedStringResource(
+                    "Open Notification Settings…", bundle: .module,
+                    comment: "Opens the system's own settings, on Windows.")), perform: open)
+            ]
+          } ?? []))
+    }
+    return SettingsFormSection(
+      id: "notifications",
+      title: text(
+        LocalizedStringResource(
+          "Notifications", bundle: .module, comment: "A section of the Settings window.")),
+      rows: rows,
+      footer: isReplaced
+        ? text(
+          LocalizedStringResource(
+            "The floating panel presents the requests: no notification is posted while it is on.",
+            bundle: .module)) : nil)
+  }
+
+  /// The alert sound: the one in use, heard when it is chosen, and the way to the page that makes
+  /// others.
+  private static func sound(
+    _ sounds: AlertSoundLibraryModel, model: AppModel
+  ) -> SettingsFormSection {
+    SettingsFormSection(
+      id: "sound",
+      title: text(
+        LocalizedStringResource(
+          "Sound", bundle: .module, comment: "A section of the Settings window.")),
+      rows: [
+        SettingsRow(
+          id: "alert-sound", title: text(LocalizedStringResource("Alert sound", bundle: .module)),
+          detail: text(
+            LocalizedStringResource(
+              "When a session out of sight needs you. Others are made in Sounds.", bundle: .module)),
+          control: .choice(
+            selection: sounds.inUse.rawValue,
+            options: sounds.choices.map {
+              SettingsOption(
+                id: $0.rawValue,
+                title: .verbatim(
+                  SettingsRow.fitted(AlertSoundPresentation.name(of: $0, in: sounds))))
+            },
+            set: {
+              guard let choice = AlertSoundChoice(rawValue: $0), choice != sounds.inUse else {
+                return
+              }
+              sounds.use(choice)
+              sounds.play(choice)
+            }),
+          buttons: [
+            SettingsButton(
+              id: "play-alert-sound",
+              title: text(LocalizedStringResource("Play the Alert Sound", bundle: .module)),
+              isEnabled: sounds.inUse != .none, perform: { sounds.play(sounds.inUse) }),
+            SettingsButton(
+              id: "manage-alert-sounds",
+              title: text(LocalizedStringResource("Manage Sounds…", bundle: .module)),
+              perform: { model.settingsPage = .alertSounds }),
+          ])
+      ])
+  }
+
+  private static func badge(_ model: AppModel) -> SettingsRow {
+    SettingsRow(
+      id: "request-badge",
+      title: text(
+        LocalizedStringResource(
+          "Show the number of requests on the application’s icon", bundle: .module,
+          comment: "The icon in the taskbar of Windows, or in the dock of Linux.")),
+      control: .toggle(
+        isOn: model.showsRequestDockBadge, set: { model.showsRequestDockBadge = $0 }))
+  }
+
+  /// The avatar the floating panel shows (#510): the default one or one kept, never a draft, and
+  /// the way to the page that makes them.
+  private static func avatar(_ model: AppModel) -> [SettingsRow] {
+    guard let avatars = model.avatarLibrary as? any AvatarChoosing else { return [] }
+    // One that cannot be read, or lacks expressions, cannot be chosen; in use, it is still shown.
+    let choices = avatars.entries.filter {
+      !$0.isDraft && ($0.problem == nil || $0.id == avatars.inUse)
+    }
+    let damage: String? =
+      switch choices.first(where: { $0.id == avatars.inUse })?.problem {
+      case .incomplete(let missing)?: AvatarPageWording.incompleteHelp(missing.count)
+      case .unreadable?: AvatarPageWording.unreadableHelp
+      default: nil
+      }
+    return [
+      SettingsRow(
+        id: "avatar",
+        title: text(
+          LocalizedStringResource(
+            "Avatar", bundle: .module, comment: "The avatar of the floating panel.")),
+        detail: damage.map { .verbatim($0) }
+          ?? (avatars.problem == .using
+            ? text(AvatarPresentation.message(for: .using))
+            : text(
+              LocalizedStringResource(
+                "The one that presents the requests. Others are made in Avatars.", bundle: .module))),
+        control: .choice(
+          selection: avatars.inUse.description,
+          options: choices.map {
+            SettingsOption(
+              id: $0.id.description,
+              title: .verbatim(DisplaySafeText.visible(AvatarPresentation.name(of: $0))))
+          },
+          set: { choice in
+            guard let id = AvatarID(choice) else { return }
+            Task { await avatars.use(id) }
+          }),
+        buttons: [
+          SettingsButton(
+            id: "manage-avatars",
+            title: text(LocalizedStringResource("Manage Avatars…", bundle: .module)),
+            perform: { model.settingsPage = .avatars })
+        ])
+    ]
+  }
+
+  private static func idle(_ panel: FloatingRequestPanelModel) -> SettingsRow {
+    SettingsRow(
+      id: "floating-panel-idle",
+      title: text(LocalizedStringResource("With no pending request", bundle: .module)),
+      isEnabled: panel.isEnabled,
+      control: .choice(
+        selection: panel.idle == .avatarOnly ? "avatar" : "hidden",
+        options: [
+          SettingsOption(
+            id: "hidden", title: text(LocalizedStringResource("Hide the panel", bundle: .module))),
+          SettingsOption(
+            id: "avatar",
+            title: text(LocalizedStringResource("Keep the avatar on screen", bundle: .module))),
+        ],
+        set: { panel.idle = $0 == "avatar" ? .avatarOnly : .hidden }))
   }
 
   /// No application puts its window above the others under Wayland: only its user does.
@@ -562,7 +742,10 @@ public enum SettingsForm {
       LocalizedStringResource("Your additions and your order are lost.", bundle: .module))
     let symbols = palette.symbols.map { symbol in
       SettingsRow(
-        id: "symbol-\(symbol)", title: .verbatim(symbol), control: .text,
+        id: "symbol-\(symbol)",
+        title: text(
+          SessionSymbolName.label(for: symbol) { $0.replacingOccurrences(of: ".", with: " ") }),
+        control: .text,
         buttons: [
           SettingsButton(
             id: "remove", title: remove, isEnabled: palette.canRemoveSymbol,
@@ -1137,14 +1320,29 @@ public enum SettingsForm {
 
   // MARK: - Web view
 
-  /// Where links open, and the browsing data. What the Mac's page says of the agents comes with
-  /// their tools (#507).
+  /// What agents may do in the web view (#507), where links open, and the browsing data.
   private static func webView(_ model: AppModel) -> [SettingsFormSection] {
     guard let browser = model.webBrowsing else { return [] }
     return [
       SettingsFormSection(
         id: "web-view", title: nil,
         rows: [
+          SettingsRow(
+            id: "gives-agents",
+            title: text(LocalizedStringResource("Give agents the web view", bundle: .module)),
+            detail: text(
+              LocalizedStringResource("From the next start of an agent.", bundle: .module)),
+            control: .toggle(
+              isOn: browser.preferences.givesAgentsWebView,
+              set: { browser.preferences.givesAgentsWebView = $0 })),
+          SettingsRow(
+            id: "shows-agent-page",
+            title: text(
+              LocalizedStringResource(
+                "Show the web view when an agent opens a page", bundle: .module)),
+            control: .toggle(
+              isOn: browser.preferences.showsWebViewWhenAgentOpensPage,
+              set: { browser.preferences.showsWebViewWhenAgentOpensPage = $0 })),
           SettingsRow(
             id: "links", title: text(LocalizedStringResource("Open links", bundle: .module)),
             control: .choice(
@@ -1183,7 +1381,39 @@ public enum SettingsForm {
                   confirm: text(LocalizedStringResource("Clear", bundle: .module))),
                 perform: { Task { await browser.clearBrowsingData() } })
             ]),
-        ])
+        ]),
+      allowedSites(browser),
     ]
+  }
+
+  /// The sites an agent may act on without asking, to take back.
+  private static func allowedSites(_ browser: any WebBrowsing) -> SettingsFormSection {
+    var rows = browser.grants.sorted().map { site in
+      SettingsRow(
+        id: "site-\(site)", title: .verbatim(site), control: .text,
+        buttons: [
+          SettingsButton(
+            id: "remove-\(site)",
+            title: text(LocalizedStringResource("Remove", bundle: .module)),
+            perform: { browser.revokeGrant(site) })
+        ])
+    }
+    if rows.isEmpty {
+      rows = [
+        SettingsRow(
+          id: "no-site",
+          title: text(
+            LocalizedStringResource(
+              "None", bundle: .module, comment: "No site is always allowed.")),
+          isEnabled: false, control: .text)
+      ]
+    }
+    return SettingsFormSection(
+      id: "web-view-sites",
+      title: text(LocalizedStringResource("Always allowed sites", bundle: .module)), rows: rows,
+      footer: text(
+        LocalizedStringResource(
+          "Elsewhere than this computer, an agent asks before clicking, typing or running JavaScript.",
+          bundle: .module)))
   }
 }

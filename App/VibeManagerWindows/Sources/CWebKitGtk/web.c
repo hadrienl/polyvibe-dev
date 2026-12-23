@@ -27,6 +27,7 @@ typedef struct _WebKitURIResponse WebKitURIResponse;
 typedef struct _WebKitPermissionRequest WebKitPermissionRequest;
 typedef struct _WebKitUserMediaPermissionRequest WebKitUserMediaPermissionRequest;
 typedef struct _WebKitDownload WebKitDownload;
+typedef struct _WebKitScriptDialog WebKitScriptDialog;
 typedef struct _WebKitBackForwardList WebKitBackForwardList;
 typedef struct _JSCValue JSCValue;
 typedef enum { WEBKIT_LOAD_STARTED, WEBKIT_LOAD_REDIRECTED, WEBKIT_LOAD_COMMITTED,
@@ -35,6 +36,9 @@ typedef enum { WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION,
                WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION,
                WEBKIT_POLICY_DECISION_TYPE_RESPONSE } WebKitPolicyDecisionType;
 typedef enum { WEBKIT_NAVIGATION_TYPE_LINK_CLICKED } WebKitNavigationType;
+typedef enum { WEBKIT_SCRIPT_DIALOG_ALERT, WEBKIT_SCRIPT_DIALOG_CONFIRM,
+               WEBKIT_SCRIPT_DIALOG_PROMPT,
+               WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM } WebKitScriptDialogType;
 typedef enum { WEBKIT_COOKIE_PERSISTENT_STORAGE_TEXT,
                WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE } WebKitCookiePersistentStorage;
 typedef enum { WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES } WebKitUserContentInjectedFrames;
@@ -135,6 +139,8 @@ typedef guint WebKitWebsiteDataTypes;
     (WebKitUserMediaPermissionRequest *))                                                          \
   F(gboolean, webkit_user_media_permission_is_for_display_device,                                  \
     (WebKitUserMediaPermissionRequest *))                                                          \
+  F(WebKitScriptDialogType, webkit_script_dialog_get_dialog_type, (WebKitScriptDialog *))          \
+  F(void, webkit_script_dialog_confirm_set_confirmed, (WebKitScriptDialog *, gboolean))            \
   F(WebKitWebView *, webkit_download_get_web_view, (WebKitDownload *))                             \
   F(void, webkit_download_set_destination, (WebKitDownload *, const gchar *))                      \
   F(void, webkit_download_cancel, (WebKitDownload *))                                              \
@@ -155,6 +161,7 @@ G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION == 0);
 G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION == 1);
 G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_RESPONSE == 2);
 G_STATIC_ASSERT(WEBKIT_NAVIGATION_TYPE_LINK_CLICKED == 0);
+G_STATIC_ASSERT(WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM == 3);
 G_STATIC_ASSERT(WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE == 1);
 G_STATIC_ASSERT(WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES == 0);
 G_STATIC_ASSERT(WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START == 0);
@@ -434,6 +441,18 @@ static gboolean decide_policy(
   return TRUE;
 }
 
+// As on the Mac: `alert` returns, `confirm` says no, and a page is left as asked. WebKit's own dialog
+// would hold the page of a session that is not on screen, and the tool that waits for it (#507).
+static gboolean script_dialog(WebKitWebView *view, WebKitScriptDialog *dialog, Page *page) {
+  if (webkit.webkit_script_dialog_get_dialog_type(dialog) ==
+      WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) {
+    webkit.webkit_script_dialog_confirm_set_confirmed(dialog, TRUE);
+  }
+  return TRUE;
+}
+
+static void lay_out(WebKitWebView *view);
+
 static GtkWidget *create(WebKitWebView *view, WebKitNavigationAction *action, Page *page) {
   Page *made = page->callbacks.open_window(
       page->context,
@@ -442,7 +461,9 @@ static GtkWidget *create(WebKitWebView *view, WebKitNavigationAction *action, Pa
           WEBKIT_NAVIGATION_TYPE_LINK_CLICKED,
       (int)webkit.webkit_navigation_action_get_mouse_button(action),
       modifiers_of(webkit.webkit_navigation_action_get_modifiers(action)));
-  return made ? GTK_WIDGET(made->view) : NULL;
+  if (!made) return NULL;
+  lay_out(made->view);
+  return GTK_WIDGET(made->view);
 }
 
 static void close_requested(WebKitWebView *view, Page *page) {
@@ -587,6 +608,7 @@ void *polyvibe_web_page_new(
   g_signal_connect(widget, "web-process-terminated", G_CALLBACK(process_terminated), page);
   g_signal_connect(widget, "decide-policy", G_CALLBACK(decide_policy), page);
   g_signal_connect(widget, "create", G_CALLBACK(create), page);
+  g_signal_connect(widget, "script-dialog", G_CALLBACK(script_dialog), page);
   g_signal_connect(widget, "close", G_CALLBACK(close_requested), page);
   g_signal_connect(widget, "permission-request", G_CALLBACK(permission_requested), page);
 
@@ -608,7 +630,20 @@ void *polyvibe_web_page_new(
 
 void *polyvibe_web_page_widget(void *page) { return ((Page *)page)->view; }
 
+// A page an agent opens in a session that is not on screen is in no window, where nothing gives it
+// a size: it is given one, as the Mac's parking window does, so that it lays its content out and can
+// be captured (#507). The panel gives it its own once it is shown.
+static void lay_out(WebKitWebView *view) {
+  GtkWidget *widget = GTK_WIDGET(view);
+  if (gtk_widget_get_mapped(widget) || gtk_widget_get_parent(widget)) return;
+  if (gtk_widget_get_width(widget) > 0 && gtk_widget_get_height(widget) > 0) return;
+  gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, NULL, NULL, NULL, NULL);
+  gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, 1280, NULL, NULL, NULL, NULL);
+  gtk_widget_allocate(widget, 1280, 800, -1, NULL);
+}
+
 void polyvibe_web_page_load(void *page, const char *uri) {
+  lay_out(((Page *)page)->view);
   webkit.webkit_web_view_load_uri(((Page *)page)->view, uri);
 }
 
@@ -738,12 +773,43 @@ typedef struct {
   void (*done)(void *, const void *, size_t);
 } Capture;
 
+// The Mac's limit for what an agent is given (#507): 1568 pixels on the longer side.
+#define PICTURE_SIDE 1568
+
+static cairo_status_t append_png(void *data, const unsigned char *bytes, unsigned int length) {
+  g_byte_array_append(data, bytes, length);
+  return CAIRO_STATUS_SUCCESS;
+}
+
+static GBytes *png_of(GdkTexture *texture) {
+  int width = gdk_texture_get_width(texture), height = gdk_texture_get_height(texture);
+  int longest = MAX(width, height);
+  if (longest <= PICTURE_SIDE) return gdk_texture_save_to_png_bytes(texture);
+  double scale = (double)PICTURE_SIDE / longest;
+  cairo_surface_t *whole = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+  gdk_texture_download(
+      texture, cairo_image_surface_get_data(whole), cairo_image_surface_get_stride(whole));
+  cairo_surface_mark_dirty(whole);
+  cairo_surface_t *small = cairo_image_surface_create(
+      CAIRO_FORMAT_ARGB32, MAX(1, (int)(width * scale)), MAX(1, (int)(height * scale)));
+  cairo_t *context = cairo_create(small);
+  cairo_scale(context, scale, scale);
+  cairo_set_source_surface(context, whole, 0, 0);
+  cairo_paint(context);
+  cairo_destroy(context);
+  GByteArray *png = g_byte_array_new();
+  cairo_surface_write_to_png_stream(small, append_png, png);
+  cairo_surface_destroy(small);
+  cairo_surface_destroy(whole);
+  return g_byte_array_free_to_bytes(png);
+}
+
 static void captured(GObject *source, GAsyncResult *result, gpointer data) {
   Capture *capture = data;
   GdkTexture *texture =
       webkit.webkit_web_view_get_snapshot_finish((WebKitWebView *)source, result, NULL);
   if (texture) {
-    GBytes *png = gdk_texture_save_to_png_bytes(texture);
+    GBytes *png = png_of(texture);
     gsize length = 0;
     const void *bytes = g_bytes_get_data(png, &length);
     capture->done(capture->context, bytes, length);
@@ -757,6 +823,7 @@ static void captured(GObject *source, GAsyncResult *result, gpointer data) {
 
 void polyvibe_web_page_capture(
     void *page, void *context, void (*done)(void *, const void *, size_t)) {
+  lay_out(((Page *)page)->view);
   Capture *capture = g_new0(Capture, 1);
   capture->context = context;
   capture->done = done;
