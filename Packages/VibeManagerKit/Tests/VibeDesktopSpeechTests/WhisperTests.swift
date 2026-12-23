@@ -43,9 +43,11 @@ struct WhisperTests {
     #expect(heard.contains("ask not what your country can do for you"), "\(text)")
   }
 
-  static func expectFrench(_ text: String) {
+  static func expectFrench(
+    _ text: String,
+    expected: [String] = ["certain", "renard", "gascon", "normand", "raisins", "murs"]
+  ) {
     let heard = Set(words(text))
-    let expected = ["certain", "renard", "gascon", "normand", "raisins", "murs"]
     let found = expected.filter { word in heard.contains { $0.hasPrefix(word) } }
     #expect(found.count >= 4, "\(found) in “\(text)”")
   }
