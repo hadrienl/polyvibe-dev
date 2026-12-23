@@ -1,7 +1,7 @@
-import CoreGraphics
 import Foundation
 import Testing
 import VibeApplication
+import VibePersistence
 
 @testable import VibeAvatar
 
@@ -12,10 +12,12 @@ func fixture(_ name: String) throws -> Data {
 }
 
 /// An image drawn for a test: `cells` characters side by side on `background`, each a filled
-/// ellipse of `size` in a square cell of `cell` pixels.
+/// ellipse of `size` in a square cell of `cell` pixels. On a transparent background where none is
+/// removed (#510), unless told otherwise.
 func drawnSheet(
   columns: Int, rows: Int, cell: Int = 300, background: (UInt8, UInt8, UInt8) = (255, 0, 255),
-  transparent: Bool = false, ink: (UInt8, UInt8, UInt8) = (40, 120, 220),
+  transparent: Bool = !BackgroundRemoval.isAvailable,
+  ink: (UInt8, UInt8, UInt8) = (40, 120, 220),
   size: (Int) -> Int = { _ in 180 }, offset: (Int) -> (Int, Int) = { _ in (0, 0) }
 ) throws -> Data {
   var image = RGBAImage(width: columns * cell, height: rows * cell)
@@ -50,7 +52,9 @@ func drawnSheet(
 
 @Suite("Cutting a sheet into sprites")
 struct SpriteSheetProcessorTests {
-  @Test("The sheet Codex drew in the spike becomes ten framed sprites, without a magenta fringe")
+  @Test(
+    "The sheet Codex drew in the spike becomes ten framed sprites, without a magenta fringe",
+    .enabled(if: BackgroundRemoval.isAvailable))
   func spikeSheet() throws {
     let sprites = try SpriteSheetProcessor.sprites(
       fromSheet: try fixture("codex-sheet.jpg"), expressions: AvatarExpression.allCases)
@@ -152,6 +156,37 @@ struct SpriteSheetProcessorTests {
     }
   }
 
+  @Test("A PNG and a JPEG declaring a huge size are refused from their header, never decoded")
+  func hugeSize() throws {
+    // A real PNG of 16 pixels whose header says 100,000 on each side: 40 GB once decoded.
+    var png = try ImageCodec.png(RGBAImage(width: 16, height: 16))
+    png.replaceSubrange(16..<24, with: [0, 1, 0x86, 0xA0, 0, 1, 0x86, 0xA0])
+    let crc = CRC32.checksum(png.subdata(in: 12..<29))
+    png.replaceSubrange(29..<33, with: withUnsafeBytes(of: crc.bigEndian) { Data($0) })
+    #expect(throws: AvatarProblem.imageTooLarge) { try ImageCodec.decode(png) }
+    #expect(!ImageCodec.isSprite(png))
+
+    // The JPEG of the spike, its frame header saying 65,000 on each side.
+    var jpeg = try fixture("codex-sheet.jpg")
+    let frame = try #require(
+      jpeg.range(of: Data([0xFF, 0xC0])) ?? jpeg.range(of: Data([0xFF, 0xC2])))
+    let size = frame.lowerBound + 5
+    jpeg.replaceSubrange(size..<(size + 4), with: [0xFD, 0xE8, 0xFD, 0xE8])
+    #expect(throws: AvatarProblem.imageTooLarge) { try ImageCodec.decode(jpeg) }
+  }
+
+  @Test("An image cut short is refused, or read; never a crash")
+  func truncated() throws {
+    let whole = try fixture("codex-expression.png")
+    for count in [8, 20, 40, whole.count / 2, whole.count - 20] {
+      _ = try? ImageCodec.decode(whole.prefix(count))
+    }
+    let jpeg = try fixture("codex-sheet.jpg")
+    for count in [3, 20, 200, jpeg.count / 2] {
+      _ = try? ImageCodec.decode(jpeg.prefix(count))
+    }
+  }
+
   @Test("Something that is not an image is refused")
   func notAnImage() {
     #expect(throws: AvatarProblem.unreadableImage) {
@@ -159,7 +194,9 @@ struct SpriteSheetProcessorTests {
     }
   }
 
-  @Test("An expression drawn again is framed like the neutral sprite: same height, same line")
+  @Test(
+    "An expression drawn again is framed like the neutral sprite: same height, same line",
+    .enabled(if: BackgroundRemoval.isAvailable))
   func expressionMatchesReference() throws {
     let sprites = try SpriteSheetProcessor.sprites(
       fromSheet: try fixture("codex-sheet.jpg"), expressions: AvatarExpression.allCases)

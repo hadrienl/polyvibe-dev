@@ -1,8 +1,11 @@
-import CoreGraphics
-import CoreVideo
 import Foundation
 import VibeApplication
-import Vision
+
+#if canImport(Vision)
+  import CoreGraphics
+  import CoreVideo
+  import Vision
+#endif
 
 /// Takes the flat background out of an image the generator drew (#41).
 ///
@@ -10,7 +13,19 @@ import Vision
 /// keyed out here. The colour is read from the image's own border rather than assumed: "pure
 /// magenta" comes back as a magenta. Where the border is not flat — the generator did not follow
 /// the instructions — the subject is separated by Vision instead.
+///
+/// On Windows and Linux nothing is removed in this version (#510): an image keeps its background,
+/// and only one already transparent gives a character without one.
 enum BackgroundRemoval {
+  /// Whether backgrounds are removed here: the one switch between the Mac and the others.
+  static let isAvailable: Bool = {
+    #if canImport(Vision)
+      return true
+    #else
+      return false
+    #endif
+  }()
+
   /// Colours closer than this to the background are background.
   static let innerDistance = 60.0
   /// Colours farther than this are the subject; in between, a soft edge.
@@ -22,11 +37,29 @@ enum BackgroundRemoval {
 
   /// `image` with its background transparent.
   static func removed(from image: RGBAImage) throws -> RGBAImage {
-    if transparentShare(ofBorderOf: image) >= transparentBorderShare { return image }
+    if isKept(in: image) || transparentShare(ofBorderOf: image) >= transparentBorderShare {
+      return image
+    }
     if let background = flatBorderColour(of: image) {
       return keyed(image, background: background)
     }
     return try separated(image)
+  }
+
+  /// Whether `image` has a background that stays: it is then shown whole, not cut around a character.
+  static func isKept(in image: RGBAImage) -> Bool {
+    !isAvailable && transparentShare(ofBorderOf: image) < transparentBorderShare
+  }
+
+  /// Whether nothing is drawn on the background `image` keeps: hardly a pixel away from its
+  /// border's colour.
+  static func isEmpty(_ image: RGBAImage) -> Bool {
+    guard let background = flatBorderColour(of: image) else { return false }
+    let drawn = stride(from: 0, to: image.pixels.count, by: 4).count(where: {
+      distance(image, at: $0, to: background) >= innerDistance
+    })
+    return Double(drawn)
+      < SpriteSetValidation.minimumCoverage * Double(image.width * image.height)
   }
 
   /// The share of the outermost pixels that are transparent.
@@ -82,38 +115,43 @@ enum BackgroundRemoval {
     return result
   }
 
-  /// Vision's separation of the foreground, for a background that is not flat.
-  static func separated(_ image: RGBAImage) throws -> RGBAImage {
-    guard let cgImage = ImageCodec.cgImage(of: image) else { throw AvatarProblem.unreadableImage }
-    let handler = VNImageRequestHandler(cgImage: cgImage)
-    let request = VNGenerateForegroundInstanceMaskRequest()
-    do {
-      try handler.perform([request])
-    } catch {
-      throw AvatarProblem.backgroundNotRemoved(.neutral)
-    }
-    guard let observation = request.results?.first,
-      let mask = try? observation.generateScaledMaskForImage(
-        forInstances: observation.allInstances, from: handler)
-    else { throw AvatarProblem.backgroundNotRemoved(.neutral) }
-    CVPixelBufferLockBaseAddress(mask, .readOnly)
-    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
-    guard let base = CVPixelBufferGetBaseAddress(mask),
-      CVPixelBufferGetWidth(mask) == image.width, CVPixelBufferGetHeight(mask) == image.height
-    else { throw AvatarProblem.backgroundNotRemoved(.neutral) }
-    let bytesPerRow = CVPixelBufferGetBytesPerRow(mask)
-    var result = image
-    // A one-component 32-bit float mask, from 0 to 1.
-    for y in 0..<image.height {
-      let row = base.advanced(by: y * bytesPerRow).assumingMemoryBound(to: Float32.self)
-      for x in 0..<image.width {
-        let offset = image.offset(x, y) + 3
-        let value = Double(max(0, min(1, row[x])))
-        result.pixels[offset] = UInt8((Double(image.pixels[offset]) * value).rounded())
+  #if canImport(Vision)
+    /// Vision's separation of the foreground, for a background that is not flat.
+    static func separated(_ image: RGBAImage) throws -> RGBAImage {
+      guard let cgImage = ImageCodec.cgImage(of: image) else { throw AvatarProblem.unreadableImage }
+      let handler = VNImageRequestHandler(cgImage: cgImage)
+      let request = VNGenerateForegroundInstanceMaskRequest()
+      do {
+        try handler.perform([request])
+      } catch {
+        throw AvatarProblem.backgroundNotRemoved(.neutral)
       }
+      guard let observation = request.results?.first,
+        let mask = try? observation.generateScaledMaskForImage(
+          forInstances: observation.allInstances, from: handler)
+      else { throw AvatarProblem.backgroundNotRemoved(.neutral) }
+      CVPixelBufferLockBaseAddress(mask, .readOnly)
+      defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+      guard let base = CVPixelBufferGetBaseAddress(mask),
+        CVPixelBufferGetWidth(mask) == image.width, CVPixelBufferGetHeight(mask) == image.height
+      else { throw AvatarProblem.backgroundNotRemoved(.neutral) }
+      let bytesPerRow = CVPixelBufferGetBytesPerRow(mask)
+      var result = image
+      // A one-component 32-bit float mask, from 0 to 1.
+      for y in 0..<image.height {
+        let row = base.advanced(by: y * bytesPerRow).assumingMemoryBound(to: Float32.self)
+        for x in 0..<image.width {
+          let offset = image.offset(x, y) + 3
+          let value = Double(max(0, min(1, row[x])))
+          result.pixels[offset] = UInt8((Double(image.pixels[offset]) * value).rounded())
+        }
+      }
+      return result
     }
-    return result
-  }
+  #else
+    /// Never reached: a background that is not flat is kept.
+    static func separated(_ image: RGBAImage) throws -> RGBAImage { image }
+  #endif
 
   // MARK: - Helpers
 
