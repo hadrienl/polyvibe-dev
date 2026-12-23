@@ -345,7 +345,7 @@ struct StandInAgent {
     else { return }
     let file = named(name + ".jsonl")
     if !FileManager.default.fileExists(atPath: file.path) {
-      FileManager.default.createFile(atPath: file.path, contents: nil)
+      _ = FileManager.default.createFile(atPath: file.path, contents: nil)
     }
     guard let handle = try? FileHandle(forWritingTo: file) else { return }
     defer { try? handle.close() }

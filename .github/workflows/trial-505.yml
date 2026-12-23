@@ -8,12 +8,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: trial-505
-  cancel-in-progress: true
-
 jobs:
+  # A commit whose message says [linux] or [windows] runs that job alone.
   linux:
+    if: ${{ !contains(github.event.head_commit.message, '[windows]') }}
+    concurrency: { group: trial-505-linux, cancel-in-progress: true }
     runs-on: ubuntu-24.04
     container:
       image: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
@@ -36,6 +35,8 @@ jobs:
         run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeAgentsTests|VibeDesktopCompositionTests'
 
   windows:
+    if: ${{ !contains(github.event.head_commit.message, '[linux]') }}
+    concurrency: { group: trial-505-windows, cancel-in-progress: true }
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
