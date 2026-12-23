@@ -74,9 +74,11 @@ struct DesktopNotificationsTests {
     }
   }
 
-  private func wait(until condition: @MainActor () -> Bool) async {
+  private func wait(
+    from location: SourceLocation = #_sourceLocation, until condition: @MainActor () -> Bool
+  ) async {
     for _ in 0..<1_000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
-    #expect(condition())
+    #expect(condition(), sourceLocation: location)
   }
 
   private static func request(
@@ -258,12 +260,13 @@ struct DesktopNotificationsTests {
     }
     press("import", in: "make")
     await wait { form.sounds.entries.count == 1 }
+    // Heard as soon as it is imported.
+    await wait { window.player.played.count == 1 }
     let row = "sound-\(AlertSoundChoice.custom(form.sounds.entries[0].id).rawValue)"
     press("use", in: row)
     #expect(form.sounds.inUse == .custom(form.sounds.entries[0].id))
-    let before = window.player.played.count
     window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "1")))
-    await wait { window.player.played.count == before + 1 }
+    await wait { window.player.played.count == 2 }
     #expect(window.player.played.last?.hasSuffix(".wav") == true)
 
     press("rename", in: row)

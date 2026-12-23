@@ -209,7 +209,7 @@ struct WindowQuestionsTests {
     #expect(
       form.sections[2].rows[0].buttons.first { $0.id == "save" }?.isEnabled == false)
     press("close", in: form.sections[2])
-    #expect(form.sections.count == 3)
+    #expect(form.sections.count == 4)
 
     // From the sidebar, over the done column.
     var opened = false

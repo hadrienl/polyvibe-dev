@@ -51,23 +51,25 @@ struct AlertSoundOutputTests {
     }
   }
 
-  @Test("The desktop's sound of a message is found where its themes are")
-  func theme() throws {
-    let data = FileManager.default.temporaryDirectory
-      .appendingPathComponent("Themes-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: data) }
-    for theme in ["freedesktop", "Yaru"] {
-      let folder = data.appendingPathComponent("sounds/\(theme)/stereo", isDirectory: true)
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try Data().write(to: folder.appendingPathComponent("message-new-instant.oga"))
+  #if os(Linux)
+    @Test("The desktop's sound of a message is found where its themes are")
+    func theme() throws {
+      let data = FileManager.default.temporaryDirectory
+        .appendingPathComponent("Themes-\(UUID().uuidString)", isDirectory: true)
+      defer { try? FileManager.default.removeItem(at: data) }
+      for theme in ["freedesktop", "Yaru"] {
+        let folder = data.appendingPathComponent("sounds/\(theme)/stereo", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("message-new-instant.oga"))
+      }
+      func found(_ desktop: String) -> String? {
+        AlertSoundOutput.themeSound(environment: [
+          "XDG_DATA_DIRS": "/nowhere:\(data.path)", "XDG_CURRENT_DESKTOP": desktop,
+        ])?.path
+      }
+      #expect(found("KDE")?.contains("freedesktop") == true)
+      #expect(found("ubuntu:GNOME")?.contains("Yaru") == true)
+      #expect(AlertSoundOutput.themeSound(environment: ["XDG_DATA_DIRS": "/nowhere"]) == nil)
     }
-    func found(_ desktop: String) -> String? {
-      AlertSoundOutput.themeSound(environment: [
-        "XDG_DATA_DIRS": "/nowhere:\(data.path)", "XDG_CURRENT_DESKTOP": desktop,
-      ])?.path
-    }
-    #expect(found("KDE")?.contains("freedesktop") == true)
-    #expect(found("ubuntu:GNOME")?.contains("Yaru") == true)
-    #expect(AlertSoundOutput.themeSound(environment: ["XDG_DATA_DIRS": "/nowhere"]) == nil)
-  }
+  #endif
 }

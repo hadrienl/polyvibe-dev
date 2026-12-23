@@ -102,25 +102,35 @@ struct Format {
   }
 };
 
+// What the samples read now are made of; false when they cannot be read.
+bool read_format(IMFSourceReader *reader, Format &format) {
+  ComPtr<IMFMediaType> given;
+  GUID subtype;
+  if (FAILED(reader->GetCurrentMediaType(audio, &given)) ||
+      FAILED(given->GetGUID(MF_MT_SUBTYPE, &subtype)) ||
+      FAILED(given->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &format.rate)) ||
+      FAILED(given->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &format.channels)) ||
+      FAILED(given->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &format.bits))) {
+    return false;
+  }
+  format.is_float = subtype == MFAudioFormat_Float;
+  const bool is_known = format.is_float ? format.bits == 32
+                                        : format.bits == 8 || format.bits == 16 ||
+                                              format.bits == 24 || format.bits == 32;
+  return is_known && format.rate > 0 && format.channels > 0;
+}
+
 // Asks for samples, decoded: integers, which every decoder gives, or floating-point ones.
 bool choose_format(IMFSourceReader *reader, Format &format) {
   for (const GUID &subtype : {MFAudioFormat_PCM, MFAudioFormat_Float}) {
-    ComPtr<IMFMediaType> wanted, given;
+    ComPtr<IMFMediaType> wanted;
     if (FAILED(media_foundation().media_type(&wanted)) ||
         FAILED(wanted->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio)) ||
         FAILED(wanted->SetGUID(MF_MT_SUBTYPE, subtype)) ||
-        FAILED(reader->SetCurrentMediaType(audio, nullptr, wanted.Get())) ||
-        FAILED(reader->GetCurrentMediaType(audio, &given)) ||
-        FAILED(given->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &format.rate)) ||
-        FAILED(given->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &format.channels)) ||
-        FAILED(given->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &format.bits))) {
+        FAILED(reader->SetCurrentMediaType(audio, nullptr, wanted.Get()))) {
       continue;
     }
-    format.is_float = subtype == MFAudioFormat_Float;
-    const bool is_known = format.is_float ? format.bits == 32
-                                          : format.bits == 8 || format.bits == 16 ||
-                                                format.bits == 24 || format.bits == 32;
-    if (is_known && format.rate > 0 && format.channels > 0) return true;
+    if (read_format(reader, format)) return true;
   }
   return false;
 }
@@ -150,13 +160,19 @@ polyvibe_audio_status read_sound(
   }
   duration = duration_of(reader.Get());
   if (duration > longest) return POLYVIBE_AUDIO_TOO_LONG;
-  const size_t most = static_cast<size_t>(longest * format.rate);
   for (;;) {
     DWORD flags = 0;
     ComPtr<IMFSample> sample;
     if (FAILED(reader->ReadSample(audio, 0, nullptr, &flags, nullptr, &sample)) ||
-        (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))) {
+        (flags & MF_SOURCE_READERF_ERROR)) {
       return POLYVIBE_AUDIO_FAILED;
+    }
+    // AAC's decoder says what it gives once it has read some of it.
+    if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) {
+      const UINT32 rate = format.rate;
+      if (!read_format(reader.Get(), format) || (!sound.empty() && format.rate != rate)) {
+        return POLYVIBE_AUDIO_FAILED;
+      }
     }
     if (sample) {
       ComPtr<IMFMediaBuffer> buffer;
@@ -174,7 +190,7 @@ polyvibe_audio_status read_sound(
         sound.push_back(sum / static_cast<float>(format.channels));
       }
       buffer->Unlock();
-      if (sound.size() > most) {
+      if (static_cast<double>(sound.size()) > longest * format.rate) {
         duration = static_cast<double>(sound.size()) / format.rate;
         return POLYVIBE_AUDIO_TOO_LONG;
       }

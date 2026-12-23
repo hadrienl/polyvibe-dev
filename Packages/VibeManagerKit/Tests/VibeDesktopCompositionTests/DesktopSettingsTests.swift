@@ -437,7 +437,8 @@ struct DesktopSettingsTests {
     model.conversations.appearance.followsSystemAppearance = true
     texts += SettingsForm.sections(of: .conversation, model: model).flatMap(\.texts)
     texts.append(.localized(SettingsPage.alertSounds.title))
-    texts += environment.alertSounds.sections.flatMap(\.texts)
+    // Less the title of a row that has only buttons.
+    texts += environment.alertSounds.sections.flatMap(\.texts).filter { $0 != .verbatim("") }
     #expect(texts.count > 80)
     for language in Self.languages {
       for text in texts {

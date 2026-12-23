@@ -28,7 +28,6 @@ mkdir "$project"
 pids=()
 cleanup() {
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
-  pulseaudio --kill 2>/dev/null || true
   rm -rf "$data"
 }
 trap cleanup EXIT
@@ -44,8 +43,20 @@ rm -f "$POLYVIBE_CREATION_REPORT" "$calls"
 /usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" 3 \
   <"$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
   >"$data/sessions.json"
-pulseaudio --daemonize=yes --exit-idle-time=-1 --system=false -n \
-  -L "module-native-protocol-unix" -L "module-null-sink sink_name=proof" 2>"$output/pulse.log"
+# PulseAudio does not run as root, which the container's user is; see speech-model-linux.sh.
+sound="$data/sound"
+mkdir "$sound"
+id sound >/dev/null 2>&1 || useradd --system --create-home sound
+head -c 256 /dev/urandom >"$sound/cookie"
+chown -R sound "$sound"
+chmod 755 "$data" "$sound"
+chmod 644 "$sound/cookie"
+runuser -u sound -- env HOME="$sound" XDG_RUNTIME_DIR="$sound" pulseaudio -n --daemonize=no \
+  --exit-idle-time=-1 --disallow-exit -L "module-null-sink sink_name=proof norewinds=1" \
+  -L "module-native-protocol-unix socket=$sound/socket auth-cookie=$sound/cookie" \
+  >"$output/pulse.log" 2>&1 &
+pids+=($!)
+export PULSE_SERVER="unix:$sound/socket" PULSE_COOKIE="$sound/cookie"
 Xvfb :96 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
 pids+=($!)
 /usr/bin/python3 "$repository/Scripts/ci/notification-server.py" "$desktop" "$calls" \
@@ -134,6 +145,7 @@ pids+=($!)
 mapfile -t others < <(timeout 20 xdotool search --sync --onlyvisible --name '^Other$')
 other=${others[0]:-}
 [[ -n "$other" ]] || fail "the other application's window is not found"
+pactl info >/dev/null || fail "PulseAudio did not start"
 
 leave
 ask "ask Background"
@@ -156,10 +168,12 @@ expect "the request is answered, the number gone" "not r['cards'] and badges[-1]
 leave
 ask "import $repository/Packages/VibeManagerKit/Tests/VibeDesktopSpeechTests/Fixtures/tone.mp3"
 expect "an MP3 is imported, and is the alert sound" "r['alertSound'].startswith('custom') and not r['soundProblem']"
+expect "it is played once imported" "len(r['sounds']) == 2 and r['sounds'][1].endswith('.wav')"
+sleep 2
 record custom
 ask "ask Background"
 expect "the next request is notified" "len(shown) == 2"
-expect "the user's sound is played" "len(r['sounds']) == 2 and r['sounds'][1].endswith('.wav')"
+expect "the user's sound is played" "len(r['sounds']) == 3 and r['sounds'][2] == r['sounds'][1]"
 sleep 2
 read -r peak pitch < <(heard custom)
 echo "Heard: peak $peak, $pitch Hz"
@@ -206,7 +220,7 @@ fi
 ask "ask Background"
 expect "a request is left to the desktop during Do Not Disturb" "len(shown) == 3"
 sleep 2
-expect "and nothing is heard" "len(r['sounds']) == 2"
+expect "and nothing is heard" "len(r['sounds']) == 3"
 answer allow
 expect "Allow answers it, without coming in front" "not r['cards'] and not r['active']"
 

@@ -1,12 +1,13 @@
 # The toasts, the alert sounds and the taskbar's badge (#508) in the real window, with another
-# application in front. The toasts are read back from Windows' own notification center, and answered
-# as Windows does: by the COM class the application registered, called from another process.
+# application in front, Do Not Disturb off then on. The toasts are read back from Windows' own
+# notification center. The first is answered by a real click on its banner; the others as Windows
+# does, by the COM class the application registered, called from another process.
 param(
   [Parameter(Mandatory)] [string] $Executable,
   [Parameter(Mandatory)] [string] $Output
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -15,7 +16,37 @@ namespace PolyvibeNotifications {
   public interface INotificationActivationCallback {
     void Activate([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string arguments, IntPtr data, uint count);
   }
+  // Windows' own switch of Do Not Disturb, which has no documented interface.
+  [ComImport, Guid("6BFF4732-81EC-4FFB-AE67-B6C1BC29631F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  public interface IQuietHoursSettings {
+    [return: MarshalAs(UnmanagedType.LPWStr)] string GetUserSelectedProfile();
+    void SetUserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] string profile);
+  }
   public static class Shell {
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryWnfStateData(ref ulong name, IntPtr type, IntPtr scope, out uint stamp, out uint data, ref uint size);
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")]
+    static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    // Gives the profile in use back, and what the shell publishes, which Windows 10 is read by.
+    public static string Quiet(string profile) {
+      var settings = (IQuietHoursSettings)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")));
+      settings.SetUserSelectedProfile(profile);
+      System.Threading.Thread.Sleep(1000);
+      ulong name = 0x0D83063EA3BF1C75;
+      uint stamp, data, size = 4;
+      int status = NtQueryWnfStateData(ref name, IntPtr.Zero, IntPtr.Zero, out stamp, out data, ref size);
+      return settings.GetUserSelectedProfile() + ", published " + data + " (status " + status + ", " + size + " bytes)";
+    }
+    public static void Click(int x, int y) {
+      SetCursorPos(x, y);
+      System.Threading.Thread.Sleep(300);
+      mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+      mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
     [DllImport("ole32.dll")]
     static extern int CoCreateInstance(ref Guid type, IntPtr outer, uint context, ref Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object made);
     [DllImport("ole32.dll")]
@@ -31,6 +62,7 @@ namespace PolyvibeNotifications {
   }
 }
 '@
+[PolyvibeNotifications.Shell]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
 $data = Join-Path $env:RUNNER_TEMP ("notifications-" + [guid]::NewGuid())
@@ -102,6 +134,25 @@ function Get-Answer([string] $Toast, [string] $Action) {
   if ($Toast -notmatch "`"($Action\|[0-9a-f]+)`"") { Stop-Proof "the toast has no $Action`: $Toast" }
   return $Matches[1]
 }
+# Clicks a button of the banner on screen, as a person does; false when there is none.
+function Invoke-Banner([string] $Button) {
+  $named = [System.Windows.Automation.AutomationElement]::NameProperty
+  foreach ($attempt in 1..20) {
+    $found = [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
+      Where-Object { $_.Current.ClassName -eq 'Windows.UI.Core.CoreWindow' } |
+      ForEach-Object { $_.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $named, $Button)) } |
+      Where-Object { $_ } | Select-Object -First 1
+    if ($found) {
+      Start-Sleep -Seconds 1
+      Save-Screen 'banner'
+      $place = $found.Current.BoundingRectangle
+      [PolyvibeNotifications.Shell]::Click([int]($place.X + $place.Width / 2), [int]($place.Y + $place.Height / 2))
+      return $true
+    }
+    Start-Sleep -Milliseconds 250
+  }
+  return $false
+}
 function New-ProofSession([string] $Name) {
   Send '^+n'
   $null = Expect 'a draft opens' { param($r) $r.stage -eq 'draft' -and $r.promptFocused -and -not $r.prompt }
@@ -142,16 +193,25 @@ try {
   Start-Sleep -Seconds 3
 
   Set-OtherInFront
+  "Do Not Disturb off: $([PolyvibeNotifications.Shell]::Quiet('Microsoft.QuietHoursProfile.Unrestricted'))"
   Ask 'ask Background'
-  $toast = @(Wait-Toast 'a request in the background is notified' 1)[0]
-  $toast
-  if ($toast -notmatch 'Background') { Stop-Proof 'the toast does not name the session' }
-  Start-Sleep -Seconds 1
-  Save-Screen 'toast'
-  $null = Get-Answer $toast 'allow'
-  $null = Get-Answer $toast 'refuse'
-  [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'openSession'))
-  $null = Expect 'its button opens the right session' { param($r) $r.selected -eq 'Background' }
+  $isClicked = Invoke-Banner 'Open Session'
+  if ($isClicked) {
+    'OK: a request in the background shows a banner'
+    $null = Expect 'a real click on its button opens the right session, in front' {
+      param($r) $r.selected -eq 'Background' -and $r.active }
+  } else {
+    $toast = @(Wait-Toast 'a request in the background is notified' 1)[0]
+    $toast
+    if ($toast -notmatch 'Background') { Stop-Proof 'the toast does not name the session' }
+    Start-Sleep -Seconds 1
+    Save-Screen 'toast'
+    $null = Get-Answer $toast 'allow'
+    $null = Get-Answer $toast 'refuse'
+    [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'openSession'))
+    $null = Expect 'its button opens the right session' { param($r) $r.selected -eq 'Background' }
+    '::warning title=Notifications (Windows)::No banner was found on the screen: the answer was given by the COM class.'
+  }
   Save-Screen 'opened'
 
   [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
@@ -170,20 +230,25 @@ try {
   Ask "import $(Resolve-Path (Join-Path $fixtures 'VibeDesktopSpeechTests\Fixtures\tone.mp3'))"
   $null = Expect 'an MP3 is imported, and is the alert sound' {
     param($r) $r.alertSound -like 'custom*' -and -not $r.soundProblem }
+  $null = Expect 'it is played once imported' { param($r) @($r.sounds)[-1] -like '*.wav' }
   $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count
   Ask 'ask Background'
   $toast = @(Wait-Toast 'the next request is notified' 1)[0]
-  # Where Windows does not say whether it keeps quiet, its own sound is left to it.
-  if ($toast -match 'silent="true"') {
-    $null = Expect 'the user''s sound is played' {
-      param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
-  } else { '::warning title=Notifications (Windows)::Do Not Disturb is unknown here: the system plays its own sound.' }
+  if ($toast -notmatch 'silent="true"') { Stop-Proof "the system plays its own sound too: $toast" }
+  $null = Expect 'the user''s sound is played' {
+    param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
   Start-Sleep -Seconds 1
   Save-Screen 'badge'
   [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
   $null = Expect 'Allow answers it, without coming in front' {
     param($r) @($r.cards).Count -eq 0 -and -not $r.active }
   $null = Wait-Toast 'and its toast is gone' 0
+
+  "Do Not Disturb on: $([PolyvibeNotifications.Shell]::Quiet('Microsoft.QuietHoursProfile.PriorityOnly'))"
+  Ask 'ask Background'
+  $null = Wait-Toast 'a request goes to the notification center during Do Not Disturb' 1
+  if (Invoke-Banner 'Open Session') { Stop-Proof 'a banner is shown during Do Not Disturb' }
+  $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before + 1 }
 } finally {
   foreach ($started in @($other, $process)) {
     if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
