@@ -59,7 +59,7 @@ struct GPUProcessRecoveryTests {
     #expect(old.superview == nil)
     #expect(fresh.superview === window.contentView)
     #expect((window.firstResponder as? NSView)?.isDescendant(of: fresh) == true)
-    #expect(fresh.navigationDelegate === tab)
+    #expect(fresh.navigationDelegate === tab.page)
   }
 
   @Test("A page off screen is let go, and loads again when shown")

@@ -1,9 +1,8 @@
-import AppKit
 import Foundation
 import Observation
+import VibeAgentTools
 import VibeApplication
 import VibeDomain
-import WebKit
 
 /// What the user answered to an agent asking to act as them.
 public enum BrowserPermissionAnswer: Sendable {
@@ -48,7 +47,7 @@ public final class BrowserWorkspace {
   /// go: it loads again when it is next wanted.
   static let idleDiscardInterval: TimeInterval = 30 * 60
 
-  public let configuration: BrowserWebConfiguration
+  public let engine: any BrowserEngine
   public let preferences: any BrowserPreferences
   public let permissions: any BrowserPermissionStore
   public private(set) var pendingRequests: [BrowserPermissionRequest] = []
@@ -82,10 +81,14 @@ public final class BrowserWorkspace {
   @ObservationIgnored private let logStore: any BrowserActionLogStore
   @ObservationIgnored private let saveDelay: Duration
   @ObservationIgnored private var permissionsLoading: Task<Void, Never>?
-  @ObservationIgnored private var renderingWatch: PageRenderingWatch?
-  @ObservationIgnored private var renderingProbe: (any PageRenderingProbe)?
-  @ObservationIgnored private var renderingCheck: Task<Void, Never>?
-  @ObservationIgnored private var renderingCheckAgain = false
+  /// What an engine keeps of its own for the workspace: the Mac's watch over the pages that no
+  /// longer draw (#613).
+  @ObservationIgnored var engineState: AnyObject?
+  /// The project of a session (#506), for an engine that keeps the cookies of each apart.
+  @ObservationIgnored public var project: (@MainActor (SessionID) -> BrowserProject)?
+  /// Hands another application's address to the system; `nil` leaves it to the Mac's own way.
+  // Opens outside: an address the user allowed in the question a tab asks first.
+  @ObservationIgnored public var openApplicationAddress: (@MainActor (URL) -> Void)?
   /// Names the sidebar's groups from their tabs, on this Mac (#666). `nil` — tests, a Mac without
   /// Apple Intelligence — leaves them « Group N ».
   @ObservationIgnored public var groupTitler: (any BrowserTabGroupTitler)?
@@ -97,14 +100,14 @@ public final class BrowserWorkspace {
     logStore: any BrowserActionLogStore = InMemoryBrowserActionLogStore(),
     permissions: any BrowserPermissionStore = InMemoryBrowserPermissionStore(),
     preferences: any BrowserPreferences = InMemoryBrowserPreferences(),
-    configuration: BrowserWebConfiguration = BrowserWebConfiguration(storeIdentifierFile: nil),
+    engine: any BrowserEngine,
     saveDelay: Duration = .milliseconds(500)
   ) {
     self.stateStore = stateStore
     self.logStore = logStore
     self.permissions = permissions
     self.preferences = preferences
-    self.configuration = configuration
+    self.engine = engine
     self.saveDelay = saveDelay
     grants = permissions.grants
     // The store may read its sites in the background (the keychain, #239): the list Settings
@@ -113,73 +116,6 @@ public final class BrowserWorkspace {
       await permissions.loaded()
       self?.grants = permissions.grants
     }
-  }
-
-  /// Gives a new web view to the pages that no longer draw, WebKit having lost its GPU process:
-  /// they stay grey otherwise (#613).
-  public func watchPageRendering() {
-    watchPageRendering(
-      probe: SnapshotRenderingProbe(), afterScreenChange: PageRenderingWatch.afterScreenChange)
-  }
-
-  func watchPageRendering(probe: any PageRenderingProbe, afterScreenChange delays: [Duration]) {
-    renderingProbe = probe
-    renderingWatch = PageRenderingWatch(afterScreenChange: delays) { [weak self] in
-      await self?.checkRendering().value
-    }
-  }
-
-  /// Looks whether the pages on screen draw. When one does not, WebKit lost its GPU process, and
-  /// every page made before is in the same state: each page is looked at, and those that do not
-  /// draw are replaced. A page that crashed keeps its own notice, a simulator has no page, and a
-  /// page an agent is acting on is left to it until its next look. Asked while a look is under
-  /// way, another follows it: the page just put on screen was not among those looked at.
-  @discardableResult
-  func checkRendering() -> Task<Void, Never> {
-    if let renderingCheck {
-      renderingCheckAgain = true
-      return renderingCheck
-    }
-    guard let probe = renderingProbe else { return Task {} }
-    let task = Task { [weak self] in
-      guard let self else { return }
-      repeat {
-        self.renderingCheckAgain = false
-        await self.replaceBlankPages(probe)
-      } while self.renderingCheckAgain
-      self.renderingCheck = nil
-    }
-    renderingCheck = task
-    return task
-  }
-
-  private func replaceBlankPages(_ probe: any PageRenderingProbe) async {
-    let pages = browsers.values.flatMap(\.allTabs).filter {
-      $0.isLoaded && !$0.hasCrashed && $0.deviceUDID == nil && !$0.isAgentActing
-    }
-    guard await !Self.blank(pages.filter(\.isOnScreen), probe).isEmpty else { return }
-    let blank = await Self.blank(pages, probe)
-    // A page closed, let go or given another web view meanwhile is not the one looked at.
-    let leftWithKeyboard = pageLeftWithKeyboard
-    for (tab, webView) in blank where !tab.isClosed && tab.webView === webView && !tab.isAgentActing
-    {
-      tab.replaceWebView()
-    }
-    pageLeftWithKeyboard = leftWithKeyboard
-  }
-
-  /// The pages among `tabs` that give no picture of themselves, all asked at once, with the web
-  /// view each was asked through.
-  private static func blank(_ tabs: [BrowserTabModel], _ probe: any PageRenderingProbe) async
-    -> [(BrowserTabModel, WKWebView)]
-  {
-    let asks = tabs.compactMap { tab -> (BrowserTabModel, WKWebView, Task<Bool, Never>)? in
-      guard let webView = tab.webView else { return nil }
-      return (tab, webView, Task { await probe.draws(webView) })
-    }
-    var blank: [(BrowserTabModel, WKWebView)] = []
-    for (tab, webView, ask) in asks where await !ask.value { blank.append((tab, webView)) }
-    return blank
   }
 
   /// Waits for the sites always allowed to have been read, and listed.
@@ -302,7 +238,7 @@ public final class BrowserWorkspace {
       url, openedBy: openedBy, isOpenedByAgentPage: openedBy == .agent && origin != nil, in: id)
     if let origin, let opener = browser.tab(origin) { tab.driver = opener.driver }
     browser.append(tab, activate: activate, after: anchor(origin, in: browser), opener: origin)
-    if activate || openedBy != .agent { tab.ensureWebView() }
+    if activate || openedBy != .agent { tab.ensurePage() }
     touch(tab)
     if !browser.isVisible {
       if openedBy != .agent || preferences.showsWebViewWhenAgentOpensPage {
@@ -315,7 +251,7 @@ public final class BrowserWorkspace {
   /// A window a page opened, shown as a tab after its opener's: in front, unless the user
   /// ⇧⌘-clicked the link that opened it.
   private func adoptPopup(
-    _ popup: WKWebView, url: URL, byAgent: Bool, activate: Bool, from origin: BrowserTabID?,
+    _ popup: any BrowserPage, url: URL, byAgent: Bool, activate: Bool, from origin: BrowserTabID?,
     in id: SessionID
   ) {
     let browser = browser(for: id)
@@ -339,7 +275,7 @@ public final class BrowserWorkspace {
     let browser = browser(for: id)
     if let existing = browser.allTabs.first(where: { $0.url == url }) {
       browser.activate(existing.id)
-      existing.ensureWebView()
+      existing.ensurePage()
       setVisible(true, for: id)
       return
     }
@@ -368,23 +304,19 @@ public final class BrowserWorkspace {
     lastUse[tabID] = nil
   }
 
-  /// The tab is on screen: it is loaded if it was not, and taken out of the parking window.
-  public func show(_ tab: BrowserTabModel) -> WKWebView {
-    let webView = tab.ensureWebView()
-    // A page coming out of the parking window is looked at once it is on screen (#613).
-    let comesOnScreen = webView.window is ParkingWindow
-    configuration.unpark(webView)
+  /// The tab is on screen: it is loaded if it was not.
+  @discardableResult
+  public func present(_ tab: BrowserTabModel) -> any BrowserPage {
+    let page = tab.ensurePage()
     touch(tab)
-    if comesOnScreen, renderingProbe != nil {
-      Task { [weak self] in self?.checkRendering() }
-    }
-    return webView
+    return page
   }
 
-  /// The tab left the screen: its page waits in the parking window.
-  public func hide(_ webView: WKWebView) {
-    webView.removeFromSuperview()
-    configuration.park(webView)
+  /// Lets go the pages `isStale` names; each is made again when it is next shown.
+  public func remakePages(where isStale: (any BrowserPage) -> Bool) {
+    for tab in everyTab {
+      if let page = tab.page, isStale(page) { tab.discard() }
+    }
   }
 
   public func clearTrace(of id: SessionID) {
@@ -410,7 +342,10 @@ public final class BrowserWorkspace {
     let tab = BrowserTabModel(
       id: tabID, url: url, title: title, openedBy: openedBy, isAgentDriven: isAgentDriven,
       isOpenedByAgentPage: isOpenedByAgentPage, isPinnedTicket: isPinnedTicket,
-      isPinned: isPinned, groupID: groupID, configuration: configuration)
+      isPinned: isPinned, groupID: groupID, engine: engine)
+    tab.project = { [weak self] in self?.project?(id) ?? .none }
+    // Opens outside: passed on to the tab, which asks the user before it uses it.
+    if let openApplicationAddress { tab.openApplicationAddress = openApplicationAddress }
     tab.didChange = { [weak self] in
       guard !isPinnedTicket else { return }
       self?.scheduleSave(id)
@@ -431,7 +366,7 @@ public final class BrowserWorkspace {
     }
     tab.confirmAgentEffect = { [weak self] effect, tab in
       guard let self else { return false }
-      // Asked from WebKit's callbacks, outside the tool's call: the tab says who drives it.
+      // Asked from the engine's callbacks, outside the tool's call: the tab says who drives it.
       let outcome = await BrowserCaller.$current.withValue(tab.driver) {
         await self.ask(.effect(effect), tab: tab, in: id, grantKey: nil)
       }
@@ -454,9 +389,18 @@ public final class BrowserWorkspace {
     }
   }
 
+  /// An address away from this Mac: a site with its own cookies.
+  static func isRemote(_ url: URL) -> Bool {
+    guard let origin = BrowserOrigin(url: url) else { return false }
+    return !origin.isLocal
+  }
+
   func touch(_ tab: BrowserTabModel) {
     lastUse[tab.id] = Date()
   }
+
+  /// Every tab of every session.
+  var everyTab: [BrowserTabModel] { browsers.values.flatMap(\.allTabs) }
 
   private func discardIdlePages(except visible: SessionID) {
     let limit = Date().addingTimeInterval(-Self.idleDiscardInterval)

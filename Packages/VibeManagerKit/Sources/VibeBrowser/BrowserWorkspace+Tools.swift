@@ -634,12 +634,6 @@ extension BrowserWorkspace: BrowserToolRunning {
       .read, url: url, grants: permissions.grants, sessionReads: browser.readableSites) == .allow
   }
 
-  /// An address away from this Mac: a site with its own cookies.
-  static func isRemote(_ url: URL) -> Bool {
-    guard let origin = BrowserOrigin(url: url) else { return false }
-    return !origin.isLocal
-  }
-
   /// An address cut to its site: `https://github.com/`.
   static func siteAddress(_ url: URL) -> String {
     guard let origin = BrowserOrigin(url: url), let script = scriptOrigin(origin) else {

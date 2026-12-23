@@ -28,4 +28,33 @@ void polyvibe_composer_connect(void *widget, ComposerKey key, ComposerFile file,
 
 void polyvibe_text_backdrop(void *view, const char *color, const char *image, const char *veil);
 
+typedef void (*PolyvibeRelease)(void *context);
+/// Whether the key was used: the widget does not see it then. `modifiers` are those of a shortcut.
+typedef int (*PolyvibeKeyHandler)(void *context, unsigned int key, unsigned int modifiers);
+/// The files dropped, by path: whether they were taken.
+typedef int (*PolyvibeFilesHandler)(void *context, const char *const *paths, unsigned long count,
+                                    double x, double y);
+/// Gives the keys pressed in `widget` to `key` before the widget, except while an input method
+/// composes. `release` frees `context` with the widget.
+/// `after_content`: only the keys nothing inside the widget took.
+void polyvibe_keys_connect(void *widget, int after_content, PolyvibeKeyHandler key, void *context,
+                           PolyvibeRelease release);
+void polyvibe_files_connect(void *widget, PolyvibeFilesHandler files, void *context,
+                            PolyvibeRelease release);
+
+/// Whether a window of the application other than `except` has the keyboard, at first and at each
+/// change (#497).
+typedef void (*PolyvibeActivity)(void *context, int active);
+void polyvibe_activity_observe(PolyvibeActivity changed, void *context);
+/// The floating panel (#497): a window that does not count as the application being in front, that
+/// X11 opens above the others without giving it the keyboard. Whether it can be so: false under
+/// Wayland, where the window is an ordinary one.
+int polyvibe_panel_prepare(void *window);
+void polyvibe_panel_show(void *window);
+/// It comes back where it was.
+void polyvibe_panel_hide(void *window);
+
+/// Runs Swift's main actor as soon as it has something to do, from GTK's main loop (#497). Once.
+void polyvibe_main_queue_serve(void);
+
 #endif

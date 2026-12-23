@@ -47,6 +47,10 @@ let package = Package(
         .product(
           name: "VibeTerminalScreen", package: "VibeManagerKit",
           condition: .when(platforms: [.linux, .windows])),
+        // The drawer's terminals, fed by their panes (#504).
+        .product(
+          name: "VibeTerminalReading", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
         .product(
           name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.linux, .windows])),
         // The application itself (#493): its models, composed as the Mac composes them.
@@ -61,6 +65,10 @@ let package = Package(
           condition: .when(platforms: [.linux, .windows])),
         .product(
           name: "VibeDomain", package: "VibeManagerKit",
+          condition: .when(platforms: [.linux, .windows])),
+        // The web view's tabs, drawn by WebView2 and WebKitGTK (#506).
+        .product(
+          name: "VibeBrowser", package: "VibeManagerKit",
           condition: .when(platforms: [.linux, .windows])),
         // The conversation written as text, for the native text views (#495).
         .product(
@@ -95,9 +103,14 @@ let package = Package(
       .target(name: "CTerminalAccessible", dependencies: ["CPolyvibeGtk"]),
       // The conversation's text styles (#495): GTK sets a tag's properties through variadic
       // functions, which Swift cannot call.
-      .target(name: "CConversationText", dependencies: ["CPolyvibeGtk"]),
+      // The floating panel (#497) speaks to X11's window manager.
+      .target(
+        name: "CConversationText", dependencies: ["CPolyvibeGtk"],
+        linkerSettings: [.linkedLibrary("X11")]),
       // The sidebar's list (#494): a `GtkListView` and its factory of rows, in C.
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
+      // The web view (#506): WebKitGTK, opened when it is wanted rather than linked.
+      .target(name: "CWebKitGtk", dependencies: ["CPolyvibeGtk"]),
       .target(
         name: "CThemeImages", dependencies: ["CPolyvibeGtk"],
         linkerSettings: [.linkedLibrary("fontconfig"), .linkedLibrary("pangoft2-1.0")]),
@@ -106,6 +119,7 @@ let package = Package(
       target.dependencies.append("CTerminalAccessible")
       target.dependencies.append("CConversationText")
       target.dependencies.append("CSidebarGtk")
+      target.dependencies.append("CWebKitGtk")
       target.dependencies.append("CThemeImages")
     }
   #endif
@@ -123,6 +137,14 @@ let package = Package(
     // The single-threaded apartment WinUI expects, which swift-winui does not start in (#756).
     package.targets.append(
       .target(name: "CWinUIApartment", linkerSettings: [.linkedLibrary("ole32")]))
+    // Swift's main actor served at once by WinUI's message loop (#497).
+    package.targets.append(
+      .target(name: "CMainQueue", linkerSettings: [.linkedLibrary("user32")]))
+    // The system's own panel to choose a folder (#497), which SwiftCrossUI does not open there.
+    package.targets.append(
+      .target(
+        name: "CFolderPicker",
+        linkerSettings: [.linkedLibrary("ole32"), .linkedLibrary("shell32")]))
     package.targets.append(
       .target(
         name: "CComposerClipboard",
@@ -138,6 +160,8 @@ let package = Package(
       target.dependencies.append("CWinUIApartment")
       target.dependencies.append("CComposerClipboard")
       target.dependencies.append("CSystemNotification")
+      target.dependencies.append("CFolderPicker")
+      target.dependencies.append("CMainQueue")
     }
   #endif
 #endif

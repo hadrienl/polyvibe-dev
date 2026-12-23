@@ -17,6 +17,7 @@ let package = Package(
     .library(name: "VibeTerminal", targets: ["VibeTerminal"]),
     .library(name: "VibeGit", targets: ["VibeGit"]),
     .library(name: "VibeTerminalScreen", targets: ["VibeTerminalScreen"]),
+    .library(name: "VibeTerminalReading", targets: ["VibeTerminalReading"]),
     .library(name: "VibeTerminalUI", targets: ["VibeTerminalUI"]),
     .library(name: "VibeBrowser", targets: ["VibeBrowser"]),
     .library(name: "VibeDevices", targets: ["VibeDevices"]),
@@ -98,11 +99,13 @@ let package = Package(
       dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")]
     ),
     // The text of a terminal read back by SwiftTerm without a view (#493): what the launcher reads
-    // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it.
+    // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it. And what feeds
+    // the views of Windows and Linux a pane's output (#504).
     .target(
       name: "VibeTerminalReading",
       dependencies: [
-        "VibeApplication", "VibePresentation", .product(name: "SwiftTerm", package: "SwiftTerm"),
+        "VibeApplication", "VibePresentation", "VibeTerminalScreen",
+        .product(name: "SwiftTerm", package: "SwiftTerm"),
       ]
     ),
     .target(
@@ -303,7 +306,10 @@ let package = Package(
     ),
     .testTarget(
       name: "VibeTerminalReadingTests",
-      dependencies: ["VibeTerminalReading", "VibeApplication", "VibePresentation"]
+      dependencies: [
+        "VibeTerminalReading", "VibeTerminalScreen", "VibeApplication", "VibeDomain",
+        "VibePresentation",
+      ]
     ),
     .testTarget(
       name: "VibeTerminalUITests",
@@ -322,6 +328,10 @@ let package = Package(
         "VibeTerminalHostFixture", "VibeBrowser", "VibeBrowserBridgeFixture",
       ]
     ),
+    // The web view's tabs over an engine that draws nothing (#506): what the three platforms share.
+    .testTarget(
+      name: "VibeBrowserEngineTests",
+      dependencies: ["VibeBrowser", "VibeApplication", "VibeDomain"]),
     .testTarget(
       name: "VibeBrowserTests",
       dependencies: [
@@ -383,6 +393,7 @@ let package = Package(
     "VibeTerminalReading", "VibeTerminalReadingTests",
     "VibeMarkdown", "VibeMarkdownTests", "VibeConversationDocument",
     "VibeConversationDocumentTests",
+    "VibeBrowser", "VibeBrowserEngineTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -409,15 +420,15 @@ let package = Package(
       dependencies: [
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
         "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
-        "VibeLocalizationCompat", "VibeDesktopSpeech",
+        "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech",
       ],
       // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
       exclude: ["Localizable.xcstrings"]),
     .testTarget(
       name: "VibeDesktopCompositionTests",
       dependencies: [
-        "VibeDesktopComposition", "VibeApplication", "VibeDomain", "VibePresentation",
-        "VibeLocalizationTesting", "VibeAgents",
+        "VibeDesktopComposition", "VibeAgents", "VibeApplication", "VibeBrowser", "VibeDomain",
+        "VibePresentation", "VibeLocalizationTesting",
       ]),
   ]
   package.products.append(
@@ -512,6 +523,22 @@ let package = Package(
         "TerminalHostTests.swift",
       ]
     #endif
+  }
+  // VibeBrowser (#506): the tabs, their rules and what is kept of them. The engine is the
+  // application's — WebView2, WebKitGTK —, behind `BrowserEngine`; WebKit's stays the Mac's, and
+  // with it the bridge that gives an agent its tools, which #507 ports.
+  for target in package.targets where target.name == "VibeBrowser" {
+    target.dependencies = [
+      "VibeAgentTools", "VibeApplication", "VibeDomain",
+      .product(name: "Crypto", package: "swift-crypto"),
+    ]
+    target.exclude += [
+      "AgentToolServerDefinition+Browser.swift", "BrowserBridge.swift", "BrowserChannel.swift",
+      "BrowserDownloads.swift", "BrowserLinkGestures.swift", "BrowserMCPServer.swift",
+      "BrowserWebConfiguration.swift", "BrowserWorkspace+Tools.swift",
+      "BrowserWorkspace+WebKit.swift", "JSONValue+WebKit.swift", "PageRenderingWatch.swift",
+      "WebKitPage.swift",
+    ]
   }
   // VibePersistence (#488): sounds, pictures and fonts are read by Apple's frameworks, behind ports
   // whose Windows and Linux implementations came with #509; the sounds come with #510. The tests

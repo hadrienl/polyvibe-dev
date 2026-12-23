@@ -161,7 +161,7 @@ public final class NewSessionModel {
     commands.update(
       text: draft.initialPrompt, isEnabled: draft.templateFill == nil && !isSubmitting)
     guard let providerID = draft.providerID, !providerID.isEmpty,
-      let folder = draft.resolvedWorkingDirectoryPath, folder.hasPrefix("/")
+      let folder = draft.resolvedWorkingDirectoryPath, LocalPath.isAbsolute(folder)
     else {
       if commandKey != nil {
         commandKey = nil

@@ -25,7 +25,7 @@ mkdir "$data/work" "$data/transcripts"
 export DISPLAY=:96 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data/data" VIBE_TERMINAL_HOST=off
 export VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_TRANSCRIPT_DIRECTORY="$data/transcripts"
 # An agent that stays, and whose conversation is known without reading its output.
-export VIBE_MOCK_AGENT_OPTIONS="--hold --session-id mock-speech"
+export VIBE_MOCK_BEHAVIOUR="--hold --session-id mock-speech"
 export POLYVIBE_SPEECH_FOLDER="$data/work" POLYVIBE_SPEECH_REPORT="$output/report.json"
 Xvfb :96 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
 display=$!

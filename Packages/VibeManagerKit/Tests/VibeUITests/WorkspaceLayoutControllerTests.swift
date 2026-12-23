@@ -62,6 +62,20 @@ struct WorkspaceLayoutControllerTests {
     await #expect(store.saves.isEmpty)
   }
 
+  @Test("A sidebar that does not fold stays while the web view takes turns (#506)")
+  func sidebarKept() {
+    let controller = WorkspaceLayoutController()
+    controller.keepsSidebar = true
+
+    controller.windowWidthChanged(to: 700)
+    controller.setBrowserRequested(true)
+    #expect(controller.columns.isSidebarVisible)
+    #expect(controller.columns.browser == .alternating)
+
+    controller.setSidebarVisible(false)
+    #expect(!controller.columns.isSidebarVisible)
+  }
+
   @Test("Closing the sidebar is recorded, and survives a resize")
   func closingIsAChoice() async {
     let store = RecordingLayoutStore()

@@ -2,6 +2,7 @@
   import Foundation
   import VibeApplication
   import VibeDesktopComposition
+  import VibeDomain
   import VibePresentation
 
   #if os(Windows)
@@ -19,6 +20,7 @@
     /// How loud the microphone is, in tenths: drawn again only when it changes by one.
     let level: ModelMirror<Int>
     let field = SpeechField()
+    private let hiding: ModelWatch<Bool>
 
     private init() {
       let model = Shell.shared.environment.appModel
@@ -29,9 +31,18 @@
         // About 0.3 is a voice close to the microphone.
         min(Int(((model.dictation?.level ?? 0) * 33).rounded(.up)), 10)
       }
+      // The composer under a draft or Open Quickly, or replaced by the agent's terminal.
+      hiding = ModelWatch({
+        MainStage(model).isShown || TerminalsSnapshot(model)?.agentTerminal != nil
+      }) { isHidden in
+        if isHidden { presentation.composerHidden() }
+      }
       presentation.insert = { [field] text, conversation in
+        // The last letters typed first: WinUI tells them after a moment, its lines ended its own way.
+        Shell.shared.conversation.composer.hearTyped()
         guard Shell.shared.conversation.reader.model === conversation,
-          field.shownText == conversation.draft, field.insert(text)
+          PromptText.normalizingLineBreaks(field.shownText)
+            == PromptText.normalizingLineBreaks(conversation.draft), field.insert(text)
         else { return SpeechPresentation.append(text, to: conversation) }
         // Now, rather than when the field says it changed: drawn in between, it would be given the
         // draft from before.

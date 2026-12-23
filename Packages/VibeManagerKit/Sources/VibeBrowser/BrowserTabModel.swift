@@ -1,9 +1,11 @@
-import AppKit
 import Foundation
 import Observation
 import VibeApplication
 import VibeDomain
-import WebKit
+
+#if canImport(AppKit)
+  import AppKit
+#endif
 
 /// Why a page is not showing.
 public enum BrowserLoadFailure: Hashable, Sendable {
@@ -36,15 +38,15 @@ public enum BrowserLoadFailure: Hashable, Sendable {
   }
 }
 
-/// One tab of a session's web view, and the `WKWebView` that shows it (#69).
+/// One tab of a session's web view, and the engine's page that shows it (#69, #506).
 ///
-/// The web view belongs to this model, never to a view: the panel only puts it on screen, the way
+/// The page belongs to this model, never to a view: the panel only puts it on screen, the way
 /// a terminal's pane outlives the view that draws it (ADR 0008). Changing session reloads nothing.
 /// A tab restored from a previous launch keeps its address and title and creates no web view until
 /// it is shown or an agent reaches for it.
 @MainActor
 @Observable
-public final class BrowserTabModel: NSObject, Identifiable {
+public final class BrowserTabModel: Identifiable {
   public let id: BrowserTabID
   public let openedBy: BrowserTab.Opener
   /// The ticket's tab: first, pinned, never closed.
@@ -77,8 +79,8 @@ public final class BrowserTabModel: NSObject, Identifiable {
   public internal(set) var isAgentActing = false
   public private(set) var console = BrowserConsole()
 
-  /// Set when the web view exists: the page itself.
-  public private(set) var webView: WKWebView?
+  /// Set once the tab was shown or reached for: the engine's page.
+  public private(set) var page: (any BrowserPage)?
 
   /// Told when the address or the title changed, so the session can be kept.
   @ObservationIgnored var didChange: (@MainActor () -> Void)?
@@ -86,11 +88,11 @@ public final class BrowserTabModel: NSObject, Identifiable {
   /// same session, after this one, in front or behind.
   @ObservationIgnored var openInNewTab:
     (@MainActor (URL, _ byAgent: Bool, _ activate: Bool) -> Void)?
-  /// Given the web view WebKit made for a window a page opened — a sign-in pop-up — to show as a
+  /// Given the page the engine made for a window a page opened — a sign-in pop-up — to show as a
   /// tab of the same session. It stays that page's opener's: the pop-up hands the sign-in back to
   /// it through `window.opener`, which a tab opened on the same address would not have.
   @ObservationIgnored var openPopup:
-    (@MainActor (WKWebView, URL, _ byAgent: Bool, _ activate: Bool) -> Void)?
+    (@MainActor (any BrowserPage, URL, _ byAgent: Bool, _ activate: Bool) -> Void)?
   /// The tab this one was opened from, while the user has not turned to another: the tabs it opens
   /// line up after it in the order they were opened, as in a browser (#186).
   @ObservationIgnored var openerID: BrowserTabID?
@@ -104,7 +106,7 @@ public final class BrowserTabModel: NSObject, Identifiable {
   @ObservationIgnored var willLeaveThisMac: (@MainActor (BrowserTabModel) -> Void)?
   /// What the page does counts as the agent's doing: from the tab's opening by the agent, or the
   /// agent's first action on it, until the user clicks in the page or types into it (#241). A
-  /// click the agent dispatches is no event of AppKit's and never hands the tab back. Kept between
+  /// click the agent dispatches is no event of the system's and never hands the tab back. Kept between
   /// launches with the tab.
   @ObservationIgnored var isAgentDriven: Bool {
     didSet { if isAgentDriven != oldValue { didChange?() } }
@@ -119,18 +121,28 @@ public final class BrowserTabModel: NSObject, Identifiable {
   /// Application schemes the user refused on the page in front: not asked again until the user
   /// loads another page (#289).
   @ObservationIgnored private var refusedApplicationSchemes: Set<String> = []
-  /// Opens another application's address: macOS does, the tests only note it.
+  /// Opens another application's address: the system does, the tests only note it.
   // Opens outside: only called from the navigation policy below, whose every call says why it may
   // open there (#241).
   @ObservationIgnored var openApplicationAddress: @MainActor (URL) -> Void = { url in
-    // Opens outside: see above — this is the one way the policy hands an address to macOS.
-    NSWorkspace.shared.open(url)
+    #if canImport(AppKit)
+      // Opens outside: see above — this is the one way the policy hands an address to macOS.
+      NSWorkspace.shared.open(url)
+    #endif
   }
 
-  @ObservationIgnored private let configuration: BrowserWebConfiguration
-  @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+  @ObservationIgnored let engine: any BrowserEngine
+  /// The project the page is read for, asked when the page is made.
+  @ObservationIgnored var project: @MainActor () -> BrowserProject = { .none }
+  /// What the user allowed each site to capture in this document, where the session asks.
+  @ObservationIgnored private var allowedCaptures: [String: Set<BrowserMediaRequest>] = [:]
+  /// Counts the documents the page held.
+  @ObservationIgnored private var documentNumber = 0
+  /// Where a file the page downloads is saved.
+  @ObservationIgnored var downloadFolder: @MainActor () -> URL = { BrowserDownloadNames.folder }
   @ObservationIgnored private var retryTask: Task<Void, Never>?
-  /// Local origins whose untrusted certificate the user accepted, for this tab's life.
+  /// Local hosts whose untrusted certificate the user accepted, for this tab's life: told again to
+  /// a page made later.
   @ObservationIgnored private var acceptedInsecureHosts: Set<String> = []
 
   static let maximumRetries = 30
@@ -146,7 +158,7 @@ public final class BrowserTabModel: NSObject, Identifiable {
     isPinnedTicket: Bool = false,
     isPinned: Bool = false,
     groupID: BrowserTabGroupID? = nil,
-    configuration: BrowserWebConfiguration
+    engine: any BrowserEngine
   ) {
     self.id = id
     self.url = url
@@ -155,10 +167,9 @@ public final class BrowserTabModel: NSObject, Identifiable {
     self.isPinnedTicket = isPinnedTicket
     self.isPinned = isPinned
     self.groupID = groupID
-    self.configuration = configuration
+    self.engine = engine
     self.isAgentDriven = (isAgentDriven ?? (openedBy == .agent)) || isOpenedByAgentPage
     self.isOpenedByAgentPage = isOpenedByAgentPage
-    super.init()
   }
 
   /// What is kept of this tab.
@@ -169,7 +180,7 @@ public final class BrowserTabModel: NSObject, Identifiable {
   }
 
   public var isLoaded: Bool {
-    webView != nil
+    page != nil
   }
 
   /// The page of a new tab, before anything is typed in its address bar.
@@ -205,83 +216,39 @@ public final class BrowserTabModel: NSObject, Identifiable {
 
   /// The user clicked in the page or typed into it: what it does next is theirs — except in a
   /// window a page of the agent's opened, which that page can still script.
-  func userDidInteract() {
+  public func userDidInteract() {
     isAgentDriven = false
     driver = .agent
   }
 
   /// A download or another application's address the page causes is asked.
-  var asksBeforeEffects: Bool {
+  public var asksBeforeEffects: Bool {
     isAgentDriven || isOpenedByAgentPage
   }
 
   // MARK: - Loading
 
-  /// The web view, created and loaded on first use.
+  /// The page, created and loaded on first use.
   @discardableResult
-  public func ensureWebView() -> WKWebView {
-    if let webView { return webView }
-    let webView = configuration.makeWebView()
-    webView.navigationDelegate = self
-    webView.uiDelegate = self
-    configuration.attachConsole(to: webView, handler: ConsoleMessageHandler(tab: self))
-    connectLinks(of: webView)
-    self.webView = webView
-    observe(webView)
-    configuration.park(webView)
+  public func ensurePage() -> any BrowserPage {
+    if let page { return page }
+    let page = engine.makePage(in: project())
+    page.delegate = self
+    for host in acceptedInsecureHosts { page.acceptCertificate(ofHost: host) }
+    self.page = page
     load(url)
-    return webView
+    return page
   }
 
-  /// The page is shown in a window, rather than waiting in the parking window.
+  /// The page is shown in a window, rather than waiting out of sight.
   var isOnScreen: Bool {
-    guard let window = webView?.window, !(window is ParkingWindow) else { return false }
-    return window.isVisible
+    page?.isOnScreen ?? false
   }
 
-  /// The page no longer draws, WebKit having lost its GPU process (#613): a new web view takes its
-  /// place, at the same address. One on screen is replaced where it is, with the keyboard if it
-  /// had it; one waiting in the parking window is let go, and loads again when it is next shown.
-  func replaceWebView() {
-    // A page in full screen belongs to WebKit's full-screen window until it leaves it.
-    guard let old = webView, old.fullscreenState == .notInFullscreen else { return }
-    let holder = old.window is ParkingWindow ? nil : old.superview
-    let window = old.window
-    let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: old) ?? false
-    discard()
-    guard let holder else { return }
-    let fresh = ensureWebView()
-    fresh.removeFromSuperview()
-    holder.addSubview(fresh)
-    if hadKeyboard { window?.makeFirstResponder(fresh) }
-  }
-
-  /// Takes a web view WebKit already made, and is loading, for a pop-up.
-  func adopt(_ webView: WKWebView) {
-    webView.navigationDelegate = self
-    webView.uiDelegate = self
-    configuration.attachConsole(to: webView, handler: ConsoleMessageHandler(tab: self))
-    if let webView = webView as? SessionWebView { connectLinks(of: webView) }
-    self.webView = webView
-    observe(webView)
-    configuration.park(webView)
-  }
-
-  /// A three-finger tap on a link, and the menu of one, open a tab behind this one or the external
-  /// browser (#186); the middle button, a tab in front (#536).
-  private func connectLinks(of webView: SessionWebView) {
-    configuration.attachHoveredLink(to: webView)
-    webView.onUserInput = { [weak self] in self?.userDidInteract() }
-    webView.openInBackgroundTab = { [weak self] url in
-      self?.openInNewTab?(url, false, false)
-    }
-    webView.openInFrontTab = { [weak self] url in
-      self?.openInNewTab?(url, false, true)
-    }
-    webView.openExternally = { url in
-      guard LinkRouting.isPage(url) else { return }
-      ExternalOpening.open(url)
-    }
+  /// Takes a page the engine already made, and is loading, for a pop-up.
+  func adopt(_ page: any BrowserPage) {
+    page.delegate = self
+    self.page = page
   }
 
   public func load(_ url: URL) {
@@ -294,41 +261,34 @@ public final class BrowserTabModel: NSObject, Identifiable {
     failure = nil
     hasCrashed = false
     didChange?()
-    guard let webView else { return }
-    if url.isFileURL {
-      webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-    } else {
-      webView.load(URLRequest(url: url))
-    }
+    page?.load(url)
   }
 
   public func reload(ignoringCache: Bool = false) {
-    guard let webView else {
-      ensureWebView()
+    guard let page else {
+      ensurePage()
       return
     }
     stopRetrying()
     failure = nil
-    if hasCrashed || webView.url == nil {
+    if hasCrashed || page.address == nil {
       hasCrashed = false
       load(url)
-    } else if ignoringCache {
-      webView.reloadFromOrigin()
     } else {
-      webView.reload()
+      page.reload(ignoringCache: ignoringCache)
     }
   }
 
   public func stopLoading() {
-    webView?.stopLoading()
+    page?.stopLoading()
   }
 
   public func goBack() {
-    webView?.goBack()
+    page?.goBack()
   }
 
   public func goForward() {
-    webView?.goForward()
+    page?.goForward()
   }
 
   public func stopRetrying() {
@@ -342,18 +302,16 @@ public final class BrowserTabModel: NSObject, Identifiable {
   public func acceptInsecureCertificate() {
     guard case .insecure(let host, true) = failure else { return }
     acceptedInsecureHosts.insert(host)
+    page?.acceptCertificate(ofHost: host)
     reload()
   }
 
   /// Frees the page, keeping where it was: it loads again when it is next wanted.
   public func discard() {
     stopRetrying()
-    observations = []
-    webView?.stopLoading()
-    webView?.navigationDelegate = nil
-    webView?.uiDelegate = nil
-    webView?.removeFromSuperview()
-    webView = nil
+    page?.close()
+    page?.delegate = nil
+    page = nil
     committedURL = nil
     mainFrameStatus = nil
     isLoading = false
@@ -366,24 +324,23 @@ public final class BrowserTabModel: NSObject, Identifiable {
     let deadline = clock.now + timeout
     // The navigation may not have started yet when this is called.
     try? await Task.sleep(for: .milliseconds(50))
-    while clock.now < deadline, isLoading || (webView?.isLoading ?? false) {
+    while clock.now < deadline, isLoading || (page?.isLoadingPage ?? false) {
       try? await Task.sleep(for: .milliseconds(50))
     }
     await readTitle(before: deadline)
   }
 
-  /// Asks the loaded page for its title. WebKit reports it after saying the load finished, and a
-  /// busy Mac lets whatever waited on that read the tab in between, with the previous title or
+  /// Asks the loaded page for its title. The engine reports it after saying the load finished, and a
+  /// busy machine lets whatever waited on that read the tab in between, with the previous title or
   /// none. Given up on at `deadline`, for a page too busy to answer.
   private func readTitle(before deadline: ContinuousClock.Instant) async {
-    guard let webView, !isLoading, !webView.isLoading, failure == nil, !hasCrashed else { return }
+    guard let page, !isLoading, !page.isLoadingPage, failure == nil, !hasCrashed else { return }
     let reading = TitleReading()
     let title = await withCheckedContinuation { continuation in
       reading.continuation = continuation
       reading.tasks = [
         Task {
-          let title = try? await webView.evaluateJavaScript(
-            "document.title", in: nil, contentWorld: .defaultClient)
+          let title = try? await page.evaluate("document.title", in: .application)
           reading.finish(title as? String)
         },
         Task {
@@ -402,7 +359,7 @@ public final class BrowserTabModel: NSObject, Identifiable {
   /// `twitter:title`, then the document's title. Read together, from the same document. `nil`
   /// when the page cannot be asked.
   func readTitleMetadata() async -> (address: URL?, titles: [String])? {
-    guard let webView, !hasCrashed else { return nil }
+    guard let page, !hasCrashed else { return nil }
     let script = """
       (() => {
         const meta = (selector) => {
@@ -413,78 +370,34 @@ public final class BrowserTabModel: NSObject, Identifiable {
           meta('meta[name="twitter:title"]'), document.title || ''];
       })()
       """
-    let value = try? await webView.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient)
+    let value = try? await page.evaluate(script, in: .application)
     guard let strings = (value as? [Any])?.map({ ($0 as? String) ?? "" }), !strings.isEmpty
     else { return nil }
     return (URL(string: strings[0]), Array(strings.dropFirst()))
   }
 
-  private func observe(_ webView: WKWebView) {
-    observations = [
-      webView.observe(\.title, options: [.new]) { [weak self] view, _ in
-        MainActor.assumeIsolated {
-          guard let self, let title = view.title, !title.isEmpty, title != self.title else {
-            return
-          }
-          self.title = title
-          self.didChange?()
-        }
-      },
-      webView.observe(\.url, options: [.new]) { [weak self] view, _ in
-        MainActor.assumeIsolated {
-          guard let self, let url = view.url, url != self.url, url.absoluteString != "about:blank"
-          else { return }
-          self.url = url
-          self.didChange?()
-        }
-      },
-      webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
-        MainActor.assumeIsolated { self?.isLoading = view.isLoading }
-      },
-      webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
-        MainActor.assumeIsolated { self?.progress = view.estimatedProgress }
-      },
-      webView.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
-        MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
-      },
-      webView.observe(\.canGoForward, options: [.new]) { [weak self] view, _ in
-        MainActor.assumeIsolated { self?.canGoForward = view.canGoForward }
-      },
-    ]
-  }
-
-  fileprivate func record(console entry: BrowserConsoleEntry) {
+  func record(console entry: BrowserConsoleEntry) {
     console.append(entry)
   }
 
-  private func failed(_ error: any Error) {
-    let error = error as NSError
+  private func failed(_ error: BrowserPageFailure) {
     // A navigation replaced by another one, or turned into a download, is not a failure.
-    if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
-    if error.domain == WKError.errorDomain, error.code == 102 { return }
-    let host = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host ?? url.host ?? ""
+    if error.kind == .cancelled { return }
+    let host = error.host ?? url.host ?? ""
     let origin = BrowserOrigin(url: url)
     let isLocal = origin?.isLocal ?? false
     let kind: BrowserLoadFailure
-    switch (error.domain, error.code) {
-    case (NSURLErrorDomain, NSURLErrorCannotConnectToHost) where isLocal:
+    switch error.kind {
+    case .cannotConnect where isLocal:
       kind = .serverNotStarted(origin: origin?.description ?? host)
-    case (NSURLErrorDomain, NSURLErrorNotConnectedToInternet):
+    case .offline:
       kind = .offline(host: host)
-    case (NSURLErrorDomain, NSURLErrorServerCertificateUntrusted),
-      (NSURLErrorDomain, NSURLErrorServerCertificateHasBadDate),
-      (NSURLErrorDomain, NSURLErrorServerCertificateHasUnknownRoot),
-      (NSURLErrorDomain, NSURLErrorServerCertificateNotYetValid),
-      (NSURLErrorDomain, NSURLErrorSecureConnectionFailed):
+    case .insecure:
       kind = .insecure(host: host, isLocal: isLocal)
-    case (NSURLErrorDomain, NSURLErrorCannotFindHost),
-      (NSURLErrorDomain, NSURLErrorCannotConnectToHost),
-      (NSURLErrorDomain, NSURLErrorTimedOut),
-      (NSURLErrorDomain, NSURLErrorDNSLookupFailed),
-      (NSURLErrorDomain, NSURLErrorNetworkConnectionLost):
-      kind = .unreachable(host: host, reason: error.localizedDescription)
-    default:
-      kind = .other(reason: error.localizedDescription)
+    case .unreachable, .cannotConnect:
+      kind = .unreachable(host: host, reason: error.reason)
+    case .other, .cancelled:
+      kind = .other(reason: error.reason)
     }
     failure = kind
     isLoading = false
@@ -507,8 +420,7 @@ public final class BrowserTabModel: NSObject, Identifiable {
       guard !Task.isCancelled, let self else { return }
       self.retryTask = nil
       self.retryAttempt += 1
-      guard let webView = self.webView else { return }
-      webView.load(URLRequest(url: self.url))
+      self.page?.load(self.url)
     }
   }
 }
@@ -540,6 +452,9 @@ public enum BrowserAgentEffect: Hashable, Sendable {
   case networkAddress(URL)
   /// A page wants the microphone (#315): `site` is the one that asks, which may be a frame's.
   case microphone(site: String)
+  /// A page wants the camera, or a page of the user's the microphone, where the session asks
+  /// rather than the engine (#506): never on the Mac.
+  case capture(BrowserMediaRequest, site: String, byAgent: Bool)
 
   /// The schemes macOS hands to an application that connects to another computer: Finder mounts
   /// `smb:`, `afp:`, `nfs:`, `cifs:` and `ftp:` shares, Screen Sharing opens `vnc:`, Terminal
@@ -553,325 +468,244 @@ public enum BrowserAgentEffect: Hashable, Sendable {
   }
 }
 
-// MARK: - WebKit delegates
+// MARK: - What the page tells and asks
 
-// Every navigation is allowed on purpose: the tab is a browser (ADR 0023). Top-level schemes are
-// filtered below and by `BrowserActionPolicy`; what an agent does on a page is decided there.
-extension BrowserTabModel: WKNavigationDelegate, WKUIDelegate {
-  public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!)
-  {
+extension BrowserTabModel: BrowserPageDelegate {
+  public func pageTitleChanged(_ title: String?) {
+    guard let title, !title.isEmpty, title != self.title else { return }
+    self.title = title
+    didChange?()
+  }
+
+  public func pageAddressChanged(_ url: URL?) {
+    guard let url, url != self.url, url.absoluteString != "about:blank" else { return }
+    self.url = url
+    didChange?()
+  }
+
+  public func pageLoadingChanged(_ isLoading: Bool) {
+    self.isLoading = isLoading
+  }
+
+  public func pageProgressChanged(_ progress: Double) {
+    self.progress = progress
+  }
+
+  public func pageHistoryChanged(canGoBack: Bool, canGoForward: Bool) {
+    if self.canGoBack != canGoBack { self.canGoBack = canGoBack }
+    if self.canGoForward != canGoForward { self.canGoForward = canGoForward }
+  }
+
+  public func pageStartedNavigation() {
     failure = nil
     hasCrashed = false
   }
 
-  public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-    committedURL = webView.url
+  public func pageCommitted(_ url: URL?) {
+    committedURL = url
     refusedApplicationSchemes = []
+    allowedCaptures = [:]
+    documentNumber += 1
     // A redirection the policy was not asked about still comes to the front once it commits.
-    if let url = webView.url, BrowserWorkspace.isRemote(url), asksBeforeEffects {
+    if let url, BrowserWorkspace.isRemote(url), asksBeforeEffects {
       willLeaveThisMac?(self)
     }
-    (webView as? SessionWebView)?.hoveredLink = nil
     console.reset()
     stopRetrying()
   }
 
-  public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+  public func pageFinishedNavigation() {
     isLoading = false
     failure = nil
   }
 
-  public func webView(
-    _ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error
-  ) {
-    failed(error)
+  public func pageFailed(_ failure: BrowserPageFailure) {
+    failed(failure)
   }
 
-  public func webView(
-    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-    withError error: any Error
-  ) {
-    failed(error)
-  }
-
-  public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+  public func pageCrashed() {
     hasCrashed = true
     isLoading = false
     console.append(
       BrowserConsoleEntry(level: .error, text: "The page's web content process stopped."))
   }
 
-  public func webView(
-    _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-    preferences: WKWebpagePreferences
-  ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
-    guard let target = navigationAction.request.url, let scheme = target.scheme?.lowercased() else {
-      return (.allow, preferences)
-    }
+  public func pageAnswered(status: Int?) {
+    mainFrameStatus = status
+  }
+
+  public func pageLogged(_ entry: BrowserConsoleEntry) {
+    record(console: entry)
+  }
+
+  // Every navigation is allowed on purpose: the tab is a browser (ADR 0023). Top-level schemes are
+  // filtered here and by `BrowserActionPolicy`; what an agent does on a page is decided there.
+  public func decideNavigation(_ navigation: BrowserNavigation) -> BrowserNavigationDecision {
+    let target = navigation.url
+    guard let scheme = target.scheme?.lowercased() else { return .allow }
     // ⌘-click, ⇧⌘-click and the middle button on a link: a new tab, as in a browser (#186). A link
-    // meant for a new window reaches `createWebViewWith` instead, which decides the same way.
+    // meant for a new window reaches `pageOpensWindow` instead, which decides the same way.
     // Only after a press of the user's with the same keys — a click the page's script dispatched
     // carries keys too — and to a file only from a file.
-    if ["http", "https", "file"].contains(scheme), navigationAction.targetFrame != nil,
+    if ["http", "https", "file"].contains(scheme), navigation.hasTarget,
       case .newTab(let activate) = BrowserLinkGesture.decide(
-        navigationAction, isAgentDriven: isAgentDriven),
-      let sessionView = webView as? SessionWebView,
-      sessionView.followsPress(
-        with: navigationAction.modifierFlags, now: ProcessInfo.processInfo.systemUptime),
-      BrowserLinkGesture.mayOpen(target, from: webView.url)
+        modifiers: navigation.modifiers, button: navigation.button, isLink: navigation.isLink,
+        isAgentDriven: isAgentDriven),
+      navigation.followsPress,
+      BrowserLinkGesture.mayOpen(target, from: navigation.pageURL)
     {
       openInNewTab?(target, false, activate)
-      return (.cancel, preferences)
+      return .cancel
     }
     // A page the agent drives never goes to a site away from this Mac out of sight: brought to
     // the front before the request leaves, redirections included (#239).
-    if navigationAction.targetFrame?.isMainFrame ?? true, BrowserWorkspace.isRemote(target),
-      asksBeforeEffects
-    {
+    if navigation.isMainFrame, BrowserWorkspace.isRemote(target), asksBeforeEffects {
       willLeaveThisMac?(self)
     }
-    if ["http", "https", "file", "about", "blob", "data"].contains(scheme) {
+    if BrowserPageSchemes.contains(target) {
       // `data:` and `blob:` are refused as a top-level destination by the agent's tools, but a
       // page may use them for its own frames and downloads. A `download` link is a download,
       // decided with every other one.
-      return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
+      return navigation.isDownload ? .download : .allow
     }
     // Another application's address is always asked, as in Safari and Chrome. One that reaches
     // another computer — a share to mount, a remote screen — says so. In the user's tab it is
-    // asked only after a click of theirs: a click the page's script dispatches is
-    // `.linkActivated` too, and is refused without a question (#241, #289).
+    // asked only after a click of theirs: a click the page's script dispatches follows a link
+    // too, and is refused without a question (#241, #289).
     if BrowserAgentEffect.reachesAnotherComputer(target) {
-      let allowed = await confirmAgentEffect?(.networkAddress(target), self) ?? false
-      // Opens outside: the user allowed this address in the question just answered.
-      if allowed, !isClosed { openApplicationAddress(target) }
-    } else if asksBeforeEffects {
-      let allowed = await confirmAgentEffect?(.externalApplication(target), self) ?? false
-      // Opens outside: the user allowed this address in the question just answered.
-      if allowed, !isClosed { openApplicationAddress(target) }
-    } else if navigationAction.navigationType == .linkActivated,
-      let sessionView = webView as? SessionWebView,
-      sessionView.followsPress(
-        with: navigationAction.modifierFlags, now: ProcessInfo.processInfo.systemUptime)
-    {
-      // The click may have been on something else: the page's script chose the address. One
-      // press, one question; a refusal holds for this scheme until the user loads another page.
-      sessionView.spendPress()
-      if refusedApplicationSchemes.contains(scheme) {
-        record(
-          console: BrowserConsoleEntry(
-            level: .warn, text: "Blocked opening \(scheme): the user refused it on this page."))
-        return (.cancel, preferences)
-      }
-      let site = BrowserOrigin(
-        scheme: navigationAction.sourceFrame.securityOrigin.protocol,
-        host: navigationAction.sourceFrame.securityOrigin.host,
-        port: navigationAction.sourceFrame.securityOrigin.port == 0
-          ? nil : navigationAction.sourceFrame.securityOrigin.port
-      ).description
-      let allowed = await confirmAgentEffect?(.pageApplication(target, site: site), self) ?? false
-      if !allowed { refusedApplicationSchemes.insert(scheme) }
-      // Opens outside: the user allowed this address in the question just answered.
-      if allowed, !isClosed { openApplicationAddress(target) }
-    } else {
+      // Opens outside: nothing yet, `openApplication(_:_:)` asks the user first.
+      return .openApplication(target, .networkAddress(target))
+    }
+    if asksBeforeEffects {
+      // Opens outside: nothing yet, `openApplication(_:_:)` asks the user first.
+      return .openApplication(target, .externalApplication(target))
+    }
+    guard navigation.isLink, navigation.followsPress else {
       record(
         console: BrowserConsoleEntry(
           level: .warn, text: "Blocked opening \(scheme): not a click of the user's."))
+      return .cancel
     }
-    return (.cancel, preferences)
-  }
-
-  public func webView(
-    _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse
-  ) async -> WKNavigationResponsePolicy {
-    if navigationResponse.isForMainFrame {
-      mainFrameStatus = (navigationResponse.response as? HTTPURLResponse)?.statusCode
+    // The click may have been on something else: the page's script chose the address. One
+    // press, one question; a refusal holds for this scheme until the user loads another page.
+    page?.spendPress()
+    if refusedApplicationSchemes.contains(scheme) {
+      record(
+        console: BrowserConsoleEntry(
+          level: .warn, text: "Blocked opening \(scheme): the user refused it on this page."))
+      return .cancel
     }
-    // Whether a download is the agent's doing is decided once, where its destination is: every way
-    // a download starts — this response, a `download` link, a `blob:` — ends up there (#241).
-    return navigationResponse.canShowMIMEType ? .allow : .download
+    // Opens outside: nothing yet, `openApplication(_:_:)` asks the user first.
+    return .openApplication(target, .pageApplication(target, site: navigation.sourceSite()))
   }
 
-  public func webView(
-    _ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload
-  ) {
-    BrowserDownloads.shared.track(download, from: self, page: webView.url)
-  }
-
-  public func webView(
-    _ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload
-  ) {
-    BrowserDownloads.shared.track(download, from: self, page: webView.url)
-  }
-
-  public func webView(
-    _ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge
-  ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-    let space = challenge.protectionSpace
-    if space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-      acceptedInsecureHosts.contains(space.host), let trust = space.serverTrust
-    {
-      return (.useCredential, URLCredential(trust: trust))
+  // Opens outside: once the user said yes to the question asked here.
+  public func openApplication(_ url: URL, _ effect: BrowserAgentEffect) async {
+    let allowed = await confirmAgentEffect?(effect, self) ?? false
+    if !allowed, case .pageApplication = effect, let scheme = url.scheme?.lowercased() {
+      refusedApplicationSchemes.insert(scheme)
     }
-    return (.performDefaultHandling, nil)
+    // Opens outside: the user allowed this address in the question just answered.
+    if allowed, !isClosed { openApplicationAddress(url) }
   }
 
   /// `target="_blank"` and `window.open`: a tab of the same session, never a window of its own.
-  public func webView(
-    _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-    for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
-  ) -> WKWebView? {
-    let target = navigationAction.request.url ?? URL(string: "about:blank")!
+  public func pageOpensWindow(_ window: BrowserWindowRequest, make: () -> any BrowserPage) -> Bool {
     // A window a page opens comes to the front, unless the user ⇧⌘-clicked the link that opens it.
     let activate: Bool
     if case .newTab(let inFront) = BrowserLinkGesture.decide(
-      navigationAction, isAgentDriven: isAgentDriven)
+      modifiers: window.modifiers, button: window.button, isLink: window.isLink,
+      isAgentDriven: isAgentDriven)
     {
       activate = inFront
     } else {
       activate = true
     }
     guard let openPopup else {
-      openInNewTab?(target, asksBeforeEffects, activate)
-      return nil
+      openInNewTab?(window.url, asksBeforeEffects, activate)
+      return false
     }
-    // WebKit must be handed a view made with the configuration it gives: that is what ties the
-    // pop-up to its opener. Its scripts are its own, so that its console reaches its own tab.
-    configuration.userContentController = self.configuration.makeContentController()
-    let popup = SessionWebView(frame: webView.bounds, configuration: configuration)
-    popup.allowsBackForwardNavigationGestures = true
-    popup.allowsMagnification = true
-    openPopup(popup, target, asksBeforeEffects, activate)
-    return popup
+    openPopup(make(), window.url, asksBeforeEffects, activate)
+    return true
   }
 
-  public func webViewDidClose(_ webView: WKWebView) {
+  public func pageClosedItself() {
     didCloseWindow?()
   }
 
-  public func webView(
-    _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
-    initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
-  ) async -> WKPermissionDecision {
-    let window = webView.window
-    // The site that asks, not the tab's: a frame of another site may ask.
-    let site = BrowserOrigin(
-      scheme: origin.protocol, host: origin.host, port: origin.port == 0 ? nil : origin.port)
-    return await decideMediaCapture(
-      type, site: site.description, isOnScreen: window != nil && !(window is ParkingWindow))
-  }
-
   /// A refusal reaches the page as a `NotAllowedError` (#315).
-  func decideMediaCapture(_ type: WKMediaCaptureType, site: String? = nil, isOnScreen: Bool)
-    async -> WKPermissionDecision
-  {
+  public func decideCapture(
+    _ request: BrowserMediaRequest, site: String? = nil, isOnScreen: Bool
+  ) async -> BrowserMediaDecision {
     switch BrowserMediaCapture.decide(
-      type, asksBeforeEffects: asksBeforeEffects, isOnScreen: isOnScreen)
+      request: request, asksBeforeEffects: asksBeforeEffects, isOnScreen: isOnScreen,
+      rules: engine.mediaRules)
     {
     case .prompt:
       return .prompt
     case .askUser:
-      // Answered in the session, not by WebKit: granted once, never asked twice.
+      // Answered in the session, not by the engine: granted once, never asked twice.
       let site = site ?? (committedOrigin ?? origin)?.description ?? url.absoluteString
-      guard !isClosed, let confirmAgentEffect,
-        await confirmAgentEffect(.microphone(site: site), self), !isClosed
+      let byAgent = asksBeforeEffects
+      // As WebKit does on the Mac: what the user allowed holds for the document's life.
+      let isKept = !byAgent && !engine.mediaRules.enginePrompts
+      if isKept, allowedCaptures[site]?.contains(request) == true { return .grant }
+      let document = documentNumber
+      let effect: BrowserAgentEffect =
+        byAgent && request == .microphone
+        ? .microphone(site: site) : .capture(request, site: site, byAgent: byAgent)
+      guard !isClosed, let confirmAgentEffect, await confirmAgentEffect(effect, self), !isClosed
       else {
         record(
           console: BrowserConsoleEntry(
-            level: .warn, text: "Microphone refused: the user did not allow the agent's page."))
+            level: .warn,
+            text: byAgent
+              ? "\(request.name) refused: the user did not allow the agent's page."
+              : "\(request.name) refused: the user did not allow it."))
         return .deny
       }
+      // Answered after the page went elsewhere: the answer was for the page that left. On the Mac
+      // WebKit drops the request of a document that left by itself.
+      guard engine.mediaRules.enginePrompts || document == documentNumber else { return .deny }
+      if isKept { allowedCaptures[site, default: []].insert(request) }
       return .grant
     case .deny(let reason):
       record(console: BrowserConsoleEntry(level: .warn, text: reason))
       return .deny
     }
   }
+
+  public func downloadDestination(suggested name: String, asks: Bool) async -> URL? {
+    let name = BrowserDownloadNames.safeName(name)
+    if asks {
+      // A tab closed before the answer arrived cannot show the question: the download is refused.
+      guard !isClosed, let confirmAgentEffect,
+        await confirmAgentEffect(.download(filename: name), self),
+        !isClosed
+      else { return nil }
+    }
+    return BrowserDownloadNames.freeName(for: name, in: downloadFolder())
+  }
 }
 
-/// Where downloads go, and whether they may: the Downloads folder, under a name that does not
-/// overwrite anything, once asked when the tab is the agent's; every file then carries macOS's
-/// quarantine, with where it came from (#241).
-@MainActor
-final class BrowserDownloads: NSObject, WKDownloadDelegate {
-  static let shared = BrowserDownloads()
-
-  private struct Tracked {
-    /// Kept so that its identity is not given to another download while this one is listed.
-    let download: WKDownload
-    weak var tab: BrowserTabModel?
-    /// Decided when the download starts, not when its answer arrives: the server chooses when
-    /// that is, and the tab may be closed or taken back meanwhile.
-    let asks: Bool
-    let page: URL?
-    var destination: URL?
+/// The addresses a page may go to itself, rather than hand to another application.
+public enum BrowserPageSchemes {
+  public static func contains(_ url: URL) -> Bool {
+    ["http", "https", "file", "about", "blob", "data"].contains(url.scheme?.lowercased() ?? "")
   }
+}
 
-  /// Where files are saved: the user's Downloads folder, another one in tests.
-  var folder: @MainActor () -> URL = {
+/// The names downloaded files are saved under.
+public enum BrowserDownloadNames {
+  /// The user's Downloads folder.
+  public static var folder: URL {
     FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
-  }
-  /// The downloads under way, by identity: a `WKDownload` holds its delegate weakly, this object
-  /// is what keeps the tab and the page each one came from.
-  private var tracked: [ObjectIdentifier: Tracked] = [:]
-
-  /// How many downloads are started and not yet saved, refused or failed.
-  var underWay: Int { tracked.count }
-
-  func track(_ download: WKDownload, from tab: BrowserTabModel, page: URL?) {
-    tracked[ObjectIdentifier(download)] = Tracked(
-      download: download, tab: tab, asks: tab.asksBeforeEffects, page: page)
-    download.delegate = self
-  }
-
-  private func entry(for download: WKDownload) -> Tracked? {
-    guard let entry = tracked[ObjectIdentifier(download)], entry.download === download else {
-      return nil
-    }
-    return entry
-  }
-
-  func download(
-    _ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String
-  ) async -> URL? {
-    let key = ObjectIdentifier(download)
-    let name = Self.safeName(suggestedFilename)
-    guard let entry = entry(for: download) else { return nil }
-    if entry.asks {
-      // A tab closed before the answer arrived cannot show the question: the download is refused.
-      guard let tab = entry.tab, !tab.isClosed, let confirm = tab.confirmAgentEffect,
-        await confirm(.download(filename: name), tab), !tab.isClosed
-      else {
-        tracked[key] = nil
-        return nil
-      }
-    }
-    let destination = Self.freeName(for: name, in: folder())
-    tracked[key]?.destination = destination
-    return destination
-  }
-
-  func downloadDidFinish(_ download: WKDownload) {
-    guard let done = entry(for: download) else { return }
-    tracked[ObjectIdentifier(download)] = nil
-    guard let destination = done.destination else { return }
-    do {
-      try Self.quarantine(destination, from: download.originalRequest?.url, page: done.page)
-    } catch {
-      done.tab?.record(
-        console: BrowserConsoleEntry(
-          level: .warn,
-          text: "Could not mark \(destination.lastPathComponent) as downloaded: \(error)"))
-    }
-  }
-
-  func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
-    if entry(for: download) != nil { tracked[ObjectIdentifier(download)] = nil }
   }
 
   /// The name a page suggests, without what would make it read as another — a right-to-left
   /// override shows `fdp.command` as `dnammoc.pdf` — nor control characters or a folder.
-  static func safeName(_ suggested: String) -> String {
+  public static func safeName(_ suggested: String) -> String {
     let hidden: Set<Unicode.Scalar> = [
       "\u{061C}", "\u{200E}", "\u{200F}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}",
       "\u{202E}", "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}",
@@ -881,11 +715,14 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate {
     where !hidden.contains(scalar) && !CharacterSet.controlCharacters.contains(scalar) {
       scalars.append(scalar)
     }
-    let name = (String(scalars) as NSString).lastPathComponent
+    var name = (String(scalars) as NSString).lastPathComponent
+    #if os(Windows)
+      name = windowsName(name)
+    #endif
     return name.isEmpty || name == "/" ? "download" : name
   }
 
-  static func freeName(for name: String, in folder: URL) -> URL {
+  public static func freeName(for name: String, in folder: URL) -> URL {
     let base = (name as NSString).deletingPathExtension
     let ext = (name as NSString).pathExtension
     var candidate = folder.appendingPathComponent(name)
@@ -898,53 +735,19 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate {
     return candidate
   }
 
-  /// What the quarantine says of a file: a web download, by this application, from that address
-  /// and page — when they are ones a person could open again. A `data:` address is the file
-  /// itself, possibly megabytes, and a `blob:` one means nothing once the page is gone.
-  static func quarantineProperties(address: URL?, page: URL?) -> [String: Any] {
-    var properties: [String: Any] = [
-      kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload as String,
-      kLSQuarantineAgentNameKey as String: "Polyvibe",
-    ]
-    func kept(_ url: URL?) -> URL? {
-      guard let url, ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else {
-        return nil
-      }
-      return url
-    }
-    if let address = kept(address) { properties[kLSQuarantineDataURLKey as String] = address }
-    if let page = kept(page) { properties[kLSQuarantineOriginURLKey as String] = page }
-    return properties
-  }
-
-  /// Marks a file as downloaded from the web: Gatekeeper checks it before it is opened, and names
-  /// where it came from. WebKit marks it too, without saying where from; this does not rely on it.
-  static func quarantine(_ file: URL, from address: URL?, page: URL?) throws {
-    var values = URLResourceValues()
-    values.quarantineProperties = quarantineProperties(address: address, page: page)
-    var file = file
-    try file.setResourceValues(values)
-  }
-}
-
-/// Receives the console lines the page script posts.
-private final class ConsoleMessageHandler: NSObject, WKScriptMessageHandler {
-  weak var tab: BrowserTabModel?
-
-  init(tab: BrowserTabModel) {
-    self.tab = tab
-  }
-
-  func userContentController(
-    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
-  ) {
-    guard let body = message.body as? [String: Any], let text = body["text"] as? String else {
-      return
-    }
-    let level = (body["level"] as? String).flatMap(BrowserConsoleEntry.Level.init) ?? .log
-    MainActor.assumeIsolated {
-      tab?.record(console: BrowserConsoleEntry(level: level, text: text))
-    }
+  /// A name Windows takes as one file's: no character it reserves — `a:b` would name a stream of
+  /// `a` —, no space or point at the end, which it drops, and none of its devices' names.
+  static func windowsName(_ name: String) -> String {
+    let reserved = CharacterSet(charactersIn: "<>:\"/\\|?*")
+    var name = String(
+      String.UnicodeScalarView(name.unicodeScalars.map { reserved.contains($0) ? "_" : $0 }))
+    while let last = name.last, last == "." || last == " " { name.removeLast() }
+    let base = name.prefix { $0 != "." }.trimmingCharacters(in: .whitespaces).uppercased()
+    let devices: Set<String> = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    let isPort =
+      base.count == 4 && (base.hasPrefix("COM") || base.hasPrefix("LPT"))
+      && "0123456789¹²³".contains(base.last ?? " ")
+    return devices.contains(base) || isPort ? "_" + name : name
   }
 }
 
