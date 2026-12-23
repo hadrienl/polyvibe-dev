@@ -114,14 +114,14 @@ struct DesktopAgentsTests {
   }
 
   private func eventually(
-    _ limit: Duration = .seconds(60), _ condition: @MainActor () -> Bool
+    _ limit: Duration = .seconds(60), _ condition: @MainActor () async -> Bool
   ) async -> Bool {
     let deadline = ContinuousClock.now + limit
     while ContinuousClock.now < deadline {
-      if condition() { return true }
+      if await condition() { return true }
       try? await Task.sleep(for: .milliseconds(50))
     }
-    return condition()
+    return await condition()
   }
 
   /// Creates a session on `prompt` and waits for its agent; the hooks of Codex are approved when
@@ -248,6 +248,12 @@ struct DesktopAgentsTests {
       #expect(await eventually { requests.cards.first?.answers.isEmpty == false }, "\(agent)")
       let card = try #require(requests.cards.first)
       #expect(card.subject == "touch made.txt")
+      // The hook speaks before the dialog is drawn: answered in between, nothing is typed and the
+      // session is opened instead. Answered here as by a person, once it is on screen.
+      #expect(
+        await eventually {
+          AgentDialogScreen(screen: await launcher.screen(of: id) ?? "") != nil
+        }, "\(agent)")
       requests.send(.allowOnce, to: card.id)
       #expect(await eventually { !workspace.notes("keys", of: agent).isEmpty }, "\(agent)")
       let key = workspace.notes("keys", of: agent).first?["key"] as? String
