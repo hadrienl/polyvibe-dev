@@ -654,6 +654,9 @@ struct CoordinationToolsTests {
     // V2, #351, Other and Alone; #350 is listed under V2, not in the Done column.
     #expect(model.summary(of: .doing).count == 4)
     #expect(model.summary(of: .done).count == 0)
+    // Its folder's header says the same number.
+    model.toggleGrouping()
+    #expect(model.groups.map { model.count(of: $0) } == [4])
     model.setSearchText("#350")
     #expect(model.summary(of: .doing).count == 1)
   }

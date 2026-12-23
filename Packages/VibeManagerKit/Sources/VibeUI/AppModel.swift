@@ -1135,14 +1135,19 @@ public final class AppModel {
       SessionHierarchy.column(of: $0, in: byID) == column
         && filter.matchesNarrowing($0, notes: notes[$0.id])
     }
-    // It counts there only at the column's own status: the closed children of a long-lived
-    // coordinator would swell the number. A search shows them all, so it counts them all.
-    let isSearching = !filter.trimmedSearchText.isEmpty
     return ColumnSummary(
-      count: listed.count { isSearching || $0.taskStatus == column },
+      count: count(listed, in: column),
       needsAttention: listed.contains {
         statusPresentation(for: $0).needsAttention || isCallingUser($0.id)
       })
+  }
+
+  /// How many of the sessions listed in a column its tab and its folders count: those at its own
+  /// status, or the closed children of a long-lived coordinator would swell the number (#843). A
+  /// search shows them all, so it counts them all.
+  func count(_ listed: [WorkSession], in column: SessionTaskStatus) -> Int {
+    guard filter.trimmedSearchText.isEmpty else { return listed.count }
+    return listed.count { $0.taskStatus == column }
   }
 
   /// How the sidebar draws a session's state: the stored status corrected by its terminal and

@@ -33,7 +33,7 @@ func childInCoordinatorColumn() throws {
   }
   #expect(ownStatus == .waiting)
   #expect(families.groups(in: .waiting, showingDone: []).isEmpty)
-  #expect(families.count(in: .doing) == 2)
+  #expect(families.count(in: .doing) == 1)
   #expect(families.count(in: .waiting) == 0)
 }
 
