@@ -372,14 +372,25 @@
         try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
         let location = PortedHost.temporaryLocation()
         defer { try? FileManager.default.removeItem(at: location.directory) }
+        let clock = ContinuousClock()
+        let began = clock.now
         try await PortedHost.start(program, at: location, verifyingExecutable: true)
+        let listening = clock.now
 
         // As the installer does: the file that runs renamed, the new one under its name.
         try FileManager.default.moveItem(
           at: program, to: folder.appendingPathComponent("Host.exe.1.replaced"))
         try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
+        let replaced = clock.now
+        let answer = try PortedHost.probe(program, at: location, verifyingExecutable: true)
+        // What it takes to tell a refusal from a host that had left, idle (#846).
         #expect(
-          try PortedHost.probe(program, at: location, verifyingExecutable: true) == "connected 0")
+          answer == "connected 0",
+          """
+          The probe answered "\(answer)"; the host started in \(listening - began), was replaced in \
+          \(replaced - listening), the probe took \(clock.now - replaced), and the host is \
+          \(location.isListening ? "still there" : "gone").
+          """)
         await PortedHost.application(location, launcher: nil).relinquish(keepRunning: false)
       }
 
