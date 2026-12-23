@@ -123,6 +123,19 @@ public struct TerminalHostLocation: Hashable, Sendable {
     directory.appendingPathComponent("browser-v1.sock").path
   }
 
+  /// Where the application listens for its agents' tools: `browserSocketPath`, or on Windows a pipe
+  /// named after the host's, as unforeseeable (#505). `nil` when no name could be drawn there. An
+  /// agent keeps the address it was started with, so it does not change from a launch of the
+  /// application to the next.
+  public func toolChannelAddress() -> String? {
+    #if os(Windows)
+      try? prepare()
+      return pipeName.map { $0 + "-tools-v1" }
+    #else
+      return browserSocketPath
+    #endif
+  }
+
   var lockPath: String {
     directory.appendingPathComponent("host.lock").path
   }
@@ -250,6 +263,19 @@ public enum TerminalHost {
       at: location,
       configuration: TerminalHostServer.Configuration(
         verifier: verifier(), diagnostics: log, fullDiskAccess: fullDiskAccess()))
+  }
+
+  /// The program to start as this application in another mode, by an agent that may outlive it
+  /// (#505): its own binary, or on Linux the AppImage it runs from, whose mount goes with it.
+  public static func applicationExecutablePath() -> String? {
+    #if os(Linux)
+      if let image = AppImage.current?.image { return image }
+    #endif
+    #if os(Windows)
+      return Bundle.main.executablePath?.replacingOccurrences(of: "/", with: "\\")
+    #else
+      return Bundle.main.executablePath
+    #endif
   }
 
   /// What the application's binary requires of its peer: its own signature on the Mac, its own

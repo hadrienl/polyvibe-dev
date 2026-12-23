@@ -1,3 +1,4 @@
+import Foundation
 import VibeDomain
 
 /// Whether an observer still reads the terminal after a piece of its output (#248).
@@ -87,19 +88,38 @@ public protocol AgentLaunchPreparing: Sendable {
   func preparingLaunch(_ plan: AgentLaunchPlan, session: SessionID) async throws -> AgentLaunchPlan
 }
 
+/// Implemented by the providers whose options may not fit the command line of the program that was
+/// found: npm's `claude.cmd` and `codex.cmd` on Windows, which `cmd.exe` runs (#505).
+public protocol AgentLaunchFitting: Sendable {
+  /// The same launch, the options the program could not be handed written to files in `directory`,
+  /// or the plan as it is when they all fit.
+  func fittingLaunch(_ plan: AgentLaunchPlan, filesIn directory: URL) throws -> AgentLaunchPlan
+}
+
 /// Prepares a launch with its provider, when the provider has something to prepare.
 public struct PrepareAgentLaunch: Sendable {
   private let agents: any AgentProviderResolving
+  /// Where a launch's files go, in a folder for each session; `nil` where no launch needs any.
+  private let files: URL?
 
-  public init(agents: any AgentProviderResolving) {
+  public init(agents: any AgentProviderResolving, files: URL? = nil) {
     self.agents = agents
+    self.files = files
   }
 
   public func callAsFunction(_ plan: AgentLaunchPlan, session: SessionID) async throws
     -> AgentLaunchPlan
   {
-    guard let preparing = await agents.provider(id: plan.providerID) as? any AgentLaunchPreparing
-    else { return plan }
-    return try await preparing.preparingLaunch(plan, session: session)
+    let provider = await agents.provider(id: plan.providerID)
+    var plan = plan
+    if let preparing = provider as? any AgentLaunchPreparing {
+      plan = try await preparing.preparingLaunch(plan, session: session)
+    }
+    // Last: whatever was added to the plan is on it by now.
+    if let files, let fitting = provider as? any AgentLaunchFitting {
+      plan = try fitting.fittingLaunch(
+        plan, filesIn: files.appendingPathComponent(session.rawValue.uuidString, isDirectory: true))
+    }
+    return plan
   }
 }

@@ -117,6 +117,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Told once a session's initial command is typed into its agent (#219): its panel, if it opens
   /// one, is looked for from then on.
   public var commandTyped: (@MainActor (SessionID, String) -> Void)?
+  /// Told of the message a session was to start on, when it could not be typed (#505).
+  public var messageNotTyped: (@MainActor (SessionID, String) -> Void)?
 
   /// The side terminals of each session's drawer (#43), which follow what happens to its agent.
   public weak var sideTerminals: (any SessionSideTerminals)?
@@ -350,6 +352,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
         await self?.type(command, into: id, once: terminal, isReadyFor: providerID)
       }
     }
+    if case .typedMessageOnceReady(let message) = plan.promptDelivery {
+      let id = session.id
+      Task { [weak self] in await self?.typeFirstMessage(message, into: id, once: terminal) }
+    }
     // Not waited for: a drawer left open comes back with its session, and its shells take their
     // own time to start.
     let startedID = session.id
@@ -413,6 +419,63 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     try? await Task.sleep(for: format.delayBeforeSubmit(attachmentCount: 0))
     await pane.write(keystrokes.submit)
     commandTyped?(id, command)
+  }
+
+  /// Types the message a session starts on into its agent, once its prompt is there (#505): one
+  /// that could not be an argument of its program. Its hooks say an agent is ready, or its screen
+  /// does, showing its prompt empty: Codex's hooks say nothing before a first message, and it may
+  /// run without any. Until then a screen of the CLI's own — a folder to trust — is left to the
+  /// user. A message that could not be typed is handed to `messageNotTyped`, never lost.
+  private func typeFirstMessage(
+    _ message: String, into id: SessionID, once terminal: any TerminalSession
+  ) async {
+    let clock = ContinuousClock()
+    let deadline = clock.now + Self.commandReadinessLimit
+    var isReady = false
+    // Read twice in a row: a prompt may be drawn just before a dialog that covers it.
+    var readings = 0
+    while clock.now < deadline, !Task.isCancelled, pane(for: id)?.session === terminal,
+      pane(for: id)?.status == .running
+    {
+      if case .structured = await activity?.state(for: id)?.source {
+        isReady = true
+        break
+      }
+      readings = await showsEmptyPrompt(of: id) ? readings + 1 : 0
+      if readings == 2 {
+        isReady = true
+        break
+      }
+      try? await Task.sleep(for: .milliseconds(500))
+    }
+    if isReady {
+      try? await Task.sleep(for: Self.commandSettleDelay)
+      if pane(for: id)?.session === terminal {
+        // As a message, whatever it starts with: alone, a `!` would open the agent's shell.
+        let text = message.hasPrefix("!") ? "\\" + message : message
+        switch await typeMessage(text, into: id, state: { .atRest }) {
+        case .submitted, .queued: return
+        // It is in the agent's prompt, for the user to send.
+        case .leftInInput, .notTaken: return
+        case .notTyped: break
+        }
+      }
+    }
+    diagnostics.record(
+      .session, .notice, "session.firstMessageNotTyped", ["session": diagnostics.pseudonym(id)])
+    messageNotTyped?(id, message)
+  }
+
+  /// Whether a session's agent shows its prompt with nothing typed in it, and no panel over it.
+  private func showsEmptyPrompt(of id: SessionID) async -> Bool {
+    guard let screens = await screens(of: id),
+      !AgentPanelRecognition.showsPanel(screen: screens.shown)
+    else { return false }
+    if let input = PromptInputRecognition.input(screen: screens.undimmed) {
+      return !PromptInputRecognition.holdsText(input)
+    }
+    return PromptInputRecognition.unframedPromptHoldsText(undimmedScreen: screens.undimmed)
+      == false
   }
 
   /// Types a message into a session's agent as its composer would, and submits it (#352): a

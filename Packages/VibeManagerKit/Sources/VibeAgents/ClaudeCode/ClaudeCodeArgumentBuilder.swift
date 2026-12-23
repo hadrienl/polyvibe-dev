@@ -62,7 +62,7 @@ public struct ClaudeCodeArgumentBuilder: CommandLineAgentArgumentBuilder {
     }
 
     switch promptDelivery {
-    case .none, .typedOnceReady:
+    case .none, .typedOnceReady, .typedMessageOnceReady:
       break
     case .argument:
       // Without `--`, a prompt starting with a dash is read as an option and the CLI refuses

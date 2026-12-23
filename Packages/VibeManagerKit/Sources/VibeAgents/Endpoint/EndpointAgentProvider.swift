@@ -476,6 +476,18 @@ extension EndpointAgentProvider: AgentToolServing {
   }
 }
 
+extension EndpointAgentProvider: AgentLaunchFitting {
+  public func fittingLaunch(_ plan: AgentLaunchPlan, filesIn directory: URL) throws
+    -> AgentLaunchPlan
+  {
+    switch harness {
+    case .claudeCode(let provider): return try provider.fittingLaunch(plan, filesIn: directory)
+    case .codex(let provider): return try provider.fittingLaunch(plan, filesIn: directory)
+    case .antigravity: return plan
+    }
+  }
+}
+
 extension EndpointAgentProvider: AgentInstructing {
   public func instructing(_ instructions: String, to plan: AgentLaunchPlan) -> AgentLaunchPlan {
     switch harness {
@@ -562,8 +574,15 @@ public struct CodexEndpointAgentProvider: AgentProvider, AgentHookTrusting {
 }
 
 extension CodexEndpointAgentProvider: AgentLaunchPreparing, AgentLaunchObserverProviding,
-  AgentActivityReporting, AgentToolServing, AgentInstructing, AgentConversationReporting
+  AgentActivityReporting, AgentToolServing, AgentInstructing, AgentLaunchFitting,
+  AgentConversationReporting
 {
+  public func fittingLaunch(_ plan: AgentLaunchPlan, filesIn directory: URL) throws
+    -> AgentLaunchPlan
+  {
+    try base.fittingLaunch(plan, filesIn: directory)
+  }
+
   public func instructing(_ instructions: String, to plan: AgentLaunchPlan) -> AgentLaunchPlan {
     base.instructing(instructions, to: plan)
   }

@@ -58,7 +58,7 @@ public struct CodexArgumentBuilder: CommandLineAgentArgumentBuilder {
     // already, and its `--add-dir` would make the folder writable (verified on 0.171, #583).
 
     switch promptDelivery {
-    case .none, .typedOnceReady:
+    case .none, .typedOnceReady, .typedMessageOnceReady:
       break
     case .argument:
       positionals.append(request.initialPrompt ?? "")

@@ -803,7 +803,7 @@ extension AppModel {
     let mission = try Self.string("mission", in: arguments)
     let start = arguments["start"]?.boolValue ?? true
     var isDirectory: ObjCBool = false
-    guard folder.hasPrefix("/"),
+    guard LocalPath.isAbsolute(folder),
       FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
       isDirectory.boolValue
     else { throw CoordinationRefusal.folderMissing(folder) }

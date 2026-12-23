@@ -43,6 +43,8 @@ extension CodexAgentProvider: AgentToolServing {
 }
 
 public enum CodexToolOptions {
+  static let instructionsKey = "developer_instructions="
+
   public static func options(for servers: [AgentToolServer]) -> [String] {
     servers.flatMap { server in
       [
@@ -103,7 +105,7 @@ extension CodexAgentProvider: AgentInstructing {
     let own = configuration.flatMap(CodexToolOptions.developerInstructions(in:))
     let merged = own.map { $0 + "\n\n" + instructions } ?? instructions
     return plan.adding(options: [
-      "-c", "developer_instructions=\(CodexToolOptions.tomlString(merged))",
+      "-c", CodexToolOptions.instructionsKey + CodexToolOptions.tomlString(merged),
     ])
   }
 }
@@ -112,6 +114,8 @@ extension CodexToolOptions {
   /// The top-level `developer_instructions` of a Codex configuration: a basic, literal or
   /// multi-line string, before any table. `nil` when there is none, or it is not read.
   static func developerInstructions(in configuration: String) -> String? {
+    // A file saved on Windows ends its lines with two characters Swift reads as one.
+    let configuration = configuration.replacingOccurrences(of: "\r\n", with: "\n")
     var rest = Substring(configuration)
     while !rest.isEmpty {
       let line = rest.prefix { $0 != "\n" }

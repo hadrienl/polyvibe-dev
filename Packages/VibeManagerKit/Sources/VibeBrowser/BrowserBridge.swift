@@ -1,6 +1,14 @@
-import Darwin
 import Foundation
+import VibeProcess
 import VibeTerminal
+
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#elseif os(Windows)
+  import WinSDK
+#endif
 
 /// The program an agent starts as its `vibe-browser` tool server, and the `vibe` command: the
 /// application's own binary, given `--browser-bridge` or `--browser-cli` (#69).
@@ -34,19 +42,27 @@ public enum BrowserBridge {
       guard arguments.count >= 3, let server = server(in: Array(arguments.dropFirst(3))) else {
         exit(64)
       }
-      signal(SIGPIPE, SIG_IGN)
-      BridgeProcess(socketPath: arguments[2], server: server, verifier: CodeSigningPeerVerifier())
-        .run()
+      ignoreClosedPipes()
+      BridgeProcess(
+        socketPath: arguments[2], server: server, verifier: TerminalHost.defaultVerifier()
+      ).run()
       exit(0)
     case commandLineFlag:
-      signal(SIGPIPE, SIG_IGN)
+      ignoreClosedPipes()
       let status = BrowserCommandLine.run(
         Array(arguments.dropFirst(2)), environment: environment,
-        verifier: CodeSigningPeerVerifier())
+        verifier: TerminalHost.defaultVerifier())
       exit(status)
     default:
       return
     }
+  }
+
+  /// Windows has no such signal: a write to a closed pipe only fails.
+  private static func ignoreClosedPipes() {
+    #if !os(Windows)
+      signal(SIGPIPE, SIG_IGN)
+    #endif
   }
 
   /// The server the arguments after the socket name, the web view's when they name none; `nil` for
@@ -77,33 +93,30 @@ public enum BrowserBridge {
     to socketPath: String, server: AgentToolServerDefinition = .browser,
     verifier: any TerminalHostPeerVerifier
   ) -> (
-    descriptor: Int32, reader: LineReader
+    channel: ToolChannelConnection, reader: LineReader
   )? {
-    guard let descriptor = UnixSocket.connect(to: socketPath) else { return nil }
-    var noSignal: Int32 = 1
-    setsockopt(
-      descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
-    guard verifier.accepts(peerOf: descriptor),
-      writeAll(BrowserChannelHandshake.hello(server: server.name), to: descriptor)
+    guard let channel = ToolChannelConnection.connect(to: socketPath) else { return nil }
+    guard channel.isAccepted(by: verifier),
+      channel.write(BrowserChannelHandshake.hello(server: server.name))
     else {
-      close(descriptor)
+      channel.close()
       return nil
     }
-    let reader = LineReader(descriptor: descriptor)
+    let reader = LineReader(channel)
     guard let answer = reader.next(),
       let value = try? JSONDecoder().decode(JSONValue.self, from: answer)
     else {
-      close(descriptor)
+      channel.close()
       return nil
     }
     guard value["vibe"]?.stringValue == "welcome" else {
       if let reason = value["reason"]?.stringValue {
         FileHandle.standardError.write(Data(("vibe: " + reason + "\n").utf8))
       }
-      close(descriptor)
+      channel.close()
       return nil
     }
-    return (descriptor, reader)
+    return (channel, reader)
   }
 }
 
@@ -113,7 +126,7 @@ final class BridgeProcess: @unchecked Sendable {
   private let server: AgentToolServerDefinition
   private let verifier: any TerminalHostPeerVerifier
   private let lock = NSLock()
-  private var descriptor: Int32 = -1
+  private var channel: ToolChannelConnection?
   /// Requests sent to the application and not answered yet: answered here if it goes away.
   private var pending: [JSONValue] = []
 
@@ -126,39 +139,37 @@ final class BridgeProcess: @unchecked Sendable {
   }
 
   func run() {
-    let input = LineReader(descriptor: STDIN_FILENO)
+    let input = LineReader { StandardStreams.read(into: $0) }
     while let line = input.next() {
       guard !line.isEmpty else { continue }
       handle(line)
     }
-    lock.withLock {
-      if descriptor >= 0 { close(descriptor) }
-    }
+    lock.withLock { channel?.close() }
   }
 
   private func handle(_ line: Data) {
     let message = try? JSONDecoder().decode(JSONValue.self, from: line)
     let id = message?["id"]
     let method = message?["method"]?.stringValue
-    if connection() >= 0 {
+    if connect() {
       if let id, method != nil { lock.withLock { pending.append(id) } }
-      let sent = lock.withLock { descriptor >= 0 && writeAll(line + Data([0x0A]), to: descriptor) }
+      let sent = lock.withLock { channel?.write(line + Data([0x0A])) ?? false }
       if sent { return }
       disconnected()
     }
     answerAlone(id: id, method: method, parameters: message?["params"])
   }
 
-  /// The descriptor, connecting first if there is none.
-  private func connection() -> Int32 {
-    if let current = lock.withLock({ descriptor >= 0 ? descriptor : nil }) { return current }
+  /// Whether the application is reached, connecting first if it is not.
+  private func connect() -> Bool {
+    if lock.withLock({ channel != nil }) { return true }
     guard
       let (connected, reader) = BrowserBridge.connect(
         to: socketPath, server: server, verifier: verifier)
     else {
-      return -1
+      return false
     }
-    lock.withLock { descriptor = connected }
+    lock.withLock { channel = connected }
     Thread.detachNewThread { [self] in
       while let answer = reader.next() {
         if let value = try? JSONDecoder().decode(JSONValue.self, from: answer),
@@ -170,14 +181,14 @@ final class BridgeProcess: @unchecked Sendable {
       }
       disconnected()
     }
-    return connected
+    return true
   }
 
   /// The application went away: what it had not answered is answered here.
   private func disconnected() {
     let unanswered: [JSONValue] = lock.withLock {
-      if descriptor >= 0 { close(descriptor) }
-      descriptor = -1
+      channel?.close()
+      channel = nil
       defer { pending = [] }
       return pending
     }
@@ -215,9 +226,7 @@ final class BridgeProcess: @unchecked Sendable {
   private func emit(_ line: Data) {
     var data = line
     if data.last != 0x0A { data.append(0x0A) }
-    // Written with `write(2)`: `FileHandle` raises an exception on a closed pipe, and the agent
-    // going away is not a crash.
-    _ = lock.withLock { writeAll(data, to: STDOUT_FILENO) }
+    _ = lock.withLock { StandardStreams.write(data) }
   }
 }
 
@@ -284,18 +293,20 @@ public enum BrowserCommandLine {
         Data("vibe: run this in the terminal of a Polyvibe session.\n".utf8))
       return 3
     }
-    guard FileManager.default.fileExists(atPath: socketPath) else {
-      FileHandle.standardError.write(Data(("vibe: " + BrowserBridge.closedMessage + "\n").utf8))
-      return 2
-    }
-    guard let (descriptor, reader) = BrowserBridge.connect(to: socketPath, verifier: verifier)
+    #if !os(Windows)
+      guard FileManager.default.fileExists(atPath: socketPath) else {
+        FileHandle.standardError.write(Data(("vibe: " + BrowserBridge.closedMessage + "\n").utf8))
+        return 2
+      }
+    #endif
+    guard let (channel, reader) = BrowserBridge.connect(to: socketPath, verifier: verifier)
     else { return 3 }
-    defer { close(descriptor) }
+    defer { channel.close() }
     let request: JSONValue = [
       "jsonrpc": "2.0", "id": 1, "method": "tools/call",
       "params": ["name": .string(call.tool), "arguments": .object(call.arguments)],
     ]
-    guard writeAll(BrowserMCPServer.line(request), to: descriptor), let line = reader.next(),
+    guard channel.write(BrowserMCPServer.line(request)), let line = reader.next(),
       let answer = try? JSONDecoder().decode(JSONValue.self, from: line)
     else {
       FileHandle.standardError.write(Data("vibe: Polyvibe did not answer.\n".utf8))
