@@ -45,6 +45,22 @@
       #expect(speaker.count == 1)
     }
 
+    @Test("Read, stopped and read again at once, over and over: the process lives (#834)")
+    func readAgain() async throws {
+      // Windows' engine ended the process within forty rounds of this.
+      for _ in 0..<60 {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+          for text in ["1, 2, 3.", "The first paragraph.", "The second one."] {
+            group.addTask {
+              let wave = try await WindowsSpeechSynthesizer.synthesize(text, language: .english)
+              #expect(wave.duration > 0.3)
+            }
+          }
+          try await group.waitForAll()
+        }
+      }
+    }
+
     @Test("A language without a voice is refused, never read by another's")
     func noVoice() async throws {
       for language in SpeechLanguage.allCases {

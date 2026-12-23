@@ -2576,6 +2576,8 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
 - **The voice of Windows** is `Windows.Media.SpeechSynthesis`, called through its C++ ABI. A
   language with no installed voice is refused with what to check, never read by another
   language's voice.
+  One synthesis is made at a time (#834): two at once in a process, as when a reading is stopped and
+  another started, make Windows' engine end the whole process (`MSTTSEngine_OneCore`, 0xC0000409).
 - **The voice of Linux** is Piper 1.9.2, under GPL-3.0 as is espeak-ng, its phonetics: neither can be
   linked into Polyvibe, nor is either in the repository or the packages. `PiperSpeechSynthesizer`
   runs it as a program of its own, the text on its input and the sound on its output, neither written

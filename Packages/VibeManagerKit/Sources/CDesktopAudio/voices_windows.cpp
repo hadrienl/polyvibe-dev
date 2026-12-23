@@ -102,6 +102,19 @@ HRESULT wait_for(IUnknown *operation) {
   return E_FAIL;
 }
 
+// One synthesis at a time in the process (#834). Windows' engine registers its telemetry as it starts
+// to speak (`MSTTSEngine_OneCore!CTTSEngine::LocalSpeak`), and ends the whole process, 0xC0000409,
+// when another synthesis has it registered: a reading stopped goes on being made while the next
+// one starts.
+SRWLOCK speaking = SRWLOCK_INIT;
+
+struct Turn {
+  Turn() { AcquireSRWLockExclusive(&speaking); }
+  Turn(const Turn &) = delete;
+  ~Turn() { ReleaseSRWLockExclusive(&speaking); }
+};
+
+// The synthesizer is let go of before it returns, thus within the caller's turn.
 HRESULT synthesize(
     const std::wstring &text, IVoiceInformation *voice, uint8_t **bytes, size_t *count) {
   const Text name(RuntimeClass_Windows_Media_SpeechSynthesis_SpeechSynthesizer);
@@ -160,6 +173,7 @@ extern "C" polyvibe_audio_status polyvibe_speech_synthesize(
   const Apartment apartment;
   const ComPtr<IVoiceInformation> voice = voice_for(wide(language));
   if (!voice) return POLYVIBE_AUDIO_NO_VOICE;
+  const Turn turn;
   return SUCCEEDED(synthesize(wide(text), voice.Get(), bytes, count)) ? POLYVIBE_AUDIO_READY
                                                                       : POLYVIBE_AUDIO_FAILED;
 }
