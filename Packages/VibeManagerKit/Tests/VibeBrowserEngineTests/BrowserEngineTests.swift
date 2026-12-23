@@ -375,7 +375,7 @@ struct BrowserEngineSupportTests {
     func values() throws {
       let value = try BrowserScriptFailure.value(ofJSON: #"[1, 0, true, null, "a", {"n": 2.5}]"#)
       let json = JSONValue(any: value)
-      #expect(json == [1, 0, true, .null, "a", ["n": 2.5]])
+      #expect(json == [1, 0, true, .null, "a", ["n": .number(2.5)]])
       #expect(JSONValue(any: nil) == .null)
     }
   #endif
