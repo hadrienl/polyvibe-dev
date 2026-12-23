@@ -46,10 +46,10 @@ print(round(x) + int(sys.argv[3]), round(y))' "$POLYVIBE_TERMINALS_REPORT" "$1" 
 
 # The real pointer and keys of the steps that wait for them (#820).
 use_tabs() {
-  local window from to
+  local from to
   case "$1" in moved | movedBack | renaming | named) ;; *) return 0 ;; esac
-  # By its title: a tab's tooltip is a window of the application too.
-  window=$(xdotool search --onlyvisible --name '^Polyvibe$' | tail -1)
+  # Found once, before the pointer is over anything: a tab's tooltip is a window with the same title.
+  [[ -n "$window" ]] || window=$(xdotool search --onlyvisible --name '^Polyvibe$' | tail -1)
   case "$1" in
     moved | movedBack)
       read -r -a from < <(tab 0)
@@ -80,6 +80,7 @@ run() {
   rm -f "$POLYVIBE_TERMINALS_REPORT"
   POLYVIBE_TERMINALS_PHASE=$phase "$executable" >"$output/app-$phase.log" 2>&1 &
   app=$!
+  window=
   local step matched
   for step in "$@"; do
     matched=0
