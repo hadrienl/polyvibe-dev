@@ -29,6 +29,16 @@ static void paste(GtkWidget *view) {
   while (previous == pastes) g_main_context_iteration(NULL, TRUE);
 }
 
+static GtkWidget *label_in(GtkWidget *widget) {
+  if (GTK_IS_LABEL(widget)) return widget;
+  for (GtkWidget *child = gtk_widget_get_first_child(widget); child;
+       child = gtk_widget_get_next_sibling(child)) {
+    GtkWidget *label = label_in(child);
+    if (label) return label;
+  }
+  return NULL;
+}
+
 int main(void) {
   gtk_init();
   GtkWidget *view = gtk_text_view_new();
@@ -42,6 +52,12 @@ int main(void) {
   g_assert_true(gtk_widget_has_css_class(view, "polyvibe-composer"));
   g_assert_true(polyvibe_composer_shows_placeholder(view));
   g_assert_false(gtk_text_view_get_editable(GTK_TEXT_VIEW(view)));
+  // On one line, not one word under the other: the text view gives it its minimum width.
+  GtkWidget *words = label_in(view);
+  g_assert_nonnull(words);
+  int least = 0;
+  gtk_widget_measure(words, GTK_ORIENTATION_HORIZONTAL, -1, &least, NULL, NULL, NULL);
+  g_assert_cmpint(least, >=, 100);
   polyvibe_composer_state(view, "Write to the agent…", 1);
   g_assert_true(gtk_text_view_get_editable(GTK_TEXT_VIEW(view)));
   gtk_text_buffer_set_text(buffer, "a", -1);

@@ -76,6 +76,10 @@ void polyvibe_composer_state(void *widget, const char *placeholder, int editable
   ComposerState *state = state_of(view);
   state->wanted = placeholder && *placeholder;
   gtk_label_set_text(GTK_LABEL(state->label), placeholder ? placeholder : "");
+  // A text view gives what lies over it its minimum width, a word's when it wraps: the words are
+  // on one line when short, and on lines of 36 characters otherwise.
+  glong length = placeholder ? g_utf8_strlen(placeholder, -1) : 0;
+  gtk_label_set_width_chars(GTK_LABEL(state->label), (int)MIN(length, 36));
   gtk_text_view_set_editable(view, editable);
   gtk_text_view_set_cursor_visible(view, editable);
   if (editable) {
