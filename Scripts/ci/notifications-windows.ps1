@@ -157,7 +157,8 @@ function Set-Quiet([bool] $On) {
   Start-Sleep -Seconds 1
   return [PolyvibeNotifications.Shell]::IsQuiet() -eq $On
 }
-# Whether a banner is on the screen: one gray around its buttons, over the white of the others.
+# Whether a banner is on the screen: one gray around its buttons, light or dark as the shell is, over
+# the white of the others or the black of a console.
 function Test-Banner {
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bitmap = New-Object System.Drawing.Bitmap 364, 238
@@ -167,7 +168,8 @@ function Test-Banner {
     # Under the text, then beside the buttons.
     $points = @(@(20, 104), @(150, 104), @(340, 104), @(10, 140), @(354, 140))
     $shades = @($points | ForEach-Object { $bitmap.GetPixel($_[0], $_[1]).GetBrightness() * 255 } | Sort-Object)
-    return $shades[-1] -lt 250 -and $shades[0] -gt 200 -and ($shades[-1] - $shades[0]) -lt 6
+    $isGray = ($shades[0] -gt 200 -and $shades[-1] -lt 250) -or ($shades[0] -gt 20 -and $shades[-1] -lt 60)
+    return $isGray -and ($shades[-1] - $shades[0]) -lt 6
   } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
 # Waits for a banner; it stays five seconds.
@@ -201,6 +203,8 @@ try {
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   $env:VIBE_MOCK_BEHAVIOUR = '--hold'
   $env:POLYVIBE_CREATION_REPORT = $reportPath
+  # Another proof, stopped by force, leaves its own copy registered: this one's is the new one.
+  $earlier = @(Get-ChildItem $registered -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
   $process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
   # Read before it ends: without the handle its exit code is lost.
   $null = $process.Handle
@@ -208,7 +212,7 @@ try {
   Start-Sleep -Seconds 2
   [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
   $null = Expect 'Polyvibe is in front' { param($r) $r.active }
-  $key = Get-ChildItem $registered | Where-Object { $_.PSChildName -like 'com.hadrienl.VibeManager*' } | Select-Object -First 1
+  $key = Get-ChildItem $registered | Where-Object { $_.PSChildName -like 'com.hadrienl.VibeManager.Isolated*' -and $_.PSChildName -notin $earlier } | Select-Object -First 1
   if (-not $key) { Stop-Proof 'the application is not registered for notifications' }
   $identifier = $key.PSChildName
   $activator = $key.GetValue('CustomActivator')
