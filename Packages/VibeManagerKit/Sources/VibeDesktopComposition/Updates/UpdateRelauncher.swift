@@ -6,14 +6,17 @@ import VibeApplication
 @MainActor
 public protocol RelaunchingUpdater: SoftwareUpdating {
   /// A version is ready to relaunch the application: what comes first is `UpdateRelauncher`'s.
-  var relaunchGate: ((UpdateCandidate) -> Void)? { get set }
-  /// The user agreed, and the application is about to quit for it. `false` when it cannot be, which
-  /// the updater has said.
+  /// `isConfirmed`: the user has just asked for it. A download that ends asks nothing of itself, and
+  /// may come long after.
+  var relaunchGate: ((UpdateCandidate, _ isConfirmed: Bool) -> Void)? { get set }
+  /// The user agreed, and the application is about to quit for it, which can still be cancelled:
+  /// nothing is replaced yet. `false` when it cannot be, which the updater has said.
   func prepareInstallation() async -> Bool
   /// Put off: installed as the application quits.
   func setReadyUpdateAside()
-  /// The last thing before the process ends: installs what is ready, and opens it if asked.
-  func applicationWillExit(relaunching: Bool)
+  /// The last thing before the process ends: installs what is ready if `installing`, and opens
+  /// Polyvibe again if asked.
+  func applicationWillExit(installing: Bool, relaunching: Bool)
 }
 
 /// What comes between a version ready to install and the application quitting for it, as the Mac's
@@ -55,19 +58,28 @@ public final class UpdateRelauncher {
   /// Whether to leave the agents running, answered for the quit that follows, which asks no more.
   private var decision: Bool?
   private var relaunches = false
+  /// What was ready as the quit began, and asked about: a version ready since was not.
+  private var settled: UpdateCandidate?
 
   public init(updater: any RelaunchingUpdater, surroundings: Surroundings) {
     self.updater = updater
     self.surroundings = surroundings
-    updater.relaunchGate = { [weak self] candidate in
-      Task { await self?.relaunch(for: candidate) }
+    updater.relaunchGate = { [weak self] candidate, isConfirmed in
+      Task { await self?.relaunch(for: candidate, isConfirmed: isConfirmed) }
     }
   }
 
-  /// The version installed as the application quits, if any.
+  /// The version ready to install, if any.
   public var ready: UpdateCandidate? { updater.readyToInstall }
 
-  func relaunch(for candidate: UpdateCandidate) async {
+  /// The application begins to quit: the version it will install, which the agents left running must
+  /// be able to go on with.
+  public func quitBegins() -> UpdateCandidate? {
+    settled = updater.readyToInstall
+    return settled
+  }
+
+  func relaunch(for candidate: UpdateCandidate, isConfirmed: Bool = true) async {
     guard !isDeciding else { return }
     isDeciding = true
     defer { isDeciding = false }
@@ -77,6 +89,13 @@ public final class UpdateRelauncher {
         // Looked at again without a word: nothing was said yet.
         try? await Task.sleep(for: surroundings.pause)
       case .proceed(let keeps):
+        if !isConfirmed {
+          let question = UpdateWording.confirming(candidate.version)
+          if await surroundings.ask(question) == question.cancelAnswer {
+            surroundings.record("later")
+            return updater.setReadyUpdateAside()
+          }
+        }
         return await install(candidate, keepingAgentsRunning: keeps)
       case .ask(let question):
         let asked = UpdateWording.relaunching(
@@ -114,9 +133,11 @@ public final class UpdateRelauncher {
   public func quitCancelled() {
     decision = nil
     relaunches = false
+    settled = nil
   }
 
   public func applicationWillExit() {
-    updater.applicationWillExit(relaunching: relaunches)
+    updater.applicationWillExit(
+      installing: settled != nil && settled == updater.readyToInstall, relaunching: relaunches)
   }
 }

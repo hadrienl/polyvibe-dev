@@ -23,8 +23,7 @@
           Self.wide(configuration.build) { build in
             polyvibe_sparkle_start(
               library, configuration.feed.absoluteString, configuration.publicKey, version, build,
-              configuration.registryPath, configuration.language,
-              configuration.checksAutomatically ? 1 : 0, Int32(configuration.interval)
+              configuration.registryPath, configuration.language
             ) { event, path in
               WinSparkleLibrary.received(event, path)
             } != 0
@@ -45,16 +44,23 @@
 
     func setFeed(_ feed: URL) { polyvibe_sparkle_set_feed(feed.absoluteString) }
 
-    func setChecks(automatically: Bool, interval: Int) {
-      polyvibe_sparkle_set_checks(automatically ? 1 : 0, Int32(interval))
-    }
-
     var lastCheck: Date? {
       let seconds = polyvibe_sparkle_last_check()
       return seconds > 0 ? Date(timeIntervalSince1970: TimeInterval(seconds)) : nil
     }
 
     func check() { polyvibe_sparkle_check() }
+    func checkQuietly() { polyvibe_sparkle_check_quietly() }
+
+    var program: String { Self.path(Bundle.main.executableURL?.path ?? "") }
+    /// Its uninstaller is beside it.
+    var isInstalled: Bool {
+      guard let folder = Bundle.main.executableURL?.deletingLastPathComponent() else {
+        return false
+      }
+      return FileManager.default.fileExists(
+        atPath: folder.appendingPathComponent("unins000.exe").path)
+    }
 
     func installer(at path: String) -> WinSparkleInstaller? {
       guard let product = Self.text("ProductVersion", of: path),
@@ -64,8 +70,8 @@
     }
 
     func run(installer path: String, arguments: [String]) -> Bool {
-      // The arguments are Polyvibe's own words, without a space or a quote.
-      let line = (["\"\(path)\""] + arguments).joined(separator: " ")
+      // No path has a quote, nor does any of Polyvibe's own words, and none ends by a backslash.
+      let line = ([path] + arguments).map { "\"\($0)\"" }.joined(separator: " ")
       return Self.wide(path) { path in
         Self.wide(line) { polyvibe_program_run(path, $0) != 0 }
       }

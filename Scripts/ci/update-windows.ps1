@@ -41,9 +41,14 @@ try {
   $file.Write([Text.Encoding]::ASCII.GetBytes('altered'), 0, 7)
 } finally { $file.Dispose() }
 $address = "http://127.0.0.1:$Port"
-function Set-Feed([string[]] $Arguments) {
-  & $python (Join-Path $PSScriptRoot 'update-feed.py') $served @Arguments
-  if ($LASTEXITCODE -ne 0) { throw 'The feed was not written' }
+# The feed served from now on: the address of its archive, then its item, or nothing.
+function Set-Feed([string] $Archives, [string] $Of) {
+  Push-Location $served
+  try {
+    $text = if ($Of) { Get-Content -Raw $Of } else { '' }
+    $text | & $python (Join-Path $PSScriptRoot 'update-feed.py') $Archives
+    if ($LASTEXITCODE -ne 0) { throw 'The feed was not written' }
+  } finally { Pop-Location }
 }
 Set-Feed $address
 $server = Start-Process $python -PassThru -NoNewWindow -RedirectStandardOutput "$Output\server.out.log" -RedirectStandardError "$Output\server.log" `
@@ -135,7 +140,7 @@ try {
   if ($hosts.Count -ne 1) { Stop-Proof "one terminal host, and not $($hosts.Count)" }
 
   # 1.
-  Set-Feed "$address/altered", $Item
+  Set-Feed "$address/altered" $Item
   Ask 'check'
   Wait-Sparkle 'WinSparkle offers the next version' $NextVersion 'Install update'
   Wait-Sparkle 'an installer changed after its signature is refused' 'improperly signed' 'Cancel' 120
@@ -145,7 +150,7 @@ try {
   'OK: the program is as it was'
 
   # 2.
-  Set-Feed "$address/good", $Item
+  Set-Feed "$address/good" $Item
   Ask 'check'
   Wait-Sparkle 'WinSparkle offers it again' $NextVersion 'Install update'
   Wait-Sparkle 'the signed installer is ready' 'Ready to install' 'Install update' 120

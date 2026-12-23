@@ -55,7 +55,7 @@ public struct UpdateFeed: Decodable, Sendable {
     /// What the release says of itself, in Markdown.
     public var notes: String?
 
-    /// What is signed: not the archive alone, but everything said of it. An old archive, whose own
+    /// What is signed: not the archive alone, but what decides of it. An old archive, whose own
     /// signature stays good forever, cannot be offered again under a higher number, nor a version
     /// that could not take the agents back claim that it can. `Scripts/sign-desktop-update.py`
     /// writes the same lines.
@@ -89,10 +89,15 @@ public struct UpdateFeed: Decodable, Sendable {
   public var items: [Item]
 
   /// The version to offer a copy at `current`: the highest of its channel above it.
+  /// `1.2.0-rc.1`: a version of the unstable channel alone.
+  static func isCandidate(_ version: String) -> Bool { version.contains("-") }
+
   public func candidate(above current: UpdateBuild, unstable: Bool) -> Item? {
     var best: (item: Item, build: UpdateBuild)?
     for item in items {
-      let isOffered = item.channel == nil || (unstable && item.channel == "unstable")
+      // The version is signed, the channel is not: a candidate said to be final stays one.
+      let isFinal = item.channel == nil && !UpdateFeed.isCandidate(item.version)
+      let isOffered = isFinal || (unstable && [nil, "unstable"].contains(item.channel))
       guard isOffered, let build = UpdateBuild(item.build), build > (best?.build ?? current)
       else { continue }
       best = (item, build)

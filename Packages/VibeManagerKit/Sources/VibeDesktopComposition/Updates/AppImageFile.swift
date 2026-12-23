@@ -14,6 +14,22 @@ struct AppImageFile: Sendable {
   private static let prefix = ".polyvibe-update-"
 
   let path: String
+  /// The very file it was when this application opened: another one put there since, by the user, is
+  /// theirs.
+  private let device: UInt64
+  private let number: UInt64
+
+  /// `$APPIMAGE`, when it is this application's: started from the terminal of another one's AppImage,
+  /// the `tar.gz` has the other's in its environment.
+  static func own(in environment: [String: String], executable: String?) -> String? {
+    guard let image = environment["APPIMAGE"], let executable,
+      let mount = environment["APPDIR"], mount.hasPrefix("/")
+    else { return nil }
+    func resolved(_ path: String) -> String {
+      URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+    return resolved(executable).hasPrefix(resolved(mount) + "/") ? image : nil
+  }
 
   /// `nil` where there is no AppImage, or none that this user can replace: in `/opt`, on a disk
   /// mounted to be read.
@@ -25,8 +41,13 @@ struct AppImageFile: Sendable {
       defer { free(real) }
       let resolved = String(cString: real)
       let folder = (resolved as NSString).deletingLastPathComponent
-      guard access(resolved, W_OK) == 0, access(folder, W_OK | X_OK) == 0 else { return nil }
+      var status = stat()
+      guard access(resolved, W_OK) == 0, access(folder, W_OK | X_OK) == 0,
+        stat(resolved, &status) == 0
+      else { return nil }
       self.path = resolved
+      device = UInt64(truncatingIfNeeded: status.st_dev)
+      number = UInt64(truncatingIfNeeded: status.st_ino)
     #endif
   }
 
@@ -55,10 +76,24 @@ struct AppImageFile: Sendable {
     }
   }
 
+  /// Whether it can be replaced still, by this application.
+  var isReplaceable: Bool {
+    #if os(Windows)
+      return false
+    #else
+      var status = stat()
+      return stat(path, &status) == 0
+        && device == UInt64(truncatingIfNeeded: status.st_dev)
+        && number == UInt64(truncatingIfNeeded: status.st_ino)
+        && access(folder.path, W_OK | X_OK) == 0
+    #endif
+  }
+
   /// Puts `file` in the AppImage's place, at once: whoever opens it finds the old one or the new one,
   /// whole.
   func replace(with file: URL) throws {
     #if !os(Windows)
+      guard isReplaceable else { throw CocoaError(.fileWriteUnknown) }
       var status = stat()
       // Executable by whoever could run the one it replaces, and at least by the user.
       let mode = stat(path, &status) == 0 ? status.st_mode & 0o755 : 0o755

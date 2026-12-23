@@ -18,13 +18,13 @@ static struct {
   void (*set_registry_path)(const char *);
   void (*set_lang)(const char *);
   void (*set_automatic_check_for_updates)(int);
-  void (*set_update_check_interval)(int);
   time_t (*get_last_check_time)(void);
   void (*set_error_callback)(void (*)(void));
   void (*set_update_dismissed_callback)(void (*)(void));
   void (*set_did_not_find_update_callback)(void (*)(void));
   void (*set_user_run_installer_callback)(int (*)(const wchar_t *));
   void (*check_update_with_ui)(void);
+  void (*check_update_without_ui)(void);
 } sparkle;
 
 static PolyvibeSparkleHandler sparkle_handler;
@@ -58,7 +58,6 @@ static int sparkle_load(const wchar_t *library) {
       {"win_sparkle_set_lang", (void **)&sparkle.set_lang},
       {"win_sparkle_set_automatic_check_for_updates",
        (void **)&sparkle.set_automatic_check_for_updates},
-      {"win_sparkle_set_update_check_interval", (void **)&sparkle.set_update_check_interval},
       {"win_sparkle_get_last_check_time", (void **)&sparkle.get_last_check_time},
       {"win_sparkle_set_error_callback", (void **)&sparkle.set_error_callback},
       {"win_sparkle_set_update_dismissed_callback",
@@ -68,6 +67,7 @@ static int sparkle_load(const wchar_t *library) {
       {"win_sparkle_set_user_run_installer_callback",
        (void **)&sparkle.set_user_run_installer_callback},
       {"win_sparkle_check_update_with_ui", (void **)&sparkle.check_update_with_ui},
+      {"win_sparkle_check_update_without_ui", (void **)&sparkle.check_update_without_ui},
   };
   for (size_t index = 0; index < sizeof functions / sizeof *functions; index++) {
     *functions[index].function = (void *)GetProcAddress(module, functions[index].name);
@@ -78,8 +78,8 @@ static int sparkle_load(const wchar_t *library) {
 
 int polyvibe_sparkle_start(const uint16_t *library, const char *feed, const char *public_key,
                            const uint16_t *version, const uint16_t *build,
-                           const char *registry_path, const char *language, int checks,
-                           int interval, PolyvibeSparkleHandler handler) {
+                           const char *registry_path, const char *language,
+                           PolyvibeSparkleHandler handler) {
   if (sparkle_started || !handler || !sparkle_load((const wchar_t *)library)) return 0;
   // Refused, there is no going on: without a key WinSparkle would take an update nobody signed.
   if (!sparkle.set_eddsa_public_key(public_key)) return 0;
@@ -89,9 +89,8 @@ int polyvibe_sparkle_start(const uint16_t *library, const char *feed, const char
   sparkle.set_registry_path(registry_path);
   sparkle.set_lang(language);
   sparkle.set_appcast_url(feed);
-  // Said before it starts, or it would ask for itself at the second launch.
-  sparkle.set_automatic_check_for_updates(checks);
-  sparkle.set_update_check_interval(interval);
+  // Polyvibe says when to look. Said before it starts, or it would ask the user for itself.
+  sparkle.set_automatic_check_for_updates(0);
   sparkle.set_error_callback(sparkle_failed);
   sparkle.set_update_dismissed_callback(sparkle_ended);
   sparkle.set_did_not_find_update_callback(sparkle_ended);
@@ -105,18 +104,16 @@ void polyvibe_sparkle_set_feed(const char *feed) {
   if (sparkle_started) sparkle.set_appcast_url(feed);
 }
 
-void polyvibe_sparkle_set_checks(int automatically, int interval) {
-  if (!sparkle_started) return;
-  sparkle.set_automatic_check_for_updates(automatically);
-  sparkle.set_update_check_interval(interval);
-}
-
 int64_t polyvibe_sparkle_last_check(void) {
   return sparkle_started ? (int64_t)sparkle.get_last_check_time() : -1;
 }
 
 void polyvibe_sparkle_check(void) {
   if (sparkle_started) sparkle.check_update_with_ui();
+}
+
+void polyvibe_sparkle_check_quietly(void) {
+  if (sparkle_started) sparkle.check_update_without_ui();
 }
 
 int polyvibe_program_text(const uint16_t *path, const uint16_t *name, uint16_t *text,

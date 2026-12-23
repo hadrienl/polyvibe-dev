@@ -73,6 +73,22 @@ enum UpdateWording {
     }
   }
 
+  /// A download that ended while the user did something else, and no agent to ask about.
+  static func confirming(_ version: String) -> WindowQuestion {
+    WindowQuestion(
+      id: "update-ready",
+      title: String(
+        localized: "Install Polyvibe \(version) and relaunch?", bundle: .module,
+        comment: "The version about to be installed."),
+      message: "",
+      answers: [
+        String(localized: "Install and Relaunch", bundle: .module),
+        String(localized: "Later", bundle: .module),
+      ],
+      // It comes up while the user types: Return must not close the window.
+      defaultAnswer: 1, cancelAnswer: 1)
+  }
+
   /// Quitting with a version put off that cannot take the running agents back.
   static func quitting(installing version: String) -> WindowQuestion {
     WindowQuestion(

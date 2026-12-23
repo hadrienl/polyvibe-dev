@@ -39,9 +39,11 @@ mkdir -p "$served/good" "$served/altered" "$work/items"
 POLYVIBE_UPDATE_PUBLIC_KEY=$(cat "$work/key/public-key.txt")
 export POLYVIBE_UPDATE_PUBLIC_KEY POLYVIBE_UPDATE_FEED="$address/appcast-linux.json"
 make_image() {
-  cp -R "$package" "$work/package-$1"
-  "$repository/Scripts/linux/properties.sh" "$work/package-$1" "$1" "$2"
-  "$repository/Scripts/linux/appimage.sh" "$work/package-$1" "$3" >"$output/appimage-$1.log" 2>&1
+  local version=$1 build=$2 file=$3
+  cp -R "$package" "$work/package-$version"
+  "$repository/Scripts/linux/properties.sh" "$work/package-$version" "$version" "$build"
+  "$repository/Scripts/linux/appimage.sh" "$work/package-$version" "$file" \
+    >"$output/appimage-$version.log" 2>&1
 }
 make_image 0.9.0 1 "$work/previous.AppImage" &
 first=$!
@@ -58,7 +60,11 @@ forged=$(sign other-key)
 # The same length, a few bytes changed in its middle.
 cp "$served/good/Polyvibe-linux-x86_64.AppImage" "$served/altered/"
 printf 'altered' | dd of="$served/altered/Polyvibe-linux-x86_64.AppImage" bs=1 seek=5000000 conv=notrunc status=none
-feed() { /usr/bin/python3 "$repository/Scripts/ci/update-feed.py" "$served" "$@"; }
+# The feed served from now on: the address of its archive, then its item, or nothing.
+feed() {
+  local archives=$1 item=${2:-/dev/null}
+  (cd "$served" && /usr/bin/python3 "$repository/Scripts/ci/update-feed.py" "$archives" <"$item")
+}
 feed "$address"
 /usr/bin/python3 -m http.server "$port" --bind 127.0.0.1 --directory "$served" >"$output/server.log" 2>&1 &
 pids+=($!)

@@ -11,12 +11,10 @@ public struct WinSparkleConfiguration: Equatable, Sendable {
   public var registryPath: String
   /// A language of its own names, `fr`, `pt-BR`; English for one it does not have, Hindi alone.
   public var language: String
-  public var checksAutomatically: Bool
-  public var interval: Int
 
   public init(
     feed: URL, publicKey: String, version: String, build: String, registryPath: String,
-    language: String, checksAutomatically: Bool, interval: Int
+    language: String
   ) {
     self.feed = feed
     self.publicKey = publicKey
@@ -24,8 +22,6 @@ public struct WinSparkleConfiguration: Equatable, Sendable {
     self.build = build
     self.registryPath = registryPath
     self.language = language
-    self.checksAutomatically = checksAutomatically
-    self.interval = interval
   }
 }
 
@@ -69,9 +65,15 @@ public protocol WinSparkleEngine: AnyObject {
     _ configuration: WinSparkleConfiguration, events: @escaping @Sendable (WinSparkleEvent) -> Void
   ) -> Bool
   func setFeed(_ feed: URL)
-  func setChecks(automatically: Bool, interval: Int)
   var lastCheck: Date? { get }
+  /// Looks now, in a window that says what it found.
   func check()
+  /// Looks now, and shows something only if there is a version to offer.
+  func checkQuietly()
+  /// This program, and whether the installer put it there: the portable archive runs from a folder
+  /// that the installer leaves as it is.
+  var program: String { get }
+  var isInstalled: Bool { get }
   func installer(at path: String) -> WinSparkleInstaller?
   /// Starts the installer, which goes on once this process has ended.
   func run(installer path: String, arguments: [String]) -> Bool
@@ -86,7 +88,7 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
   /// WinSparkle downloads nothing unasked.
   public let reach = UpdateReach.asked
   public var onChange: (() -> Void)?
-  public var relaunchGate: ((UpdateCandidate) -> Void)?
+  public var relaunchGate: ((UpdateCandidate, Bool) -> Void)?
   /// WinSparkle shows what it finds: nothing waits.
   public let waitingVersion: String? = nil
 
@@ -97,6 +99,7 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
   private let language: String
   private let ask: @MainActor (WindowQuestion) async -> Int
   private let failed: @MainActor (DiagnosticToken) -> Void
+  private let schedule = UpdateSchedule()
   private var ready: (candidate: UpdateCandidate, path: String)?
 
   public init(
@@ -118,25 +121,32 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
         && package?.feed != nil)
   }
 
-  /// Starts WinSparkle, which then looks by itself, once the window is there.
+  /// Starts WinSparkle, once the window is there. It then looks when Polyvibe tells it to: its own
+  /// timer ends at the first check without a network, and does not read a setting changed.
   public func start() {
     guard availability == .available, let package, let key = package.publicKey, let feed
     else { return }
-    let settings = store.settings
     let started = engine.start(
       WinSparkleConfiguration(
         feed: feed, publicKey: key, version: package.version, build: package.build.description,
-        registryPath: registryPath, language: language,
-        checksAutomatically: settings.automaticallyChecks,
-        interval: Int(settings.interval.seconds))
+        registryPath: registryPath, language: language)
     ) { [weak self] event in
       Task { @MainActor in self?.received(event) }
     }
-    if !started {
+    if started {
+      schedule.start { [weak self] in self?.checkIfDue() }
+    } else {
       availability = .unavailable(.failed)
       failed("start")
     }
     onChange?()
+  }
+
+  func checkIfDue() {
+    // One already downloaded waits for the application to quit: it is not offered again.
+    guard canCheck, ready == nil, schedule.isDue(settings, lastCheck: lastCheck) else { return }
+    schedule.tried()
+    engine.checkQuietly()
   }
 
   /// The feed of the channel chosen.
@@ -148,10 +158,9 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
     get { store.settings }
     set {
       store.settings = newValue
-      if availability == .available, let feed {
-        engine.setFeed(feed)
-        engine.setChecks(
-          automatically: newValue.automaticallyChecks, interval: Int(newValue.interval.seconds))
+      if availability == .available, let feed { engine.setFeed(feed) }
+      if newValue.channel == .stable, let ready, UpdateFeed.isCandidate(ready.candidate.version) {
+        self.ready = nil
       }
       onChange?()
     }
@@ -165,12 +174,13 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
   public func checkNow() {
     guard canCheck else { return }
     if ready != nil { return offerReadyUpdate() }
+    schedule.tried()
     engine.check()
   }
 
   public func offerReadyUpdate() {
     guard let ready else { return }
-    relaunchGate?(ready.candidate)
+    relaunchGate?(ready.candidate, true)
   }
 
   func received(_ event: WinSparkleEvent) {
@@ -190,13 +200,18 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
         Task { _ = await ask(UpdateWording.refused) }
         return
       }
+      // From the portable archive the next version runs from another folder, where the host knows no
+      // one (ExecutablePeerVerifier): as good as one that speaks another protocol.
       let candidate = UpdateCandidate(
-        version: installer.version, hostProtocol: installer.hostProtocol)
+        version: installer.version,
+        hostProtocol: engine.isInstalled ? installer.hostProtocol : Self.noProtocol)
       ready = (candidate, path)
       onChange?()
-      relaunchGate?(candidate)
+      relaunchGate?(candidate, true)
     }
   }
+
+  private static let noProtocol = 0
 
   public func prepareInstallation() async -> Bool {
     guard let ready else { return false }
@@ -211,13 +226,13 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
 
   public func setReadyUpdateAside() { onChange?() }
 
-  public func applicationWillExit(relaunching: Bool) {
-    guard let ready else { return }
+  public func applicationWillExit(installing: Bool, relaunching: Bool) {
+    guard installing, let ready else { return }
     // Silent: the user has answered already. The installer waits for this process to end, and opens
-    // Polyvibe again if asked, the version before when it fails (installer.iss).
+    // Polyvibe again if asked, this program when it fails (installer.iss).
     let arguments = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG", "/UPDATE"]
     if !engine.run(
-      installer: ready.path, arguments: arguments + (relaunching ? ["/RELAUNCH"] : []))
+      installer: ready.path, arguments: arguments + (relaunching ? ["/RELAUNCH=\(engine.program)"] : []))
     {
       failed("install")
     }

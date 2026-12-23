@@ -288,12 +288,12 @@
       Task {
         // Agents left at work first, as on the Mac: nothing is stopped before the answer.
         // Asked already when an update quits (#515): that answer stands for this quit.
+        let ready = updates?.quitBegins()
         let answered: Bool?
         if let decision = updates?.takeDecision() {
           answered = decision && environment.hostedRunningCount > 0
         } else {
-          answered = await questions.leavesAgentsRunning(
-            in: environment, installing: updates?.ready)
+          answered = await questions.leavesAgentsRunning(in: environment, installing: ready)
         }
         guard let keepingAgentsRunning = answered else { return stay() }
         sessionStages.keepChoices()

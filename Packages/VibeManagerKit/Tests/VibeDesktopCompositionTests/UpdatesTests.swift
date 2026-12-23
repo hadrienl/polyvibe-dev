@@ -89,6 +89,8 @@ struct UpdatesTests {
     var failures: [DiagnosticToken] = []
     var isBusy = false
     var offered: [UpdateCandidate] = []
+    var confirmed: [Bool] = []
+    var now = Date()
 
     init() throws {
       folder = FileManager.default.temporaryDirectory
@@ -117,8 +119,11 @@ struct UpdatesTests {
           },
           isBusy: { [unowned self] in isBusy }, openURL: { [unowned self] in opened.append($0) },
           failed: { [unowned self] in failures.append($0) }),
-        network: { Server.network() })
-      updater.relaunchGate = { [unowned self] in offered.append($0) }
+        now: { [unowned self] in now }, network: { Server.network() })
+      updater.relaunchGate = { [unowned self] in
+        offered.append($0)
+        confirmed.append($1)
+      }
       return updater
     }
 
@@ -151,6 +156,8 @@ struct UpdatesTests {
       try Self.item("1.2.0-rc.1", build: "12", channel: "unstable", signedBy: key),
       try Self.item("1.0.0", build: "10", signedBy: key),
       try Self.item("9.0.0", build: "99", channel: "beta", signedBy: key),
+      // Said to be final by a feed that is not signed.
+      try Self.item("1.1.1-rc.1", build: "11.2", signedBy: key),
     ])
     let ten = try #require(UpdateBuild("10"))
     #expect(feed.candidate(above: ten, unstable: false)?.version == "1.1.0")
@@ -209,15 +216,78 @@ struct UpdatesTests {
       // The host left behind reads the file it opened, whatever takes its name.
       let running = try FileHandle(forReadingFrom: copy.image)
       defer { try? running.close() }
+      #expect(copy.confirmed == [false], "The download may end long after the answer.")
       #expect(await updater.prepareInstallation())
+      #expect(try Data(contentsOf: copy.image) == Data("before".utf8), "The quit can be cancelled.")
+      #expect(updater.readyToInstall?.version == "1.1.0")
+      updater.applicationWillExit(installing: true, relaunching: false)
       #expect(try Data(contentsOf: copy.image) == Self.archive)
       #expect(try running.readToEnd() == Data("before".utf8))
       #expect(FileManager.default.isExecutableFile(atPath: copy.image.path))
       #expect(copy.files == ["My Polyvibe.AppImage"])
-      #expect(updater.readyToInstall == nil)
-      // Quitting was cancelled: the version in place is not offered again.
+    }
+
+    @Test("An AppImage put there meanwhile, or a version the quit did not know of, changes nothing")
+    func replacedByTheUser() async throws {
+      for isTheirs in [true, false] {
+        let copy = try Copy()
+        defer { copy.remove() }
+        let item = try Self.item("1.1.0", build: "11", signedBy: copy.key)
+        Server.files = ["feed.json": try Self.feed([item]), "Polyvibe.AppImage": Self.archive]
+        let updater = try copy.updater()
+        copy.answers = [0]
+        await updater.check(askedByUser: true)
+        if isTheirs {
+          let other = copy.folder.appendingPathComponent("other")
+          try Data("theirs".utf8).write(to: other)
+          try #require(rename(other.path, copy.image.path) == 0)
+        }
+        updater.applicationWillExit(installing: isTheirs, relaunching: false)
+        let left = try Data(contentsOf: copy.image)
+        #expect(left == Data((isTheirs ? "theirs" : "before").utf8))
+        #expect(copy.files == ["My Polyvibe.AppImage"])
+      }
+    }
+
+    @Test("Back on the stable channel, a candidate already downloaded is let go")
+    func backToStable() async throws {
+      let copy = try Copy()
+      defer { copy.remove() }
+      let item = try Self.item(
+        "1.1.0-rc.1", build: "11", channel: "unstable", signedBy: copy.key)
+      Server.files = ["feed.json": try Self.feed([item]), "Polyvibe.AppImage": Self.archive]
+      let updater = try copy.updater()
+      updater.settings.channel = .unstable
+      copy.answers = [0]
       await updater.check(askedByUser: true)
-      #expect(copy.offered.count == 1)
+      #expect(updater.readyToInstall?.version == "1.1.0-rc.1")
+      updater.settings.channel = .stable
+      #expect(updater.readyToInstall == nil)
+      #expect(copy.files == ["My Polyvibe.AppImage"])
+    }
+
+    @Test("A check without an answer is not one: it is tried again an hour later")
+    func withoutNetwork() async throws {
+      let copy = try Copy()
+      defer { copy.remove() }
+      let updater = try copy.updater()
+      await updater.check(askedByUser: false)
+      #expect(copy.failures == ["check"])
+      #expect(updater.lastCheck == nil)
+      #expect(!updater.isDue)
+      copy.now += 3_600
+      #expect(updater.isDue)
+    }
+
+    @Test("Another application's AppImage, inherited from its terminal, is not this one")
+    func inherited() {
+      let theirs = ["APPIMAGE": "/apps/Editor.AppImage", "APPDIR": "/tmp/.mount_Editor"]
+      #expect(AppImageFile.own(in: theirs, executable: "/home/me/polyvibe/Polyvibe") == nil)
+      #expect(AppImageFile.own(in: theirs, executable: "/tmp/.mount_Editor2/Polyvibe") == nil)
+      #expect(
+        AppImageFile.own(in: theirs, executable: "/tmp/.mount_Editor/usr/bin/Polyvibe")
+          == "/apps/Editor.AppImage")
+      #expect(AppImageFile.own(in: [:], executable: "/usr/bin/Polyvibe") == nil)
     }
 
     @Test("An archive or a version that is not the maintainer's is refused, and nothing changes")
@@ -278,7 +348,7 @@ struct UpdatesTests {
       #expect(copy.asked.isEmpty, "Downloaded by itself: nothing is asked.")
       #expect(updater.readyToInstall?.version == "1.1.0")
       #expect(!updater.isDue)
-      updater.applicationWillExit(relaunching: false)
+      updater.applicationWillExit(installing: true, relaunching: false)
       #expect(try Data(contentsOf: copy.image) == Self.archive)
     }
 
@@ -364,8 +434,11 @@ struct UpdatesTests {
       return true
     }
     func setFeed(_ feed: URL) { feeds.append(feed) }
-    func setChecks(automatically: Bool, interval: Int) {}
+    var quietChecks = 0
+    var isInstalled = true
+    let program = "C:\\My tools\\Polyvibe.exe"
     func check() {}
+    func checkQuietly() { quietChecks += 1 }
     func installer(at path: String) -> WinSparkleInstaller? { installer }
     func run(installer path: String, arguments: [String]) -> Bool {
       runs.append(arguments)
@@ -394,12 +467,18 @@ struct UpdatesTests {
       })
     updater.start()
     #expect(engine.configuration?.feed.lastPathComponent == "a.xml")
-    #expect(engine.configuration?.checksAutomatically == true)
+    updater.settings.automaticallyChecks = false
+    updater.checkIfDue()
+    #expect(engine.quietChecks == 0)
+    updater.settings.automaticallyChecks = true
+    updater.checkIfDue()
+    updater.checkIfDue()
+    #expect(engine.quietChecks == 1, "Turned on, it looks; once.")
     updater.settings.channel = .unstable
     #expect(engine.feeds.last?.lastPathComponent == "b.xml")
 
     var offered: [UpdateCandidate] = []
-    updater.relaunchGate = { offered.append($0) }
+    updater.relaunchGate = { candidate, _ in offered.append(candidate) }
     engine.installer = WinSparkleInstaller(product: "0.9.0+host.1", file: "9")
     updater.received(.installer(path: copy.image.path))
     while asked.isEmpty { await Task.yield() }
@@ -410,9 +489,17 @@ struct UpdatesTests {
     updater.received(.installer(path: copy.image.path))
     #expect(offered == [UpdateCandidate(version: "1.1.0", hostProtocol: 2)])
     #expect(await updater.prepareInstallation())
-    updater.applicationWillExit(relaunching: true)
+    updater.applicationWillExit(installing: false, relaunching: true)
+    #expect(engine.runs.isEmpty)
+    updater.applicationWillExit(installing: true, relaunching: true)
     #expect(engine.runs.count == 1)
-    #expect(engine.runs.first?.contains("/RELAUNCH") == true)
+    #expect(engine.runs.first?.last == "/RELAUNCH=C:\\My tools\\Polyvibe.exe")
+
+    // From the portable archive, the next version could not reach the host.
+    engine.isInstalled = false
+    engine.installer = WinSparkleInstaller(product: "1.1.0+host.1", file: "10.1")
+    updater.received(.installer(path: copy.image.path))
+    #expect(offered.last?.hostProtocol == 0)
   }
 
   @Test("An installer says its version, its build and its host's protocol")
@@ -429,7 +516,7 @@ struct UpdatesTests {
 
   @MainActor
   private final class Updater: RelaunchingUpdater {
-    var relaunchGate: ((UpdateCandidate) -> Void)?
+    var relaunchGate: ((UpdateCandidate, Bool) -> Void)?
     var onChange: (() -> Void)?
     let availability = UpdateAvailability.available
     var settings = UpdateSettings()
@@ -440,7 +527,7 @@ struct UpdatesTests {
     var canOfferReadyUpdate: Bool { readyToInstall != nil }
     var isPrepared = true
     var asides = 0
-    var exits: [Bool] = []
+    var exits: [[Bool]] = []
     init(_ hostProtocol: Int?) {
       readyToInstall = UpdateCandidate(version: "2.0.0", hostProtocol: hostProtocol)
     }
@@ -448,7 +535,9 @@ struct UpdatesTests {
     func offerReadyUpdate() {}
     func prepareInstallation() async -> Bool { isPrepared }
     func setReadyUpdateAside() { asides += 1 }
-    func applicationWillExit(relaunching: Bool) { exits.append(relaunching) }
+    func applicationWillExit(installing: Bool, relaunching: Bool) {
+      exits.append([installing, relaunching])
+    }
   }
 
   @Test("Running agents are signalled before an update, and the answer stands for the one quit")
@@ -486,12 +575,54 @@ struct UpdatesTests {
       #expect(updater.asides == (keeps == nil ? 1 : 0))
       #expect(relauncher.takeDecision() == keeps)
       #expect(relauncher.takeDecision() == nil)
+      #expect(relauncher.quitBegins() == ready)
       relauncher.applicationWillExit()
-      #expect(updater.exits == [keeps != nil])
+      #expect(updater.exits == [[true, keeps != nil]])
       relauncher.quitCancelled()
       relauncher.applicationWillExit()
-      #expect(updater.exits.last == false)
+      #expect(updater.exits.last == [false, false])
     }
+  }
+
+  @Test("Without agents, a download that ends asks before the window closes")
+  func confirmed() async throws {
+    let updater = Updater(1)
+    var quits = 0
+    var answer = 1
+    var asked: [String] = []
+    let relauncher = Self.relauncher(updater, quit: { quits += 1 }) {
+      asked.append($0.id)
+      return answer
+    }
+    let ready = try #require(updater.readyToInstall)
+    await relauncher.relaunch(for: ready, isConfirmed: false)
+    #expect(quits == 0)
+    #expect(updater.asides == 1)
+    answer = 0
+    await relauncher.relaunch(for: ready, isConfirmed: false)
+    #expect(quits == 1)
+    await relauncher.relaunch(for: ready, isConfirmed: true)
+    #expect(quits == 2)
+    #expect(asked == ["update-ready", "update-ready"])
+    // Another one, ready since the quit began, was asked about by nobody.
+    _ = relauncher.quitBegins()
+    updater.readyToInstall = UpdateCandidate(version: "3.0.0", hostProtocol: 9)
+    relauncher.applicationWillExit()
+    #expect(updater.exits.last == [false, true])
+  }
+
+  private static func relauncher(
+    _ updater: Updater, quit: @escaping @MainActor () -> Void,
+    ask: @escaping @MainActor (WindowQuestion) async -> Int
+  ) -> UpdateRelauncher {
+    UpdateRelauncher(
+      updater: updater,
+      surroundings: UpdateRelauncher.Surroundings(
+        situation: {
+          UpdateRelaunchSituation(
+            hostedRunningCount: 0, inProcessRunningCount: 0, quitBehavior: .ask,
+            isRestoring: false, isPresentingModal: false, currentHostProtocol: 1, candidate: $0)
+        }, ask: ask, quit: quit))
   }
 
   @Test("An update that cannot be put in place quits nothing")
@@ -499,14 +630,7 @@ struct UpdatesTests {
     let updater = Updater(1)
     updater.isPrepared = false
     var quits = 0
-    let relauncher = UpdateRelauncher(
-      updater: updater,
-      surroundings: UpdateRelauncher.Surroundings(
-        situation: {
-          UpdateRelaunchSituation(
-            hostedRunningCount: 0, inProcessRunningCount: 0, quitBehavior: .ask,
-            isRestoring: false, isPresentingModal: false, currentHostProtocol: 1, candidate: $0)
-        }, ask: { $0.cancelAnswer }, quit: { quits += 1 }))
+    let relauncher = Self.relauncher(updater, quit: { quits += 1 }) { $0.cancelAnswer }
     await relauncher.relaunch(for: try #require(updater.readyToInstall))
     #expect(quits == 0)
     #expect(relauncher.takeDecision() == nil)

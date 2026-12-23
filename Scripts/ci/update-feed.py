@@ -1,16 +1,16 @@
-"""Writes the feed of one update, for the proof of the updates (#515), as Packages/ReleaseTools writes
-them for polyvibe.dev from the same item (its own tests hold its output).
+"""Writes the feed of one update in the current folder, for the proof of the updates (#515), as
+Packages/ReleaseTools writes them for polyvibe.dev from the same item (its own tests hold its output).
 
-Usage: update-feed.py <folder> <address of the archive's folder> [<Polyvibe-….update.json>]
-Without an item, both feeds are empty.
+Usage: update-feed.py <address of the archive's folder> < Polyvibe-….update.json
+With nothing on its standard input, both feeds are empty.
 """
 
 import json
-import pathlib
 import sys
 
-folder, address = pathlib.Path(sys.argv[1]), sys.argv[2]
-item = json.loads(pathlib.Path(sys.argv[3]).read_text("utf-8")) if len(sys.argv) > 3 else None
+address = sys.argv[1]
+text = sys.stdin.buffer.read()
+item = json.loads(text) if text.strip() else None
 linux, windows = [], ""
 if item:
     archive = f"{address}/{item['archive']}"
@@ -25,14 +25,15 @@ if item:
       <description><![CDATA[<p>What is new.</p>]]></description>
       <enclosure url="{archive}" length="{item['length']}" type="application/octet-stream" sparkle:os="windows-x64" sparkle:edSignature="{item['edSignature']}"/>
     </item>"""
-(folder / "appcast-linux.json").write_text(json.dumps({"items": linux}), encoding="utf-8")
-(folder / "appcast-windows.xml").write_text(
-    f"""<?xml version="1.0" encoding="utf-8"?>
+with open("appcast-linux.json", "w", encoding="utf-8") as file:
+    json.dump({"items": linux}, file)
+with open("appcast-windows.xml", "w", encoding="utf-8") as file:
+    file.write(
+        f"""<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Polyvibe</title>{windows}
   </channel>
 </rss>
-""",
-    encoding="utf-8",
-)
+"""
+    )

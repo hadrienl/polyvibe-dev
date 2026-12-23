@@ -21,14 +21,15 @@ typedef void (*PolyvibeSparkleHandler)(PolyvibeSparkleEvent event, const uint16_
 /// been started then. Once in the life of the process, from the main thread.
 int polyvibe_sparkle_start(const uint16_t *library, const char *feed, const char *public_key,
                            const uint16_t *version, const uint16_t *build,
-                           const char *registry_path, const char *language, int checks,
-                           int interval, PolyvibeSparkleHandler handler);
+                           const char *registry_path, const char *language,
+                           PolyvibeSparkleHandler handler);
 void polyvibe_sparkle_set_feed(const char *feed);
-void polyvibe_sparkle_set_checks(int automatically, int interval);
 /// Seconds since 1970, or -1 when it never looked.
 int64_t polyvibe_sparkle_last_check(void);
 /// Looks now, in a window that says what it found.
 void polyvibe_sparkle_check(void);
+/// Looks now, and shows a window only for a version to offer.
+void polyvibe_sparkle_check_quietly(void);
 
 /// Copies the text `name` — "ProductVersion", "FileVersion" — of the version resource of the program at
 /// `path` into `text`, of `capacity` characters, ended by a zero; 0 when there is none.

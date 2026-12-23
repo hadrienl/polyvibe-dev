@@ -47,7 +47,7 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
   public let availability: UpdateAvailability
   public let reach: UpdateReach
   public var onChange: (() -> Void)?
-  public var relaunchGate: ((UpdateCandidate) -> Void)?
+  public var relaunchGate: ((UpdateCandidate, Bool) -> Void)?
   public private(set) var waitingVersion: String?
   public private(set) var download: UpdateDownloadProgress?
 
@@ -64,9 +64,7 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
   private var staged: (item: UpdateFeed.Item, file: URL)?
   /// Being downloaded, there in part.
   private var partial: URL?
-  /// In the AppImage's place already: this process is the last of the version before.
-  private var installed: UpdateBuild?
-  private var schedule: Task<Void, Never>?
+  private let schedule: UpdateSchedule
 
   /// - Parameter image: the AppImage this copy was opened from, if any (`$APPIMAGE`).
   public init(
@@ -80,6 +78,7 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
     store = UpdateSettingsStore(defaults: defaults)
     self.hooks = hooks
     self.now = now
+    schedule = UpdateSchedule(now: now)
     self.image = AppImageFile(path: image)
     reach = self.image == nil ? .notice : .full
     let key = package?.publicKey.flatMap(UpdateKey.init(base64:))
@@ -100,6 +99,7 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
     get { store.settings }
     set {
       store.settings = newValue
+      discardUnwanted()
       onChange?()
     }
   }
@@ -119,45 +119,37 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
 
   public func offerReadyUpdate() {
     guard canOfferReadyUpdate, let ready = readyToInstall else { return }
-    relaunchGate?(ready)
+    relaunchGate?(ready, true)
   }
 
   // MARK: - Looking
 
   /// Looks by itself from now on, as often as the settings say.
   public func start() {
-    guard availability == .available, schedule == nil else { return }
+    guard availability == .available else { return }
     image?.removeLeftovers()
-    schedule = Task { [weak self] in
-      // The window first: nothing is looked for while the application opens.
-      try? await Task.sleep(for: .seconds(5))
-      while !Task.isCancelled {
-        guard let self else { return }
-        if self.isDue { await self.check(askedByUser: false) }
-        // A computer that slept, a setting changed: looked at again rather than timed.
-        try? await Task.sleep(for: .seconds(600))
-      }
+    schedule.start { [weak self] in
+      if let self, self.isDue { await self.check(askedByUser: false) }
     }
   }
 
   var isDue: Bool {
-    let settings = settings
-    guard canCheck, staged == nil, settings.automaticallyChecks else { return false }
-    // A clock set back does not stop the checks until it has caught up.
-    return lastCheck.map { abs(now().timeIntervalSince($0)) >= settings.interval.seconds } ?? true
+    canCheck && staged == nil && schedule.isDue(settings, lastCheck: lastCheck)
   }
 
   func check(askedByUser: Bool) async {
     guard canCheck, let source, let package else { return }
     isWorking = true
+    schedule.tried()
     onChange?()
     let found: UpdateFeed.Item?
     do {
       let feed = try await UpdateDownload.feed(at: source.feed, configuration: network())
       found = feed.candidate(
-        above: installed ?? package.build, unstable: settings.channel == .unstable)
+        above: package.build, unstable: settings.channel == .unstable)
     } catch {
-      looked()
+      isWorking = false
+      onChange?()
       hooks.failed("check")
       if askedByUser { _ = await hooks.ask(UpdateWording.checkFailed) }
       return
@@ -208,7 +200,7 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
         return
       }
       await stage(item, askedByUser: true)
-      if let ready = readyToInstall { relaunchGate?(ready) }
+      if let ready = readyToInstall { relaunchGate?(ready, false) }
     case .skip:
       defaults.set(item.version, forKey: Key.skipped)
       waitingVersion = nil
@@ -251,7 +243,20 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
     }
     staged = (item, file)
     waitingVersion = nil
+    discardUnwanted()
     onChange?()
+  }
+
+  /// Back on the stable channel, a release candidate is neither installed nor said any more.
+  private func discardUnwanted() {
+    guard settings.channel == .stable else { return }
+    if let staged, UpdateFeed.isCandidate(staged.item.version) { discard(staged.file) }
+    if let waitingVersion, UpdateFeed.isCandidate(waitingVersion) { self.waitingVersion = nil }
+  }
+
+  private func discard(_ file: URL) {
+    staged = nil
+    try? FileManager.default.removeItem(at: file)
   }
 
   private func progressed(to fraction: Double, of version: String) {
@@ -264,34 +269,36 @@ public final class AppImageSoftwareUpdater: RelaunchingUpdater {
 
   public func prepareInstallation() async -> Bool {
     guard let staged else { return false }
-    if put(staged.item, from: staged.file) { return true }
+    // Looked at before the application quits for it, while there is a window to say it in.
+    if isInstallable(staged.item, from: staged.file) { return true }
+    discard(staged.file)
+    hooks.failed("install")
+    onChange?()
     _ = await hooks.ask(UpdateWording.notInstalled(staged.item.version))
     return false
   }
 
-  /// Checked again on the disk, then in the AppImage's place in one rename.
-  private func put(_ item: UpdateFeed.Item, from file: URL) -> Bool {
-    staged = nil
-    defer { onChange?() }
-    do {
-      guard let image, try UpdateDownload.matches(file, item) else {
-        throw UpdateFailure.notTheSigned
-      }
-      try image.replace(with: file)
-      installed = UpdateBuild(item.build)
-      return true
-    } catch {
-      try? FileManager.default.removeItem(at: file)
-      hooks.failed("install")
-      return false
-    }
+  /// Read again from the disk: it may have waited there for days.
+  private func isInstallable(_ item: UpdateFeed.Item, from file: URL) -> Bool {
+    image?.isReplaceable == true && (try? UpdateDownload.matches(file, item)) == true
   }
 
   public func setReadyUpdateAside() { onChange?() }
 
-  public func applicationWillExit(relaunching: Bool) {
+  public func applicationWillExit(installing: Bool, relaunching: Bool) {
     if let partial { try? FileManager.default.removeItem(at: partial) }
-    if let staged { _ = put(staged.item, from: staged.file) }
+    if let staged {
+      do {
+        guard installing, let image, isInstallable(staged.item, from: staged.file) else {
+          throw UpdateFailure.notTheSigned
+        }
+        try image.replace(with: staged.file)
+      } catch {
+        // The version before is there still, whole.
+        discard(staged.file)
+        if installing { hooks.failed("install") }
+      }
+    }
     if relaunching { image?.openAfterExit() }
   }
 }

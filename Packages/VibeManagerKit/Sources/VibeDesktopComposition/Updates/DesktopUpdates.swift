@@ -18,12 +18,14 @@ extension DesktopEnvironment {
   ) -> UpdateRelauncher {
     let package = UpdatePackage(information: Bundle.main.infoDictionary)
     let defaults = defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
-    let ask: @MainActor (WindowQuestion) async -> Int = { await questions.ask($0).answer }
+    let isAsking: @MainActor () -> Bool = { questions.current != nil || isBusy() }
+    let ask: @MainActor (WindowQuestion) async -> Int = { question in
+      // After the question on screen, which another would cancel, and never over a quit.
+      while isAsking() { try? await Task.sleep(for: .milliseconds(300)) }
+      return await questions.ask(question).answer
+    }
     let failed: @MainActor (DiagnosticToken) -> Void = { [diagnostics] step in
       diagnostics.record(.lifecycle, .error, "update.failed", ["step": .token(step)])
-    }
-    let isPresenting: @MainActor () -> Bool = { [appModel] in
-      questions.current != nil || appModel.isPresentingNewSession || isBusy()
     }
 
     let updater: any RelaunchingUpdater
@@ -34,17 +36,20 @@ extension DesktopEnvironment {
       let windows = WinSparkleSoftwareUpdater(
         package: package, engine: winSparkle, environment: variables, defaults: defaults,
         registryPath: "Software\\Polyvibe\\" + place,
-        language: LanguageMatching.best(
-          for: SystemLanguages.preferred(), among: Self.winSparkleLanguages, fallback: "en"),
+        language: Self.winSparkleLanguage,
         ask: ask, failed: failed)
       updater = windows
       start = { windows.start() }
     } else {
       let linux = AppImageSoftwareUpdater(
-        package: package, image: variables["APPIMAGE"], environment: variables,
+        package: package,
+        image: AppImageFile.own(in: variables, executable: Bundle.main.executablePath),
+        environment: variables,
         defaults: defaults,
         hooks: AppImageSoftwareUpdater.Hooks(
-          ask: ask, isBusy: isPresenting, openURL: openURL, failed: failed))
+          ask: ask,
+          // A session being written: what is found by itself waits in the menu.
+          isBusy: { [appModel] in isAsking() || appModel.isPresentingNewSession }, openURL: openURL, failed: failed))
       updater = linux
       start = { linux.start() }
     }
@@ -63,7 +68,7 @@ extension DesktopEnvironment {
             inProcessRunningCount: launcher.inProcessRunningCount,
             quitBehavior: appModel.quitBehavior,
             isRestoring: appModel.restoration != nil,
-            isPresentingModal: isPresenting(),
+            isPresentingModal: isAsking(),
             currentHostProtocol: TerminalHost.protocolVersion,
             candidate: candidate)
         },
@@ -81,6 +86,13 @@ extension DesktopEnvironment {
     "ar", "de", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "tr", "uk",
     "zh-Hans", "zh-Hant",
   ]
+
+  /// Under WinSparkle's own names.
+  private static var winSparkleLanguage: String {
+    let language = LanguageMatching.best(
+      for: SystemLanguages.preferred(), among: winSparkleLanguages, fallback: "en")
+    return ["zh-Hans": "zh-CN", "zh-Hant": "zh-TW"][language] ?? language
+  }
 
   private static func token(of availability: UpdateAvailability) -> DiagnosticToken {
     switch availability {

@@ -7,7 +7,7 @@
 ;   agents left running are not stopped: their terminal host runs from Polyvibe.exe, which is renamed
 ;   rather than written over, and the new version takes them back (ExecutablePeerVerifier).
 ; - Polyvibe runs it for an update (#515), as the last thing it does: /VERYSILENT /UPDATE, which waits
-;   for that window to be gone, and /RELAUNCH, which opens Polyvibe again, the version before if the
+;   for that window to be gone, and /RELAUNCH=<program>, which opens Polyvibe again, that program if the
 ;   installation failed.
 ; - Uninstalling removes the program and keeps the data. Agents still running are stopped, once the
 ;   user has agreed.
@@ -159,14 +159,17 @@ begin
     end;
 end;
 
-// Polyvibe where it is installed: {app} is not known when the installation did not begin.
+// What /RELAUNCH names, which may run from another folder, the portable archive's; the new version once
+// it is installed.
 procedure Relaunch;
 var
-  Folder: String;
+  Path: String;
   Code: Integer;
 begin
-  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{0E80CD9A-6703-46CE-83D5-B6986CCA3603}_is1', 'InstallLocation', Folder) then Exit;
-  if not Exec(AddBackslash(Folder) + 'Polyvibe.exe', '', Folder, SW_SHOWNORMAL, ewNoWait, Code) then
+  Path := ExpandConstant('{param:RELAUNCH}');
+  if Path = '' then Exit;
+  if IsInstalled then Path := ExpandConstant('{app}\Polyvibe.exe');
+  if not Exec(Path, '', ExtractFileDir(Path), SW_SHOWNORMAL, ewNoWait, Code) then
     Log('Not opened again: ' + SysErrorMessage(Code));
 end;
 
@@ -270,7 +273,7 @@ end;
 procedure DeinitializeSetup;
 begin
   RestoreAside;
-  if HasParameter('/RELAUNCH') then Relaunch;
+  Relaunch;
 end;
 
 // The processes that run from the program's folder, whatever their file is called now: their number,

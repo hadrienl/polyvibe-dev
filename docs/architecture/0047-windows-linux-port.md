@@ -2798,17 +2798,23 @@ put off is about to be installed.
   It looks, shows, downloads and checks the signature in its own windows. Polyvibe then starts the
   installer itself, as the last thing it does: silent, it waits for the window's mutex to go, replaces
   the files as any installation over a version, and opens Polyvibe again, the version before if it
-  failed. The installer says its version, its build and the host's protocol in its version resource,
+  failed. Polyvibe also says when to look: WinSparkle's own timer ends at the first check without a
+  network, and does not read a setting changed. The installer says its version, its build and the host's protocol in its version resource,
   which the signature covers: an older one, offered under a higher number, is refused.
 - **Limits of WinSparkle:** it downloads nothing unasked, so Settings has no such choice on Windows; its
   windows are in English for Hindi, which it does not have.
 - **The portable archive** updates by the installer: Polyvibe is then installed for the user, and the
-  folder it ran from is left as it is.
-- **Linux, the AppImage:** the feed's signature is that of everything said of a version, its build,
-  length and SHA-256 included, checked with swift-crypto before a word is said of it. The image is
+  folder it ran from is left as it is. The host only knows the program it was started from, so the
+  agents cannot be left running: Polyvibe says so first, as for another protocol.
+- **Linux, the AppImage:** the feed's signature covers a version, its build, its host's protocol, its
+  length and its SHA-256, checked with swift-crypto before a word is said of it. The image is
   downloaded beside the one running, read again from the disk, then renamed over it: whoever opens it
-  finds one or the other, whole. The running copy and the host keep the image they opened. Put off, it
-  is replaced as Polyvibe quits.
+  finds one or the other, whole. That is the last thing Polyvibe does before it ends, since a quit can
+  be cancelled. The running copy and the host keep the image they opened. `$APPIMAGE` is only
+  believed when the program runs from that image: a terminal inside another application's AppImage
+  has the other's.
+- **The notes of a version and its channel** are not signed on Linux. The notes are shown as text; a
+  version with a suffix (`1.2.0-rc.1`) is a candidate whatever the feed says.
 - **A copy that cannot be replaced** (the `tar.gz`, an AppImage in a folder its user cannot write in)
   is told of the version, with its page on GitHub, made from the signed version and not read from the
   feed.

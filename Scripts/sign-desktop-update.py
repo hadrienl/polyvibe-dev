@@ -15,7 +15,7 @@ format: 32 bytes in base 64 each. The private one is never written by this repos
         update.
 
 On Windows the signature is the installer's, as WinSparkle checks it. On Linux it is that of a
-statement of everything said of the AppImage, its SHA-256 included (UpdateFeed.Item.statement).
+statement of the AppImage's version, build, protocol, length and SHA-256 (UpdateFeed.Item.statement).
 Needs openssl 3 or later. Standard library only.
 """
 
