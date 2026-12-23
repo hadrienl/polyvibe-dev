@@ -111,6 +111,8 @@ let package = Package(
       .target(name: "CSidebarGtk", dependencies: ["CPolyvibeGtk"]),
       // The web view (#506): WebKitGTK, opened when it is wanted rather than linked.
       .target(name: "CWebKitGtk", dependencies: ["CPolyvibeGtk"]),
+      // The notifications (#508): GVariant's functions are variadic.
+      .target(name: "CNotificationsGtk", dependencies: ["CPolyvibeGtk"]),
       .target(
         name: "CThemeImages", dependencies: ["CPolyvibeGtk"],
         linkerSettings: [.linkedLibrary("fontconfig"), .linkedLibrary("pangoft2-1.0")]),
@@ -120,6 +122,7 @@ let package = Package(
       target.dependencies.append("CConversationText")
       target.dependencies.append("CSidebarGtk")
       target.dependencies.append("CWebKitGtk")
+      target.dependencies.append("CNotificationsGtk")
       target.dependencies.append("CThemeImages")
     }
   #endif
@@ -149,11 +152,15 @@ let package = Package(
       .target(
         name: "CComposerClipboard",
         linkerSettings: [.linkedLibrary("gdi32"), .linkedLibrary("user32")]))
-    // The notification of a speech model downloaded (#511).
+    // The toasts and the taskbar's badge (#508), through COM interfaces swift-winui does not
+    // project.
     package.targets.append(
       .target(
         name: "CSystemNotification",
-        linkerSettings: [.linkedLibrary("shell32"), .linkedLibrary("user32")]))
+        linkerSettings: [
+          .linkedLibrary("advapi32"), .linkedLibrary("gdi32"), .linkedLibrary("ole32"),
+          .linkedLibrary("runtimeobject"), .linkedLibrary("shell32"), .linkedLibrary("user32"),
+        ]))
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CThemeWIC")
       target.dependencies.append("CTerminalUIA")

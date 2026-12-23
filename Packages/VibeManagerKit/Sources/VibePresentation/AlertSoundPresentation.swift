@@ -4,6 +4,15 @@ import VibeApplication
 /// What the screens say about the alert sounds (#393).
 @MainActor
 package enum AlertSoundPresentation {
+  /// Both wordings are in the code, so that Xcode keeps both in the catalog.
+  private static var isMac: Bool {
+    #if canImport(Darwin)
+      true
+    #else
+      false
+    #endif
+  }
+
   /// What the user calls a sound.
   package static func name(of choice: AlertSoundChoice, in sounds: AlertSoundLibraryModel) -> String
   {
@@ -60,10 +69,15 @@ package enum AlertSoundPresentation {
   {
     switch choice {
     case .systemDefault:
-      return String(
-        localized: LocalizedStringResource(
-          "The alert sound of macOS", bundle: .module,
-          comment: "Under “System Default” in the list of sounds."))
+      return isMac
+        ? String(
+          localized: LocalizedStringResource(
+            "The alert sound of macOS", bundle: .module,
+            comment: "Under “System Default” in the list of sounds."))
+        : String(
+          localized: LocalizedStringResource(
+            "The alert sound of the system", bundle: .module,
+            comment: "Under “System Default” in the list of sounds, on Windows and Linux."))
     case .none:
       return String(
         localized: LocalizedStringResource(
@@ -124,7 +138,7 @@ package enum AlertSoundPresentation {
     #endif
   }
 
-  static func startAnnouncement(
+  package static func startAnnouncement(
     of job: AlertSoundLibraryModel.Job, in sounds: AlertSoundLibraryModel
   ) -> LocalizedStringResource {
     let agent = agentName(job.provider.rawValue, in: sounds)
@@ -144,9 +158,13 @@ package enum AlertSoundPresentation {
   {
     switch problem {
     case .importing(.unreadable, let file):
-      LocalizedStringResource(
-        "“\(file)” cannot be read as a sound. Choose an AIFF, WAV, CAF, M4A or MP3 file.",
-        bundle: .module, comment: "An audio file refused on import.")
+      isMac
+        ? LocalizedStringResource(
+          "“\(file)” cannot be read as a sound. Choose an AIFF, WAV, CAF, M4A or MP3 file.",
+          bundle: .module, comment: "An audio file refused on import.")
+        : LocalizedStringResource(
+          "“\(file)” cannot be read as a sound. Choose a WAV or MP3 file.",
+          bundle: .module, comment: "An audio file refused on import, on Windows and Linux.")
     case .importing(.tooLong(let seconds), let file):
       LocalizedStringResource(
         "“\(file)” lasts \(Duration.seconds(Int(seconds.rounded())).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated))). An alert sound lasts 30 seconds at most: shorten it in an audio editor, then import it again.",

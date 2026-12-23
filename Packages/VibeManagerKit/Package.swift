@@ -550,8 +550,8 @@ let package = Package(
     ]
   }
   // VibePersistence (#488): sounds, pictures and fonts are read by Apple's frameworks, behind ports
-  // whose Windows and Linux implementations came with #509; the sounds come with #510. The tests
-  // drawing their fixtures with AppKit stay on the Mac.
+  // whose Windows and Linux implementations came with #509; those of the sounds are in
+  // VibeDesktopSpeech (#508). The tests drawing their fixtures with AppKit stay on the Mac.
   for target in package.targets where target.name == "VibePersistence" {
     target.exclude += [
       "AudioFileAlertSoundDecoder.swift"

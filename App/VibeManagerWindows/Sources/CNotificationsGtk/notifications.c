@@ -1,0 +1,134 @@
+#include "CNotificationsGtk.h"
+#include <gtk/gtk.h>
+#include <string.h>
+
+static polyvibe_notification_answer answered;
+
+static void activated(GSimpleAction *action, GVariant *parameter, gpointer data) {
+  (void)action;
+  (void)data;
+  const char *token = NULL, *name = NULL;
+  g_variant_get(parameter, "(&s&s)", &token, &name);
+  answered(token, name);
+}
+
+void polyvibe_notifications_start(polyvibe_notification_answer answer) {
+  GApplication *application = g_application_get_default();
+  if (answered || !application) return;
+  answered = answer;
+  GSimpleAction *action = g_simple_action_new("notification", G_VARIANT_TYPE("(ss)"));
+  g_signal_connect(action, "activate", G_CALLBACK(activated), NULL);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(action));
+  g_object_unref(action);
+}
+
+void polyvibe_notification_show(const char *token, const char *title, const char *body,
+                                const char *const *actions, const char *const *labels, int count) {
+  GApplication *application = g_application_get_default();
+  if (!application) return;
+  GNotification *notification = g_notification_new(title);
+  if (*body) g_notification_set_body(notification, body);
+  g_notification_set_default_action_and_target(notification, "app.notification", "(ss)", token,
+                                               "open");
+  for (int index = 0; index < count; index++) {
+    g_notification_add_button_with_target(notification, labels[index], "app.notification", "(ss)",
+                                          token, actions[index]);
+  }
+  g_application_send_notification(application, token, notification);
+  g_object_unref(notification);
+}
+
+void polyvibe_notification_withdraw(const char *token) {
+  GApplication *application = g_application_get_default();
+  if (application) g_application_withdraw_notification(application, token);
+}
+
+// The settings of `name`, whose keys are checked: reading one that is not there ends the process.
+static GSettings *settings_of(const char *name, const char *path, const char *key) {
+  GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+  GSettingsSchema *schema = source ? g_settings_schema_source_lookup(source, name, TRUE) : NULL;
+  GSettings *settings = NULL;
+  if (schema && g_settings_schema_has_key(schema, key)) {
+    settings = path ? g_settings_new_with_path(name, path) : g_settings_new(name);
+  }
+  if (schema) g_settings_schema_unref(schema);
+  return settings;
+}
+
+static int setting(const char *name, const char *path, const char *key) {
+  GSettings *settings = settings_of(name, path, key);
+  if (!settings) return -1;
+  const int value = g_settings_get_boolean(settings, key);
+  g_object_unref(settings);
+  return value;
+}
+
+// GNOME's settings of one application, under its identifier in small letters, dashes between them.
+static int application_setting(const char *key) {
+  GApplication *application = g_application_get_default();
+  const char *identifier = application ? g_application_get_application_id(application) : NULL;
+  if (!identifier) return -1;
+  char *name = g_ascii_strdown(identifier, -1);
+  g_strcanon(name, "abcdefghijklmnopqrstuvwxyz0123456789-", '-');
+  char *path = g_strdup_printf("/org/gnome/desktop/notifications/application/%s/", name);
+  const int value = setting("org.gnome.desktop.notifications.application", path, key);
+  g_free(path);
+  g_free(name);
+  return value;
+}
+
+static gboolean is_kde(void) {
+  const char *desktop = g_getenv("XDG_CURRENT_DESKTOP");
+  return desktop && strstr(desktop, "KDE");
+}
+
+int polyvibe_notifications_allowed(void) {
+  return is_kde() ? -1 : application_setting("enable");
+}
+
+static gboolean is_inhibited(void) {
+  GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+  if (!bus) return FALSE;
+  GVariant *reply = g_dbus_connection_call_sync(
+      bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+      "org.freedesktop.DBus.Properties", "Get",
+      g_variant_new("(ss)", "org.freedesktop.Notifications", "Inhibited"), G_VARIANT_TYPE("(v)"),
+      G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, NULL);
+  g_object_unref(bus);
+  if (!reply) return FALSE;
+  GVariant *value = NULL;
+  g_variant_get(reply, "(v)", &value);
+  const gboolean inhibited =
+      g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN) && g_variant_get_boolean(value);
+  g_variant_unref(value);
+  g_variant_unref(reply);
+  return inhibited;
+}
+
+int polyvibe_notifications_quiet(void) {
+  if (is_kde()) return is_inhibited();
+  return setting("org.gnome.desktop.notifications", NULL, "show-banners") == 0 ||
+         application_setting("enable-sound-alerts") == 0;
+}
+
+void polyvibe_notifications_flush(void) {
+  GApplication *application = g_application_get_default();
+  GDBusConnection *bus = application ? g_application_get_dbus_connection(application) : NULL;
+  if (bus) g_dbus_connection_flush_sync(bus, NULL, NULL);
+}
+
+void polyvibe_badge_set(int count) {
+  GApplication *application = g_application_get_default();
+  GDBusConnection *bus = application ? g_application_get_dbus_connection(application) : NULL;
+  if (!bus) return;
+  char *address =
+      g_strdup_printf("application://%s.desktop", g_application_get_application_id(application));
+  GVariantBuilder properties;
+  g_variant_builder_init(&properties, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&properties, "{sv}", "count", g_variant_new_int64(count));
+  g_variant_builder_add(&properties, "{sv}", "count-visible", g_variant_new_boolean(count > 0));
+  g_dbus_connection_emit_signal(bus, NULL, "/com/hadrienl/VibeManager/LauncherEntry",
+                                "com.canonical.Unity.LauncherEntry", "Update",
+                                g_variant_new("(sa{sv})", address, &properties), NULL);
+  g_free(address);
+}

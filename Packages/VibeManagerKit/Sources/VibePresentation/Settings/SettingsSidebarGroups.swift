@@ -26,11 +26,10 @@ public struct SettingsWindowScope: Hashable, Sendable {
 
   /// The window of Windows and Linux (#499), as recorded in ADR 0047, "Settings (#499)":
   /// Backup Accounts (its service is composed by the Mac alone), and Tickets (its form is the
-  /// Mac's). Of Notifications, only the floating panel and the palette are ported (#497). Pages
-  /// whose model is not composed disappear by themselves.
+  /// Mac's). Pages whose model is not composed disappear by themselves.
   public static let desktop = SettingsWindowScope(
     showsFullDiskAccess: false,
-    unported: [.avatars, .alertSounds, .backupAccounts, .tickets])
+    unported: [.avatars, .backupAccounts, .tickets])
 }
 
 /// A group of the settings window's sidebar (#313): its title, and its pages in order.
@@ -54,6 +53,18 @@ extension AppModel {
       return agent.displayName
     }
     return String(localized: page.title)
+  }
+
+  /// The page the window of Windows and Linux shows: the one selected, or General when it has
+  /// none such — a page of the sidebar, or one reached from it whose model is composed.
+  public func shownSettingsPage(
+    in groups: [SettingsSidebarGroup], scope: SettingsWindowScope
+  ) -> SettingsPage {
+    let page = settingsPage
+    let isOffered =
+      groups.contains { $0.pages.contains(page.parent ?? page) } && !scope.unported.contains(page)
+      && (page != .alertSounds || alertSounds != nil)
+    return isOffered ? page : .general
   }
 
   /// The pages of the settings window, grouped as its sidebar lists them: the application, the

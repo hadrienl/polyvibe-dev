@@ -7,3 +7,6 @@ Recordings in the public domain, mono, 16 kHz, 16 bits:
   (https://archive.org/details/fables_lafontaine_03_librivox), eleven seconds of it. « Certain
   renard gascon, d'autres disent normand, mourant presque de faim, vit au haut d'une treille des
   raisins mûrs apparemment… »
+
+Made for the alert sounds (#508), with ffmpeg: half a second of a 440 Hz sine, two channels at
+22,050 Hz, as `tone-stereo-24.wav` (24 bits), `tone.mp3` and `tone.m4a` (AAC).

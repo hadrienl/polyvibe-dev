@@ -15,6 +15,8 @@ New-Item -ItemType Directory -Force $Output | Out-Null
 
 Copy-Item (Join-Path $BinPath 'Polyvibe.exe') $Output
 Copy-Item (Join-Path $PSScriptRoot '..\..\App\VibeManagerWindows\LISEZMOI.txt') $Output
+# Shown by Windows above the notifications (#508).
+Copy-Item (Join-Path $PSScriptRoot '..\..\site\assets\icon-256.png') (Join-Path $Output 'Polyvibe.png')
 Get-ChildItem $BinPath -Filter '*.dll' | Copy-Item -Destination $Output
 # The portable catalog loader reads these beside the executable (#499).
 Get-ChildItem $BinPath -Filter 'Vibe*.json' | Copy-Item -Destination $Output

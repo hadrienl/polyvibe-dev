@@ -1,8 +1,8 @@
 #pragma once
 
 // The microphone and the speakers of Windows (WASAPI, waveOut) and Linux (PulseAudio, which
-// PipeWire serves too), and the system's voices on Windows (#511). In C and C++: COM and
-// WinRT interfaces, and a library loaded only where it is.
+// PipeWire serves too), the system's voices on Windows (#511) and its audio decoders (#508). In C and
+// C++: COM and WinRT interfaces, and libraries loaded only where they are.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -22,6 +22,7 @@ typedef enum {
   /// No voice installed for the language.
   POLYVIBE_AUDIO_NO_VOICE = 4,
   POLYVIBE_AUDIO_CANCELLED = 5,
+  POLYVIBE_AUDIO_TOO_LONG = 6,
 } polyvibe_audio_status;
 
 typedef struct polyvibe_microphone polyvibe_microphone;
@@ -55,6 +56,21 @@ bool polyvibe_speech_has_voice(const char *language);
 polyvibe_audio_status polyvibe_speaker_play(
     const int16_t *samples, size_t count, uint32_t rate, uint16_t channels,
     bool (*cancelled)(void *context), void *context);
+
+/// The samples of an audio file (#508), its channels brought to one, between -1 and 1, at the file's
+/// own rate, to give back to `polyvibe_audio_free`: Media Foundation on Windows, GStreamer on Linux.
+/// `POLYVIBE_AUDIO_TOO_LONG` past `longest` seconds, with the file's `duration`;
+/// `POLYVIBE_AUDIO_MISSING` where the system has neither. `path` in UTF-8. Not to be called on the
+/// main thread.
+polyvibe_audio_status polyvibe_audio_decode(
+    const char *path, double longest, float **samples, size_t *count, uint32_t *rate,
+    double *duration);
+void polyvibe_audio_free(float *samples);
+
+#ifdef _WIN32
+/// Plays the sound of the notifications in the user's sound scheme, without waiting for its end.
+void polyvibe_system_alert(void);
+#endif
 
 #ifdef __cplusplus
 }

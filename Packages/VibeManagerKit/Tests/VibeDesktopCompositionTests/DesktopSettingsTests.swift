@@ -412,14 +412,18 @@ struct DesktopSettingsTests {
   }
 
   @Test("Nothing the window says names macOS, the Finder or iCloud, nor the other system")
-  func noOtherSystem() throws {
+  func noOtherSystem() async throws {
     let data = try Self.temporaryData()
     defer { try? FileManager.default.removeItem(at: data) }
     let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
     defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    // Turned off in the system: the page of the notifications says so.
+    let notifications = StandInNotificationCenter()
+    notifications.allowed = false
     let environment = DesktopEnvironment(
-      configuration: Self.configuration(data: data, suite: suite))
+      configuration: Self.configuration(data: data, suite: suite), notifications: notifications)
     let model = environment.appModel
+    await model.refreshNotificationPermission()
     // Both states of what shows or hides a row: the theme of each mode, the quota's warning.
     model.conversations.appearance.followsSystemAppearance = false
     var texts: [SettingsText] = []
@@ -432,6 +436,8 @@ struct DesktopSettingsTests {
     }
     model.conversations.appearance.followsSystemAppearance = true
     texts += SettingsForm.sections(of: .conversation, model: model).flatMap(\.texts)
+    texts.append(.localized(SettingsPage.alertSounds.title))
+    texts += environment.alertSounds.sections.flatMap(\.texts)
     #expect(texts.count > 80)
     for language in Self.languages {
       for text in texts {

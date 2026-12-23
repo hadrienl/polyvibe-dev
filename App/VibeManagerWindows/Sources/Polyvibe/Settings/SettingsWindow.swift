@@ -12,20 +12,26 @@
     let names: [SettingsPage: String]
 
     @MainActor
-    init(model: AppModel, archiveRules: ArchiveRulesForm) {
+    init(model: AppModel, archiveRules: ArchiveRulesForm, alertSounds: AlertSoundsForm) {
       groups = model.settingsGroups(hasPermissions: false, scope: .desktop)
       let pages = groups.flatMap(\.pages)
-      page = pages.contains(model.settingsPage) ? model.settingsPage : .general
+      page = model.shownSettingsPage(in: groups, scope: .desktop)
       sections =
-        page == .archiveRules
-        ? archiveRules.sections : SettingsForm.sections(of: page, model: model)
-      names = Dictionary(uniqueKeysWithValues: pages.map { ($0, model.settingsTitle(for: $0)) })
+        switch page {
+        case .archiveRules: archiveRules.sections
+        case .alertSounds: alertSounds.sections
+        default: SettingsForm.sections(of: page, model: model)
+        }
+      // Those of the sidebar, and the one reached from one of them.
+      names = Dictionary(
+        (pages + [page]).map { ($0, model.settingsTitle(for: $0)) }, uniquingKeysWith: { $1 })
     }
   }
 
   struct SettingsWindow: View {
     let shell: Shell
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chooseFile) private var chooseFile
     @State var snapshot: ModelMirror<SettingsSnapshot>
 
     init(shell: Shell) {
@@ -47,7 +53,7 @@
                     Button(snapshot.value.names[page] ?? "") {
                       shell.environment.appModel.settingsPage = page
                     }
-                    .disabled(snapshot.value.page == page)
+                    .disabled((snapshot.value.page.parent ?? snapshot.value.page) == page)
                   }
                 }
               }
@@ -59,6 +65,11 @@
         } detail: {
           ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+              if let parent = snapshot.value.page.parent {
+                Button("‹ " + (snapshot.value.names[parent] ?? "")) {
+                  shell.environment.appModel.settingsPage = parent
+                }
+              }
               Text(snapshot.value.names[snapshot.value.page] ?? "").font(.title)
               if snapshot.value.page == .conversation {
                 DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
@@ -80,12 +91,20 @@
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
       .onChange(of: snapshot.value.page, initial: true) {
-        let rules = shell.environment.archiveRules
-        guard snapshot.value.page == .archiveRules else {
-          rules.closed()
-          return
+        let environment = shell.environment
+        let page = snapshot.value.page
+        if page != .archiveRules { environment.archiveRules.closed() }
+        environment.alertSounds.chooseFile = { [chooseFile] title in
+          await chooseFile(title: title, allowSelectingDirectories: false)
         }
-        Task { await rules.opened() }
+        Task {
+          switch page {
+          case .archiveRules: await environment.archiveRules.opened()
+          case .alertSounds: await environment.alertSounds.opened()
+          case .requests: await environment.appModel.refreshNotificationPermission()
+          default: break
+          }
+        }
       }
       .onDisappear { [shell] in
         SettingsQuestion.closed()

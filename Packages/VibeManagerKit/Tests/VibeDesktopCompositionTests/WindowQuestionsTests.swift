@@ -198,7 +198,7 @@ struct WindowQuestionsTests {
     defer { cleanUp() }
     let form = environment.archiveRules
     await form.opened()
-    #expect(form.sections.map(\.id) == ["head", "rules", "protections"])
+    #expect(form.sections.map(\.id) == ["head", "rules", "protections", "notice"])
     #expect(
       environment.appModel.settingsGroups(hasPermissions: false, scope: .desktop)
         .flatMap(\.pages).contains(.archiveRules))

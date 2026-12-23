@@ -55,6 +55,8 @@
       NotificationCenter.default.post(
         name: isActive ? .desktopApplicationDidBecomeActive : .desktopApplicationWillResignActive,
         object: nil)
+      // Turned on or off in the system's settings meanwhile.
+      if isActive { Task { await requests.model.refreshNotificationPermission() } }
     }
 
     private func show(_ state: State) {

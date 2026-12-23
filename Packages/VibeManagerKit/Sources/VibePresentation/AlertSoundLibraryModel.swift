@@ -282,6 +282,7 @@ public final class AlertSoundLibraryModel {
     guard let directory,
       let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
     else { return [] }
+    // Those of macOS, and of Windows (#508).
     let audio: Set<String> = ["aiff", "aif", "caf", "wav", "m4a"]
     return names.filter { audio.contains(($0 as NSString).pathExtension.lowercased()) }
       .map { ($0 as NSString).deletingPathExtension }

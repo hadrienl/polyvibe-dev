@@ -75,6 +75,8 @@
     let restoredFrame: WindowFrame?
     /// The menus, and their shortcuts: the commands of the parts ported so far (#493).
     let menus: ShellMenus
+    /// The system's notifications (#508).
+    private let notifications: SystemNotifications
     private let frames: FileWindowFrameStore
     private let report: ShellReport?
     private let proof: ConversationProof?
@@ -87,11 +89,16 @@
       ExternalOpening.opener = SystemActions.Opener()
       let hooks = SystemActions.hooks
       let codec = DesktopImageCodec()
+      let notifications = SystemNotifications()
+      self.notifications = notifications
+      var configuration = DesktopEnvironment.Configuration()
+      configuration.alertSoundPlayer = CreationProof.soundPlayer(beep: hooks.beep)
       let environment = DesktopEnvironment(
-        hooks: hooks, imageCodec: codec, registerFont: registerDesktopFont,
+        configuration: configuration, hooks: hooks, imageCodec: codec,
+        registerFont: registerDesktopFont,
         hasFont: desktopHasFont,
         projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon),
-        makeWebEngine: WebEngine.make)
+        makeWebEngine: WebEngine.make, notifications: notifications)
       self.environment = environment
       let conversation = ConversationScreen()
       self.conversation = conversation
@@ -117,7 +124,10 @@
         directory: environment.dataDirectory.appendingPathComponent("Icons"))
       sidebarDriver = SidebarListDriver(presentation: sidebar, icons: icons)
       let archiveRules = environment.archiveRules
-      settings = ModelMirror { SettingsSnapshot(model: model, archiveRules: archiveRules) }
+      let alertSounds = environment.alertSounds
+      settings = ModelMirror {
+        SettingsSnapshot(model: model, archiveRules: archiveRules, alertSounds: alertSounds)
+      }
       selectedSession = ModelMirror {
         let session = model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }
@@ -206,6 +216,7 @@
     func attach(window: NativeWindow) {
       guard self.window == nil else { return }
       self.window = window
+      SystemActions.window = window
       #if os(Windows)
         // The apartment WinUI runs in, for the interface proof (#756).
         WinUIApartment.started()
@@ -217,6 +228,7 @@
       WindowPlacement.restore(restoredFrame, on: window)
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
+      notifications.start(in: window)
       inspector.start(in: window)
       dialogs = QuestionDialogs(questions: questions, window: window)
       let model = environment.appModel

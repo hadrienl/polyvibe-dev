@@ -45,8 +45,7 @@ public enum SettingsForm {
 
   // MARK: - Requests
 
-  /// The floating panel and the palette (#497). The notifications and the sounds of the Mac's page
-  /// come with their own ports.
+  /// The floating panel and the palette (#497), the notifications and the alert sound (#508).
   private static func requests(_ model: AppModel) -> [SettingsFormSection] {
     var sections: [SettingsFormSection] = []
     if let panel = model.floatingPanel {
@@ -79,13 +78,15 @@ public enum SettingsForm {
                   "Under the floating panel's setting, on Linux. “Always on Top” is the item of GNOME's window menu."
               )) : nil))
     }
+    if model.requestNotifier != nil { sections.append(notifications(model)) }
+    if let sounds = model.alertSounds { sections.append(sound(sounds, model: model)) }
     sections.append(
       SettingsFormSection(
         id: "palette",
         title: text(
           LocalizedStringResource(
             "Palette", bundle: .module, comment: "A section of the Settings window.")),
-        rows: [
+        rows: (model.requestNotifier == nil ? [] : [badge(model)]) + [
           SettingsRow(
             id: "expands-palette",
             title: text(
@@ -95,6 +96,121 @@ public enum SettingsForm {
               isOn: model.expandsPaletteOnRequest, set: { model.expandsPaletteOnRequest = $0 }))
         ]))
     return sections
+  }
+
+  /// The system's notifications, greyed out while the floating panel replaces them, as on the Mac.
+  private static func notifications(_ model: AppModel) -> SettingsFormSection {
+    let isReplaced = model.floatingPanel?.isEnabled ?? false
+    var rows = [
+      SettingsRow(
+        id: "notifies-requests",
+        title: text(
+          LocalizedStringResource("Notify me of requests and replies", bundle: .module)),
+        detail: text(
+          LocalizedStringResource(
+            "Also when an agent stops. Only while Polyvibe is not in front.", bundle: .module)),
+        isEnabled: !isReplaced,
+        control: .toggle(isOn: model.notifiesRequests, set: { model.notifiesRequests = $0 })),
+      SettingsRow(
+        id: "notification-content",
+        title: text(LocalizedStringResource("Notifications show", bundle: .module)),
+        isEnabled: !isReplaced && model.notifiesRequests,
+        control: .choice(
+          selection: model.requestNotificationContent == .detail ? "detail" : "kind",
+          options: [
+            SettingsOption(
+              id: "kind",
+              title: text(LocalizedStringResource("The kind of request", bundle: .module))
+            ),
+            SettingsOption(
+              id: "detail",
+              title: text(LocalizedStringResource("The command or the question", bundle: .module))),
+          ],
+          set: { model.requestNotificationContent = $0 == "detail" ? .detail : .kind })),
+    ]
+    if model.systemAllowsNotifications == false, model.notifiesRequests, !isReplaced {
+      rows.append(
+        SettingsRow(
+          id: "notifications-off",
+          title: text(
+            LocalizedStringResource("Notifications are turned off for Polyvibe.", bundle: .module)),
+          tone: .warning, control: .text,
+          buttons: model.openNotificationSettings.map { open in
+            [
+              SettingsButton(
+                id: "open-notification-settings",
+                title: text(
+                  LocalizedStringResource(
+                    "Open Notification Settings…", bundle: .module,
+                    comment: "Opens the system's own settings, on Windows.")), perform: open)
+            ]
+          } ?? []))
+    }
+    return SettingsFormSection(
+      id: "notifications",
+      title: text(
+        LocalizedStringResource(
+          "Notifications", bundle: .module, comment: "A section of the Settings window.")),
+      rows: rows,
+      footer: isReplaced
+        ? text(
+          LocalizedStringResource(
+            "The floating panel presents the requests: no notification is posted while it is on.",
+            bundle: .module)) : nil)
+  }
+
+  /// The alert sound: the one in use, heard when it is chosen, and the way to the page that makes
+  /// others.
+  private static func sound(
+    _ sounds: AlertSoundLibraryModel, model: AppModel
+  ) -> SettingsFormSection {
+    SettingsFormSection(
+      id: "sound",
+      title: text(
+        LocalizedStringResource(
+          "Sound", bundle: .module, comment: "A section of the Settings window.")),
+      rows: [
+        SettingsRow(
+          id: "alert-sound", title: text(LocalizedStringResource("Alert sound", bundle: .module)),
+          detail: text(
+            LocalizedStringResource(
+              "When a session out of sight needs you. Others are made in Sounds.", bundle: .module)),
+          control: .choice(
+            selection: sounds.inUse.rawValue,
+            options: sounds.choices.map {
+              SettingsOption(
+                id: $0.rawValue,
+                title: .verbatim(AlertSoundPresentation.name(of: $0, in: sounds)))
+            },
+            set: {
+              guard let choice = AlertSoundChoice(rawValue: $0), choice != sounds.inUse else {
+                return
+              }
+              sounds.use(choice)
+              sounds.play(choice)
+            }),
+          buttons: [
+            SettingsButton(
+              id: "play-alert-sound",
+              title: text(LocalizedStringResource("Play the Alert Sound", bundle: .module)),
+              isEnabled: sounds.inUse != .none, perform: { sounds.play(sounds.inUse) }),
+            SettingsButton(
+              id: "manage-alert-sounds",
+              title: text(LocalizedStringResource("Manage Sounds…", bundle: .module)),
+              perform: { model.settingsPage = .alertSounds }),
+          ])
+      ])
+  }
+
+  private static func badge(_ model: AppModel) -> SettingsRow {
+    SettingsRow(
+      id: "request-badge",
+      title: text(
+        LocalizedStringResource(
+          "Show the number of requests on the application’s icon", bundle: .module,
+          comment: "The icon in the taskbar of Windows, or in the dock of Linux.")),
+      control: .toggle(
+        isOn: model.showsRequestDockBadge, set: { model.showsRequestDockBadge = $0 }))
   }
 
   /// No application puts its window above the others under Wayland: only its user does.

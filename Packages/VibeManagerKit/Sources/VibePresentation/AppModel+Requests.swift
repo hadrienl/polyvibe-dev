@@ -365,6 +365,12 @@ extension AppModel {
     }
   }
 
+  /// Asks the system again whether the application may notify: its user changes it elsewhere.
+  public func refreshNotificationPermission() async {
+    let isAllowed = await requestNotifier?.isAuthorized()
+    if isAllowed != systemAllowsNotifications { systemAllowsNotifications = isAllowed }
+  }
+
   func notification(for pending: PendingRequest) -> RequestNotification {
     let title = [pending.session.name, pending.agentName].compactMap { $0 }.joined(
       separator: " — ")

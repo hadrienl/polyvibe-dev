@@ -1,0 +1,278 @@
+import Foundation
+import Testing
+import VibeApplication
+import VibeDomain
+
+@testable import VibeDesktopComposition
+@testable import VibePresentation
+
+/// Takes what a system would show, and answers as its user.
+@MainActor
+final class StandInNotificationCenter: DesktopNotificationCenter {
+  var answered: (@MainActor (String, DesktopNotification.Action) -> Void)?
+  var playsSystemSound = false
+  var allowed: Bool? = true
+  var quietness = DesktopQuiet.audible
+  private(set) var shown: [DesktopNotification] = []
+  private(set) var withdrawn: [String] = []
+  private(set) var badge: Int?
+  private(set) var isClosed = false
+
+  func show(_ notification: DesktopNotification) { shown.append(notification) }
+  func withdraw(_ tokens: [String]) { withdrawn += tokens }
+  func setBadge(_ count: Int?) { badge = count }
+  func isAllowed() async -> Bool? { allowed }
+  func quiet() async -> DesktopQuiet { quietness }
+  func close() { isClosed = true }
+}
+
+/// The sounds asked, by the names of their files; "system" for the system's own.
+@MainActor
+final class StandInSoundPlayer: AlertSoundPlaying {
+  private(set) var played: [String] = []
+  func play(_ url: URL) { played.append(url.lastPathComponent) }
+  func playSystemAlert() { played.append("system") }
+}
+
+/// The notifications and the alert sounds of Windows and Linux (#508), on the application composed
+/// for real over a system that only writes down what it is asked.
+@MainActor
+@Suite("Notifications and alert sounds outside the Mac", .timeLimit(.minutes(2)))
+struct DesktopNotificationsTests {
+  @MainActor
+  private final class Window {
+    let environment: DesktopEnvironment
+    let center = StandInNotificationCenter()
+    let player = StandInSoundPlayer()
+    private let data: URL
+    private let suite = "polyvibe-notifications-tests-\(UUID().uuidString)"
+
+    init() throws {
+      data = FileManager.default.temporaryDirectory
+        .appendingPathComponent("VibeNotifications-\(UUID().uuidString)", isDirectory: true)
+      try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+      let counter = Counter()
+      environment = DesktopEnvironment(
+        configuration: DesktopEnvironment.Configuration(
+          environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],
+          hostLaunch: .none, providers: { _ in [] }, defaultsSuite: suite,
+          alertSoundPlayer: player),
+        hooks: DesktopHooks(activate: { counter.count += 1 }), notifications: center)
+      self.counter = counter
+    }
+
+    private final class Counter { var count = 0 }
+    private let counter: Counter
+    var timesInFront: Int { counter.count }
+    var notifier: any RequestNotifying { environment.appModel.requestNotifier! }
+
+    func close() async {
+      await environment.shutdown(keepingAgentsRunning: false)
+      UserDefaults.standard.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: data)
+    }
+  }
+
+  private func wait(until condition: @MainActor () -> Bool) async {
+    for _ in 0..<1_000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+    #expect(condition())
+  }
+
+  private static func request(
+    _ id: AgentRequestID, isSilent: Bool = false
+  ) -> RequestNotification {
+    RequestNotification(
+      id: id, title: "Release", body: "Wants to run a command", offersAllow: true,
+      offersDeny: true, isSilent: isSilent)
+  }
+
+  @Test("A request is shown with its answers and the way to its session, and heard once")
+  func request() async throws {
+    let window = try Window()
+    let id = AgentRequestID(sessionID: SessionID(), key: "1")
+    window.notifier.post(Self.request(id))
+    await wait { window.player.played == ["system"] }
+    let shown = try #require(window.center.shown.first)
+    #expect(window.center.shown.count == 1)
+    #expect(shown.title == "Release")
+    #expect(shown.buttons.map(\.action) == [.allow, .refuse, .openSession])
+    #expect(!shown.playsSystemSound)
+
+    // The session renamed: nothing is heard, and only one still shown changes.
+    window.notifier.post(Self.request(id, isSilent: true))
+    await wait { window.center.shown.count == 2 }
+    #expect(window.center.shown[1].token == shown.token)
+    #expect(window.center.shown[1].onlyReplaces)
+    #expect(window.player.played == ["system"])
+
+    window.center.answered?(shown.token, .openSession)
+    #expect(window.timesInFront == 1)
+    window.notifier.remove([id])
+    #expect(window.center.withdrawn == [shown.token])
+    window.notifier.setBadge(3)
+    #expect(window.center.badge == 3)
+    await window.close()
+    #expect(window.center.isClosed)
+    #expect(window.center.badge == nil)
+  }
+
+  @Test("An answer given from the notification does not bring the window forward")
+  func answers() async throws {
+    let window = try Window()
+    let id = AgentRequestID(sessionID: SessionID(), key: "1")
+    window.notifier.post(Self.request(id))
+    await wait { !window.center.shown.isEmpty }
+    let token = try #require(window.center.shown.first).token
+    window.center.answered?(token, .allow)
+    #expect(window.center.withdrawn == [token])
+    #expect(window.timesInFront == 0)
+    // Answered twice: the second has nothing left to answer.
+    window.center.answered?(token, .refuse)
+    #expect(window.timesInFront == 0)
+    await window.close()
+  }
+
+  @Test("Do Not Disturb silences the application; the system keeps its own sound")
+  func quiet() async throws {
+    let window = try Window()
+    window.center.quietness = .quiet
+    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "1")))
+    await wait { window.center.shown.count == 1 }
+    window.notifier.postAlertSound(title: "", body: "")
+
+    // Windows plays its own, and is the only one to play where it does not say.
+    window.center.playsSystemSound = true
+    window.center.quietness = .unknown
+    let sounds = try #require(window.environment.appModel.alertSounds)
+    sounds.use(.bundled(BundledAlertSound.allCases[0].rawValue))
+    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "2")))
+    await wait { window.center.shown.count == 2 }
+    #expect(window.center.shown[1].playsSystemSound)
+    #expect(window.player.played.isEmpty)
+
+    // Known to be audible: the user's choice, played here, and not the system's over it.
+    window.center.quietness = .audible
+    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "3")))
+    await wait { window.player.played.count == 1 }
+    #expect(!window.center.shown[2].playsSystemSound)
+    #expect(window.player.played != ["system"])
+    await window.close()
+  }
+
+  @Test("Turned off in the system, nothing is posted, and the settings say it")
+  func refused() async throws {
+    let window = try Window()
+    window.center.allowed = false
+    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "1")))
+    let model = window.environment.appModel
+    await model.refreshNotificationPermission()
+    #expect(window.center.shown.isEmpty)
+    #expect(window.player.played.isEmpty)
+    func rows() -> [String] {
+      SettingsForm.sections(of: .requests, model: model).flatMap(\.rows).map(\.id)
+    }
+    #expect(rows().contains("notifications-off"))
+    window.center.allowed = true
+    await model.refreshNotificationPermission()
+    #expect(!rows().contains("notifications-off"))
+    await window.close()
+  }
+
+  @Test("An automatic archive is told without a sound, and a later outcome replaces the first")
+  func others() async throws {
+    let window = try Window()
+    window.notifier.postArchiveRun(ruleName: "Done", count: 2, batchID: nil)
+    await wait { window.center.shown.count == 1 }
+    #expect(window.center.shown[0].body.contains("Done"))
+    #expect(!window.center.shown[0].playsSystemSound)
+    window.center.answered?(window.center.shown[0].token, .open)
+    #expect(window.timesInFront == 1)
+    #expect(window.player.played.isEmpty)
+    let session = SessionID()
+    for body in ["Replied", "Stopped"] {
+      window.notifier.postOutcome(
+        SessionOutcomeNotification(sessionID: session, title: "Release", body: body))
+    }
+    await wait { window.center.shown.count == 3 }
+    #expect(window.center.shown[1].token == window.center.shown[2].token)
+    await window.close()
+  }
+
+  @Test("A toast says what the agent wrote, whatever it wrote, and gives its answers back")
+  func toast() throws {
+    var notification = DesktopNotification(
+      token: "0123456789abcdef", title: "A <b> & \"c\"", body: "one\ntwo\u{1B}\u{0}",
+      buttons: [
+        .init(action: .allow, title: "Allow"), .init(action: .openSession, title: "Open & see"),
+      ])
+    let xml = notification.toast
+    #expect(xml.contains("<text>A &lt;b&gt; &amp; &quot;c&quot;</text>"))
+    #expect(xml.contains("<text>one\ntwo</text>"))
+    #expect(xml.contains("content=\"Open &amp; see\""))
+    #expect(xml.contains("<audio silent=\"true\"/>"))
+    notification.playsSystemSound = true
+    #expect(!notification.toast.contains("<audio"))
+    let answer = try #require(DesktopNotification.answer(from: "openSession|0123456789abcdef"))
+    #expect(answer.action == .openSession)
+    #expect(answer.token == "0123456789abcdef")
+    #expect(DesktopNotification.answer(from: "format|c") == nil)
+    #expect(DesktopNotification.answer(from: "") == nil)
+  }
+
+  @Test("Each copy has a class of its own for the answers, always the same")
+  func activator() {
+    let own = DesktopNotification.activator(for: "com.hadrienl.VibeManager")
+    #expect(own == DesktopNotification.activator(for: "com.hadrienl.VibeManager"))
+    #expect(own != DesktopNotification.activator(for: "com.hadrienl.VibeManager.x"))
+    #expect(own.count == 38)
+    #expect(UUID(uuidString: String(own.dropFirst().dropLast())) != nil)
+  }
+
+  @Test("The page of the sounds imports a file, puts it in use, renames and deletes it")
+  func library() async throws {
+    let window = try Window()
+    let model = window.environment.appModel
+    let form = window.environment.alertSounds
+    #expect(
+      model.settingsGroups(hasPermissions: false, scope: .desktop).flatMap(\.pages)
+        .contains(.requests))
+    model.settingsPage = .alertSounds
+    let groups = model.settingsGroups(hasPermissions: false, scope: .desktop)
+    #expect(model.shownSettingsPage(in: groups, scope: .desktop) == .alertSounds)
+    await form.opened()
+    #expect(form.sections.map(\.id) == ["create", "shipped"])
+
+    let file = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Ding-\(UUID().uuidString).wav")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try AlertSoundWave.encode(
+      (0..<4_410).map { Float(sin(Double($0) / 10)) * 0.5 }, sampleRate: 44_100
+    ).write(to: file)
+    form.chooseFile = { _ in file }
+    func press(_ button: String, in row: String) {
+      let found = form.sections.flatMap(\.rows).first { $0.id.hasPrefix(row) }?.buttons
+        .first { $0.id == button }
+      #expect(found?.isEnabled == true, "\(button) in \(row)")
+      found?.perform()
+    }
+    press("import", in: "make")
+    await wait { form.sounds.entries.count == 1 }
+    let row = "sound-\(AlertSoundChoice.custom(form.sounds.entries[0].id).rawValue)"
+    press("use", in: row)
+    #expect(form.sounds.inUse == .custom(form.sounds.entries[0].id))
+    let before = window.player.played.count
+    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "1")))
+    await wait { window.player.played.count == before + 1 }
+    #expect(window.player.played.last?.hasSuffix(".wav") == true)
+
+    press("rename", in: row)
+    let rename = try #require(form.sections.flatMap(\.rows).first { $0.id == "rename" })
+    if case .field(_, let set) = rename.control { set("Bell") }
+    press("save", in: "rename")
+    await wait { form.sounds.entries.first?.name == "Bell" }
+    press("delete", in: row)
+    await wait { form.sounds.entries.isEmpty }
+    #expect(form.sounds.inUse == .systemDefault)
+    await window.close()
+  }
+}

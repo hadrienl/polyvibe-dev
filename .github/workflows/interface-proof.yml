@@ -137,6 +137,11 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/creation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\creation"
+      # The toasts, their answers, the alert sounds and the taskbar's badge (#508), read back from
+      # Windows' notification center. Its checks fail the job.
+      - name: Notifications and alert sounds
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/notifications-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\notifications"
       # Dictation and reading aloud (#511): the model downloaded, a recording dictated in the
       # microphone's place, an answer read. Its checks fail the job.
       - name: Dictation and reading aloud
@@ -167,13 +172,16 @@ jobs:
       # the application (#493): the Secret Service's library, which VibePersistence links, wtype,
       # which types its shortcuts on Wayland, and what draws its icon and checks its menu entry. For
       # a session's creation (#497): a window manager, another application, real keys and clicks.
+      # For the alert sounds (#508): the decoders Ubuntu's desktop has, a sound server, its themes.
       - name: System packages
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
-            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils xdotool metacity x11-utils xterm
+            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils xdotool metacity x11-utils xterm \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good pulseaudio pulseaudio-utils \
+            sound-theme-freedesktop gsettings-desktop-schemas libglib2.0-bin
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
@@ -286,6 +294,11 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() }}
         run: Scripts/ci/creation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/creation"
+      # The notifications, their answers, the alert sounds and the icon's number (#508), before
+      # stand-ins of KDE's service then GNOME's, the sound recorded. Its checks fail the job.
+      - name: Notifications and alert sounds
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/notifications-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/notifications"
       # Dictation (#511): the model downloaded, a recording dictated in the microphone's place. Its
       # checks fail the job.
       - name: Dictation

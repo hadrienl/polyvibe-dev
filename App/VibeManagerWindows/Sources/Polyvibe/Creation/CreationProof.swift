@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import VibeApplication
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
 
@@ -13,8 +14,35 @@
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
   ///   focus composer  puts the caret in the composer of the session selected
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
+  ///   allow first     answers the first request of the palette
+  ///   page <name>     opens a page of the settings: "sounds", "requests"
+  ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
   enum CreationProof {
+    /// The sounds played, which a runner cannot hear, by the names of their files.
+    private static var sounds: [String] = []
+
+    /// Plays as the application does, and writes down what it played; `nil` outside a proof.
+    static func soundPlayer(beep: @escaping @MainActor () -> Void) -> (any AlertSoundPlaying)? {
+      guard ProcessInfo.processInfo.environment["POLYVIBE_CREATION_REPORT"] != nil else {
+        return nil
+      }
+      return SoundPlayer(beep: beep)
+    }
+
+    private final class SoundPlayer: AlertSoundPlaying {
+      private let player: DesktopAlertSoundPlayer
+      init(beep: @escaping @MainActor () -> Void) { player = DesktopAlertSoundPlayer(beep: beep) }
+      func play(_ url: URL) {
+        sounds.append(url.lastPathComponent)
+        player.play(url)
+      }
+      func playSystemAlert() {
+        sounds.append("system")
+        player.playSystemAlert()
+      }
+    }
+
     private static var milliseconds: [Double] = []
     /// The part of it before the answer of the search.
     private static var searching: [Double] = []
@@ -40,7 +68,9 @@
           try? FileManager.default.removeItem(at: command)
           let words = line.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: " ", maxSplits: 1).map(String.init)
-          if words.count == 2 { perform(words[0], words[1], on: screen, launcher: launcher) }
+          if words.count == 2 {
+            perform(words[0], words[1], on: screen, requests: requests, launcher: launcher)
+          }
         }
         if let session = model.selectedSessionID.flatMap({ model.pane(for: $0) })?.session {
           Task { terminal = String(decoding: await session.history().bytes, as: UTF8.self) }
@@ -77,6 +107,10 @@
               String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
             },
             "active": panel.isApplicationActive,
+            "sounds": sounds,
+            "alertSound": model.alertSounds.map { $0.inUse.rawValue } ?? "",
+            "soundProblem": model.alertSounds?.problem.map { String(describing: $0) } ?? "",
+            "allowed": model.systemAllowsNotifications.map { $0 ? "yes" : "no" } ?? "unknown",
             "panel": panel.isOnScreen,
             "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
           ], to: path)
@@ -86,7 +120,7 @@
 
     private static func perform(
       _ command: String, _ argument: String, on screen: CreationScreen,
-      launcher: SessionLauncher
+      requests: RequestPalettePresentation, launcher: SessionLauncher
     ) {
       let model = screen.model
       switch command {
@@ -102,6 +136,18 @@
         }
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
+      case "allow":
+        guard let request = requests.cards.first else { return }
+        Task { await model.answer(.allowOnce, to: request.id) }
+      case "import":
+        guard let sounds = model.alertSounds else { return }
+        Task {
+          await sounds.importFile(URL(fileURLWithPath: argument))
+          if let sound = sounds.selectedEntry { sounds.use(.custom(sound.id)) }
+        }
+      case "page":
+        model.settingsPage = argument == "sounds" ? .alertSounds : .requests
+        Shell.shared.openSettings?()
       case "panel": model.floatingPanel?.isEnabled = argument == "on"
       case "find":
         if !observesFrames, let window = screen.window {

@@ -5,19 +5,48 @@
 
   #if os(Windows)
     import WinSDK
+    import WinUIBackend
   #else
     import CGtk
+    import Gtk
   #endif
 
   /// What the models, the menus, the notes and the popovers ask of the system (#493, #498): the
   /// clipboard, a file shown where it is, an address opened.
   @MainActor
   enum SystemActions {
+    /// The main window, once it is there.
+    static var window: NativeWindow?
+
     static var hooks: DesktopHooks {
       DesktopHooks(
-        reveal: { NativeHooks.reveal(path: $0.path) }, openURL: { _ = open($0) },
+        activate: activate, reveal: { NativeHooks.reveal(path: $0.path) },
+        openURL: { _ = open($0) },
         launchAddress: { _ = launch($0) }, copy: copy, beep: beep,
-        notify: { SystemNotification.post(title: $0, text: $1) })
+        openNotificationSettings: openNotificationSettings)
+    }
+
+    /// Brings the main window forward: a request opened from the floating panel, a notification
+    /// clicked. Windows and Wayland allow it while they hand over the click.
+    private static func activate() {
+      guard let window else { return }
+      #if os(Windows)
+        guard let handle = window.getHWND() else { return }
+        if IsIconic(handle) { ShowWindow(handle, SW_RESTORE) }
+        SetForegroundWindow(handle)
+      #else
+        gtk_window_present(
+          UnsafeMutableRawPointer(window.widgetPointer).assumingMemoryBound(to: GtkWindow.self))
+      #endif
+    }
+
+    /// Windows' own page; the desktops of Linux have no common address for theirs.
+    private static var openNotificationSettings: (@MainActor () -> Void)? {
+      #if os(Windows)
+        URL(string: "ms-settings:notifications").map { page in { _ = launch(page) } }
+      #else
+        nil
+      #endif
     }
 
     /// Hands a page or a mail address to the system, as `ExternalOpening` allows it.
