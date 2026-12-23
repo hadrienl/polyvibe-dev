@@ -99,6 +99,9 @@
       }
       let title = DrawerSnapshot.tabTitle(tab.title) + TerminalMark.of(tab.news)
       if control.content as? String != title { control.content = title }
+      // Measured next, at its own size: SwiftCrossUI may keep the one it gave the last title.
+      control.width = .nan
+      control.height = .nan
       if control.isChecked != isActive { control.isChecked = isActive }
       NativeAccessibility.setLabel(TerminalWords.spoken(tab), of: control)
     }

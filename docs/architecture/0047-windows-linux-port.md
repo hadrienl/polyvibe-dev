@@ -2445,7 +2445,8 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
 - **"Updating the terminal…"** is laid over a terminal shown again that has not caught up after
   150 ms, as on the Mac; over it, because a line above it would change its size.
 - **The drawer at its highest** leaves the session 160 points, and now the room of what the Mac has
-  elsewhere: the choice between "Session" and "Web" in a narrow window, the lines of a drop.
+  elsewhere: the choice between "Session" and "Web" in a narrow window, the lines of a drop, and what
+  the composer takes past those 160 points.
 - **The interface proof:** `TerminalsProof`, run by `terminals-linux.sh` (Xvfb) and
   `terminals-windows.ps1`, with a stand-in for Claude Code (`Scripts/ci/terminals-agent`). The
   session is opened again on it; on Linux it asks where the cursor is before its terminal was ever
