@@ -60,9 +60,11 @@ extension AppModel {
 
   func fallBackIfLimited(_ id: SessionID, at end: TurnEnd) async {
     let (providerID, endedAt) = (end.providerID, end.date)
+    var refusal: ConversationEntry?
     if !end.quotaSpent {
       if !end.isChained { guard await mayBeLimited(providerID) else { return } }
-      guard await endsOnLimitError(id) else { return }
+      refusal = await limitError(endingConversationOf: id)
+      guard refusal != nil else { return }
     }
     if end.isChained, let limit = await accountLimit(of: providerID, since: endedAt) {
       diagnostics.record(
@@ -74,27 +76,27 @@ extension AppModel {
       await fallBack(id, from: providerID, limit: limit)
     }
     // No account took it: it goes on once the quota is back (#681).
-    await waitForQuota(id, of: providerID, since: endedAt, turn: end.turn)
+    await waitForQuota(id, of: providerID, since: endedAt, turn: end.turn, refusal: refusal)
   }
 
-  /// Whether the session's conversation ends on the provider's refusal at a limit. A conversation
+  /// The provider's refusal at a limit the session's conversation ends on, if any. A conversation
   /// on screen is given a few moments to show the line, written as the turn stops; one that is
   /// not is read from its transcripts once, whole.
-  private func endsOnLimitError(_ id: SessionID) async -> Bool {
+  private func limitError(endingConversationOf id: SessionID) async -> ConversationEntry? {
     for _ in 0..<3 {
       try? await Task.sleep(for: Self.accountLimitSettling)
-      guard let session = sessions.first(where: { $0.id == id }) else { return false }
+      guard let session = sessions.first(where: { $0.id == id }) else { return nil }
       // Written to again meanwhile: the turn that failed is behind.
-      if activity(for: id).map(\.isAtWorkPastNotices) == true { return false }
+      if activity(for: id).map(\.isAtWorkPastNotices) == true { return nil }
       let isFollowed = conversations.existingModel(for: id)?.isUpToDate == true
       if let entries = await conversations.entries(of: session),
-        AccountFallbackRules.endsOnLimitError(entries)
+        let refusal = AccountFallbackRules.limitError(endingOn: entries)
       {
-        return true
+        return refusal
       }
-      if !isFollowed { return false }
+      if !isFollowed { return nil }
     }
-    return false
+    return nil
   }
 
   /// The limit the account is at, by what its CLI says after `date`; remembered either way. An

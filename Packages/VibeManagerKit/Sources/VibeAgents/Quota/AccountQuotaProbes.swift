@@ -11,6 +11,9 @@ import VibeProcess
 /// calls a model, spends a turn or writes a conversation.
 enum AccountQuotaProbe {
   static let timeout: Duration = .seconds(20)
+  /// Claude Code 2.1.356 goes through its transcripts before it answers `/usage`: 7 to 15 s for
+  /// 4 GB of them on a busy Mac, which is what a Mac is when many sessions reach the limit.
+  static let claudeTimeout: Duration = .seconds(60)
   static let outputLimit = 1 << 20
 
   /// An empty folder of its own, for the CLIs to start in: none reads a project's configuration.
@@ -162,48 +165,8 @@ enum AccountQuotaProbe {
     }
   }
 
-  /// `Nov 22 at 11:09pm (Europe/Paris)`, or `11:09pm (Europe/Paris)` for today: the next such
-  /// moment from `now`, in the zone named.
   static func textDate(_ text: String, now: Date) -> Date? {
-    var text = text.trimmingCharacters(in: .whitespaces)
-    var zone = TimeZone.current
-    if text.hasSuffix(")"), let open = text.lastIndex(of: "(") {
-      let name = String(text[text.index(after: open)..<text.index(before: text.endIndex)])
-      if let named = TimeZone(identifier: name) { zone = named }
-      text = text[..<open].trimmingCharacters(in: .whitespaces)
-    }
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = zone
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = zone
-    // What the text leaves out — the minutes of `4am` — is zero, not that of now.
-    formatter.defaultDate = calendar.startOfDay(for: now)
-    for format in ["MMM d 'at' h:mma", "MMM d 'at' ha", "MMM d", "h:mma", "ha"] {
-      formatter.dateFormat = format
-      guard let parsed = formatter.date(from: text) else { continue }
-      let hasDay = format.hasPrefix("MMM")
-      var date = parsed
-      if hasDay {
-        // Without a year: this year's, or next year's once this year's is long past.
-        var parts = calendar.dateComponents([.month, .day, .hour, .minute], from: parsed)
-        parts.year = calendar.component(.year, from: now)
-        date = calendar.date(from: parts) ?? parsed
-        if date < now.addingTimeInterval(-86_400),
-          let next = calendar.date(byAdding: .year, value: 1, to: date)
-        {
-          date = next
-        }
-      } else {
-        let time = calendar.dateComponents([.hour, .minute], from: parsed)
-        date =
-          calendar.date(
-            bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: now) ?? parsed
-        if date < now, let next = calendar.date(byAdding: .day, value: 1, to: date) { date = next }
-      }
-      return date
-    }
-    return nil
+    QuotaResetText.date(text, now: now)
   }
 
   // MARK: - Codex
@@ -271,7 +234,9 @@ enum AccountQuotaProbe {
   }
 
   /// Runs a CLI that answers on its output and ends.
-  static func run(_ plan: AgentLaunchPlan, arguments: [String]) async -> BoundedProcessResult? {
+  static func run(
+    _ plan: AgentLaunchPlan, arguments: [String], timeout: Duration = AccountQuotaProbe.timeout
+  ) async -> BoundedProcessResult? {
     try? await BoundedProcess.run(
       BoundedProcessRequest(
         executablePath: plan.executablePath, arguments: arguments, environment: plan.environment,
@@ -291,7 +256,9 @@ extension ClaudeCodeAgentProvider: AgentQuotaReporting {
         for: AgentLaunchRequest(workingDirectoryPath: AccountQuotaProbe.workingDirectory()))
     else { return .unavailable(.notInstalled) }
     guard
-      let result = await AccountQuotaProbe.run(plan, arguments: AccountQuotaProbe.claudeArguments)
+      let result = await AccountQuotaProbe.run(
+        plan, arguments: AccountQuotaProbe.claudeArguments,
+        timeout: AccountQuotaProbe.claudeTimeout)
     else { return .unavailable(.failed) }
     let reading = AccountQuotaProbe.claude(result.standardOutput, now: Date())
     switch reading {
