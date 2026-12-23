@@ -2614,9 +2614,9 @@ pictures are read and drawn by each system.
 - **Three traps of SwiftCrossUI** met by the page. Content wider than the window makes it and GTK
   resize the window in turn without end: the page scrolls sideways, and so asks for no width; its
   wheel is handed to the page below, which GTK would not do. A representable keeps the value it was
-  made with: a picture goes through `AvatarSlot`, an object that stays the same. Two sides of a
-  row that are as rigid as each other are served last first, the first of them offered half of what
-  is left: the lines of buttons keep their own size (`fixedSize`), or they would be cut.
+  made with: a picture goes through `AvatarSlot`, an object that stays the same. A row
+  offers its first child an equal share of what the others' minimums leave, which can be less than
+  its title needs even when the row has room for all: each button keeps its own size (`fixedSize`).
 - **Different from the Mac:** the actions are buttons rather than a ••• menu; an archive is chosen
   in the file dialog, not dropped on the page.
 - **Proof:** `CreationProof` checks that the avatar moves in the panel and folds it;

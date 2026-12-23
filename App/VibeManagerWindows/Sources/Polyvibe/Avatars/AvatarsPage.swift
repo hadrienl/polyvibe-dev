@@ -175,8 +175,8 @@
           .frame(width: Self.titleWidth, alignment: .leading)
         }
         // Each text has its width, on which it wraps: sideways, the page has no end. The buttons
-        // have their own whole, scrolled to where a language makes them longer: beside the list,
-        // SwiftCrossUI offers this side half of its width only, and would cut them.
+        // have their own whole, scrolled to where a language makes them longer. Each one is fixed,
+        // not their line: SwiftCrossUI shares out a line again when it draws it, and cuts them.
         ForEach(Array(preview.notes.enumerated()), id: \.offset) { _, note in
           Text(note.text).foregroundColor(note.isWarning ? .orange : .gray)
             .frame(width: AvatarsPage.previewWidth, alignment: .leading)
@@ -191,10 +191,11 @@
         ForEach(Array(preview.buttons.enumerated()), id: \.offset) { _, line in
           HStack(spacing: 8) {
             ForEach(line) { button in
-              Button(button.title) { perform(button.id) }.disabled(!button.isEnabled)
+              Button(button.title) { perform(button.id) }
+                .disabled(!button.isEnabled)
+                .fixedSize()
             }
           }
-          .fixedSize()
         }
         if let uses = preview.usesKeptDraft {
           Toggle(
@@ -276,8 +277,10 @@
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 8) {
           TextField(AvatarPageWording.name, text: $name)
-          Button(AvatarPageWording.rename) { page.rename(to: name) }.disabled(name.isEmpty)
-          Button(AvatarPageWording.cancel) { page.rename(to: nil) }
+          Button(AvatarPageWording.rename) { page.rename(to: name) }
+            .disabled(name.isEmpty)
+            .fixedSize()
+          Button(AvatarPageWording.cancel) { page.rename(to: nil) }.fixedSize()
         }
         Text(AvatarPageWording.nameLimit).font(.caption).foregroundColor(.gray)
       }
