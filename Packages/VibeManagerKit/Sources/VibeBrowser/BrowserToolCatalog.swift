@@ -86,7 +86,9 @@ public enum BrowserToolCatalog {
           "activate": [
             "type": "boolean",
             "description":
-              "Bring the tab to the front. Default true. A page away from \(thisComputer) always opens in front.",
+              .string(
+                "Bring the tab to the front. Default true. A page away from \(thisComputer) always opens in front."
+              ),
           ],
         ], required: ["url"], namesTab: false)),
     Tool(
