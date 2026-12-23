@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import VibeApplication
+  import VibeConversationDocument
   import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
@@ -15,6 +16,10 @@
   ///   content detail  shows the command in the notifications, as its setting does
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
   ///   focus composer  puts the caret in the composer of the session selected
+  ///   announce <text> says it to the screen reader (#500)
+  ///   settings <number> opens the settings' window on a page (#500)
+  ///   cut <number>    looks for titles of the settings drawn cut, and gives the number back (#500)
+  ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   ///   allow first     answers the first request of the palette
   ///   page <name>     opens a page of the settings: "sounds", "requests"
@@ -55,6 +60,8 @@
     private static var observesFrames = false
     /// What the terminal of the session selected says: the mock agent repeats what it is sent.
     private static var terminal = ""
+    /// The number of the last `cut`, and the titles it found.
+    private static var cut: (number: Int, titles: [String]) = (-1, [])
 
     static func run(
       on screen: CreationScreen, requests: RequestPalettePresentation,
@@ -117,6 +124,12 @@
             "allowed": model.systemAllowsNotifications.map { $0 ? "yes" : "no" } ?? "unknown",
             "panel": panel.isOnScreen,
             "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
+            "announced": Announcer.lastAnnouncement ?? "",
+            "increasedContrast": DesktopDisplay.shared.increasedContrast,
+            "settingsPages": Shell.shared.settings.value.groups.flatMap(\.pages).count,
+            "textScale": DesktopDisplay.shared.textScale,
+            "cutNumber": cut.number,
+            "cutTitles": cut.titles,
           ], to: path)
         return true
       }
@@ -155,6 +168,24 @@
         }
       case "page":
         model.settingsPage = argument == "sounds" ? .alertSounds : .requests
+        Shell.shared.openSettings?()
+      case "announce": Announcer.announce(argument)
+      case "cut":
+        #if os(Linux)
+          // No answer without a window: the script fails, instead of taking nothing for whole.
+          if let number = Int(argument), let titles = SettingsQuestion.cutTitlesForProof {
+            cut = (number, titles)
+          }
+        #endif
+      case "sample":
+        if let count = Int(argument) {
+          Shell.shared.conversation.reader.show(ConversationSample.model(count: count))
+        }
+      case "settings":
+        let pages = Shell.shared.settings.value.groups.flatMap(\.pages)
+        if let index = Int(argument), pages.indices.contains(index) {
+          model.settingsPage = pages[index]
+        }
         Shell.shared.openSettings?()
       case "panel": model.floatingPanel?.isEnabled = argument == "on"
       case "find":

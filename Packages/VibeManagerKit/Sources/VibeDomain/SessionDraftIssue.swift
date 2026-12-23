@@ -93,7 +93,9 @@ public struct SessionDraftIssue: Hashable, Sendable, Identifiable, LocalizedErro
   public static let agentMissing = SessionDraftIssue(
     field: .agent,
     message: String(localized: "No coding agent is selected.", bundle: .module),
-    remedy: String(localized: "Pick one of the agents detected on this Mac.", bundle: .module)
+    remedy: HostPlatform.isMac
+      ? String(localized: "Pick one of the agents detected on this Mac.", bundle: .module)
+      : String(localized: "Pick one of the agents detected on this computer.", bundle: .module)
   )
 
   public static func agentUnknown(_ id: String) -> SessionDraftIssue {

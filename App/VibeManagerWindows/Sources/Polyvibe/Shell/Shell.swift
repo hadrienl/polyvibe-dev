@@ -229,6 +229,7 @@
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       notifications.start(in: window)
+      SystemAnnouncer.install(on: window)
       inspector.start(in: window)
       dialogs = QuestionDialogs(questions: questions, window: window)
       let model = environment.appModel

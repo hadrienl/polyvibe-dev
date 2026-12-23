@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// Detects one agent CLI, caches the result and never lets a slow binary block a caller.
 ///
@@ -521,9 +522,13 @@ enum AgentDiagnosticFactory {
         bundle: .module,
         comment: "An agent's name, then two version numbers.")
     case .notFound:
-      return String(
-        localized: "\(name) was not found on this Mac.", bundle: .module,
-        comment: "An agent's name.")
+      return HostPlatform.isMac
+        ? String(
+          localized: "\(name) was not found on this Mac.", bundle: .module,
+          comment: "An agent's name.")
+        : String(
+          localized: "\(name) was not found on this computer.", bundle: .module,
+          comment: "An agent's name. On Windows and Linux.")
     case .notExecutable:
       return String(
         localized: "The \(name) command exists but cannot be run.", bundle: .module,

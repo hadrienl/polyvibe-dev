@@ -1,18 +1,10 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// What the screens say about the alert sounds (#393).
 @MainActor
 package enum AlertSoundPresentation {
-  /// Both wordings are in the code, so that Xcode keeps both in the catalog.
-  private static var isMac: Bool {
-    #if canImport(Darwin)
-      true
-    #else
-      false
-    #endif
-  }
-
   /// What the user calls a sound.
   package static func name(of choice: AlertSoundChoice, in sounds: AlertSoundLibraryModel) -> String
   {
@@ -69,7 +61,7 @@ package enum AlertSoundPresentation {
   {
     switch choice {
     case .systemDefault:
-      return isMac
+      return HostPlatform.isMac
         ? String(
           localized: LocalizedStringResource(
             "The alert sound of macOS", bundle: .module,
@@ -158,7 +150,7 @@ package enum AlertSoundPresentation {
   {
     switch problem {
     case .importing(.unreadable, let file):
-      isMac
+      HostPlatform.isMac
         ? LocalizedStringResource(
           "“\(file)” cannot be read as a sound. Choose an AIFF, WAV, CAF, M4A or MP3 file.",
           bundle: .module, comment: "An audio file refused on import.")

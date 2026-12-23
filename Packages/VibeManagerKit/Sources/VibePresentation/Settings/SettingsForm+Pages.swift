@@ -679,7 +679,10 @@ public enum SettingsForm {
       LocalizedStringResource("Your additions and your order are lost.", bundle: .module))
     let symbols = palette.symbols.map { symbol in
       SettingsRow(
-        id: "symbol-\(symbol)", title: .verbatim(symbol), control: .text,
+        id: "symbol-\(symbol)",
+        title: text(
+          SessionSymbolName.label(for: symbol) { $0.replacingOccurrences(of: ".", with: " ") }),
+        control: .text,
         buttons: [
           SettingsButton(
             id: "remove", title: remove, isEnabled: palette.canRemoveSymbol,
