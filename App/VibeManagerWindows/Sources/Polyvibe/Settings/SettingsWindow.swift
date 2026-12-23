@@ -135,18 +135,38 @@
   /// turn without end, down to its title bar, a processor busy. A page is laid out at the width there
   /// is; one that cannot be that narrow scrolls sideways.
   private struct SettingsPageFrame<Page: View>: View {
-    @ViewBuilder let page: () -> Page
+    /// The size of the last layout proposed: read once it is drawn, it is the final one.
+    @MainActor
+    private final class Proposal {
+      var size = ViewSize(0, 0)
+    }
+
+    let page: () -> Page
+    @State private var proposal = Proposal()
+    /// The size drawn, not the one the reader is given: a view that scrolls sideways has its content
+    /// laid out once for all the widths tried in one update, the split view's narrowest included.
+    /// At first, about what a new window leaves beside the list.
+    @State private var drawn = ViewSize(740, 0)
+
+    init(@ViewBuilder page: @escaping () -> Page) { self.page = page }
 
     var body: some View {
-      GeometryReader { proxy in
+      GeometryReader { [proposal, drawn] proxy in
+        let _ = proposal.size = proxy.size
         // One view that scrolls both ways, not one in another: the wheel goes where it should.
         ScrollView([.horizontal, .vertical]) {
           // At its own height whatever is left under it: a text editor would take it.
           page()
             .fixedSize(horizontal: false, vertical: true)
             .frame(
-              minWidth: proxy.size.width, idealWidth: proxy.size.width,
-              minHeight: proxy.size.height, alignment: .topLeading)
+              minWidth: drawn.width, idealWidth: drawn.width, minHeight: drawn.height,
+              alignment: .top)
+        }
+      }
+      .inspect(.afterUpdate) { [proposal] _ in
+        guard proposal.size != drawn else { return }
+        NativeHooks.afterIdle {
+          if drawn != proposal.size { drawn = proposal.size }
         }
       }
     }

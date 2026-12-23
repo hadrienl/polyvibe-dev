@@ -48,7 +48,8 @@ print(round(x) + int(sys.argv[3]), round(y))' "$POLYVIBE_TERMINALS_REPORT" "$1" 
 use_tabs() {
   local window from to
   case "$1" in moved | movedBack | renaming | named) ;; *) return 0 ;; esac
-  window=$(xdotool search --onlyvisible --pid "$app" | tail -1)
+  # By its title: a tab's tooltip is a window of the application too.
+  window=$(xdotool search --onlyvisible --name '^Polyvibe$' | tail -1)
   case "$1" in
     moved | movedBack)
       read -r -a from < <(tab 0)

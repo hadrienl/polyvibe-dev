@@ -2205,7 +2205,9 @@ are not claims of a GNOME/KDE installation or of a person clicking every control
 **No page asks the window for its width (#828).** On GTK, content wider than the window made
 SwiftCrossUI and GTK resize it in turn without end: a window reduced to its title bar, a processor
 busy. `SettingsPageFrame` holds every page: it is laid out at the width there is, and scrolls sideways
-if it cannot be that narrow. A menu is as wide as its longest line: `SettingsOption.menuTitle` cuts a
+if it cannot be that narrow. That width is the one last drawn, not `GeometryReader`'s: SwiftCrossUI
+keeps a layout by the size proposed, which a view that scrolls both ways leaves out, so a page took the
+width of the first try, its narrowest. A menu is as wide as its longest line: `SettingsOption.menuTitle` cuts a
 free name past 64 characters in its middle, never a text of the application. A theme's file is refused
 past 40 characters, so a name as long comes from a theme that is gone, shown by its identifier, or from
 a model. `settings-linux.sh` chooses such a theme, of 126 characters, and checks that the window keeps
