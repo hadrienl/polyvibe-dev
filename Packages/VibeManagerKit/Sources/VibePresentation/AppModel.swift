@@ -972,12 +972,6 @@ public final class AppModel {
     self.recovery = recovery
     self.agents = agents
     self.launcher = launcher
-    launcher?.claimTyping = { [weak self] id in await self?.claimTyping(of: id) ?? {} }
-    launcher?.typingState = { [weak self] id in
-      // Without hooks, an agent that draws looks at work: its screen alone says it is ready.
-      guard let self, self.activity(for: id)?.source == .structured else { return .atRest }
-      return self.typingState(of: id)
-    }
     self.recentFolderStore = recentFolderStore
     self.layout = layout
     notesPresentation = NotesPresentation(layout: layout, notes: notes)
@@ -1052,6 +1046,12 @@ public final class AppModel {
     connectBrowser()
     connectAsides()
     launcher?.keyboardInput = { [weak self] id in self?.coordinationCallAnswered(id) }
+    launcher?.claimTyping = { [weak self] id in await self?.claimTyping(of: id) ?? {} }
+    launcher?.typingState = { [weak self] id in
+      // Without hooks, an agent that draws looks at work: its screen alone says it is ready.
+      guard let self, self.activity(for: id)?.source == .structured else { return .atRest }
+      return self.typingState(of: id)
+    }
     launcher?.agentRecorded = { [weak self] session in self?.showAgent(of: session) }
 
     launcher?.sessionDidClose = { [weak self] id, state in
