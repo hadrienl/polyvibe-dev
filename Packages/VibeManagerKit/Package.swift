@@ -486,7 +486,7 @@ let package = Package(
     .target(
       name: "VibeDesktopSpeech",
       dependencies: [
-        "CWhisper", "CDesktopAudio", "VibeApplication",
+        "CWhisper", "CDesktopAudio", "VibeApplication", "VibeProcess",
         .product(name: "Crypto", package: "swift-crypto"),
       ]),
     .testTarget(

@@ -171,15 +171,18 @@ struct WhisperTests {
       let wave = try await WindowsSpeechSynthesizer.synthesize(
         "Ask not what your country can do for you.", language: .english)
       print("SPEECH voice: \(wave.rate) Hz, \(wave.channels) channel(s), \(wave.duration) s")
-      // Every nth sample is enough of a resampling for a voice.
-      let step = Double(wave.rate) / 16_000
-      let count = Int(Double(wave.samples.count / wave.channels) / step)
-      let samples = (0..<count).map {
-        Float(wave.samples[Int(Double($0) * step) * wave.channels]) / 32_768
-      }
       let text = try await Self.transcriber().transcribe(
-        samples, with: Self.variant, language: "en", prompt: "")
+        wave.resampledForWhisper, with: Self.variant, language: "en", prompt: "")
       Self.expectEnglish(text)
     }
   #endif
+}
+
+extension WaveFile {
+  /// Every nth sample of the first channel: enough of a resampling for a voice.
+  var resampledForWhisper: [Float] {
+    let step = Double(rate) / 16_000
+    let count = Int(Double(samples.count / channels) / step)
+    return (0..<count).map { Float(samples[Int(Double($0) * step) * channels]) / 32_768 }
+  }
 }

@@ -1,8 +1,8 @@
 #pragma once
 
-// The microphone of Windows (WASAPI) and Linux (PulseAudio, which PipeWire serves too), and on
-// Windows the system's voices and the speakers (#511). In C and C++: COM and WinRT interfaces, and
-// a library loaded only where it is.
+// The microphone and the speakers of Windows (WASAPI, waveOut) and Linux (PulseAudio, which
+// PipeWire serves too), and the system's voices on Windows (#511). In C and C++: COM and
+// WinRT interfaces, and a library loaded only where it is.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -48,13 +48,13 @@ void polyvibe_speech_free(uint8_t *bytes);
 
 /// Whether the system has a voice for `language`.
 bool polyvibe_speech_has_voice(const char *language);
+#endif
 
 /// Plays 16-bit samples on the default output and returns once they are heard, or as soon as
 /// `cancelled` says so.
 polyvibe_audio_status polyvibe_speaker_play(
     const int16_t *samples, size_t count, uint32_t rate, uint16_t channels,
     bool (*cancelled)(void *context), void *context);
-#endif
 
 #ifdef __cplusplus
 }

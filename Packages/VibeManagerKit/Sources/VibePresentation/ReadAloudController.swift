@@ -30,7 +30,11 @@ public final class ReadAloudController {
   public private(set) var problem: Problem?
   /// What the model weighs on disk; `nil` when it is not downloaded.
   public private(set) var installedSize: Int64?
+  /// What deleting it would give back, whether it can read or not; `nil` when there is nothing.
+  public private(set) var storedSize: Int64?
   public var downloadSize: Int64 { synthesizer.downloadSize }
+  public var languages: [SpeechLanguage] { synthesizer.languages }
+  public var program: SpeechProgram? { synthesizer.program }
 
   public var settings: SpeechSettings {
     didSet {
@@ -41,6 +45,12 @@ public final class ReadAloudController {
       if oldValue.readsAnswers, !settings.readsAnswers {
         queue.removeAll { $0.conversation != readsConversation }
         if let readsFor, readsFor != readsConversation { stopReading() }
+      }
+      if settings.language != oldValue.language {
+        synthesizer.choose(settings.language)
+        measure()
+        // Without a voice for it, what the audio mode was going to read is not.
+        if !isModelInstalled { queue = [] }
       }
       // Another voice or language: prepared now, rather than at the next answer.
       if settings.voice != oldValue.voice || settings.language != oldValue.language, isWarm {
@@ -94,8 +104,17 @@ public final class ReadAloudController {
   public init(synthesizer: any SpeechSynthesizing, store: any SpeechSettingsStore) {
     self.synthesizer = synthesizer
     self.store = store
-    settings = store.settings
+    var settings = store.settings
+    // The user's language, which this voice may not read.
+    if !synthesizer.languages.contains(settings.language) { settings.language = .english }
+    self.settings = settings
+    synthesizer.choose(settings.language)
+    measure()
+  }
+
+  private func measure() {
     installedSize = synthesizer.installedSize()
+    storedSize = synthesizer.storedSize()
   }
 
   public var isModelInstalled: Bool { installedSize != nil }
@@ -280,7 +299,7 @@ public final class ReadAloudController {
         }
       } catch {
         guard generation == downloadGeneration else { return }
-        installedSize = synthesizer.installedSize()
+        measure()
         phase = .idle
         problem = .downloadFailed
         return
@@ -288,11 +307,11 @@ public final class ReadAloudController {
       guard generation == downloadGeneration else {
         // Cancelled, it went to its end all the same: what it wrote goes, unless the model is
         // being downloaded again.
-        if phase == .idle { try? await synthesizer.remove() }
-        installedSize = synthesizer.installedSize()
+        if phase == .idle { try? await synthesizer.removeUnfinishedDownload() }
+        measure()
         return
       }
-      installedSize = synthesizer.installedSize()
+      measure()
       phase = .idle
       modelDidBecomeReady?()
     }
@@ -316,8 +335,8 @@ public final class ReadAloudController {
     phase = .idle
     problem = nil
     removal = Task { [synthesizer] in
-      try? await synthesizer.remove()
-      installedSize = synthesizer.installedSize()
+      try? await synthesizer.removeUnfinishedDownload()
+      measure()
     }
   }
 
@@ -333,6 +352,6 @@ public final class ReadAloudController {
     warming = nil
     isWarm = false
     try? await synthesizer.remove()
-    installedSize = synthesizer.installedSize()
+    measure()
   }
 }

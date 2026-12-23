@@ -2,8 +2,8 @@ import Foundation
 import VibeApplication
 
 /// Settings › Voice on Windows and Linux (#511): the Mac's page (`DictationSettingsView`) as rows.
-/// The names of the voices are the Mac's model's: Windows reads with its own, chosen by the
-/// language, and the page offers the language alone.
+/// The names of the voices are the Mac's model's: Windows reads with its own and Linux with Piper's,
+/// chosen by the language, and the page offers the language alone.
 extension SettingsForm {
   static func voice(_ model: AppModel) -> [SettingsFormSection] {
     var sections: [SettingsFormSection] = []
@@ -131,22 +131,99 @@ extension SettingsForm {
           id: "reading-language",
           title: .localized(
             LocalizedStringResource("Language", bundle: .module, comment: "The language dictated.")),
+          // The download under way is the voice of this language.
+          isEnabled: readAloud.program == nil || !isDownloading(readAloud),
           control: .choice(
             selection: readAloud.settings.language.code,
-            options: languages(SpeechLanguage.allCases.map(\.code)),
+            options: languages(readAloud.languages.map(\.code)),
             set: { code in
               guard let language = SpeechLanguage.allCases.first(where: { $0.code == code })
               else { return }
               readAloud.settings.language = language
             }))
-      ],
-      footer: .localized(
-        LocalizedStringResource(
-          """
-          Click ▶ under an answer of the agent to hear it, in the system's own voice for this \
-          language: nothing is sent anywhere.
-          """,
-          bundle: .module)))
+      ] + (readAloud.program.map { [programRow($0, of: readAloud)] } ?? []),
+      footer: .localized(readAloud.program.map(programFooter) ?? systemFooter))
+  }
+
+  private static var systemFooter: LocalizedStringResource {
+    LocalizedStringResource(
+      """
+      Click ▶ under an answer of the agent to hear it, in the system's own voice for this \
+      language: nothing is sent anywhere.
+      """,
+      bundle: .module)
+  }
+
+  private static func programFooter(_ program: SpeechProgram) -> LocalizedStringResource {
+    LocalizedStringResource(
+      """
+      Click ▶ under an answer of the agent to hear it. \(program.name) reads it on this computer: \
+      nothing is sent anywhere. It is a separate program, under the \(program.license) licence, \
+      downloaded with its voice from \(program.sources) once you click Download.
+      """,
+      bundle: .module)
+  }
+
+  private static func isDownloading(_ readAloud: ReadAloudController) -> Bool {
+    switch readAloud.phase {
+    case .downloading, .preparing: true
+    case .idle, .loading, .reading: false
+    }
+  }
+
+  /// The program that reads, where it is not the system's (#511): its voice and the voice's licence,
+  /// what the download weighs before it is asked for, and the way to delete it.
+  private static func programRow(
+    _ program: SpeechProgram, of readAloud: ReadAloudController
+  ) -> SettingsRow {
+    let detail: LocalizedStringResource
+    var control = SettingsRow.Control.text
+    var buttons: [SettingsButton] = []
+    let cancel = SettingsButton(id: "cancel", title: cancelTitle) { readAloud.cancelDownload() }
+    if let missing = program.missing {
+      detail = LocalizedStringResource(
+        "Not found on this computer: \(missing). Install one of these versions, then open Polyvibe again.",
+        bundle: .module)
+    } else if let size = readAloud.installedSize {
+      detail = LocalizedStringResource("Downloaded · \(bytes(size)) on disk", bundle: .module)
+    } else {
+      detail =
+        readAloud.problem == .downloadFailed
+        ? LocalizedStringResource(
+          "The download failed. Check the connection and try again.", bundle: .module)
+        : LocalizedStringResource(
+          "Not downloaded · \(bytes(readAloud.downloadSize))", bundle: .module)
+      switch readAloud.phase {
+      case .downloading(let fraction):
+        control = .value(
+          .verbatim(fraction.formatted(.percent.precision(.fractionLength(0)))))
+        buttons.append(cancel)
+      case .preparing:
+        control = .value(.verbatim("…"))
+        buttons.append(cancel)
+      case .idle, .loading, .reading:
+        buttons.append(
+          SettingsButton(
+            id: "download",
+            title: .localized(
+              LocalizedStringResource(
+                "Download", bundle: .module, comment: "Downloads a speech model.")),
+            isEnabled: readAloud.phase == .idle
+          ) { readAloud.downloadModel() })
+      }
+    }
+    // Whatever is on the disk can be deleted, even where nothing can read with it any more.
+    if readAloud.storedSize != nil, !isDownloading(readAloud) {
+      buttons.append(
+        SettingsButton(
+          id: "delete", title: .localized(LocalizedStringResource("Delete", bundle: .module)),
+          isEnabled: readAloud.phase == .idle
+        ) { Task { await readAloud.removeModel() } })
+    }
+    return SettingsRow(
+      id: "reading-program",
+      title: .verbatim([program.name, program.voice].compactMap { $0 }.joined(separator: " · ")),
+      detail: .localized(detail), control: control, buttons: buttons)
   }
 
   /// Its name as Whisper's authors give it: not translated.
