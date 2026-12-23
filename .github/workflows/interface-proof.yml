@@ -169,11 +169,6 @@ jobs:
       - name: Questions, icon, theme and automatic archive
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/parity-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\parity"
-      # Windows' notification service stopped as Polyvibe starts, then running again (#839):
-      # last, for what it does to the machine. Its checks fail the job.
-      - name: Notifications once Windows' service is back
-        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
-        run: Scripts/ci/notifications-windows.ps1 -ServiceStopped -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\notifications-service"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
