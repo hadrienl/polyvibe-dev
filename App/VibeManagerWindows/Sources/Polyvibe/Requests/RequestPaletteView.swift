@@ -75,16 +75,18 @@
         if !shown.cards.isEmpty {
           Divider()
           if shown.isCollapsed {
-            Button("▴ " + RequestWording.waiting(shown.cards.count)) {
+            Button(
+              "▴ " + RequestWording.waiting(shown.cards.count),
+              spoken: SpokenState.expanded(RequestWording.waiting(shown.cards.count), false)
+            ) {
               requests.setCollapsed(false)
             }
           } else {
             HStack(spacing: 8) {
               Text(RequestWording.pendingRequests + " " + String(shown.cards.count))
-                .font(.headline).foregroundColor(.orange)
+                .font(.ui(.headline)).foregroundColor(.warningText)
               Spacer()
-              Button("▾") { requests.setCollapsed(true) }
-                .inspect(.onCreate) { NativeAccessibility.setLabel(RequestWording.fold, of: $0) }
+              Button("▾", spoken: RequestWording.fold) { requests.setCollapsed(true) }
             }
             ScrollView {
               VStack(alignment: .leading, spacing: 10) {
@@ -98,7 +100,7 @@
           }
         }
         if let outcome = shown.outcome {
-          Text(outcome).font(.caption).foregroundColor(.gray)
+          Text(outcome).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
       }
       .padding(8)
@@ -115,25 +117,30 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 6) {
-          Text(card.sessionName).font(.headline)
+          Text(card.sessionName).font(.ui(.headline))
           Spacer()
-          Text(card.received).font(.caption).foregroundColor(.gray)
+          Text(card.received).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
         caption(card.identity)
         if let subagent = card.subagent { caption(subagent) }
-        Text(card.title).foregroundColor(.orange)
+        Text(card.title).foregroundColor(.warningText)
         if let subject = card.subject {
           if card.isSubjectCode {
-            Text(subject).font(.system(.callout, design: .monospaced))
+            Text(subject).font(.ui(.system(.callout, design: .monospaced)))
           } else {
             Text(subject)
           }
         }
         ForEach(card.notes, id: \.self) { caption($0) }
         if let details = card.details {
-          Button((showsDetails ? "▾ " : "▸ ") + card.detailsTitle) { showsDetails.toggle() }
+          Button(
+            (showsDetails ? "▾ " : "▸ ") + card.detailsTitle,
+            spoken: SpokenState.expanded(card.detailsTitle, showsDetails)
+          ) {
+            showsDetails.toggle()
+          }
           if showsDetails {
-            Text(details).font(.system(.caption, design: .monospaced))
+            Text(details).font(.ui(.system(.caption, design: .monospaced)))
           }
         }
         ForEach(card.questions) { question($0) }
@@ -160,7 +167,7 @@
     }
 
     private func caption(_ text: String) -> some View {
-      Text(text).font(.caption).foregroundColor(.gray)
+      Text(text).font(.ui(.caption)).foregroundColor(.secondaryText)
     }
 
     private func question(_ question: RequestCardForm.Question) -> some View {
@@ -168,14 +175,17 @@
         if let header = question.header { caption(header) }
         Text(question.text)
         ForEach(question.options) { option in
-          Button(mark(option, in: question) + option.label) {
+          Button(
+            mark(option, in: question) + option.label,
+            spoken: SpokenState.selected(option.label, option.isChosen)
+          ) {
             requests.choose(option: option.id, ofQuestion: question.id, in: card.id)
           }
           .disabled(!question.canChoose || card.isSending)
           if let detail = option.detail { caption(detail) }
         }
         if let preview = question.preview {
-          Text(preview).font(.system(.caption, design: .monospaced))
+          Text(preview).font(.ui(.system(.caption, design: .monospaced)))
         }
         if let written = question.writtenAnswer { Text("● " + written) }
         if question.offersText {
@@ -183,6 +193,9 @@
             HStack(spacing: 6) {
               TextField(RequestWording.yourAnswer, text: $draft)
                 .inspect(.onCreate) { element in
+                  NativeAccessibility.setLabel(
+                    [RequestWording.yourAnswer, question.text].joined(separator: ", "),
+                    of: element)
                   NativeInput.observeKeys(of: element) { key in
                     guard key.isPlain else { return false }
                     switch key.name {

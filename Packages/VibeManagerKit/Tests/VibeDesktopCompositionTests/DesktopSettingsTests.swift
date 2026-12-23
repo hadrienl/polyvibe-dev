@@ -95,6 +95,20 @@ struct DesktopSettingsTests {
     }
   }
 
+  @Test("A symbol of the badges is called by its name, not by its SF Symbol's (#500)")
+  func symbolNames() throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let environment = DesktopEnvironment(
+      configuration: Self.configuration(data: data, suite: suite))
+    let tools = Self.row(
+      "symbol-wrench.and.screwdriver", of: .sessionAppearance, in: environment.appModel)
+    let title = tools?.title.string
+    #expect(title == "Tools")
+  }
+
   @Test("A settings button that cannot be undone asks, and cancels when left unanswered")
   func confirmation() throws {
     var performed = false

@@ -32,6 +32,8 @@
     private var baselineAdvance = 0.0
     private var asciiSpacing: Int32 = 0
     private var measuredFor: Double = 0
+    /// The dots per inch of the desktop's text, which larger text raises (#500).
+    private var resolution: Double = 96
     private let imContext: UnsafeMutablePointer<GtkIMContext>
     private var preedit = ""
     private var pressedKeys: Set<UInt32> = []
@@ -142,11 +144,14 @@
     private func measureCells() {
       let widget = area.widgetPointer
       let scale = Self.scale(of: widget)
-      guard scale != measuredFor else { return }
+      let context = gtk_widget_get_pango_context(widget)
+      let asked = pango_cairo_context_get_resolution(context)
+      let resolution = asked > 0 ? asked : 96
+      guard scale != measuredFor || resolution != self.resolution else { return }
       let isChange = measuredFor != 0
       measuredFor = scale
+      self.resolution = resolution
       currentScale = scale
-      let context = gtk_widget_get_pango_context(widget)
       let metrics = pango_context_get_metrics(context, font, nil)
       defer { pango_font_metrics_unref(metrics) }
       let digit =
@@ -247,7 +252,9 @@
       setColor(cairo, frame.background)
       cairo_paint(cairo)
 
-      guard let layouts = StyleLayouts(cairo: cairo, font: font) else { return }
+      guard let layouts = StyleLayouts(cairo: cairo, font: font, resolution: resolution) else {
+        return
+      }
       defer { layouts.release() }
 
       for (row, runs) in frame.rows.enumerated() {
@@ -277,7 +284,7 @@
     /// The cursor over the screen, in the phase it blinks to.
     private func drawCursor(of frame: TerminalFrame, on cairo: OpaquePointer) {
       guard preedit.isEmpty, let cursor = frame.cursor, blink.isShown,
-        let layouts = StyleLayouts(cairo: cairo, font: font)
+        let layouts = StyleLayouts(cairo: cairo, font: font, resolution: resolution)
       else { return }
       defer { layouts.release() }
       drawCursor(cursor, frame: frame, layouts: layouts, cairo: cairo)
@@ -948,9 +955,12 @@
     let italic: OpaquePointer
     let boldItalic: OpaquePointer
 
-    init?(cairo: OpaquePointer, font: OpaquePointer) {
+    /// `resolution`: the one the cells were measured at. Cairo's own layouts know 96 only.
+    init?(cairo: OpaquePointer, font: OpaquePointer, resolution: Double) {
       func make(weight: PangoWeight, style: PangoStyle) -> OpaquePointer? {
         guard let layout = pango_cairo_create_layout(cairo) else { return nil }
+        pango_cairo_context_set_resolution(pango_layout_get_context(layout), resolution)
+        pango_layout_context_changed(layout)
         let description = pango_font_description_copy(font)
         pango_font_description_set_weight(description, weight)
         pango_font_description_set_style(description, style)

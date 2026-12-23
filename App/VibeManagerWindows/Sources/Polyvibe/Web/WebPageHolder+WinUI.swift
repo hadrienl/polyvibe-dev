@@ -2,6 +2,7 @@
   import SwiftCrossUI
   import UWP
   import VibeBrowser
+  import VibeDesktopComposition
   import WinUI
   import WinUIBackend
   import WindowsFoundation
@@ -73,6 +74,7 @@
       focusChanged: @escaping (Bool) -> Void
     ) {
       box.placeholderText = placeholder
+      NativeAccessibility.setLabel(placeholder, of: box)
       box.keyDown.addHandler { [weak self] _, arguments in
         guard let arguments, arguments.key == .enter else { return }
         arguments.handled = true
@@ -118,7 +120,7 @@
     func sizeThatFits(
       _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
     ) -> ViewSize {
-      ViewSize(max(proposal.width ?? 200, 60), 32)
+      ViewSize(max(proposal.width ?? 200, 60), 32 * DesktopDisplay.shared.textScale)
     }
   }
 

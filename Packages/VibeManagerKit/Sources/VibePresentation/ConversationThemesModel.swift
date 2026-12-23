@@ -686,9 +686,13 @@ public final class ConversationThemesModel {
 
   /// Said of a family an imported theme asks for that this Mac could not get.
   public static func missingFontSentence(_ family: String) -> LocalizedStringResource {
-    LocalizedStringResource(
-      "The font “\(family)” is not on this Mac: the default font takes its place.",
-      bundle: .module)
+    UsagePresentation.isMac
+      ? LocalizedStringResource(
+        "The font “\(family)” is not on this Mac: the default font takes its place.",
+        bundle: .module)
+      : LocalizedStringResource(
+        "The font “\(family)” is not on this computer: the default font takes its place.",
+        bundle: .module)
   }
 
   /// The `.zip` of a theme of the user's, with `preview` as its picture.

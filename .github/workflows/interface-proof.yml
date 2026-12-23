@@ -137,6 +137,14 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/creation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\creation"
+      # What Narrator is given (#500): each screen read by a client of UI Automation, in the usual
+      # colours then in high contrast. A control without a name or out of Tab's reach fails the job.
+      - name: Accessibility
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        shell: powershell
+        run: |
+          Scripts/ci/a11y-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\a11y"
+          Scripts/ci/a11y-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\a11y-contrast" -Contrast
       # Dictation and reading aloud (#511): the model downloaded, a recording dictated in the
       # microphone's place, an answer read. Its checks fail the job.
       - name: Dictation and reading aloud
@@ -286,6 +294,23 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() }}
         run: Scripts/ci/creation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/creation"
+      # What Orca is given (#500): each screen read over AT-SPI, in the usual colours, in high
+      # contrast with larger text, and in the 16 translations. A control without a name or out of
+      # Tab's reach, or a text left in English, fails the job.
+      - name: Accessibility and languages
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          Scripts/ci/a11y-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/a11y" &
+          usual=$!
+          A11Y_CONTRAST=1 A11Y_DISPLAY=95 Scripts/ci/a11y-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/a11y-contrast" >"$RUNNER_TEMP/a11y-contrast.log" 2>&1 &
+          contrast=$!
+          failed=0
+          wait "$usual" || failed=1
+          wait "$contrast" || failed=1
+          cat "$RUNNER_TEMP/a11y-contrast.log"
+          A11Y_CATALOGS="$POLYVIBE_PACKAGE" Scripts/ci/a11y-linux-languages.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/a11y-languages" || failed=1
+          exit "$failed"
       # Dictation (#511): the model downloaded, a recording dictated in the microphone's place. Its
       # checks fail the job.
       - name: Dictation

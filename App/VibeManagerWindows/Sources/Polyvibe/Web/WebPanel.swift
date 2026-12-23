@@ -212,7 +212,8 @@
 
     private func editingBar(_ current: DesktopWebPanel.Editing) -> some View {
       HStack(spacing: 6) {
-        TextField(current.title, text: $editing.text).onSubmit { finish(current) }
+        TextField(current.title, text: $editing.text).spoken(current.title)
+          .onSubmit { finish(current) }
         Button(DesktopWebPanel.label(.save)) { finish(current) }
         Button(DesktopWebPanel.label(.cancel)) { editing.current = nil }
       }
@@ -244,21 +245,24 @@
         }
         switch content.badge {
         case .local:
-          Text(DesktopWebPanel.label(.local)).font(.caption).foregroundColor(.gray)
+          Text(DesktopWebPanel.label(.local)).font(.ui(.caption)).foregroundColor(.secondaryText)
             .help(DesktopWebPanel.label(.localDetail))
         case .secure:
-          Text("🔒").font(.caption).help(DesktopWebPanel.label(.secure))
+          Text("🔒").font(.ui(.caption)).help(DesktopWebPanel.label(.secure))
         case nil:
           EmptyView()
         }
         WebAddressView(panel: panel)
         button("+", .newTab, .newTab)
-        Button(content.unseenActions > 0 ? "✦ \(min(content.unseenActions, 99))" : "✦") {
+        Button(
+          content.unseenActions > 0 ? "✦ \(min(content.unseenActions, 99))" : "✦",
+          spoken: DesktopWebPanel.traceLabel(unseen: content.unseenActions)
+        ) {
           panel.desktop.perform(.toggleTrace)
         }
         .fixedSize()
         .help(DesktopWebPanel.traceLabel(unseen: content.unseenActions))
-        WebMenu.make("⋯", content.more, panel: panel)
+        WebMenu.make("⋯", content.more, panel: panel).spoken(DesktopWebPanel.label(.more))
       }
       .padding(6)
     }
@@ -269,12 +273,12 @@
       return content.hasUnseenTabs ? "☰• " : "☰ "
     }
 
-    /// A button drawn as a sign: what it does is its tooltip, which screen readers read.
+    /// A button drawn as a sign: what it does is its tooltip, and its name.
     private func button(
       _ sign: String, _ label: DesktopWebPanel.Label, _ action: WebPanelAction,
       isEnabled: Bool = true
     ) -> some View {
-      Button(sign) { panel.desktop.perform(action) }
+      Button(sign, spoken: DesktopWebPanel.label(label)) { panel.desktop.perform(action) }
         .disabled(!isEnabled)
         // On one line: the address gives way, not the number of tabs.
         .fixedSize()
@@ -289,8 +293,8 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: 8) {
-        Text(question.text).font(.headline)
-        Text(question.detail).font(.caption).foregroundColor(.gray)
+        Text(question.text).font(.ui(.headline))
+        Text(question.detail).font(.ui(.caption)).foregroundColor(.secondaryText)
         HStack(spacing: 8) {
           Button(question.deny) { panel.desktop.answer(question.id, with: .deny) }
           Button(question.allow) { panel.desktop.answer(question.id, with: .allowOnce) }
@@ -313,7 +317,7 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 8) {
-          Text(DesktopWebPanel.label(.agentActions)).font(.headline)
+          Text(DesktopWebPanel.label(.agentActions)).font(.ui(.headline))
           Spacer()
           Button(DesktopWebPanel.label(.clear)) { panel.desktop.perform(.clearTrace) }
             .disabled(trace.lines.isEmpty)
@@ -323,8 +327,8 @@
             ForEach(trace.sites) { site in
               HStack(spacing: 8) {
                 Text(site.id)
-                Text(site.status).foregroundColor(.gray)
-                Button(DesktopWebPanel.label(.remove)) {
+                Text(site.status).foregroundColor(.secondaryText)
+                Button(DesktopWebPanel.label(.remove), spoken: site.removeLabel) {
                   panel.desktop.perform(.forgetReading(site.id))
                 }
                 .help(site.removeLabel)
@@ -332,11 +336,12 @@
               }
             }
             if trace.lines.isEmpty {
-              Text(DesktopWebPanel.label(.noAction)).foregroundColor(.gray)
+              Text(DesktopWebPanel.label(.noAction)).foregroundColor(.secondaryText)
             }
             ForEach(trace.lines) { line in
               HStack(alignment: .top, spacing: 8) {
-                Text("\(line.time)  \(line.tool)").font(.system(size: 12, design: .monospaced))
+                Text("\(line.time)  \(line.tool)")
+                  .font(.ui(.system(size: 12, design: .monospaced)))
                 Text(line.decision).foregroundColor(Self.color(line.tone))
                 Text(line.target)
                 Spacer()
@@ -344,17 +349,18 @@
             }
           }
         }
-        Text(DesktopWebPanel.label(.traceKept)).font(.caption).foregroundColor(.gray)
+        Text(DesktopWebPanel.label(.traceKept)).font(.ui(.caption))
+          .foregroundColor(.secondaryText)
       }
       .padding(10)
     }
 
     private static func color(_ tone: WebPanelContent.Trace.Line.Tone) -> Color {
       switch tone {
-      case .good: .green
-      case .failed: .orange
-      case .allowed: .blue
-      case .refused: .red
+      case .good: .secondaryText
+      case .failed: .warningText
+      case .allowed: .accentText
+      case .refused: .errorText
       }
     }
   }
@@ -369,16 +375,21 @@
           ForEach(rows) { row in
             switch row.kind {
             case .heading:
-              Text(row.title).font(.caption).foregroundColor(.gray)
+              Text(row.title).font(.ui(.caption)).foregroundColor(.secondaryText)
             case .group(let isCollapsed):
-              line(row, title: (isCollapsed ? "▸ " : "▾ ") + row.title)
+              line(
+                row, title: (isCollapsed ? "▸ " : "▾ ") + row.title,
+                spoken: SpokenState.expanded(row.title, !isCollapsed))
             case .tab(let isActive, let isUnseen, let agent):
               line(
                 row,
-                title: Self.mark(isActive: isActive, isUnseen: isUnseen, agent: agent) + row.title)
+                title: Self.mark(isActive: isActive, isUnseen: isUnseen, agent: agent) + row.title,
+                spoken: SpokenState.selected(row.description, isActive))
             }
           }
-          Button("+ " + DesktopWebPanel.label(.newTab)) { panel.desktop.perform(.newTab) }
+          Button("+ " + DesktopWebPanel.label(.newTab), spoken: DesktopWebPanel.label(.newTab)) {
+            panel.desktop.perform(.newTab)
+          }
         }
         .padding(6)
       }
@@ -396,14 +407,17 @@
       }
     }
 
-    private func line(_ row: WebPanelContent.Row, title: String) -> some View {
+    private func line(
+      _ row: WebPanelContent.Row, title: String, spoken: String
+    ) -> some View {
       HStack(spacing: 2) {
-        Button(Self.shortened(title)) {
+        Button(Self.shortened(title), spoken: spoken) {
           if let action = row.action { panel.desktop.perform(action) }
         }
         .help(row.description.isEmpty ? row.title : row.description)
         Spacer()
         WebMenu.make("⋯", row.menu, panel: panel)
+          .spoken("\(DesktopWebPanel.label(.more)), \(row.title)")
       }
       .padding(.leading, row.isIndented ? 12 : 0)
     }
@@ -421,7 +435,7 @@
       menu.items = items.map { item -> MenuItem in
         if !item.children.isEmpty { return .submenu(make(item.title, item.children, panel: panel)) }
         guard item.isEnabled, let action = item.action else { return .text(Text(item.title)) }
-        return .button(Button(item.title) { panel.desktop.perform(action) })
+        return .button(SwiftCrossUI.Button(item.title) { panel.desktop.perform(action) })
       }
       return menu
     }
@@ -435,10 +449,10 @@
     var body: some View {
       VStack(spacing: 12) {
         Spacer()
-        Text(notice.title).font(.title2)
-        Text(notice.message).foregroundColor(.gray)
+        Text(notice.title).font(.ui(.title2))
+        Text(notice.message).foregroundColor(.secondaryText)
         if let command = notice.command {
-          Text(command).font(.system(size: 13, design: .monospaced))
+          Text(command).font(.ui(.system(size: 13, design: .monospaced)))
         }
         HStack(spacing: 8) {
           ForEach(Array(notice.actions.enumerated()), id: \.offset) { entry in

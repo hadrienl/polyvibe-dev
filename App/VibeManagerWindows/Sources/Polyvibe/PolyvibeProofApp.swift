@@ -27,7 +27,7 @@ struct PolyvibeProofApp: App {
         // A window of a text and a button only, for UI Automation's probe (#756).
         VStack {
           Text("Polyvibe")
-          Button("OK") {}
+          SwiftCrossUI.Button("OK") {}
         }
         .padding(20)
       } else {
