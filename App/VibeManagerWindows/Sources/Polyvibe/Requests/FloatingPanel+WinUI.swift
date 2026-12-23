@@ -98,6 +98,9 @@
       avatar.visibility = .collapsed
       // A click leaves the keyboard where it is.
       avatar.allowFocusOnInteraction = false
+      // Folding removes the button that had the focus, and WinUI hands it to the avatar: no frame
+      // around it, in a panel the keyboard never reaches.
+      avatar.useSystemFocusVisuals = false
       avatar.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.onAvatar?() }
       }
