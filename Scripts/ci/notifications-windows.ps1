@@ -41,6 +41,14 @@ namespace PolyvibeNotifications {
       int status = NtQueryWnfStateData(ref name, IntPtr.Zero, IntPtr.Zero, out stamp, out data, ref size);
       return settings.GetUserSelectedProfile() + ", published " + data + " (status " + status + ", " + size + " bytes)";
     }
+    [DllImport("user32.dll")]
+    static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    public static void OpenNotificationCenter() {
+      keybd_event(0x5B, 0, 0, UIntPtr.Zero);
+      keybd_event(0x4E, 0, 0, UIntPtr.Zero);
+      keybd_event(0x4E, 0, 2, UIntPtr.Zero);
+      keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+    }
     public static void Click(int x, int y) {
       SetCursorPos(x, y);
       System.Threading.Thread.Sleep(300);
@@ -134,19 +142,56 @@ function Get-Answer([string] $Toast, [string] $Action) {
   if ($Toast -notmatch "`"($Action\|[0-9a-f]+)`"") { Stop-Proof "the toast has no $Action`: $Toast" }
   return $Matches[1]
 }
+# The descendants of Windows' own windows — a banner, the notification center — that have a name.
+function Get-ShellElement {
+  [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
+    Where-Object { $_.Current.ClassName -in 'Windows.UI.Core.CoreWindow', 'ControlCenterWindow' } |
+    ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } |
+    Where-Object { $_.Current.Name }
+}
+function Invoke-Element($Element) {
+  $place = $Element.Current.BoundingRectangle
+  [PolyvibeNotifications.Shell]::Click([int]($place.X + $place.Width / 2), [int]($place.Y + $place.Height / 2))
+}
+# Turns Do Not Disturb on or off: by Windows' switch, else by the notification center's button;
+# false when neither answers.
+function Set-Quiet([bool] $On) {
+  $quietProfile = if ($On) { 'Microsoft.QuietHoursProfile.PriorityOnly' } else { 'Microsoft.QuietHoursProfile.Unrestricted' }
+  foreach ($attempt in 1..5) {
+    try {
+      Write-Host "Do Not Disturb, $On`: $([PolyvibeNotifications.Shell]::Quiet($quietProfile))"
+      return $true
+    } catch { $problem = $_; Start-Sleep -Seconds 1 }
+  }
+  Write-Host "The switch does not answer: $problem"
+  # The key of Windows and N.
+  [PolyvibeNotifications.Shell]::OpenNotificationCenter()
+  Start-Sleep -Seconds 2
+  Save-Screen "center-$On"
+  $elements = @(Get-ShellElement)
+  $elements | ForEach-Object { Write-Host "  $($_.Current.ControlType.ProgrammaticName) “$($_.Current.Name)” $($_.Current.AutomationId)" }
+  $button = $elements | Where-Object { $_.Current.Name -match 'do not disturb' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } |
+    Select-Object -First 1
+  $isDone = $false
+  if ($button) {
+    $pattern = $null
+    $isToggle = $button.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref] $pattern)
+    $isOn = if ($isToggle) { "$($pattern.Current.ToggleState)" -eq 'On' } else { $button.Current.Name -match 'turn off|\bon\b' }
+    if ($isOn -ne $On) { Invoke-Element $button; Start-Sleep -Seconds 1 }
+    $isDone = $true
+  }
+  Send '{ESC}'
+  Start-Sleep -Seconds 1
+  return $isDone
+}
 # Clicks a button of the banner on screen, as a person does; false when there is none.
 function Invoke-Banner([string] $Button) {
-  $named = [System.Windows.Automation.AutomationElement]::NameProperty
   foreach ($attempt in 1..20) {
-    $found = [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
-      Where-Object { $_.Current.ClassName -eq 'Windows.UI.Core.CoreWindow' } |
-      ForEach-Object { $_.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $named, $Button)) } |
-      Where-Object { $_ } | Select-Object -First 1
+    $found = Get-ShellElement | Where-Object { $_.Current.Name -eq $Button } | Select-Object -First 1
     if ($found) {
       Start-Sleep -Seconds 1
       Save-Screen 'banner'
-      $place = $found.Current.BoundingRectangle
-      [PolyvibeNotifications.Shell]::Click([int]($place.X + $place.Width / 2), [int]($place.Y + $place.Height / 2))
+      Invoke-Element $found
       return $true
     }
     Start-Sleep -Milliseconds 250
@@ -192,8 +237,9 @@ try {
   $other = Start-Process notepad.exe -PassThru
   Start-Sleep -Seconds 3
 
+  $isAudible = Set-Quiet $false
+  if (-not $isAudible) { '::warning title=Notifications (Windows)::Do Not Disturb cannot be turned off here.' }
   Set-OtherInFront
-  "Do Not Disturb off: $([PolyvibeNotifications.Shell]::Quiet('Microsoft.QuietHoursProfile.Unrestricted'))"
   Ask 'ask Background'
   $isClicked = Invoke-Banner 'Open Session'
   if ($isClicked) {
@@ -235,8 +281,10 @@ try {
   Ask 'ask Background'
   $toast = @(Wait-Toast 'the next request is notified' 1)[0]
   if ($toast -notmatch 'silent="true"') { Stop-Proof "the system plays its own sound too: $toast" }
-  $null = Expect 'the user''s sound is played' {
-    param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
+  if ($isAudible) {
+    $null = Expect 'the user''s sound is played' {
+      param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
+  }
   Start-Sleep -Seconds 1
   Save-Screen 'badge'
   [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
@@ -244,11 +292,13 @@ try {
     param($r) @($r.cards).Count -eq 0 -and -not $r.active }
   $null = Wait-Toast 'and its toast is gone' 0
 
-  "Do Not Disturb on: $([PolyvibeNotifications.Shell]::Quiet('Microsoft.QuietHoursProfile.PriorityOnly'))"
+  if ($isAudible -and -not (Set-Quiet $true)) { Stop-Proof 'Do Not Disturb cannot be turned on' }
+  Set-OtherInFront
+  $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count
   Ask 'ask Background'
   $null = Wait-Toast 'a request goes to the notification center during Do Not Disturb' 1
   if (Invoke-Banner 'Open Session') { Stop-Proof 'a banner is shown during Do Not Disturb' }
-  $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before + 1 }
+  $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before }
 } finally {
   foreach ($started in @($other, $process)) {
     if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }

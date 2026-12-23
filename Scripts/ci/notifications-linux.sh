@@ -51,7 +51,8 @@ head -c 256 /dev/urandom >"$sound/cookie"
 chown -R sound "$sound"
 chmod 755 "$data" "$sound"
 chmod 644 "$sound/cookie"
-runuser -u sound -- env HOME="$sound" XDG_RUNTIME_DIR="$sound" pulseaudio -n --daemonize=no \
+runuser -u sound -- env HOME="$sound" XDG_CONFIG_HOME="$sound" XDG_RUNTIME_DIR="$sound" \
+  pulseaudio -n --daemonize=no \
   --exit-idle-time=-1 --disallow-exit -L "module-null-sink sink_name=proof norewinds=1" \
   -L "module-native-protocol-unix socket=$sound/socket auth-cookie=$sound/cookie" \
   >"$output/pulse.log" 2>&1 &
