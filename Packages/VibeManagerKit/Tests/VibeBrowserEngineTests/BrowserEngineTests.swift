@@ -317,6 +317,35 @@ struct BrowserEngineSupportTests {
     #expect(!BrowserScriptFailure(devTools: thrown).isSyntaxError)
   }
 
+  @Test("A script that ran and met text that is no JSON is not run again")
+  func syntaxErrorOfAScriptThatRan() {
+    let parsed: [String: Any] = [
+      "text": "Uncaught",
+      "exception": [
+        "description": "SyntaxError: Unexpected token\n    at JSON.parse (<anonymous>)"
+      ],
+    ]
+    let answered: [String: Any] = [
+      "text": "Uncaught (in promise)",
+      "exception": ["description": "SyntaxError: Unexpected token '<' is not valid JSON"],
+    ]
+    #expect(!BrowserScriptFailure(devTools: parsed).isSyntaxError)
+    #expect(!BrowserScriptFailure(devTools: answered).isSyntaxError)
+    #expect(
+      !BrowserScriptFailure(webKitGTK: "SyntaxError: JSON Parse error: Unexpected EOF")
+        .isSyntaxError)
+  }
+
+  @Test("A file of another computer is told from one of this computer")
+  func filesElsewhere() throws {
+    for address in ["file://server/share/a.html", "file:////server/share/a.html"] {
+      #expect(try #require(URL(string: address)).isFileElsewhere)
+    }
+    for address in ["file:///C:/a.html", "file://localhost/a.html", "https://server/a.html"] {
+      #expect(try !#require(URL(string: address)).isFileElsewhere)
+    }
+  }
+
   @Test("WebKitGTK's place before the words is left out, an address in them is not")
   func webKitGTK() {
     #expect(

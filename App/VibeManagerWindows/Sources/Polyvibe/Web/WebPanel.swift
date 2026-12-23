@@ -293,11 +293,12 @@
         Text(question.detail).font(.caption).foregroundColor(.gray)
         HStack(spacing: 8) {
           Button(question.deny) { panel.desktop.answer(question.id, with: .deny) }
-          if let always = question.always {
-            Button(always) { panel.desktop.answer(question.id, with: .alwaysAllow) }
-          }
           Button(question.allow) { panel.desktop.answer(question.id, with: .allowOnce) }
           Spacer()
+        }
+        // On a line of its own: it names the site, which may be long.
+        if let always = question.always {
+          Button(always) { panel.desktop.answer(question.id, with: .alwaysAllow) }
         }
       }
       .padding(10)

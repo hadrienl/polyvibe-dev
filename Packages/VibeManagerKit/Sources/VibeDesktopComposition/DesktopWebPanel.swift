@@ -209,6 +209,7 @@ public final class DesktopWebPanel {
     self.model = model
     self.workspace = workspace
     self.engine = engine
+    engine.found = { [weak self] in self?.remakeMissingPages() }
     self.hooks = hooks
     model.layout.keepsSidebar = true
   }
@@ -857,9 +858,12 @@ public final class DesktopWebPanel {
     }
   }
 
-  /// The component was installed meanwhile: the pages opened without it are made again.
   private func look() {
-    guard engine.start() != nil else { return }
+    if engine.start() != nil { remakeMissingPages() }
+  }
+
+  /// The component was installed meanwhile: the pages opened without it are made again.
+  private func remakeMissingPages() {
     workspace.remakePages(where: { $0 is MissingPage })
   }
 

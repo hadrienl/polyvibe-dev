@@ -98,6 +98,8 @@ public final class DesktopBrowserEngine: BrowserEngine {
   public private(set) var missing: DesktopWebViewMissing?
   @ObservationIgnored private let make: @MainActor () throws -> any BrowserEngine
   @ObservationIgnored public private(set) var engine: (any BrowserEngine)?
+  /// The component was missing, and is there now.
+  @ObservationIgnored var found: @MainActor () -> Void = { /* Set by the panel. */  }
 
   public init(make: @escaping @MainActor () throws -> any BrowserEngine) {
     self.make = make
@@ -110,7 +112,11 @@ public final class DesktopBrowserEngine: BrowserEngine {
     do {
       let engine = try make()
       self.engine = engine
-      missing = nil
+      if missing != nil {
+        missing = nil
+        // Once the page that found it is made.
+        Task { found() }
+      }
       return engine
     } catch let reason as DesktopWebViewMissing {
       if missing != reason { missing = reason }

@@ -543,6 +543,15 @@ extension BrowserTabModel: BrowserPageDelegate {
   public func decideNavigation(_ navigation: BrowserNavigation) -> BrowserNavigationDecision {
     let target = navigation.url
     guard let scheme = target.scheme?.lowercased() else { return .allow }
+    #if os(Windows)
+      // A page of this computer could send the user's sign-in to a share it names.
+      if target.isFileElsewhere {
+        record(
+          console: BrowserConsoleEntry(
+            level: .warn, text: "Blocked opening a file of another computer."))
+        return .cancel
+      }
+    #endif
     // ⌘-click, ⇧⌘-click and the middle button on a link: a new tab, as in a browser (#186). A link
     // meant for a new window reaches `pageOpensWindow` instead, which decides the same way.
     // Only after a press of the user's with the same keys — a click the page's script dispatched

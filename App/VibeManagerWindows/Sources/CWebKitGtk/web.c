@@ -27,6 +27,7 @@ typedef struct _WebKitURIResponse WebKitURIResponse;
 typedef struct _WebKitPermissionRequest WebKitPermissionRequest;
 typedef struct _WebKitUserMediaPermissionRequest WebKitUserMediaPermissionRequest;
 typedef struct _WebKitDownload WebKitDownload;
+typedef struct _WebKitScriptDialog WebKitScriptDialog;
 typedef struct _WebKitBackForwardList WebKitBackForwardList;
 typedef struct _JSCValue JSCValue;
 typedef enum { WEBKIT_LOAD_STARTED, WEBKIT_LOAD_REDIRECTED, WEBKIT_LOAD_COMMITTED,
@@ -35,6 +36,9 @@ typedef enum { WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION,
                WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION,
                WEBKIT_POLICY_DECISION_TYPE_RESPONSE } WebKitPolicyDecisionType;
 typedef enum { WEBKIT_NAVIGATION_TYPE_LINK_CLICKED } WebKitNavigationType;
+typedef enum { WEBKIT_SCRIPT_DIALOG_ALERT, WEBKIT_SCRIPT_DIALOG_CONFIRM,
+               WEBKIT_SCRIPT_DIALOG_PROMPT,
+               WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM } WebKitScriptDialogType;
 typedef enum { WEBKIT_COOKIE_PERSISTENT_STORAGE_TEXT,
                WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE } WebKitCookiePersistentStorage;
 typedef enum { WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES } WebKitUserContentInjectedFrames;
@@ -135,6 +139,8 @@ typedef guint WebKitWebsiteDataTypes;
     (WebKitUserMediaPermissionRequest *))                                                          \
   F(gboolean, webkit_user_media_permission_is_for_display_device,                                  \
     (WebKitUserMediaPermissionRequest *))                                                          \
+  F(WebKitScriptDialogType, webkit_script_dialog_get_dialog_type, (WebKitScriptDialog *))          \
+  F(void, webkit_script_dialog_confirm_set_confirmed, (WebKitScriptDialog *, gboolean))            \
   F(WebKitWebView *, webkit_download_get_web_view, (WebKitDownload *))                             \
   F(void, webkit_download_set_destination, (WebKitDownload *, const gchar *))                      \
   F(void, webkit_download_cancel, (WebKitDownload *))                                              \
@@ -155,6 +161,7 @@ G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION == 0);
 G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION == 1);
 G_STATIC_ASSERT(WEBKIT_POLICY_DECISION_TYPE_RESPONSE == 2);
 G_STATIC_ASSERT(WEBKIT_NAVIGATION_TYPE_LINK_CLICKED == 0);
+G_STATIC_ASSERT(WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM == 3);
 G_STATIC_ASSERT(WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE == 1);
 G_STATIC_ASSERT(WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES == 0);
 G_STATIC_ASSERT(WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START == 0);
@@ -434,6 +441,18 @@ static gboolean decide_policy(
   return TRUE;
 }
 
+// As on the Mac: `alert` returns, `confirm` says no, and a page is left as asked. WebKit's own dialog
+// would hold the page of a session that is not on screen, and the tool that waits for it (#507).
+static gboolean script_dialog(WebKitWebView *view, WebKitScriptDialog *dialog, Page *page) {
+  if (webkit.webkit_script_dialog_get_dialog_type(dialog) ==
+      WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) {
+    webkit.webkit_script_dialog_confirm_set_confirmed(dialog, TRUE);
+  }
+  return TRUE;
+}
+
+static void lay_out(WebKitWebView *view);
+
 static GtkWidget *create(WebKitWebView *view, WebKitNavigationAction *action, Page *page) {
   Page *made = page->callbacks.open_window(
       page->context,
@@ -442,7 +461,9 @@ static GtkWidget *create(WebKitWebView *view, WebKitNavigationAction *action, Pa
           WEBKIT_NAVIGATION_TYPE_LINK_CLICKED,
       (int)webkit.webkit_navigation_action_get_mouse_button(action),
       modifiers_of(webkit.webkit_navigation_action_get_modifiers(action)));
-  return made ? GTK_WIDGET(made->view) : NULL;
+  if (!made) return NULL;
+  lay_out(made->view);
+  return GTK_WIDGET(made->view);
 }
 
 static void close_requested(WebKitWebView *view, Page *page) {
@@ -587,6 +608,7 @@ void *polyvibe_web_page_new(
   g_signal_connect(widget, "web-process-terminated", G_CALLBACK(process_terminated), page);
   g_signal_connect(widget, "decide-policy", G_CALLBACK(decide_policy), page);
   g_signal_connect(widget, "create", G_CALLBACK(create), page);
+  g_signal_connect(widget, "script-dialog", G_CALLBACK(script_dialog), page);
   g_signal_connect(widget, "close", G_CALLBACK(close_requested), page);
   g_signal_connect(widget, "permission-request", G_CALLBACK(permission_requested), page);
 

@@ -275,16 +275,15 @@ extension BrowserWorkspace: BrowserToolRunning {
     do {
       // Checked once more inside the page, in the same turn as the action: the web process may
       // have committed a navigation the application has not heard of yet.
-      if let expected = site.flatMap(Self.scriptOrigin) {
-        _ = try await page.callAgent(
-          "if (location.origin !== expected) { throw new Error('The page changed before the action could run: nothing was done.'); } return true;",
-          arguments: ["expected": expected])
-      }
+      let expected: Any = site.flatMap(Self.scriptOrigin) ?? NSNull()
+      let check =
+        "if (expected !== null && location.origin !== expected) { throw new Error('The page changed before the action could run: nothing was done.'); } "
       let result: BrowserToolResult
       switch tool.name {
       case "page_click":
         let clicked = try await page.callAgent(
-          "return window.__vibeAgent.click(target);", arguments: ["target": target])
+          check + "return window.__vibeAgent.click(target);",
+          arguments: ["target": target, "expected": expected])
         try? await Task.sleep(for: .milliseconds(300))
         await tab.waitUntilSettled(timeout: .seconds(5))
         let moved =
@@ -292,10 +291,10 @@ extension BrowserWorkspace: BrowserToolRunning {
         result = .text("Clicked \((clicked as? String) ?? description).\(moved)")
       case "page_fill":
         let filled = try await page.callAgent(
-          "return window.__vibeAgent.fill(target, value, submit);",
+          check + "return window.__vibeAgent.fill(target, value, submit);",
           arguments: [
             "target": target, "value": arguments["value"]?.stringValue ?? "",
-            "submit": arguments["submit"]?.boolValue ?? false,
+            "submit": arguments["submit"]?.boolValue ?? false, "expected": expected,
           ])
         let name = ((filled as? [String: Any])?["description"] as? String) ?? description
         if arguments["submit"]?.boolValue == true {
@@ -304,6 +303,8 @@ extension BrowserWorkspace: BrowserToolRunning {
         result = .text("Filled \(name).")
       default:
         let script = arguments["script"]?.stringValue ?? ""
+        // The script runs in the page's own world, as it is: checked just before it.
+        _ = try await page.callAgent(check + "return true;", arguments: ["expected": expected])
         let value = try await Self.evaluate(script, in: page)
         let text = JSONValue(any: value).jsonText
         result = .text(
@@ -431,9 +432,7 @@ extension BrowserWorkspace: BrowserToolRunning {
         return URL(fileURLWithPath: text)
       }
       guard text.lowercased().hasPrefix("file:") else { return nil }
-      guard let url = URL(string: text), ["", "localhost"].contains(url.host ?? ""),
-        !url.path.hasPrefix("//")
-      else { throw elsewhere }
+      guard let url = URL(string: text), !url.isFileElsewhere else { throw elsewhere }
       return nil
     }
   #endif

@@ -134,6 +134,20 @@
         element.visibility = .collapsed
       }
       page?.element.visibility = .visible
+      page?.shown()
+    }
+  }
+
+  /// The picture, or the end of the wait for it: whichever comes first.
+  @MainActor
+  private final class PictureRace {
+    private var continuation: CheckedContinuation<String?, Never>?
+
+    init(_ continuation: CheckedContinuation<String?, Never>) { self.continuation = continuation }
+
+    func finish(_ picture: String?) {
+      continuation?.resume(returning: picture)
+      continuation = nil
     }
   }
 
@@ -149,6 +163,10 @@
     private var core: CoreWebView2?
     private var isClosed = false
     private var isLoading = false
+    /// A load was asked for and WebView2 has not said it started: a tab is not settled yet.
+    private var isAboutToLoad = false
+    /// It has the size of a page no window shows.
+    private var isSizedOutOfSight = false
     /// It did not start, or its process stopped: the next load starts over.
     private var isDead = false
     private var generation = 0
@@ -205,6 +223,8 @@
       core = nil
       bindings = nil
       navigation = nil
+      isAboutToLoad = false
+      isSizedOutOfSight = false
       isDead = true
       dropCaptures()
       engine.focus(self, false)
@@ -234,6 +254,7 @@
       configure(core)
       connect(core)
       await installScripts(core)
+      await sizeOutOfSight(core)
       guard !isClosed else {
         failedToOpen()
         return
@@ -246,6 +267,7 @@
 
     private func failedToOpen(_ reason: String = "WebView2 did not start.") {
       isDead = true
+      isAboutToLoad = false
       let waiting = waiting
       self.waiting = []
       for action in waiting { action(nil) }
@@ -280,6 +302,9 @@
       settings.areHostObjectsAllowed = false
       settings.isPasswordAutosaveEnabled = false
       settings.isGeneralAutofillEnabled = false
+      // As on the Mac: `alert` returns, `confirm` says no. WebView2's own dialog would hold the page
+      // of a session that is not on screen, and the tool that waits for it (#507).
+      settings.areDefaultScriptDialogsEnabled = false
     }
 
     // MARK: - The page
@@ -290,7 +315,7 @@
       }
     }
 
-    var isLoadingPage: Bool { isLoading }
+    var isLoadingPage: Bool { isLoading || isAboutToLoad }
 
     var isOnScreen: Bool {
       element.visibility == .visible && element.isLoaded && engine.holder.isLoaded
@@ -298,7 +323,10 @@
 
     func load(_ url: URL) {
       startOver()
-      whenReady { core in try? core?.navigate(url.absoluteString) }
+      isAboutToLoad = true
+      whenReady { [weak self] core in
+        do { try core?.navigate(url.absoluteString) } catch { self?.isAboutToLoad = false }
+      }
     }
 
     func reload(ignoringCache: Bool) {
@@ -315,6 +343,7 @@
     }
 
     func stopLoading() {
+      isAboutToLoad = false
       try? core?.stop()
     }
 
@@ -390,6 +419,8 @@
       let core = try await readyCore()
       var parameters: [String: Any] = [
         "expression": expression, "awaitPromise": true, "returnByValue": true,
+        // As WebKit takes what the agent's tools run: a link it clicks may open its window.
+        "userGesture": world != .application,
       ]
       if let name = Self.name(of: world) {
         let tree = try await protocolCall(core, "Page.getFrameTree")
@@ -423,13 +454,11 @@
     func capture() async throws -> Data {
       let core = try await readyCore()
       let laidOut = try await visiblePart(core)
-      // A page an agent opened in a session that is not on screen has no size (#507): it is given
-      // one for the picture, as the Mac's parking window does.
+      // Shown, but not laid out yet: it is given a size for the picture.
       let isSized = laidOut.width > 0 && laidOut.height > 0
       if !isSized {
         _ = try await protocolCall(
-          core, "Emulation.setDeviceMetricsOverride",
-          ["width": 1_280, "height": 800, "deviceScaleFactor": 1, "mobile": false])
+          core, "Emulation.setDeviceMetricsOverride", Self.outOfSightSize)
       }
       let picture: Data
       do {
@@ -440,6 +469,33 @@
       }
       if !isSized { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
       return picture
+    }
+
+    /// The size of a page no window shows, that of the Mac's parking window.
+    private static let outOfSightSize: [String: Any] = [
+      "width": 1_280, "height": 800, "deviceScaleFactor": 1, "mobile": false,
+    ]
+
+    /// A page an agent opens in a session that is not on screen has no size (#507): it is given
+    /// one until it is shown, so that it is read as it is captured.
+    private func sizeOutOfSight(_ core: CoreWebView2) async {
+      guard element.visibility != .visible else { return }
+      isSizedOutOfSight = true
+      _ = try? await protocolCall(
+        core, "Emulation.setDeviceMetricsOverride", Self.outOfSightSize)
+      // Shown meanwhile, before its core was there to be told.
+      if element.visibility == .visible { clearSize(core) }
+    }
+
+    /// It is in the panel, which gives it its size.
+    fileprivate func shown() {
+      if let core { clearSize(core) }
+    }
+
+    private func clearSize(_ core: CoreWebView2) {
+      guard isSizedOutOfSight else { return }
+      isSizedOutOfSight = false
+      Task { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
     }
 
     /// The visible part of the page, at most 1568 pixels on its longer side, as on the Mac.
@@ -464,8 +520,19 @@
     private func screenshot(_ core: CoreWebView2, _ parameters: [String: Any]) async throws
       -> Data
     {
-      let answer = try await protocolCall(core, "Page.captureScreenshot", parameters)
-      guard let text = answer["data"] as? String, let data = Data(base64Encoded: text) else {
+      // Limited: a page Windows does not draw may never give its picture.
+      let answer: String? = await withCheckedContinuation { continuation in
+        let race = PictureRace(continuation)
+        Task {
+          let answer = try? await protocolCall(core, "Page.captureScreenshot", parameters)
+          race.finish(answer?["data"] as? String)
+        }
+        Task {
+          try? await Task.sleep(for: .seconds(15))
+          race.finish(nil)
+        }
+      }
+      guard let text = answer, let data = Data(base64Encoded: text) else {
         throw BrowserScriptFailure(message: "The page could not be captured.")
       }
       return data
@@ -638,6 +705,10 @@
         else { return }
         MainActor.assumeIsolated { self?.delegate?.pageLogged(entry) }
       }
+      core.scriptDialogOpening.addHandler { _, arguments in
+        // A page left as asked, whatever it would say first. The others are answered no.
+        if arguments?.kind == .beforeunload { try? arguments?.accept() }
+      }
       core.windowCloseRequested.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.delegate?.pageClosedItself() }
       }
@@ -673,6 +744,7 @@
     private func navigationStarting(
       _ arguments: CoreWebView2NavigationStartingEventArgs, isMainFrame: Bool
     ) {
+      if isMainFrame { isAboutToLoad = false }
       guard let url = URL(string: arguments.uri), let delegate else { return }
       // Another application's address comes again when it is about to open: decided there.
       if BrowserPageSchemes.contains(url) {

@@ -52,11 +52,17 @@ struct AgentCommands {
       environment = [Self.executableKey: executable]
     }
 
-    /// One for `cmd.exe` and PowerShell, one for Git's shell, which Claude Code runs.
+    /// One for `cmd.exe`, one for PowerShell, one for Git's shell, which Claude Code runs.
+    ///
+    /// PowerShell takes its own before the batch file, to which it hands an address without quotes:
+    /// `cmd.exe` would end it at the first `&` and run what follows. Piped, so that PowerShell waits
+    /// for the answer of a program that has a window.
     private static func scripts(for executable: String) -> [String: String] {
       let flag = BrowserBridge.commandLineFlag
       return [
         "vibe.cmd": "@\"%\(executableKey)%\" \(flag) %*\r\n",
+        "vibe.ps1":
+          "& $env:\(executableKey) \(flag) @args | Write-Output\r\nexit $LASTEXITCODE\r\n",
         "vibe": "#!/bin/sh\nexec \"$\(executableKey)\" \(flag) \"$@\"\n",
       ]
     }

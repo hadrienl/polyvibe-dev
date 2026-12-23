@@ -132,6 +132,9 @@ def out_of_sight():
     snapshot = tools.call("read again", "page_read")
     save = next(line for line in snapshot.splitlines() if "button “Save”" in line)
     tools.call("click", "page_click", ref=save.strip().lstrip("[").split("]")[0])
+    # A dialog nobody sees must not hold the tool.
+    tools.call("dialog", "page_click", selector="#delete")
+    tools.call("size", "page_evaluate", script="[innerWidth, document.getElementById('delete').textContent]")
     tools.call("stale", "page_click", ref="e999")
     tools.call("evaluate", "page_evaluate", script="document.getElementById('count').textContent")
     tools.call("evaluate values", "page_evaluate", script="[1, 0, true, null, 'é']")
@@ -143,6 +146,11 @@ def out_of_sight():
     tools.call("console", "page_console")
     tools.call("console errors", "page_console", level="error")
     tools.call("picture", "page_screenshot", picture="hidden.png")
+    tools.call("click link", "page_click", selector="#new")
+    windows = json.loads(tools.call("windows", "tabs_list"))
+    for tab in windows:
+        if tab["id"] != first:
+            tools.call("close window", "tab_close", tab=tab["id"])
     second = json.loads(
         tools.call("open behind", "tab_open", url=f"{pages}/two", activate=False)
     ).get("id")
@@ -175,6 +183,14 @@ def on_screen():
     tools.call("fill allowed", "page_fill", selector="#task", value="Away")
     tools.call("click allowed", "page_click", selector="#save")
     tools.call("picture away", "page_screenshot", picture="shown.png")
+    # Behind the tab in front, in a window that is on screen.
+    first = json.loads(steps[0]["text"])["id"]
+    tools.call("picture behind", "page_screenshot", picture="behind.png", tab=first)
+    if os.name == "nt":
+        command(
+            "powershell", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            f"vibe browser open '{pages}/two?a=1&echo.b=2'",
+        )
 
 
 mark("started")

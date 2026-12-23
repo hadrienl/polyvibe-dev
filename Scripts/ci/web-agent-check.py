@@ -53,7 +53,7 @@ TOOLS = [
     "page_read", "page_screenshot", "page_console", "page_evaluate", "page_click", "page_fill",
 ]
 questions = window["questions"]
-hidden, shown = size("hidden.png"), size("shown.png")
+hidden, shown, behind = size("hidden.png"), size("shown.png"), size("behind.png")
 checks = {
     "the window went to its end": window["done"] and not window["problems"],
     "every tool offered, and called": sorted(agent["tools"]) == sorted(TOOLS)
@@ -65,6 +65,13 @@ checks = {
     and said("read text", "3 open"),
     "page_fill": said("fill", "New task") and said("fill secret"),
     "page_click": said("click", "Clicked button “Save”") and refused("stale", "stale"),
+    "a dialog nobody sees does not hold the page": said("dialog", "Clicked")
+    and steps["dialog"]["seconds"] < 10
+    and answer("size") == [1280, "Kept"],
+    "a link to a new window opens a tab": said("click link", "Clicked")
+    and [tab["url"].rsplit("/", 1)[1] for tab in answer("windows") or []] == ["agent", "two"],
+    f"page_screenshot of a page behind another ({behind[0]}×{behind[1]})": said("picture behind")
+    and min(behind) >= 200,
     "page_evaluate": answer("evaluate") == "1"
     and answer("evaluate values") == [1, 0, True, None, "é"]
     and answer("evaluate body") == {"n": 2}
@@ -107,8 +114,12 @@ checks = {
 }
 if "xdg-open" in steps:
     checks["xdg-open shows the page in the web view"] = (
-        steps["xdg-open"]["status"] == 0 and sum("tab_open" in line for line in window["trace"]) >= 5
+        steps["xdg-open"]["status"] == 0 and traced("tab_open", "/one")
     )
+if "powershell" in steps:
+    checks["from PowerShell, the whole address is opened"] = steps["powershell"][
+        "status"
+    ] == 0 and traced("tab_open", "/two?a=1&echo.b=2")
 for name, holds in checks.items():
     print(("OK: " if holds else "FAILED: ") + name)
 if not all(checks.values()):

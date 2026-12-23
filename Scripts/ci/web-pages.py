@@ -21,7 +21,9 @@ navigator.mediaDevices.getUserMedia({%(kind)s: true})
 AGENT = """<h1>Tasks</h1><p>3 open</p>
 <label for="task">New task</label><input id="task" type="text">
 <label for="secret">Password</label><input id="secret" type="password">
-<button id="save">Save</button> <span id="count">0</span><script>
+<button id="save">Save</button> <span id="count">0</span>
+<button id="delete" onclick="this.textContent = confirm('Sure?') ? 'Deleted' : 'Kept'">Delete</button>
+<a id="new" href="/two" target="_blank">In a new tab</a><script>
 const count = document.getElementById('count'), task = document.getElementById('task');
 document.getElementById('save').onclick = () => {
   count.textContent = String(Number(count.textContent) + 1);

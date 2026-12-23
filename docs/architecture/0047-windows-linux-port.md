@@ -2277,7 +2277,10 @@ for the three systems, with the Mac's policy, questions, limits and answers. Wha
 - **A page in no window** is laid out at 1280×800, so that an agent reads and captures the page of a
   session that is not on screen.
 - **Addresses on Windows:** `C:\site\index.html` is a file's address. A file of another computer
-  (`\\server\share`) is refused: opening it would sign in there as the user.
+  (`\\server\share`) is refused, to a page and its frames too: opening it would sign in there as the
+  user. A picture a file's page names there is loaded, as in any browser.
+- **Dialogs of a page** (`alert`, `confirm`, `prompt`) are answered at once, as on the Mac: nothing
+  is shown and `confirm` says no. The engine's own dialog would hold a page nobody sees.
 - **The sites always allowed** are kept in the Credential Manager and in the Secret Service, one
   entry for the application's data. Neither has the Mac's access list: another program of the same
   user could write there, as it could already act as the user. Without a Secret Service they last as
@@ -2287,8 +2290,9 @@ for the three systems, with the Mac's policy, questions, limits and answers. Wha
   The question and the trace are bands over the page rather than popovers: on Windows a page is drawn
   over whatever the window puts on it. The question says that it expires after two minutes, where the
   Mac counts down.
-- **`vibe` in an agent's shell** opens a page, as on the Mac: a script on Linux, `vibe.cmd` and a
-  script for Git's shell on Windows. On Linux `xdg-open` and `BROWSER` lead a web address to the web
+- **`vibe` in an agent's shell** opens a page, as on the Mac: a script on Linux; on Windows one for
+  `cmd.exe`, one for PowerShell and one for Git's shell. Where PowerShell refuses every script, `vibe`
+  fails there and says why: `vibe.cmd` would run what follows an `&` in an address. On Linux `xdg-open` and `BROWSER` lead a web address to the web
   view, as `open` does on the Mac. On Windows `start` is a word of `cmd.exe` itself and cannot be
   replaced: what it opens goes to the default browser.
 - **Proof:** `VibeBrowserTests` run on the three systems, without those tied to WebKit; the channel's
