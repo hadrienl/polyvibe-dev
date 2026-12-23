@@ -25,8 +25,8 @@ public enum AgentActivityHookProgram {
   /// Holds the application's path.
   public static let pathKey = "VIBE_AGENT_HOOK_PATH"
 
-  /// The program the agents' hooks run on Windows, set once by the application's composition; this
-  /// process's own file until then.
+  /// The program the agents' hooks run on Windows: this process's own file, unless the application
+  /// is composed with another.
   public static var executablePath: String? {
     get { path.lock.withLock { path.value } }
     set { path.lock.withLock { path.value = newValue } }

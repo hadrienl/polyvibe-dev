@@ -189,7 +189,11 @@ public final class DesktopEnvironment {
     // The coordination tools (#505), through this executable's bridge. The web view's come with
     // #507.
     let toolBridge = configuration.agentHelperExecutable
-    if let toolBridge { AgentActivityHookProgram.executablePath = toolBridge }
+    // For the whole process: this executable already is its default, and another copy composed in it
+    // must not take back the one a test gave.
+    if let toolBridge, toolBridge != TerminalHost.applicationExecutablePath() {
+      AgentActivityHookProgram.executablePath = toolBridge
+    }
     let toolAddress = hostLocation.toolChannelAddress()
     let provideTools = ProvideAgentTools(
       agents: registry, setup: { nil },
