@@ -22,12 +22,25 @@
       // Called on this thread, by its message loop, each time the foreground goes to a window.
       hook = SetWinEventHook(
         DWORD(EVENT_SYSTEM_FOREGROUND), DWORD(EVENT_SYSTEM_FOREGROUND), nil,
-        { _, _, window, _, _, _, _ in
+        { _, _, _, _, _, _, _ in
+          // The window in front now, not the event's: a click in the panel sends one for this
+          // process, though the other application stays in front (#510).
+          guard let window = GetForegroundWindow(), !ApplicationActivity.isPanel(window) else {
+            return
+          }
           var process: DWORD = 0
           GetWindowThreadProcessId(window, &process)
           let isOurs = process == GetCurrentProcessId()
           MainActor.assumeIsolated { ApplicationActivity.changed?(isOurs) }
         }, 0, 0, DWORD(WINEVENT_OUTOFCONTEXT))
+    }
+
+    /// The floating panel is the only window of Polyvibe that is never activated.
+    private nonisolated static func isPanel(_ window: HWND) -> Bool {
+      var process: DWORD = 0
+      GetWindowThreadProcessId(window, &process)
+      return process == GetCurrentProcessId()
+        && GetWindowLongPtrW(window, GWL_EXSTYLE) & LONG_PTR(WS_EX_NOACTIVATE) != 0
     }
   }
 
@@ -83,6 +96,8 @@
       avatar.background = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
       avatar.borderThickness = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
       avatar.visibility = .collapsed
+      // A click leaves the keyboard where it is.
+      avatar.allowFocusOnInteraction = false
       avatar.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.onAvatar?() }
       }
