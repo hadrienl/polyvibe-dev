@@ -183,6 +183,18 @@ def conversation():
     sys.exit("FAILED: Return opened no fold")
 
 
+def settings(window, with_tabs):
+    """Every page of the settings, the first one with its Tab stops when asked."""
+    pages = json.loads(REPORT.read_text())["settingsPages"]
+    for page in range(40):
+        if page >= pages:
+            return
+        ask(f"settings {page}")
+        time.sleep(3 if page == 0 else 1.5)
+        take(f"settings-{page:02}", window=window, with_tabs=with_tabs and page == 0)
+    sys.exit(f"FAILED: {pages} pages of settings")
+
+
 def translated():
     """The screens a translation can break: the window, the draft and every page of the settings."""
     time.sleep(1)
@@ -191,10 +203,7 @@ def translated():
     expect("the draft opens", lambda r: r["stage"] == "draft")
     time.sleep(0.5)
     take("draft", with_tabs=False)
-    for page in range(json.loads(REPORT.read_text())["settingsPages"]):
-        ask(f"settings {page}")
-        time.sleep(3 if page == 0 else 1)
-        take(f"settings-{page:02}", window=None, with_tabs=False)
+    settings(window=None, with_tabs=False)
 
 
 def main():
@@ -261,11 +270,7 @@ def main():
 
     conversation()
 
-    pages = json.loads(REPORT.read_text())["settingsPages"]
-    for page in range(pages):
-        ask(f"settings {page}")
-        time.sleep(3 if page == 0 else 1.5)
-        take(f"settings-{page:02}", window="Settings", with_tabs=page == 0)
+    settings(window="Settings", with_tabs=True)
 
 
 main()
