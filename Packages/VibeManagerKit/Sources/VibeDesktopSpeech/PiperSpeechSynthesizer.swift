@@ -290,7 +290,7 @@
       // a voice stopped would leave there.
       let rate = try JSONDecoder().decode(
         Configuration.self, from: Data(contentsOf: file(voice.configuration))
-      ).audio.sample_rate
+      ).audio.sampleRate
       guard rate > 0 else { throw Failure.failed }
       let result = try await BoundedProcess.run(
         BoundedProcessRequest(
@@ -325,7 +325,11 @@
     /// What Piper's configuration of a voice says of its sound.
     private struct Configuration: Decodable {
       struct Audio: Decodable {
-        let sample_rate: Int
+        let sampleRate: Int
+
+        enum CodingKeys: String, CodingKey {
+          case sampleRate = "sample_rate"
+        }
       }
       let audio: Audio
     }

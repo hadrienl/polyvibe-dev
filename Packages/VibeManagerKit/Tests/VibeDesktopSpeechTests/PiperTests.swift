@@ -207,7 +207,8 @@
 
     @Test("Doubled brackets are read as text, not as phonemes")
     func brackets() {
-      #expect(PiperSpeechSynthesizer.plain("Use [[ -f a ]] or a[0].") == "Use [ [ -f a ] ] or a[0].")
+      #expect(
+        PiperSpeechSynthesizer.plain("Use [[ -f a ]] or a[0].") == "Use [ [ -f a ] ] or a[0].")
       #expect(!PiperSpeechSynthesizer.plain("[[[[a]]]]").contains("[["))
     }
 
