@@ -78,14 +78,18 @@ func client() async throws {
   let count = Int(option("count") ?? "40")!
   let deadline = clock.now + .seconds(Double(option("wait") ?? "300")!)
   let target = try SecretKey.fromBytes(bytes: throwawayKey(seed)).public()
+  // Sans `--relay`, l'annuaire de n0 (DNS) donne le relais ; avec, chaque relais est essayé.
+  let relays = option("relay")?.split(separator: ",").map(String.init) ?? []
+  var turn = 0
   while true {
+    let relay = relays.isEmpty ? nil : relays[turn % relays.count]
+    turn += 1
     let endpoint = try await Endpoint.bind(options: EndpointOptions(preset: presetN0()))
     do {
       let start = clock.now
-      // L'identifiant seul : le relais vient de l'annuaire de n0, comme un appairage par code QR.
       let c = try await limited(20) {
         try await endpoint.connect(
-          addr: EndpointAddr(id: target, relayUrl: nil, addresses: []), alpn: alpn)
+          addr: EndpointAddr(id: target, relayUrl: relay, addresses: []), alpn: alpn)
       }
       let connected = ms(clock.now - start)
       let first = kind(c)

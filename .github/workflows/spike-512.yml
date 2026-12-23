@@ -39,8 +39,8 @@ jobs:
         name: Swift
         working-directory: .
         run: |
-          docker create --name s swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
-          sudo docker cp s:/usr/. /opt/swift-usr >/dev/null
+          docker create --name spike swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+          sudo docker cp spike:/usr/. /opt/swift-usr >/dev/null
           echo /opt/swift-usr/bin >> "$GITHUB_PATH"
           echo LD_LIBRARY_PATH=/opt/swift-usr/lib/swift/linux >> "$GITHUB_ENV"
       - run: swift --version
@@ -52,21 +52,22 @@ jobs:
           cp "$bin"/probe* . 2>/dev/null || true
           ls -l probe*
       - name: Serve
+        id: serve
         run: |
           nohup ./probe serve --seed "$SEED-$ME" --name "$ME" --seconds 1200 > serve.log 2>&1 &
           sleep 15; cat serve.log; grep -q ONLINE serve.log
       - name: Same machine, two processes
         run: ./probe connect --seed "$SEED-$ME" --name "$ME-self" --expect direct
       - name: To the other machine
-        if: always()
+        if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         run: ./probe connect --seed "$SEED-$OTHER" --name "$ME-cross" --wait 900
       - name: Wait for the other machine
-        if: always()
+        if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         run: |
           for i in $(seq 180); do grep -q "GONE $ME <- $OTHER-cross" serve.log && break; sleep 5; done
-          cat serve.log
+          sleep 60; cat serve.log
       - name: Block UDP, except DNS
-        if: always()
+        if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         run: |
           if [ "$ME" = linux ]; then
             sudo iptables -A OUTPUT ! -o lo -p udp ! --dport 53 -j DROP
@@ -75,10 +76,10 @@ jobs:
             powershell -Command "New-NetFirewallRule -DisplayName spike512 -Direction Outbound -Protocol UDP -RemotePort 1-52,54-65535 -Action Block | Out-Null; Get-NetFirewallProfile | Select Name,Enabled"
           fi
       - name: To the other machine, UDP blocked, by relay
-        if: always()
+        if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         run: ./probe connect --seed "$SEED-$OTHER" --name "$ME-udpblocked" --wait 120 --expect relay
       - name: Let the last calls end
-        if: always()
+        if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         run: |
           for i in $(seq 36); do grep -q "GONE $ME <- $OTHER-udpblocked" serve.log && break; sleep 5; done
           sleep 20; cat serve.log
@@ -106,8 +107,8 @@ jobs:
         name: Swift
         working-directory: .
         run: |
-          docker create --name s swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
-          sudo docker cp s:/usr/. /opt/swift-usr >/dev/null
+          docker create --name spike swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+          sudo docker cp spike:/usr/. /opt/swift-usr >/dev/null
           echo /opt/swift-usr/bin >> "$GITHUB_PATH"
           echo LD_LIBRARY_PATH=/opt/swift-usr/lib/swift/linux >> "$GITHUB_ENV"
       - run: rustc --version && ./prepare.sh 1.1.0 source ${{ matrix.target }}
