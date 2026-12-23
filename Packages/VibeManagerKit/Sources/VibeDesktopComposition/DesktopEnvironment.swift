@@ -38,6 +38,9 @@ public final class DesktopEnvironment {
     public var providers: ((any DiagnosticLog) -> [any AgentProvider])?
     /// The user defaults suite of an isolated copy. `nil` derives it from the environment.
     public var defaultsSuite: String?
+    /// The program an agent starts to reach its tools and, on Windows, to report its activity
+    /// (#505): this executable. `nil` gives it no tools.
+    public var agentHelperExecutable: String?
     /// What hears and speaks, given the folder of its models. `nil` is the system's (#511).
     public var speech: (@MainActor (URL) -> DesktopSpeech)?
 
@@ -46,12 +49,14 @@ public final class DesktopEnvironment {
       hostLaunch: HostLaunch = .bundled,
       providers: ((any DiagnosticLog) -> [any AgentProvider])? = nil,
       defaultsSuite: String? = nil,
+      agentHelperExecutable: String? = TerminalHost.applicationExecutablePath(),
       speech: (@MainActor (URL) -> DesktopSpeech)? = nil
     ) {
       self.environment = environment
       self.hostLaunch = hostLaunch
       self.providers = providers
       self.defaultsSuite = defaultsSuite
+      self.agentHelperExecutable = agentHelperExecutable
       self.speech = speech
     }
   }
@@ -75,6 +80,8 @@ public final class DesktopEnvironment {
   private let activityTracker: TrackAgentActivity
   private let prepareForQuit: PrepareForQuit
   private let detachForQuit: DetachForQuit
+  /// Where the agents' bridges reach the coordination tools (#505).
+  private var toolChannel: BrowserChannelListener?
 
   public init(
     configuration: Configuration = Configuration(), hooks: DesktopHooks = DesktopHooks(),
@@ -113,8 +120,12 @@ public final class DesktopEnvironment {
     let repository = FileSessionRepository(storeURL: data.store, diagnostics: diagnostics.log)
     let notes = FileSessionNotesStore(directory: data.notes, diagnostics: diagnostics)
     let agentHomes = AgentHomes()
-    let transcriptLocations = TranscriptLocationCache(
-      locator: AgentTranscriptLocator(homes: agentHomes))
+    // Where the agents this environment starts write theirs.
+    let agentTranscripts = AgentTranscriptLocator(
+      claudeProjects: ClaudeCodeHome.projectsDirectory(environment: configuration.environment),
+      codexSessions: CodexHome.sessionsDirectory(environment: configuration.environment),
+      homes: agentHomes)
+    let transcriptLocations = TranscriptLocationCache(locator: agentTranscripts)
     let loginShell = LoginShellEnvironment(
       inherited: configuration.environment, probe: SystemProcessProbe())
     let approvals = UserDefaultsAgentApprovalPreferences(suiteName: data.defaultsSuite)
@@ -148,7 +159,7 @@ public final class DesktopEnvironment {
     let usageLedger = FileUsageLedger(directory: data.usage)
     let usageTracking = FileUsageTrackingStore(directory: data.usage)
     let usageRecorder = UsageRecorder(ledger: usageLedger, tracking: usageTracking)
-    let usageReader = AgentUsageReader(locator: AgentTranscriptLocator(homes: agentHomes))
+    let usageReader = AgentUsageReader(locator: agentTranscripts)
     let prices = dataFolder.appendingPathComponent("Prices", isDirectory: true)
     let modelPrices = ModelPriceUpdater(
       fetcher: URLSessionModelPriceFetcher(),
@@ -175,10 +186,25 @@ public final class DesktopEnvironment {
     self.activityTracker = activityTracker
     let hookConsents = UserDefaultsAgentHookConsentStore(suiteName: data.defaultsSuite)
     let worktreeLocations = UserDefaultsWorktreeLocationPreferences(suiteName: data.defaultsSuite)
-    // The bridge is not there yet (#507): the agents are given no browser tools, and no
-    // coordination tools, which go through it.
+    // The coordination tools (#505), through this executable's bridge. The web view's come with
+    // #507.
+    let toolBridge = configuration.agentHelperExecutable
+    // For the whole process: this executable already is its default, and another copy composed in it
+    // must not take back the one a test gave.
+    if let toolBridge, toolBridge != TerminalHost.applicationExecutablePath() {
+      AgentActivityHookProgram.executablePath = toolBridge
+    }
+    let toolAddress = hostLocation.toolChannelAddress()
     let provideTools = ProvideAgentTools(
-      agents: registry, setup: { nil }, worktrees: { worktreeLocations.worktreeLocations })
+      agents: registry, setup: { nil },
+      coordination: {
+        guard let toolBridge, let toolAddress else { return nil }
+        return AgentToolServer(
+          name: CoordinationToolCatalog.serverName, executablePath: toolBridge,
+          arguments: BrowserBridge.arguments(socketPath: toolAddress, server: .coordination))
+      },
+      worktrees: { worktreeLocations.worktreeLocations })
+    let launchFiles = dataFolder.appendingPathComponent("AgentLaunches", isDirectory: true)
     let launcher = SessionLauncher(
       supervisor: supervisor,
       repository: repository,
@@ -190,11 +216,16 @@ public final class DesktopEnvironment {
         agents: registry, tracker: activityTracker, consents: hookConsents,
         diagnostics: diagnostics),
       provideTools: provideTools,
-      prepareLaunch: PrepareAgentLaunch(agents: registry),
+      prepareLaunch: PrepareAgentLaunch(
+        agents: registry,
+        files: launchFiles),
       diagnostics: diagnostics,
       screenReading: .swiftTerm,
       refuseLink: hooks.beep)
     self.launcher = launcher
+    launcher.firstMessageStore = FirstMessageStore(directory: launchFiles)
+    let agentProcesses = AgentProcessRegistry()
+    launcher.processDidStart = { id, pid in agentProcesses.record(id, pid) }
     prepareForQuit = PrepareForQuit(repository: repository, runtime: launcher, recorder: recorder)
     detachForQuit = DetachForQuit(
       repository: repository, runtime: launcher, handOff: launcher, host: supervisor,
@@ -279,6 +310,12 @@ public final class DesktopEnvironment {
       releaseSaid: { MarkdownCache.shared.removeAll() })
     launcher.commandTyped = { [weak conversations] id, command in
       conversations?.commandTyped(command, in: id)
+    }
+    launcher.messageNotTyped = { [weak conversations, repository] id, message in
+      Task { @MainActor in
+        guard let session = (try? await repository.session(id: id)) ?? nil else { return }
+        conversations?.messageNotTyped(message, in: session)
+      }
     }
     let requestPreferences = UserDefaultsRequestPreferences(suiteName: data.defaultsSuite)
     // The web view (#506): the Mac's tabs, over the engine the window makes for this system.
@@ -380,6 +417,11 @@ public final class DesktopEnvironment {
     let avatars = Self.avatars(in: dataFolder, agents: registry, diagnostics: diagnostics)
     appModel.avatarLibrary = avatars
     Task { await avatars.load() }
+    if let toolAddress, toolBridge != nil {
+      toolChannel = Self.toolChannel(
+        at: toolAddress, in: hostLocation, model: appModel, launcher: launcher,
+        processes: agentProcesses, diagnostics: diagnostics)
+    }
     // Without a web view, a link of an agent's terminal opens in the browser.
     if launcher.openLink == nil {
       launcher.openLink = { _, url, _ in
@@ -399,6 +441,34 @@ public final class DesktopEnvironment {
       configuration.speech?(speechModels)
         ?? .ofThisSystem(models: speechModels, environment: configuration.environment),
       hooks: hooks)
+  }
+
+  /// Answers the coordination tools (#352, #505) for the processes of every session but a child, as
+  /// the Mac's composition does; they refuse until the user turns coordination on.
+  private static func toolChannel(
+    at address: String, in location: TerminalHostLocation, model: AppModel,
+    launcher: SessionLauncher, processes: AgentProcessRegistry, diagnostics: Diagnostics
+  ) -> BrowserChannelListener {
+    let tools = CoordinationToolRunner(model: model)
+    let channel = BrowserChannelListener(
+      socketPath: address, prepare: { try location.prepare() },
+      servers: [
+        BrowserChannelListener.Server(
+          definition: .coordination, runner: tools,
+          sessions: { [weak launcher] in
+            guard let launcher else { return [] }
+            let admitted = tools.admittedSessions()
+            return await launcher.runningProcessIdentifiers().compactMap { id, pid in
+              admitted.contains(id) ? processes.process(id, pid) : nil
+            }
+          })
+      ])
+    do {
+      try channel.start()
+    } catch {
+      diagnostics.record(.lifecycle, .error, "tools.channelUnavailable")
+    }
+    return channel
   }
 
   private static func webView(
@@ -453,6 +523,7 @@ public final class DesktopEnvironment {
     await appModel.stopWatching()
     appModel.answerHookConsent(.undecided)
     await appModel.stopRestoring()
+    toolChannel?.stop()
     await activityTracker.flush()
     await terminals.flush()
     await webPanel?.workspace.flush()

@@ -313,6 +313,13 @@ public final class ConversationWorkspace {
     }
   }
 
+  /// The message a session was to start on could not be typed into its agent (#505): it goes back
+  /// to the composer, ahead of what was written there since.
+  public func messageNotTyped(_ message: String, in session: WorkSession) {
+    let model = show(session)
+    model.draft = model.draft.isEmpty ? message : message + "\n\n" + model.draft
+  }
+
   /// Hands the model what its agent accepts under `/`, read where the agent runs (#219): read
   /// once the conversation is first shown, then each time the list opens.
   private func connectCommands(
@@ -392,7 +399,9 @@ public final class ConversationWorkspace {
     }
   }
 
-  package static func mayStartTranscript(from previous: AgentActivityState?, to state: AgentActivityState?)
+  package static func mayStartTranscript(
+    from previous: AgentActivityState?, to state: AgentActivityState?
+  )
     -> Bool
   {
     guard let state else { return false }

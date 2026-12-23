@@ -857,7 +857,7 @@ dropped into a session is typed for it as for sh.
     - `VibeAgentsTests`, the list `Scripts/ci/windows-skipped-agents-tests.txt` with its reasons:
       95 tests, 89 after #490, one more with the merge of main (#720, below) and five with #501, from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
       their folders as Windows does, through `hostPath`, and run; three others ask a login shell and
-      are counted there), `/bin/sh` run for real (27 with #501, until the hooks take another form in #505), a
+      are counted there), `/bin/sh` run for real (27 with #501, the hooks take another form on Windows, tested by other suites, #505), a
       login shell (7), a file watcher not armed yet (2), a file's index after it is written
       again (1), the PowerShell mock agent (3), another process's folder (1, #720). Outside the list: the followers of appended lines,
       which wait for a source Windows does not arm yet (8), and the aside's answerer, whose CLI is a
@@ -868,7 +868,7 @@ dropped into a session is typed for it as for sh.
       `Scripts/ci/windows-skipped-application-tests.txt` with its reasons: how Windows writes a
       folder (16: an account's folder, the sessions' grouping by folder, recent folders, Open
       Quickly's paths, a worktree's main repository), which the windows that show them decide
-      (#493 and after); a patch's files as Codex's dialog prints them on the Mac (1, #505); the
+      (#493 and after); a patch's files as Codex's dialog prints them on the Mac (1, #518); the
       bound of one second on the archive rules' bench, which costs 2.4 s of processor time on
       Windows, Foundation's calendar being several times slower there (1, to be brought down
       where the rules are shown). Outside
@@ -2460,6 +2460,49 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   setting leaves the keyboard alone, and "Always on Top" —, under KWin on X11, over a full-screen
   application and on several screens; the folder picker of each desktop; files dropped on the draft;
   an input method in the prompt; Narrator and Orca on the draft, the palette and the panel.
+
+## Agents end to end (#505)
+
+- **Agents npm installed (`claude.cmd`, `codex.cmd`):** `cmd.exe` runs them, ends a command at its
+  first line break and reads 8191 characters at most. A first message that cannot be passed whole,
+  or takes more than 1024 characters, is typed into the agent once its prompt is there
+  (`PromptDelivery.typedMessageOnceReady`): its screen shows its prompt
+  empty with no panel over it, twice in a row when its hooks have not reported, and again just
+  before the first key. It takes the session's input as a coordinator's message does, and goes first.
+  It is kept in `AgentLaunches/<session>` until then: an agent left running at a dialog is typed it
+  by the next instance. After ten minutes it goes back to the composer.
+  An agent that is a program is started as on the Mac.
+- **What Polyvibe adds to such a launch** goes to files in `AgentLaunches/<session>`
+  (`AgentLaunchFitting`): Claude Code's settings and instructions, by `--settings` and
+  `--append-system-prompt-file`. Codex takes its options on the command line only; when they do not
+  fit, its instructions are a file it is told to read.
+- **The hooks on Windows** are the application's own executable, `Polyvibe.exe --agent-hook <agent>
+  <event>` (`AgentActivityHookProgram`), which writes the line the scripts write; what it keeps of
+  the input is looked up in the scripts' own tables. Linux keeps the Mac's `/bin/sh` scripts.
+  - Claude Code starts it without a shell (`args`, since 2.1.139). An older one, or one of
+    unknown version, is given no hooks: its activity is then read from its screen.
+  - Codex always goes through a shell, `cmd.exe` or PowerShell. Its command reads the same to both:
+    `cmd.exe /d /s /c "call %VIBE_AGENT_HOOK% codex Stop"`. The path is in the environment, not in the
+    command, whose fingerprint Codex keeps with its approval: moving or updating Polyvibe does not
+    ask again.
+- **No named pipe for the hooks, unlike the ticket:** they append to a file, as on the Mac. An agent
+  outlives the application (ADR 0017), and what it reports meanwhile must be there at the next
+  launch.
+- **The tools:** an agent starts the application's executable as its bridge (`--browser-bridge`),
+  which reaches the application by a Unix socket, or on Windows by a named pipe of the user's own
+  (`ToolChannelConnection`, `ToolChannelListener`, which the Mac uses too). A bridge is admitted by
+  its ancestry, as on the Mac. `vibe-sessions` is served; `vibe-browser` comes with the web view's
+  tools (#507).
+- **Codex's consent** is a stage of the main area (#497). Codex starts once it is answered; closing
+  the application answers "undecided".
+- **Proof:** `DesktopAgentsTests` composes the application for real, on Windows and Linux, with
+  stand-ins for both agents (`VibeStandInAgentFixture`) installed as npm does on Windows. They run
+  the hooks and the bridge as the CLIs do. `Scripts/ci/check-agent-hooks.py` has the published Claude
+  Code and Codex run the Windows hooks and read the instructions' file, against a stub model;
+  `CodexHookTrustTests` has the published Codex approve them. No signed-in agent runs in the CI.
+- **To verify on a real machine (#518):** both agents signed in, on a clean Windows 11 and Ubuntu
+  24.04: the first turn, a request, the effort, closing and resuming; a coordinator and its child;
+  the time `Polyvibe.exe` takes to start as a hook; the dialogs Codex draws on Windows.
 
 ## Dictation and reading aloud (#511)
 

@@ -76,6 +76,10 @@ public enum PromptDelivery: Hashable, Sendable {
   /// sends one (#219). Given as an argument, Claude Code runs it before it has read its MCP
   /// servers, and `/mcp` says there are none.
   case typedOnceReady(String)
+  /// A message typed into the agent's prompt once it is ready, as the composer types one (#505):
+  /// it cannot be an argument. An agent npm installed on Windows is a `.cmd`, run by `cmd.exe`,
+  /// which cuts a command at its first line break.
+  case typedMessageOnceReady(String)
 
   /// The command to type once the agent is ready, for a prompt that is one.
   public static func command(in prompt: String) -> String? {

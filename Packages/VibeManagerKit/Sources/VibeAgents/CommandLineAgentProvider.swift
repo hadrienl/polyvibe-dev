@@ -1,6 +1,7 @@
 import Foundation
 import VibeApplication
 import VibeDomain
+import VibeProcess
 
 /// Everything a concrete CLI has to declare so it can be detected and launched.
 ///
@@ -238,7 +239,8 @@ public struct CommandLineAgentProvider: AgentProvider {
     try AgentLaunchValidation.validateResume(request.resume, descriptor: descriptor)
     let delivery = try AgentLaunchValidation.promptDelivery(
       for: request.initialPrompt,
-      descriptor: descriptor
+      descriptor: descriptor,
+      executablePath: installation.executablePath
     )
 
     let arguments = try argumentBuilder.arguments(
@@ -303,9 +305,13 @@ public enum AgentLaunchValidation {
   }
 
   /// A long prompt moves to the standard input instead of being pushed into `argv`.
+  ///
+  /// - Parameter executablePath: the agent's program. A batch file — npm's `claude.cmd` — is given
+  ///   what `cmd.exe` cannot pass on by typing it once the agent is ready (#505).
   public static func promptDelivery(
     for prompt: String?,
-    descriptor: AgentDescriptor
+    descriptor: AgentDescriptor,
+    executablePath: String? = nil
   ) throws -> PromptDelivery {
     guard let prompt, !prompt.isEmpty else { return .none }
     guard descriptor.capabilities.supportsInitialPrompt else {
@@ -325,6 +331,12 @@ public enum AgentLaunchValidation {
       )
     }
     if let command = PromptDelivery.command(in: prompt) { return .typedOnceReady(command) }
-    return byteCount <= AgentPromptLimits.argumentByteLimit ? .argument : .standardInput(prompt)
+    guard byteCount <= AgentPromptLimits.argumentByteLimit else { return .standardInput(prompt) }
+    if let executablePath, BatchFileCommandLine.isBatchFile(executablePath),
+      !BatchFileLaunch.passes(prompt)
+    {
+      return .typedMessageOnceReady(prompt)
+    }
+    return .argument
   }
 }
