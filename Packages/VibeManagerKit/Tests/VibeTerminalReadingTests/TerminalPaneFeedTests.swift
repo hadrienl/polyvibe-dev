@@ -91,6 +91,41 @@ private actor NoSupervisor: TerminalSupervisor {
   }
 }
 
+/// The main loop, which the test holds: what is handed over waits until it is let run.
+private final class HeldMain: @unchecked Sendable {
+  typealias Work = @MainActor @Sendable () -> Void
+  private let lock = NSLock()
+  private var isHolding = false
+  private var held: [Work] = []
+
+  var count: Int { lock.withLock { held.count } }
+  func hold() { lock.withLock { isHolding = true } }
+
+  func run(_ work: @escaping Work) {
+    let waits = lock.withLock {
+      if isHolding { held.append(work) }
+      return isHolding
+    }
+    if !waits { Task { @MainActor in work() } }
+  }
+
+  /// Runs what waits; what that hands over in turn waits.
+  @MainActor
+  func runHeld() {
+    let works = lock.withLock {
+      defer { held = [] }
+      return held
+    }
+    for work in works { work() }
+  }
+
+  @MainActor
+  func release() {
+    lock.withLock { isHolding = false }
+    runHeld()
+  }
+}
+
 @MainActor
 private struct Harness {
   let session: ScriptedSession
@@ -268,9 +303,43 @@ struct TerminalPaneFeedTests {
     await next.print("next")
     let pane = await Harness.pane(next)
     harness.feed.adopt(pane)
+    // Hidden, it may be put away again before it is fed any of it.
+    harness.feed.show(in: .own)
     await harness.waitUntil { harness.text.contains("next") }
     #expect(harness.text == "first\nits error\nnext")
     #expect(await next.sent.isEmpty)
+  }
+
+  @Test("Put away before it was fed the last process's end, it shows it once back (#835)")
+  func endKeptWhilePutAway() async {
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(pane: await Harness.pane(session), suspensionDelay: .zero) {
+      main.run($0)
+    }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+    await harness.putAway()
+    await session.print("its error\r\n")
+    let next = ScriptedSession(id: session.id)
+    await next.print("next")
+    let pane = await Harness.pane(next)
+
+    main.hold()
+    feed.show(in: .own)
+    feed.adopt(pane)
+    // The end of the last process and the next one's history, handed over and not fed.
+    await harness.waitUntil { main.count >= 2 }
+    main.runHeld()
+    #expect(feed.isBehind)
+    await harness.putAway()
+    #expect(!feed.isBehind)
+    main.release()
+    feed.show(in: .own)
+    await harness.waitUntil { harness.text.contains("next") }
+    #expect(harness.text == "first\nits error\nnext")
   }
 
   @Test("Keys and sizes reach the process in order, and only the user's keys count as typing")

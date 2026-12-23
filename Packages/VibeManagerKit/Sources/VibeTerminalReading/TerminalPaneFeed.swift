@@ -111,7 +111,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
   private var answeredThrough = 0 {
     didSet { if let session { pane.noteAnswered(answeredThrough, of: session) } }
   }
-  /// A process replaced before the screen was fed all of it: its end is shown first.
+  /// A process replaced before the screen was fed all of it: its end is shown first. Kept until the
+  /// screen has it: put away or read again meanwhile, what was waiting to be fed is let go (#835).
   private var unfinished: (session: any TerminalSession, fedThrough: Int)?
   /// The screen is missing output, and is drawn again from the history before anything else.
   private var needsRepaint = false
@@ -159,6 +160,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
     /// What is shown above it and is not its own: a prelude, a notice, the end of the process
     /// before. Nothing it asks is answered.
     case above(ArraySlice<UInt8>)
+    /// The end of the process before, from this place in its own stream.
+    case end(ArraySlice<UInt8>, from: Int)
     /// What is on screen goes into the scrollback: the console that follows begins by erasing it.
     case scrollAway
     /// The output that follows starts at this place in the process's stream.
@@ -468,9 +471,9 @@ public final class TerminalPaneFeed: TerminalViewSource {
   /// The end of the process this one replaces, above it.
   private func finish(_ history: TerminalHistorySnapshot, after offset: Int, reading: Int) {
     guard reading == self.reading else { return }
-    unfinished = nil
     if offset < history.startOffset { queue.append(.startOver) }
-    queue.append(.above(Self.part(of: history, after: offset)))
+    queue.append(
+      .end(Self.part(of: history, after: offset), from: max(offset, history.startOffset)))
     drainSoon()
   }
 
@@ -574,6 +577,16 @@ public final class TerminalPaneFeed: TerminalViewSource {
           queue[queueStart] = .above(bytes.dropFirst(slice.count))
           continue
         }
+      case .end(let bytes, let place):
+        let slice = bytes.prefix(Self.sliceSize)
+        feed(slice, replayed: true)
+        if slice.count < bytes.count {
+          let next = place + slice.count
+          unfinished?.fedThrough = next
+          queue[queueStart] = .end(bytes.dropFirst(slice.count), from: next)
+          continue
+        }
+        unfinished = nil
       case .scrollAway:
         scrollAway()
       case .place(let offset):
@@ -688,7 +701,12 @@ public final class TerminalPaneFeed: TerminalViewSource {
     isWaking = true
     let current = reading
     let onMain = onMain
+    let earlier = unfinished
     Task.detached { [weak self] in
+      if let earlier {
+        let end = await earlier.session.history()
+        onMain { self?.finish(end, after: earlier.fedThrough, reading: current) }
+      }
       let history = await session.history()
       onMain { self?.began(with: history, reading: current) }
     }
