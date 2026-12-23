@@ -148,6 +148,7 @@
     func makeWinUIElement(context _: Context) -> WinUI.Grid {
       let area = WinUI.Grid()
       area.isHitTestVisible = false
+      WebView2Engine.studio = area
       let desktop = panel.desktop
       area.sizeChanged.addHandler { [weak area] _, _ in
         MainActor.assumeIsolated {

@@ -14,6 +14,11 @@
     let mediaRules = BrowserMediaCapture.Rules.desktop
     /// Every page is in it, the one in front visible: a page waiting its turn keeps running.
     let holder = WinUI.Grid()
+    /// Under the session and the web view, unseen: where a page that is not shown is drawn for its
+    /// picture (#507).
+    static weak var studio: WinUI.Grid?
+    /// The page the panel shows, or would once it is in the window.
+    fileprivate private(set) weak var front: WebView2Page?
     private let folder: URL
     private var environment: Task<CoreWebView2Environment?, Never>?
     /// Counts the environments made: a page says which one it lost.
@@ -129,6 +134,8 @@
 
     /// Shows `page` in the panel, the others out of sight; `nil` shows none.
     func show(_ page: WebView2Page?) {
+      front = page
+      page?.leaveStudio()
       for child in 0..<(holder.children?.size ?? 0) {
         guard let element = holder.children.getAt(child) else { continue }
         element.visibility = .collapsed
@@ -167,6 +174,9 @@
     private var isAboutToLoad = false
     /// It has the size of a page no window shows.
     private var isSizedOutOfSight = false
+    /// Its element is in the studio, for the pictures being taken.
+    private var isInStudio = false
+    private var pictures = 0
     /// It did not start, or its process stopped: the next load starts over.
     private var isDead = false
     private var generation = 0
@@ -212,11 +222,19 @@
     }
 
     private func removeElement() {
-      var index: UInt32 = 0
-      if let children = engine.holder.children, children.indexOf(element, &index) {
-        children.removeAt(index)
-      }
+      isInStudio = false
+      takeOut()
       try? element.close()
+    }
+
+    /// Takes the element out of the grid it is in: two parents would end Polyvibe.
+    private func takeOut() {
+      for grid in [engine.holder, WebView2Engine.studio] {
+        var index: UInt32 = 0
+        if let children = grid?.children, children.indexOf(element, &index) {
+          children.removeAt(index)
+        }
+      }
     }
 
     private func processExited() {
@@ -318,7 +336,7 @@
     var isLoadingPage: Bool { isLoading || isAboutToLoad }
 
     var isOnScreen: Bool {
-      element.visibility == .visible && element.isLoaded && engine.holder.isLoaded
+      !isInStudio && element.visibility == .visible && element.isLoaded && engine.holder.isLoaded
     }
 
     func load(_ url: URL) {
@@ -453,6 +471,12 @@
 
     func capture() async throws -> Data {
       let core = try await readyCore()
+      pictures += 1
+      defer {
+        pictures -= 1
+        if pictures == 0 { leaveStudio() }
+      }
+      await enterStudio()
       let laidOut = try await visiblePart(core)
       // Shown, but not laid out yet: it is given a size for the picture.
       let isSized = laidOut.width > 0 && laidOut.height > 0
@@ -498,6 +522,46 @@
       Task { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
     }
 
+    /// WebView2 draws only a page that is visible in a window: one that is not, behind another tab
+    /// or in a session that is not on screen, is put in the studio, fully transparent.
+    private func enterStudio() async {
+      guard !isOnScreen, !isInStudio, let studio = WebView2Engine.studio, studio.isLoaded else {
+        return
+      }
+      isInStudio = true
+      takeOut()
+      element.opacity = 0
+      element.isTabStop = false
+      element.horizontalAlignment = .left
+      element.verticalAlignment = .top
+      // The size it has in the panel, so that its page is not laid out again.
+      let room = engine.holder
+      element.width = room.actualWidth > 0 ? room.actualWidth : 1_280
+      element.height = room.actualHeight > 0 ? room.actualHeight : 800
+      studio.children.append(element)
+      element.visibility = .visible
+      for _ in 0..<40 where isInStudio && !element.isLoaded {
+        try? await Task.sleep(for: .milliseconds(25))
+      }
+      // The browser hears a moment later that it is visible.
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    /// Back among the pages, as the panel has it.
+    fileprivate func leaveStudio() {
+      guard isInStudio else { return }
+      isInStudio = false
+      takeOut()
+      element.visibility = engine.front === self ? .visible : .collapsed
+      element.opacity = 1
+      element.isTabStop = true
+      element.horizontalAlignment = .stretch
+      element.verticalAlignment = .stretch
+      element.width = .nan
+      element.height = .nan
+      engine.holder.children.append(element)
+    }
+
     /// The visible part of the page, at most 1568 pixels on its longer side, as on the Mac.
     private func picture(_ core: CoreWebView2) async throws -> Data {
       let data = try await screenshot(core, ["format": "png"])
@@ -533,7 +597,10 @@
         }
       }
       guard let text = answer, let data = Data(base64Encoded: text) else {
-        throw BrowserScriptFailure(message: "The page could not be captured.")
+        throw BrowserScriptFailure(
+          message:
+            "The page could not be captured. Windows draws no page while Polyvibe's window is"
+            + " minimized.")
       }
       return data
     }

@@ -2275,7 +2275,9 @@ for the three systems, with the Mac's policy, questions, limits and answers. Wha
   that fails is brought to one form (`BrowserScriptFailure`), and a picture is brought under the size
   the Mac gives (`BrowserPicture`).
 - **A page in no window** is laid out at 1280×800, so that an agent reads and captures the page of a
-  session that is not on screen.
+  session that is not on screen. WebView2 draws only a page that is visible: for its picture, one that
+  is not is put under the session for a moment, transparent. With the window minimized it cannot be
+  captured, and the tool says so.
 - **Addresses on Windows:** `C:\site\index.html` is a file's address. A file of another computer
   (`\\server\share`) is refused, to a page and its frames too: opening it would sign in there as the
   user. A picture a file's page names there is loaded, as in any browser.

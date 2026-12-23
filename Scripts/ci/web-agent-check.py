@@ -79,7 +79,7 @@ checks = {
     and answer("evaluate body") == {"n": 2}
     and refused("evaluate error", "on purpose")
     and "Error:" not in steps["evaluate error"]["text"],
-    "page_console": said("console", "log: ready", "error: saved Ship", "boom")
+    "page_console": said("console", "log: ready", "error: saved Ship", "error: Uncaught Error: boom")
     and "log: ready" not in steps["console errors"]["text"],
     f"page_screenshot of a page in no window ({hidden[0]}×{hidden[1]})": hidden[0] >= 300
     and hidden[1] >= 300

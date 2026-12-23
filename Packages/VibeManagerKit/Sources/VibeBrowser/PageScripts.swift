@@ -74,7 +74,9 @@ public enum PageScripts {
       }
       window.addEventListener('error', (event) => {
         const where = event.filename ? ` (${event.filename}:${event.lineno})` : '';
-        post('error', [`Uncaught ${event.message}${where}`]);
+        // Chromium's message says it already.
+        const message = String(event.message).replace(/^Uncaught /, '');
+        post('error', [`Uncaught ${message}${where}`]);
       });
       window.addEventListener('unhandledrejection', (event) => {
         const reason = event.reason;
