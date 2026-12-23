@@ -3,19 +3,42 @@
 #include <string.h>
 
 static polyvibe_notification_answer answered;
+static GtkWindow *main_window;
+static char *click;
+
+// What lets the window come forward, given just before the answer by KDE's service among others.
+// GLib passes it on only since 2.82: Ubuntu 24.04 has 2.80.
+static void click_given(GDBusConnection *bus, const char *sender, const char *path,
+                        const char *interface, const char *signal, GVariant *parameters,
+                        gpointer data) {
+  (void)bus, (void)sender, (void)path, (void)interface, (void)signal, (void)data;
+  if (!g_variant_is_of_type(parameters, G_VARIANT_TYPE("(us)"))) return;
+  g_free(click);
+  g_variant_get(parameters, "(us)", NULL, &click);
+}
 
 static void activated(GSimpleAction *action, GVariant *parameter, gpointer data) {
   (void)action;
   (void)data;
   const char *token = NULL, *name = NULL;
   g_variant_get(parameter, "(&s&s)", &token, &name);
+  if (click && main_window) gtk_window_set_startup_id(main_window, click);
+  g_clear_pointer(&click, g_free);
   answered(token, name);
 }
 
-void polyvibe_notifications_start(polyvibe_notification_answer answer) {
+void polyvibe_notifications_start(void *window, polyvibe_notification_answer answer) {
   GApplication *application = g_application_get_default();
   if (answered || !application) return;
   answered = answer;
+  g_set_weak_pointer(&main_window, GTK_WINDOW(window));
+  GDBusConnection *bus = g_application_get_dbus_connection(application);
+  if (bus) {
+    g_dbus_connection_signal_subscribe(bus, "org.freedesktop.Notifications",
+                                       "org.freedesktop.Notifications", "ActivationToken",
+                                       "/org/freedesktop/Notifications", NULL,
+                                       G_DBUS_SIGNAL_FLAGS_NONE, click_given, NULL, NULL);
+  }
   GSimpleAction *action = g_simple_action_new("notification", G_VARIANT_TYPE("(ss)"));
   g_signal_connect(action, "activate", G_CALLBACK(activated), NULL);
   g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(action));

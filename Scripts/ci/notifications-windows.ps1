@@ -7,7 +7,7 @@ param(
   [Parameter(Mandatory)] [string] $Output
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -36,10 +36,13 @@ namespace PolyvibeNotifications {
       var settings = (IQuietHoursSettings)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")));
       settings.SetUserSelectedProfile(profile);
       System.Threading.Thread.Sleep(1000);
+      return settings.GetUserSelectedProfile() + ", published " + Published();
+    }
+    public static string Published() {
       ulong name = 0x0D83063EA3BF1C75;
       uint stamp, data, size = 4;
       int status = NtQueryWnfStateData(ref name, IntPtr.Zero, IntPtr.Zero, out stamp, out data, ref size);
-      return settings.GetUserSelectedProfile() + ", published " + data + " (status " + status + ", " + size + " bytes)";
+      return data + " (status " + status + ", " + size + " bytes)";
     }
     [DllImport("user32.dll")]
     static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -142,12 +145,20 @@ function Get-Answer([string] $Toast, [string] $Action) {
   if ($Toast -notmatch "`"($Action\|[0-9a-f]+)`"") { Stop-Proof "the toast has no $Action`: $Toast" }
   return $Matches[1]
 }
-# The descendants of Windows' own windows — a banner, the notification center — that have a name.
-function Get-ShellElement {
-  [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
-    Where-Object { $_.Current.ClassName -in 'Windows.UI.Core.CoreWindow', 'ControlCenterWindow' } |
-    ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } |
-    Where-Object { $_.Current.Name }
+# What has a name at the bottom right of the screen, where Windows shows a banner and opens the
+# notification center: their windows are not among the children of UI Automation's root.
+function Get-ShellElement([int] $Height = 420) {
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $seen = @{}
+  for ($y = $screen.Bottom - $Height; $y -lt $screen.Bottom - 60; $y += 18) {
+    for ($x = $screen.Right - 350; $x -lt $screen.Right - 10; $x += 28) {
+      try {
+        $element = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point $x, $y))
+        $key = $element.GetRuntimeId() -join '.'
+        if (-not $seen[$key] -and $element.Current.Name) { $seen[$key] = $element; $element }
+      } catch { $null = $_ <# Gone meanwhile. #> }
+    }
+  }
 }
 function Invoke-Element($Element) {
   $place = $Element.Current.BoundingRectangle
@@ -186,16 +197,17 @@ function Set-Quiet([bool] $On) {
 }
 # Clicks a button of the banner on screen, as a person does; false when there is none.
 function Invoke-Banner([string] $Button) {
-  foreach ($attempt in 1..20) {
-    $found = Get-ShellElement | Where-Object { $_.Current.Name -eq $Button } | Select-Object -First 1
+  # A banner stays five seconds.
+  $deadline = (Get-Date).AddSeconds(6)
+  while ((Get-Date) -lt $deadline) {
+    $found = Get-ShellElement 260 | Where-Object { $_.Current.Name -eq $Button } | Select-Object -First 1
     if ($found) {
-      Start-Sleep -Seconds 1
       Save-Screen 'banner'
       Invoke-Element $found
       return $true
     }
-    Start-Sleep -Milliseconds 250
   }
+  Get-ShellElement 260 | ForEach-Object { Write-Host "  On screen: “$($_.Current.Name)”" }
   return $false
 }
 function New-ProofSession([string] $Name) {
@@ -238,6 +250,7 @@ try {
   Start-Sleep -Seconds 3
 
   $isAudible = Set-Quiet $false
+  "Do Not Disturb as the shell publishes it: $([PolyvibeNotifications.Shell]::Published())"
   if (-not $isAudible) { '::warning title=Notifications (Windows)::Do Not Disturb cannot be turned off here.' }
   Set-OtherInFront
   Ask 'ask Background'
@@ -293,6 +306,7 @@ try {
   $null = Wait-Toast 'and its toast is gone' 0
 
   if ($isAudible -and -not (Set-Quiet $true)) { Stop-Proof 'Do Not Disturb cannot be turned on' }
+  "Do Not Disturb as the shell publishes it: $([PolyvibeNotifications.Shell]::Published())"
   Set-OtherInFront
   $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count
   Ask 'ask Background'

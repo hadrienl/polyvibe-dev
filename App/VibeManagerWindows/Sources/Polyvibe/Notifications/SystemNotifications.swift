@@ -8,6 +8,7 @@
     import WinUIBackend
   #else
     import CNotificationsGtk
+    import Gtk
   #endif
 
   /// The notifications of the system, and the number on the application's icon (#508): Windows'
@@ -53,7 +54,8 @@
         }
       #else
         isStarted = true
-        polyvibe_notifications_start { token, action in
+        polyvibe_notifications_start(UnsafeMutableRawPointer(window.widgetPointer)) {
+          token, action in
           guard let token, let action = action.flatMap({ String(validatingCString: $0) }) else {
             return
           }
