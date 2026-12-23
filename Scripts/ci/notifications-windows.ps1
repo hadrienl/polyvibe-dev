@@ -5,10 +5,14 @@
 #
 # -Locks ends by locking the session, where "Allow" must not answer. Nothing unlocks it again: only
 # for a machine that has nothing left to do on its screen.
+#
+# -ServiceStopped checks something else, alone (#839): Polyvibe started while Windows' notification
+# service is stopped works, and finds its notifications again once the service is back.
 param(
   [Parameter(Mandatory)] [string] $Executable,
   [Parameter(Mandatory)] [string] $Output,
-  [switch] $Locks
+  [switch] $Locks,
+  [switch] $ServiceStopped
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
@@ -196,8 +200,25 @@ function Set-OtherInFront {
   [Microsoft.VisualBasic.Interaction]::AppActivate($other.Id) | Out-Null
   $null = Expect 'another application is in front' { param($r) -not $r.active }
 }
+# The notification service of this user. Disabled while it is stopped: a call would start it again.
+$service = @(Get-Service 'WpnUserService_*')[0]
+function Set-ServiceStart([int] $Start) {
+  Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" Start $Start
+}
+function Stop-Notification {
+  if (-not $service) { throw 'No notification service was found for this user' }
+  Set-ServiceStart 4
+  Stop-Service $service.Name -Force
+  $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+}
+function Start-Notification {
+  Set-ServiceStart 2
+  Start-Service $service.Name
+  $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+}
 
 try {
+  if ($ServiceStopped) { Stop-Notification; "OK: $($service.Name) is stopped" }
   $env:VIBE_DATA_DIRECTORY = $data
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
@@ -221,6 +242,49 @@ try {
   New-ProofSession 'Front'
   $other = Start-Process notepad.exe -PassThru
   Start-Sleep -Seconds 3
+
+  if ($ServiceStopped) {
+    Set-OtherInFront
+    Ask 'ask Background'
+    $null = Expect 'without the service, a request is still counted and shown' {
+      param($r) @($r.cards).Count -eq 1 }
+    # Longer than two of its tries: the window answers all along, and nothing was started again.
+    Start-Sleep -Seconds 12
+    $service.Refresh()
+    if ($service.Status -ne 'Stopped') { Stop-Proof "the service is $($service.Status): nothing is proven" }
+    [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
+    $null = Expect 'the window still answers' { param($r) $r.active } 5
+    Set-OtherInFront
+    Save-Screen 'service-stopped'
+    Start-Notification
+    'OK: the service runs again'
+    $toast = @(Wait-Toast 'the request that waits is notified, Polyvibe not started again' 1)[0]
+    [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
+    $null = Expect 'its toast answers it' { param($r) @($r.cards).Count -eq 0 }
+    $null = Wait-Toast 'and is gone' 0
+    Ask 'ask Background'
+    $toast = @(Wait-Toast 'the next request is notified' 1)[0]
+    $former = Get-Answer $toast 'allow'
+    Save-Screen 'service-back'
+
+    # Stopped while Polyvibe runs, then back.
+    Stop-Notification
+    Ask 'allow first'
+    $null = Expect 'answered while the service is stopped' { param($r) @($r.cards).Count -eq 0 }
+    Ask 'ask Background'
+    $null = Expect 'the next is shown in the window' { param($r) @($r.cards).Count -eq 1 }
+    Start-Notification
+    $wanted = $false
+    foreach ($attempt in 1..60) {
+      # The new one alone: the one answered meanwhile is taken away.
+      $toasts = @(Get-Toast)
+      if ($toasts.Count -eq 1 -and (Get-Answer $toasts[0] 'allow') -ne $former) { $wanted = $true; break }
+      Start-Sleep -Milliseconds 500
+    }
+    if (-not $wanted) { Stop-Proof 'the service stopped while Polyvibe runs: nothing is notified after it' }
+    'OK: stopped while Polyvibe runs then back, a request is notified'
+    return
+  }
 
   $isAudible = Set-Quiet $false
   if (-not $isAudible) { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned off here: the sounds are not proven.' }
@@ -305,6 +369,7 @@ try {
     $null = Expect 'and does not answer: the request waits' { param($r) -not $r.composerReady -and -not $r.outcome }
   }
 } finally {
+  if ($ServiceStopped -and $service) { Start-Notification }
   foreach ($started in @($other, $process)) {
     if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
   }

@@ -47,6 +47,8 @@ std::wstring identifier;
 polyvibe_toast_answer answer;
 ComPtr<IToastNotifier> notifier;
 DWORD registration;
+// What an earlier run left is taken away once, and never after a toast of this one.
+bool is_cleared = false;
 
 // Called on the thread that registered the class, by its message loop.
 class Activator final : public INotificationActivationCallback {
@@ -118,8 +120,17 @@ ComPtr<IToastNotificationHistory> history() {
   return result;
 }
 
-void clear() {
-  if (auto shown = history()) shown->ClearWithId(Text(identifier).value);
+bool clear() {
+  auto shown = history();
+  return shown && SUCCEEDED(shown->ClearWithId(Text(identifier).value));
+}
+
+ComPtr<IToastNotifier> notifier_of(const std::wstring &name) {
+  auto manager = factory<IToastNotificationManagerStatics>(
+      RuntimeClass_Windows_UI_Notifications_ToastNotificationManager);
+  ComPtr<IToastNotifier> result;
+  if (manager) manager->CreateToastNotifierWithId(Text(name).value, &result);
+  return result;
 }
 
 // Focus Assist on Windows 10, which has no API of its own: the profile in use, 0 when there is
@@ -146,6 +157,10 @@ bool polyvibe_toasts_start(
     const wchar_t *identifier_text, const wchar_t *name, const wchar_t *icon,
     const wchar_t *activator, polyvibe_toast_answer answered) {
   static ActivatorFactory activators;
+  // Started again: Windows' service went away meanwhile (#839).
+  notifier.Reset();
+  if (registration) CoRevokeClassObject(registration);
+  registration = 0;
   identifier = identifier_text;
   answer = answered;
   CLSID type;
@@ -169,16 +184,27 @@ bool polyvibe_toasts_start(
           type, &activators, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE, &registration))) {
     return false;
   }
-  clear();
-  auto manager = factory<IToastNotificationManagerStatics>(
-      RuntimeClass_Windows_UI_Notifications_ToastNotificationManager);
-  if (manager &&
-      SUCCEEDED(manager->CreateToastNotifierWithId(Text(identifier).value, &notifier))) {
+  notifier = notifier_of(identifier);
+  if (notifier) {
+    if (!is_cleared) is_cleared = clear();
     return true;
   }
   CoRevokeClassObject(registration);
   registration = 0;
   return false;
+}
+
+bool polyvibe_toasts_reachable(const wchar_t *identifier_text) {
+  const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
+  NotificationSetting setting;
+  bool is_reachable = false;
+  {
+    // Its setting is read from the service, which making a notifier may not ask.
+    const auto probe = notifier_of(identifier_text);
+    is_reachable = probe && SUCCEEDED(probe->get_Setting(&setting));
+  }
+  if (SUCCEEDED(apartment)) RoUninitialize();
+  return is_reachable;
 }
 
 bool polyvibe_toast_show(const wchar_t *tag, const wchar_t *xml, bool quietly) {
@@ -201,7 +227,9 @@ bool polyvibe_toast_show(const wchar_t *tag, const wchar_t *xml, bool quietly) {
       FAILED(place->put_SuppressPopup(quietly))) {
     return false;
   }
-  return SUCCEEDED(notifier->Show(toast.Get()));
+  if (FAILED(notifier->Show(toast.Get()))) return false;
+  is_cleared = true;
+  return true;
 }
 
 bool polyvibe_toast_is_shown(const wchar_t *tag) {
@@ -229,11 +257,10 @@ bool polyvibe_toast_is_shown(const wchar_t *tag) {
   return false;
 }
 
-void polyvibe_toast_withdraw(const wchar_t *tag) {
-  if (auto shown = history()) {
-    shown->RemoveGroupedTagWithId(
-        Text(tag).value, Text(group).value, Text(identifier).value);
-  }
+bool polyvibe_toast_withdraw(const wchar_t *tag) {
+  auto shown = history();
+  return shown && SUCCEEDED(shown->RemoveGroupedTagWithId(
+                      Text(tag).value, Text(group).value, Text(identifier).value));
 }
 
 int polyvibe_toasts_allowed(void) {
@@ -276,9 +303,9 @@ bool polyvibe_session_locked(void) {
   return !unlocked;
 }
 
-void polyvibe_toasts_close(bool forgets) {
+void polyvibe_toasts_close(bool clears, bool forgets) {
   if (identifier.empty()) return;
-  clear();
+  if (clears) clear();
   notifier.Reset();
   if (registration) CoRevokeClassObject(registration);
   registration = 0;

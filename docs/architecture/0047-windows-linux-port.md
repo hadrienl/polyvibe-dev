@@ -2807,6 +2807,9 @@ said, when, and what an answer does are common, and tested without a system.
   A click does not always bring along the right to come forward: refused, the application sends an
   input that moves nothing, which gives it, and asks again. A copy on a
   folder of its own also removes its key.
+  When Windows' notification service does not answer, at launch or later (#839), the application asks
+  again every five seconds, off the window's thread, then shows the requests that still wait and
+  takes away the toasts answered meanwhile; the palette and the number go on meanwhile.
 - **Linux: `GNotification`**, with an action of the application, which carries the click's activation
   token: Wayland lets the window come forward. KDE gives that token in a signal GLib drops, up to
   2.86 at least (Ubuntu 24.04 has 2.80): the application listens to it itself. GNOME shows the
@@ -2849,7 +2852,8 @@ said, when, and what an answer does are common, and tested without a system.
   and measures the pitch of what the sound server plays. `notifications-windows.ps1` reads the toasts
   back from Windows' notification center, clicks a real banner, turns Do Not Disturb on by the
   notification center's bell, and gives the other answers by the COM class, as Windows does. UI
-  Automation sees nothing of the shell's windows there: they are found by their place.
+  Automation sees nothing of the shell's windows there: they are found by their place. With
+  `-ServiceStopped` it stops Windows' notification service before the launch, then starts it again.
 - **To verify on a real machine:** a click in Windows' notification center, and one under a real
   GNOME and a real KDE; Do Not Disturb on Windows 10 and on both desktops; the sounds heard; the
   taskbar's number at several scales, and after Explorer starts again; the lock screen: what is

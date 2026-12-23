@@ -34,6 +34,8 @@ public struct DesktopNotification: Equatable, Sendable {
   public var playsSystemSound = false
   /// Only takes the place of one still shown, without a banner: a session renamed (#183).
   public var onlyReplaces = false
+  /// A request still waits behind it: worth showing late, should the system not take it now (#839).
+  public var isRequest = false
 }
 
 /// Whether the system keeps the notifications quiet now: Do Not Disturb, under its several names.
