@@ -308,7 +308,7 @@ struct DesktopAgentsTests {
     }
   }
 
-  @Test("Resumed after a relaunch with its launch files, a session archived leaves none (#826)")
+  @Test("Launch files outlive a relaunch, go with the archive, come back with a resume (#826)")
   func launchFiles() async throws {
     for agent in Self.agents {
       let workspace = try Workspace()
@@ -341,6 +341,27 @@ struct DesktopAgentsTests {
       await workspace.model.archive(id)
       #expect(!workspace.environment.launcher.isRunning(id))
       #expect(workspace.launchFiles(of: id).isEmpty, "\(agent)")
+
+      // Unarchived then resumed: written again, and the agent takes its conversation up.
+      let identifier = workspace.model.sessions.first { $0.id == id }?.agent?.resumeIdentifier
+      let resumed = try #require(identifier)
+      await workspace.model.restore(id)
+      #expect(workspace.launchFiles(of: id).isEmpty, "\(agent)")
+      await workspace.model.restart(id)
+      #expect(workspace.model.pendingRestart == nil, "\(agent)")
+      #expect(
+        await eventually { workspace.notes("starts", of: agent).count == 3 },
+        "\(agent): \(String(describing: workspace.model.restartFailure))")
+      #expect(workspace.environment.launcher.isRunning(id), "\(agent)")
+      #expect(workspace.launchFiles(of: id) == written, "\(agent)")
+      let arguments = workspace.notes("starts", of: agent).last?["arguments"] as? [String] ?? []
+      #expect(arguments.contains(resumed), "\(agent)")
+      // The files its command line names are there to be read.
+      for path in arguments where path.contains("AgentLaunches") && !path.contains("\n") {
+        if path.hasSuffix(".json") || path.hasSuffix(".md") {
+          #expect(FileManager.default.fileExists(atPath: path), "\(agent): \(path)")
+        }
+      }
       await workspace.tearDown()
     }
   }
