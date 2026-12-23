@@ -143,7 +143,7 @@ stays shared.
 - **What swift-corelibs-foundation lacks:** durations through `Duration.UnitsFormatStyle` where the
   Mac has `DateComponentsFormatter` (same units, translated by ICU; the wording may differ slightly,
   « 7 h et 20 min » for « 7 h 20 min »), lists through `.list(type: .and)` for `ListFormatter`,
-  `XMLParser` from `FoundationXML`, `abbreviatingWithTildeInPath` written for `NSString`, a JSON
+  `XMLParser` from `FoundationXML` (no longer used since #513), `abbreviatingWithTildeInPath` written for `NSString`, a JSON
   boolean told by its `char` type rather than `CFBooleanGetTypeID`, and a byte search in Swift where
   Windows has no `memmem`.
 - **Windows' compiler:** the runner's Visual Studio 18 STL asks for Clang 22, and Swift 6.4.2 has
@@ -625,7 +625,7 @@ cause, and fixes what can be fixed in the application.
   processor, memory, display adapters, screen, scale, Windows edition — not the computer's name —
   so a runner (« Microsoft Hyper-V Video », no GPU) is never taken for a person's computer. The CI run (`--measure`) drives the same interactions:
   20 characters, 8 sessions, 3 pages, 4 panel toggles, 10 resize steps of 10 px, 2 new sessions.
-- **The package** carries `LISEZMOI.txt`: three steps, the double-click included. The Windows App
+- **The package** carried `LISEZMOI.txt`, three steps to try it, until the installer (#513). The Windows App
   Runtime 1.5 is installed at the first launch when its package is missing, silently
   (`WindowsAppRuntimeInstaller.exe --quiet`, no window, before WinUI starts): the runner has no
   runtime, and its first launch installed it in 5.9 – 7.6 s, exit code 0. swift-winui would
@@ -2580,3 +2580,71 @@ the voice it was trained from, allow any use; Piper itself claims no right over 
 
 Left out for their licence, or that of the voice they come from: the voices trained from lessac
 (research only), hfc_female (non-commercial), ryan, tom, gilles, and siwis low.
+
+## Packages (#513)
+
+What a person downloads: `Polyvibe-windows-x64-setup.exe` and `Polyvibe-windows-x64.zip`,
+`Polyvibe-linux-x86_64.AppImage` and `Polyvibe-linux-x86_64.tar.gz`. `Scripts/windows` and
+`Scripts/linux` make them; `interface-proof.yml` runs the same scripts, and keeps the results as
+artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515).
+
+- **Windows, the installer:** Inno Setup 6.7.4, for the current user
+  (`%LOCALAPPDATA%\Programs\Polyvibe`), without administrator rights nor a question about the folder:
+  the agents' hooks and tools name the program, which stays at one path. Windows 10 1809 at least.
+- **The Windows App Runtime** is not embedded in the application (« self-contained »), unlike the
+  ticket: swift-winui starts it through Microsoft's bootstrapper, which looks for the installed
+  package. The installer runs Microsoft's own installer of it when it is missing; if that fails, the
+  first launch tries again, as before (#491).
+- **WebView2** comes with Windows 11. Where it is missing the installer runs Microsoft's
+  bootstrapper, which downloads it. Without a network the installation goes on: the web view says
+  what to install (#506). The bootstrapper's permanent address gives a file that changes; the file
+  is taken at its own address and pinned.
+- **Installing over a version:** the window must be closed first (`AppMutex`, the mutex of #756); a
+  silent installation gives up while it is open. The agents left running are not stopped, which
+  Restart Manager would do: Windows refuses to write over a program that runs but lets it be renamed,
+  so the installer renames it (`Polyvibe.exe.1.replaced`) just before it puts the new one in place.
+  Windows then gives the running host its new name, and `ExecutablePeerVerifier` knows that suffix:
+  the new version takes the host back. The next installation removes the renamed files. An
+  installation that fails gives them their names back.
+- **Uninstalling** removes the program and keeps the data (`%LOCALAPPDATA%\com.hadrienl.VibeManager`)
+  and the secrets in the Credential Manager. The host and its agents are stopped, after a question.
+  Nothing offers to erase the data.
+- **Languages:** the installer speaks the 17, in the language of Windows. Hindi and Chinese are not in
+  Inno Setup: their community translations are in `Scripts/windows/languages`, completed.
+- **Linux, the AppImage:** appimagetool 1.9.1 and the static runtime 20251108, which needs no libfuse
+  on the machine, only FUSE itself. It carries the program with the Swift runtime linked in, and
+  nothing of the system's. The host started from an image mounts it for itself (#502) and goes on
+  when the file is replaced. `ARGV0`, which the runtime sets, is taken out of the environment: zsh
+  gives its value as their name to the programs it runs.
+- **In the menu:** opened as an application, the AppImage installs its entry and its icon in
+  `~/.local/share`, and does it again when it has moved or changed version. `TryExec` hides the entry
+  once the image is deleted; `Polyvibe-linux-x86_64.AppImage --uninstall` removes both. A copy on
+  data of its own (`VIBE_DATA_DIRECTORY`) installs nothing, and a program installed from the `tar.gz`
+  keeps its entry.
+- **The `tar.gz`:** `install.sh` (#493), now installed with the program for its `--uninstall`. No
+  `.deb`: it was optional, and would need a repository to be updated.
+- **The system's libraries on Linux** are listed in `Scripts/linux/system-libraries.txt`, and the
+  packaging fails on any other. `libxml2.so.2` was one: only `XMLParser` needed it, for the European
+  Central Bank's rates, and Ubuntu 26.04 has `libxml2.so.16` in its place, so Polyvibe would not have
+  started there. Outside the Mac those rates are now read without it.
+- **On Windows**, `Scripts/ci/check-windows-libraries.py` reads what each program and DLL of the package
+  imports: all of it must be in the package or be Windows' own.
+- **The version** is the Mac's (`MARKETING_VERSION`) unless the release gives one. It is in the
+  executable's resources on Windows, with the icon (rcedit 2.0.0), and in an `Info.plist` beside the
+  program on both, which Foundation reads as on the Mac. That file has no identifier: Foundation would
+  name the user's defaults after it.
+- **Licences:** `THIRD-PARTY-NOTICES.txt` is written while packaging, from the checkouts of the
+  packages built and `Scripts/licenses` for the rest. A dependency nobody has classed stops the
+  packaging. The packages are under MIT, BSD, Apache 2.0 or similar licences. The AppImage's runtime
+  has libfuse (LGPL 2.1) linked in; its sources, and how to build it again, are public and named
+  there. Microsoft's files are redistributed unmodified, as their terms allow. Inno Setup,
+  appimagetool and rcedit are free, and stay on the machine that packages, but for Inno Setup's own
+  installer code, whose licence allows it.
+- **Proof in the CI:** `installer-windows.ps1` installs as a user who is no administrator, installs over
+  a version whose program still runs, opens each, and uninstalls. `appimage-linux.sh` does the same
+  with the real AppImage, mounted, and `shell-linux.sh` runs on it. `distribution-linux.sh` opens the
+  package on Ubuntu 24.04 and 26.04, Fedora 43 and 44, with the declared libraries only. That a new
+  version takes its host back is `WindowsReplacedHostTests`.
+- **To verify on a real machine (#518):** the installer's windows, SmartScreen, a Windows 10 1809
+  without WebView2 nor the Windows App Runtime, the icon in the taskbar, GNOME's and KDE's menus, and
+  FUSE on Fedora.
