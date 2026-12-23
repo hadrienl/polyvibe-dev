@@ -313,8 +313,9 @@ struct DesktopAgentsTests {
     for agent in Self.agents {
       let workspace = try Workspace()
       await workspace.model.load()
-      let id = try await start(agent, "Files", prompt: "Hello", in: workspace)
-      #expect(await eventually { workspace.messages(of: agent) == ["Hello"] }, "\(agent)")
+      // Its conversation written down: there is one to resume.
+      let id = try await start(agent, "Files", prompt: "remember this", in: workspace)
+      #expect(await eventually { workspace.messages(of: agent) == ["remember this"] }, "\(agent)")
       #expect(
         await eventually {
           workspace.model.sessions.first { $0.id == id }?.agent?.resumeIdentifier != nil
