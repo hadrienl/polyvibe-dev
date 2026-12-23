@@ -17,6 +17,7 @@ let package = Package(
     .library(name: "VibeTerminal", targets: ["VibeTerminal"]),
     .library(name: "VibeGit", targets: ["VibeGit"]),
     .library(name: "VibeTerminalScreen", targets: ["VibeTerminalScreen"]),
+    .library(name: "VibeTerminalReading", targets: ["VibeTerminalReading"]),
     .library(name: "VibeTerminalUI", targets: ["VibeTerminalUI"]),
     .library(name: "VibeBrowser", targets: ["VibeBrowser"]),
     .library(name: "VibeDevices", targets: ["VibeDevices"]),
@@ -98,11 +99,13 @@ let package = Package(
       dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")]
     ),
     // The text of a terminal read back by SwiftTerm without a view (#493): what the launcher reads
-    // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it.
+    // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it. And what feeds
+    // the views of Windows and Linux a pane's output (#504).
     .target(
       name: "VibeTerminalReading",
       dependencies: [
-        "VibeApplication", "VibePresentation", .product(name: "SwiftTerm", package: "SwiftTerm"),
+        "VibeApplication", "VibePresentation", "VibeTerminalScreen",
+        .product(name: "SwiftTerm", package: "SwiftTerm"),
       ]
     ),
     .target(
@@ -303,7 +306,10 @@ let package = Package(
     ),
     .testTarget(
       name: "VibeTerminalReadingTests",
-      dependencies: ["VibeTerminalReading", "VibeApplication", "VibePresentation"]
+      dependencies: [
+        "VibeTerminalReading", "VibeTerminalScreen", "VibeApplication", "VibeDomain",
+        "VibePresentation",
+      ]
     ),
     .testTarget(
       name: "VibeTerminalUITests",
@@ -322,6 +328,10 @@ let package = Package(
         "VibeTerminalHostFixture", "VibeBrowser", "VibeBrowserBridgeFixture",
       ]
     ),
+    // The web view's tabs over an engine that draws nothing (#506): what the three platforms share.
+    .testTarget(
+      name: "VibeBrowserEngineTests",
+      dependencies: ["VibeBrowser", "VibeApplication", "VibeDomain"]),
     .testTarget(
       name: "VibeBrowserTests",
       dependencies: [
@@ -383,6 +393,7 @@ let package = Package(
     "VibeTerminalReading", "VibeTerminalReadingTests",
     "VibeMarkdown", "VibeMarkdownTests", "VibeConversationDocument",
     "VibeConversationDocumentTests",
+    "VibeBrowser", "VibeBrowserEngineTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -409,19 +420,78 @@ let package = Package(
       dependencies: [
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
         "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
-        "VibeLocalizationCompat",
+        "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech",
       ],
       // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
       exclude: ["Localizable.xcstrings"]),
     .testTarget(
       name: "VibeDesktopCompositionTests",
       dependencies: [
-        "VibeDesktopComposition", "VibeApplication", "VibeDomain", "VibePresentation",
-        "VibeLocalizationTesting", "VibeAgents",
+        "VibeDesktopComposition", "VibeAgents", "VibeApplication", "VibeBrowser", "VibeDomain",
+        "VibePresentation", "VibeLocalizationTesting",
       ]),
   ]
   package.products.append(
     .library(name: "VibeDesktopComposition", targets: ["VibeDesktopComposition"]))
+  // Dictation and reading aloud (#511): whisper.cpp, copied by Scripts/update-whisper.sh and run on
+  // the processor; the microphone and the speakers of each system; the Mac's ports over them.
+  package.cxxLanguageStandard = .cxx17
+  let whisperHeaders = [
+    "../CWhisper/vendor/include", "../CWhisper/vendor/src", "../CWhisper/vendor/ggml/include",
+    "../CWhisper/vendor/ggml/src", "../CWhisperCPU/vendor", "../CWhisperCPU/vendor/ggml-cpu",
+  ]
+  // Optimised in a debug build as well, where a second of speech would take minutes. Its warnings
+  // are its authors'.
+  var whisperFlags = [
+    "-O3", "-DNDEBUG", "-w", "-DGGML_USE_CPU", "-DGGML_USE_LLAMAFILE", "-DGGML_SCHED_MAX_COPIES=4",
+  ]
+  #if os(Windows)
+    whisperFlags += ["-D_CRT_SECURE_NO_WARNINGS", "-DNOMINMAX"]
+  #else
+    whisperFlags.append("-D_GNU_SOURCE")
+  #endif
+  // Its processor code alone is compiled for AVX2: on a processor without it none of it runs, and
+  // dictation is not offered (`polyvibe_whisper_is_supported`).
+  #if arch(x86_64)
+    let whisperProcessorFlags = whisperFlags + ["-mavx2", "-mfma", "-mf16c", "-mbmi2"]
+  #else
+    let whisperProcessorFlags = whisperFlags + ["-DGGML_CPU_GENERIC"]
+  #endif
+  package.targets += [
+    .target(
+      name: "CWhisperCPU", exclude: ["vendor/LICENSE"],
+      cSettings: whisperHeaders.map { .headerSearchPath($0) }
+        + [.unsafeFlags(whisperProcessorFlags)],
+      cxxSettings: whisperHeaders.map { .headerSearchPath($0) }
+        + [.unsafeFlags(whisperProcessorFlags)],
+      // The processor's name, read from the registry.
+      linkerSettings: [.linkedLibrary("advapi32", .when(platforms: [.windows]))]),
+    .target(
+      name: "CWhisper", dependencies: ["CWhisperCPU"],
+      exclude: ["vendor/LICENSE", "vendor/COMMIT"],
+      cSettings: whisperHeaders.map { .headerSearchPath($0) } + [.unsafeFlags(whisperFlags)],
+      cxxSettings: whisperHeaders.map { .headerSearchPath($0) }
+        + [.unsafeFlags(whisperFlags), .define("WHISPER_VERSION", to: "\"1.9.6\"")]),
+    .target(
+      name: "CDesktopAudio",
+      linkerSettings: [
+        .linkedLibrary("ole32", .when(platforms: [.windows])),
+        .linkedLibrary("advapi32", .when(platforms: [.windows])),
+        .linkedLibrary("winmm", .when(platforms: [.windows])),
+        .linkedLibrary("runtimeobject", .when(platforms: [.windows])),
+        .linkedLibrary("shcore", .when(platforms: [.windows])),
+      ]),
+    .target(
+      name: "VibeDesktopSpeech",
+      dependencies: [
+        "CWhisper", "CDesktopAudio", "VibeApplication",
+        .product(name: "Crypto", package: "swift-crypto"),
+      ]),
+    .testTarget(
+      name: "VibeDesktopSpeechTests",
+      dependencies: ["VibeDesktopSpeech", "VibeApplication", "VibePresentation"],
+      exclude: ["Fixtures"]),
+  ]
   // VibeTerminal (#501): the local session and its supervisor — a pseudo terminal on Linux as on
   // the Mac, a pseudo console on Windows — and the terminal host (#502), on a socket on Linux and a
   // named pipe on Windows. What only the Mac has stays out: Full Disk Access, and the inspection of
@@ -453,6 +523,22 @@ let package = Package(
         "TerminalHostTests.swift",
       ]
     #endif
+  }
+  // VibeBrowser (#506): the tabs, their rules and what is kept of them. The engine is the
+  // application's — WebView2, WebKitGTK —, behind `BrowserEngine`; WebKit's stays the Mac's, and
+  // with it the bridge that gives an agent its tools, which #507 ports.
+  for target in package.targets where target.name == "VibeBrowser" {
+    target.dependencies = [
+      "VibeAgentTools", "VibeApplication", "VibeDomain",
+      .product(name: "Crypto", package: "swift-crypto"),
+    ]
+    target.exclude += [
+      "AgentToolServerDefinition+Browser.swift", "BrowserBridge.swift", "BrowserChannel.swift",
+      "BrowserDownloads.swift", "BrowserLinkGestures.swift", "BrowserMCPServer.swift",
+      "BrowserWebConfiguration.swift", "BrowserWorkspace+Tools.swift",
+      "BrowserWorkspace+WebKit.swift", "JSONValue+WebKit.swift", "PageRenderingWatch.swift",
+      "WebKitPage.swift",
+    ]
   }
   // VibePersistence (#488): sounds, pictures and fonts are read by Apple's frameworks, behind ports
   // whose Windows and Linux implementations came with #509; the sounds come with #510. The tests

@@ -2393,7 +2393,8 @@ public final class AppModel {
   public func confirmAgentSwitch() async {
     guard let sheet = pendingSwitch, sheet.canSwitch else { return }
     pendingSwitch = nil
-    let summary: String? = sheet.handover == .summary ? sheet.summaryText : nil
+    let summary: String? =
+      sheet.handover == .summary ? sheet.summaryToSend : nil
     stopSwitchGitReading()
     await performAgentSwitch(
       id: sheet.sessionID,

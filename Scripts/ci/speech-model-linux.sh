@@ -1,0 +1,58 @@
+#!/bin/bash
+# Dictation with a real model on Linux (#511), the package's tests built already: the model is
+# downloaded as the application does it, then French and English are dictated in a network namespace
+# of its own, where nothing can be reached. PulseAudio runs for real as another user, with an output
+# nobody hears whose monitor is the microphone: heard, refused (a wrong cookie), and missing.
+#
+# Run as root, from Packages/VibeManagerKit. Usage: speech-model-linux.sh [small|large]
+set -euo pipefail
+export VIBE_SPEECH_VARIANT=${1:-small}
+folder=$(mktemp -d)
+sound=$(mktemp -d)
+server=
+cleanup() {
+  [[ -z "$server" ]] || kill "$server" 2>/dev/null || true
+  rm -rf "$folder" "$sound"
+}
+trap cleanup EXIT
+export VIBE_SPEECH_MODELS="$folder"
+
+run() {
+  "$@" swift test --skip-build --force-resolved-versions --build-system native --filter WhisperTests
+}
+
+echo "== The model, downloaded"
+run env VIBE_SPEECH_PHASE=download
+
+echo "== A microphone missing: no sound server"
+run env PULSE_SERVER="unix:$sound/none" VIBE_SPEECH_MICROPHONE=missing
+
+id sound >/dev/null 2>&1 || useradd --system --create-home sound
+head -c 256 /dev/urandom >"$sound/cookie"
+head -c 256 /dev/urandom >"$sound/wrong"
+chown -R sound "$sound"
+chmod 755 "$sound"
+chmod 644 "$sound/cookie" "$sound/wrong"
+runuser -u sound -- env HOME="$sound" XDG_RUNTIME_DIR="$sound" pulseaudio -n --daemonize=no \
+  --exit-idle-time=-1 --disallow-exit \
+  -L "module-null-sink sink_name=quiet" \
+  -L "module-native-protocol-unix socket=$sound/socket auth-cookie=$sound/cookie" \
+  >"$sound/log" 2>&1 &
+server=$!
+export PULSE_SERVER="unix:$sound/socket"
+for tries in $(seq 1 50); do
+  PULSE_COOKIE="$sound/cookie" pactl set-default-source quiet.monitor 2>/dev/null && break
+  if [[ "$tries" == 50 ]]; then
+    cat "$sound/log"
+    echo "PulseAudio did not start"
+    exit 1
+  fi
+  sleep 0.2
+done
+
+echo "== A microphone refused by the sound server"
+run env PULSE_COOKIE="$sound/wrong" VIBE_SPEECH_MICROPHONE=denied
+
+echo "== French and English, offline"
+run unshare --net env PULSE_COOKIE="$sound/cookie" VIBE_SPEECH_MICROPHONE=ready \
+  VIBE_SPEECH_PHASE=offline VIBE_SPEECH_PULSE=server

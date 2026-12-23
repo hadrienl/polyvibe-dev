@@ -1,0 +1,172 @@
+import Foundation
+import VibeApplication
+
+/// Settings › Voice on Windows and Linux (#511): the Mac's page (`DictationSettingsView`) as rows.
+/// The names of the voices are the Mac's model's: Windows reads with its own, chosen by the
+/// language, and the page offers the language alone.
+extension SettingsForm {
+  static func voice(_ model: AppModel) -> [SettingsFormSection] {
+    var sections: [SettingsFormSection] = []
+    if let dictation = model.dictation { sections += self.dictation(dictation) }
+    if let readAloud = model.readAloud { sections.append(reading(readAloud)) }
+    return sections
+  }
+
+  private static func dictation(_ dictation: DictationController) -> [SettingsFormSection] {
+    let isIdle = dictation.phase == .idle
+    return [
+      SettingsFormSection(
+        id: "speech-model",
+        title: .localized(
+          LocalizedStringResource(
+            "Speech Model", bundle: .module, comment: "A section of Settings › Voice.")),
+        rows: [
+          SettingsRow(
+            id: "speech-variant",
+            title: .localized(LocalizedStringResource("Model", bundle: .module)),
+            detail: .localized(
+              LocalizedStringResource(
+                """
+                Large understands technical words and every language best. Small is lighter and \
+                faster, for a computer with little memory or an older processor.
+                """,
+                bundle: .module)),
+            isEnabled: isIdle,
+            control: .choice(
+              selection: dictation.settings.variant.rawValue,
+              options: DictationModelVariant.allCases.map {
+                SettingsOption(id: $0.rawValue, title: .verbatim(name(of: $0)))
+              },
+              set: { id in
+                guard let variant = DictationModelVariant(rawValue: id) else { return }
+                dictation.settings.variant = variant
+              }))
+        ] + DictationModelVariant.allCases.map { modelRow($0, of: dictation) },
+        footer: .localized(
+          LocalizedStringResource(
+            """
+            Dictation runs on this computer, with Whisper: what you say is never sent anywhere. A \
+            model is downloaded once, from Hugging Face, the first time you dictate.
+            """,
+            bundle: .module))),
+      SettingsFormSection(
+        id: "speech-language", title: nil,
+        rows: [
+          SettingsRow(
+            id: "dictation-language",
+            title: .localized(
+              LocalizedStringResource(
+                "Language", bundle: .module, comment: "The language dictated.")),
+            detail: .localized(
+              LocalizedStringResource(
+                "Automatic tells the language from what it hears. Choose one if it guesses wrong.",
+                bundle: .module)),
+            control: .choice(
+              selection: dictation.settings.language ?? "",
+              options: [
+                SettingsOption(
+                  id: "",
+                  title: .localized(LocalizedStringResource("Automatic", bundle: .module)))
+              ] + languages(DictationSettings.languages),
+              set: { dictation.settings.language = $0.isEmpty ? nil : $0 }))
+        ]),
+    ]
+  }
+
+  /// A model: what it weighs, downloaded or not, and the way to download or delete it.
+  private static func modelRow(
+    _ variant: DictationModelVariant, of dictation: DictationController
+  ) -> SettingsRow {
+    let isSelected = dictation.settings.variant == variant
+    let isIdle = dictation.phase == .idle
+    let detail: LocalizedStringResource
+    var control = SettingsRow.Control.text
+    var buttons: [SettingsButton] = []
+    if let size = dictation.installedSizes[variant] {
+      detail = LocalizedStringResource("Downloaded · \(bytes(size)) on disk", bundle: .module)
+      buttons.append(
+        SettingsButton(
+          id: "delete", title: .localized(LocalizedStringResource("Delete", bundle: .module)),
+          isEnabled: isIdle
+        ) { Task { await dictation.removeModel(variant) } })
+    } else {
+      let failed = isSelected && dictation.owner == nil && dictation.problem == .downloadFailed
+      detail =
+        failed
+        ? LocalizedStringResource(
+          "The download failed. Check the connection and try again.", bundle: .module)
+        : LocalizedStringResource(
+          "Not downloaded · \(bytes(variant.downloadSize))", bundle: .module)
+      if isSelected, case .downloading(let fraction) = dictation.phase {
+        control = .value(
+          .verbatim(fraction.formatted(.percent.precision(.fractionLength(0)))))
+        buttons.append(
+          SettingsButton(id: "cancel", title: cancelTitle) { dictation.cancel() })
+      } else if isSelected, dictation.phase == .preparing {
+        control = .value(.verbatim("…"))
+      } else if isSelected {
+        buttons.append(
+          SettingsButton(
+            id: "download",
+            title: .localized(
+              LocalizedStringResource(
+                "Download", bundle: .module, comment: "Downloads a speech model.")),
+            isEnabled: isIdle
+          ) { dictation.downloadSelectedModel() })
+      }
+    }
+    return SettingsRow(
+      id: "model-\(variant.rawValue)", title: .verbatim(name(of: variant)),
+      detail: .localized(detail), control: control, buttons: buttons)
+  }
+
+  private static func reading(_ readAloud: ReadAloudController) -> SettingsFormSection {
+    SettingsFormSection(
+      id: "reading-aloud",
+      title: .localized(
+        LocalizedStringResource(
+          "Reading Aloud", bundle: .module, comment: "A section of Settings › Voice.")),
+      rows: [
+        SettingsRow(
+          id: "reading-language",
+          title: .localized(
+            LocalizedStringResource("Language", bundle: .module, comment: "The language dictated.")),
+          control: .choice(
+            selection: readAloud.settings.language.code,
+            options: languages(SpeechLanguage.allCases.map(\.code)),
+            set: { code in
+              guard let language = SpeechLanguage.allCases.first(where: { $0.code == code })
+              else { return }
+              readAloud.settings.language = language
+            }))
+      ],
+      footer: .localized(
+        LocalizedStringResource(
+          """
+          Click ▶ under an answer of the agent to hear it, in the system's own voice for this \
+          language: nothing is sent anywhere.
+          """,
+          bundle: .module)))
+  }
+
+  /// Its name as Whisper's authors give it: not translated.
+  private static func name(of variant: DictationModelVariant) -> String {
+    switch variant {
+    case .small: "Whisper Small"
+    case .largeTurbo: "Whisper Large v3 Turbo"
+    }
+  }
+
+  private static func bytes(_ count: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+  }
+
+  /// Languages by their codes, named in the user's language, in its alphabetical order.
+  private static func languages(_ codes: [String]) -> [SettingsOption] {
+    codes
+      .map { ($0, Locale.current.localizedString(forLanguageCode: $0) ?? $0) }
+      .map { (code: $0.0, name: $0.1.prefix(1).uppercased() + $0.1.dropFirst()) }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+      .map { SettingsOption(id: $0.code, title: .verbatim($0.name)) }
+  }
+}

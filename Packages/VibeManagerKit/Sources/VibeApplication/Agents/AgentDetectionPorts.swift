@@ -123,15 +123,17 @@ public enum AgentEnvironmentPolicy {
 
   /// What a program needs on Windows and Linux on top of the Mac's (#487). On Windows, node does
   /// not start without `SystemRoot`, npm finds its global folder through `APPDATA`, and a batch
-  /// file needs `ComSpec` and `PATHEXT`. On Linux, an agent pasting an image or asking for a secret
-  /// reaches the session's display and bus.
+  /// file needs `ComSpec` and `PATHEXT`; without `PSModulePath`, each PowerShell an agent opens can
+  /// search every module of the machine, 12 s on GitHub's (#497). On Linux, an agent pasting an
+  /// image or asking for a secret reaches the session's display and bus.
   static var platformAllowedKeys: Set<String> {
     #if os(Windows)
       [
         "APPDATA", "COMPUTERNAME", "ComSpec", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA",
         "NUMBER_OF_PROCESSORS", "NVM_HOME", "NVM_SYMLINK", "OS", "PATHEXT",
         "PROCESSOR_ARCHITECTURE", "ProgramData", "ProgramFiles", "ProgramFiles(x86)",
-        "ProgramW6432", "CommonProgramFiles", "SystemDrive", "SystemRoot", "TEMP", "TMP",
+        "ProgramW6432", "CommonProgramFiles", "PSModulePath", "SystemDrive", "SystemRoot", "TEMP",
+        "TMP",
         "USERDOMAIN", "USERNAME", "USERPROFILE", "windir",
       ]
     #elseif os(Linux)

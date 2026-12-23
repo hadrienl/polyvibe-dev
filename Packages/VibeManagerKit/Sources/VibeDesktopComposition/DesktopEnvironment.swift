@@ -1,6 +1,8 @@
 import Foundation
 import VibeAgents
 import VibeApplication
+import VibeBrowser
+import VibeDesktopSpeech
 import VibeDomain
 import VibeGit
 import VibeMarkdown
@@ -14,10 +16,10 @@ import VibeTerminalReading
 ///
 /// The same stores, in the same files, as the Mac: the sessions, their notes, the layout and its
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
-/// from the application's own executable (ADR 0017, #502). What is not composed yet — the web
-/// view, the extra accounts and the endpoints, the archive's reports, the onboarding's preferences,
-/// the import of the agents' conversations, dictation, avatars, the companion, and more — is
-/// listed in ADR 0047, "Application shell (#493)", each with its ticket of #481.
+/// from the application's own executable (ADR 0017, #502). What is not composed yet — the
+/// extra accounts and the endpoints, the archive's reports, the onboarding's preferences, the
+/// import of the agents' conversations, avatars, the companion, and more — is listed in ADR 0047,
+/// "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
   /// What differs between the application and a test that composes it.
@@ -36,21 +38,27 @@ public final class DesktopEnvironment {
     public var providers: ((any DiagnosticLog) -> [any AgentProvider])?
     /// The user defaults suite of an isolated copy. `nil` derives it from the environment.
     public var defaultsSuite: String?
+    /// What hears and speaks, given the folder of its models. `nil` is the system's (#511).
+    public var speech: (@MainActor (URL) -> DesktopSpeech)?
 
     public init(
       environment: [String: String] = ProcessInfo.processInfo.environment,
       hostLaunch: HostLaunch = .bundled,
       providers: ((any DiagnosticLog) -> [any AgentProvider])? = nil,
-      defaultsSuite: String? = nil
+      defaultsSuite: String? = nil,
+      speech: (@MainActor (URL) -> DesktopSpeech)? = nil
     ) {
       self.environment = environment
       self.hostLaunch = hostLaunch
       self.providers = providers
       self.defaultsSuite = defaultsSuite
+      self.speech = speech
     }
   }
 
   public let appModel: AppModel
+  /// The dictation's microphone, which may go while it is heard (#511).
+  public internal(set) var microphone: (any InterruptibleRecording)?
   public let diagnostics: Diagnostics
   /// Where this copy keeps what it writes.
   public let dataDirectory: URL
@@ -62,6 +70,8 @@ public final class DesktopEnvironment {
   public let terminals: SessionTerminals
   /// The settings' page of the automatic archive.
   public let archiveRules: ArchiveRulesForm
+  /// The web view's panel (#506); `nil` where the window gives no engine: a test.
+  public let webPanel: DesktopWebPanel?
   private let activityTracker: TrackAgentActivity
   private let prepareForQuit: PrepareForQuit
   private let detachForQuit: DetachForQuit
@@ -70,7 +80,8 @@ public final class DesktopEnvironment {
     configuration: Configuration = Configuration(), hooks: DesktopHooks = DesktopHooks(),
     imageCodec: (any ImageCodec)? = nil, registerFont: (@Sendable (URL) -> Bool)? = nil,
     hasFont: @escaping @Sendable (String) -> Bool = { _ in false },
-    projectIcons: any ProjectIconFinding = NoProjectIcons()
+    projectIcons: any ProjectIconFinding = NoProjectIcons(),
+    makeWebEngine: (@MainActor (URL) throws -> any BrowserEngine)? = nil
   ) {
     let data = Self.dataLocation(
       environment: configuration.environment,
@@ -164,8 +175,8 @@ public final class DesktopEnvironment {
     self.activityTracker = activityTracker
     let hookConsents = UserDefaultsAgentHookConsentStore(suiteName: data.defaultsSuite)
     let worktreeLocations = UserDefaultsWorktreeLocationPreferences(suiteName: data.defaultsSuite)
-    // No web view yet (#506): the agents are given no browser tools, and no coordination tools,
-    // which go through the same bridge.
+    // The bridge is not there yet (#507): the agents are given no browser tools, and no
+    // coordination tools, which go through it.
     let provideTools = ProvideAgentTools(
       agents: registry, setup: { nil }, worktrees: { worktreeLocations.worktreeLocations })
     let launcher = SessionLauncher(
@@ -270,6 +281,15 @@ public final class DesktopEnvironment {
       conversations?.commandTyped(command, in: id)
     }
     let requestPreferences = UserDefaultsRequestPreferences(suiteName: data.defaultsSuite)
+    // The web view (#506): the Mac's tabs, over the engine the window makes for this system.
+    let web = makeWebEngine.map { make in
+      Self.webView(
+        dataFolder: dataFolder, defaultsSuite: data.defaultsSuite,
+        launchAddress: hooks.launchAddress, make: make)
+    }
+    if ExternalOpening.opener == nil {
+      ExternalOpening.opener = HookOpener(openURL: hooks.openURL)
+    }
     let defaults = UserDefaults(suiteName: data.defaultsSuite)
     appModel = AppModel(
       repository: repository,
@@ -310,6 +330,7 @@ public final class DesktopEnvironment {
       requestPreferences: requestPreferences,
       agentUpdatePreferences: UserDefaultsAgentUpdatePreferences(suiteName: data.defaultsSuite),
       approvalPreferences: approvals,
+      browser: web?.workspace,
       terminals: terminals,
       ticketContext: ReadTicketContext(
         git: ProcessGitCommandRunner(timeout: .seconds(10), diagnostics: diagnostics.log)),
@@ -353,6 +374,52 @@ public final class DesktopEnvironment {
       diagnostics: diagnostics)
     appModel.archiveRules = archiveRules
     self.archiveRules = ArchiveRulesForm(model: appModel, rules: archiveRules)
+    appModel.floatingPanel = FloatingRequestPanelModel(
+      preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
+    // Without a web view, a link of an agent's terminal opens in the browser.
+    if launcher.openLink == nil {
+      launcher.openLink = { _, url, _ in
+        TerminalPaneModel.openOutside(url, refused: hooks.beep)
+      }
+    }
+    if let web {
+      web.workspace.project = { [weak appModel] id in
+        BrowserProject(session: appModel?.sessions.first { $0.id == id })
+      }
+    }
+    webPanel = web.map { [appModel] in
+      DesktopWebPanel(model: appModel, workspace: $0.workspace, engine: $0.engine, hooks: hooks)
+    }
+    let speechModels = dataFolder.appendingPathComponent("SpeechModels", isDirectory: true)
+    compose(
+      configuration.speech?(speechModels)
+        ?? .ofThisSystem(models: speechModels, environment: configuration.environment),
+      hooks: hooks)
+  }
+
+  private static func webView(
+    dataFolder: URL, defaultsSuite: String?,
+    launchAddress: @escaping @MainActor (URL) -> Void,
+    make: @escaping @MainActor (URL) throws -> any BrowserEngine
+  ) -> (workspace: BrowserWorkspace, engine: DesktopBrowserEngine) {
+    let store = FileBrowserStore(
+      directory: dataFolder.appendingPathComponent("Browser", isDirectory: true))
+    let profiles = dataFolder.appendingPathComponent("BrowserProfiles", isDirectory: true)
+    let engine = DesktopBrowserEngine { try make(profiles) }
+    // The sites an agent may always act on come with its tools (#507): none is kept until then.
+    let workspace = BrowserWorkspace(
+      stateStore: store, logStore: store,
+      preferences: DesktopBrowserPreferences(UserDefaultsBrowserSettings(suiteName: defaultsSuite)),
+      engine: engine)
+    // Opens outside: an application's address the user allowed in the question just answered.
+    workspace.openApplicationAddress = { launchAddress($0) }
+    return (workspace, engine)
+  }
+
+  /// What the mock agent is started with, as `VIBE_MOCK_BEHAVIOUR=--hold` names it: the interface
+  /// proof has it stay and ask (#497).
+  private static func mockBehaviour(_ environment: [String: String]) -> [String] {
+    (environment["VIBE_MOCK_BEHAVIOUR"] ?? "").split(separator: " ").map(String.init)
   }
 
   /// The session the layout kept as selected, read from its store as the model will read it at
@@ -384,6 +451,7 @@ public final class DesktopEnvironment {
     await appModel.stopRestoring()
     await activityTracker.flush()
     await terminals.flush()
+    await webPanel?.workspace.flush()
     if keepingAgentsRunning {
       await detachForQuit()
       synchronizeDefaults()
@@ -458,7 +526,8 @@ public final class DesktopEnvironment {
   }
 
   /// Claude Code, Codex and Antigravity, as on the Mac; `VIBE_ENABLE_MOCK_AGENT=only` offers the
-  /// mock alone.
+  /// mock alone, with the options `VIBE_MOCK_BEHAVIOUR` gives its script: `--hold`, for the
+  /// interface proofs that write to it (#511).
   private static func providers(
     environment: [String: String], diagnostics: any DiagnosticLog,
     transcriptLocations: TranscriptLocationCache, shell: LoginShellEnvironment,
@@ -466,7 +535,11 @@ public final class DesktopEnvironment {
     accountFolders: @escaping @Sendable () -> Set<String>
   ) -> [any AgentProvider] {
     if environment["VIBE_ENABLE_MOCK_AGENT"] == "only" {
-      return [MockAgentProvider(environment: environment)]
+      return [
+        MockAgentProvider(environment: environment, behaviour: mockBehaviour(environment)),
+        MockAgentProvider(
+          environment: environment, secondary: true, behaviour: mockBehaviour(environment)),
+      ]
     }
     shell.warmUp()
     var providers: [any AgentProvider] = [
@@ -482,7 +555,8 @@ public final class DesktopEnvironment {
         approvalPreferences: approvals),
     ]
     if MockAgentProvider.isEnabled(environment: environment) {
-      providers.append(MockAgentProvider(environment: environment))
+      providers.append(
+        MockAgentProvider(environment: environment, behaviour: mockBehaviour(environment)))
     }
     return providers
   }

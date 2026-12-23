@@ -21,6 +21,10 @@ extension BrowserWorkspace: WebBrowsing {
   public func hasPermissionRequests(for id: SessionID) -> Bool {
     !requests(for: id).isEmpty
   }
+
+  public func clearBrowsingData() async {
+    await configuration.clearBrowsingData()
+  }
 }
 
 extension SessionBrowser: SessionWebBrowsing {

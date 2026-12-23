@@ -82,6 +82,42 @@ struct DesktopMenusTests {
     }
   }
 
+  @Test(
+    "The commands on tabs are there with the drawer or the web view, whichever is ported (#504)")
+  func tabs() async throws {
+    try await withComposedApplication { environment in
+      let tabs: Set = ["close", "show-next-tab", "show-previous-tab"]
+      for surfaces: DesktopSurfaces in [.sideTerminals, .webView] {
+        let menus = DesktopMenus(
+          model: environment.appModel, surfaces: surfaces, openURL: { _ in })
+        #expect(Set(Self.flatten(menus.resolve()).map(\.id)).isSuperset(of: tabs))
+      }
+      let menus = DesktopMenus(
+        model: environment.appModel, surfaces: [.sideTerminals, .agentTerminal],
+        openURL: { _ in })
+      let ids = Set(Self.flatten(menus.resolve()).map(\.id))
+      #expect(
+        ids.isSuperset(of: [
+          "toggle-side-terminals", "new-terminal", "focus-side-terminals", "toggle-presentation",
+          "focus-session",
+        ]))
+      #expect(ids.isDisjoint(with: ["zoom-in", "copy-as-markdown", "toggle-web-view"]))
+
+      // Both, as the window has them: each command once, whichever has the keyboard.
+      let both = DesktopMenus(
+        model: environment.appModel, surfaces: [.sideTerminals, .agentTerminal, .webView],
+        openURL: { _ in })
+      let items = Self.flatten(both.resolve())
+      for id in tabs { #expect(items.filter { $0.id == id }.count == 1, "\(id)") }
+      // Named for what it can close: a terminal, or a web tab too.
+      let close = Self.flatten(menus.resolve()).first { $0.id == "close" }
+      #expect(items.first { $0.id == "close" }?.title != close?.title)
+      let webIDs = Set(items.map(\.id))
+      #expect(
+        webIDs.isSuperset(of: ["toggle-side-terminals", "toggle-web-view", "toggle-presentation"]))
+    }
+  }
+
   @Test("A shortcut runs its command on the model; a disabled one does nothing")
   func perform() async throws {
     try await withComposedApplication { environment in

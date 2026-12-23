@@ -29,6 +29,20 @@
       }
     }
 
+    /// Whether a shortcut of the window that `matches` would run something now.
+    func hasShortcut(where matches: (DesktopShortcut) -> Bool) -> Bool {
+      func contains(_ items: [DesktopMenuItem]) -> Bool {
+        items.contains { item in
+          if case .submenu(let children) = item.kind { return contains(children) }
+          guard item.isEnabled, let shortcut = item.shortcut, shortcut.scope == .window else {
+            return false
+          }
+          return matches(shortcut)
+        }
+      }
+      return contains(items)
+    }
+
     /// Runs a menu item, or its shortcut: only if it was enabled when last read.
     func perform(_ id: String) {
       menus.perform(id)

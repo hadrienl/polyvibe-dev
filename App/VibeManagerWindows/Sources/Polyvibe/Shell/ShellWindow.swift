@@ -26,17 +26,24 @@
           ShellMenuBar(menus: shell.menus)
         #endif
         HStack {
+          CreationButtons(model: shell.environment.appModel)
           Spacer()
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
         }.padding(8)
         NavigationSplitView {
-          SidebarView(shell: shell)
+          VStack(spacing: 0) {
+            SidebarView(shell: shell)
+            RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
+          }
         } detail: {
           VStack(spacing: 0) {
             SessionStageView(sections: shell.stages)
-            ShellDetail(
-              session: shell.selectedSession, conversation: shell.conversation,
-              themes: shell.themePair, inspector: shell.inspector)
+            CreationStage(shell.creation) {
+              ShellDetail(
+                session: shell.selectedSession, conversation: shell.conversation,
+                themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
+                web: shell.web)
+            }
           }
         }
       }
@@ -44,7 +51,9 @@
       .inspectWindow { shell.attach(window: $0) }
       .onAppear {
         let openWindow = openWindow
-        shell.openSettings = { openWindow(id: "settings") }
+        let openSettings: @MainActor () -> Void = { openWindow(id: "settings") }
+        shell.openSettings = openSettings
+        shell.creation.screen.openSettings = openSettings
         shell.start()
       }
     }
@@ -58,15 +67,20 @@
     @State var themes: ModelMirror<DesktopConversationThemes>
     let conversation: ConversationScreen
     let inspector: InspectorScreen
+    let terminals: TerminalsScreen
+    let web: WebPanel?
 
     init(
       session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
-      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen
+      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen,
+      terminals: TerminalsScreen, web: WebPanel?
     ) {
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
       self.inspector = inspector
+      self.terminals = terminals
+      self.web = web
     }
 
     var body: some View {
@@ -90,15 +104,21 @@
           NotesButton(screen: inspector)
         }
         .padding(16)
-        ConversationContent(screen: conversation, themes: themes.value)
-        if let selected = session.value, let model = conversation.reader.model,
-          model.sessionID == selected.id
-        {
-          if let snapshot = selected.composer {
-            DesktopComposer(model: model, snapshot: snapshot, screen: conversation)
+        SessionArea(
+          screen: terminals, conversation: conversation, themes: themes.value, web: web
+        ) {
+          if let selected = session.value, let model = conversation.reader.model,
+            model.sessionID == selected.id
+          {
+            if let snapshot = selected.composer {
+              DesktopComposer(model: model, snapshot: snapshot, screen: conversation)
+            }
           }
         }
-        InspectorBar(screen: inspector)
+        HStack(spacing: 0) {
+          InspectorBar(screen: inspector)
+          TerminalsButtons(screen: terminals).padding(8)
+        }
       }
     }
   }

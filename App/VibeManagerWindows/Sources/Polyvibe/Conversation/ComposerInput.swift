@@ -30,24 +30,29 @@
       case .tab: return model.insertSelectedCommand()
       case .up: return model.moveCommandSelection(by: -1)
       case .down: return model.moveCommandSelection(by: 1)
-      case .escape: return model.dismissCommandSuggestions()
+      case .escape:
+        return SpeechScreen.shared.presentation.escape() || model.dismissCommandSuggestions()
       }
     }
 
     /// The field connected: its keys and its clipboard are taken once, when it is made.
+    /// Whether it is a new one.
     #if os(Linux)
       private static weak var connected: Gtk.Widget?
-      static func connectOnce(_ widget: Gtk.Widget, screen: ConversationScreen) {
-        guard connected !== widget else { return }
+      static func connectOnce(_ widget: Gtk.Widget, screen: ConversationScreen) -> Bool {
+        guard connected !== widget else { return false }
         connected = widget
         connect(widget, screen: screen)
+        return true
       }
     #else
       private static weak var connected: WinUI.FrameworkElement?
-      static func connectOnce(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
-        guard connected !== widget else { return }
+      static func connectOnce(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) -> Bool
+      {
+        guard connected !== widget else { return false }
         connected = widget
         connect(widget, screen: screen)
+        return true
       }
     #endif
 
@@ -165,6 +170,7 @@
     #else
       private static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
         guard let box = widget as? WinUI.TextBox else { return }
+        screen.composer.attach(box)
         var composing = false
         box.textCompositionStarted.addHandler { _, _ in composing = true }
         box.textCompositionEnded.addHandler { _, _ in composing = false }
@@ -182,6 +188,7 @@
             case .escape: key = .escape
             default: return
             }
+            if key != .escape { screen.composer.hearTyped() }
             if handle(key, model: screen.reader.model) { args.handled = true }
           }
         }

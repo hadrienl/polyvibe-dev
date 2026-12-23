@@ -856,6 +856,9 @@ struct BrowserPermissionToast: View {
         bundle: .module)
     case .effect(.microphone(let site)):
       return Text("The agent’s page on \(site) wants to use the microphone.", bundle: .module)
+    case .effect(.capture(_, let site, _)):
+      // Asked on Windows and Linux only (#506): WebKit asks here.
+      return Text(verbatim: site)
     }
   }
 

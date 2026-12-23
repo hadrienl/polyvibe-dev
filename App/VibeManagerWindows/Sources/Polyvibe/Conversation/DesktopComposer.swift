@@ -46,6 +46,7 @@
 
     var body: some View {
       VStack(alignment: .leading) {
+        SpeechNotices()
         ForEach(snapshot.suggestions) { match in
           Button((snapshot.selectedCommand == match.id ? "› " : "") + match.command.invocation) {
             model.insertCommand(match.command)
@@ -54,11 +55,14 @@
         ForEach(snapshot.attachments, id: \.self) { file in
           Button(file.lastPathComponent + " ×") { model.removeAttachment(file) }
         }
-        TextEditor(text: Binding(get: { model.draft }, set: { model.draft = $0 }))
+        TextEditor(text: screen.draft(of: model))
           // One inspection for both: a second one is handed the first one's container, not the
           // field.
           .inspect([.onCreate, .afterUpdate]) {
-            ComposerInput.connectOnce($0, screen: screen)
+            if ComposerInput.connectOnce($0, screen: screen) {
+              screen.composerFocus.connect($0)
+              SpeechScreen.shared.field.connect($0)
+            }
             ComposerInput.show(
               $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
           }
@@ -73,6 +77,7 @@
               }
             }
           }.disabled(!snapshot.editable)
+          SpeechButtons()
           if let effort = snapshot.effort {
             Text(String(localized: "Reasoning effort", bundle: .target("VibeUI")))
             let levels = (effort.offersDefault ? [""] : []) + effort.levels

@@ -20,17 +20,22 @@ public struct ConversationTextBuilder {
   public var isSubagentExpanded: (ToolCall) -> Bool
   /// A message's Markdown, parsed once (`MarkdownCache`).
   public var markdown: (String) -> [MarkdownBlock]
+  /// Whether the answer of this identifier is being read aloud (#511); `nil` where there is no
+  /// voice, and no answer offers to be read.
+  public var isReading: ((String) -> Bool)?
 
   public init(
     isExpanded: @escaping (ConversationBlock) -> Bool,
     isToggled: @escaping (String, Bool) -> Bool,
     isSubagentExpanded: @escaping (ToolCall) -> Bool,
-    markdown: @escaping (String) -> [MarkdownBlock] = MarkdownDocument.blocks(from:)
+    markdown: @escaping (String) -> [MarkdownBlock] = MarkdownDocument.blocks(from:),
+    isReading: ((String) -> Bool)? = nil
   ) {
     self.isExpanded = isExpanded
     self.isToggled = isToggled
     self.isSubagentExpanded = isSubagentExpanded
     self.markdown = markdown
+    self.isReading = isReading
   }
 
   /// A block, with the empty line that ends it.
@@ -86,6 +91,7 @@ public struct ConversationTextBuilder {
       return userPrompt(text, attachments: attachments, indent: indent)
     case .agentText(let text):
       return MarkdownText(indent: indent).paragraphs(markdown(text))
+        + readAloud(entry.id, indent: indent)
     case .reasoning(let text):
       return reasoning(text, id: entry.id, indent: indent)
     case .tool(let call) where call.kind == .subagent:
@@ -146,6 +152,24 @@ public struct ConversationTextBuilder {
           ]))
     }
     return paragraphs
+  }
+
+  /// The Mac's ▶ under an answer: a click reads it aloud, or stops it. Not in a sub-agent's work.
+  private func readAloud(_ id: String, indent: Int) -> [ConversationParagraph] {
+    guard indent == 0, let isReading else { return [] }
+    let title =
+      isReading(id)
+      ? "■ " + String(localized: "Stop Reading", bundle: .module)
+      : "▶ " + String(localized: "Read Aloud", bundle: .module)
+    return [
+      ConversationParagraph(
+        style: ConversationParagraphStyle(spaceAbove: 4),
+        spans: [
+          ConversationSpan(
+            title, style: ConversationSpanStyle(color: .secondary, scale: 0.9),
+            action: .readAloud(id))
+        ])
+    ]
   }
 
   /// Who wrote a message, over it.

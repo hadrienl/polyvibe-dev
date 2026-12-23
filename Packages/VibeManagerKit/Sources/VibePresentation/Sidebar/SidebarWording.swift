@@ -25,6 +25,14 @@ enum SidebarWording {
       comment: "A button at the head of the Done column.")
   }
 
+  static var newSession: String {
+    String(localized: "New Session in This Folder", bundle: .module)
+  }
+
+  static var switchAgent: String {
+    String(localized: "Switch Agent…", bundle: .module)
+  }
+
   static var renameGroup: String {
     String(localized: "Rename Group…", bundle: .module)
   }

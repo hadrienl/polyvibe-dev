@@ -156,7 +156,7 @@ public final class WindowQuestions {
     let readings: [@MainActor (WindowQuestions) -> Entry?] = [
       { $0.asked }, { $0.identityFailure }, { $0.close }, { $0.setAside }, { $0.coordinatorStop },
       { $0.archive }, { $0.statusRestart }, { $0.batch }, { $0.restartFailure },
-      { $0.actionFailure }, { $0.detachWarning }, { $0.notice },
+      { $0.detachWarning }, { $0.notice },
     ]
     for reading in readings {
       if let entry = reading(self) { return entry }
@@ -309,20 +309,6 @@ public final class WindowQuestions {
       perform: [{ _ in model.dismissRestartFailure() }])
   }
 
-  /// A close, an archive or a move that failed: the Mac's toast, and its Try Again.
-  private var actionFailure: Entry? {
-    guard let failure = model.actionFailure else { return nil }
-    let model = model
-    return Entry(
-      question: WindowQuestion(
-        id: "action-\(failure.message)", title: QuestionWording.notChanged,
-        message: failure.message, answers: [QuestionWording.tryAgain, QuestionWording.ok]),
-      perform: [
-        { _ in Task { await model.retryActionFailure() } },
-        { _ in model.dismissActionFailure() },
-      ])
-  }
-
   /// An agent stopped whose process did not answer.
   private var detachWarning: Entry? {
     guard let warning = model.detachWarning else { return nil }
@@ -418,7 +404,6 @@ enum QuestionWording {
     String(localized: "Restart “\(name)”?", bundle: .target("VibeUI"))
   }
   static var cancel: String { String(localized: "Cancel", bundle: .target("VibeUI")) }
-  static var tryAgain: String { String(localized: "Try Again", bundle: .target("VibeUI")) }
   static var ok: String { String(localized: "OK", bundle: .target("VibeUI")) }
   static var archive: String { String(localized: "Archive", bundle: .target("VibeUI")) }
   static var closeSession: String {

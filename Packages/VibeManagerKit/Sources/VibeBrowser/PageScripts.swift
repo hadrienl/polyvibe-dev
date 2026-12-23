@@ -6,9 +6,9 @@ import Foundation
 /// choice there is, and the reason a page can write false lines into its own console, which costs
 /// nothing. Everything that reads or acts for the agent runs in a world of its own, `vibe-agent`:
 /// the page shares the elements with it, and sees neither its code nor its references.
-enum PageScripts {
-  static let consoleHandlerName = "vibeConsole"
-  static let agentWorldName = "vibe-agent"
+public enum PageScripts {
+  public static let consoleHandlerName = "vibeConsole"
+  public static let agentWorldName = "vibe-agent"
   /// The world of the script that follows the links under the pointer (#186).
   static let linksWorldName = "vibe-links"
   static let hoveredLinkHandlerName = "vibeHoveredLink"
@@ -39,12 +39,21 @@ enum PageScripts {
     })();
     """#
 
-  static let console = #"""
+  public static let console = console(
+    handler:
+      "window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vibeConsole"
+  )
+
+  /// The same with the object that takes the lines, which each engine names its own way.
+  public static func console(handler: String) -> String {
+    consoleTemplate.replacingOccurrences(of: "VIBE_HANDLER", with: handler)
+  }
+
+  private static let consoleTemplate = #"""
     (() => {
       if (window.__vibeConsoleInstalled) { return; }
       window.__vibeConsoleInstalled = true;
-      const handler = window.webkit && window.webkit.messageHandlers
-        && window.webkit.messageHandlers.vibeConsole;
+      const handler = VIBE_HANDLER;
       if (!handler) { return; }
       const describe = (value) => {
         if (typeof value === 'string') { return value; }
@@ -76,7 +85,7 @@ enum PageScripts {
     """#
 
   /// Installed at the start of every document, in the agent's world.
-  static let agent = #"""
+  public static let agent = #"""
     window.__vibeAgent = (() => {
       let references = new Map();
       let next = 1;

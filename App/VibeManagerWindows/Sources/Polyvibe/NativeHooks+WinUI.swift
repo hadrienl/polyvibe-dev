@@ -1,4 +1,5 @@
 #if os(Windows)
+  import CMainQueue
   import Foundation
   import SwiftCrossUI
   import UWP
@@ -22,9 +23,11 @@
     /// Whether WinUI's accent button style was found for the main actions.
     private static var accentStyle = "not looked for"
 
-    /// Keeps the window's queue, which the driver's thread posts its steps to.
+    /// Keeps the window's queue, which the driver's thread posts its steps to, and has the message
+    /// loop serve the main actor at once, which swift-winui does every 50 ms at best.
     static func prepare(window: NativeWindow) {
       queue = window.dispatcherQueue
+      if polyvibe_main_queue_serve() == 0 { proofLog("the main queue is served by a timer only") }
     }
 
     /// WinUI's title bar is left as SwiftCrossUI sets it.

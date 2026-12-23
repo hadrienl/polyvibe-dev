@@ -32,12 +32,78 @@ public enum SettingsForm {
     case .templates: templates(model.templates)
     case .worktrees: worktrees(model)
     case .privacy: privacy(model, scope: scope)
+    case .requests: requests(model)
+    case .webView: webView(model)
+    case .dictation: voice(model)
     default: []
     }
   }
 
   private static func text(_ resource: LocalizedStringResource) -> SettingsText {
     .localized(resource)
+  }
+
+  // MARK: - Requests
+
+  /// The floating panel and the palette (#497). The notifications and the sounds of the Mac's page
+  /// come with their own ports.
+  private static func requests(_ model: AppModel) -> [SettingsFormSection] {
+    var sections: [SettingsFormSection] = []
+    if let panel = model.floatingPanel {
+      sections.append(
+        SettingsFormSection(
+          id: "floating-panel",
+          title: text(
+            LocalizedStringResource(
+              "Floating Panel", bundle: .module, comment: "A section of the Settings window.")),
+          rows: [
+            SettingsRow(
+              id: "floating-panel",
+              title: text(
+                LocalizedStringResource(
+                  "Show requests above other applications", bundle: .module)),
+              detail: text(
+                LocalizedStringResource(
+                  "When Polyvibe is not in front, a small window presents the requests, without taking the keyboard.",
+                  bundle: .module,
+                  comment: "Under the floating panel's setting, on Windows and Linux.")
+              ),
+              control: .toggle(isOn: panel.isEnabled, set: { panel.isEnabled = $0 }))
+          ],
+          footer: keepsPanelAboveByHand
+            ? text(
+              LocalizedStringResource(
+                "Under Wayland, the window's menu (Alt+Space) keeps it above the others: “Always on Top”.",
+                bundle: .module,
+                comment:
+                  "Under the floating panel's setting, on Linux. “Always on Top” is the item of GNOME's window menu."
+              )) : nil))
+    }
+    sections.append(
+      SettingsFormSection(
+        id: "palette",
+        title: text(
+          LocalizedStringResource(
+            "Palette", bundle: .module, comment: "A section of the Settings window.")),
+        rows: [
+          SettingsRow(
+            id: "expands-palette",
+            title: text(
+              LocalizedStringResource(
+                "Unfold the palette when a request arrives", bundle: .module)),
+            control: .toggle(
+              isOn: model.expandsPaletteOnRequest, set: { model.expandsPaletteOnRequest = $0 }))
+        ]))
+    return sections
+  }
+
+  /// No application puts its window above the others under Wayland: only its user does.
+  private static var keepsPanelAboveByHand: Bool {
+    #if os(Linux)
+      ProcessInfo.processInfo.environment["WAYLAND_DISPLAY"]?.isEmpty == false
+    #else
+      false
+    #endif
   }
 
   // MARK: - General
@@ -1065,6 +1131,58 @@ public enum SettingsForm {
                   confirm: clear),
                 perform: { Task { await usage.clear() } })
             ])
+        ])
+    ]
+  }
+
+  // MARK: - Web view
+
+  /// Where links open, and the browsing data. What the Mac's page says of the agents comes with
+  /// their tools (#507).
+  private static func webView(_ model: AppModel) -> [SettingsFormSection] {
+    guard let browser = model.webBrowsing else { return [] }
+    return [
+      SettingsFormSection(
+        id: "web-view", title: nil,
+        rows: [
+          SettingsRow(
+            id: "links", title: text(LocalizedStringResource("Open links", bundle: .module)),
+            control: .choice(
+              selection: browser.preferences.links.rawValue,
+              options: [
+                SettingsOption(
+                  id: LinkDestination.webView.rawValue,
+                  title: text(LocalizedStringResource("In the web view", bundle: .module))),
+                SettingsOption(
+                  id: LinkDestination.defaultBrowser.rawValue,
+                  title: text(LocalizedStringResource("In the default browser", bundle: .module))),
+              ],
+              set: { id in
+                if let links = LinkDestination(rawValue: id) { browser.preferences.links = links }
+              })),
+          SettingsRow(
+            id: "browsing-data",
+            title: text(LocalizedStringResource("Browsing data", bundle: .module)),
+            detail: text(
+              LocalizedStringResource("Kept apart for each project.", bundle: .module)),
+            control: .text,
+            buttons: [
+              SettingsButton(
+                id: "clear-browsing-data",
+                title: text(
+                  LocalizedStringResource(
+                    "Clear…", bundle: .module, comment: "Clears the web view's browsing data.")),
+                confirmation: SettingsConfirmation(
+                  title: text(
+                    LocalizedStringResource(
+                      "Clear the web view’s browsing data?", bundle: .module)),
+                  message: text(
+                    LocalizedStringResource(
+                      "You will be signed out of every site in every session’s web view.",
+                      bundle: .module)),
+                  confirm: text(LocalizedStringResource("Clear", bundle: .module))),
+                perform: { Task { await browser.clearBrowsingData() } })
+            ]),
         ])
     ]
   }

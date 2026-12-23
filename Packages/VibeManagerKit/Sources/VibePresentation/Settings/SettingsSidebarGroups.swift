@@ -25,13 +25,12 @@ public struct SettingsWindowScope: Hashable, Sendable {
   public static let mac = SettingsWindowScope(showsFullDiskAccess: true)
 
   /// The window of Windows and Linux (#499), as recorded in ADR 0047, "Settings (#499)":
-  /// Notifications (the system's notifications, the floating panel, the sounds and the Dock's
-  /// badge are not ported), and Backup Accounts (its service is composed by the Mac alone).
-  /// Pages whose model is not composed
-  /// disappear by themselves.
+  /// Backup Accounts (its service is composed by the Mac alone), and Tickets (its form is the
+  /// Mac's). Of Notifications, only the floating panel and the palette are ported (#497). Pages
+  /// whose model is not composed disappear by themselves.
   public static let desktop = SettingsWindowScope(
     showsFullDiskAccess: false,
-    unported: [.requests, .avatars, .alertSounds, .backupAccounts])
+    unported: [.avatars, .alertSounds, .backupAccounts, .tickets])
 }
 
 /// A group of the settings window's sidebar (#313): its title, and its pages in order.
@@ -98,7 +97,8 @@ extension AppModel {
     if usage != nil { tools.append(.backupAccounts) }
     tools.append(.worktrees)
     if companion != nil { tools.append(.companion) }
-    if dictation != nil { tools.append(.dictation) }
+    // On the desktop the voice does without the dictation: its language is chosen there (#511).
+    if dictation != nil || (scope == .desktop && readAloud != nil) { tools.append(.dictation) }
     if ticketTitles.canReadPages { tools.append(.tickets) }
     if archiveRules != nil { tools.append(.archiveRules) }
     groups.append(
