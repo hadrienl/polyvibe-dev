@@ -26,10 +26,18 @@ struct StandInAgent {
     self.folder = folder
     self.arguments = arguments
     let options = arguments.prefix { $0 != "--" }
-    identifier =
-      options.firstIndex(of: "--session-id").flatMap { index in
+    let named = ["--session-id", "--resume"].lazy.compactMap { name in
+      options.firstIndex(of: name).flatMap { index in
         index + 1 < options.endIndex ? options[index + 1] : nil
-      } ?? UUID().uuidString.lowercased()
+      }
+    }.first
+    // `codex resume … -- <identifier>`.
+    let resumed =
+      isCodex && arguments.first == "resume"
+      ? arguments.firstIndex(of: "--").flatMap { index in
+        index + 1 < arguments.endIndex ? arguments[index + 1] : nil
+      } : nil
+    identifier = resumed ?? named ?? UUID().uuidString.lowercased()
   }
 
   func run() -> Never {
@@ -38,9 +46,11 @@ struct StandInAgent {
       say(isCodex ? "codex-cli 0.174.0\n" : "2.1.337 (Claude Code)\n")
       exit(0)
     case "auth":
-      say(#"{"loggedIn": true}"# + "\n")
+      note(["arguments": arguments], in: "sign-in")
+      say(#"{"loggedIn": true, "authMethod": "claude.ai", "email": "someone@example.com"}"# + "\n")
       exit(0)
     case "login":
+      note(["arguments": arguments], in: "sign-in")
       say("Logged in using ChatGPT\n")
       exit(0)
     case "app-server":
@@ -94,6 +104,9 @@ struct StandInAgent {
   /// A turn: the hooks of its start and its end, and between them the call the message asks for, on
   /// a line `call <tool> <arguments>`.
   private func take(_ message: String) {
+    // The CLIs' own commands start no turn.
+    if !isCodex, message.hasPrefix("/effort ") { return note(["command": message], in: "commands") }
+    if isCodex, message == "/model" { return chooseEffort() }
     // Codex names its session with its first message.
     if isCodex, !FileManager.default.fileExists(atPath: named("codex-session").path) {
       try? Data().write(to: named("codex-session"))
@@ -101,7 +114,10 @@ struct StandInAgent {
     }
     report("UserPromptSubmit", ["prompt": message])
     note(["message": message], in: "messages")
+    // A conversation is written down only when asked: without it, there is nothing to resume.
+    if message.hasPrefix("remember") { writeTranscript(message) }
     for line in message.components(separatedBy: "\n") {
+      if line.hasPrefix("ask ") { ask(String(line.dropFirst(4))) }
       guard let start = line.range(of: "call ")?.upperBound else { continue }
       let call = line[start...].split(separator: " ", maxSplits: 1).map(String.init)
       guard !call.isEmpty else { continue }
@@ -109,6 +125,140 @@ struct StandInAgent {
       note(["tool": call[0], "answer": answer ?? "none"], in: "answers")
     }
     report("Stop", ["background_tasks": [Any]()])
+  }
+
+  /// The keys pressed next, as they come.
+  private func keys() -> String {
+    var buffer = [UInt8](repeating: 0, count: 256)
+    let count = buffer.withUnsafeMutableBytes { StandardStreams.read(into: $0) }
+    guard count > 0 else { exit(0) }
+    return String(decoding: buffer[0..<count], as: UTF8.self)
+  }
+
+  /// A command to allow, reported then drawn as each CLI draws it; the key it is answered with.
+  private func ask(_ command: String) {
+    report("PermissionRequest", ["tool_name": "Bash", "tool_input": ["command": command]])
+    let dialog =
+      isCodex
+      ? [
+        "  Would you like to run the following command?", "  $ \(command)", "",
+        "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)", "",
+        "  Press enter to confirm or esc to cancel",
+      ]
+      : [
+        " Bash command", "", "   \(command)", "", " Do you want to proceed?", " ❯ 1. Yes",
+        "   2. No", "", " Esc to cancel · Tab to amend",
+      ]
+    say("\u{1B}[2J\u{1B}[H" + dialog.joined(separator: "\r\n") + "\r\n")
+    note(["key": keys()], in: "keys")
+  }
+
+  /// Codex's `/model` panel: the model, then its level, moved by the arrows; `s` takes the level.
+  private func chooseEffort() {
+    say(
+      [
+        "  Select Model and Effort", "", "› 1. stub-model (current)  The stand-in's.", "",
+        "  enter select · esc back",
+      ].joined(separator: "\r\n").withScreenCleared)
+    guard keys().contains("\r") else { return }
+    let levels = ["Low", "Medium", "High"]
+    var chosen = 0
+    while true {
+      let rows = levels.enumerated().map { index, level in
+        "\(index == chosen ? "›" : " ") \(index + 1). \(level)\(index == 0 ? " (current)" : "")"
+      }
+      say(
+        (["  Select Reasoning Level for stub-model", ""] + rows
+          + ["", "  enter default · s session · esc back"]).joined(separator: "\r\n")
+          .withScreenCleared)
+      let pressed = keys()
+      if pressed.contains("s") {
+        return note(["command": "effort \(levels[chosen])"], in: "commands")
+      }
+      chosen += pressed.components(separatedBy: "\u{1B}[B").count - 1
+      chosen -= pressed.components(separatedBy: "\u{1B}[A").count - 1
+      chosen = min(max(chosen, 0), levels.count - 1)
+      if pressed == "\u{1B}" { return }
+    }
+  }
+
+  /// The conversation where the CLIs keep theirs, as the recorded ones read (`Fixtures/Transcripts`
+  /// of VibeAgentsTests), with one answer that says what it used.
+  private func writeTranscript(_ message: String) {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let now = formatter.string(from: Date())
+    let cwd = FileManager.default.currentDirectoryPath
+    let environment = ProcessInfo.processInfo.environment
+    let lines: [[String: Any]]
+    let file: URL
+    if isCodex {
+      guard let home = environment["CODEX_HOME"] else { return }
+      let day = now.prefix(10).split(separator: "-").joined(separator: "/")
+      let time = now.prefix(19).replacingOccurrences(of: ":", with: "-")
+      file = URL(fileURLWithPath: home, isDirectory: true)
+        .appendingPathComponent("sessions/\(day)/rollout-\(time)-\(identifier).jsonl")
+      let usage: [String: Any] = [
+        "input_tokens": 25_840, "cached_input_tokens": 0, "output_tokens": 0,
+        "reasoning_output_tokens": 0, "total_tokens": 25_840,
+      ]
+      lines = [
+        [
+          "timestamp": now, "type": "session_meta",
+          "payload": [
+            "id": identifier, "session_id": identifier, "timestamp": now, "cwd": cwd,
+            "originator": "codex_cli_rs", "cli_version": "0.174.0", "source": "cli",
+          ],
+        ],
+        [
+          "timestamp": now, "type": "turn_context",
+          "payload": ["cwd": cwd, "model": "stub-model", "turn_id": UUID().uuidString],
+        ],
+        [
+          "timestamp": now, "type": "event_msg",
+          "payload": [
+            "type": "token_count",
+            "info": [
+              "total_token_usage": usage, "last_token_usage": usage,
+              "model_context_window": 258_400,
+            ] as [String: Any],
+          ],
+        ],
+      ]
+    } else {
+      guard let home = environment["CLAUDE_CONFIG_DIR"] else { return }
+      let folder = String(cwd.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+      file = URL(fileURLWithPath: home, isDirectory: true)
+        .appendingPathComponent("projects/\(folder)/\(identifier).jsonl")
+      let common: [String: Any] = [
+        "isSidechain": false, "timestamp": now, "cwd": cwd, "sessionId": identifier,
+        "version": "2.1.337", "userType": "external",
+      ]
+      let question = UUID().uuidString.lowercased()
+      lines = [
+        common.merging([
+          "type": "user", "uuid": question, "parentUuid": NSNull(),
+          "message": ["role": "user", "content": message],
+        ]) { $1 },
+        common.merging([
+          "type": "assistant", "uuid": UUID().uuidString.lowercased(), "parentUuid": question,
+          "message": [
+            "id": "msg_stand_in", "type": "message", "role": "assistant",
+            "model": "claude-opus-5-5", "stop_reason": "end_turn",
+            "content": [["type": "text", "text": "Remembered."]],
+            "usage": [
+              "input_tokens": 20_000, "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0, "output_tokens": 7,
+            ],
+          ] as [String: Any],
+        ]) { $1 },
+      ]
+    }
+    let text = lines.compactMap { try? JSONSerialization.data(withJSONObject: $0) }
+      .reduce(into: Data()) { $0 += $1 + Data([0x0A]) }
+    try? FileManager.default.createDirectory(
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? text.write(to: file)
   }
 
   private func draw(_ typed: String) {
@@ -373,4 +523,8 @@ struct StandInAgent {
       _ = tcsetattr(STDIN_FILENO, TCSANOW, &mode)
     #endif
   }
+}
+
+extension String {
+  fileprivate var withScreenCleared: String { "\u{1B}[2J\u{1B}[H" + self + "\r\n" }
 }

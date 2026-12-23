@@ -57,7 +57,7 @@ struct DesktopAgentsTests {
       variables["VIBE_DATA_DIRECTORY"] = root.appendingPathComponent("data").path
       variables["VIBE_TERMINAL_HOST"] = "off"
       variables["HOME"] = home.path
-      variables["CLAUDE_CONFIG_DIR"] = nil
+      variables["CLAUDE_CONFIG_DIR"] = root.appendingPathComponent("claude-home").path
       variables["CODEX_HOME"] = root.appendingPathComponent("codex-home").path
       #if os(Windows)
         variables["USERPROFILE"] = home.path
@@ -193,6 +193,82 @@ struct DesktopAgentsTests {
       let words = { (text: String) in text.split(whereSeparator: \.isWhitespace) }
       #expect(words(workspace.messages(of: agent).last ?? "") == words(pending.briefText))
       #expect(model.hookConsentRequest == nil)
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("A request answered, an effort chosen, usage read, then closed and resumed")
+  func wholeDay() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      let launcher = workspace.environment.launcher
+      await model.load()
+      let id = try await start(
+        agent, "Day", prompt: "remember this\nask touch made.txt", in: workspace)
+
+      // Its request, answered from the palette.
+      let requests = RequestPalettePresentation(model: model)
+      #expect(await eventually { requests.cards.first?.answers.isEmpty == false }, "\(agent)")
+      let card = try #require(requests.cards.first)
+      #expect(card.subject == "touch made.txt")
+      requests.send(.allowOnce, to: card.id)
+      #expect(await eventually { !workspace.notes("keys", of: agent).isEmpty }, "\(agent)")
+      let key = workspace.notes("keys", of: agent).first?["key"] as? String
+      #expect(key == (agent == "codex" ? "y" : "1"))
+      #expect(await eventually { requests.cards.isEmpty }, "\(agent)")
+      #expect(await eventually { model.activity(for: id)?.activity == .idle }, "\(agent)")
+
+      // Its effort, by the command or the panel of its CLI.
+      await model.refreshEffort(of: id)
+      #expect(model.effortMenu(for: id)?.levels.contains("high") == true, "\(agent)")
+      #expect(model.canChangeEffort(of: id))
+      model.setEffort("high", for: id)
+      #expect(await eventually { model.effortMenu(for: id)?.isApplying == false }, "\(agent)")
+      #expect(model.effortMenu(for: id)?.current == "high", "\(agent)")
+      #expect(await eventually { !workspace.notes("commands", of: agent).isEmpty }, "\(agent)")
+      let command = workspace.notes("commands", of: agent).first?["command"] as? String
+      #expect(command == (agent == "codex" ? "effort High" : "/effort high"))
+
+      // Its context, from the conversation it wrote.
+      #expect(
+        await eventually {
+          model.sessions.first { $0.id == id }?.agent?.resumeIdentifier != nil
+        }, "\(agent)")
+      let session = try #require(model.sessions.first { $0.id == id })
+      let context = await model.usage?.currentContext(of: session)
+      #expect((context?.usedTokens ?? 0) >= 20_000, "\(agent): \(String(describing: context))")
+      #expect((context?.percentUsed ?? 0) > 0, "\(agent): \(String(describing: context))")
+
+      // Closed, then resumed on that conversation, nothing asked.
+      await model.close(id)
+      #expect(await eventually { !launcher.isRunning(id) })
+      await model.restart(id)
+      #expect(model.pendingRestart == nil, "\(agent)")
+      #expect(await eventually { workspace.notes("starts", of: agent).count == 2 }, "\(agent)")
+      let arguments = workspace.notes("starts", of: agent).last?["arguments"] as? [String] ?? []
+      let identifier = try #require(session.agent?.resumeIdentifier)
+      #expect(arguments.contains(identifier), "\(agent)")
+      #expect(arguments.contains(agent == "codex" ? "resume" : "--resume"))
+      #expect(workspace.messages(of: agent).count == 1)
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("An agent is signed in again with its CLI's own command")
+  func signIn() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let provider = AgentProviderID(agent)
+      let wanted = agent == "codex" ? ["login"] : ["auth", "login"]
+      model.signIn(agent: provider)
+      #expect(
+        await eventually {
+          workspace.notes("sign-in", of: agent).contains { $0["arguments"] as? [String] == wanted }
+        }, "\(agent)")
+      #expect(await eventually { model.signIns[provider] == nil }, "\(agent)")
       await workspace.tearDown()
     }
   }
