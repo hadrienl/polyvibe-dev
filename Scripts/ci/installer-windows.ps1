@@ -49,8 +49,8 @@ function Open([string] $Name, [string] $DataDirectory) {
   Remove-Item -Force $report -ErrorAction SilentlyContinue
   $env:POLYVIBE_SHELL_REPORT = $report
   if ($DataDirectory) { $env:VIBE_DATA_DIRECTORY = $DataDirectory }
-  $process = Start-Process -FilePath $executable -PassThru `
-    -RedirectStandardOutput "$Output\run-$Name.log" -RedirectStandardError "$Output\run-$Name.err.log"
+  # As the Start menu opens it: nothing redirected, so no standard output nor error at all.
+  $process = Start-Process -FilePath $executable -PassThru
   # Kept open, or its exit code could not be read once it has ended.
   $null = $process.Handle
   Remove-Item Env:POLYVIBE_SHELL_REPORT, Env:VIBE_DATA_DIRECTORY -ErrorAction SilentlyContinue
@@ -62,7 +62,8 @@ function Open([string] $Name, [string] $DataDirectory) {
     Start-Sleep -Milliseconds 200
   }
   Save-Screen "$Name-not-loaded"
-  Get-Content "$Output\run-$Name.log", "$Output\run-$Name.err.log" -Tail 40 -ErrorAction SilentlyContinue | Out-Host
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 1 `
+    -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.Message }
   $state = if ($process.HasExited) { 'ended, exit code 0x{0:X8}' -f $process.ExitCode } else { 'still running' }
   if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   throw "No window with its sessions loaded ($Name): $state"

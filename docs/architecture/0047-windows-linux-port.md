@@ -2647,6 +2647,10 @@ artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515
   there. Microsoft's files are redistributed unmodified, as their terms allow. Inno Setup,
   appimagetool and rcedit are free, and stay on the machine that packages, but for Inno Setup's own
   installer code, whose licence allows it.
+- **Opened from the Start menu or Explorer**, a Windows program has no standard error, and Foundation's
+  `FileHandle.standardError` then ends the process: since #756 Polyvibe wrote a line there at every
+  launch and closed at once. The CI had not seen it, its runs redirecting that output;
+  `installer-windows.ps1` redirects nothing.
 - **Proof in the CI:** `installer-windows.ps1` installs as a user who is no administrator, installs over
   a version whose program still runs, opens each, and uninstalls. `appimage-linux.sh` does the same
   with the real AppImage, mounted, and `shell-linux.sh` runs on it. `distribution-linux.sh` opens the
