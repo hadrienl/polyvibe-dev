@@ -42,7 +42,41 @@
 
     static func synthesize(_ text: String, language: SpeechLanguage) async throws -> WaveFile {
       try Task.checkCancellation()
-      return try await Blocking.run {
+      // One at a time, as the engine wants it (#834). A reading stopped while it waited for its
+      // turn is not made: the one after it does not wait for it.
+      await turns.take()
+      do {
+        try Task.checkCancellation()
+        let wave = try await make(text, language: language)
+        await turns.give()
+        return wave
+      } catch {
+        await turns.give()
+        throw error
+      }
+    }
+
+    private static let turns = Turns()
+
+    private actor Turns {
+      private var isTaken = false
+      private var waiting: [CheckedContinuation<Void, Never>] = []
+
+      func take() async {
+        guard isTaken else {
+          isTaken = true
+          return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+      }
+
+      func give() {
+        if waiting.isEmpty { isTaken = false } else { waiting.removeFirst().resume() }
+      }
+    }
+
+    private static func make(_ text: String, language: SpeechLanguage) async throws -> WaveFile {
+      try await Blocking.run {
         var bytes: UnsafeMutablePointer<UInt8>?
         var count = 0
         let status = polyvibe_speech_synthesize(text, language.code, &bytes, &count)

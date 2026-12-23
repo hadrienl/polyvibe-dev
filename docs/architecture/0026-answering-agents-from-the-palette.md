@@ -66,6 +66,9 @@ one settled, added or altered: the dialog drawn next may be another's — when t
 once another dialog has stayed the same for half a second. Claude Code's refusal of a permission is
 Escape, read off no screen: it does not wait.
 
+An answer not typed opens its session, as before; not after a wait during which the user went to
+another session, or stayed in another application: they are told, and keep the keyboard.
+
 ### A queue per session
 
 Claude Code reports every pending permission as it is created — two sub-agents asking together

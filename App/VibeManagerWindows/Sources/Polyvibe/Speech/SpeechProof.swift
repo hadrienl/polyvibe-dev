@@ -117,7 +117,7 @@
           }
           Shell.shared.conversation.reader.perform(.readAloud(answer))
           try await reach("read-again") { shows("reading") }
-          Shell.shared.conversation.reader.perform(.readAloud(answer))
+          // Heard to its end this time.
           try await reach("silent-again") { !shows("reading") && !shows("reading-failed") }
         #endif
       }

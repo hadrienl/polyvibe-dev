@@ -97,7 +97,8 @@ struct LaunchFilesTests {
     let workspace = Workspace([session])
     defer { workspace.remove() }
     try workspace.write(for: session.id)
-    await workspace.supervisor.setStopsInto(.failed(.processOutcomeUnknown(processIdentifier: 999_999)))
+    await workspace.supervisor.setStopsInto(
+      .failed(.processOutcomeUnknown(processIdentifier: 999_999)))
     #expect(await workspace.launcher.launch(session: session, plan: Self.plan))
     try await workspace.archive(session.id)
     #expect(workspace.hasFiles(session.id))
@@ -129,6 +130,48 @@ struct LaunchFilesTests {
     try await workspace.archive(session.id)
     await Self.relaunched(workspace).sweepLaunchFiles()
     #expect(workspace.hasFiles(session.id))
+  }
+
+  @Test("An agent that would not stop as its session closed keeps its files, archived later")
+  func closedThenArchived() async throws {
+    let session = Self.session("Stuck")
+    let workspace = Workspace([session])
+    defer { workspace.remove() }
+    try workspace.write(for: session.id)
+    await workspace.supervisor.setStopsInto(
+      .failed(
+        .processOutcomeUnknown(processIdentifier: ProcessInfo.processInfo.processIdentifier)))
+    #expect(await workspace.launcher.launch(session: session, plan: Self.plan))
+    _ = try await CloseSession(repository: workspace.store, runtime: workspace.launcher)(
+      id: session.id)
+    let next = Self.relaunched(workspace)
+    _ = try await ArchiveSession(repository: workspace.store, runtime: next)(id: session.id)
+    #expect(workspace.hasFiles(session.id))
+  }
+
+  @Test("Archived after a crash, a session whose agent may still be there keeps its files")
+  func survivor() async throws {
+    let survivor = Self.session("Still there")
+    let ended = Self.session("Ended")
+    let now = Date()
+    let own = ProcessInfo.processInfo.processIdentifier
+    let previous = SessionRuntimeState(
+      phase: .running, processIdentifier: 1, launchedAt: now, updatedAt: now,
+      sessions: [
+        SessionRuntimeRecord(
+          sessionID: survivor.id, processGroup: own,
+          processStartedAt: SystemProcessLivenessProbe().startTime(of: own)),
+        SessionRuntimeRecord(sessionID: ended.id, processGroup: 999_999, processStartedAt: now),
+      ])
+    let workspace = Workspace([survivor, ended], previous: previous)
+    defer { workspace.remove() }
+    await workspace.recorder.claim()
+    for session in [survivor, ended] {
+      try workspace.write(for: session.id)
+      try await workspace.archive(session.id)
+    }
+    #expect(workspace.hasFiles(survivor.id))
+    #expect(!workspace.hasFiles(ended.id))
   }
 
   @Test("Archived while a host that did not answer may run its agent, a session keeps its files")
