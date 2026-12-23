@@ -167,7 +167,8 @@ def out_of_sight():
     tools.call("read file", "page_read", mode="text")
     tools.call("close file", "tab_close", tab=own)
     tools.call("refused address", "tab_open", url="javascript:alert(1)")
-    tools.call("nobody listens", "tab_open", url="http://127.0.0.1:9/")
+    # Not a port browsers never open, such as 9: that one fails without a connection.
+    tools.call("nobody listens", "tab_open", url="http://127.0.0.1:8599/")
     command("vibe", "vibe", "browser", "list")
     if os.name != "nt":
         command("xdg-open", "xdg-open", f"{pages}/one")
