@@ -42,10 +42,11 @@
       block = WinUI.TextBlock()
       block.isTextSelectionEnabled = true
       block.textWrapping = .wrap
-      NativeAccessibility.setLabel(ComposerWords.conversation, of: block)
       block.fontSize = Self.fontSize
       block.padding = WinUI.Thickness(left: 16, top: 16, right: 16, bottom: 16)
       scrollViewer = WinUI.ScrollViewer()
+      // Not the text itself: a name given to a text block takes the place of its text for Narrator.
+      NativeAccessibility.setLabel(ComposerWords.conversation, of: scrollViewer)
       scrollViewer.horizontalScrollBarVisibility = .disabled
       scrollViewer.verticalScrollBarVisibility = .auto
       scrollViewer.content = block

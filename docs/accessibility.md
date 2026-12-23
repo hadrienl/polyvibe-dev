@@ -343,7 +343,7 @@ Automation and to Orca through AT-SPI (#500).
 - **Larger text.** Windows' "Text size" and GNOME's "Large Text" enlarge the whole window; the rows of
   a fixed height grow with them.
 - **The conversation on Linux.** Its text has a caret, moved with the arrows; Return opens the link or
-  the fold under it. Tab leaves it.
+  the fold under it. Tab leaves it, and every other text: none keeps the key.
 
 ## Checked by
 

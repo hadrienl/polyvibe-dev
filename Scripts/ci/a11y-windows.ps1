@@ -190,6 +190,12 @@ try {
   Expect 'the session runs' { param($r) $r.selected -eq 'Reader' -and $r.listening -contains 'Reader' }
   Start-Sleep -Seconds 1
   Save-Tree 'session'
+  Ask 'focus composer'
+  Expect 'the caret is in the composer' { param($r) $r.composerFocused }
+  Send 'Thank you'
+  Expect 'the reply is written' { param($r) $r.composerDraft -ceq 'Thank you' }
+  Send '{ENTER}'
+  Expect 'the agent has the reply' { param($r) $r.echoes -ccontains 'Thank you' }
 
   Send '^+p'
   Expect 'Open Quickly opens' { param($r) $r.stage -eq 'quickOpen' -and $r.quickFocused }
@@ -208,8 +214,19 @@ try {
     Ask 'announce Heard by Narrator'
     Expect 'it is announced' { param($r) $r.announced -eq 'Heard by Narrator' }
     Start-Sleep -Seconds 2
-    Write-Host "UI Automation heard: $(@([A11y]::Heard.ToArray()) -join ' | ')"
-  } else { Write-Host 'This .NET Framework has no notification event: announcements not heard' }
+    $heard = @([A11y]::Heard.ToArray())
+    if ($heard -cnotcontains 'Heard by Narrator') { throw "The announcement was not heard: $($heard -join ' | ')" }
+    Write-Host 'OK: the announcement is heard by a client of UI Automation'
+  } else { throw 'This .NET Framework has no notification event' }
+
+  Ask 'sample 8'
+  Start-Sleep -Seconds 2
+  Save-Tree 'conversation' -NoTabs
+  $texts = @(Get-Tree 'Polyvibe' | ForEach-Object { $_.name })
+  foreach ($sentence in 'can you check the parser?', 'no longer crashes on an empty file') {
+    if (-not ($texts | Where-Object { $_.Contains($sentence) })) { throw "The conversation is not read: $sentence" }
+  }
+  Write-Host 'OK: the answer is read'
 
   $pages = ([System.IO.File]::ReadAllText($reportPath) | ConvertFrom-Json).settingsPages
   for ($page = 0; $page -lt $pages; $page++) {

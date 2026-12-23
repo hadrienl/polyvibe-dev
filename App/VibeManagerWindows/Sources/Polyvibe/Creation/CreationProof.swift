@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import VibeApplication
+  import VibeConversationDocument
   import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
@@ -15,6 +16,7 @@
   ///   focus composer  puts the caret in the composer of the session selected
   ///   announce <text> says it to the screen reader (#500)
   ///   settings <number> opens the settings' window on a page (#500)
+  ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   @MainActor
   enum CreationProof {
@@ -110,6 +112,10 @@
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
       case "announce": Announcer.announce(argument)
+      case "sample":
+        if let count = Int(argument) {
+          Shell.shared.conversation.reader.show(ConversationSample.model(count: count))
+        }
       case "settings":
         let pages = Shell.shared.settings.value.groups.flatMap(\.pages)
         if let index = Int(argument), pages.indices.contains(index) {

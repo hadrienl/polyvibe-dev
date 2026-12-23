@@ -136,13 +136,21 @@
         if !row.buttons.isEmpty {
           HStack {
             ForEach(row.buttons) { button in
-              Button(button.title.string) { SettingsQuestion.press(button) }
-                .disabled(!button.isEnabled)
+              Button(button.title.string, spoken: spokenTitle(of: button)) {
+                SettingsQuestion.press(button)
+              }
+              .disabled(!button.isEnabled)
             }
           }
         }
       }
       .disabled(!row.isEnabled)
+    }
+
+    /// A button of a row that names something says what it acts on: a list has one "Remove" a row.
+    private func spokenTitle(of button: SettingsButton) -> String {
+      let (title, subject) = (button.title.string, row.title.string)
+      return subject.isEmpty || subject == title ? title : "\(title), \(subject)"
     }
 
     @ViewBuilder private var control: some View {

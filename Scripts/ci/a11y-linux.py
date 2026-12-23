@@ -73,6 +73,17 @@ def walk(window=None):
     return elements
 
 
+def find(name):
+    """The element in sight with this name that holds a text."""
+    stack = [application()]
+    while stack:
+        node = stack.pop()
+        if node.get_name() == name and node.get_role_name() == "text":
+            return node
+        stack += [c for c in (node.get_child_at_index(i) for i in range(node.get_child_count())) if c]
+    sys.exit(f"FAILED: no text named {name}")
+
+
 def focused():
     """The element with the keyboard: the deepest one that says it has it."""
     found = [e for e in walk() if "focused" in e["states"]]
@@ -134,6 +145,39 @@ def ask(line):
     part.rename(REPORT.with_name(REPORT.name + ".command"))
 
 
+def conversation():
+    """An answer read by its text, and a fold opened by the keyboard alone."""
+    ask("sample 8")
+    time.sleep(1)
+    take("conversation", with_tabs=False)
+    page = find("Conversation")
+    count = Atspi.Text.get_character_count(page)
+    text = Atspi.Text.get_text(page, 0, count)
+    for sentence in ("can you check the parser?", "no longer crashes on an empty file"):
+        if sentence not in text:
+            sys.exit(f"FAILED: the conversation is not read: {sentence}\n{text[:2000]}")
+    print("OK: the answer is read", flush=True)
+    for _ in range(40):
+        element = focused()
+        if element is not None and element["name"] == "Conversation":
+            break
+        key("Tab")
+        time.sleep(0.12)
+    else:
+        sys.exit("FAILED: Tab does not reach the conversation")
+    key("ctrl+Home")
+    for _ in range(12):
+        key("Return")
+        time.sleep(0.4)
+        page.clear_cache_single()
+        if Atspi.Text.get_character_count(page) > count:
+            print("OK: Return opens the fold under the caret", flush=True)
+            return
+        key("Down")
+    shot("failed")
+    sys.exit("FAILED: Return opened no fold")
+
+
 def translated():
     """The screens a translation can break: the window, the draft and every page of the settings."""
     time.sleep(1)
@@ -174,6 +218,12 @@ def main():
         "the session runs", lambda r: r["selected"] == "Reader" and "Reader" in r["listening"])
     time.sleep(1)
     take("session")
+    ask("focus composer")
+    expect("the caret is in the composer", lambda r: r["composerFocused"])
+    subprocess.run(["xdotool", "type", "--delay", "30", "Thank you"], check=True)
+    expect("the reply is written", lambda r: r["composerDraft"] == "Thank you")
+    key("Return")
+    expect("the agent has the reply", lambda r: "Thank you" in r["echoes"])
 
     key("ctrl+shift+p")
     expect("Open Quickly opens", lambda r: r["stage"] == "quickOpen" and r["quickFocused"])
@@ -197,6 +247,8 @@ def main():
     if "Heard by Orca" not in log.read_text():
         sys.exit("FAILED: the announcement did not reach the accessibility bus")
     print("OK: the announcement reached the accessibility bus", flush=True)
+
+    conversation()
 
     pages = json.loads(REPORT.read_text())["settingsPages"]
     for page in range(pages):

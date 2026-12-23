@@ -24,7 +24,7 @@ CONTROLS = {
     "Button", "SplitButton", "CheckBox", "ComboBox", "Edit", "Hyperlink", "ListItem", "MenuItem",
     "RadioButton", "Slider", "Spinner", "TabItem", "Document",
 }
-MARKS = set("▾▸▴✓✕×•●○☑☐⋯›‹■−+🎙🔊🔇🔒")
+MARKS = set("▾▸▴✓✕×•●○☑☐›‹■−+🎙🔊🔇🔒")
 
 
 def untranslated():

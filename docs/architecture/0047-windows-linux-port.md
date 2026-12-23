@@ -2515,10 +2515,14 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
   Automation does not look for a name: 14 of the 18 buttons of the main window had none. `Button`
   and `Toggle` of `Shell/AccessibleControls.swift` shadow SwiftCrossUI's in the whole target, so
   that a button without a name cannot be written by oversight. Menu items keep SwiftCrossUI's.
+  GTK names a button after its text before any label given to it: `setLabel` drops that relation.
+  A drop-down keeps the choice made as its name, and is described by what it chooses.
 - **Announcements.** `Announcer.speak` was the Mac's alone. Linux calls `gtk_accessible_announce`
-  (GTK 4.14). On Windows a notification needs an automation peer, and swift-winui projects no way
-  to ask an element for its own: an element of the window without a size holds one, as the
-  terminal does (#744).
+  (GTK 4.14). On Windows a notification needs an automation peer: the one XAML makes for an empty
+  text of the window. A peer of the application's own, tried first, ended a client's walk of the
+  window on itself: 2 elements read in place of the whole window.
+- **Tab** put a tab in SwiftCrossUI's text editors on Linux and never left them: the prompt and the
+  composer were traps for the keyboard. No text accepts it any more.
 - **Contrast.** SwiftCrossUI's orange on white is at 2.3 to 1, its gray at 3.6. `DesktopPalette`
   replaces them, in the views and in the native controls; `DesktopDisplayTests` computes each
   pair. High contrast is read from `SPI_GETHIGHCONTRAST`, from the portal's `contrast`, and from
@@ -2527,5 +2531,7 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
   the application: the root font follows `gtk-xft-dpi`.
 - **The audit** (`Scripts/ci/a11y-linux.sh`, `a11y-windows.ps1`, `a11y-check.py`) reads the real
   window from another process, over AT-SPI and UI Automation.
+- **Languages.** The audit runs in the 16 translations and refuses a sentence of the catalogs left in
+  English. Arabic is not mirrored: SwiftCrossUI has no layout from right to left.
 - **To verify on a real machine:** what Narrator and Orca say aloud and in what order, Accessibility
   Insights, Windows' four contrast themes, the "Text size" setting of Windows, KDE.

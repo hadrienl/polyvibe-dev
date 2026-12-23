@@ -40,7 +40,7 @@ if [[ "${A11Y_CONTRAST:-}" == 1 ]]; then
   printf '[Settings]\ngtk-theme-name=HighContrast\n' \
     >"$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
 fi
-Xvfb "$DISPLAY" -screen 0 1500x1000x24 >"$output/xvfb.log" 2>&1 &
+Xvfb "$DISPLAY" -screen 0 1500x1000x24 -noreset >"$output/xvfb.log" 2>&1 &
 pids+=($!)
 sleep 2
 if [[ "${A11Y_CONTRAST:-}" == 1 ]]; then
