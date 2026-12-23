@@ -215,7 +215,7 @@
     func mount(_ terminal: ShownTerminal) -> MountedTerminal? {
       if let mount = mounted[terminal] { return mount }
       guard let pane = pane(of: terminal) else { return nil }
-      let mount = MountedTerminal(pane: pane, isDark: isDark)
+      let mount = MountedTerminal(pane: pane, isDark: isDark) { [model] in model.canClaimKeyboard }
       switch terminal {
       case .agent(let id):
         mount.feed.onEscape = { [model] in
@@ -343,10 +343,16 @@
     let feed: TerminalPaneFeed
     private(set) var view: PlatformTerminalView?
     private var isClosed = false
+    /// False while Open Quickly, a draft or the switch of agent covers the session (#497): a
+    /// terminal under them would take what is typed.
+    private let mayTakeKeyboard: @MainActor () -> Bool
     /// What a screen reader calls it.
     var name = "" { didSet { view?.accessibleName = name } }
 
-    init(pane: TerminalPaneModel, isDark: Bool) {
+    init(
+      pane: TerminalPaneModel, isDark: Bool, mayTakeKeyboard: @escaping @MainActor () -> Bool
+    ) {
+      self.mayTakeKeyboard = mayTakeKeyboard
       feed = TerminalPaneFeed(
         pane: pane, palette: isDark ? .dark : .light, onMain: { NativeHooks.afterIdle($0) })
       feed.takeKeyboard = { [weak self] in self?.takeKeyboard() }
@@ -365,7 +371,7 @@
 
     private func takeKeyboard(attempts: Int) {
       guard !isClosed, feed.place != .hidden, attempts > 0 else { return }
-      view?.focus()
+      if mayTakeKeyboard() { view?.focus() }
       NativeHooks.afterDelay(seconds: 0.05) { [weak self] in
         guard let self, !self.feed.screen.isFocused else { return }
         self.takeKeyboard(attempts: attempts - 1)

@@ -3,11 +3,11 @@ name: Interface proof
 # The proof window of #491: SwiftCrossUI on WinUI 3 and on GTK 4, which decides whether the
 # interface of Windows and Linux is written with it. The same executable is now Polyvibe itself
 # (#493), whose window is checked last; the proof opens with `--proof` or a `POLYVIBE_PROOF_`
-# variable, as its runs set. Each job builds the executable, which must
-# build, publishes it for a person to try on a real machine, then launches it for real on the runner:
-# it measures its start, its scrolling and its resizing, and is screenshotted. Until the go/no-go is
-# taken the launch does not fail the check: a failed launch shows as a warning, its logs and
-# screenshots kept as artifacts.
+# variable, as its runs set. The executable must build, and is published for a person to try on a
+# real machine. It is then launched for real on the runner, in the same job on Linux, in a job of its
+# own on Windows (`windows-journeys`): it measures its start, its scrolling and its resizing, and is
+# screenshotted. Until the go/no-go is taken that launch does not fail the check: a failed one shows
+# as a warning, its logs and screenshots kept as artifacts. The journeys after it do fail the check.
 on:
   push:
     # epic/winlinux gathers the Windows and Linux port (#481) until it is stable enough to ship.
@@ -134,6 +134,12 @@ jobs:
       - name: Side terminals
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/terminals-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\terminals"
+      # A session created from a real folder, found among 500, its request answered from the palette
+      # and from the floating panel over another application (#497), with real keys and clicks. Its
+      # checks fail the job.
+      - name: Creation, Open Quickly and requests
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/creation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\creation"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -152,14 +158,15 @@ jobs:
       # the accessibility bus and its Python bindings to walk it as Orca would. For the terminal
       # (#503): CJK and emoji fonts, sway and grim for Wayland's fractional scale, vim and htop. For
       # the application (#493): the Secret Service's library, which VibePersistence links, wtype,
-      # which types its shortcuts on Wayland, and what draws its icon and checks its menu entry.
+      # which types its shortcuts on Wayland, and what draws its icon and checks its menu entry. For
+      # a session's creation (#497): a window manager, another application, real keys and clicks.
       - name: System packages
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
-            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils
+            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils xdotool metacity x11-utils xterm
       - name: Resolve
         working-directory: App/VibeManagerWindows
         run: swift package resolve --force-resolved-versions
@@ -264,6 +271,12 @@ jobs:
       - name: Side terminals
         if: ${{ !cancelled() }}
         run: Scripts/ci/terminals-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/terminals"
+      # A session created from a real folder, found among 500, its request answered from the palette
+      # and from the floating panel over another application (#497), with real keys and clicks under
+      # X11 and metacity. Its checks fail the job.
+      - name: Creation, Open Quickly and requests
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/creation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/creation"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

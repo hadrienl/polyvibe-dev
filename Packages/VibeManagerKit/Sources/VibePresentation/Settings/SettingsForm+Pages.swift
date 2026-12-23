@@ -32,6 +32,7 @@ public enum SettingsForm {
     case .templates: templates(model.templates)
     case .worktrees: worktrees(model)
     case .privacy: privacy(model, scope: scope)
+    case .requests: requests(model)
     case .webView: webView(model)
     default: []
     }
@@ -39,6 +40,69 @@ public enum SettingsForm {
 
   private static func text(_ resource: LocalizedStringResource) -> SettingsText {
     .localized(resource)
+  }
+
+  // MARK: - Requests
+
+  /// The floating panel and the palette (#497). The notifications and the sounds of the Mac's page
+  /// come with their own ports.
+  private static func requests(_ model: AppModel) -> [SettingsFormSection] {
+    var sections: [SettingsFormSection] = []
+    if let panel = model.floatingPanel {
+      sections.append(
+        SettingsFormSection(
+          id: "floating-panel",
+          title: text(
+            LocalizedStringResource(
+              "Floating Panel", bundle: .module, comment: "A section of the Settings window.")),
+          rows: [
+            SettingsRow(
+              id: "floating-panel",
+              title: text(
+                LocalizedStringResource(
+                  "Show requests above other applications", bundle: .module)),
+              detail: text(
+                LocalizedStringResource(
+                  "When Polyvibe is not in front, a small window presents the requests, without taking the keyboard.",
+                  bundle: .module,
+                  comment: "Under the floating panel's setting, on Windows and Linux.")
+              ),
+              control: .toggle(isOn: panel.isEnabled, set: { panel.isEnabled = $0 }))
+          ],
+          footer: keepsPanelAboveByHand
+            ? text(
+              LocalizedStringResource(
+                "Under Wayland, the window's menu (Alt+Space) keeps it above the others: “Always on Top”.",
+                bundle: .module,
+                comment:
+                  "Under the floating panel's setting, on Linux. “Always on Top” is the item of GNOME's window menu."
+              )) : nil))
+    }
+    sections.append(
+      SettingsFormSection(
+        id: "palette",
+        title: text(
+          LocalizedStringResource(
+            "Palette", bundle: .module, comment: "A section of the Settings window.")),
+        rows: [
+          SettingsRow(
+            id: "expands-palette",
+            title: text(
+              LocalizedStringResource(
+                "Unfold the palette when a request arrives", bundle: .module)),
+            control: .toggle(
+              isOn: model.expandsPaletteOnRequest, set: { model.expandsPaletteOnRequest = $0 }))
+        ]))
+    return sections
+  }
+
+  /// No application puts its window above the others under Wayland: only its user does.
+  private static var keepsPanelAboveByHand: Bool {
+    #if os(Linux)
+      ProcessInfo.processInfo.environment["WAYLAND_DISPLAY"]?.isEmpty == false
+    #else
+      false
+    #endif
   }
 
   // MARK: - General

@@ -95,6 +95,7 @@
     #else
       static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
         guard let box = widget as? WinUI.TextBox else { return }
+        screen.composer.attach(box)
         var composing = false
         box.textCompositionStarted.addHandler { _, _ in composing = true }
         box.textCompositionEnded.addHandler { _, _ in composing = false }
@@ -112,6 +113,7 @@
             case .escape: key = .escape
             default: return
             }
+            if key != .escape { screen.composer.hearTyped() }
             if handle(key, model: screen.reader.model) { args.handled = true }
           }
         }

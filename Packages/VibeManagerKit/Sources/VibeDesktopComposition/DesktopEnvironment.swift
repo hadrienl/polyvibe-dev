@@ -15,10 +15,9 @@ import VibeTerminalReading
 ///
 /// The same stores, in the same files, as the Mac: the sessions, their notes, the layout and its
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
-/// from the application's own executable (ADR 0017, #502). What is not composed yet — the web
-/// view, the extra accounts and the endpoints, the archive rules, the onboarding's preferences,
-/// the import of the agents' conversations, dictation, avatars, the companion, and more — is
-/// listed in ADR 0047, "Application shell (#493)", each with its ticket of #481.
+/// from the application's own executable (ADR 0017, #502). What is not composed yet — the
+/// extra accounts and the endpoints, the archive rules, the onboarding's preferences, the import of
+/// the agents' conversations, dictation, avatars, the companion, and more — is listed in ADR 0047, "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
   /// What differs between the application and a test that composes it.
@@ -354,6 +353,8 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    appModel.floatingPanel = FloatingRequestPanelModel(
+      preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
     // Without a web view, a link of an agent's terminal opens in the browser.
     if launcher.openLink == nil {
       launcher.openLink = { _, url, _ in
@@ -387,6 +388,12 @@ public final class DesktopEnvironment {
     // Opens outside: an application's address the user allowed in the question just answered.
     workspace.openApplicationAddress = { launchAddress($0) }
     return (workspace, engine)
+  }
+
+  /// What the mock agent is started with, as `VIBE_MOCK_BEHAVIOUR=--hold` names it: the interface
+  /// proof has it stay and ask (#497).
+  private static func mockBehaviour(_ environment: [String: String]) -> [String] {
+    (environment["VIBE_MOCK_BEHAVIOUR"] ?? "").split(separator: " ").map(String.init)
   }
 
   /// The session the layout kept as selected, read from its store as the model will read it at
@@ -501,7 +508,11 @@ public final class DesktopEnvironment {
     accountFolders: @escaping @Sendable () -> Set<String>
   ) -> [any AgentProvider] {
     if environment["VIBE_ENABLE_MOCK_AGENT"] == "only" {
-      return [MockAgentProvider(environment: environment)]
+      return [
+        MockAgentProvider(environment: environment, behaviour: mockBehaviour(environment)),
+        MockAgentProvider(
+          environment: environment, secondary: true, behaviour: mockBehaviour(environment)),
+      ]
     }
     shell.warmUp()
     var providers: [any AgentProvider] = [
@@ -517,7 +528,8 @@ public final class DesktopEnvironment {
         approvalPreferences: approvals),
     ]
     if MockAgentProvider.isEnabled(environment: environment) {
-      providers.append(MockAgentProvider(environment: environment))
+      providers.append(
+        MockAgentProvider(environment: environment, behaviour: mockBehaviour(environment)))
     }
     return providers
   }

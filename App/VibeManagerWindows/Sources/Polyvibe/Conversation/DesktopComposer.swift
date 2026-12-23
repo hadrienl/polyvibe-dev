@@ -52,7 +52,7 @@
         ForEach(snapshot.attachments, id: \.self) { file in
           Button(file.lastPathComponent + " ×") { model.removeAttachment(file) }
         }
-        TextEditor(text: Binding(get: { model.draft }, set: { model.draft = $0 }))
+        TextEditor(text: screen.draft(of: model))
           .inspect(.onCreate) {
             ComposerInput.connect($0, screen: screen)
             screen.composerFocus.connect($0)

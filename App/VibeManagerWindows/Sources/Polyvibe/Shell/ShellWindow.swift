@@ -27,21 +27,29 @@
         #endif
         HStack {
           QuitQuestionView(question: shell.inspector.quitQuestion)
+          CreationButtons(model: shell.environment.appModel)
           Spacer()
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
         }.padding(8)
         NavigationSplitView {
-          SidebarView(shell: shell)
+          VStack(spacing: 0) {
+            SidebarView(shell: shell)
+            RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
+          }
         } detail: {
-          ShellDetail(
-            session: shell.selectedSession, conversation: shell.conversation,
-            themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
-            web: shell.web)
+          CreationStage(shell.creation) {
+            ShellDetail(
+              session: shell.selectedSession, conversation: shell.conversation,
+              themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
+              web: shell.web)
+          }
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow { shell.attach(window: $0) }
       .onAppear {
+        let openWindow = openWindow
+        shell.creation.screen.openSettings = { openWindow(id: "settings") }
         shell.start()
       }
     }

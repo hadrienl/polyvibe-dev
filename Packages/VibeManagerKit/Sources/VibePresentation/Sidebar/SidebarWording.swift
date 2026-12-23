@@ -14,6 +14,14 @@ enum SidebarWording {
     String(localized: "Rename", bundle: .module, comment: "Renames a session.")
   }
 
+  static var newSession: String {
+    String(localized: "New Session in This Folder", bundle: .module)
+  }
+
+  static var switchAgent: String {
+    String(localized: "Switch Agent…", bundle: .module)
+  }
+
   static var renameGroup: String {
     String(localized: "Rename Group…", bundle: .module)
   }

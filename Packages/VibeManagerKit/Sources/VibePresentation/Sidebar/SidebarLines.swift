@@ -10,12 +10,23 @@ public enum SidebarLineID: Hashable, Sendable {
   case group(SessionFolderKey)
   /// “Show Done Sessions” under a coordinator's children (#352).
   case doneChildren(SessionID)
+  /// A new session's draft (#497), known by its model while the application runs.
+  case draft(String)
+  /// The session between Create and its own line.
+  case creation
+
+  @MainActor
+  init(draft: NewSessionModel) {
+    self = .draft(String(UInt(bitPattern: draft.draftID)))
+  }
 
   public var token: String {
     switch self {
     case .session(let id): "s:" + id.description
     case .group(let key): "g:" + key.path
     case .doneChildren(let id): "d:" + id.description
+    case .draft(let name): "n:" + name
+    case .creation: "c:"
     }
   }
 
@@ -30,6 +41,10 @@ public enum SidebarLineID: Hashable, Sendable {
     case "d:":
       guard let uuid = UUID(uuidString: rest) else { return nil }
       self = .doneChildren(SessionID(rawValue: uuid))
+    case "n:":
+      self = .draft(rest)
+    case "c:":
+      self = .creation
     default:
       return nil
     }
@@ -104,20 +119,34 @@ public struct SidebarDoneChildrenRow: Equatable, Sendable {
   public let isShown: Bool
 }
 
+/// A session that does not exist yet (#497): a draft, or the one on its way after Create.
+public struct SidebarPendingRow: Equatable, Sendable {
+  public let name: String
+  /// "Draft", "Creating the session…", "Starting the agent…".
+  public let status: String
+  public let colorHex: String
+  public let accessibilityLabel: String
+}
+
 public struct SidebarLine: Identifiable, Equatable, Sendable {
   public enum Content: Equatable, Sendable {
     case session(SidebarSessionRow)
     case group(SidebarGroupRow)
     case doneChildren(SidebarDoneChildrenRow)
+    case draft(SidebarPendingRow)
+    case creation(SidebarPendingRow)
   }
 
   public let id: SidebarLineID
   public let content: Content
 
-  /// Only a session is selected; a header or a fold is activated.
+  /// Only a session or a draft is selected; a header or a fold is activated, and there is nothing
+  /// to select yet in a session on its way.
   public var isSelectable: Bool {
-    if case .session = content { return true }
-    return false
+    switch content {
+    case .session, .draft: true
+    case .group, .doneChildren, .creation: false
+    }
   }
 }
 
@@ -232,6 +261,9 @@ public struct SidebarMenuItem: Equatable, Sendable {
 
 /// What an item of a menu of the sidebar does, on the lines it was opened for.
 public enum SidebarCommand: Hashable, Sendable {
+  /// New Session in This Folder (#106).
+  case newSession
+  case switchAgent
   case rename
   case renameGroup
   case useFolderName
