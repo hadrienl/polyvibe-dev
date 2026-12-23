@@ -60,13 +60,22 @@
 
     /// What stands above the session, or under it: the choice between it and the web view, the
     /// lines a drop has to say, and what the composer needs past the Mac's least height of a
-    /// session: a line of the conversation, its field and its buttons make 212 points on Windows.
-    /// Without their room, the drawer at its highest went past the window's bottom (#820).
+    /// session. Without their room, the drawer at its highest went past the window's bottom (#820).
     private func reserved(_ shown: TerminalsSnapshot?) -> Double {
       var points = 24.0 * Double(shown?.dropMessages.count ?? 0)
       if case .inTurn = arrangement?.value { points += 48 }
-      if shown?.agentTerminal == nil { points += 52 }
+      if shown?.agentTerminal == nil { points += Self.composerPastMinimum }
       return points * DesktopDisplay.shared.textScale
+    }
+
+    /// Measured: a line of the conversation, the composer's field and its buttons. No more than
+    /// that: it would lower a drawer of the usual height in a window of the usual size.
+    private static var composerPastMinimum: Double {
+      #if os(Windows)
+        44
+      #else
+        34
+      #endif
     }
 
     private func session(_ shown: TerminalsSnapshot?, height: Double) -> some View {
