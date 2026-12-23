@@ -59,6 +59,9 @@ xcrun swift-format lint --recursive \
 echo "Checking the translations"
 Scripts/test-check-localizations.sh
 Scripts/check-localizations.sh
+Scripts/test-check-platform-wording.sh
+Scripts/check-platform-wording.sh
+Scripts/check-localized-keys.py
 
 echo "Checking what is handed to macOS to open"
 Scripts/test-check-external-opens.sh

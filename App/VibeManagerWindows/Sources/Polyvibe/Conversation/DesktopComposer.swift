@@ -16,6 +16,8 @@
     let suggestions: [AgentCommandMatch]
     let selectedCommand: String?
     let editable: Bool
+    /// What a screen reader calls the field: the agent it writes to, as on the Mac.
+    let name: String
     let placeholder: String
     let canSend: Bool
     let working: Bool
@@ -31,10 +33,29 @@
         ? suggestions[model.selectedCommandIndex].id : nil
       editable = model.acceptsInput
       placeholder = ComposerInput.placeholder(of: model)
+      name = ComposerWords.name(agent: model.agentName, placeholder: placeholder)
       canSend = model.canSend
       working = model.isAgentWorking
       effort = app.effortMenu(for: model.sessionID)
       canChangeEffort = app.canChangeEffort(of: model.sessionID)
+    }
+  }
+
+  enum ComposerWords {
+    /// What a screen reader calls the text of the session's conversation.
+    static var conversation: String {
+      String(localized: "Conversation", bundle: .target("VibeUI"))
+    }
+
+    static func name(agent: String, placeholder: String) -> String {
+      agent.isEmpty
+        ? placeholder
+        : String(localized: "Message to \(agent)", bundle: .target("VibeConversationUI"))
+    }
+
+    static func remove(_ file: URL) -> String {
+      String(
+        localized: "Remove \(file.lastPathComponent)", bundle: .target("VibeConversationUI"))
     }
   }
 
@@ -48,12 +69,18 @@
       VStack(alignment: .leading) {
         SpeechNotices()
         ForEach(snapshot.suggestions) { match in
-          Button((snapshot.selectedCommand == match.id ? "› " : "") + match.command.invocation) {
+          Button(
+            (snapshot.selectedCommand == match.id ? "› " : "") + match.command.invocation,
+            spoken: SpokenState.selected(
+              match.command.invocation, snapshot.selectedCommand == match.id)
+          ) {
             model.insertCommand(match.command)
           }
         }
         ForEach(snapshot.attachments, id: \.self) { file in
-          Button(file.lastPathComponent + " ×") { model.removeAttachment(file) }
+          Button(file.lastPathComponent + " ×", spoken: ComposerWords.remove(file)) {
+            model.removeAttachment(file)
+          }
         }
         TextEditor(text: screen.draft(of: model))
           // One inspection for both: a second one is handed the first one's container, not the
@@ -65,6 +92,7 @@
             }
             ComposerInput.show(
               $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
+            NativeAccessibility.setLabel(snapshot.name, of: $0)
           }
           .frame(height: 96)
           .disabled(!snapshot.editable)
@@ -79,7 +107,8 @@
           }.disabled(!snapshot.editable)
           SpeechButtons()
           if let effort = snapshot.effort {
-            Text(String(localized: "Reasoning effort", bundle: .target("VibeUI")))
+            let title = String(localized: "Reasoning effort", bundle: .target("VibeUI"))
+            Text(title)
             let levels = (effort.offersDefault ? [""] : []) + effort.levels
             Picker(
               of: levels.map(Self.levelName),
@@ -93,6 +122,7 @@
                     level.isEmpty ? nil : level, for: model.sessionID)
                 })
             )
+            .spoken(title)
             .disabled(!snapshot.canChangeEffort)
           }
           Spacer()

@@ -53,7 +53,7 @@ public enum SettingsPage: Hashable, Sendable {
   case updates
 
   /// The page this one is reached from, and goes back to; `nil` for a page of the sidebar.
-  package var parent: SettingsPage? {
+  public var parent: SettingsPage? {
     switch self {
     case .avatars, .alertSounds: .requests
     case .ticketResolvers: .tickets

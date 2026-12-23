@@ -1,6 +1,7 @@
 #if os(Windows)
   import Foundation
   import UWP
+  import VibeDesktopComposition
   import VibePresentation
   import WinAppSDK
   import WinSDK
@@ -13,6 +14,19 @@
   enum NativeAccessibility {
     static func setLabel(_ label: String, of element: WinUI.FrameworkElement) {
       AutomationProperties.setName(element, label)
+    }
+  }
+
+  /// `DesktopPalette`, for the elements the application makes itself.
+  @MainActor
+  enum NativePalette {
+    /// In the application's own scheme, for an element not in the window yet.
+    static func color(_ role: DesktopPalette.Role, isDark: Bool? = nil) -> UWP.Color {
+      let color = DesktopPalette.color(
+        role, isDark: isDark ?? (WinUI.Application.current?.requestedTheme == .dark),
+        increasedContrast: DesktopDisplay.shared.increasedContrast)
+      func byte(_ value: Double) -> UInt8 { UInt8((value * 255).rounded()) }
+      return UWP.Color(a: 255, r: byte(color.red), g: byte(color.green), b: byte(color.blue))
     }
   }
 
@@ -148,11 +162,11 @@
         button.background = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
         button.borderThickness = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.padding = WinUI.Thickness(left: 0, top: 4, right: 0, bottom: 4)
-        // swift-winui projects no expand pattern: the state is in what the name begins with.
+        // swift-winui projects no expand pattern: the state is in the name.
         AutomationProperties.setName(
           button,
-          (isExpanded ? "▾ " : "▸ ")
-            + (line.spoken ?? [title, summary].compactMap { $0 }.joined(separator: ", ")))
+          SpokenState.expanded(
+            line.spoken ?? [title, summary].compactMap { $0 }.joined(separator: ", "), isExpanded))
         connect(button, command)
         return button
       }
@@ -185,17 +199,19 @@
       let label = WinUI.TextBlock()
       label.text = text
       label.textWrapping = .wrap
-      if tone == .secondary { label.opacity = 0.7 }
+      if tone == .secondary, !DesktopDisplay.shared.increasedContrast { label.opacity = 0.7 }
       if tone == .critical { label.fontWeight = UWP.FontWeight(weight: 600) }
       if let colour = colour(tone) { label.foreground = WinUI.SolidColorBrush(colour) }
       return label
     }
 
     private static func colour(_ tone: InspectorLine.Tone) -> UWP.Color? {
-      switch tone {
+      // Windows' contrast theme has its own, whatever the application's scheme says.
+      guard !DesktopDisplay.shared.increasedContrast else { return nil }
+      return switch tone {
       case .primary, .secondary: nil
-      case .warning: UWP.Color(a: 255, r: 202, g: 80, b: 16)
-      case .critical: UWP.Color(a: 255, r: 196, g: 43, b: 28)
+      case .warning: NativePalette.color(.warning)
+      case .critical: NativePalette.color(.error)
       }
     }
   }

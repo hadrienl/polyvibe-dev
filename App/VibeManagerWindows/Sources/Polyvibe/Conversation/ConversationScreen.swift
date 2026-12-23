@@ -3,6 +3,7 @@
   import SwiftCrossUI
   import VibeApplication
   import VibeConversationDocument
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
 
@@ -93,7 +94,8 @@
       func resolved(_ dark: Bool) -> ConversationTheme {
         workspace.themes.displayed(
           workspace.appearance, session: session, isDark: dark,
-          increasedContrast: false, reducedTransparency: false)
+          increasedContrast: DesktopDisplay.shared.increasedContrast,
+          reducedTransparency: false)
       }
       light = resolved(false)
       dark = resolved(true)

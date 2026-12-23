@@ -106,8 +106,8 @@
     let model: AppModel
 
     var body: some SwiftCrossUI.View {
-      SwiftCrossUI.Button(CreationWording.newSession) { model.beginNewSession() }
-      SwiftCrossUI.Button(QuickOpenForm.title) { model.presentQuickOpen() }
+      Button(CreationWording.newSession) { model.beginNewSession() }
+      Button(QuickOpenForm.title) { model.presentQuickOpen() }
     }
   }
 #endif

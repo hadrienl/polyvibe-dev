@@ -3,8 +3,8 @@ import VibeApplication
 import VibeDomain
 
 /// The floating panel of Windows and Linux (#497), as its native window draws it: the Mac's bubble
-/// (#41) without its avatar. Lines and buttons, so that each system builds them with its own
-/// widgets, in a window that never takes the keyboard by itself.
+/// (#41), beside its avatar (`FloatingPanelAvatar`). Lines and buttons, so that each system builds
+/// them with its own widgets, in a window that never takes the keyboard by itself.
 public struct FloatingPanelForm: Equatable {
   public enum Style: Equatable {
     case title, heading, body, code, caption
@@ -52,9 +52,13 @@ public struct FloatingPanelForm: Equatable {
       request = nil
       header = []
       position = nil
-      elements = [
-        .line(Line(text: requests.outcome?.text ?? RequestWording.noRequest, style: .caption))
-      ]
+      // The avatar kept on screen says nothing: it is there to be seen.
+      // Folded, nothing but the avatar shows, an outcome no more than a request.
+      let text =
+        panel.isCollapsed
+        ? nil
+        : requests.outcome?.text ?? (panel.idle == .avatarOnly ? nil : RequestWording.noRequest)
+      elements = text.map { [.line(Line(text: $0, style: .caption))] } ?? []
       return
     }
     let card = requests.card(for: pending)

@@ -30,11 +30,11 @@ Ce qui fonctionne
 
 Les sessions Claude Code et Codex, la conversation et le champ de saisie, le
 terminal de l'agent et les terminaux à côté, la vue web, l'inspecteur, les
-menus, les réglages, les icônes et les thèmes, la dictée et la lecture à voix
-haute.
+menus, les réglages, les icônes et les thèmes, les avatars, la dictée et la
+lecture à voix haute.
 
-Pas encore là : les avatars, les outils qui laissent un agent piloter la vue
-web, le compagnon iPhone et les mises à jour automatiques.
+Pas encore là : les outils qui laissent un agent piloter la vue web, le
+compagnon iPhone et les mises à jour automatiques.
 
 
 Changer de version, supprimer

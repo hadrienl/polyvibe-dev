@@ -20,15 +20,15 @@
       VStack(alignment: .leading, spacing: 0) {
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
-            Text(form.title).font(.title2)
+            Text(form.title).font(.ui(.title2))
             HStack(spacing: 8) {
-              Text(AgentSwitchWording.now).font(.headline)
-              Text(form.current).foregroundColor(.gray)
+              Text(AgentSwitchWording.now).font(.ui(.headline))
+              Text(form.current).foregroundColor(.secondaryText)
               Spacer()
             }
             FormField(title: AgentSwitchWording.switchTo) {
               VStack(alignment: .leading, spacing: 6) {
-                if let notice = form.agentsNotice { Text(notice).foregroundColor(.gray) }
+                if let notice = form.agentsNotice { Text(notice).foregroundColor(.secondaryText) }
                 AgentChoices(agents: form.agents) { id in
                   if let pending { Task { await pending.select(agent: id) } }
                 }
@@ -40,19 +40,20 @@
             }
             FormField(title: CreationWording.model) {
               ChoicePicker(
-                choices: form.models, selection: form.selectedModel, current: live(\.selectedModel)
+                title: CreationWording.model, choices: form.models,
+                selection: form.selectedModel, current: live(\.selectedModel)
               ) {
                 pending?.select(model: $0)
               }
               .disabled(form.models.count < 2)
             }
-            if let warning = form.stopWarning { Text(warning).foregroundColor(.orange) }
+            if let warning = form.stopWarning { Text(warning).foregroundColor(.warningText) }
             Text(form.continuity)
             if !form.contexts.isEmpty {
               FormField(title: AgentSwitchWording.conversation) {
                 ChoicePicker(
-                  choices: form.contexts, selection: form.selectedContext,
-                  current: live(\.selectedContext)
+                  title: AgentSwitchWording.conversation, choices: form.contexts,
+                  selection: form.selectedContext, current: live(\.selectedContext)
                 ) { id in
                   if let choice = AgentSwitchForm.context(id) { pending?.contextChoice = choice }
                 }
@@ -116,9 +117,10 @@
     private func summaryField(_ summary: AgentSwitchForm.Summary) -> some View {
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 8) {
-          Text(summary.title).font(.headline)
+          Text(summary.title).font(.ui(.headline))
           Spacer()
-          Text(summary.size).font(.caption).foregroundColor(summary.isTooLong ? .red : .gray)
+          Text(summary.size).font(.ui(.caption))
+            .foregroundColor(summary.isTooLong ? .errorText : .secondaryText)
           Button(AgentSwitchWording.regenerate) { pending?.regenerateSummary() }
             .disabled(!summary.isEdited)
         }
@@ -127,10 +129,14 @@
             of: .summary, get: { pending?.summaryText ?? "" },
             set: { pending?.summaryText = $0 })
         )
-        .inspect(.onCreate) { screen.register($0, as: .summary) }
+        .inspect(.onCreate) {
+          screen.register($0, as: .summary)
+          NativeAccessibility.setLabel(summary.title, of: $0)
+        }
         .frame(height: 220)
         ForEach(summary.notes, id: \.self) { note in
-          Text(note).font(.caption).foregroundColor(summary.isTooLong ? .red : .gray)
+          Text(note).font(.ui(.caption))
+            .foregroundColor(summary.isTooLong ? .errorText : .secondaryText)
         }
       }
     }
@@ -143,7 +149,7 @@
 
     var body: some View {
       HStack(spacing: 8) {
-        if let text = notice.text { Text(text).foregroundColor(.orange) }
+        if let text = notice.text { Text(text).foregroundColor(.warningText) }
         Spacer()
         Button(notice.retryTitle) { model.retry(notice) }
         if let dismiss = notice.dismissTitle {

@@ -95,9 +95,14 @@ public struct ArchiveRuleExplanation: Sendable {
     }
     if !rule.catchesUp {
       sentences.append(
-        String(
-          localized: "A time missed while the Mac is off is not caught up.", bundle: .module,
-          locale: locale, comment: "Said of an automatic archive rule that skips missed times."))
+        HostPlatform.isMac
+          ? String(
+            localized: "A time missed while the Mac is off is not caught up.", bundle: .module,
+            locale: locale, comment: "Said of an automatic archive rule that skips missed times.")
+          : String(
+            localized: "A time missed while the computer is off is not caught up.",
+            bundle: .module, locale: locale,
+            comment: "Said of an automatic archive rule that skips missed times."))
     }
     return capitalized(sentences.joined(separator: " "))
   }

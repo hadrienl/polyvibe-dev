@@ -122,11 +122,26 @@
     }
 
     static func setLabel(_ label: String, of widget: WidgetPointer) {
+      // GTK names a button after the text drawn in it, and that comes before the label given.
+      gtk_accessible_reset_relation(OpaquePointer(widget), GTK_ACCESSIBLE_RELATION_LABELLED_BY)
+      // Tab goes on to the next control, as on Windows: a text that keeps it is a trap (#500).
+      if g_type_check_instance_is_a(
+        UnsafeMutableRawPointer(widget).assumingMemoryBound(to: GTypeInstance.self),
+        gtk_text_view_get_type()) != 0
+      {
+        gtk_text_view_set_accepts_tab(widget.cast(GtkTextView.self), 0)
+      }
+      setText(label, GTK_ACCESSIBLE_PROPERTY_LABEL, of: widget)
+    }
+
+    static func setText(
+      _ text: String, _ property: GtkAccessibleProperty, of widget: WidgetPointer
+    ) {
       var value = GValue()
       // G_TYPE_STRING, a macro Swift does not import.
       g_value_init(&value, GType(16 << 2))
-      g_value_set_string(&value, label)
-      var property = GTK_ACCESSIBLE_PROPERTY_LABEL
+      g_value_set_string(&value, text)
+      var property = property
       gtk_accessible_update_property_value(OpaquePointer(widget), 1, &property, &value)
       g_value_unset(&value)
     }
@@ -204,8 +219,7 @@
         """
         progressbar.polyvibe-warning > trough > progress { background-color: #c64600; border-color: #c64600; }
         progressbar.polyvibe-critical > trough > progress { background-color: #c01c28; border-color: #c01c28; }
-        label.polyvibe-warning { color: #c64600; }
-        label.polyvibe-critical { color: #c01c28; font-weight: bold; }
+        label.polyvibe-critical { font-weight: bold; }
         """, -1)
       gtk_style_context_add_provider_for_display(
         display, OpaquePointer(provider), guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION))

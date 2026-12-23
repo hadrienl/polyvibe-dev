@@ -143,9 +143,13 @@
 
     // MARK: - The caret
 
-    func register(_ element: NativeInput.Element, as field: Field) {
+    /// Whether the element is new: its keys are listened to once.
+    @discardableResult
+    func register(_ element: NativeInput.Element, as field: Field) -> Bool {
+      guard fields[field] !== element else { return false }
       fields[field] = element
       texts[field]?.attach(element)
+      return true
     }
 
     /// The text of a field: the model's, or what is being typed in it.

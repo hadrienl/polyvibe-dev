@@ -69,7 +69,7 @@ public enum SettingsForm {
                   comment: "Under the floating panel's setting, on Windows and Linux.")
               ),
               control: .toggle(isOn: panel.isEnabled, set: { panel.isEnabled = $0 }))
-          ],
+          ] + avatar(model) + (keepsPanelAboveByHand ? [] : [idle(panel)]),
           footer: keepsPanelAboveByHand
             ? text(
               LocalizedStringResource(
@@ -95,6 +95,69 @@ public enum SettingsForm {
               isOn: model.expandsPaletteOnRequest, set: { model.expandsPaletteOnRequest = $0 }))
         ]))
     return sections
+  }
+
+  /// The avatar the floating panel shows (#510): the default one or one kept, never a draft, and
+  /// the way to the page that makes them.
+  private static func avatar(_ model: AppModel) -> [SettingsRow] {
+    guard let avatars = model.avatarLibrary as? any AvatarChoosing else { return [] }
+    // One that cannot be read, or lacks expressions, cannot be chosen; in use, it is still shown.
+    let choices = avatars.entries.filter {
+      !$0.isDraft && ($0.problem == nil || $0.id == avatars.inUse)
+    }
+    let damage: String? =
+      switch choices.first(where: { $0.id == avatars.inUse })?.problem {
+      case .incomplete(let missing)?: AvatarPageWording.incompleteHelp(missing.count)
+      case .unreadable?: AvatarPageWording.unreadableHelp
+      default: nil
+      }
+    return [
+      SettingsRow(
+        id: "avatar",
+        title: text(
+          LocalizedStringResource(
+            "Avatar", bundle: .module, comment: "The avatar of the floating panel.")),
+        detail: damage.map { .verbatim($0) }
+          ?? (avatars.problem == .using
+            ? text(AvatarPresentation.message(for: .using))
+            : text(
+              LocalizedStringResource(
+                "The one that presents the requests. Others are made in Avatars.", bundle: .module))),
+        control: .choice(
+          selection: avatars.inUse.description,
+          options: choices.map {
+            SettingsOption(
+              id: $0.id.description,
+              title: .verbatim(DisplaySafeText.visible(AvatarPresentation.name(of: $0))))
+          },
+          set: { choice in
+            guard let id = AvatarID(choice) else { return }
+            Task { await avatars.use(id) }
+          }),
+        buttons: [
+          SettingsButton(
+            id: "manage-avatars",
+            title: text(LocalizedStringResource("Manage Avatars…", bundle: .module)),
+            perform: { model.settingsPage = .avatars })
+        ])
+    ]
+  }
+
+  private static func idle(_ panel: FloatingRequestPanelModel) -> SettingsRow {
+    SettingsRow(
+      id: "floating-panel-idle",
+      title: text(LocalizedStringResource("With no pending request", bundle: .module)),
+      isEnabled: panel.isEnabled,
+      control: .choice(
+        selection: panel.idle == .avatarOnly ? "avatar" : "hidden",
+        options: [
+          SettingsOption(
+            id: "hidden", title: text(LocalizedStringResource("Hide the panel", bundle: .module))),
+          SettingsOption(
+            id: "avatar",
+            title: text(LocalizedStringResource("Keep the avatar on screen", bundle: .module))),
+        ],
+        set: { panel.idle = $0 == "avatar" ? .avatarOnly : .hidden }))
   }
 
   /// No application puts its window above the others under Wayland: only its user does.
@@ -562,7 +625,10 @@ public enum SettingsForm {
       LocalizedStringResource("Your additions and your order are lost.", bundle: .module))
     let symbols = palette.symbols.map { symbol in
       SettingsRow(
-        id: "symbol-\(symbol)", title: .verbatim(symbol), control: .text,
+        id: "symbol-\(symbol)",
+        title: text(
+          SessionSymbolName.label(for: symbol) { $0.replacingOccurrences(of: ".", with: " ") }),
+        control: .text,
         buttons: [
           SettingsButton(
             id: "remove", title: remove, isEnabled: palette.canRemoveSymbol,

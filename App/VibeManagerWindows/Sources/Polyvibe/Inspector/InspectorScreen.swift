@@ -317,16 +317,16 @@
             menu(effort, of: shown)
           }
           if let state = shown.state {
-            Text(state).font(.caption).foregroundColor(.gray)
+            Text(state).font(.ui(.caption)).foregroundColor(.secondaryText)
           }
           Spacer()
           if let usage = shown.usage {
-            Button(usage.title) { screen.toggleUsage() }
-              .inspect(.afterUpdate) { button in
-                screen.usageAnchor = button
-                NativeAccessibility.setLabel(usage.spoken, of: button)
-              }
-              .help(usage.help)
+            Button(
+              usage.title, spoken: usage.spoken, native: { [screen] in screen.usageAnchor = $0 }
+            ) {
+              screen.toggleUsage()
+            }
+            .help(usage.help)
           }
           Button(shown.process.title) {
             screen.inspector.run(shown.process.command, for: shown.sessionID)
@@ -346,7 +346,7 @@
         case .separator: return .separator(Divider())
         case .effort(let level, let isOn):
           return .toggle(
-            Toggle(
+            SwiftCrossUI.Toggle(
               item.title,
               isOn: Binding(
                 get: { isOn }, set: { _ in inspector.setEffort(level, for: bar.sessionID) })))
@@ -368,12 +368,13 @@
 
     var body: some View {
       let shown = button.value
-      Button(shown.title + (shown.hasNotes ? " •" : "")) { screen.notes.toggle() }
-        .inspect(.afterUpdate) { button in
-          screen.notesAnchor = button
-          NativeAccessibility.setLabel(shown.spoken, of: button)
-        }
-        .disabled(!shown.isEnabled)
+      Button(
+        shown.title + (shown.hasNotes ? " •" : ""), spoken: shown.spoken,
+        native: { [screen] in screen.notesAnchor = $0 }
+      ) {
+        screen.notes.toggle()
+      }
+      .disabled(!shown.isEnabled)
     }
   }
 #endif

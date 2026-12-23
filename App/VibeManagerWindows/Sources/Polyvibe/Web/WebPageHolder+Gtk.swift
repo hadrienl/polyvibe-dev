@@ -5,6 +5,7 @@
   import GtkBackend
   import SwiftCrossUI
   import VibeBrowser
+  import VibeDesktopComposition
 
   /// Gives a widget that outlives its view a new parent each time the view is made: SwiftCrossUI
   /// leaves it in the view it dropped, and GTK refuses a widget that has a parent.
@@ -73,6 +74,7 @@
       gtk_entry_set_placeholder_text(
         UnsafeMutableRawPointer(entry).assumingMemoryBound(to: GtkEntry.self), placeholder)
       gtk_widget_set_tooltip_text(entry, placeholder)
+      NativeAccessibility.setLabel(placeholder, of: entry)
       GtkSignals.onVoid(UnsafeMutableRawPointer(entry), "activate") {
         submit(String(cString: gtk_editable_get_text(OpaquePointer(entry))))
       }
@@ -115,7 +117,7 @@
     func sizeThatFits(
       _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
     ) -> ViewSize {
-      ViewSize(max(proposal.width ?? 200, 60), 34)
+      ViewSize(max(proposal.width ?? 200, 60), 34 * DesktopDisplay.shared.textScale)
     }
   }
 

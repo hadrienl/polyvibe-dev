@@ -42,7 +42,10 @@
       buffer = gtk_text_view_get_buffer(view)
       table = gtk_text_buffer_get_tag_table(buffer)
       gtk_text_view_set_editable(view, 0)
-      gtk_text_view_set_cursor_visible(view, 0)
+      // The caret shows where the arrows are: Enter opens the link or the fold under it.
+      gtk_text_view_set_cursor_visible(view, 1)
+      gtk_text_view_set_accepts_tab(view, 0)
+      NativeAccessibility.setLabel(ComposerWords.conversation, of: text)
       gtk_text_view_set_wrap_mode(view, GTK_WRAP_WORD_CHAR)
       gtk_text_view_set_left_margin(view, Int32(Self.margin))
       gtk_text_view_set_right_margin(view, Int32(Self.margin))
@@ -83,7 +86,14 @@
       // for a change at the end: GTK keeps the text above as it is, and the reader with it.
       let anchor =
         change.kind == .start || (change.kind == .middle && !wasAtEnd) ? topAnchor() : nil
+      // Another conversation has a caret of its own, at its end.
+      let caret = change.kind == .replaced ? nil : caretAnchors()
       replace(change.range, with: change.blocks)
+      if let caret {
+        select(
+          caret.insert?.moved(by: change, lengths: lengths),
+          caret.bound?.moved(by: change, lengths: lengths))
+      }
       if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
         gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
       } else if let anchor {
@@ -113,7 +123,9 @@
 
       let shown = blocks
       guard !shown.isEmpty else { return }
+      let caret = caretAnchors()
       replace(0..<shown.count, with: shown)
+      select(caret.insert, caret.bound)
       // The same blocks, of the same lengths: the line at the top is where it was.
       if let anchor { scroll(to: anchor) }
     }
@@ -214,6 +226,35 @@
         blue: color.blue * alpha + base.blue * (1 - alpha))
     }
 
+    // MARK: - The caret
+
+    /// Where the caret and the other end of the selection are, in their blocks: GTK carries both to
+    /// the end of a block written again, past the fold just opened with Return.
+    private func caretAnchors() -> (insert: ConversationAnchor?, bound: ConversationAnchor?) {
+      func anchor(_ mark: UnsafeMutablePointer<GtkTextMark>?) -> ConversationAnchor? {
+        var iter = GtkTextIter()
+        gtk_text_buffer_get_iter_at_mark(buffer, &iter, mark)
+        return ConversationAnchor(offset: Int(gtk_text_iter_get_offset(&iter)), lengths: lengths)
+      }
+      return (
+        anchor(gtk_text_buffer_get_insert(buffer)),
+        anchor(gtk_text_buffer_get_selection_bound(buffer))
+      )
+    }
+
+    private func select(_ insert: ConversationAnchor?, _ bound: ConversationAnchor?) {
+      guard let insert, insert.block < lengths.count else { return }
+      func iter(_ anchor: ConversationAnchor) -> GtkTextIter {
+        var iter = GtkTextIter()
+        let offset = lengths[..<anchor.block].reduce(0, +) + anchor.offset
+        gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
+        return iter
+      }
+      var caret = iter(insert)
+      var other = bound.flatMap { $0.block < lengths.count ? iter($0) : nil } ?? caret
+      gtk_text_buffer_select_range(buffer, &caret, &other)
+    }
+
     // MARK: - Scrolling
 
     private var isAtEnd: Bool {
@@ -249,7 +290,7 @@
       gtk_text_buffer_delete_mark(buffer, mark)
     }
 
-    // MARK: - Clicks
+    // MARK: - Clicks and keys
 
     private func connectSignals() {
       let widget = text.widgetPointer
@@ -269,6 +310,13 @@
           gtk_widget_set_cursor_from_name(widget, action(atX: x, y: y) == nil ? "text" : "pointer")
         }
         gtk_widget_add_controller(widget, motion)
+      }
+      NativeInput.observeKeys(of: text) { [weak self] key in
+        guard let self, key.name == .enter, key.isPlain, let action = self.actionAtCaret() else {
+          return false
+        }
+        self.perform(action)
+        return true
       }
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "value-changed") { [unowned self] in
         guard !isLoadingEarlier, gtk_adjustment_get_value(adjustment) <= 0,
@@ -290,6 +338,18 @@
       guard gtk_text_view_get_iter_at_location(view, &iter, bufferX, bufferY) != 0 else {
         return nil
       }
+      return action(at: iter)
+    }
+
+    /// The action of the span the caret is in, moved there with the arrows.
+    private func actionAtCaret() -> ConversationTextAction? {
+      var iter = GtkTextIter()
+      gtk_text_buffer_get_iter_at_mark(buffer, &iter, gtk_text_buffer_get_insert(buffer))
+      return action(at: iter)
+    }
+
+    private func action(at iter: GtkTextIter) -> ConversationTextAction? {
+      var iter = iter
       return ConversationTextLookup.action(
         at: Int(gtk_text_iter_get_offset(&iter)), in: blocks, lengths: lengths
       ) { $0.unicodeScalars.count }

@@ -49,6 +49,8 @@
           Button(DesktopThemeLabels.create.string) {
             model.toggle(systemIsDark: colorScheme == .dark)
           }
+          // Measured first: in equal shares, SwiftCrossUI cut the shorter of the two titles.
+          .layoutPriority(1)
           Button(DesktopThemeLabels.importTheme.string) { Task { await importTheme() } }
         }
         if value.open {
@@ -59,7 +61,9 @@
           .disabled(value.busy || value.canSave)
           TextField(
             DesktopThemeLabels.prompt.string,
-            text: Binding(get: { value.prompt }, set: { model.prompt = $0 }))
+            text: Binding(get: { value.prompt }, set: { model.prompt = $0 })
+          )
+          .spoken(DesktopThemeLabels.prompt.string)
           if value.ready && value.agents.isEmpty {
             Text(DesktopThemeLabels.noAgent.string)
             Button(DesktopThemeLabels.retry.string) { Task { await model.refreshOptions() } }
@@ -77,7 +81,9 @@
           if value.canSave {
             TextField(
               DesktopThemeLabels.name.string,
-              text: Binding(get: { value.name }, set: model.editName))
+              text: Binding(get: { value.name }, set: model.editName)
+            )
+            .spoken(DesktopThemeLabels.name.string)
             Button(DesktopThemeLabels.save.string) {
               Task {
                 if let appearance = await model.save(into: workspace.appearance) {
