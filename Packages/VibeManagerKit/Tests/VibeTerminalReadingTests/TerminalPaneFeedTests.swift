@@ -126,8 +126,26 @@ private struct Harness {
 
   var text: String { TerminalText.visibleScreen(of: feed.screen.terminal) }
 
-  func waitUntil(_ condition: @MainActor () async -> Bool) async {
-    while await !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+  /// Ends with the test: the suite's time limit cancels it, and a wait that went on would keep the
+  /// whole run from ending, without a word of which test it was.
+  func waitUntil(
+    _ condition: @MainActor () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
+  ) async {
+    while await !condition() {
+      do {
+        try await Task.sleep(for: .milliseconds(2))
+      } catch {
+        let written = await session.written.count
+        let sizes = await session.sizes.count
+        Issue.record(
+          """
+          Still waiting when the test was cancelled: \(feed.place), suspended \(feed.isSuspended), \
+          behind \(feed.isBehind), \(feed.fedBytes) bytes fed, \(written) writes, \(sizes) sizes, \
+          on screen “\(text)”
+          """, sourceLocation: sourceLocation)
+        return
+      }
+    }
   }
 
   func putAway() async {
