@@ -56,8 +56,11 @@ struct DesktopWebPanelTests {
         try #require(URL(string: "https://example.com/agent")),
         try #require(URL(string: "https://example.com/side")),
       ]
-      try #require(model.launcher?.openLink)(session, links[0], .click(alternate: false))
-      try #require(model.terminals?.openLink)(session, links[1], .click(alternate: false))
+      // Named first: the compiler stops on a call of what `#require` returns.
+      let openFromAgent = try #require(model.launcher?.openLink)
+      openFromAgent(session, links[0], .click(alternate: false))
+      let openFromSide = try #require(model.terminals?.openLink)
+      openFromSide(session, links[1], .click(alternate: false))
       let shown = panel.workspace.browser(for: session).tabs.map(\.url)
       #expect(Set(shown).isSuperset(of: links))
       #expect(computer.opened.isEmpty)
