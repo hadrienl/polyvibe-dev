@@ -49,7 +49,7 @@ try {
           $report.settingsAnswer -eq $(if ($step -eq 'kept') { 1 } else { -1 })
         if ($matched -and $step -eq 'archive') {
           $matched = $report.page -eq 'archiveRules' -and
-            (@($report.sections) -join ',') -eq 'head,rules,protections'
+            (@($report.sections) -join ',') -eq 'head,rules,protections,notice'
         }
       } catch { $matched = $false }
       if ($matched) { break }
