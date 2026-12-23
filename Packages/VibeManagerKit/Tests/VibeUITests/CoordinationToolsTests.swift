@@ -640,8 +640,22 @@ struct CoordinationToolsTests {
     #expect(model.displayedSessions.map(\.name) == ["V2", "Other", "Alone"])
     // Still listed: a child on screen keeps the selection when its coordinator folds.
     #expect(model.visibleSessions.map(\.name) == ["V2", "#351", "Other", "Alone"])
-    #expect(model.summary(of: .doing).count == 4)
+    // #351 is to do: neither counted with the sessions in progress, nor listed in To Do.
+    #expect(model.summary(of: .doing).count == 3)
     #expect(model.summary(of: .todo).count == 0)
+  }
+
+  @Test("A tab counts the children at its own status, and a search every child it finds")
+  func columnCountsOwnStatus() async {
+    let model = await makeModel([
+      child("#351", of: parent, rank: 1, status: .doing),
+      child("#350", of: parent, rank: 2, status: .done),
+    ])
+    // V2, #351, Other and Alone; #350 is listed under V2, not in the Done column.
+    #expect(model.summary(of: .doing).count == 4)
+    #expect(model.summary(of: .done).count == 0)
+    model.setSearchText("#350")
+    #expect(model.summary(of: .doing).count == 1)
   }
 
   @Test("A coordinator's done children wait behind a row that counts them, until it shows them")

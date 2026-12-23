@@ -1118,9 +1118,9 @@ public final class AppModel {
       .sorted { ($0.archivedAt ?? $0.updatedAt) > ($1.archivedAt ?? $1.updatedAt) }
   }
 
-  /// What a column's tab says: how many sessions clicking it will show, and whether one of them
-  /// waits for the user. The search and the facets count, so the number never promises a row
-  /// the column will not draw.
+  /// What a column's tab says: how many of the sessions it lists are at its status, and whether
+  /// one of those it lists waits for the user. The search and the facets count, so the number
+  /// never promises a row the column will not draw.
   public struct ColumnSummary: Equatable {
     public let count: Int
     public let needsAttention: Bool
@@ -1129,14 +1129,17 @@ public final class AppModel {
   public func summary(of column: SessionTaskStatus) -> ColumnSummary {
     let filter = filter
     let notes = filter.trimmedSearchText.isEmpty ? [:] : notes.searchIndex
-    // A child counts in its coordinator's column, where it is listed (#352).
+    // A child is listed in its coordinator's column (#352), and waits for the user there.
     let byID = SessionHierarchy.index(sessions)
     let listed = sessions.filter {
       SessionHierarchy.column(of: $0, in: byID) == column
         && filter.matchesNarrowing($0, notes: notes[$0.id])
     }
+    // It counts there only at the column's own status: the closed children of a long-lived
+    // coordinator would swell the number. A search shows them all, so it counts them all.
+    let isSearching = !filter.trimmedSearchText.isEmpty
     return ColumnSummary(
-      count: listed.count,
+      count: listed.count { isSearching || $0.taskStatus == column },
       needsAttention: listed.contains {
         statusPresentation(for: $0).needsAttention || isCallingUser($0.id)
       })
