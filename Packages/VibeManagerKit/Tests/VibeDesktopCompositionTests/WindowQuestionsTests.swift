@@ -131,8 +131,8 @@ struct WindowQuestionsTests {
     let stages = SessionStages(model: model)
     let line = sidebar.lines[0].id
     let id = try #require(line.sessionID)
-    let session = try #require(model.sessions.first { $0.id == id })
-    let before = session.appearance
+    let original = try #require(model.sessions.first { $0.id == id })
+    let before = original.appearance
     #expect(stages.sections.isEmpty)
 
     sidebar.perform(.changeIcon, on: [line])
