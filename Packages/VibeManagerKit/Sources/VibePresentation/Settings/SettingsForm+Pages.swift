@@ -34,6 +34,7 @@ public enum SettingsForm {
     case .privacy: privacy(model, scope: scope)
     case .requests: requests(model)
     case .webView: webView(model)
+    case .dictation: voice(model)
     default: []
     }
   }

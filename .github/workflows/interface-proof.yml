@@ -140,6 +140,11 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/creation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\creation"
+      # Dictation and reading aloud (#511): the model downloaded, a recording dictated in the
+      # microphone's place, an answer read. Its checks fail the job.
+      - name: Dictation and reading aloud
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/speech-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\speech"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -189,6 +194,8 @@ jobs:
           # The text in every language, read next to the executable (#483).
           python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources catalogs
           cp catalogs/*.json "$package/"
+          # whisper.cpp's licence (MIT) goes with it (#511).
+          cp Packages/VibeManagerKit/Sources/CWhisper/vendor/LICENSE "$package/whisper.cpp-LICENSE"
           # Its menu entry, its icon and what installs them for the user (#493): the icon drawn from
           # Design's at each size of the hicolor theme, the small drawing below 48 pixels.
           cp App/VibeManagerWindows/Linux/com.hadrienl.VibeManager.desktop \
@@ -277,6 +284,11 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() }}
         run: Scripts/ci/creation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/creation"
+      # Dictation (#511): the model downloaded, a recording dictated in the microphone's place. Its
+      # checks fail the job.
+      - name: Dictation
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/speech-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/speech"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

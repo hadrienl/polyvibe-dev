@@ -30,7 +30,8 @@
       case .tab: return model.insertSelectedCommand()
       case .up: return model.moveCommandSelection(by: -1)
       case .down: return model.moveCommandSelection(by: 1)
-      case .escape: return model.dismissCommandSuggestions()
+      case .escape:
+        return SpeechScreen.shared.presentation.escape() || model.dismissCommandSuggestions()
       }
     }
 

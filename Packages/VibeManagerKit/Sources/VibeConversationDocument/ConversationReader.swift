@@ -55,6 +55,9 @@ public final class ConversationReader {
     var toggleRevision: Int
     var appearance: ConversationAppearance
     var request: ConversationRequest?
+    /// The answer read aloud now, which offers to stop.
+    var reading: String?
+    var hasVoice: Bool
   }
 
   public init(pageSize: Int = ConversationReader.defaultPageSize) {
@@ -97,7 +100,15 @@ public final class ConversationReader {
       reveal(path)
     case .showEarlier: showEarlier()
     case .fold(let fold): self.fold(fold)
+    case .readAloud(let id): toggleReading(id)
     }
+  }
+
+  private func toggleReading(_ id: String) {
+    guard let model, let readAloud = model.readAloud else { return }
+    if readAloud.isReading(id) { return readAloud.stop() }
+    guard let answer = model.agentAnswers.first(where: { $0.id == id }) else { return }
+    readAloud.read(answer.text, id: id)
   }
 
   private func fold(_ fold: ConversationFold) {
@@ -179,13 +190,16 @@ public final class ConversationReader {
       firstShown = max(blocks.count - pageSize, 0)
     }
     // Read so that a fold, or a change of the settings that fold blocks, writes them again.
+    let readAloud = model.readAloud
     let context = Context(
-      toggleRevision: model.toggleRevision, appearance: model.appearance, request: model.request)
+      toggleRevision: model.toggleRevision, appearance: model.appearance, request: model.request,
+      reading: readAloud?.readingID, hasVoice: readAloud != nil)
     let builder = ConversationTextBuilder(
       isExpanded: { model.isExpanded($0) },
       isToggled: { model.isExpanded(id: $0, default: $1) },
       isSubagentExpanded: { model.isSubagentExpanded($0) },
-      markdown: { MarkdownCache.shared.blocks(for: $0) })
+      markdown: { MarkdownCache.shared.blocks(for: $0) },
+      isReading: readAloud.map { readAloud in { readAloud.isReading($0) } })
     var page: [ConversationTextBlock] = []
     if firstShown > 0 { page.append(ConversationTextBuilder.earlierMessages(count: firstShown)) }
     var kept: [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =

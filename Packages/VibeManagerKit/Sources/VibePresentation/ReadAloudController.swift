@@ -106,6 +106,13 @@ public final class ReadAloudController {
   }
 
   public func isLoading(_ id: String) -> Bool { phase == .loading(id: id) }
+  /// The answer read now, or about to be.
+  public var readingID: String? {
+    switch phase {
+    case .loading(let id), .reading(let id): id
+    case .idle, .downloading, .preparing: nil
+    }
+  }
 
   public var isReading: Bool {
     switch phase {

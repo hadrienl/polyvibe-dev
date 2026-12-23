@@ -420,7 +420,7 @@ let package = Package(
       dependencies: [
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
         "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
-        "VibeBrowser", "VibeLocalizationCompat",
+        "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech",
       ],
       // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
       exclude: ["Localizable.xcstrings"]),
@@ -433,6 +433,65 @@ let package = Package(
   ]
   package.products.append(
     .library(name: "VibeDesktopComposition", targets: ["VibeDesktopComposition"]))
+  // Dictation and reading aloud (#511): whisper.cpp, copied by Scripts/update-whisper.sh and run on
+  // the processor; the microphone and the speakers of each system; the Mac's ports over them.
+  package.cxxLanguageStandard = .cxx17
+  let whisperHeaders = [
+    "../CWhisper/vendor/include", "../CWhisper/vendor/src", "../CWhisper/vendor/ggml/include",
+    "../CWhisper/vendor/ggml/src", "../CWhisperCPU/vendor", "../CWhisperCPU/vendor/ggml-cpu",
+  ]
+  // Optimised in a debug build as well, where a second of speech would take minutes. Its warnings
+  // are its authors'.
+  var whisperFlags = [
+    "-O3", "-DNDEBUG", "-w", "-DGGML_USE_CPU", "-DGGML_USE_LLAMAFILE", "-DGGML_SCHED_MAX_COPIES=4",
+  ]
+  #if os(Windows)
+    whisperFlags += ["-D_CRT_SECURE_NO_WARNINGS", "-DNOMINMAX"]
+  #else
+    whisperFlags.append("-D_GNU_SOURCE")
+  #endif
+  // Its processor code alone is compiled for AVX2: on a processor without it none of it runs, and
+  // dictation is not offered (`polyvibe_whisper_is_supported`).
+  #if arch(x86_64)
+    let whisperProcessorFlags = whisperFlags + ["-mavx2", "-mfma", "-mf16c", "-mbmi2"]
+  #else
+    let whisperProcessorFlags = whisperFlags + ["-DGGML_CPU_GENERIC"]
+  #endif
+  package.targets += [
+    .target(
+      name: "CWhisperCPU", exclude: ["vendor/LICENSE"],
+      cSettings: whisperHeaders.map { .headerSearchPath($0) }
+        + [.unsafeFlags(whisperProcessorFlags)],
+      cxxSettings: whisperHeaders.map { .headerSearchPath($0) }
+        + [.unsafeFlags(whisperProcessorFlags)],
+      // The processor's name, read from the registry.
+      linkerSettings: [.linkedLibrary("advapi32", .when(platforms: [.windows]))]),
+    .target(
+      name: "CWhisper", dependencies: ["CWhisperCPU"],
+      exclude: ["vendor/LICENSE", "vendor/COMMIT"],
+      cSettings: whisperHeaders.map { .headerSearchPath($0) } + [.unsafeFlags(whisperFlags)],
+      cxxSettings: whisperHeaders.map { .headerSearchPath($0) }
+        + [.unsafeFlags(whisperFlags), .define("WHISPER_VERSION", to: "\"1.9.6\"")]),
+    .target(
+      name: "CDesktopAudio",
+      linkerSettings: [
+        .linkedLibrary("ole32", .when(platforms: [.windows])),
+        .linkedLibrary("advapi32", .when(platforms: [.windows])),
+        .linkedLibrary("winmm", .when(platforms: [.windows])),
+        .linkedLibrary("runtimeobject", .when(platforms: [.windows])),
+        .linkedLibrary("shcore", .when(platforms: [.windows])),
+      ]),
+    .target(
+      name: "VibeDesktopSpeech",
+      dependencies: [
+        "CWhisper", "CDesktopAudio", "VibeApplication",
+        .product(name: "Crypto", package: "swift-crypto"),
+      ]),
+    .testTarget(
+      name: "VibeDesktopSpeechTests",
+      dependencies: ["VibeDesktopSpeech", "VibeApplication", "VibePresentation"],
+      exclude: ["Fixtures"]),
+  ]
   // VibeTerminal (#501): the local session and its supervisor — a pseudo terminal on Linux as on
   // the Mac, a pseudo console on Windows — and the terminal host (#502), on a socket on Linux and a
   // named pipe on Windows. What only the Mac has stays out: Full Disk Access, and the inspection of

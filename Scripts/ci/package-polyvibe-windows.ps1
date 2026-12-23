@@ -31,6 +31,10 @@ try {
   Pop-Location
 }
 
+# whisper.cpp's licence (MIT) goes with it (#511).
+Copy-Item (Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Sources\CWhisper\vendor\LICENSE') `
+  (Join-Path $Output 'whisper.cpp-LICENSE')
+
 # The Swift runtime: the folder of swiftCore.dll on the PATH the toolchain set.
 $runtime = Split-Path (Get-Command swiftCore.dll).Source
 Write-Host "Swift runtime: $runtime"

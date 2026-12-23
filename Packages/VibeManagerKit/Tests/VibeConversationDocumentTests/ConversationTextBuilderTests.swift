@@ -69,6 +69,20 @@ struct ConversationTextBuilderTests {
     #expect(link?.style.color == .accent)
   }
 
+  @Test("An answer offers to be read where there is a voice, and to stop while it is")
+  func readAloud() {
+    let entry = ConversationEntry(id: "a", content: .agentText("Done."))
+    #expect(text(builder().block(.entry(entry)).paragraphs) == ["Done.", ""])
+    for isReading in [false, true] {
+      var builder = builder()
+      builder.isReading = { _ in isReading }
+      let paragraphs = builder.block(.entry(entry)).paragraphs
+      #expect(paragraphs.count == 3)
+      #expect(paragraphs[1].text.hasPrefix(isReading ? "■ " : "▶ "))
+      #expect(paragraphs[1].spans.first?.action == .readAloud("a"))
+    }
+  }
+
   @Test("A diff in a code block has its added and removed lines on their bands")
   func diffCode() {
     let block = builder().block(

@@ -171,6 +171,7 @@
         }
         creation.runProof(environment)
         TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
+        SpeechProof.run(on: environment.appModel)
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
         }
