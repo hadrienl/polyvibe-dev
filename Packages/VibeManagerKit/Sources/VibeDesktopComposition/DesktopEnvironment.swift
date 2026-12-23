@@ -186,8 +186,13 @@ public final class DesktopEnvironment {
     self.activityTracker = activityTracker
     let hookConsents = UserDefaultsAgentHookConsentStore(suiteName: data.defaultsSuite)
     let worktreeLocations = UserDefaultsWorktreeLocationPreferences(suiteName: data.defaultsSuite)
-    // The coordination tools (#505), through this executable's bridge. The web view's come with
-    // #507.
+    // The web view (#506): the Mac's tabs, over the engine the window makes for this system.
+    let web = makeWebEngine.map { make in
+      Self.webView(
+        dataFolder: dataFolder, defaultsSuite: data.defaultsSuite,
+        launchAddress: hooks.launchAddress, log: diagnostics.log, make: make)
+    }
+    // The web view's tools (#507) and the coordination's (#505), through this executable's bridge.
     let toolBridge = configuration.agentHelperExecutable
     // For the whole process: this executable already is its default, and another copy composed in it
     // must not take back the one a test gave.
@@ -195,8 +200,28 @@ public final class DesktopEnvironment {
       AgentActivityHookProgram.executablePath = toolBridge
     }
     let toolAddress = hostLocation.toolChannelAddress()
+    let webTools: @MainActor () -> AgentToolServer? = {
+      [preferences = web?.workspace.preferences] in
+      guard preferences?.givesAgentsWebView == true, let toolBridge, let toolAddress else {
+        return nil
+      }
+      return AgentToolServer(
+        name: BrowserToolCatalog.serverName, executablePath: toolBridge,
+        arguments: BrowserBridge.arguments(socketPath: toolAddress, server: .browser))
+    }
+    let commands =
+      web == nil
+      ? nil : toolBridge.flatMap { AgentCommands.install(at: hostLocation, executable: $0) }
     let provideTools = ProvideAgentTools(
-      agents: registry, setup: { nil },
+      agents: registry,
+      setup: {
+        guard let server = webTools(), let toolAddress else { return nil }
+        return ProvideAgentTools.Setup(
+          servers: [server], pathPrefix: commands?.path,
+          environment: [BrowserBridge.socketEnvironmentKey: toolAddress].merging(
+            commands?.environment ?? [:]
+          ) { $1 })
+      },
       coordination: {
         guard let toolBridge, let toolAddress else { return nil }
         return AgentToolServer(
@@ -318,12 +343,6 @@ public final class DesktopEnvironment {
       }
     }
     let requestPreferences = UserDefaultsRequestPreferences(suiteName: data.defaultsSuite)
-    // The web view (#506): the Mac's tabs, over the engine the window makes for this system.
-    let web = makeWebEngine.map { make in
-      Self.webView(
-        dataFolder: dataFolder, defaultsSuite: data.defaultsSuite,
-        launchAddress: hooks.launchAddress, make: make)
-    }
     if ExternalOpening.opener == nil {
       ExternalOpening.opener = HookOpener(openURL: hooks.openURL)
     }
@@ -395,7 +414,7 @@ public final class DesktopEnvironment {
         directory: dataFolder.appendingPathComponent("Asides", isDirectory: true),
         preferences: asidePreferences,
         prices: { await modelPrices.current() },
-        toolServers: { [] }),
+        toolServers: { webTools().map { [$0] } ?? [] }),
       asidePreferences: asidePreferences,
       beep: hooks.beep,
       platform: .desktop(hooks))
@@ -415,8 +434,13 @@ public final class DesktopEnvironment {
       preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
     if let toolAddress, toolBridge != nil {
       toolChannel = Self.toolChannel(
-        at: toolAddress, in: hostLocation, model: appModel, launcher: launcher,
-        processes: agentProcesses, diagnostics: diagnostics)
+        at: toolAddress, in: hostLocation, model: appModel, browser: web?.workspace,
+        launcher: launcher, processes: agentProcesses, diagnostics: diagnostics)
+    }
+    // An aside's process speaks for its session on the web view's channel while it answers (#677).
+    appModel.asides.processChanged = { [weak browser = web?.workspace] id, pid in
+      agentProcesses.recordAside(id, pid)
+      if pid == nil { browser?.cancelAsideRequests(of: id) }
     }
     // Without a web view, a link of an agent's terminal opens in the browser.
     if launcher.openLink == nil {
@@ -439,26 +463,40 @@ public final class DesktopEnvironment {
       hooks: hooks)
   }
 
-  /// Answers the coordination tools (#352, #505) for the processes of every session but a child, as
-  /// the Mac's composition does; they refuse until the user turns coordination on.
+  /// Answers the web view's tools (#507) for the processes of every session and of their asides, and
+  /// the coordination tools (#352, #505) for those of every session but a child, as the Mac's
+  /// composition does; the second refuse until the user turns coordination on.
   private static func toolChannel(
     at address: String, in location: TerminalHostLocation, model: AppModel,
-    launcher: SessionLauncher, processes: AgentProcessRegistry, diagnostics: Diagnostics
+    browser: BrowserWorkspace?, launcher: SessionLauncher, processes: AgentProcessRegistry,
+    diagnostics: Diagnostics
   ) -> BrowserChannelListener {
     let tools = CoordinationToolRunner(model: model)
-    let channel = BrowserChannelListener(
-      socketPath: address, prepare: { try location.prepare() },
-      servers: [
+    var servers = [
+      BrowserChannelListener.Server(
+        definition: .coordination, runner: tools,
+        sessions: { [weak launcher] in
+          guard let launcher else { return [] }
+          let admitted = tools.admittedSessions()
+          return await launcher.runningProcessIdentifiers().compactMap { id, pid in
+            admitted.contains(id) ? processes.process(id, pid) : nil
+          }
+        })
+    ]
+    if let browser {
+      servers.append(
         BrowserChannelListener.Server(
-          definition: .coordination, runner: tools,
+          definition: .browser, runner: browser,
           sessions: { [weak launcher] in
-            guard let launcher else { return [] }
-            let admitted = tools.admittedSessions()
+            // Agents not given the web view are not let in by another door either.
+            guard browser.preferences.givesAgentsWebView, let launcher else { return [] }
             return await launcher.runningProcessIdentifiers().compactMap { id, pid in
-              admitted.contains(id) ? processes.process(id, pid) : nil
-            }
-          })
-      ])
+              processes.process(id, pid)
+            } + processes.asides
+          }))
+    }
+    let channel = BrowserChannelListener(
+      socketPath: address, prepare: { try location.prepare() }, servers: servers)
     do {
       try channel.start()
     } catch {
@@ -469,16 +507,28 @@ public final class DesktopEnvironment {
 
   private static func webView(
     dataFolder: URL, defaultsSuite: String?,
-    launchAddress: @escaping @MainActor (URL) -> Void,
+    launchAddress: @escaping @MainActor (URL) -> Void, log: any DiagnosticLog,
     make: @escaping @MainActor (URL) throws -> any BrowserEngine
   ) -> (workspace: BrowserWorkspace, engine: DesktopBrowserEngine) {
     let store = FileBrowserStore(
       directory: dataFolder.appendingPathComponent("Browser", isDirectory: true))
     let profiles = dataFolder.appendingPathComponent("BrowserProfiles", isDirectory: true)
     let engine = DesktopBrowserEngine { try make(profiles) }
-    // The sites an agent may always act on come with its tools (#507): none is kept until then.
+    // The sites always allowed, in the system's vault for the user's secrets (#239, #488).
+    let service = "com.hadrienl.VibeManager.browser-grants"
+    let account = defaultsSuite ?? "standard"
+    #if os(Windows)
+      let vault = CredentialManagerBrowserGrantVault(service: service, account: account)
+    #elseif os(Linux)
+      let vault = DeferredBrowserGrantVault {
+        LibsecretBrowserGrantVault(service: service, account: account)
+      }
+    #else
+      let vault = InMemoryBrowserGrantVault()
+    #endif
     let workspace = BrowserWorkspace(
       stateStore: store, logStore: store,
+      permissions: VaultBrowserPermissionStore(vault: vault, log: log),
       preferences: DesktopBrowserPreferences(UserDefaultsBrowserSettings(suiteName: defaultsSuite)),
       engine: engine)
     // Opens outside: an application's address the user allowed in the question just answered.

@@ -1,15 +1,17 @@
-import AppKit
 import Foundation
 import VibeApplication
-import VibeDevices
 import VibeDomain
-import WebKit
 
+#if os(macOS)
+  import VibeDevices
+#endif
+
+// The tools of the web view (#69), over the engine's page: the same on the Mac, Windows and Linux
+// (#507).
 extension BrowserWorkspace: BrowserToolRunning {
   static let defaultReadLimit = 20_000
   static let maximumReadLimit = 100_000
   static let evaluateLimit = 20_000
-  static let screenshotSide: CGFloat = 1_568
 
   public func run(tool name: String, arguments: JSONValue, session id: SessionID) async
     -> BrowserToolResult
@@ -28,28 +30,32 @@ extension BrowserWorkspace: BrowserToolRunning {
         return result
       case "tab_open":
         return try await openTab(arguments, browser: browser, tool: tool)
-      case "devices_list":
-        let listing = await DeviceCatalog.listing()
-        let list = JSONValue.array(
-          listing.devices.map { ["id": .string($0.id), "name": .string($0.name)] }
-        ).jsonText
-        let pending =
-          listing.isDiscoveringSimulators
-          ? ["Simulator discovery is still running; call devices_list again for the updated list."]
-          : []
-        return .text(([list] + Self.phoneNotes(listing) + pending).joined(separator: "\n"))
-      case "device_open":
-        let id = arguments["device"]?.stringValue ?? ""
-        guard let device = await DeviceCatalog.device(id: id),
-          let url = DeviceCatalog.url(of: id)
-        else {
-          throw BrowserToolFailure("\(id) is not running: see devices_list, or boot it first.")
-        }
-        let tab = open(url, in: browser.sessionID, openedBy: .agent, activate: true)
-        tab.nameDevice(device.name)
-        noteAgentOpenedPage(in: browser.sessionID)
-        record(tool, in: browser, tab: tab, target: id, decision: .automatic)
-        return .text("\(device.name) is in tab \(tab.id), in front.")
+      #if os(macOS)
+        case "devices_list":
+          let listing = await DeviceCatalog.listing()
+          let list = JSONValue.array(
+            listing.devices.map { ["id": .string($0.id), "name": .string($0.name)] }
+          ).jsonText
+          let pending =
+            listing.isDiscoveringSimulators
+            ? [
+              "Simulator discovery is still running; call devices_list again for the updated list."
+            ]
+            : []
+          return .text(([list] + Self.phoneNotes(listing) + pending).joined(separator: "\n"))
+        case "device_open":
+          let id = arguments["device"]?.stringValue ?? ""
+          guard let device = await DeviceCatalog.device(id: id),
+            let url = DeviceCatalog.url(of: id)
+          else {
+            throw BrowserToolFailure("\(id) is not running: see devices_list, or boot it first.")
+          }
+          let tab = open(url, in: browser.sessionID, openedBy: .agent, activate: true)
+          tab.nameDevice(device.name)
+          noteAgentOpenedPage(in: browser.sessionID)
+          record(tool, in: browser, tab: tab, target: id, decision: .automatic)
+          return .text("\(device.name) is in tab \(tab.id), in front.")
+      #endif
       default:
         let tab = try target(arguments, in: browser)
         return try await run(tool, on: tab, arguments: arguments, browser: browser)
@@ -89,7 +95,7 @@ extension BrowserWorkspace: BrowserToolRunning {
       if Self.isRemote(url) { bringForward(tab, in: browser.sessionID) }
       willAct(on: tab)
       defer { didAct(on: tab) }
-      tab.ensureWebView()
+      tab.ensurePage()
       tab.load(url)
       await tab.waitUntilSettled(timeout: Self.loadTimeout)
       record(
@@ -104,7 +110,7 @@ extension BrowserWorkspace: BrowserToolRunning {
       if tab.isLoaded {
         tab.reload(ignoringCache: arguments["ignoreCache"]?.boolValue ?? false)
       } else {
-        tab.ensureWebView()
+        tab.ensurePage()
       }
       await tab.waitUntilSettled(timeout: Self.loadTimeout)
       record(
@@ -113,7 +119,7 @@ extension BrowserWorkspace: BrowserToolRunning {
       return status(of: tab, in: browser)
     case "tab_activate":
       browser.activate(tab.id, byUser: false)
-      if tab.deviceUDID == nil { tab.ensureWebView() }
+      if tab.deviceUDID == nil { tab.ensurePage() }
       record(tool, in: browser, tab: tab, target: tab.displayTitle, decision: .automatic)
       return .text("Tab \(tab.id) is in front.")
     case "tab_close":
@@ -124,35 +130,34 @@ extension BrowserWorkspace: BrowserToolRunning {
       record(tool, in: browser, tab: tab, target: tab.displayTitle, decision: .automatic)
       return .text("Tab \(tab.id) is closed.")
     case "page_read":
-      let webView = try await ready(tab)
-      let read = try await mayRead(tool, tab, webView: webView, browser: browser)
+      let page = try await ready(tab)
+      let read = try await mayRead(tool, tab, page: page, browser: browser)
       let limit = min(
         max(arguments["maxChars"]?.intValue ?? Self.defaultReadLimit, 1_000), Self.maximumReadLimit)
       let mode = arguments["mode"]?.stringValue == "text" ? "text" : "snapshot"
       // The page is asked for its origin in the same turn as the read: the web process may have
       // committed a navigation the application has not heard of yet.
-      let text = try await configuration.callAgent(
+      let text = try await page.callAgent(
         "if (expected !== null && (expected === 'file:' ? location.protocol !== 'file:' : location.origin !== expected)) { throw new Error('The page changed before it could be read: nothing was read.'); } return window.__vibeAgent.\(mode)(limit);",
-        arguments: ["limit": limit, "expected": Self.expectedInPage(read.origin) ?? NSNull()],
-        in: webView)
+        arguments: ["limit": limit, "expected": Self.expectedInPage(read.origin) ?? NSNull()])
       try stillOn(read, tab)
       record(tool, in: browser, tab: tab, target: mode, decision: read.decision)
       return .text((text as? String) ?? "")
     case "page_screenshot":
-      let webView = try await ready(tab)
-      let read = try await mayRead(tool, tab, webView: webView, browser: browser)
+      let page = try await ready(tab)
+      let read = try await mayRead(tool, tab, page: page, browser: browser)
       // What frames of other sites show is captured too: each site is asked like the page's.
-      try await mayCaptureFrames(of: tab, webView: webView, browser: browser, tool: tool)
+      try await mayCaptureFrames(of: tab, page: page, browser: browser, tool: tool)
       try stillOn(read, tab)
-      let png = try await Self.screenshot(of: webView)
+      let png = try await page.capture()
       try stillOn(read, tab)
       record(tool, in: browser, tab: tab, target: "", decision: read.decision)
       return BrowserToolResult(content: [.image(png, mimeType: "image/png")])
     case "page_console":
       // A page that failed to load still has a console worth reading: it says why.
-      let webView = tab.isLoaded ? tab.ensureWebView() : try await ready(tab)
+      let page = tab.isLoaded ? tab.ensurePage() : try await ready(tab)
       let read = try await mayRead(
-        tool, tab, webView: webView, browser: browser, evenWhileLoading: true)
+        tool, tab, page: page, browser: browser, evenWhileLoading: true)
       try stillOn(read, tab)
       let minimum =
         arguments["level"]?.stringValue.flatMap(BrowserConsoleEntry.Level.init) ?? .debug
@@ -179,7 +184,7 @@ extension BrowserWorkspace: BrowserToolRunning {
     _ tool: BrowserToolCatalog.Tool, on tab: BrowserTabModel, arguments: JSONValue,
     browser: SessionBrowser
   ) async throws -> BrowserToolResult {
-    let webView = try await ready(tab)
+    let page = try await ready(tab)
     // What may be done is decided on the document the page holds, never on where a navigation is
     // heading: until it commits, the page is still the previous site's, with its cookies.
     guard !tab.isLoading, let committed = tab.committedURL else {
@@ -191,8 +196,8 @@ extension BrowserWorkspace: BrowserToolRunning {
     var reported: String?
     if BrowserOrigin(url: committed) == nil {
       reported =
-        try await configuration.callAgent(
-          "return location.origin;", arguments: [:], in: webView) as? String
+        try await page.callAgent(
+          "return location.origin;", arguments: [:]) as? String
     }
     let policyURL = Self.policyURL(committed: committed, reportedOrigin: reported)
     let site = BrowserOrigin(url: policyURL)
@@ -209,8 +214,8 @@ extension BrowserWorkspace: BrowserToolRunning {
       guard !target.isEmpty else {
         throw BrowserToolFailure("Name the element with ref or selector.")
       }
-      let inspected = try await configuration.callAgent(
-        "return window.__vibeAgent.inspect(target);", arguments: ["target": target], in: webView)
+      let inspected = try await page.callAgent(
+        "return window.__vibeAgent.inspect(target);", arguments: ["target": target])
       let fields = inspected as? [String: Any]
       description = fields?["description"] as? String ?? "element"
       if tool.name == "page_fill" {
@@ -271,27 +276,27 @@ extension BrowserWorkspace: BrowserToolRunning {
       // Checked once more inside the page, in the same turn as the action: the web process may
       // have committed a navigation the application has not heard of yet.
       if let expected = site.flatMap(Self.scriptOrigin) {
-        _ = try await configuration.callAgent(
+        _ = try await page.callAgent(
           "if (location.origin !== expected) { throw new Error('The page changed before the action could run: nothing was done.'); } return true;",
-          arguments: ["expected": expected], in: webView)
+          arguments: ["expected": expected])
       }
       let result: BrowserToolResult
       switch tool.name {
       case "page_click":
-        let clicked = try await configuration.callAgent(
-          "return window.__vibeAgent.click(target);", arguments: ["target": target], in: webView)
+        let clicked = try await page.callAgent(
+          "return window.__vibeAgent.click(target);", arguments: ["target": target])
         try? await Task.sleep(for: .milliseconds(300))
         await tab.waitUntilSettled(timeout: .seconds(5))
         let moved =
           tab.url != before ? " The page went to \(shownAddress(of: tab, in: browser))." : ""
         result = .text("Clicked \((clicked as? String) ?? description).\(moved)")
       case "page_fill":
-        let filled = try await configuration.callAgent(
+        let filled = try await page.callAgent(
           "return window.__vibeAgent.fill(target, value, submit);",
           arguments: [
             "target": target, "value": arguments["value"]?.stringValue ?? "",
             "submit": arguments["submit"]?.boolValue ?? false,
-          ], in: webView)
+          ])
         let name = ((filled as? [String: Any])?["description"] as? String) ?? description
         if arguments["submit"]?.boolValue == true {
           await tab.waitUntilSettled(timeout: .seconds(5))
@@ -299,7 +304,7 @@ extension BrowserWorkspace: BrowserToolRunning {
         result = .text("Filled \(name).")
       default:
         let script = arguments["script"]?.stringValue ?? ""
-        let value = try await Self.evaluate(script, in: webView)
+        let value = try await Self.evaluate(script, in: page)
         let text = JSONValue(any: value).jsonText
         result = .text(
           text.count > Self.evaluateLimit
@@ -316,21 +321,23 @@ extension BrowserWorkspace: BrowserToolRunning {
     }
   }
 
-  /// For devices_list: why a phone the user may expect is not in the list (#526).
-  static func phoneNotes(_ listing: DeviceCatalog.Listing) -> [String] {
-    guard listing.hasADB else {
-      return [
-        "Android phones need adb: install Android Studio, or brew install --cask android-platform-tools."
-      ]
-    }
-    return listing.unavailablePhones.map { phone in
-      switch phone.problem {
-      case .unauthorized:
-        "\(phone.serial) is unauthorized: the user must accept USB debugging on the phone."
-      case .offline: "\(phone.serial) is offline: the user must plug its cable in again."
+  #if os(macOS)
+    /// For devices_list: why a phone the user may expect is not in the list (#526).
+    static func phoneNotes(_ listing: DeviceCatalog.Listing) -> [String] {
+      guard listing.hasADB else {
+        return [
+          "Android phones need adb: install Android Studio, or brew install --cask android-platform-tools."
+        ]
+      }
+      return listing.unavailablePhones.map { phone in
+        switch phone.problem {
+        case .unauthorized:
+          "\(phone.serial) is unauthorized: the user must accept USB debugging on the phone."
+        case .offline: "\(phone.serial) is offline: the user must plug its cable in again."
+        }
       }
     }
-  }
+  #endif
 
   /// The address an action is decided on: the document's own, or — for a page without an origin
   /// of its own, as a blank page a site opened — the web origin the page says it has.
@@ -355,18 +362,12 @@ extension BrowserWorkspace: BrowserToolRunning {
   /// An expression is evaluated as it is; what does not parse as one — a body with `return` or
   /// `await` — runs as an async function. A syntax error is raised before anything runs, so the
   /// script never runs twice.
-  static func evaluate(_ script: String, in webView: WKWebView) async throws -> Any? {
+  static func evaluate(_ script: String, in page: any BrowserPage) async throws -> Any? {
     do {
-      return try await webView.evaluateJavaScript(script, in: nil, contentWorld: .page)
-    } catch let error as NSError where isSyntaxError(error) {
-      return try await webView.callAsyncJavaScript(
-        script, arguments: [:], in: nil, contentWorld: .page)
+      return try await page.evaluate(script, in: .page)
+    } catch let failure as BrowserScriptFailure where failure.isSyntaxError {
+      return try await page.call(script, arguments: [:], in: .page)
     }
-  }
-
-  private static func isSyntaxError(_ error: NSError) -> Bool {
-    let message = error.userInfo["WKJavaScriptExceptionMessage"] as? String ?? ""
-    return message.hasPrefix("SyntaxError")
   }
 
   // MARK: - Opening
@@ -382,7 +383,7 @@ extension BrowserWorkspace: BrowserToolRunning {
       url, in: browser.sessionID, openedBy: .agent, activate: asked || Self.isRemote(url))
     tab.driver = BrowserCaller.current
     if BrowserCaller.current == .aside { browser.gatherInAsideGroup(tab.id, name: asideGroupName) }
-    tab.ensureWebView()
+    tab.ensurePage()
     noteAgentOpenedPage(in: browser.sessionID)
     willAct(on: tab)
     defer { didAct(on: tab) }
@@ -400,6 +401,9 @@ extension BrowserWorkspace: BrowserToolRunning {
     guard var text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
       throw BrowserToolFailure("Give an address with url.")
     }
+    #if os(Windows)
+      if let file = try windowsFile(text) { return file }
+    #endif
     if text.hasPrefix("/") { text = "file://" + text }
     // `mailto:x` has a scheme; `localhost:5173` has a port.
     let hasScheme =
@@ -416,6 +420,23 @@ extension BrowserWorkspace: BrowserToolRunning {
         "Only http, https and file addresses open in the web view; \(url.scheme ?? "") is not one.")
     }
   }
+
+  #if os(Windows)
+    /// `C:\site\index.html` as a file's address. A file of another computer, `\\server\share`,
+    /// is refused: opening it would sign in there as the user.
+    private static func windowsFile(_ text: String) throws -> URL? {
+      let elsewhere = BrowserToolFailure("Only the files of this computer open in the web view.")
+      if text.hasPrefix(#"\\"#) || text.hasPrefix("//") { throw elsewhere }
+      if text.range(of: #"^[A-Za-z]:[\\/]"#, options: .regularExpression) != nil {
+        return URL(fileURLWithPath: text)
+      }
+      guard text.lowercased().hasPrefix("file:") else { return nil }
+      guard let url = URL(string: text), ["", "localhost"].contains(url.host ?? ""),
+        !url.path.hasPrefix("//")
+      else { throw elsewhere }
+      return nil
+    }
+  #endif
 
   // MARK: - Reporting
 
@@ -485,7 +506,7 @@ extension BrowserWorkspace: BrowserToolRunning {
     if broughtForward {
       fields["inFront"] = true
       fields["note"] = .string(
-        "Brought to the front: a page away from this Mac never loads in the background."
+        "Brought to the front: a page away from \(BrowserToolCatalog.thisComputer) never loads in the background."
           + (shown.isReadable || tab.deviceUDID != nil
             ? "" : " The title is withheld: page_read asks the user first."))
     }
@@ -516,7 +537,7 @@ extension BrowserWorkspace: BrowserToolRunning {
   /// session. Decided on the document the page holds, never on where a navigation is heading.
   /// - Parameter evenWhileLoading: a console is read while the page loads, on this Mac only.
   func mayRead(
-    _ tool: BrowserToolCatalog.Tool, _ tab: BrowserTabModel, webView: WKWebView,
+    _ tool: BrowserToolCatalog.Tool, _ tab: BrowserTabModel, page: any BrowserPage,
     browser: SessionBrowser, evenWhileLoading: Bool = false
   ) async throws -> AllowedRead {
     let loadingHere =
@@ -531,8 +552,8 @@ extension BrowserWorkspace: BrowserToolRunning {
     var reported: String?
     if BrowserOrigin(url: committed) == nil {
       reported =
-        try await configuration.callAgent(
-          "return location.origin;", arguments: [:], in: webView) as? String
+        try await page.callAgent(
+          "return location.origin;", arguments: [:]) as? String
     }
     let policyURL = Self.policyURL(committed: committed, reportedOrigin: reported)
     let site = BrowserOrigin(url: policyURL)
@@ -594,13 +615,13 @@ extension BrowserWorkspace: BrowserToolRunning {
   /// The sites of the page's frames that may not be read yet: a capture shows what they hold, so
   /// each is asked like the page's own (#239). Frames within those frames are not seen from here.
   private func mayCaptureFrames(
-    of tab: BrowserTabModel, webView: WKWebView, browser: SessionBrowser,
+    of tab: BrowserTabModel, page: any BrowserPage, browser: SessionBrowser,
     tool: BrowserToolCatalog.Tool
   ) async throws {
     let sources =
-      try await configuration.callAgent(
+      try await page.callAgent(
         "return Array.from(document.querySelectorAll('iframe, frame, embed, object')).map(e => e.src || e.data || '').filter(Boolean);",
-        arguments: [:], in: webView) as? [String] ?? []
+        arguments: [:]) as? [String] ?? []
     var asked: Set<String> = []
     for source in sources {
       guard let url = URL(string: source), let origin = BrowserOrigin(url: url), !origin.isLocal,
@@ -669,56 +690,26 @@ extension BrowserWorkspace: BrowserToolRunning {
   }
 
   /// The page, loaded and settled, ready to be read or acted on.
-  private func ready(_ tab: BrowserTabModel) async throws -> WKWebView {
-    let webView = tab.ensureWebView()
+  private func ready(_ tab: BrowserTabModel) async throws -> any BrowserPage {
+    let page = tab.ensurePage()
     await tab.waitUntilSettled(timeout: Self.loadTimeout)
     if let failure = tab.failure { throw BrowserToolFailure(failure.agentDescription) }
     if tab.hasCrashed { throw BrowserToolFailure("The page crashed; call tab_reload.") }
-    return webView
+    return page
   }
 
   static func describe(_ error: any Error) -> String {
     if let failure = error as? BrowserToolFailure { return failure.message }
-    let error = error as NSError
-    // WebKit's own message for a script that threw carries what the script said.
-    if let message = error.userInfo["WKJavaScriptExceptionMessage"] as? String {
-      return message.replacingOccurrences(of: "Error: ", with: "")
+    if let failure = error as? BrowserScriptFailure {
+      return failure.message.replacingOccurrences(of: "Error: ", with: "")
     }
     return error.localizedDescription
   }
+}
 
-  // MARK: - Screenshot
-
-  static func screenshot(of webView: WKWebView) async throws -> Data {
-    let configuration = WKSnapshotConfiguration()
-    let bounds = webView.bounds
-    let longest = max(bounds.width, bounds.height)
-    if longest > screenshotSide {
-      configuration.snapshotWidth = NSNumber(value: Double(bounds.width * screenshotSide / longest))
-    }
-    let image = try await webView.takeSnapshot(configuration: configuration)
-    guard let png = png(of: image, maximumSide: screenshotSide) else {
-      throw BrowserToolFailure("The page could not be captured.")
-    }
-    return png
-  }
-
-  static func png(of image: NSImage, maximumSide: CGFloat) -> Data? {
-    let size = image.size
-    guard size.width > 0, size.height > 0 else { return nil }
-    let scale = min(1, maximumSide / max(size.width, size.height))
-    let width = Int((size.width * scale).rounded())
-    let height = Int((size.height * scale).rounded())
-    guard
-      let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-        bytesPerRow: 0, bitsPerPixel: 0)
-    else { return nil }
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-    image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
-    NSGraphicsContext.restoreGraphicsState()
-    return bitmap.representation(using: .png, properties: [:])
+extension BrowserPage {
+  /// Runs one of the agent's helpers in its own world.
+  fileprivate func callAgent(_ body: String, arguments: [String: Any]) async throws -> Any? {
+    try await call(body, arguments: arguments, in: .agent)
   }
 }

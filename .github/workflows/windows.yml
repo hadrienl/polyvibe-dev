@@ -141,7 +141,7 @@ jobs:
           python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources $binPath
       - name: Test
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibePresentationTests|VibeDesktopCompositionTests|VibeBrowserEngineTests|VibeMarkdownTests|VibeConversationDocumentTests'
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibePresentationTests|VibeDesktopCompositionTests|VibeBrowserEngineTests|VibeBrowserTests|VibeMarkdownTests|VibeConversationDocumentTests'
 
   # VibeDesktopSpeech's tests (#511): a model's download, the microphone, Windows' voices. Then
   # Whisper for real, on recordings in French and in English, offline once its model is downloaded.

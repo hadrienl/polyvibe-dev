@@ -20,6 +20,7 @@
     var isChoiceShown = false
     let editing = WebPanelEditing()
     private var page: ModelWatch<PageOnScreen>?
+    private var question: ModelWatch<UUID?>?
     private var focusRequest = 0
     private var addressWatch: ModelWatch<AddressShown>?
     private var addressRequest = 0
@@ -71,6 +72,7 @@
     func start() {
       guard page == nil else { return }
       let model = desktop.model
+      announceQuestions()
       focusRequest = model.webViewFocusRequest
       page = ModelWatch({ [desktop] in
         PageOnScreen(
@@ -84,6 +86,14 @@
           self.focusRequest = shown.focusRequest
           self.holder.focus(page)
         }
+      }
+    }
+
+    /// Says to a screen reader that something is asked, as the Mac does (#507).
+    private func announceQuestions() {
+      question = ModelWatch({ [desktop] in desktop.content.question?.id }) { [desktop] id in
+        guard id != nil, let asked = desktop.content.question else { return }
+        Announcer.announce(asked.announcement)
       }
     }
 
@@ -171,6 +181,10 @@
               WebQuestionBar(panel: panel, question: question)
               Divider()
             }
+            if let trace = content.value.trace {
+              WebTraceView(panel: panel, trace: trace).frame(height: 220)
+              Divider()
+            }
             if let current = editing.current {
               editingBar(current)
               Divider()
@@ -219,7 +233,7 @@
     var body: some View {
       HStack(spacing: 4) {
         button(
-          (content.hasUnseenTabs ? "☰• " : "☰ ") + String(content.tabCount),
+          tabsSign + String(content.tabCount),
           content.showsTabs ? .hideTabs : .showTabs, .toggleTabs)
         button("←", .back, .back, isEnabled: content.canGoBack)
         button("→", .forward, .forward, isEnabled: content.canGoForward)
@@ -231,6 +245,7 @@
         switch content.badge {
         case .local:
           Text(DesktopWebPanel.label(.local)).font(.caption).foregroundColor(.gray)
+            .help(DesktopWebPanel.label(.localDetail))
         case .secure:
           Text("🔒").font(.caption).help(DesktopWebPanel.label(.secure))
         case nil:
@@ -238,9 +253,20 @@
         }
         WebAddressView(panel: panel)
         button("+", .newTab, .newTab)
+        Button(content.unseenActions > 0 ? "✦ \(min(content.unseenActions, 99))" : "✦") {
+          panel.desktop.perform(.toggleTrace)
+        }
+        .fixedSize()
+        .help(DesktopWebPanel.traceLabel(unseen: content.unseenActions))
         WebMenu.make("⋯", content.more, panel: panel)
       }
       .padding(6)
+    }
+
+    /// An agent acting in a tab behind is seen without opening the list.
+    private var tabsSign: String {
+      if content.isAgentActingBehind { return "☰✦ " }
+      return content.hasUnseenTabs ? "☰• " : "☰ "
     }
 
     /// A button drawn as a sign: what it does is its tooltip, which screen readers read.
@@ -256,7 +282,7 @@
     }
   }
 
-  /// What a page asks: over the page, until it is answered or two minutes pass.
+  /// What an agent or a page asks: over the page, until it is answered or two minutes pass.
   private struct WebQuestionBar: View {
     let panel: WebPanel
     let question: WebPanelContent.Question
@@ -264,13 +290,71 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 8) {
         Text(question.text).font(.headline)
+        Text(question.detail).font(.caption).foregroundColor(.gray)
         HStack(spacing: 8) {
-          Button(question.deny) { panel.desktop.answer(question.id, allowing: false) }
-          Button(question.allow) { panel.desktop.answer(question.id, allowing: true) }
+          Button(question.deny) { panel.desktop.answer(question.id, with: .deny) }
+          if let always = question.always {
+            Button(always) { panel.desktop.answer(question.id, with: .alwaysAllow) }
+          }
+          Button(question.allow) { panel.desktop.answer(question.id, with: .allowOnce) }
           Spacer()
         }
       }
       .padding(10)
+    }
+  }
+
+  /// What agents did in this web view, the latest first, over the page (#507).
+  private struct WebTraceView: View {
+    let panel: WebPanel
+    let trace: WebPanelContent.Trace
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+          Text(DesktopWebPanel.label(.agentActions)).font(.headline)
+          Spacer()
+          Button(DesktopWebPanel.label(.clear)) { panel.desktop.perform(.clearTrace) }
+            .disabled(trace.lines.isEmpty)
+        }
+        ScrollView {
+          VStack(alignment: .leading, spacing: 4) {
+            ForEach(trace.sites) { site in
+              HStack(spacing: 8) {
+                Text(site.id)
+                Text(site.status).foregroundColor(.gray)
+                Button(DesktopWebPanel.label(.remove)) {
+                  panel.desktop.perform(.forgetReading(site.id))
+                }
+                .help(site.removeLabel)
+                Spacer()
+              }
+            }
+            if trace.lines.isEmpty {
+              Text(DesktopWebPanel.label(.noAction)).foregroundColor(.gray)
+            }
+            ForEach(trace.lines) { line in
+              HStack(alignment: .top, spacing: 8) {
+                Text("\(line.time)  \(line.tool)").font(.system(size: 12, design: .monospaced))
+                Text(line.decision).foregroundColor(Self.color(line.tone))
+                Text(line.target)
+                Spacer()
+              }
+            }
+          }
+        }
+        Text(DesktopWebPanel.label(.traceKept)).font(.caption).foregroundColor(.gray)
+      }
+      .padding(10)
+    }
+
+    private static func color(_ tone: WebPanelContent.Trace.Line.Tone) -> Color {
+      switch tone {
+      case .good: .green
+      case .failed: .orange
+      case .allowed: .blue
+      case .refused: .red
+      }
     }
   }
 
@@ -287,8 +371,10 @@
               Text(row.title).font(.caption).foregroundColor(.gray)
             case .group(let isCollapsed):
               line(row, title: (isCollapsed ? "▸ " : "▾ ") + row.title)
-            case .tab(let isActive, let isUnseen):
-              line(row, title: Self.mark(isActive: isActive, isUnseen: isUnseen) + row.title)
+            case .tab(let isActive, let isUnseen, let agent):
+              line(
+                row,
+                title: Self.mark(isActive: isActive, isUnseen: isUnseen, agent: agent) + row.title)
             }
           }
           Button("+ " + DesktopWebPanel.label(.newTab)) { panel.desktop.perform(.newTab) }
@@ -297,9 +383,16 @@
       }
     }
 
-    private static func mark(isActive: Bool, isUnseen: Bool) -> String {
-      if isActive { return "● " }
-      return isUnseen ? "• " : ""
+    private static func mark(
+      isActive: Bool, isUnseen: Bool, agent: WebPanelContent.Row.Agent
+    ) -> String {
+      var place = isUnseen ? "• " : ""
+      if isActive { place = "● " }
+      switch agent {
+      case .none: return place
+      case .opened: return place + "✧ "
+      case .acting: return place + "✦ "
+      }
     }
 
     private func line(_ row: WebPanelContent.Row, title: String) -> some View {
@@ -307,7 +400,7 @@
         Button(Self.shortened(title)) {
           if let action = row.action { panel.desktop.perform(action) }
         }
-        .help(row.title)
+        .help(row.description.isEmpty ? row.title : row.description)
         Spacer()
         WebMenu.make("⋯", row.menu, panel: panel)
       }

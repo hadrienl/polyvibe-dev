@@ -27,7 +27,7 @@ public enum BrowserLoadFailure: Hashable, Sendable {
       return "Nothing is listening on \(origin) yet (connection refused): start the server, then "
         + "call tab_reload."
     case .offline(let host):
-      return "\(host) cannot be reached: the Mac is offline."
+      return "\(host) cannot be reached: the \(BrowserToolCatalog.computer) is offline."
     case .unreachable(let host, let reason):
       return "\(host) cannot be reached: \(reason)"
     case .insecure(let host, _):

@@ -1767,8 +1767,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   give its hooks yet: an error is not shown, an address not opened, a beep not played, and the
   application counts as always active — each comes with the view that needs it, the menus first
   (#493: opening an address). The web view is composed since #506 (see Web view). Not composed yet,
-  each with its own ticket: the agents' web tools (#507) and with them the coordination
-  tools, the extra accounts and the endpoints
+  each with its own ticket: the extra accounts and the endpoints
   (`AgentAccountCatalog`, the account fallback and the gateway's adapter live in the Mac's
   composition), the automatic archive's
   reports, the resume after a quota and the onboarding
@@ -2172,8 +2171,8 @@ The window offers General, Conversation, Voice (#511), Badges, each composed age
 Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
 absent. Notifications shows the floating panel and the palette only (#497); the system's
 notifications, avatars and alert sounds await their platform views (#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
-The web view's page (#506) has where links open and the clearing of browsing data; the agents'
-permissions come with their tools (#507). Other pages disappear when their model is absent: additional accounts and
+The web view's page (#506) has where links open and the clearing of browsing data, and since #507
+what agents are given and the sites always allowed. Other pages disappear when their model is absent: additional accounts and
 endpoints (#493), companion (#512), ticket page reading and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Font selection,
@@ -2254,9 +2253,6 @@ clears them all.
   the 900 points are counted beside it. The window first opens 1,300 points wide rather than the
   Mac's 1,180, less on a smaller screen, so that both fit; a size already kept is not changed.
 
-**Not here.** What agents do with the web view (its tools, the sites always allowed, the trace of
-their actions, the coordination page) is #507.
-
 **Checked in CI.** `VibeBrowserEngineTests` run the tabs over an engine made up for them on the
 three systems. The interface proof launches Polyvibe on both systems against pages served locally
 (`Scripts/ci/web-linux.sh`, `web-windows.ps1`): several tabs, back and forward, a sign-in window
@@ -2265,6 +2261,42 @@ made-up devices, cookies kept over a restart and absent from another project, th
 then wide (the page whole, the choice shown, side by side again), and what is said without the
 component. A real microphone and camera, a real provider's sign-in page, a real
 installation of the missing component, and GPU drawing on Linux need a real machine.
+
+## Agents' tools of the web view (#507)
+
+`vibe-browser` runs over the port of the pages (`BrowserPage`, #506): one `BrowserWorkspace+Tools`
+for the three systems, with the Mac's policy, questions, limits and answers. What differs is under it.
+
+- **The channel** is the one of #505: a Unix socket, `SO_PEERCRED` read on Linux, or a named pipe
+  open to its user alone on Windows. A process of another user is refused before its ancestry is
+  looked at. The session's aside is admitted too, as its own caller.
+- **The tools** are the Mac's without `devices_list` and `device_open`: the simulators and the
+  phones stay the Mac's. The scripts run in the agents' own world; what each engine says of a script
+  that fails is brought to one form (`BrowserScriptFailure`), and a picture is brought under the size
+  the Mac gives (`BrowserPicture`).
+- **A page in no window** is laid out at 1280×800, so that an agent reads and captures the page of a
+  session that is not on screen.
+- **Addresses on Windows:** `C:\site\index.html` is a file's address. A file of another computer
+  (`\\server\share`) is refused: opening it would sign in there as the user.
+- **The sites always allowed** are kept in the Credential Manager and in the Secret Service, one
+  entry for the application's data. Neither has the Mac's access list: another program of the same
+  user could write there, as it could already act as the user. Without a Secret Service they last as
+  long as the application.
+- **What the user sees:** the question with its three answers, said to a screen reader; the tabs an
+  agent opened and the one it acts in; the trace of its actions behind a button of the address bar.
+  The question and the trace are bands over the page rather than popovers: on Windows a page is drawn
+  over whatever the window puts on it. The question says that it expires after two minutes, where the
+  Mac counts down.
+- **`vibe` in an agent's shell** opens a page, as on the Mac: a script on Linux, `vibe.cmd` and a
+  script for Git's shell on Windows. On Linux `xdg-open` and `BROWSER` lead a web address to the web
+  view, as `open` does on the Mac. On Windows `start` is a word of `cmd.exe` itself and cannot be
+  replaced: what it opens goes to the default browser.
+- **Proof:** `VibeBrowserTests` run on the three systems, without those tied to WebKit; the channel's
+  tests refuse another user. The interface proof has a stand-in for Claude Code
+  (`Scripts/ci/web-agent.py`), started by Polyvibe in a session, call every tool through the bridge on
+  WebView2 and WebKitGTK: with another session on screen, then on its own, where a site away from
+  this computer is asked, refused and always allowed. No signed-in agent runs in the CI: that is for a
+  real machine (#518).
 
 ## Inspector (#498)
 
@@ -2491,8 +2523,7 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
 - **The tools:** an agent starts the application's executable as its bridge (`--browser-bridge`),
   which reaches the application by a Unix socket, or on Windows by a named pipe of the user's own
   (`ToolChannelConnection`, `ToolChannelListener`, which the Mac uses too). A bridge is admitted by
-  its ancestry, as on the Mac. `vibe-sessions` is served; `vibe-browser` comes with the web view's
-  tools (#507).
+  its ancestry, as on the Mac. `vibe-sessions` and `vibe-browser` (#507) are served.
 - **Codex's consent** is a stage of the main area (#497). Codex starts once it is answered; closing
   the application answers "undecided".
 - **Proof:** `DesktopAgentsTests` composes the application for real, on Windows and Linux, with

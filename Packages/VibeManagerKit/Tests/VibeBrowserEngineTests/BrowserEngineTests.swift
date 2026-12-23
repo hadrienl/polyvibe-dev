@@ -297,3 +297,57 @@ struct BrowserEngineTests {
     #expect(!press.allows(.command, at: now))
   }
 }
+
+@Suite("What the engines of Windows and Linux say, in the Mac's words (#507)")
+struct BrowserEngineSupportTests {
+  @Test("A script that throws says its own words, without Chromium's stack")
+  func devTools() {
+    let thrown: [String: Any] = [
+      "text": "Uncaught",
+      "exception": ["description": "Error: e12 is stale.\n    at Object.click (<anonymous>:3:9)"],
+    ]
+    #expect(BrowserScriptFailure(devTools: thrown).message == "Error: e12 is stale.")
+    #expect(
+      BrowserScriptFailure(devTools: ["text": "Uncaught", "exception": ["value": "no"]]).message
+        == "no")
+    let syntax = BrowserScriptFailure(devTools: [
+      "exception": ["description": "SyntaxError: Illegal return statement"]
+    ])
+    #expect(syntax.isSyntaxError)
+    #expect(!BrowserScriptFailure(devTools: thrown).isSyntaxError)
+  }
+
+  @Test("WebKitGTK's place before the words is left out, an address in them is not")
+  func webKitGTK() {
+    #expect(
+      BrowserScriptFailure(webKitGTK: "http://127.0.0.1:8506/one:3:12: Error: stale").message
+        == "Error: stale")
+    #expect(
+      BrowserScriptFailure(webKitGTK: "SyntaxError: Unexpected token ';'").isSyntaxError)
+    #expect(
+      BrowserScriptFailure(webKitGTK: "Error: see http://a.example:80/").message
+        == "Error: see http://a.example:80/")
+  }
+
+  @Test("A picture's size is read from its first chunk")
+  func picture() {
+    let head: [UInt8] = [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+      0, 0, 5, 0, 0, 0, 3, 32,
+    ]
+    let size = BrowserPicture.size(ofPNG: Data(head))
+    #expect(size?.width == 1_280)
+    #expect(size?.height == 800)
+    #expect(BrowserPicture.size(ofPNG: Data("not a picture at all, really".utf8)) == nil)
+  }
+
+  #if !canImport(Darwin)
+    @Test("What a script gives keeps its numbers and its booleans apart")
+    func values() throws {
+      let value = try BrowserScriptFailure.value(ofJSON: #"[1, 0, true, null, "a", {"n": 2.5}]"#)
+      let json = JSONValue(any: value)
+      #expect(json == [1, 0, true, .null, "a", ["n": 2.5]])
+      #expect(JSONValue(any: nil) == .null)
+    }
+  #endif
+}

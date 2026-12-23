@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Testing
 import VibeApplication
@@ -18,7 +17,7 @@ struct BrowserTabGroupingTests {
 
   @Test("Links opened from a page join its group, in the order they were clicked")
   func linksFromAPage() throws {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let pr = workspace.open(page("pr"), in: session, openedBy: .user)
     let other = workspace.open(page("other"), in: session, openedBy: .user, activate: false)
@@ -37,7 +36,7 @@ struct BrowserTabGroupingTests {
 
   @Test("A terminal's link, a typed address and an agent's page stay in no group")
   func looseOpenings() {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let first = workspace.open(page("a"), in: session, openedBy: .user)
     workspace.openLink(page("terminal"), in: session)
@@ -50,7 +49,7 @@ struct BrowserTabGroupingTests {
 
   @Test("Dropping on a loose tab groups the pair at the target's position")
   func groupByDroppingOnLooseTab() throws {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let source = workspace.open(page("source"), in: session, openedBy: .user)
     let firstLoose = workspace.open(page("first"), in: session, openedBy: .user)
@@ -63,9 +62,10 @@ struct BrowserTabGroupingTests {
 
     let group = try #require(browser.group(of: target.id))
     #expect(browser.members(of: group.id).map(\.id) == [target.id, source.id])
-    #expect(browser.sidebarItems.map(\.id) == [
-      .tab(firstLoose.id), .group(group.id), .tab(lastLoose.id),
-    ])
+    #expect(
+      browser.sidebarItems.map(\.id) == [
+        .tab(firstLoose.id), .group(group.id), .tab(lastLoose.id),
+      ])
     #expect(!source.isPinned)
 
     browser.groupTab(lastLoose.id, with: target.id)
@@ -74,7 +74,7 @@ struct BrowserTabGroupingTests {
 
   @Test("The ticket's links gather in its group, first after the pinned tabs")
   func ticketLinks() async throws {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let repository = RepositoryWebAddress(forge: .github, host: "github.com", path: "o/r")
     workspace.updateTicket(stored: nil, branch: "feat/12-x", repository: repository, for: session)
@@ -94,7 +94,7 @@ struct BrowserTabGroupingTests {
 
   @Test("⌃⇥ goes through a collapsed group, and opens it on the tab it turns to")
   func neighboursThroughCollapsedGroups() throws {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let a = workspace.open(page("a"), in: session, openedBy: .user)
     let child = workspace.open(page("b"), in: session, openedBy: .user, activate: false, from: a.id)
@@ -109,7 +109,7 @@ struct BrowserTabGroupingTests {
 
   @Test("An agent turning to a tab of a folded group leaves it folded")
   func agentLeavesFolding() async throws {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let a = workspace.open(page("a"), in: session, openedBy: .user)
     let child = workspace.open(page("b"), in: session, openedBy: .user, activate: false, from: a.id)
@@ -125,7 +125,7 @@ struct BrowserTabGroupingTests {
 
   @Test("Closing a group closes each of its tabs, and the group goes with them")
   func closeGroup() throws {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let a = workspace.open(page("a"), in: session, openedBy: .user)
     workspace.open(page("b"), in: session, openedBy: .user, activate: false, from: a.id)
@@ -163,7 +163,7 @@ struct BrowserTabGroupingTests {
 
   @Test("tabs_list tells the agent the group the user keeps a tab in")
   func listedGroup() async throws {
-    _ = NSApplication.shared
+    prepareEngine()
     let workspace = BrowserWorkspace()
     let a = workspace.open(URL(string: "about:blank#a")!, in: session, openedBy: .user)
     workspace.open(
@@ -181,9 +181,10 @@ struct BrowserTabGroupingTests {
     }
     let tabs = try #require(
       JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]])
-    #expect(tabs.compactMap { ($0["group"] as? [String: Any])?["name"] as? String } == [
-      "Review", "Review",
-    ])
+    #expect(
+      tabs.compactMap { ($0["group"] as? [String: Any])?["name"] as? String } == [
+        "Review", "Review",
+      ])
   }
 
   private func browserActivates(_ tab: BrowserTabModel, in workspace: BrowserWorkspace) {

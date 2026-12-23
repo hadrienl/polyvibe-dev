@@ -406,10 +406,7 @@
       }
       let answer = try await protocolCall(core, "Runtime.evaluate", parameters)
       if let details = answer["exceptionDetails"] as? [String: Any] {
-        let exception = details["exception"] as? [String: Any]
-        throw BrowserScriptFailure(
-          message: exception?["description"] as? String ?? details["text"] as? String
-            ?? "The script failed.")
+        throw BrowserScriptFailure(devTools: details)
       }
       let value = (answer["result"] as? [String: Any])?["value"]
       return value is NSNull ? nil : value
@@ -425,11 +422,63 @@
 
     func capture() async throws -> Data {
       let core = try await readyCore()
-      let answer = try await protocolCall(core, "Page.captureScreenshot", ["format": "png"])
+      let laidOut = try await visiblePart(core)
+      // A page an agent opened in a session that is not on screen has no size (#507): it is given
+      // one for the picture, as the Mac's parking window does.
+      let isSized = laidOut.width > 0 && laidOut.height > 0
+      if !isSized {
+        _ = try await protocolCall(
+          core, "Emulation.setDeviceMetricsOverride",
+          ["width": 1_280, "height": 800, "deviceScaleFactor": 1, "mobile": false])
+      }
+      let picture: Data
+      do {
+        picture = try await self.picture(core)
+      } catch {
+        if !isSized { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
+        throw error
+      }
+      if !isSized { _ = try? await protocolCall(core, "Emulation.clearDeviceMetricsOverride") }
+      return picture
+    }
+
+    /// The visible part of the page, at most 1568 pixels on its longer side, as on the Mac.
+    private func picture(_ core: CoreWebView2) async throws -> Data {
+      let data = try await screenshot(core, ["format": "png"])
+      guard let size = BrowserPicture.size(ofPNG: data) else { return data }
+      let longest = max(size.width, size.height)
+      guard longest > BrowserPicture.maximumSide else { return data }
+      let part = try await visiblePart(core)
+      return try await screenshot(
+        core,
+        [
+          "format": "png",
+          "clip": [
+            "x": part.x, "y": part.y, "width": part.width, "height": part.height,
+            // A pixel less: the browser rounds the picture's sides up.
+            "scale": Double(BrowserPicture.maximumSide - 1) / Double(longest),
+          ],
+        ])
+    }
+
+    private func screenshot(_ core: CoreWebView2, _ parameters: [String: Any]) async throws
+      -> Data
+    {
+      let answer = try await protocolCall(core, "Page.captureScreenshot", parameters)
       guard let text = answer["data"] as? String, let data = Data(base64Encoded: text) else {
         throw BrowserScriptFailure(message: "The page could not be captured.")
       }
       return data
+    }
+
+    /// Where the page is scrolled to, and how much of it shows, in its own pixels.
+    private func visiblePart(_ core: CoreWebView2) async throws
+      -> (x: Double, y: Double, width: Double, height: Double)
+    {
+      let metrics = try await protocolCall(core, "Page.getLayoutMetrics")
+      let view = metrics["cssVisualViewport"] as? [String: Any] ?? [:]
+      let number = { (name: String) in (view[name] as? NSNumber)?.doubleValue ?? 0 }
+      return (number("pageX"), number("pageY"), number("clientWidth"), number("clientHeight"))
     }
 
     /// The name of the function, in a world the page does not see, by which it says what the user

@@ -142,6 +142,25 @@ try {
     'FAILED: without WebView2, it says so'
     $script:failed = $true
   }
+  Remove-Item Env:POLYVIBE_WEB_MISSING
+
+  # The agents' tools (#507): a stand-in for Claude Code, as npm installs it, in a session of its
+  # own. The other site is this computer under a name that is not its own.
+  $agent = Join-Path $Output 'agent'
+  New-Item -ItemType Directory -Force (Join-Path $agent 'project'), (Join-Path $agent 'bin') | Out-Null
+  $away = 'http://web.polyvibe.test:8506'
+  $hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+  if (-not (Select-String -Quiet 'web.polyvibe.test' $hosts)) {
+    Add-Content $hosts "`r`n127.0.0.1 web.polyvibe.test"
+  }
+  $line = '@"{0}" "{1}" "{2}" http://127.0.0.1:8506 {3} %*' -f $python, (Join-Path $PSScriptRoot 'web-agent.py'), $agent, $away
+  Set-Content -Encoding ascii (Join-Path $agent 'bin\claude.cmd') $line
+  $env:Path = (Join-Path $agent 'bin') + ';' + $env:Path
+  $env:CLAUDE_CONFIG_DIR = Join-Path $data 'claude-home'
+  $env:POLYVIBE_WEB_AGENT = $agent
+  Invoke-Web 'agent'
+  & $python (Join-Path $PSScriptRoot 'web-agent-check.py') (Join-Path $Output 'report-agent.json') $agent $away
+  if ($LASTEXITCODE -ne 0) { $script:failed = $true }
 } finally {
   Stop-Process -Id $pages.Id -Force -ErrorAction SilentlyContinue
 }

@@ -153,7 +153,7 @@
         write()
         try? await Task.sleep(for: .seconds(3))
         content.waiting = nil
-        desktop.answer(question.id, allowing: true)
+        desktop.answer(question.id, with: .allowOnce)
         await until("\(kind) is given") { media.title.hasPrefix("capture") }
         content.captures.append(media.title)
         content.console += media.console.entries.map(\.text)

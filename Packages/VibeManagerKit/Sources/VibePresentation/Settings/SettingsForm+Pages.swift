@@ -1137,14 +1137,29 @@ public enum SettingsForm {
 
   // MARK: - Web view
 
-  /// Where links open, and the browsing data. What the Mac's page says of the agents comes with
-  /// their tools (#507).
+  /// What agents may do in the web view (#507), where links open, and the browsing data.
   private static func webView(_ model: AppModel) -> [SettingsFormSection] {
     guard let browser = model.webBrowsing else { return [] }
     return [
       SettingsFormSection(
         id: "web-view", title: nil,
         rows: [
+          SettingsRow(
+            id: "gives-agents",
+            title: text(LocalizedStringResource("Give agents the web view", bundle: .module)),
+            detail: text(
+              LocalizedStringResource("From the next start of an agent.", bundle: .module)),
+            control: .toggle(
+              isOn: browser.preferences.givesAgentsWebView,
+              set: { browser.preferences.givesAgentsWebView = $0 })),
+          SettingsRow(
+            id: "shows-agent-page",
+            title: text(
+              LocalizedStringResource(
+                "Show the web view when an agent opens a page", bundle: .module)),
+            control: .toggle(
+              isOn: browser.preferences.showsWebViewWhenAgentOpensPage,
+              set: { browser.preferences.showsWebViewWhenAgentOpensPage = $0 })),
           SettingsRow(
             id: "links", title: text(LocalizedStringResource("Open links", bundle: .module)),
             control: .choice(
@@ -1183,7 +1198,39 @@ public enum SettingsForm {
                   confirm: text(LocalizedStringResource("Clear", bundle: .module))),
                 perform: { Task { await browser.clearBrowsingData() } })
             ]),
-        ])
+        ]),
+      allowedSites(browser),
     ]
+  }
+
+  /// The sites an agent may act on without asking, to take back.
+  private static func allowedSites(_ browser: any WebBrowsing) -> SettingsFormSection {
+    var rows = browser.grants.sorted().map { site in
+      SettingsRow(
+        id: "site-\(site)", title: .verbatim(site), control: .text,
+        buttons: [
+          SettingsButton(
+            id: "remove-\(site)",
+            title: text(LocalizedStringResource("Remove", bundle: .module)),
+            perform: { browser.revokeGrant(site) })
+        ])
+    }
+    if rows.isEmpty {
+      rows = [
+        SettingsRow(
+          id: "no-site",
+          title: text(
+            LocalizedStringResource(
+              "None", bundle: .module, comment: "No site is always allowed.")),
+          isEnabled: false, control: .text)
+      ]
+    }
+    return SettingsFormSection(
+      id: "web-view-sites",
+      title: text(LocalizedStringResource("Always allowed sites", bundle: .module)), rows: rows,
+      footer: text(
+        LocalizedStringResource(
+          "Elsewhere than this computer, an agent asks before clicking, typing or running JavaScript.",
+          bundle: .module)))
   }
 }

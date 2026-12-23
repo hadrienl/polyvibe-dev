@@ -130,6 +130,45 @@ extension BrowserWorkspace {
   }
 }
 
+// MARK: - Screenshot
+
+extension BrowserWorkspace {
+  static let screenshotSide: CGFloat = 1_568
+
+  static func screenshot(of webView: WKWebView) async throws -> Data {
+    let configuration = WKSnapshotConfiguration()
+    let bounds = webView.bounds
+    let longest = max(bounds.width, bounds.height)
+    if longest > screenshotSide {
+      configuration.snapshotWidth = NSNumber(value: Double(bounds.width * screenshotSide / longest))
+    }
+    let image = try await webView.takeSnapshot(configuration: configuration)
+    guard let png = png(of: image, maximumSide: screenshotSide) else {
+      throw BrowserToolFailure("The page could not be captured.")
+    }
+    return png
+  }
+
+  static func png(of image: NSImage, maximumSide: CGFloat) -> Data? {
+    let size = image.size
+    guard size.width > 0, size.height > 0 else { return nil }
+    let scale = min(1, maximumSide / max(size.width, size.height))
+    let width = Int((size.width * scale).rounded())
+    let height = Int((size.height * scale).rounded())
+    guard
+      let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)
+    else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap.representation(using: .png, properties: [:])
+  }
+}
+
 extension BrowserTabModel {
   convenience init(
     url: URL, openedBy: BrowserTab.Opener, configuration: BrowserWebConfiguration

@@ -19,12 +19,21 @@ public struct WebPanelContent: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
       case heading
       case group(isCollapsed: Bool)
-      case tab(isActive: Bool, isUnseen: Bool)
+      case tab(isActive: Bool, isUnseen: Bool, agent: Agent)
+    }
+
+    /// What a session's agent has to do with a tab.
+    public enum Agent: Equatable, Sendable {
+      case none
+      case opened
+      case acting
     }
 
     public let id: String
     public let kind: Kind
     public let title: String
+    /// The whole title, and what the agent does in the tab: its tooltip, for screen readers too.
+    public let description: String
     public let isIndented: Bool
     /// What its menu offers.
     public let menu: [Item]
@@ -58,12 +67,43 @@ public struct WebPanelContent: Equatable, Sendable {
     public let actions: [Item]
   }
 
-  /// A page asks the user for something: over the page, until it is answered.
+  /// An agent or a page asks the user for something: over the page, until it is answered.
   public struct Question: Equatable, Sendable {
     public let id: UUID
     public let text: String
+    public let detail: String
     public let deny: String
+    /// Allows the site for good; `nil` where it cannot be offered.
+    public let always: String?
     public let allow: String
+    /// Said to a screen reader when it appears.
+    public let announcement: String
+  }
+
+  /// What agents did in the session's web view (#507), as the Mac's popover lists it.
+  public struct Trace: Equatable, Sendable {
+    /// A site the user let the session read, or refused.
+    public struct Site: Equatable, Identifiable, Sendable {
+      public let id: String
+      public let status: String
+      public let removeLabel: String
+    }
+
+    public struct Line: Equatable, Identifiable, Sendable {
+      public enum Tone: Equatable, Sendable { case good, failed, allowed, refused }
+
+      public let id: UUID
+      public let time: String
+      /// The tool, and how many times in a row.
+      public let tool: String
+      public let target: String
+      public let decision: String
+      public let tone: Tone
+    }
+
+    public let sites: [Site]
+    /// The latest first.
+    public let lines: [Line]
   }
 
   public var isShown = false
@@ -81,6 +121,12 @@ public struct WebPanelContent: Equatable, Sendable {
   public var more: [Item] = []
   public var notice: Notice?
   public var question: Question?
+  /// Shown once its button is pressed.
+  public var trace: Trace?
+  /// What agents did since it was last shown.
+  public var unseenActions = 0
+  /// An agent acts in a tab behind the one in front.
+  public var isAgentActingBehind = false
   /// Counted up each time the address field, or the page, is to take the keyboard.
   public var addressFocus = 0
   public var pageFocus = 0
@@ -111,6 +157,9 @@ public enum WebPanelAction: Equatable, Sendable {
   case resetTicket
   case copy(String)
   case download(URL)
+  case toggleTrace, clearTrace
+  /// Takes back what the user answered about reading a site.
+  case forgetReading(String)
 }
 
 /// Where the web view goes beside the session, as the Mac decides it (#69).
@@ -149,6 +198,8 @@ public final class DesktopWebPanel {
   @MainActor @Observable
   final class Room {
     var width: Double?
+    /// The agents' actions are listed over the page.
+    var showsTrace = false
   }
   private let room = Room()
 
@@ -250,6 +301,11 @@ public final class DesktopWebPanel {
     content.more = more(browser, tab: tab)
     content.notice = notice(tab)
     content.question = workspace.requests(for: browser.sessionID).first.map(Self.question)
+    content.trace = room.showsTrace ? Self.trace(of: browser) : nil
+    content.unseenActions = room.showsTrace ? 0 : browser.unseenActionCount
+    content.isAgentActingBehind = browser.allTabs.contains {
+      $0.isAgentActing && $0.id != tab?.id
+    }
     return content
   }
 
@@ -260,7 +316,7 @@ public final class DesktopWebPanel {
       rows.append(
         WebPanelContent.Row(
           id: "pinned", kind: .heading, title: String(localized: "Pinned", bundle: .module),
-          isIndented: false, menu: [], action: nil))
+          description: "", isIndented: false, menu: [], action: nil))
       rows += pinned.map { row($0, in: browser, isIndented: false) }
     }
     for item in browser.sidebarItems {
@@ -271,7 +327,8 @@ public final class DesktopWebPanel {
         rows.append(
           WebPanelContent.Row(
             id: "group-\(group.id.rawValue)", kind: .group(isCollapsed: group.isCollapsed),
-            title: Self.name(of: group) + " (\(ids.count))", isIndented: false,
+            title: Self.name(of: group) + " (\(ids.count))",
+            description: Self.name(of: group), isIndented: false,
             menu: menu(of: group, in: browser), action: .collapse(group.id, !group.isCollapsed)))
         if !group.isCollapsed {
           rows += ids.compactMap(browser.tab).map { row($0, in: browser, isIndented: true) }
@@ -284,13 +341,26 @@ public final class DesktopWebPanel {
   private func row(_ tab: BrowserTabModel, in browser: SessionBrowser, isIndented: Bool)
     -> WebPanelContent.Row
   {
-    WebPanelContent.Row(
+    let title =
+      tab.isBlank ? String(localized: "New Tab", bundle: .module) : tab.displayTitle
+    var agent: WebPanelContent.Row.Agent = tab.openedBy == .agent ? .opened : .none
+    if tab.isAgentActing { agent = .acting }
+    return WebPanelContent.Row(
       id: "tab-\(tab.id.rawValue)",
       kind: .tab(
         isActive: browser.activeTab?.id == tab.id,
-        isUnseen: browser.unseenTabIDs.contains(tab.id)),
-      title: tab.isBlank ? String(localized: "New Tab", bundle: .module) : tab.displayTitle,
+        isUnseen: browser.unseenTabIDs.contains(tab.id), agent: agent),
+      title: title, description: Self.description(title, agent),
       isIndented: isIndented, menu: menu(of: tab, in: browser), action: .activate(tab.id))
+  }
+
+  private static func description(_ title: String, _ agent: WebPanelContent.Row.Agent) -> String {
+    switch agent {
+    case .none: title
+    case .opened: String(localized: "\(title), opened by the agent", bundle: .module)
+    case .acting:
+      String(localized: "\(title), opened by the agent, the agent is acting", bundle: .module)
+    }
   }
 
   static func name(of group: BrowserTabGroup) -> String {
@@ -507,12 +577,137 @@ public final class DesktopWebPanel {
     }
   }
 
-  // MARK: - What a page asks
+  // MARK: - What agents did
+
+  private static func trace(of browser: SessionBrowser) -> WebPanelContent.Trace {
+    let sites = { (keys: Set<String>, status: String) in
+      keys.sorted().map {
+        WebPanelContent.Trace.Site(
+          id: $0, status: status,
+          removeLabel: String(localized: "Remove \($0)", bundle: .module))
+      }
+    }
+    return WebPanelContent.Trace(
+      sites: sites(browser.readableSites, String(localized: "Can read", bundle: .module))
+        + sites(browser.refusedSites, String(localized: "Refused", bundle: .module)),
+      lines: browser.actionLog.records.reversed().map(line))
+  }
+
+  private static func line(_ record: BrowserActionRecord) -> WebPanelContent.Trace.Line {
+    let aside =
+      record.caller == .aside
+      ? String(
+        localized: "Aside", bundle: .module,
+        comment: "Who acted in the web view: the session's aside, not its agent.") : ""
+    let (decision, tone) = decision(of: record)
+    return WebPanelContent.Trace.Line(
+      id: record.id, time: record.date.formatted(date: .omitted, time: .standard),
+      tool: record.count > 1 ? "\(record.tool) ×\(record.count)" : record.tool,
+      target: [aside, record.origin, record.target].filter { !$0.isEmpty }.joined(separator: " "),
+      decision: decision, tone: tone)
+  }
+
+  private static func decision(of record: BrowserActionRecord)
+    -> (String, WebPanelContent.Trace.Line.Tone)
+  {
+    switch record.decision {
+    case .denied:
+      return (
+        String(
+          localized: "Denied", bundle: .module, comment: "An agent action the user refused."),
+        .refused
+      )
+    case .expired:
+      return (
+        String(
+          localized: "Expired", bundle: .module,
+          comment: "An agent request nobody answered in time."), .refused
+      )
+    case _ where !record.succeeded:
+      return (
+        String(
+          localized: "Failed", bundle: .module,
+          comment: "An agent action in the web view that failed."), .failed
+      )
+    case .automatic:
+      return (
+        String(
+          localized: "Auto", bundle: .module,
+          comment: "An agent action that needed no approval."), .good
+      )
+    case .always:
+      return (
+        String(
+          localized: "Always", bundle: .module,
+          comment: "An agent action allowed by Always Allow."), .good
+      )
+    case .confirmed:
+      return (
+        String(
+          localized: "Allowed", bundle: .module,
+          comment: "An agent action the user allowed once."), .allowed
+      )
+    }
+  }
+
+  // MARK: - What an agent or a page asks
 
   static func question(_ request: BrowserPermissionRequest) -> WebPanelContent.Question {
-    WebPanelContent.Question(
-      id: request.id, text: text(of: request), deny: String(localized: "Deny", bundle: .module),
-      allow: String(localized: "Allow Once", bundle: .module))
+    var isRead = false
+    if case .read = request.kind { isRead = true }
+    return WebPanelContent.Question(
+      id: request.id, text: text(of: request), detail: detail(of: request),
+      deny: String(localized: "Deny", bundle: .module),
+      always: request.grantKey == nil
+        ? nil : String(localized: "Always Allow for \(request.site)", bundle: .module),
+      // A site read once is read for the rest of the session: the button says so.
+      allow: isRead
+        ? String(localized: "Allow in This Session", bundle: .module)
+        : String(localized: "Allow Once", bundle: .module),
+      announcement: isThePagesOwn(request)
+        ? String(localized: "A page is asking for your approval in the web view.", bundle: .module)
+        : String(
+          localized: "The agent is asking for your approval in the web view.", bundle: .module))
+  }
+
+  /// A question a page asks of its own, whoever's the tab is: it does not speak of the agent.
+  private static func isThePagesOwn(_ request: BrowserPermissionRequest) -> Bool {
+    switch request.kind {
+    case .effect(.pageApplication), .effect(.networkAddress): true
+    case .effect(.capture(_, _, let byAgent)): !byAgent
+    default: false
+    }
+  }
+
+  private static func detail(of request: BrowserPermissionRequest) -> String {
+    var parts: [String] = []
+    if request.caller == .aside {
+      parts.append(String(localized: "Asked by the aside", bundle: .module))
+    }
+    switch request.kind {
+    case .act(_, _, let value?):
+      parts.append(String(localized: "Value: \(value)", bundle: .module))
+    case .act("page_evaluate", let script, nil):
+      parts.append(script)
+    case .read:
+      parts.append(
+        String(
+          localized:
+            "If you allow it, it can read \(request.site) for the rest of this session — including what you see there once signed in — and use it in what it does.",
+          bundle: .module))
+      parts.append(
+        String(
+          localized: "Nothing is read unless you allow it; the request expires after two minutes.",
+          bundle: .module))
+      return parts.joined(separator: " · ")
+    default:
+      break
+    }
+    parts.append(
+      String(
+        localized: "Nothing is done unless you allow it; the request expires after two minutes.",
+        bundle: .module))
+    return parts.joined(separator: " · ")
   }
 
   private static func text(of request: BrowserPermissionRequest) -> String {
@@ -545,17 +740,40 @@ public final class DesktopWebPanel {
         localized:
           "The page opens \(address) in another application, which connects to another computer.",
         bundle: .module)
-    case .act, .read:
-      // An agent's tools are not there yet (#507): nothing asks these.
-      return request.site
+    case .act(let tool, let target, _):
+      return action(tool, on: target, site: request.site)
+    case .read(let tool):
+      return reading(tool, site: request.site)
+    }
+  }
+
+  private static func action(_ tool: String, on target: String, site: String) -> String {
+    switch tool {
+    case "page_fill":
+      String(localized: "The agent wants to type into \(target) on \(site).", bundle: .module)
+    case "page_evaluate":
+      String(localized: "The agent wants to run JavaScript on \(site).", bundle: .module)
+    default:
+      String(localized: "The agent wants to click \(target) on \(site).", bundle: .module)
+    }
+  }
+
+  private static func reading(_ tool: String, site: String) -> String {
+    switch tool {
+    case "page_screenshot":
+      String(localized: "The agent wants to capture a page of \(site).", bundle: .module)
+    case "page_console":
+      String(localized: "The agent wants to read the console of \(site).", bundle: .module)
+    default:
+      String(localized: "The agent wants to read a page of \(site).", bundle: .module)
     }
   }
 
   // MARK: - What it does
 
-  public func answer(_ id: UUID, allowing: Bool) {
+  public func answer(_ id: UUID, with answer: BrowserPermissionAnswer) {
     guard let request = workspace.pendingRequests.first(where: { $0.id == id }) else { return }
-    workspace.answer(request, with: allowing ? .allowOnce : .deny)
+    workspace.answer(request, with: answer)
   }
 
   public func go(to text: String) {
@@ -588,6 +806,11 @@ public final class DesktopWebPanel {
       model.toggleTabSidebar()
       if model.isTabSidebarShown { browser.markTabsSeen() }
     case .closeUnpinned: workspace.closeUnpinnedTabs(in: browser.sessionID)
+    case .toggleTrace:
+      room.showsTrace.toggle()
+      browser.markTraceSeen()
+    case .clearTrace: workspace.clearTrace(of: browser.sessionID)
+    case .forgetReading(let site): workspace.forgetReading(site, in: browser.sessionID)
     case .copy(let text): hooks.copy(text)
     case .download(let url):
       // Opens outside: `DesktopWebViewMissing.webView2`, a constant https address of Microsoft's.
@@ -644,7 +867,8 @@ public final class DesktopWebPanel {
 
   public enum Label: Sendable {
     case back, forward, reload, stop, address, openOutside, newTab, showTabs, hideTabs, more
-    case cancel, save, local, secure, webView, mainView, session, web
+    case cancel, save, local, localDetail, secure, webView, mainView, session, web
+    case agentActions, noAction, traceKept, clear, remove
   }
 
   public static func label(_ label: Label) -> String {
@@ -662,11 +886,34 @@ public final class DesktopWebPanel {
     case .cancel: String(localized: "Cancel", bundle: .module)
     case .save: String(localized: "Save", bundle: .module)
     case .local: String(localized: "LOCAL", bundle: .module)
+    case .localDetail:
+      String(
+        localized: "A page of this computer: the agent may act on it without asking.",
+        bundle: .module)
     case .secure: String(localized: "Secure connection", bundle: .module)
     case .webView: String(localized: "Web view", bundle: .module)
     case .mainView: String(localized: "Main View", bundle: .module)
     case .session: String(localized: "Session", bundle: .module)
     case .web: String(localized: "Web", bundle: .module)
+    case .agentActions: String(localized: "Agent Actions", bundle: .module)
+    case .noAction:
+      String(localized: "No agent has acted in this web view yet.", bundle: .module)
+    case .traceKept:
+      String(localized: "Reads are grouped. Kept with the session.", bundle: .module)
+    case .clear: String(localized: "Clear", bundle: .module)
+    case .remove: String(localized: "Remove", bundle: .module)
     }
+  }
+}
+
+extension DesktopWebPanel {
+  /// The button of the agents' actions, with how many are new (#507).
+  public static func traceLabel(unseen count: Int) -> String {
+    let name = label(.agentActions)
+    guard count > 0 else { return name }
+    let new = String(
+      localized: "\(count) new", bundle: .module,
+      comment: "How many agent actions were recorded since the trace was last opened.")
+    return "\(name), \(new)"
   }
 }

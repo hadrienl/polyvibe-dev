@@ -393,7 +393,7 @@ let package = Package(
     "VibeTerminalReading", "VibeTerminalReadingTests",
     "VibeMarkdown", "VibeMarkdownTests", "VibeConversationDocument",
     "VibeConversationDocumentTests",
-    "VibeBrowser", "VibeBrowserEngineTests",
+    "VibeBrowser", "VibeBrowserEngineTests", "VibeBrowserTests", "VibeBrowserBridgeFixture",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -535,8 +535,8 @@ let package = Package(
   }
   // VibeBrowser (#506): the tabs, their rules and what is kept of them. The engine is the
   // application's — WebView2, WebKitGTK —, behind `BrowserEngine`; WebKit's stays the Mac's, and
-  // with it the web view's own tools, which #507 ports. The channel an agent reaches its tools
-  // through is there (#505), for the coordinator's.
+  // with it what an agent does to a device of the Mac. The web view's own tools (#507) and the
+  // channel an agent reaches them through (#505) are there.
   for target in package.targets where target.name == "VibeBrowser" {
     target.dependencies = [
       "VibeAgentTools", "VibeApplication", "VibeDomain", "VibeProcess", "VibeTerminal",
@@ -544,9 +544,19 @@ let package = Package(
     ]
     target.exclude += [
       "BrowserDownloads.swift", "BrowserLinkGestures.swift",
-      "BrowserWebConfiguration.swift", "BrowserWorkspace+Tools.swift",
-      "BrowserWorkspace+WebKit.swift", "JSONValue+WebKit.swift", "PageRenderingWatch.swift",
+      "BrowserWebConfiguration.swift", "BrowserWorkspace+WebKit.swift", "JSONValue+WebKit.swift",
+      "PageRenderingWatch.swift",
       "WebKitPage.swift",
+    ]
+  }
+  // Its tests that drive a page do so over WebKit; the interface proof drives them over the
+  // application's engines (#507).
+  for target in package.targets where target.name == "VibeBrowserTests" {
+    target.exclude += [
+      "BrowserAgentEffectsTests.swift", "BrowserAsideTests.swift",
+      "BrowserLinkGestureTests.swift", "BrowserMediaCaptureTests.swift",
+      "BrowserToolsTests.swift", "GPUProcessRecoveryTests.swift", "ParkingWindowTests.swift",
+      "TestPageServer.swift", "TicketPageReadingTests.swift",
     ]
   }
   // VibePersistence (#488): sounds, pictures and fonts are read by Apple's frameworks, behind ports

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Testing
 import VibeApplication
@@ -14,7 +13,7 @@ struct BrowserTabPinningTests {
 
   /// A workspace with tabs `a`, `b`, `c` and `d`, in that order, none pinned.
   private func browser(in workspace: BrowserWorkspace) -> (SessionBrowser, [BrowserTabID]) {
-    _ = NSApplication.shared
+    prepareEngine()
     for page in ["a", "b", "c", "d"] {
       workspace.open(
         URL(string: "data:text/html,<p>\(page)</p>")!, in: session, openedBy: .user,
@@ -144,7 +143,7 @@ struct BrowserTabPinningTests {
 
   @Test("A tab opened behind before the kept tabs are read stays unseen once they are")
   func unseenBeforeRestore() async {
-    _ = NSApplication.shared
+    prepareEngine()
     let store = InMemoryBrowserStateStore()
     let kept = BrowserTab(url: URL(string: "https://example.com")!, openedBy: .user)
     await store.save(SessionBrowserState(tabs: [kept], activeTabID: kept.id), for: session)

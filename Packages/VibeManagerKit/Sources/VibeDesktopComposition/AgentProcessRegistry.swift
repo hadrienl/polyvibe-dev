@@ -17,6 +17,22 @@ final class AgentProcessRegistry {
         seconds: entry.startSeconds, microseconds: entry.startMicroseconds))
   }
 
+  /// The processes answering for an aside now, one at most by session (#677).
+  private var asideProcesses: [SessionID: SessionProcess] = [:]
+  var asides: [SessionProcess] { Array(asideProcesses.values) }
+
+  func recordAside(_ id: SessionID, _ pid: Int32?) {
+    asideProcesses[id] = pid.flatMap { pid in
+      ProcessAncestry.entry(of: pid).map {
+        SessionProcess(
+          sessionID: id, processIdentifier: pid,
+          startedAt: ProcessStartTime(
+            seconds: $0.startSeconds, microseconds: $0.startMicroseconds),
+          caller: .aside)
+      }
+    }
+  }
+
   /// The agent the launcher says is running, as it was when it started; one never recorded is not
   /// trusted.
   func process(_ id: SessionID, _ pid: Int32) -> SessionProcess? {

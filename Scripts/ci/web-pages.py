@@ -17,7 +17,21 @@ navigator.mediaDevices.getUserMedia({%(kind)s: true})
   .catch(e => { document.title = 'capture refused: ' + e.name; });
 </script>"""
 
+# What an agent's tools are called on (#507).
+AGENT = """<h1>Tasks</h1><p>3 open</p>
+<label for="task">New task</label><input id="task" type="text">
+<label for="secret">Password</label><input id="secret" type="password">
+<button id="save">Save</button> <span id="count">0</span><script>
+const count = document.getElementById('count'), task = document.getElementById('task');
+document.getElementById('save').onclick = () => {
+  count.textContent = String(Number(count.textContent) + 1);
+  console.error('saved ' + task.value);
+};
+console.log('ready');
+setTimeout(() => { throw new Error('boom'); }, 0);</script>"""
+
 PAGES = {
+    "/agent": AGENT,
     "/one": "<h1>Page one</h1><p>The first page of the proof.</p>",
     "/two": "<h1>Page two</h1><p>The second page of the proof.</p>",
     # The way of « Sign in with… »: a window on the provider, sent back to this site, which tells

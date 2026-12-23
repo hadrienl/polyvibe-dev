@@ -184,7 +184,14 @@
           shown: sidebar.lines.compactMap(\.id.sessionID),
           selected: environment.appModel.selectedSessionID, stored: stored,
           restoredFrame: restoredFrame)
-        if let web { WebProof(environment: ProcessInfo.processInfo.environment)?.run(panel: web) }
+        if let web {
+          let variables = ProcessInfo.processInfo.environment
+          if let agent = WebAgentProof(environment: variables) {
+            agent.run(panel: web)
+          } else {
+            WebProof(environment: variables)?.run(panel: web)
+          }
+        }
         if let report {
           let model = environment.appModel
           selectionReport = ModelWatch({

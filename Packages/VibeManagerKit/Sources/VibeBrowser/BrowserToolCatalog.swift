@@ -9,6 +9,14 @@ import VibeApplication
 public enum BrowserToolCatalog {
   public static let serverName = "vibe-browser"
 
+  /// What the agent reads of the computer Polyvibe runs on.
+  #if os(macOS)
+    static let computer = "Mac"
+  #else
+    static let computer = "computer"
+  #endif
+  static let thisComputer = "this " + computer
+
   public struct Tool: Sendable {
     public let name: String
     public let actionClass: BrowserActionClass
@@ -48,7 +56,14 @@ public enum BrowserToolCatalog {
     ]
   }
 
-  public static let tools: [Tool] = [
+  /// The Mac's simulators, emulators and phones are shown on the Mac alone (#480).
+  #if os(macOS)
+    public static let tools = withDevices(pageTools)
+  #else
+    public static let tools = pageTools
+  #endif
+
+  private static let pageTools: [Tool] = [
     Tool(
       name: "tabs_list", actionClass: .read,
       description: """
@@ -71,28 +86,9 @@ public enum BrowserToolCatalog {
           "activate": [
             "type": "boolean",
             "description":
-              "Bring the tab to the front. Default true. A page away from this Mac always opens in front.",
+              "Bring the tab to the front. Default true. A page away from \(thisComputer) always opens in front.",
           ],
         ], required: ["url"], namesTab: false)),
-    Tool(
-      name: "devices_list", actionClass: .read,
-      description: """
-        Lists the iOS simulators and Android emulators running on this Mac, and the Android phones \
-        connected to it by adb: the id device_open takes, and the name. Boot one first (simctl \
-        boot, emulator -avd) if none suits. Notes after the list say why a phone cannot be shown.
-        """,
-      inputSchema: schema([:], namesTab: false)),
-    Tool(
-      name: "device_open", actionClass: .navigate,
-      description: """
-        Shows a running simulator or emulator, or a connected phone, in a new tab of this session's web view, live and \
-        touchable by the user, here and on their iPhone. Use it when the user should see or try \
-        an app: build, install and launch it yourself, then open its device. If tabs_list already \
-        has the vibe-device:// address, use tab_activate instead. page_ tools do not work on it.
-        """,
-      inputSchema: schema(
-        ["device": ["type": "string", "description": "An id from devices_list."]],
-        required: ["device"], namesTab: false)),
     Tool(
       name: "tab_navigate", actionClass: .navigate,
       description: "Sends a tab to another address, and waits up to 15 seconds for it to load.",
@@ -119,7 +115,7 @@ public enum BrowserToolCatalog {
       description: """
         Reads a page. mode "snapshot" (default) lists its visible elements with references \
         ([e12] button "Save") for page_click and page_fill; mode "text" gives its text. \
-        Bounded by maxChars. Free on this Mac; the first read of a site anywhere else in this \
+        Bounded by maxChars. Free on \(thisComputer); the first read of a site anywhere else in this \
         session waits for the user's answer in Polyvibe.
         """ + untrusted,
       inputSchema: schema([
@@ -149,7 +145,7 @@ public enum BrowserToolCatalog {
     Tool(
       name: "page_click", actionClass: .act,
       description: """
-        Clicks an element. Free on this Mac (localhost, local files); anywhere else Vibe \
+        Clicks an element. Free on \(thisComputer) (localhost, local files); anywhere else Vibe \
         Manager asks the user first, since the click is made as them.
         """,
       inputSchema: schema(targetProperties)),
@@ -157,7 +153,7 @@ public enum BrowserToolCatalog {
       name: "page_fill", actionClass: .act,
       description: """
         Types a value into a field, replacing what it holds, and optionally submits its form. \
-        Free on this Mac; anywhere else Polyvibe asks the user first.
+        Free on \(thisComputer); anywhere else Polyvibe asks the user first.
         """,
       inputSchema: schema(
         targetProperties.merging(
@@ -171,10 +167,40 @@ public enum BrowserToolCatalog {
       description: """
         Runs JavaScript in the page and returns its JSON result, at most 20000 characters. An \
         expression is evaluated as it is; a body using `return` runs as an async function, and \
-        may `await`. Free on this Mac; anywhere else Polyvibe asks the user first.
+        may `await`. Free on \(thisComputer); anywhere else Polyvibe asks the user first.
         """,
       inputSchema: schema(["script": ["type": "string"]], required: ["script"])),
   ]
+
+  #if os(macOS)
+    private static let deviceTools: [Tool] = [
+      Tool(
+        name: "devices_list", actionClass: .read,
+        description: """
+          Lists the iOS simulators and Android emulators running on this Mac, and the Android phones \
+          connected to it by adb: the id device_open takes, and the name. Boot one first (simctl \
+          boot, emulator -avd) if none suits. Notes after the list say why a phone cannot be shown.
+          """,
+        inputSchema: schema([:], namesTab: false)),
+      Tool(
+        name: "device_open", actionClass: .navigate,
+        description: """
+          Shows a running simulator or emulator, or a connected phone, in a new tab of this session's web view, live and \
+          touchable by the user, here and on their iPhone. Use it when the user should see or try \
+          an app: build, install and launch it yourself, then open its device. If tabs_list already \
+          has the vibe-device:// address, use tab_activate instead. page_ tools do not work on it.
+          """,
+        inputSchema: schema(
+          ["device": ["type": "string", "description": "An id from devices_list."]],
+          required: ["device"], namesTab: false)),
+    ]
+
+    /// After `tab_open`, which they complete.
+    private static func withDevices(_ tools: [Tool]) -> [Tool] {
+      let index = tools.firstIndex { $0.name == "tab_navigate" } ?? tools.endIndex
+      return Array(tools[..<index]) + deviceTools + tools[index...]
+    }
+  #endif
 
   public static func tool(named name: String) -> Tool? {
     tools.first { $0.name == name }
