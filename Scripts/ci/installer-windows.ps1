@@ -28,9 +28,12 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Polyvibe.lnk'
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{0E80CD9A-6703-46CE-83D5-B6986CCA3603}_is1'
 if ((Test-Path $app) -or (Test-Path $data)) { throw "Polyvibe is already on this machine: $app, $data" }
 
+# A failure does not stop the others from being looked for: they are counted at the end.
+$script:failures = 0
 function Assert([string] $Description, [scriptblock] $Condition) {
-  if (-not (& $Condition)) { throw "FAILED: $Description" }
-  Write-Host "OK: $Description"
+  if (& $Condition) { Write-Host "OK: $Description"; return }
+  $script:failures += 1
+  Write-Host "FAILED: $Description"
 }
 
 function Install([string] $Setup, [string] $Name) {
@@ -89,24 +92,32 @@ New-LocalUser -Name $standard -Password $secret | Out-Null
 Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $standard
 $shared = Join-Path $env:PUBLIC 'polyvibe-setup'
 New-Item -ItemType Directory -Force $shared | Out-Null
+icacls $shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+# Start-Process hands them this account's TEMP, which they cannot write in.
+$temporary = $env:TEMP, $env:TMP
+$env:TEMP = $env:TMP = $shared
 try {
   Copy-Item $Previous (Join-Path $shared 'setup.exe')
   $credential = New-Object System.Management.Automation.PSCredential $standard, $secret
   $run = Start-Process -FilePath (Join-Path $shared 'setup.exe') -Credential $credential -LoadUserProfile -PassThru `
-    -WorkingDirectory $shared -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+    -WorkingDirectory $shared -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$shared\standard.log"
   $null = $run.Handle
   $run.WaitForExit(300000) | Out-Null
+  Copy-Item "$shared\standard.log" $Output -ErrorAction SilentlyContinue
   $theirs = "$env:SystemDrive\Users\$standard\AppData\Local\Programs\Polyvibe"
   Assert "a user who is no administrator installs it (exit code $($run.ExitCode))" {
     $run.ExitCode -eq 0 -and (Test-Path "$theirs\Polyvibe.exe") }
-  $run = Start-Process -FilePath "$theirs\unins000.exe" -Credential $credential -LoadUserProfile -PassThru `
-    -WorkingDirectory $shared -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-  $null = $run.Handle
-  $run.WaitForExit(120000) | Out-Null
-  # The uninstaller goes on from a copy of itself.
-  for ($i = 0; $i -lt 60 -and (Test-Path "$theirs\Polyvibe.exe"); $i++) { Start-Sleep -Milliseconds 500 }
-  Assert 'and uninstalls it' { -not (Test-Path "$theirs\Polyvibe.exe") }
+  if (Test-Path "$theirs\unins000.exe") {
+    $run = Start-Process -FilePath "$theirs\unins000.exe" -Credential $credential -LoadUserProfile -PassThru `
+      -WorkingDirectory $shared -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+    $null = $run.Handle
+    $run.WaitForExit(120000) | Out-Null
+    # The uninstaller goes on from a copy of itself.
+    for ($i = 0; $i -lt 60 -and (Test-Path "$theirs\Polyvibe.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+    Assert 'and uninstalls it' { -not (Test-Path "$theirs\Polyvibe.exe") }
+  }
 } finally {
+  $env:TEMP, $env:TMP = $temporary
   Remove-LocalUser -Name $standard
   Remove-Item -Recurse -Force $shared -ErrorAction SilentlyContinue
 }
@@ -170,3 +181,5 @@ Assert 'what still ran is stopped' { $other.HasExited }
 Assert 'it is no longer in the menu nor among the programs' {
   -not (Test-Path $shortcut) -and -not (Test-Path "HKCU:\$uninstallKey") }
 Assert 'the data stays' { (Get-Sessions) -eq $sessions }
+
+if ($script:failures) { throw "$script:failures checks failed" }

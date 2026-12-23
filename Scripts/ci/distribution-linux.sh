@@ -12,10 +12,11 @@ package=$2
 . /etc/os-release
 echo "== $PRETTY_NAME"
 log=$(mktemp)
+# The certificates too, which every desktop has and Ubuntu's container does not.
 install() {
   if command -v apt-get >/dev/null; then
     apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      libgtk-4-1 libsecret-1-0 libcurl4t64 xvfb dbus dbus-x11
+      libgtk-4-1 libsecret-1-0 libcurl4t64 ca-certificates xvfb dbus dbus-x11
   else
     # GTK opens libGLESv2 while it runs, which Fedora's desktops have and its container does not.
     dnf install -y --setopt=install_weak_deps=False gtk4 libsecret libcurl libglvnd-gles \
@@ -30,31 +31,43 @@ done
 
 "$repository/Scripts/linux/check-libraries.sh" "$package/Polyvibe"
 
-data=$(mktemp -d)
-cp "$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
-  "$data/sessions.json"
-report="$data/report.json"
 Xvfb :99 -screen 0 1400x900x24 >/dev/null 2>&1 &
 sleep 2
-DISPLAY=:99 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off \
-  POLYVIBE_SHELL_REPORT="$report" dbus-run-session -- "$package/Polyvibe" >"$log" 2>&1 &
-app=$!
-for _ in $(seq 1 900); do
-  if grep -q '"loaded" *: *true' "$report" 2>/dev/null; then
-    # The prices are kept in the data folder once fetched, and the request's session ended.
-    for _ in $(seq 1 300); do
-      [[ -s "$data/Prices/model-prices.json" ]] && break
-      kill -0 "$app" 2>/dev/null || break
-      sleep 0.1
-    done
-    sleep 2
-    if ! kill -0 "$app" 2>/dev/null || [[ ! -s "$data/Prices/model-prices.json" ]]; then break; fi
-    echo "OK: the window opens, shows the sessions and fetches the prices"
-    exit 0
+
+# One launch on data of its own: the window opens, then the prices are kept in the data folder once
+# fetched and the request's session ended, and the application is still there.
+launch() {
+  local data report app step=open
+  data=$(mktemp -d)
+  report="$data/report.json"
+  cp "$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
+    "$data/sessions.json"
+  DISPLAY=:99 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off \
+    POLYVIBE_SHELL_REPORT="$report" dbus-run-session -- "$package/Polyvibe" >"$log" 2>&1 &
+  app=$!
+  for _ in $(seq 1 900); do
+    if [[ "$step" == open ]] && grep -q '"loaded" *: *true' "$report" 2>/dev/null; then step=fetch; fi
+    if [[ "$step" == fetch && -s "$data/Prices/model-prices.json" ]]; then
+      sleep 2
+      step=stay
+      break
+    fi
+    kill -0 "$app" 2>/dev/null || break
+    sleep 0.1
+  done
+  if ! kill -0 "$app" 2>/dev/null; then
+    tail -n 40 "$log"
+    echo "FAILED: Polyvibe ended by itself (at: $step)"
+    return 1
   fi
-  kill -0 "$app" 2>/dev/null || break
-  sleep 0.1
-done
-tail -n 40 "$log"
-echo "FAILED: the window did not open, or did not stay"
-exit 1
+  kill "$app"
+  wait "$app" 2>/dev/null || true
+  [[ "$step" == stay ]] && return
+  tail -n 40 "$log"
+  echo "FAILED: still waiting after 90 s (at: $step)"
+  return 1
+}
+
+# Three times: what Fedora's curl does to a session let go of does not happen at every launch.
+for _ in 1 2 3; do launch; done
+echo "OK: the window opens, shows the sessions and fetches the prices, three times"
