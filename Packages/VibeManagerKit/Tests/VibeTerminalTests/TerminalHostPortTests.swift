@@ -42,12 +42,13 @@
     /// waits until it listens.
     static func start(
       _ fixture: URL, at location: TerminalHostLocation, verifyingExecutable: Bool,
-      environment: [String: String] = [:]
+      environment: [String: String] = [:], idleGraceSeconds: Int = 10
     ) async throws {
       try location.prepare()
       // Left to idle for a while: a test reaches it several times, from clients it refuses too.
       var arguments = [
-        TerminalHost.argument, nativePath(location.directory), "--idle-grace-seconds", "10",
+        TerminalHost.argument, nativePath(location.directory), "--idle-grace-seconds",
+        String(idleGraceSeconds),
       ]
       if verifyingExecutable { arguments.append("--verify-executable") }
       let variables =
@@ -374,7 +375,10 @@
         defer { try? FileManager.default.removeItem(at: location.directory) }
         let clock = ContinuousClock()
         let began = clock.now
-        try await PortedHost.start(program, at: location, verifyingExecutable: true)
+        // It holds no agent, unlike the one an update leaves, and would leave before a slow machine
+        // has started the new file.
+        try await PortedHost.start(
+          program, at: location, verifyingExecutable: true, idleGraceSeconds: 90)
         let listening = clock.now
 
         // As the installer does: the file that runs renamed, the new one under its name.
