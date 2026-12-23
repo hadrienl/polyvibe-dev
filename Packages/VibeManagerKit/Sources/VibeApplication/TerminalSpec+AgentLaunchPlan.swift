@@ -19,7 +19,7 @@ extension TerminalSpec {
     switch plan.promptDelivery {
     case .standardInput(let text):
       initialInput = text
-    case .argument, .none, .typedOnceReady:
+    case .argument, .none, .typedOnceReady, .typedMessageOnceReady:
       initialInput = nil
     }
 

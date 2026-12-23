@@ -144,11 +144,37 @@ struct CodexHookTrustTests {
 /// never read nor written.
 @Suite("Approving Codex hooks with the real CLI")
 struct CodexHookTrustIntegrationTests {
-  static let codex: String? = [
-    "~/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-  ]
-  .map { NSString(string: $0).expandingTildeInPath }
-  .first { FileManager.default.isExecutableFile(atPath: $0) }
+  static let codex: String? = candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+
+  /// On Windows and Linux, where the CI's npm puts it (`InstalledAgentDiscoveryTests`).
+  private static var candidates: [String] {
+    #if os(Windows)
+      let data = ProcessInfo.processInfo.environment.first {
+        $0.key.caseInsensitiveCompare("APPDATA") == .orderedSame
+      }?.value
+      return data.map { [$0 + #"\npm\codex.cmd"#] } ?? []
+    #else
+      let versions = NSHomeDirectory() + "/.nvm/versions/node"
+      let nvm = (try? FileManager.default.contentsOfDirectory(atPath: versions)) ?? []
+      return ["~/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
+        .map { NSString(string: $0).expandingTildeInPath }
+        + nvm.map { "\(versions)/\($0)/bin/codex" }
+    #endif
+  }
+
+  private static func environment(home: URL) -> [String: String] {
+    #if os(Windows)
+      var environment = ProcessInfo.processInfo.environment
+      environment["CODEX_HOME"] = home.path
+      return environment
+    #else
+      // Beside npm's script, the node that runs it.
+      let folder = codex.map { ($0 as NSString).deletingLastPathComponent + ":" } ?? ""
+      return [
+        "CODEX_HOME": home.path, "HOME": NSHomeDirectory(), "PATH": folder + "/usr/bin:/bin",
+      ]
+    #endif
+  }
 
   @Test(.enabled(if: codex != nil), .timeLimit(.minutes(1)))
   func approvesThroughTheServer() async throws {
@@ -162,9 +188,7 @@ struct CodexHookTrustIntegrationTests {
     let plan = AgentLaunchPlan(
       providerID: CodexAgentProvider.id, executablePath: try #require(Self.codex),
       arguments: CodexActivityHooks.options() + ["-C", home.path],
-      environment: [
-        "CODEX_HOME": home.path, "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin",
-      ],
+      environment: Self.environment(home: home),
       workingDirectoryPath: home.path, promptDelivery: .none)
     let trust = CodexHookTrust(connection: CodexAppServerProcess(timeout: .seconds(20)))
 
@@ -177,7 +201,9 @@ struct CodexHookTrustIntegrationTests {
     #expect(await trust.hookTrust(for: plan) == .trusted)
     let written = try String(contentsOf: config, encoding: .utf8)
     #expect(written.hasPrefix("# kept as it is\nmodel = \"gpt-5\""))
-    #expect(written.contains("/<session-flags>/config.toml:stop:0:0"))
+    // Windows gives that path a drive.
+    #expect(written.contains("<session-flags>"))
+    #expect(written.contains("config.toml:stop:0:0"))
   }
 
   /// #273: the hooks of `Interrupt` and `SessionEnd` asked for five seconds, which Codex cut to
@@ -192,9 +218,7 @@ struct CodexHookTrustIntegrationTests {
       AgentLaunchPlan(
         providerID: CodexAgentProvider.id, executablePath: try #require(Self.codex),
         arguments: options + ["-C", home.path],
-        environment: [
-          "CODEX_HOME": home.path, "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin",
-        ],
+        environment: Self.environment(home: home),
         workingDirectoryPath: home.path, promptDelivery: .none)
     }
     let before = CodexActivityHooks.options().map {

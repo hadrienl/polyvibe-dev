@@ -204,7 +204,7 @@ struct PassthroughArgumentBuilder: CommandLineAgentArgumentBuilder {
       arguments.append(contentsOf: ["--resume", identifier])
     }
     switch promptDelivery {
-    case .none, .typedOnceReady:
+    case .none, .typedOnceReady, .typedMessageOnceReady:
       break
     case .argument:
       arguments.append(contentsOf: ["--prompt", request.initialPrompt ?? ""])

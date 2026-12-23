@@ -135,7 +135,7 @@ public struct AntigravityArgumentBuilder: CommandLineAgentArgumentBuilder {
       arguments += ["--model", model]
     }
     switch promptDelivery {
-    case .none, .typedOnceReady: break
+    case .none, .typedOnceReady, .typedMessageOnceReady: break
     case .argument:
       // An option value, not a positional. `--prompt` would switch to noninteractive mode.
       arguments += ["--prompt-interactive", request.initialPrompt ?? ""]

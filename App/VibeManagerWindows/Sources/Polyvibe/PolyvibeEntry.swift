@@ -3,13 +3,15 @@ import SwiftCrossUI
 
 #if os(Linux) || os(Windows)
   import VibeApplication
+  import VibeDesktopComposition
   import VibePersistence
   import VibeTerminal
 #endif
 
 /// The one executable is several programs, as on the Mac (`App/VibeManagerApp`): given
 /// `--terminal-host` it is the terminal host (ADR 0017, #502); on Linux, given `--terminal-exec`, a
-/// side terminal's shell taking its terminal (#43). Those never return and open no window.
+/// side terminal's shell taking its terminal (#43); started by an agent, its activity hook or the
+/// bridge to its tools (#505). Those never return and open no window.
 /// Otherwise it is Polyvibe (#493), or the proof window of #491 when `--proof`, `--measure` or a
 /// `POLYVIBE_PROOF_` variable asks for it, as the interface proof's runs do.
 @main
@@ -20,6 +22,7 @@ enum PolyvibeEntry {
       ControllingTerminal.runIfRequested()
     #endif
     #if os(Linux) || os(Windows)
+      AgentHelpers.runIfRequested()
       TerminalHost.runIfRequested(diagnostics: { directory in
         Diagnostics.standard(location: DiagnosticsLocation(directory: directory), origin: .host).0
       })

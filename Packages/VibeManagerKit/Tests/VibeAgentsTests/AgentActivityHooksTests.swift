@@ -149,7 +149,8 @@ struct ClaudeCodeActivityReportingTests {
     AgentLaunchPlan(
       providerID: ClaudeCodeAgentProvider.id, executablePath: "/usr/local/bin/claude",
       arguments: arguments, environment: ["HOME": "/Users/a"],
-      workingDirectoryPath: "/Users/a/dev", promptDelivery: .argument)
+      workingDirectoryPath: "/Users/a/dev", promptDelivery: .argument,
+      version: AgentVersion(major: 2, minor: 1, patch: 337))
   }
 
   @Test("The settings go before the prompt, and the log in the environment")
@@ -354,7 +355,8 @@ struct CodexActivityReportingTests {
   func tomlValue() throws {
     let options = CodexActivityHooks.options()
     let stop = try #require(options.first { $0.hasPrefix("hooks.Stop=") })
-    let command = AgentActivityHookCommand.command(event: "Stop", payload: .drop)
+    let command = AgentActivityHookForm.current.command(
+      agent: .codex, event: "Stop", payload: .drop)
     // A JSON string literal is a TOML basic string: reading it back as JSON is reading it as TOML.
     let quoted = try #require(stop.range(of: "command=").map { stop[$0.upperBound...] })
     let literal = String(quoted.dropLast("}]}]".count))

@@ -98,12 +98,15 @@ public enum AgentActivityHookCommand {
 extension AgentLaunchPlan {
   /// The same plan with `options` placed before any `--`, where the CLI still reads options, and
   /// the log named in its environment.
-  func reportingActivity(options: [String], to log: URL) -> AgentLaunchPlan {
+  func reportingActivity(
+    options: [String], to log: URL, form: AgentActivityHookForm = .current
+  ) -> AgentLaunchPlan {
     var arguments = self.arguments
     let separator = arguments.firstIndex(of: "--") ?? arguments.endIndex
     arguments.insert(contentsOf: options, at: separator)
     var environment = self.environment
     environment[AgentActivityHookCommand.environmentKey] = log.path
+    environment.merge(form.environment) { $1 }
     return AgentLaunchPlan(
       providerID: providerID,
       executablePath: executablePath,

@@ -23,7 +23,7 @@ SessionSearchIndexTests/worktrees
 WorktreeInstructionsTests/mainRepository
 
 # A patch's files as Codex prints them on the Mac, `/proj/notes.txt`: the dialog Codex draws on
-# Windows has not been read yet (#505).
+# Windows is to be read on a real machine (#518).
 DialogOnScreenTests/patch
 
 # A bound on a computation's cost, set on the Mac: the year of archive rules the bench plays costs
