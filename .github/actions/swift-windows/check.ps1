@@ -9,6 +9,8 @@ $ErrorActionPreference = 'Stop'
 
 function Test-Swift {
   if (-not (Get-Command swift -ErrorAction SilentlyContinue)) { return $false }
+  # The installer sets it: without the SDK, `swift` answers and builds nothing.
+  if (-not $env:SDKROOT -or -not (Test-Path $env:SDKROOT)) { return $false }
   try { $said = & swift --version 2>&1 | Out-String } catch { return $false }
   Write-Host $said
   return $LASTEXITCODE -eq 0 -and $said -match "Swift version $([regex]::Escape($Swift))(?![.\d])"
