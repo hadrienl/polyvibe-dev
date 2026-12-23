@@ -36,11 +36,12 @@ token. The release job (#516) runs the same ones, with it:
     signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
 ```
 
-- **Without a token** the action signs nothing, says so in a notice and succeeds. With a token, a
-  missing setting, a refusal or a bad signature fails the job.
+- **Without any of the four settings** the action signs nothing, says so in a notice and succeeds.
+  With only some of them, a refusal or a bad signature, it fails the job: a lost token never gives an
+  unsigned release.
 - **Two requests a release**, each approved by hand on SignPath: it cannot sign a program inside an
-  Inno Setup installer. The action waits three hours for each approval, so the job needs a
-  `timeout-minutes` above that.
+  Inno Setup installer. The action waits two hours for each approval: the job needs a
+  `timeout-minutes` of 330, under the six hours GitHub gives.
 - **GitHub's own runners only:** SignPath checks, for open source projects, that every job leading to
   the signature ran on one. The release's Windows jobs must therefore not come after (`needs`) a job
   that runs elsewhere; whether the Mac's `xcode-27` runner counts is to be checked.
@@ -117,4 +118,5 @@ Nothing has been taken out. What could be done:
 ## Not verified
 
 SignPath's application form, which its page only shows in a browser; the signature itself, for want
-of an account; whether SignPath reads the metadata of an Inno Setup installer as Windows does.
+of an account; whether SignPath accepts the metadata of an Inno Setup installer, whose product name
+and version end with spaces, up to a fixed width: `check-metadata.ps1` ignores them.

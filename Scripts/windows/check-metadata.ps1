@@ -12,7 +12,8 @@ foreach ($file in $Path) {
   $name = Split-Path -Leaf $file
   $information = (Get-Item $file).VersionInfo
   foreach ($expected in @(@('ProductName', 'Polyvibe'), @('ProductVersion', $Version))) {
-    $found = [string]$information.($expected[0])
+    # Inno Setup pads its installer's with spaces, to a fixed width.
+    $found = ([string]$information.($expected[0])).TrimEnd()
     if ($found -cne $expected[1]) { throw "${name}: $($expected[0]) is '$found', not '$($expected[1])'" }
   }
   Write-Host "OK: $name is Polyvibe $Version"

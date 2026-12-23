@@ -105,8 +105,8 @@ Decided by the maintainer on 2026-12-23.
 - **What it implies:** Windows will name SignPath Foundation as the publisher, each signature is
   approved by hand, and the files are built on GitHub's runners. Only `Polyvibe.exe` and the
   installer are signed.
-- **The workflow's step exists and sleeps:** without a token `.github/actions/sign-windows` signs
-  nothing and succeeds; with one, any failure stops the release.
+- **The workflow's step exists and sleeps:** without SignPath's settings `.github/actions/sign-windows`
+  signs nothing and succeeds; with them, any failure stops the release.
 - **Linux: a SHA-256 sum beside each file**, as for Windows. **No GPG signature in the first version:**
   it would be one more key to keep, and Linux requires none. The updates have a signature of their
   own (#515).

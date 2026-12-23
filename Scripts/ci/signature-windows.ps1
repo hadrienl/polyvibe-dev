@@ -36,6 +36,8 @@ Assert-Refused 'another product' 'ProductName' { & $metadata -Path "$env:SystemR
 
 $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$publisher" `
   -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
+# Read again: PowerShell 7 may get it from Windows PowerShell as a copy without its private key.
+$certificate = Get-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)"
 $root = New-Object System.Security.Cryptography.X509Certificates.X509Store 'Root', 'LocalMachine'
 $root.Open('ReadWrite')
 try {

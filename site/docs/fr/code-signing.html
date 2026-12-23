@@ -26,16 +26,17 @@
 <p>Voici ce que fait Polyvibe sous Windows et Linux. Il n’a ni compte, ni télémétrie, ni publicité, et son auteur ne reçoit rien de vos sessions, de vos messages ou de vos fichiers. Comme toute requête, celles qui suivent montrent votre adresse IP au site qui répond.</p>
 <h3 id="by-itself">Sans qu’on le lui demande</h3>
 <ul>
-  <li><strong>Le prix des modèles</strong>, une fois par jour au plus, depuis <code>raw.githubusercontent.com</code>. Si les coûts sont affichés dans une autre monnaie que le dollar, les taux de la Banque centrale européenne aussi, depuis <code>www.ecb.europa.eu</code>. Ce sont de simples téléchargements de fichiers publics, sans rien sur vous. Désactivez <a href="settings.html#usage">le suivi de l’utilisation des agents</a> pour arrêter les deux.</li>
+  <li><strong>Le prix des modèles</strong>, environ une fois par jour, depuis <code>raw.githubusercontent.com</code>. Si les coûts sont affichés dans une autre monnaie que le dollar, les taux de la Banque centrale européenne aussi, depuis <code>www.ecb.europa.eu</code>. Ce sont de simples téléchargements de fichiers publics, sans rien sur vous. Désactivez <a href="settings.html#usage">le suivi de l’utilisation des agents</a> pour arrêter les deux.</li>
   <li><strong>Les mises à jour</strong>, dans une version qui se met à jour elle-même : la liste des versions sur <code>polyvibe.dev</code>. <a href="settings.html#updates">Réglages › Mises à jour</a> permet de l’arrêter.</li>
+  <li><strong>Les quotas de vos agents</strong> : Polyvibe demande à vos agents ce qu’il vous reste, et ils interrogent leur propre fournisseur. Désactiver <a href="settings.html#usage">le suivi de l’utilisation des agents</a> l’arrête aussi.</li>
+  <li><strong>La police d’un thème que vous avez ajouté</strong>, depuis Google Fonts, quand elle manque sur votre ordinateur.</li>
 </ul>
 <h3 id="on-request">Quand vous utilisez la fonction</h3>
 <ul>
-  <li><strong>Vos agents de code</strong> (Claude Code, Codex, Antigravity) parlent à leur propre fournisseur, avec votre compte et selon sa politique de confidentialité. Polyvibe leur demande aussi votre quota restant tant que le suivi de l’utilisation est activé.</li>
-  <li><strong>Un endpoint que vous ajoutez</strong> reçoit les conversations des agents que vous y faites tourner.</li>
+  <li><strong>Vos agents de code</strong> (Claude Code, Codex, Antigravity) parlent à leur propre fournisseur, avec votre compte et selon sa politique de confidentialité.</li>
   <li><strong>La vue web</strong> charge les pages que vous ou vos agents ouvrez. Les mots saisis dans sa barre d’adresse sont cherchés sur DuckDuckGo. La page d’un ticket est chargée pour lire son titre. Sous Windows, la vue est Microsoft Edge WebView2, qui peut vérifier des adresses avec Microsoft Defender SmartScreen : voir la <a href="https://privacy.microsoft.com/privacystatement">déclaration de confidentialité de Microsoft</a>.</li>
   <li><strong>La dictée</strong> se fait sur votre ordinateur. Son modèle est téléchargé depuis <code>huggingface.co</code> quand vous le demandez. Sous Linux, les voix de lecture aussi, avec leur programme depuis <code>files.pythonhosted.org</code>.</li>
-  <li><strong>Un thème</strong> peut chercher sa police sur Google Fonts, et une image à l’adresse que vous donnez.</li>
+  <li><strong>Une image de thème</strong> est téléchargée depuis l’adresse que vous donnez.</li>
   <li><strong>L’installeur Windows</strong> fait télécharger WebView2 par l’installeur de Microsoft quand il manque.</li>
 </ul>
 
