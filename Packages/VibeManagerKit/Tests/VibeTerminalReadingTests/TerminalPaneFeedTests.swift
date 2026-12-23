@@ -91,6 +91,41 @@ private actor NoSupervisor: TerminalSupervisor {
   }
 }
 
+/// The main loop, which the test holds: what is handed over waits until it is let run.
+private final class HeldMain: @unchecked Sendable {
+  typealias Work = @MainActor @Sendable () -> Void
+  private let lock = NSLock()
+  private var isHolding = false
+  private var held: [Work] = []
+
+  var count: Int { lock.withLock { held.count } }
+  func hold() { lock.withLock { isHolding = true } }
+
+  func run(_ work: @escaping Work) {
+    let waits = lock.withLock {
+      if isHolding { held.append(work) }
+      return isHolding
+    }
+    if !waits { Task { @MainActor in work() } }
+  }
+
+  /// Runs what waits; what that hands over in turn waits.
+  @MainActor
+  func runHeld() {
+    let works = lock.withLock {
+      defer { held = [] }
+      return held
+    }
+    for work in works { work() }
+  }
+
+  @MainActor
+  func release() {
+    lock.withLock { isHolding = false }
+    runHeld()
+  }
+}
+
 @MainActor
 private struct Harness {
   let session: ScriptedSession
@@ -126,8 +161,44 @@ private struct Harness {
 
   var text: String { TerminalText.visibleScreen(of: feed.screen.terminal) }
 
-  func waitUntil(_ condition: @MainActor () async -> Bool) async {
-    while await !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+  /// Ends with the test: the suite's time limit cancels it, and a wait that went on would keep the
+  /// whole run from ending, without a word of which test it was.
+  func waitUntil(
+    _ condition: @MainActor () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
+  ) async {
+    while await !condition() {
+      do {
+        try await Task.sleep(for: .milliseconds(2))
+      } catch {
+        let written = await session.written.count
+        let sizes = await session.sizes.count
+        Issue.record(
+          """
+          Still waiting when the test was cancelled: \(feed.place), suspended \(feed.isSuspended), \
+          behind \(feed.isBehind), \(feed.fedBytes) bytes fed, \(written) writes, \(sizes) sizes, \
+          on screen “\(text)”
+          """, sourceLocation: sourceLocation)
+        return
+      }
+    }
+  }
+
+  /// A terminal on screen that shows "first", its main loop held before it is fed `unread`, and the
+  /// process about to replace the one that wrote it.
+  static func replaced(unread: String) async -> (Harness, HeldMain, next: ScriptedSession) {
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(pane: await pane(session), suspensionDelay: .zero) {
+      main.run($0)
+    }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+    main.hold()
+    await session.print(unread)
+    await harness.waitUntil { main.count == 1 }
+    return (harness, main, ScriptedSession(id: session.id))
   }
 
   func putAway() async {
@@ -250,9 +321,78 @@ struct TerminalPaneFeedTests {
     await next.print("next")
     let pane = await Harness.pane(next)
     harness.feed.adopt(pane)
+    // Hidden, it may be put away again before it is fed any of it.
+    harness.feed.show(in: .own)
     await harness.waitUntil { harness.text.contains("next") }
     #expect(harness.text == "first\nits error\nnext")
     #expect(await next.sent.isEmpty)
+  }
+
+  @Test("Put away before it was fed the last process's end and a notice, it shows both (#835)")
+  func endKeptWhilePutAway() async {
+    let (harness, main, next) = await Harness.replaced(unread: "its error\r\n")
+    let feed = harness.feed
+    await next.print("next")
+    let pane = await Harness.pane(next)
+    pane.post(notice: "-- restarted --\r\n")
+    feed.adopt(pane)
+    // That output, let go; the last process's end; the next one's history. Handed over, not fed.
+    await harness.waitUntil { main.count == 3 }
+    main.runHeld()
+    #expect(feed.isBehind)
+    await harness.putAway()
+    #expect(!feed.isBehind)
+    #expect(harness.text == "first")
+
+    main.release()
+    feed.show(in: .own)
+    await harness.waitUntil { harness.text.contains("next") }
+    #expect(harness.text == "first\nits error\n-- restarted --\nnext")
+  }
+
+  @Test("A question asked while put away is answered under the last process's end (#835)")
+  func endFedToAnswer() async {
+    let (harness, main, next) = await Harness.replaced(unread: "its error\r\n")
+    let feed = harness.feed
+    feed.adopt(await Harness.pane(next))
+    await harness.putAway()
+    main.release()
+    await next.print("ready\u{1B}[6n")
+    await harness.waitUntil { await next.cursorReports > 0 }
+    #expect(feed.isSuspended)
+    #expect(harness.text == "first\nits error\nready")
+
+    feed.show(in: .own)
+    await next.print(" and on")
+    await harness.waitUntil { harness.text.contains("and on") }
+    #expect(harness.text == "first\nits error\nready and on")
+    #expect(await next.cursorReports == 1)
+    #expect(await harness.session.sent.isEmpty)
+  }
+
+  @Test("A long end put away between two slices goes on where it stopped (#835)")
+  func longEndKeptWhilePutAway() async {
+    // More than a turn of the main loop feeds.
+    let end = (0..<40_000).map { "line \($0)\r\n" }.joined()
+    let (harness, main, next) = await Harness.replaced(unread: end)
+    let feed = harness.feed
+    await next.print("next")
+    feed.adopt(await Harness.pane(next))
+    await harness.waitUntil { main.count == 3 }
+    main.runHeld()
+    let before = feed.fedBytes
+    // One turn: some of the end, not all of it.
+    main.runHeld()
+    #expect(feed.fedBytes > before)
+    #expect(feed.fedBytes < before + end.utf8.count)
+    await harness.putAway()
+
+    main.release()
+    feed.show(in: .own)
+    await harness.waitUntil { harness.text.contains("next") }
+    // Every byte once.
+    #expect(feed.fedBytes == before + end.utf8.count + "next".utf8.count)
+    #expect(harness.text.hasSuffix("line 39999\nnext"))
   }
 
   @Test("Keys and sizes reach the process in order, and only the user's keys count as typing")
