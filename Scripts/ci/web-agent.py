@@ -207,4 +207,4 @@ except Exception as error:  # Said in the report, whatever it is.
 mark("hidden-done")
 mark("shown-done")
 while sys.stdin.read(1):
-    pass
+    pass  # Nobody is answered: the session stays open until it is closed.

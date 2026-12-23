@@ -159,8 +159,10 @@ try {
   $env:CLAUDE_CONFIG_DIR = Join-Path $data 'claude-home'
   $env:POLYVIBE_WEB_AGENT = $agent
   Invoke-Web 'agent'
-  & $python (Join-Path $PSScriptRoot 'web-agent-check.py') (Join-Path $Output 'report-agent.json') $agent $away
+  Push-Location $Output
+  & $python (Join-Path $PSScriptRoot 'web-agent-check.py') $away
   if ($LASTEXITCODE -ne 0) { $script:failed = $true }
+  Pop-Location
 } finally {
   Stop-Process -Id $pages.Id -Force -ErrorAction SilentlyContinue
 }

@@ -113,7 +113,7 @@ printf '#!/bin/sh\nexec "%s" "%s" "%s" http://127.0.0.1:8506 %s "$@"\n' \
   "$(command -v python3)" "$scripts/web-agent.py" "$agent" "$away" >"$data/home/.local/bin/claude"
 chmod 755 "$data/home/.local/bin/claude"
 launch agent POLYVIBE_WEB_AGENT="$agent" HOME="$data/home" CLAUDE_CONFIG_DIR="$data/home/.claude"
-python3 "$scripts/web-agent-check.py" "$output/report-agent.json" "$agent" "$away" || status=1
+(cd "$output" && python3 "$scripts/web-agent-check.py" "$away") || status=1
 
 exec 3>&-
 kill "$pages" "$sway"

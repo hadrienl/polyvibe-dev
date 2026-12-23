@@ -1,6 +1,8 @@
 """Checks the proof of the web view's tools (#507); exits 1 when a criterion is not met.
 
-Usage: web-agent-check.py <report of the window> <folder of web-agent.py> <address of the other site>
+Run in the proof's folder, which has the report of the window and the folder of web-agent.py.
+
+Usage: web-agent-check.py <address of the other site>
 """
 
 import json
@@ -8,10 +10,10 @@ import os
 import struct
 import sys
 
-report_path, folder, away = sys.argv[1:4]
-with open(report_path, encoding="utf-8") as file:
+folder, away = "agent", sys.argv[1]
+with open("report-agent.json", encoding="utf-8") as file:
     window = json.load(file)
-with open(os.path.join(folder, "answers.json"), encoding="utf-8") as file:
+with open("agent/answers.json", encoding="utf-8") as file:
     agent = json.load(file)
 steps = {step["step"]: step for step in agent["steps"]}
 site = away.split("://")[1]
