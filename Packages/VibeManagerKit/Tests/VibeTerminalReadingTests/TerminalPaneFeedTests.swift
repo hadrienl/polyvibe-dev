@@ -183,6 +183,24 @@ private struct Harness {
     }
   }
 
+  /// A terminal on screen that shows "first", its main loop held before it is fed `unread`, and the
+  /// process about to replace the one that wrote it.
+  static func replaced(unread: String) async -> (Harness, HeldMain, next: ScriptedSession) {
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(pane: await pane(session), suspensionDelay: .zero) {
+      main.run($0)
+    }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+    main.hold()
+    await session.print(unread)
+    await harness.waitUntil { main.count == 1 }
+    return (harness, main, ScriptedSession(id: session.id))
+  }
+
   func putAway() async {
     feed.show(in: .hidden)
     await waitUntil { feed.isSuspended }
@@ -312,20 +330,8 @@ struct TerminalPaneFeedTests {
 
   @Test("Put away before it was fed the last process's end and a notice, it shows both (#835)")
   func endKeptWhilePutAway() async {
-    let main = HeldMain()
-    let session = ScriptedSession(id: TerminalID())
-    let feed = TerminalPaneFeed(pane: await Harness.pane(session), suspensionDelay: .zero) {
-      main.run($0)
-    }
-    let harness = Harness(session: session, pane: feed.pane, feed: feed)
-    feed.show(in: .own)
-    await session.print("first\r\n")
-    await harness.waitUntil { harness.text.contains("first") }
-
-    main.hold()
-    await session.print("its error\r\n")
-    await harness.waitUntil { main.count == 1 }
-    let next = ScriptedSession(id: session.id)
+    let (harness, main, next) = await Harness.replaced(unread: "its error\r\n")
+    let feed = harness.feed
     await next.print("next")
     let pane = await Harness.pane(next)
     pane.post(notice: "-- restarted --\r\n")
@@ -346,20 +352,8 @@ struct TerminalPaneFeedTests {
 
   @Test("A question asked while put away is answered under the last process's end (#835)")
   func endFedToAnswer() async {
-    let main = HeldMain()
-    let session = ScriptedSession(id: TerminalID())
-    let feed = TerminalPaneFeed(pane: await Harness.pane(session), suspensionDelay: .zero) {
-      main.run($0)
-    }
-    let harness = Harness(session: session, pane: feed.pane, feed: feed)
-    feed.show(in: .own)
-    await session.print("first\r\n")
-    await harness.waitUntil { harness.text.contains("first") }
-
-    main.hold()
-    await session.print("its error\r\n")
-    await harness.waitUntil { main.count == 1 }
-    let next = ScriptedSession(id: session.id)
+    let (harness, main, next) = await Harness.replaced(unread: "its error\r\n")
+    let feed = harness.feed
     feed.adopt(await Harness.pane(next))
     await harness.putAway()
     main.release()
@@ -373,27 +367,15 @@ struct TerminalPaneFeedTests {
     await harness.waitUntil { harness.text.contains("and on") }
     #expect(harness.text == "first\nits error\nready and on")
     #expect(await next.cursorReports == 1)
-    #expect(await session.sent.isEmpty)
+    #expect(await harness.session.sent.isEmpty)
   }
 
   @Test("A long end put away between two slices goes on where it stopped (#835)")
   func longEndKeptWhilePutAway() async {
-    let main = HeldMain()
-    let session = ScriptedSession(id: TerminalID())
-    let feed = TerminalPaneFeed(pane: await Harness.pane(session), suspensionDelay: .zero) {
-      main.run($0)
-    }
-    let harness = Harness(session: session, pane: feed.pane, feed: feed)
-    feed.show(in: .own)
-    await session.print("first\r\n")
-    await harness.waitUntil { harness.text.contains("first") }
-
-    main.hold()
     // More than a turn of the main loop feeds.
     let end = (0..<40_000).map { "line \($0)\r\n" }.joined()
-    await session.print(end)
-    await harness.waitUntil { main.count == 1 }
-    let next = ScriptedSession(id: session.id)
+    let (harness, main, next) = await Harness.replaced(unread: end)
+    let feed = harness.feed
     await next.print("next")
     feed.adopt(await Harness.pane(next))
     await harness.waitUntil { main.count == 3 }
