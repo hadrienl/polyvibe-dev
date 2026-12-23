@@ -19,11 +19,11 @@ jobs:
     name: Avatars, Linux
     runs-on: ubuntu-24.04
     container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -34,7 +34,14 @@ jobs:
         working-directory: Packages/VibeManagerKit
         env:
           VIBE_AVATAR_EXPORT: ${{ runner.temp }}/avatars
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAvatarTests
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeAvatarTests|DesktopAvatarsTests|DesktopSettingsTests|DesktopCreationTests'
+      # The interface: it only has to compile here; the interface proof runs it.
+      - name: Build Polyvibe
+        if: ${{ !cancelled() }}
+        working-directory: App/VibeManagerWindows
+        run: |
+          swift package resolve --force-resolved-versions
+          swift build --force-resolved-versions --build-system native --product Polyvibe
       # The archive this system exports: the fixture the other two import came from it.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -47,7 +54,7 @@ jobs:
   windows:
     name: Avatars, Windows
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
@@ -65,7 +72,14 @@ jobs:
         working-directory: Packages/VibeManagerKit
         env:
           VIBE_AVATAR_EXPORT: ${{ runner.temp }}\avatars
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAvatarTests
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeAvatarTests|DesktopAvatarsTests|DesktopSettingsTests|DesktopCreationTests'
+      # The interface: it only has to compile here; the interface proof runs it.
+      - name: Build Polyvibe
+        if: ${{ !cancelled() }}
+        working-directory: App/VibeManagerWindows
+        run: |
+          swift package resolve --force-resolved-versions
+          swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
       # The archive this system exports: the fixture the other two import came from it.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
