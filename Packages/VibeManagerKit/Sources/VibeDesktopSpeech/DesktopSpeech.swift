@@ -7,8 +7,8 @@ public struct DesktopSpeech {
   /// `nil` where the processor cannot run Whisper: the application then offers no dictation.
   public var transcriber: (any SpeechTranscribing)?
   public var recorder: any AudioRecording
-  /// `nil` where there is no voice — Linux, until its engine is chosen (#511) —: no answer offers
-  /// to be read, as on the Mac before macOS 15.
+  /// The system's voices on Windows; Piper's on Linux, once downloaded. `nil` where there is no
+  /// voice: no answer offers to be read, as on the Mac before macOS 15.
   public var synthesizer: (any SpeechSynthesizing)?
 
   public init(
@@ -31,7 +31,8 @@ public struct DesktopSpeech {
       WhisperCppTranscriber.isSupported ? WhisperCppTranscriber(directory: models) : nil
     return DesktopSpeech(
       transcriber: transcriber, recorder: recording.map(recorded) ?? DesktopMicrophone(),
-      synthesizer: synthesizer(isSilent: recording != nil))
+      synthesizer: synthesizer(
+        models: models, environment: environment, isSilent: recording != nil))
   }
 
   private static func recorded(_ value: String) -> DesktopMicrophone {
@@ -44,9 +45,16 @@ public struct DesktopSpeech {
         samples: samples ?? [], answer: samples == nil ? .missing : .ready))
   }
 
-  private static func synthesizer(isSilent: Bool) -> (any SpeechSynthesizing)? {
+  private static func synthesizer(
+    models: URL, environment: [String: String], isSilent: Bool
+  ) -> (any SpeechSynthesizing)? {
     #if os(Windows)
       isSilent ? WindowsSpeechSynthesizer(speaker: SilentSpeaker()) : WindowsSpeechSynthesizer()
+    #elseif os(Linux) && arch(x86_64)
+      PiperSpeechSynthesizer(
+        directory: models.appendingPathComponent("Piper", isDirectory: true),
+        pythons: PiperPython.all(environment: environment),
+        speaker: isSilent ? SilentSpeaker() : SystemSpeaker())
     #else
       nil
     #endif
