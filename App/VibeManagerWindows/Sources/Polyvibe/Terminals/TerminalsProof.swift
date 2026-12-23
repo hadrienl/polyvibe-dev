@@ -206,8 +206,8 @@
       ]
     }
 
-    /// Narrow enough for the web view to take turns with the session. Not less on GTK, where the
-    /// window announces a minimum of about 1,090 and falls to its title bar under it.
+    /// Narrow enough for the web view to take turns with the session. Not less on GTK until #848 is
+    /// fixed: at 1,000, and at times at 1,100, the window falls to its title bar.
     private static var narrow: Int {
       #if os(Windows)
         1000

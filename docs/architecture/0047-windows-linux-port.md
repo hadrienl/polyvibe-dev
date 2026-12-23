@@ -2455,7 +2455,7 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   closing it, its height, hidden and shown, the web view
   opened over it at its full width, a third tab closed while it has the keyboard; a tab dragged and
   another clicked twice with the real pointer, a file handed over as a drop hands it, the drawer at its
-  highest in a narrow and low window; then a
+  highest in a narrow and low window (1,140 points wide on Linux until #848); then a
   second launch on the same data, which must find the two tabs, the height and what the first shell
   showed. The shells run in the application (`VIBE_TERMINAL_HOST=off`): the second launch starts
   new ones under the old history.
