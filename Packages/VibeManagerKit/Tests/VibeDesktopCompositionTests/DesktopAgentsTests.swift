@@ -19,7 +19,8 @@ struct DesktopAgentsTests {
   private final class Workspace {
     let root: URL
     let suite = "polyvibe-agents-tests-\(UUID().uuidString)"
-    let environment: DesktopEnvironment
+    private(set) var environment: DesktopEnvironment
+    private let configuration: DesktopEnvironment.Configuration
     var model: AppModel { environment.appModel }
 
     init() throws {
@@ -66,10 +67,23 @@ struct DesktopAgentsTests {
         }
         variables["APPDATA"] = data.path
       #endif
-      environment = DesktopEnvironment(
-        configuration: DesktopEnvironment.Configuration(
-          environment: variables, hostLaunch: .none, defaultsSuite: suite,
-          agentHelperExecutable: fixture.path))
+      configuration = DesktopEnvironment.Configuration(
+        environment: variables, hostLaunch: .none, defaultsSuite: suite,
+        agentHelperExecutable: fixture.path)
+      environment = DesktopEnvironment(configuration: configuration)
+    }
+
+    /// Quits, then starts again on the same data.
+    func relaunch() async {
+      await environment.shutdown(keepingAgentsRunning: false)
+      environment = DesktopEnvironment(configuration: configuration)
+      await model.load()
+    }
+
+    /// The files written for the launches of a session.
+    func launchFiles(of id: SessionID) -> [String] {
+      let folder = root.appendingPathComponent("data/AgentLaunches/\(id.rawValue.uuidString)")
+      return ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
     }
 
     private static func fixture() throws -> URL {
@@ -248,12 +262,7 @@ struct DesktopAgentsTests {
       #expect(await eventually { requests.cards.first?.answers.isEmpty == false }, "\(agent)")
       let card = try #require(requests.cards.first)
       #expect(card.subject == "touch made.txt")
-      // The hook speaks before the dialog is drawn: answered in between, nothing is typed and the
-      // session is opened instead. Answered here as by a person, once it is on screen.
-      #expect(
-        await eventually {
-          AgentDialogScreen(screen: await launcher.screen(of: id) ?? "") != nil
-        }, "\(agent)")
+      // At once: the hook speaks before the dialog is drawn, which the answer waits for (#830).
       requests.send(.allowOnce, to: card.id)
       #expect(await eventually { !workspace.notes("keys", of: agent).isEmpty }, "\(agent)")
       let key = workspace.notes("keys", of: agent).first?["key"] as? String
@@ -295,6 +304,43 @@ struct DesktopAgentsTests {
       #expect(arguments.contains(identifier), "\(agent)")
       #expect(arguments.contains(agent == "codex" ? "resume" : "--resume"))
       #expect(workspace.messages(of: agent).count == 1)
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("Resumed after a relaunch with its launch files, a session archived leaves none (#826)")
+  func launchFiles() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      await workspace.model.load()
+      let id = try await start(agent, "Files", prompt: "Hello", in: workspace)
+      #expect(await eventually { workspace.messages(of: agent) == ["Hello"] }, "\(agent)")
+      #expect(
+        await eventually {
+          workspace.model.sessions.first { $0.id == id }?.agent?.resumeIdentifier != nil
+        }, "\(agent)")
+      // What an earlier version left of a session that is no more.
+      let gone = SessionID()
+      let leftover = workspace.root.appendingPathComponent(
+        "data/AgentLaunches/\(gone.rawValue.uuidString)", isDirectory: true)
+      try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+      try Data("{}".utf8).write(to: leftover.appendingPathComponent("settings.json"))
+      let written = workspace.launchFiles(of: id)
+      #if os(Windows)
+        if agent == "claude-code" { #expect(written.contains("settings.json")) }
+      #endif
+
+      await workspace.relaunch()
+      #expect(
+        await eventually { workspace.environment.launcher.isRunning(id) },
+        "\(agent): \(String(describing: workspace.model.restoreReport))")
+      #expect(await eventually { workspace.notes("starts", of: agent).count == 2 }, "\(agent)")
+      #expect(workspace.launchFiles(of: id) == written, "\(agent)")
+      #expect(!FileManager.default.fileExists(atPath: leftover.path), "\(agent)")
+
+      await workspace.model.archive(id)
+      #expect(!workspace.environment.launcher.isRunning(id))
+      #expect(workspace.launchFiles(of: id).isEmpty, "\(agent)")
       await workspace.tearDown()
     }
   }

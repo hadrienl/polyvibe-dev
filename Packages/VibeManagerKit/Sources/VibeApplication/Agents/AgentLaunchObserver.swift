@@ -155,3 +155,29 @@ public struct FirstMessageStore: Sendable {
     try? FileManager.default.removeItem(at: file(of: id))
   }
 }
+
+/// The files the launches left (#826), a folder for each session: what its agent was started with
+/// and its first message still to be typed. Which are of no more use is the launcher's to say.
+public struct AgentLaunchFiles: Sendable {
+  private let directory: URL
+
+  /// - Parameter directory: the launches' files, as given to `PrepareAgentLaunch`.
+  public init(directory: URL) {
+    self.directory = directory
+  }
+
+  /// The sessions that have some. Only the folders `PrepareAgentLaunch` names: anything else found
+  /// there is not ours to delete.
+  public func sessions() -> [SessionID] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    return names.compactMap { name in
+      UUID(uuidString: name).flatMap { $0.uuidString == name ? SessionID(rawValue: $0) : nil }
+    }
+  }
+
+  /// A file still open cannot be deleted on Windows: the next launch tries again.
+  public func remove(for id: SessionID) {
+    try? FileManager.default.removeItem(
+      at: directory.appendingPathComponent(id.rawValue.uuidString, isDirectory: true))
+  }
+}
