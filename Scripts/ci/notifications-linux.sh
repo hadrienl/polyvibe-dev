@@ -220,6 +220,35 @@ for page in requests sounds; do
   echo "Settings, $page: ${WIDTH}x$HEIGHT, $busy % of a processor"
   [[ "$HEIGHT" -gt 300 && "$busy" -lt 60 ]] || fail "the page $page does not fit its window"
 done
+# Closed as a person does: by the window manager, then opened again and closed by its cross. Not by
+# `xdotool windowclose`, which destroys the window from outside, without asking: GTK ends there.
+closed() {
+  for _ in $(seq 1 50); do
+    kill -0 "$app" 2>/dev/null || fail "the application ended ($1)"
+    windows | grep -qx "$settings" || { sleep 1; kill -0 "$app" && echo "OK: $1"; return; }
+    sleep 0.1
+  done
+  fail "$1"
+}
+xdotool windowactivate --sync "$settings" key alt+F4
+closed "Alt+F4 closes the settings"
+ask "page sounds"
+for _ in $(seq 1 50); do
+  settings=$(windows | comm -13 "$data/windows" - | tail -1)
+  [[ -n "$settings" ]] && break
+  sleep 0.1
+done
+[[ -n "$settings" ]] || fail "the settings do not open again"
+xdotool windowactivate --sync "$settings"
+sleep 2
+place=$(xwininfo -id "$settings")
+right=$(($(awk '/Absolute upper-left X/ {print $NF}' <<<"$place") + $(awk '/Width:/ {print $NF}' <<<"$place")))
+top=$(awk '/Absolute upper-left Y/ {print $NF}' <<<"$place")
+import -window root "$output/notifications-settings-cross.png"
+echo "The settings' top right corner: $right, $top"
+# The cross, inside the shadow GTK draws around its window.
+xdotool mousemove $((right - 38)) $((top + 35)) click 1
+closed "its cross closes the settings"
 leave
 
 answer open
