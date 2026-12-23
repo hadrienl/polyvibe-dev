@@ -68,7 +68,9 @@
     }
 
     func updateWinUIElement(_ element: WinUI.Image, context _: Context) {
-      AvatarImageElement.show(image, in: element, points: points)
+      if AvatarImageElement.show(image, in: element, points: points), let image {
+        AvatarsProof.drew(image, points: points)
+      }
       if let label { NativeAccessibility.setLabel(label, of: element) }
     }
 

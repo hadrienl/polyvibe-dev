@@ -245,6 +245,7 @@ struct FileAvatarLibraryTests {
       try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: false)
       _ = try await library(folder).duplicate(fox)
       #expect(!FileManager.default.fileExists(atPath: previous.path))
+      #expect(try names(in: folder.library).allSatisfy { !$0.hasPrefix(".previous-") })
       #expect(try await library(folder).load(fox) == contract.avatar("Fox", marker: 3))
     }
   #endif

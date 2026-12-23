@@ -191,7 +191,9 @@ public final class AvatarPagePresentation<Image: Equatable> {
       rows: library.entries.map(avatarRow)
         + AvatarLibraryPresentation.listedJobs(library.jobs).map(jobRow),
       isImporting: library.isImporting, creation: creation, preview: preview,
-      renaming: renaming, question: question, descriptionRevision: descriptionRevision)
+      // Only of the avatar on screen: another may have been selected meanwhile.
+      renaming: renaming.flatMap { library.selection == .avatar($0) ? $0 : nil },
+      question: question, descriptionRevision: descriptionRevision)
   }
 
   private func avatarRow(_ entry: AvatarLibraryEntry) -> Form.Row {
@@ -334,13 +336,15 @@ public final class AvatarPagePresentation<Image: Equatable> {
       notes.append(
         Form.Note(text: AvatarPageWording.incompleteHelp(missing.count), isWarning: true))
     }
-    if let problem = library.problem, problem != .writing {
-      notes.append(
-        Form.Note(
-          text: String(localized: AvatarPresentation.message(for: problem)), isWarning: true)
-      )
-    }
-    return notes
+    return notes + problemNotes(besides: notes)
+  }
+
+  /// What went wrong last — an archive refused, an export —, whatever is selected.
+  private func problemNotes(besides notes: [Form.Note]) -> [Form.Note] {
+    guard let problem = library.problem, problem != .writing else { return [] }
+    let note = Form.Note(
+      text: String(localized: AvatarPresentation.message(for: problem)), isWarning: true)
+    return notes.contains(note) ? [] : [note]
   }
 
   private func keptButtons(_ entry: AvatarLibraryEntry) -> [[Form.Button]] {
@@ -453,7 +457,8 @@ public final class AvatarPagePresentation<Image: Equatable> {
     return Form.Preview(
       id: .showJob(job.id), name: name(of: job), detail: detail,
       badges: [job.isUnderWay ? AvatarPageWording.underWay : AvatarPageWording.failed],
-      description: nil, notes: notes, progress: progress, buttons: [buttons], usesKeptDraft: nil,
+      description: nil, notes: notes + problemNotes(besides: notes), progress: progress,
+      buttons: [buttons], usesKeptDraft: nil,
       isAnimated: false, expressionsDetail: nil, tiles: [])
   }
 

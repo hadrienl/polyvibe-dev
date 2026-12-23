@@ -90,6 +90,10 @@ struct DesktopAvatarsTests {
 
     page.perform(.rename(kept))
     #expect(page.form.renaming == kept)
+    // Another avatar on screen: its name is not the one asked.
+    library.choose(.avatar(.default))
+    #expect(page.form.renaming == nil)
+    library.choose(.avatar(kept))
     page.rename(to: "Haricot")
     #expect(await Self.eventually { page.form.preview?.name == "Haricot" })
     #expect(page.archiveName(kept).hasSuffix(".zip"))
@@ -143,6 +147,10 @@ struct DesktopAvatarsTests {
     panel.toggleCollapsed()
     let folded = FloatingPanelAvatar.State(model, panel: panel)
     #expect(avatar.events(from: empty, to: folded) == [.bubbleClosed])
+    // Folded, with the avatar kept on screen: nothing beside it.
+    panel.idle = .avatarOnly
+    let requests = RequestPalettePresentation(model: model)
+    #expect(FloatingPanelForm(requests, panel: panel).elements.isEmpty)
     avatar.update(folded, isShown: false)
     let still = avatar.animator.expression
     try await Task.sleep(for: .milliseconds(300))

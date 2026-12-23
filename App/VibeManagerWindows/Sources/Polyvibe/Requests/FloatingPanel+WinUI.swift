@@ -199,9 +199,16 @@
         size = unfolded
         self.unfolded = nil
       }
+      var (left, top) = (frame.right - size.width, frame.bottom - size.height)
+      // Whole on its screen, its title bar first: folded, it may have been moved to an edge.
+      var monitor = MONITORINFO()
+      monitor.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+      if GetMonitorInfoW(MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST)), &monitor) {
+        left = max(min(left, monitor.rcWork.right - size.width), monitor.rcWork.left)
+        top = max(min(top, monitor.rcWork.bottom - size.height), monitor.rcWork.top)
+      }
       SetWindowPos(
-        handle, nil, frame.right - size.width, frame.bottom - size.height, size.width, size.height,
-        UINT(SWP_NOZORDER | SWP_NOACTIVATE))
+        handle, nil, left, top, size.width, size.height, UINT(SWP_NOZORDER | SWP_NOACTIVATE))
     }
 
     func update(_ form: FloatingPanelForm) {

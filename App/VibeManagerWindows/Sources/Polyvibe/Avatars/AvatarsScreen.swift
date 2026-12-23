@@ -74,7 +74,7 @@
     private var isWindowVisible: Bool {
       guard let window else { return false }
       #if os(Windows)
-        return window.getHWND().map { IsWindowVisible($0) } ?? false
+        return window.getHWND().map { IsWindowVisible($0) && !IsIconic($0) } ?? false
       #else
         return gtk_widget_get_mapped(window.widgetPointer) != 0
       #endif
@@ -82,6 +82,10 @@
 
     func export(_ id: AvatarID, includingDescription: Bool) {
       ArchiveDestination.choose(over: window, named: page.archiveName(id)) { [page] url in
+        guard let url else {
+          page.library.exportFailed()
+          return
+        }
         Task { await page.export(id, includingDescription: includingDescription, to: url) }
       }
     }

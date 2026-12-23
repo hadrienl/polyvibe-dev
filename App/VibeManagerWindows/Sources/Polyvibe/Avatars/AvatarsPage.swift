@@ -10,6 +10,10 @@
   struct AvatarsPage: SwiftCrossUI.View {
     typealias Form = AvatarPageForm<DesktopAvatarImage>
 
+    static let rowPoints = 44
+    static let facePoints = 120
+    static let tilePoints = 56
+
     private let screen: AvatarsScreen
     @SwiftCrossUI.State private var form: ModelMirror<Form>
     @Environment(\.chooseFile) private var chooseFile
@@ -73,7 +77,7 @@
 
     var body: some SwiftCrossUI.View {
       HStack(spacing: 8) {
-        AvatarPicture(image: row.image, points: 44)
+        AvatarPicture(image: row.image, points: AvatarsPage.rowPoints)
         VStack(alignment: .leading, spacing: 2) {
           Button(row.name) { perform(row.id) }.disabled(row.isSelected)
           Text(([row.detail] + row.badges).joined(separator: " · "))
@@ -107,7 +111,12 @@
           Text(AvatarPageWording.descriptionHelp).font(.caption).foregroundColor(.gray)
           if !creation.agents.isEmpty {
             Text(AvatarPageWording.drawnBy)
-            Picker(of: creation.agents.map(Agent.init), selection: agent).pickerStyle(.menu)
+            Picker(of: creation.agents.filter(\.isEnabled).map(Agent.init), selection: agent)
+              .pickerStyle(.menu)
+            // Not in the menu, which cannot show a choice as disabled: said with why.
+            ForEach(creation.agents.filter { !$0.isEnabled }) { agent in
+              Text(agent.title).font(.caption).foregroundColor(.gray)
+            }
             Text(AvatarPageWording.quota).font(.caption).foregroundColor(.gray)
           }
           Button(AvatarPageWording.generate) { perform(.generate) }
@@ -205,7 +214,8 @@
 
     var body: some SwiftCrossUI.View {
       AvatarPicture(
-        image: face.value.image, points: 120, label: AvatarPageWording.animatedPreview)
+        image: face.value.image, points: AvatarsPage.facePoints,
+        label: AvatarPageWording.animatedPreview)
     }
   }
 
@@ -215,7 +225,7 @@
 
     var body: some SwiftCrossUI.View {
       VStack(spacing: 2) {
-        AvatarPicture(image: tile.image, points: 56, label: tile.name)
+        AvatarPicture(image: tile.image, points: AvatarsPage.tilePoints, label: tile.name)
         Text(tile.name).font(.caption).foregroundColor(tile.isMissing ? .orange : .gray)
         if let button = tile.button {
           let help = button.help ?? button.title

@@ -36,6 +36,10 @@ enum BackgroundRemoval {
   /// A border already this transparent needs nothing removed.
   static let transparentBorderShare = 0.95
 
+  /// Without Vision, a border this transparent has no background to separate either: the
+  /// character touches the edge, which the checks of the sprites say.
+  static let mostlyTransparentBorderShare = 0.5
+
   /// `image` with its background transparent.
   static func removed(from image: RGBAImage) throws -> RGBAImage {
     if isKept(in: image) || transparentShare(ofBorderOf: image) >= transparentBorderShare {
@@ -49,12 +53,15 @@ enum BackgroundRemoval {
 
   /// Whether `image` has a background that stays: it is then shown whole, not cut around a character.
   static func isKept(in image: RGBAImage) -> Bool {
-    !separatesSubjects && transparentShare(ofBorderOf: image) < transparentBorderShare
+    !separatesSubjects && transparentShare(ofBorderOf: image) < mostlyTransparentBorderShare
       && flatBorderColour(of: image) == nil
   }
 
   /// Whether nothing is drawn on `image`: hardly a pixel away from its border's flat colour.
   static func isEmpty(_ image: RGBAImage) -> Bool {
+    if transparentShare(ofBorderOf: image) >= mostlyTransparentBorderShare {
+      return SpriteSheetProcessor.measure(image).coverage < SpriteSetValidation.minimumCoverage
+    }
     guard let background = flatBorderColour(of: image) else { return false }
     let drawn = stride(from: 0, to: image.pixels.count, by: 4).count(where: {
       distance(image, at: $0, to: background) >= innerDistance
@@ -150,7 +157,7 @@ enum BackgroundRemoval {
       return result
     }
   #else
-    /// Never reached: a background that is not flat is kept.
+    /// Only for an image already mostly transparent: a background that is not flat is kept.
     static func separated(_ image: RGBAImage) throws -> RGBAImage { image }
   #endif
 

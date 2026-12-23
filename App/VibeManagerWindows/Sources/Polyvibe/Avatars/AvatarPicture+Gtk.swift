@@ -76,7 +76,9 @@
 
     func updateGtkWidget(_ box: Gtk.Box, context _: Context) {
       guard let widget = gtk_widget_get_first_child(box.widgetPointer) else { return }
-      AvatarImageWidget.show(image, in: widget, points: points)
+      if AvatarImageWidget.show(image, in: widget, points: points), let image {
+        AvatarsProof.drew(image, points: points)
+      }
       if let label { NativeAccessibility.setLabel(label, of: widget) }
     }
 

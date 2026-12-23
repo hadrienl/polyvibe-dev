@@ -122,7 +122,16 @@ enum SpriteSheetProcessor {
     fromImage data: Data, as expression: AvatarExpression, matching reference: Data?
   ) throws -> Data {
     let drawing = try ImageCodec.decode(data)
-    if BackgroundRemoval.isKept(in: drawing) { return try keptSprite(of: drawing, as: expression) }
+    if BackgroundRemoval.isKept(in: drawing) {
+      // Among characters cut out, one in a square would flash: refused, as on the Mac when Vision
+      // finds nobody. It can be drawn again.
+      if let reference, let set = try? ImageCodec.decode(reference),
+        !BackgroundRemoval.isKept(in: set)
+      {
+        throw AvatarProblem.backgroundNotRemoved(expression)
+      }
+      return try keptSprite(of: drawing, as: expression)
+    }
     let image = try removingBackground(drawing, as: expression)
     let measurement = measure(image)
     try SpriteSetValidation.validate(measurement, as: expression)
@@ -158,8 +167,14 @@ enum SpriteSheetProcessor {
 
   /// An image of an archive: square, background removed if it has one, checked alone, and scaled
   /// whole to the sprite's side — its author framed it.
-  static func sprite(fromDrawing image: RGBAImage, as expression: AvatarExpression) throws -> Data {
-    if BackgroundRemoval.isKept(in: image) { return try keptSprite(of: image, as: expression) }
+  ///
+  /// `keepsBackground`: another image of the archive keeps its own, so this one does too (#510).
+  static func sprite(
+    fromDrawing image: RGBAImage, as expression: AvatarExpression, keepsBackground: Bool = false
+  ) throws -> Data {
+    if keepsBackground || BackgroundRemoval.isKept(in: image) {
+      return try keptSprite(of: image, as: expression)
+    }
     let cleared = try removingBackground(image, as: expression)
     try SpriteSetValidation.validate(measure(cleared), as: expression)
     return try ImageCodec.png(

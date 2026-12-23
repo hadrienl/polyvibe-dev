@@ -41,6 +41,9 @@ public final class FloatingPanelAvatar {
     guard isShown else {
       if self.isShown { animator.stop() }
       self.isShown = false
+      // Heard all the same, as by the Mac's view: an answer sent in the panel may only be known
+      // once it is hidden. Stopped, the animation keeps its mood and runs nothing.
+      if let old { for event in events(from: old, to: state) { animator.send(event) } }
       return
     }
     guard self.isShown, let old else {

@@ -53,8 +53,11 @@ public struct FloatingPanelForm: Equatable {
       header = []
       position = nil
       // The avatar kept on screen says nothing: it is there to be seen.
+      // Folded, nothing but the avatar shows, an outcome no more than a request.
       let text =
-        requests.outcome?.text ?? (panel.idle == .avatarOnly ? nil : RequestWording.noRequest)
+        panel.isCollapsed
+        ? nil
+        : requests.outcome?.text ?? (panel.idle == .avatarOnly ? nil : RequestWording.noRequest)
       elements = text.map { [.line(Line(text: $0, style: .caption))] } ?? []
       return
     }

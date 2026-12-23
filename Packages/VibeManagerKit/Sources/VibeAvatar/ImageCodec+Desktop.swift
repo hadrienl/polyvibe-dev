@@ -24,7 +24,18 @@
         }
       }
       guard status == Int32(VIBE_IMAGE_OK) else { throw AvatarProblem.unreadableImage }
+      clearHidden(&image.pixels)
       return image
+    }
+
+    /// What a transparent pixel hides is neither read nor written, as on the Mac, whose pixels are
+    /// premultiplied.
+    private static func clearHidden(_ pixels: inout [UInt8]) {
+      for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] == 0 {
+        pixels[index] = 0
+        pixels[index + 1] = 0
+        pixels[index + 2] = 0
+      }
     }
 
     /// The size a PNG or a JPEG declares.
@@ -50,13 +61,8 @@
     /// A PNG written by the application: nothing of the original file — no metadata, no profile of
     /// its own — goes through.
     static func png(_ image: RGBAImage) throws -> Data {
-      // What a transparent pixel hides is not written, as on the Mac, whose pixels are premultiplied.
       var pixels = image.pixels
-      for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] == 0 {
-        pixels[index] = 0
-        pixels[index + 1] = 0
-        pixels[index + 2] = 0
-      }
+      clearHidden(&pixels)
       var output: UnsafeMutablePointer<UInt8>?
       var count = 0
       let status = pixels.withUnsafeBufferPointer {

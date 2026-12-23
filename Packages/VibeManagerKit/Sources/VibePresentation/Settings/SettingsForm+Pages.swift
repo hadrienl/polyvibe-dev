@@ -69,7 +69,7 @@ public enum SettingsForm {
                   comment: "Under the floating panel's setting, on Windows and Linux.")
               ),
               control: .toggle(isOn: panel.isEnabled, set: { panel.isEnabled = $0 }))
-          ] + avatar(model) + [idle(panel)],
+          ] + avatar(model) + (keepsPanelAboveByHand ? [] : [idle(panel)]),
           footer: keepsPanelAboveByHand
             ? text(
               LocalizedStringResource(
@@ -101,18 +101,28 @@ public enum SettingsForm {
   /// the way to the page that makes them.
   private static func avatar(_ model: AppModel) -> [SettingsRow] {
     guard let avatars = model.avatarLibrary as? any AvatarChoosing else { return [] }
-    let choices = avatars.entries.filter { !$0.isDraft && $0.problem == nil }
+    // One that cannot be read, or lacks expressions, cannot be chosen; in use, it is still shown.
+    let choices = avatars.entries.filter {
+      !$0.isDraft && ($0.problem == nil || $0.id == avatars.inUse)
+    }
+    let damage: String? =
+      switch choices.first(where: { $0.id == avatars.inUse })?.problem {
+      case .incomplete(let missing)?: AvatarPageWording.incompleteHelp(missing.count)
+      case .unreadable?: AvatarPageWording.unreadableHelp
+      default: nil
+      }
     return [
       SettingsRow(
         id: "avatar",
         title: text(
           LocalizedStringResource(
             "Avatar", bundle: .module, comment: "The avatar of the floating panel.")),
-        detail: avatars.problem == .using
-          ? text(AvatarPresentation.message(for: .using))
-          : text(
-            LocalizedStringResource(
-              "The one that presents the requests. Others are made in Avatars.", bundle: .module)),
+        detail: damage.map { .verbatim($0) }
+          ?? (avatars.problem == .using
+            ? text(AvatarPresentation.message(for: .using))
+            : text(
+              LocalizedStringResource(
+                "The one that presents the requests. Others are made in Avatars.", bundle: .module))),
         control: .choice(
           selection: avatars.inUse.description,
           options: choices.map {

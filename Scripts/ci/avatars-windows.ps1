@@ -91,8 +91,16 @@ try {
   for ($i = 0; $i -lt 100 -and -not (Test-Path $exported); $i++) { Start-Sleep -Milliseconds 100 }
   if (-not (Test-Path $exported)) { Stop-Proof 'the archive is exported' }
   $zip = [System.IO.Compression.ZipFile]::OpenRead($exported)
-  try { $names = @($zip.Entries | Where-Object { $_.Length -gt 0 } | ForEach-Object FullName) } finally { $zip.Dispose() }
-  if (@($names -like '*.png').Count -lt 10) { Stop-Proof "the archive exported is whole: $($names -join ', ')" }
+  try {
+    $names = @($zip.Entries | ForEach-Object FullName)
+    # Read, not only listed: each picture starts as a PNG does.
+    $images = @($zip.Entries | Where-Object { $_.FullName -like '*.png' } | Where-Object {
+      $stream = $_.Open()
+      try { ($stream.ReadByte(), $stream.ReadByte(), $stream.ReadByte(), $stream.ReadByte()) -join ',' -eq '137,80,78,71' }
+      finally { $stream.Dispose() }
+    })
+  } finally { $zip.Dispose() }
+  if ($images.Count -lt 10) { Stop-Proof "the archive exported is whole: $($names -join ', ')" }
   "OK: exported, $($names -join ', ')"
   Start-Sleep -Seconds 1
   Save-Screen 'kept'

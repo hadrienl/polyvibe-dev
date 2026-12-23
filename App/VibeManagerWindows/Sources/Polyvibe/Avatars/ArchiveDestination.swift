@@ -12,13 +12,14 @@
   #endif
 
   /// The system's own panel to say where an avatar's archive is written (#510): SwiftCrossUI's
-  /// offers text files only on Windows.
+  /// offers text files only on Windows. `chosen` is given `nil` for a place that is no folder of
+  /// this computer: nothing can be written there.
   @MainActor
   enum ArchiveDestination {
     #if os(Windows)
       static func choose(
         over window: NativeWindow?, named name: String,
-        _ chosen: @escaping @MainActor (URL) -> Void
+        _ chosen: @escaping @MainActor (URL?) -> Void
       ) {
         func text(_ string: String) -> [UInt16] { Array(string.utf16) + [0] }
         let title = text(AvatarPageWording.export)
@@ -38,13 +39,13 @@
       }
     #else
       private final class Answer {
-        let chosen: @MainActor (URL) -> Void
-        init(_ chosen: @escaping @MainActor (URL) -> Void) { self.chosen = chosen }
+        let chosen: @MainActor (URL?) -> Void
+        init(_ chosen: @escaping @MainActor (URL?) -> Void) { self.chosen = chosen }
       }
 
       static func choose(
         over window: NativeWindow?, named name: String,
-        _ chosen: @escaping @MainActor (URL) -> Void
+        _ chosen: @escaping @MainActor (URL?) -> Void
       ) {
         guard let dialog = gtk_file_dialog_new() else { return }
         gtk_file_dialog_set_title(dialog, AvatarPageWording.export)
@@ -62,9 +63,9 @@
               let file = gtk_file_dialog_save_finish(OpaquePointer(source), result, nil)
             else { return }
             defer { g_object_unref(UnsafeMutableRawPointer(file)) }
-            guard let path = g_file_get_path(file) else { return }
+            let path = g_file_get_path(file)
             defer { g_free(path) }
-            let url = URL(fileURLWithPath: String(cString: path))
+            let url = path.map { URL(fileURLWithPath: String(cString: $0)) }
             MainActor.assumeIsolated { answer.chosen(url) }
           }, Unmanaged.passRetained(Answer(chosen)).toOpaque())
         g_object_unref(UnsafeMutableRawPointer(dialog))

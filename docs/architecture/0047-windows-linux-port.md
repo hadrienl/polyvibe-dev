@@ -2513,12 +2513,14 @@ pictures are read and drawn by each system.
 
 - **Pictures:** `ImageCodec` reads, scales and writes with ImageIO on the Mac, WIC on Windows and
   gdk-pixbuf on Linux (`CDesktopImages`). The size is read from the header first: the limits of the
-  Mac hold before anything is decoded, and a huge picture is refused, not loaded.
+  Mac hold before anything is decoded, and a huge picture is refused, not loaded. Colour profiles
+  are not applied: a picture in Display P3 looks slightly different from the Mac.
 - **A flat background is removed** as on the Mac, by the same shared code: the magenta agents are
   asked to draw on is keyed out, without a question, as the Mac does. **One that is not flat is
   kept**: the Mac separates its subject with Vision, which has no equivalent here. The image is then
   shown whole; when one cell of a sheet is so, all its cells are, so that the expressions look
-  alike. `BackgroundRemoval.separatesSubjects` is the one difference.
+  alike; an archive's images follow the same rule. An expression drawn again whose background
+  cannot go is refused when the others are cut out. `BackgroundRemoval.separatesSubjects` is the one difference.
 - **Archives** are the same files everywhere. Each system's tests import what the other two wrote.
 - **Files on disk** follow the Mac's layout, `Avatars` in the data folder, with `FileLock` and
   `AtomicFileWriter`.
@@ -2526,7 +2528,9 @@ pictures are read and drawn by each system.
   unfolds them. `FloatingPanelAvatar` gives `AvatarAnimator` the events the Mac's view gives it;
   nothing runs while the panel is hidden. Motion is reduced when the system asks for it:
   `gtk-enable-animations` on Linux, "Animation effects" on Windows. The panel can now stay on
-  screen without a request, its avatar alone, as on the Mac.
+  screen without a request, its avatar alone, as on the Mac. Under Wayland, where the panel is an
+  ordinary window that stays open, the avatar moves as long as the panel is on, and that choice is
+  not offered.
 - **The page** is Settings › Notifications › Avatars, reached by "Manage Avatars…", with a way back.
   `AvatarPagePresentation` turns the library into an `AvatarPageForm` of lines and buttons, compared
   to know what to draw again; `AvatarLibraryPresentation` holds the decisions shared with the Mac.

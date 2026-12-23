@@ -314,6 +314,13 @@ public actor FileAvatarLibrary: AvatarLibrary {
         !legacyWaiting(for: read)
       {
         let next = reconciled(read)
+        #if !canImport(Darwin)
+          // An avatar without its folder may be one another instance is replacing, between its two
+          // steps: read again under the lock, once it is done.
+          if next.records.count(where: { read.record($0.id) != nil }) < read.records.count {
+            return try locked { try refreshed() }
+          }
+        #endif
         index = next
         indexStamp = stamp
         return next
@@ -526,10 +533,21 @@ public actor FileAvatarLibrary: AvatarLibrary {
       // Its avatar is there: the replacement went through.
       for name in names where name.hasPrefix(Self.replacedPrefix) {
         guard let id = Self.replacedAvatar(name), isDirectory(folder(id)) else { continue }
-        removeQuietly(directory.appendingPathComponent(name))
+        removeQuietly(cleared(directory.appendingPathComponent(name)))
       }
     #endif
   }
+
+  #if !canImport(Darwin)
+    /// `previous`, whose avatar has its new folder, under a name `interruptedReplacements` does not
+    /// read: deleted by halves — Windows deletes no file held open —, it would otherwise come back
+    /// once its avatar is deleted.
+    private func cleared(_ previous: URL) -> URL {
+      let backup = directory.appendingPathComponent(
+        Self.backupPrefix + UUID().uuidString, isDirectory: true)
+      return (try? PlatformFiles.moveFolder(previous, to: backup)) == nil ? previous : backup
+    }
+  #endif
 
   /// The avatars whose folder was moved aside for another that never came, and that folder.
   private func interruptedReplacements() -> [(id: UUID, previous: URL)] {
@@ -611,7 +629,7 @@ public actor FileAvatarLibrary: AvatarLibrary {
         removeQuietly(staging)
         throw error
       }
-      return previous
+      return cleared(previous)
     #endif
   }
 

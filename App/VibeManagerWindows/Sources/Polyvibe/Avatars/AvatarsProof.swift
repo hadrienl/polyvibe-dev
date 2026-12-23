@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import VibeApplication
+  import VibeDesktopComposition
   import VibePresentation
 
   /// Opt-in report of the page of the avatars for the interface proof (#510), when
@@ -13,6 +14,19 @@
   @MainActor
   enum AvatarsProof {
     private static var expressions: Set<AvatarExpression> = []
+    /// What the system really drew, for each size: the page's pictures are counted from it, not
+    /// from the library.
+    private static var drawn: [Int: Set<ObjectIdentifier>] = [:]
+    private static let isRequested =
+      ProcessInfo.processInfo.environment["POLYVIBE_AVATARS_REPORT"] != nil
+
+    static func drew(_ image: DesktopAvatarImage, points: Int) {
+      if isRequested { drawn[points, default: []].insert(ObjectIdentifier(image)) }
+    }
+
+    private static func isDrawn(_ image: DesktopAvatarImage?, points: Int) -> Bool {
+      image.map { drawn[points]?.contains(ObjectIdentifier($0)) ?? false } ?? false
+    }
 
     static func run(on screen: AvatarsScreen, model: AppModel) {
       guard let path = ProcessInfo.processInfo.environment["POLYVIBE_AVATARS_REPORT"] else {
@@ -27,16 +41,21 @@
           if words.count == 2 { perform(words[0], words[1], on: screen, model: model) }
         }
         let form = screen.form.value
-        if screen.face.value.image != nil { expressions.insert(screen.face.value.expression) }
+        let face = screen.face.value
+        if isDrawn(face.image, points: AvatarsPage.facePoints) {
+          expressions.insert(face.expression)
+        }
         let content: [String: Any] = [
           "page": String(describing: model.settingsPage),
           "rows": form.rows.map(\.name),
-          "pictures": form.rows.filter { $0.image != nil }.count,
+          "pictures": form.rows.filter { isDrawn($0.image, points: AvatarsPage.rowPoints) }.count,
           "inUse": screen.page.library.inUse.description,
           "selected": form.preview?.name ?? "",
           "isDraft": form.preview?.usesKeptDraft != nil,
           "notes": form.preview?.notes.map(\.text) ?? [],
-          "tiles": form.preview?.tiles.filter { $0.image != nil }.count ?? 0,
+          "tiles": form.preview?.tiles.filter {
+            isDrawn($0.image, points: AvatarsPage.tilePoints)
+          }.count ?? 0,
           "expressions": expressions.map(\.rawValue).sorted(),
         ]
         if let data = try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys]) {

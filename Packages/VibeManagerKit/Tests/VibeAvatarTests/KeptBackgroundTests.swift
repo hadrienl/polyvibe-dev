@@ -2,6 +2,7 @@
   import Foundation
   import Testing
   import VibeApplication
+  import VibePersistence
 
   @testable import VibeAvatar
 
@@ -51,6 +52,37 @@
       #expect(throws: AvatarProblem.emptyCell(.pleased)) {
         try SpriteSheetProcessor.sprite(fromImage: empty, as: .pleased, matching: nil)
       }
+    }
+
+    @Test("An archive where one image keeps its background keeps them all")
+    func archiveAlike() throws {
+      func file(_ expression: AvatarExpression, _ data: Data) -> DiagnosticFile {
+        DiagnosticFile(name: expression.fileName, contents: data)
+      }
+      let flat = try drawnSheet(columns: 1, rows: 1)
+      let gradient = try Self.onGradient(columns: 1, rows: 1)
+      let processor = AvatarImageProcessor()
+      let mixed = try processor.avatar(
+        fromArchive: ZipArchiveWriter.archive([file(.neutral, flat), file(.pleased, gradient)]))
+      for sprite in mixed.avatar.sprites.values {
+        #expect(try ImageCodec.decode(sprite).alpha(2, 2) == 255)
+      }
+      let alone = try processor.avatar(
+        fromArchive: ZipArchiveWriter.archive([file(.neutral, flat)]))
+      let neutral = try #require(alone.avatar.sprites[.neutral])
+      #expect(try ImageCodec.decode(neutral).alpha(2, 2) == 0)
+      // Drawn again among characters cut out, it is refused rather than shown in a square.
+      #expect(throws: AvatarProblem.backgroundNotRemoved(.pleased)) {
+        try SpriteSheetProcessor.sprite(fromImage: gradient, as: .pleased, matching: neutral)
+      }
+    }
+
+    @Test("A character that touches the edge of a transparent image has no background to keep")
+    func touchingEdge() throws {
+      let image = try ImageCodec.decode(
+        try drawnSheet(columns: 1, rows: 1, transparent: true, offset: { _ in (0, 100) }))
+      #expect(BackgroundRemoval.transparentShare(ofBorderOf: image) < 0.95)
+      #expect(!BackgroundRemoval.isKept(in: image))
     }
 
     @Test("A transparent expression drawn again stands where the neutral one does")
