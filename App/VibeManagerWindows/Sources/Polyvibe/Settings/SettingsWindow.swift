@@ -69,7 +69,7 @@
           }
           .frame(minWidth: 220)
         } detail: {
-          ScrollView {
+          SettingsPageFrame {
             VStack(alignment: .leading, spacing: 20) {
               if let parent = snapshot.value.page.parent {
                 Button("‹ " + AvatarPageWording.back, spoken: AvatarPageWording.back) {
@@ -130,6 +130,26 @@
     }
   }
 
+  /// What holds any page of the settings (#828): it takes the width it is given and never asks the
+  /// window for more. On GTK, content wider than the window makes SwiftCrossUI and GTK resize it in
+  /// turn without end, down to its title bar, a processor busy. A page is laid out at the width there
+  /// is; one that cannot be that narrow scrolls sideways.
+  private struct SettingsPageFrame<Page: View>: View {
+    @ViewBuilder let page: () -> Page
+
+    var body: some View {
+      GeometryReader { proxy in
+        // One view that scrolls both ways, not one in another: the wheel goes where it should.
+        ScrollView([.horizontal, .vertical]) {
+          page()
+            .frame(
+              minWidth: proxy.size.width, idealWidth: proxy.size.width,
+              minHeight: proxy.size.height, alignment: .topLeading)
+        }
+      }
+    }
+  }
+
   struct SettingsSectionView: View {
     let section: SettingsFormSection
 
@@ -147,7 +167,8 @@
 
   private struct SettingsChoice: Equatable, CustomStringConvertible {
     let option: SettingsOption
-    var description: String { option.title.string }
+    /// A menu is as wide as its longest line: a free name is cut, never a text of the application.
+    var description: String { option.menuTitle }
   }
 
   private struct SettingsRowView: View {

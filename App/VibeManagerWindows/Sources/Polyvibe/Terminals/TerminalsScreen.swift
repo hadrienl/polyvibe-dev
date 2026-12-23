@@ -20,6 +20,7 @@
     struct AgentTerminal: Equatable {
       let failure: TerminalPaneModel.Failure?
       let isStarting: Bool
+      let isCatchingUp: Bool
     }
 
     /// The agent's terminal, in the conversation, while it waits in one of its panels (#219).
@@ -36,6 +37,8 @@
     let canTogglePresentation: Bool
     /// `nil` for a session that can have none: closed, archived.
     let drawer: DrawerSnapshot?
+    /// What the last drop of files has to say (#820).
+    let dropMessages: [String]
 
     @MainActor
     init?(_ model: AppModel) {
@@ -46,7 +49,8 @@
       // Without a terminal, the conversation stays: it can still be read.
       if let pane, model.presentation(of: session) == .terminal {
         agentTerminal = AgentTerminal(
-          failure: pane.failure, isStarting: pane.status == .starting && pane.session == nil)
+          failure: pane.failure, isStarting: pane.status == .starting && pane.session == nil,
+          isCatchingUp: pane.isCatchingUp)
         block = nil
       } else {
         agentTerminal = nil
@@ -67,6 +71,8 @@
       }
       canTogglePresentation = model.canTogglePresentation && pane != nil
       drawer = model.selectedDrawer.map(DrawerSnapshot.init)
+      dropMessages =
+        model.dropNotice.flatMap { $0.sessionID == session.id ? $0.messages : nil } ?? []
     }
   }
 
@@ -215,7 +221,9 @@
     func mount(_ terminal: ShownTerminal) -> MountedTerminal? {
       if let mount = mounted[terminal] { return mount }
       guard let pane = pane(of: terminal) else { return nil }
-      let mount = MountedTerminal(pane: pane, isDark: isDark) { [model] in model.canClaimKeyboard }
+      let mount = MountedTerminal(pane: pane, isDark: isDark) {
+        [weak self, model] in model.canClaimKeyboard && self?.isRenamingTab != true
+      }
       switch terminal {
       case .agent(let id):
         mount.feed.onEscape = { [model] in
@@ -310,6 +318,26 @@
     /// The height the drawer was last laid out at, fitted to the window: where a drag starts.
     var shownHeight = SessionTerminalsDocument.defaultHeight
 
+    /// A tab dragged along the drawer's bar.
+    private(set) lazy var tabDrag = DrawerTabDrag(
+      drawer: { [weak self] in self?.snapshot.value?.drawer },
+      move: { [weak self] in self?.model.selectedDrawer?.move($0, to: $1) })
+
+    /// A tab's name is being typed: its terminal, shown by the first of the two clicks, leaves the
+    /// keyboard to the field.
+    var isRenamingTab = false
+
+    /// Files dropped on a terminal, or on a tab: typed there, as on the Mac.
+    func dropFiles(_ files: [URL], on terminal: ShownTerminal?) -> Bool {
+      switch terminal {
+      case nil: false
+      case .agent(let id): model.dropFiles(files, on: id)
+      case .side(let id):
+        model.selectedSessionID.map { model.dropFiles(files, on: $0, target: .sideTerminal(id)) }
+          ?? false
+      }
+    }
+
     // MARK: - For the interface proof
 
     /// What a terminal shows, read from its screen.
@@ -330,6 +358,22 @@
 
     func grid(of terminal: ShownTerminal) -> [Int] {
       mounted[terminal].map { [$0.feed.screen.terminal.cols, $0.feed.screen.terminal.rows] } ?? []
+    }
+
+    /// How far a terminal's bottom is above the window's, in points: what stands under it.
+    func roomUnder(_ terminal: ShownTerminal) -> Double? {
+      guard let view = mounted[terminal]?.view else { return nil }
+      #if os(Windows)
+        guard let bottom = NativeDrawerTab.point(of: view.root, x: 0, y: 1)?.y,
+          let height = view.root.xamlRoot?.size.height
+        else { return nil }
+        return Double(height) - bottom
+      #else
+        guard let bottom = NativeDrawerTab.point(of: view.area, x: 0, y: 1)?.y,
+          let height = NativeDrawerTab.windowHeight(of: view.area)
+        else { return nil }
+        return height - bottom
+      #endif
     }
 
     func hasKeyboard(_ terminal: ShownTerminal) -> Bool {
@@ -477,6 +521,10 @@
     }
     static var starting: String {
       String(localized: "Starting terminal…", bundle: .target("VibeTerminalUI"))
+    }
+
+    static var updating: String {
+      String(localized: "Updating the terminal…", bundle: .target("VibeTerminalUI"))
     }
 
     static func block(_ block: TerminalsSnapshot.Block) -> String {

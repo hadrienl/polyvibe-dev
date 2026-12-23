@@ -2,7 +2,8 @@
 # The side terminals of the real window (#504) under Xvfb, on the sessions a Mac wrote: a first
 # launch opens the session again on a stand-in for its agent, shows the agent's terminal, then a
 # panel of it in the conversation; it opens the drawer, types in a shell, opens a second tab, names
-# it, is asked before closing it while a command runs, resizes, hides and shows it
+# it, is asked before closing it while a command runs, resizes, hides and shows it, drags a tab and
+# clicks one twice with the real pointer, drops a file, makes the window narrow and low
 # (`TerminalsProof`). A second launch on the same data finds the drawer as it was: its tabs, its
 # height, what its shells showed.
 #
@@ -36,6 +37,39 @@ Xvfb :96 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
 display=$!
 sleep 2
 
+# The middle of a tab, from the last report, in the pixels of its window.
+tab() {
+  /usr/bin/python3 -c 'import json, sys
+x, y = json.load(open(sys.argv[1]))["tabPoints"][int(sys.argv[2])]
+print(round(x) + int(sys.argv[3]), round(y))' "$POLYVIBE_TERMINALS_REPORT" "$1" "${2:-0}"
+}
+
+# The real pointer and keys of the steps that wait for them (#820).
+use_tabs() {
+  local window from to
+  case "$1" in moved | movedBack | renaming | named) ;; *) return 0 ;; esac
+  window=$(xdotool search --onlyvisible --pid "$app" | tail -1)
+  case "$1" in
+    moved | movedBack)
+      read -r -a from < <(tab 0)
+      read -r -a to < <(tab 1 20)
+      xdotool mousemove --window "$window" "${from[@]}" mousedown 1
+      for part in 1 2 3 4; do
+        sleep 0.1
+        xdotool mousemove --window "$window" $((from[0] + (to[0] - from[0]) * part / 4)) "${to[1]}"
+      done
+      sleep 0.3
+      import -window root "$output/terminals-$1-dragging.png"
+      xdotool mouseup 1
+      ;;
+    renaming)
+      read -r -a to < <(tab 1)
+      xdotool mousemove --window "$window" "${to[@]}" click --repeat 2 --delay 120 1
+      ;;
+    named) xdotool windowfocus "$window" key --clearmodifiers Return ;;
+  esac
+}
+
 # run <phase> <step>…
 run() {
   local phase=$1
@@ -46,6 +80,7 @@ run() {
   local step matched
   for step in "$@"; do
     matched=0
+    use_tabs "$step"
     for _ in $(seq 1 900); do
       if /usr/bin/python3 - "$POLYVIBE_TERMINALS_REPORT" "$step" <<'PY' 2>"$output/check.log"
 import json, sys
@@ -63,11 +98,13 @@ assert report['drawer'] == (step != 'hidden'), report
 second = step not in ('opened', 'typed')
 assert len(report['tabs']) == (3 if step == 'third' else 2 if second else 1), report
 if second and step != 'second':
-    assert report['tabs'][1] == 'Build', report
+    assert report['tabs'][0 if step == 'moved' else 1] == 'Build', report
+assert report['renaming'] == (step == 'renaming'), report
 assert bool(report['asks']) == (step == 'asked'), report
-if step in ('typed', 'switched', 'shown', 'web', 'session', 'back', 'restored'):
+if step in ('typed', 'switched', 'shown', 'web', 'session', 'back', 'front', 'wide', 'restored'):
     assert 'POLYVIBE-42' in report['text'], report
-if step in ('resized', 'switched', 'shown', 'web', 'session', 'back', 'restored'):
+if step in ('resized', 'switched', 'shown', 'web', 'session', 'back', 'moved', 'movedBack', 'renaming',
+            'front', 'dropped', 'wide', 'restored'):
     assert abs(report['height'] - 300) < 1, report
 if step != 'hidden':
     assert report['grid'][0] > 40 and report['grid'][1] >= 3, report
@@ -98,6 +135,6 @@ PY
 
 run first agent terminal block blockClosed opened typed second renamed running asked kept resized switched hidden shown \
   web session \
-  third closed back
+  third closed back moved movedBack renaming named front dropped narrow wide
 run restored restored
 echo "OK: the drawer came back after a restart"

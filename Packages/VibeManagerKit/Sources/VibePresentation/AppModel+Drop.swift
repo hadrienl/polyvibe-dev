@@ -123,6 +123,22 @@ extension AppModel {
     await deliver(files.map { .file($0, isTemporary: false) }, unreadable: 0, to: id)
   }
 
+  /// Files dropped on a terminal of the window of Windows and Linux (#820): refused, said why, or
+  /// delivered as the Mac's drop is. Whether they were taken.
+  public func dropFiles(
+    _ files: [URL], on id: SessionID, target: SessionDropTarget = .session
+  ) -> Bool {
+    guard !files.isEmpty, !announceRefusal(for: id, target: target) else { return false }
+    if case .sideTerminal(let terminal) = target {
+      terminals?.existingDrawer(for: id)?.activate(terminal)
+    }
+    Task {
+      await deliver(
+        files.map { .file($0, isTemporary: false) }, unreadable: 0, to: id, target: target)
+    }
+    return true
+  }
+
   public func dismissDropNotice() {
     dropNotice = nil
   }
@@ -244,7 +260,7 @@ extension AppModel {
           comment: "VoiceOver, after a drop on a conversation. The argument is a session's name."))
     case .terminal(let fallback):
       let pane = dropPane(for: id, target: target)
-      guard let pane, await pane.insert(payloads) else {
+      guard let pane, await pane.insert(Self.typed(payloads, in: target)) else {
         // Stopped between the drop and now: said, rather than lost without a word.
         if pane?.status != .running {
           let refusal: SessionDropRefusal = target == .session ? .stopped : .shellNotRunning
@@ -291,6 +307,22 @@ extension AppModel {
           comment: "After a drop. The arguments are a protected folder, then a file name."))
     }
     show(messages, offeringFullDiskAccess: guarded != nil, for: id)
+  }
+
+  /// What is typed for `payloads`. A side terminal of Windows runs PowerShell, which does not read
+  /// a path escaped as a POSIX shell's is; an agent's prompt takes it as the composer writes it.
+  private static func typed(_ payloads: [DropPayload], in target: SessionDropTarget)
+    -> [DropPayload]
+  {
+    #if os(Windows)
+      guard target != .session else { return payloads }
+      return payloads.map { payload in
+        guard case .file(let url) = payload else { return payload }
+        return .text(ShellPath.quotedForPowerShell(url.path))
+      }
+    #else
+      return payloads
+    #endif
   }
 
   /// The terminal a drop is typed into: the agent's, or the side terminal dropped on.

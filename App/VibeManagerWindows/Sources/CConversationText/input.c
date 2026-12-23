@@ -77,3 +77,75 @@ void polyvibe_files_connect(void *widget, PolyvibeFilesHandler files, void *cont
   g_signal_connect_data(target, "drop", G_CALLBACK(input_drop), input, input_free, 0);
   gtk_widget_add_controller(GTK_WIDGET(widget), GTK_EVENT_CONTROLLER(target));
 }
+
+// The pointer over a tab of the terminals' drawer (#820). Raw events, before the button: a gesture
+// of ours would be cancelled as soon as the button claims the press.
+
+typedef struct {
+  PolyvibePointerHandler pointer;
+  void *context;
+  PolyvibeRelease release;
+  guint32 last_time;
+  double last_x;
+  int presses;
+} Pointer;
+
+static void pointer_free(gpointer data, GClosure *closure) {
+  Pointer *pointer = data;
+  if (pointer->release) pointer->release(pointer->context);
+  g_free(pointer);
+}
+
+static gboolean pointer_event(GtkEventControllerLegacy *controller, GdkEvent *event,
+                              Pointer *pointer) {
+  GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller));
+  GdkEventType type = gdk_event_get_event_type(event);
+  if (type == GDK_GRAB_BROKEN) {
+    pointer->pointer(pointer->context, PolyvibePointerCancelled, 0);
+    return FALSE;
+  }
+  gboolean is_button = type == GDK_BUTTON_PRESS || type == GDK_BUTTON_RELEASE;
+  if (!is_button && type != GDK_MOTION_NOTIFY) return FALSE;
+  if (is_button && gdk_button_event_get_button(event) != GDK_BUTTON_PRIMARY) return FALSE;
+  GtkNative *native = gtk_widget_get_native(widget);
+  double x, y, left, top;
+  if (!native || !gdk_event_get_position(event, &x, &y)) return FALSE;
+  gtk_native_get_surface_transform(native, &left, &top);
+  x -= left;
+  if (type == GDK_MOTION_NOTIFY) {
+    if (gdk_event_get_modifier_state(event) & GDK_BUTTON1_MASK)
+      pointer->pointer(pointer->context, PolyvibePointerMoved, x);
+    return FALSE;
+  }
+  if (type == GDK_BUTTON_PRESS) {
+    int within = 400, distance = 5;
+    g_object_get(gtk_widget_get_settings(widget), "gtk-double-click-time", &within,
+                 "gtk-double-click-distance", &distance, NULL);
+    guint32 time = gdk_event_get_time(event);
+    gboolean follows = pointer->presses == 1 && time - pointer->last_time <= (guint32)within &&
+                       ABS(x - pointer->last_x) <= distance;
+    pointer->presses = follows ? 2 : 1;
+    pointer->last_time = time;
+    pointer->last_x = x;
+    pointer->pointer(pointer->context, PolyvibePointerPressed, x);
+    return FALSE;
+  }
+  pointer->pointer(pointer->context, PolyvibePointerReleased, x);
+  if (pointer->presses == 2) {
+    pointer->presses = 0;
+    pointer->pointer(pointer->context, PolyvibePointerDoubleClicked, x);
+  }
+  return FALSE;
+}
+
+void polyvibe_pointer_connect(void *widget, PolyvibePointerHandler handler, void *context,
+                              PolyvibeRelease release) {
+  Pointer *pointer = g_new0(Pointer, 1);
+  pointer->pointer = handler;
+  pointer->context = context;
+  pointer->release = release;
+  GtkEventController *controller = gtk_event_controller_legacy_new();
+  gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE);
+  g_signal_connect_data(controller, "event", G_CALLBACK(pointer_event), pointer, pointer_free, 0);
+  gtk_widget_add_controller(GTK_WIDGET(widget), controller);
+}

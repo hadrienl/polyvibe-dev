@@ -35,6 +35,8 @@
       func front() -> ShownTerminal? { drawer?.activeTerminalID.map(ShownTerminal.side) }
       var width: Int?
       var polls = 0
+      var size: WindowSize?
+      var room: Double?
       func text() -> String { front().map { screen.text(of: $0) } ?? "" }
       func agent() -> ShownTerminal? { model.selectedSessionID.map(ShownTerminal.agent) }
       func agentText() -> String { agent().map { screen.text(of: $0) } ?? "" }
@@ -140,7 +142,85 @@
         Step(name: "back", act: { model.selectPreviousDrawerTerminal() }) {
           text().contains(marker)
         },
+        // The script's pointer, on the real tabs (#820): the first one dragged past the second,
+        // then back, then the second clicked twice and its field left with Return.
+        Step(name: "moved", act: {}) { drawer?.terminals.first?.title == "Build" },
+        Step(name: "movedBack", act: {}) { drawer?.terminals.last?.title == "Build" },
+        Step(name: "renaming", act: {}) {
+          screen.isRenamingTab && drawer?.activeTerminal?.title == "Build"
+        },
+        Step(name: "named", act: {}) {
+          !screen.isRenamingTab && drawer?.terminals.last?.customTitle == "Build"
+            && front().map(screen.hasKeyboard) == true
+        },
+        Step(name: "front", act: { model.selectPreviousDrawerTerminal() }) {
+          text().contains(marker) && front().map(screen.hasKeyboard) == true
+        },
+        // What a drop hands to the window: the drag itself comes from another application.
+        Step(
+          name: "dropped",
+          act: {
+            try? Data().write(to: dropped)
+            _ = screen.dropFiles([dropped], on: screen.terminal(in: .drawer))
+          }
+        ) { text().filter { !$0.isWhitespace }.contains(typedPath.filter { !$0.isWhitespace }) },
+        // Narrow and low, the web view in turn with the session, the drawer as high as it goes: what
+        // stands under it stays in the window.
+        Step(
+          name: "narrow",
+          act: {
+            front().map { screen.type(Self.clearLine, in: $0) }
+            room = front().flatMap(screen.roomUnder)
+            size = SystemActions.window.map(NativeHooks.size)
+            SystemActions.window.map { NativeHooks.resize($0, width: 1000, height: 600) }
+            model.showWebView()
+            drawer?.setHeight(2_000)
+            polls = 0
+          }
+        ) {
+          polls += 1
+          guard polls > 12, model.layout.columns.browser == .alternating, let room,
+            let now = front().flatMap(screen.roomUnder)
+          else { return false }
+          return now >= room - 1
+        },
+        Step(
+          name: "wide",
+          act: {
+            model.toggleWebView()
+            if model.isWebViewOpen { model.toggleWebView() }
+            drawer?.setHeight(Self.height)
+            if let size {
+              SystemActions.window.map {
+                NativeHooks.resize($0, width: size.width, height: size.height)
+              }
+            }
+            polls = 0
+          }
+        ) {
+          polls += 1
+          return polls > 8 && abs(screen.shownHeight - Self.height) < 1
+        },
       ]
+    }
+
+    /// A name a shell would read as two words.
+    private static let dropped = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Polyvibe proof.txt")
+    private static var typedPath: String {
+      #if os(Windows)
+        ShellPath.quotedForPowerShell(dropped.path)
+      #else
+        ShellPath.escaped(dropped.path)
+      #endif
+    }
+    /// Takes back what the drop typed, which nobody runs.
+    private static var clearLine: String {
+      #if os(Windows)
+        "\u{1B}"
+      #else
+        "\u{15}"
+      #endif
     }
 
     /// The session the fixture left open: closed by the launch, whose last run never quit, and
@@ -216,6 +296,13 @@
         "agentGrid": screen.snapshot.value.map { screen.grid(of: .agent($0.sessionID)) } ?? [],
         "composer": screen.conversation.composerFocus.hasKeyboard,
         "failure": screen.model.restartFailure?.message ?? "",
+        "renaming": screen.isRenamingTab,
+        "roomUnder": front.flatMap { screen.roomUnder($0) } ?? -1,
+        "tabPoints": drawer?.tabs.map { tab -> [Double] in
+          guard let place = screen.tabDrag.middle(of: tab.id), let window = SystemActions.window
+          else { return [] }
+          return NativeDrawerTab.pointer(at: place, in: window)
+        } ?? [],
         "asks": screen.pendingClose.value?.command ?? "",
       ]
     }

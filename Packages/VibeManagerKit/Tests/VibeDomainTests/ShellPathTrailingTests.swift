@@ -45,3 +45,21 @@ struct ShellPathTrailingTests {
     #expect(ShellPath.trailingPaths(in: text) == nil)
   }
 }
+
+@Suite("A path typed into PowerShell (#820)")
+struct PowerShellPathTests {
+  @Test(
+    "Bare when it is plain, between single quotes otherwise",
+    arguments: [
+      ("C:/Users/a/notes.txt", #"C:\Users\a\notes.txt"#),
+      (#"C:\Été\a-b_1.png"#, #"C:\Été\a-b_1.png"#),
+      ("C:/My Files/a.txt", #"'C:\My Files\a.txt'"#),
+      ("C:/l'été.txt", #"'C:\l''été.txt'"#),
+      ("C:/l\u{2019}été.txt", "'C:\\l\u{2019}\u{2019}été.txt'"),
+      ("C:/$HOME;(x)&`.txt", #"'C:\$HOME;(x)&`.txt'"#),
+      ("//server/share/a.txt", #"\\server\share\a.txt"#),
+    ])
+  func quoted(path: String, expected: String) {
+    #expect(ShellPath.quotedForPowerShell(path) == expected)
+  }
+}
