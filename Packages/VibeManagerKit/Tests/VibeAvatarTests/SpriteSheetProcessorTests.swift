@@ -12,12 +12,10 @@ func fixture(_ name: String) throws -> Data {
 }
 
 /// An image drawn for a test: `cells` characters side by side on `background`, each a filled
-/// ellipse of `size` in a square cell of `cell` pixels. On a transparent background where none is
-/// removed (#510), unless told otherwise.
+/// ellipse of `size` in a square cell of `cell` pixels.
 func drawnSheet(
   columns: Int, rows: Int, cell: Int = 300, background: (UInt8, UInt8, UInt8) = (255, 0, 255),
-  transparent: Bool = !BackgroundRemoval.isAvailable,
-  ink: (UInt8, UInt8, UInt8) = (40, 120, 220),
+  transparent: Bool = false, ink: (UInt8, UInt8, UInt8) = (40, 120, 220),
   size: (Int) -> Int = { _ in 180 }, offset: (Int) -> (Int, Int) = { _ in (0, 0) }
 ) throws -> Data {
   var image = RGBAImage(width: columns * cell, height: rows * cell)
@@ -52,9 +50,7 @@ func drawnSheet(
 
 @Suite("Cutting a sheet into sprites")
 struct SpriteSheetProcessorTests {
-  @Test(
-    "The sheet Codex drew in the spike becomes ten framed sprites, without a magenta fringe",
-    .enabled(if: BackgroundRemoval.isAvailable))
+  @Test("The sheet Codex drew in the spike becomes ten framed sprites, without a magenta fringe")
   func spikeSheet() throws {
     let sprites = try SpriteSheetProcessor.sprites(
       fromSheet: try fixture("codex-sheet.jpg"), expressions: AvatarExpression.allCases)
@@ -75,6 +71,35 @@ struct SpriteSheetProcessorTests {
       }
       #expect(fringe < 50, "\(expression): \(fringe) magenta pixels")
     }
+  }
+
+  @Test("A magenta background goes, on every system: the same sprites as drawn on none")
+  func magentaBackground() throws {
+    let onMagenta = try SpriteSheetProcessor.sprites(
+      fromSheet: try drawnSheet(columns: 5, rows: 2, background: (255, 0, 255)),
+      expressions: AvatarExpression.allCases)
+    let onNothing = try SpriteSheetProcessor.sprites(
+      fromSheet: try drawnSheet(
+        columns: 5, rows: 2, background: (0, 0, 0), transparent: true),
+      expressions: AvatarExpression.allCases)
+    for expression in AvatarExpression.allCases {
+      let sprite = try ImageCodec.decode(#require(onMagenta[expression]))
+      let expected = try ImageCodec.decode(#require(onNothing[expression]))
+      #expect(sprite.alpha(0, 0) == 0 && sprite.alpha(256, 0) == 0, "\(expression)")
+      let centre = sprite.offset(256, 256)
+      #expect(Array(sprite.pixels[centre..<(centre + 4)]) == [40, 120, 220, 255], "\(expression)")
+      #expect(sprite.pixels == expected.pixels, "\(expression)")
+    }
+  }
+
+  @Test("Keying gives these very pixels, on every system: background, soft edge and subject")
+  func keyedPixels() {
+    var image = RGBAImage(width: 3, height: 1)
+    image.pixels = [255, 0, 255, 255, 255, 100, 255, 255, 40, 120, 220, 255]
+    // At 100 of the background, half of the pixel is the subject: (100 − 60) / (140 − 60).
+    #expect(
+      BackgroundRemoval.keyed(image, background: (255, 0, 255)).pixels
+        == [0, 0, 0, 0, 255, 200, 255, 128, 40, 120, 220, 255])
   }
 
   @Test("Every sprite of a sheet has the same framing: the character does not jump")
@@ -194,9 +219,7 @@ struct SpriteSheetProcessorTests {
     }
   }
 
-  @Test(
-    "An expression drawn again is framed like the neutral sprite: same height, same line",
-    .enabled(if: BackgroundRemoval.isAvailable))
+  @Test("An expression drawn again is framed like the neutral sprite: same height, same line")
   func expressionMatchesReference() throws {
     let sprites = try SpriteSheetProcessor.sprites(
       fromSheet: try fixture("codex-sheet.jpg"), expressions: AvatarExpression.allCases)

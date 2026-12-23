@@ -35,11 +35,6 @@ enum SpriteSheetProcessor {
     guard cellWidth >= minimumCell, cellHeight >= minimumCell else {
       throw AvatarProblem.cellTooSmall
     }
-    if BackgroundRemoval.isKept(in: sheet) {
-      return try keptSprites(
-        of: sheet, expressions: expressions, columns: grid.columns, cellWidth: cellWidth,
-        cellHeight: cellHeight)
-    }
     // Already transparent — a generator may remove the background itself — it is kept as it is.
     // Otherwise keyed as a whole when its border is flat: every cell loses the same colour.
     let keyedSheet: RGBAImage?
@@ -51,6 +46,13 @@ enum SpriteSheetProcessor {
       keyedSheet = BackgroundRemoval.flatBorderColour(of: sheet).map {
         BackgroundRemoval.keyed(sheet, background: $0)
       }
+    }
+    if keyedSheet == nil,
+      let kept = try keptSprites(
+        of: sheet, expressions: expressions, columns: grid.columns, cellWidth: cellWidth,
+        cellHeight: cellHeight)
+    {
+      return kept
     }
     var cells: [(AvatarExpression, RGBAImage, SpriteCellMeasurement)] = []
     for (index, expression) in expressions.enumerated() {
@@ -79,16 +81,21 @@ enum SpriteSheetProcessor {
   }
 
   /// The sprites of a sheet that keeps its background (#510): each cell whole, for lack of a
-  /// character to frame. The grid already places them alike.
+  /// character to frame. The grid already places them alike. `nil` when the background of every
+  /// cell can go; one that cannot keeps them all, so that they look alike.
   private static func keptSprites(
     of sheet: RGBAImage, expressions: [AvatarExpression], columns: Int, cellWidth: Int,
     cellHeight: Int
-  ) throws -> [AvatarExpression: Data] {
-    var result: [AvatarExpression: Data] = [:]
-    for (index, expression) in expressions.enumerated() {
-      let cell = sheet.cropped(
+  ) throws -> [AvatarExpression: Data]? {
+    guard !BackgroundRemoval.separatesSubjects else { return nil }
+    let cells = expressions.indices.map { index in
+      sheet.cropped(
         x: (index % columns) * cellWidth, y: (index / columns) * cellHeight, width: cellWidth,
         height: cellHeight)
+    }
+    guard cells.contains(where: BackgroundRemoval.isKept) else { return nil }
+    var result: [AvatarExpression: Data] = [:]
+    for (expression, cell) in zip(expressions, cells) {
       result[expression] = try keptSprite(of: cell, as: expression)
     }
     return result

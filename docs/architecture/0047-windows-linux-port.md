@@ -2514,10 +2514,11 @@ pictures are read and drawn by each system.
 - **Pictures:** `ImageCodec` reads, scales and writes with ImageIO on the Mac, WIC on Windows and
   gdk-pixbuf on Linux (`CDesktopImages`). The size is read from the header first: the limits of the
   Mac hold before anything is decoded, and a huge picture is refused, not loaded.
-- **The background is kept** in this version, as the ticket asks: Vision has no equivalent here.
-  `BackgroundRemoval.isAvailable` is the one switch. The Mac has no option to hide: what it removes
-  is removed without asking. An avatar an agent draws on a flat colour therefore keeps that colour
-  on Windows and Linux; keying it out is plain Swift and could be turned on alone.
+- **A flat background is removed** as on the Mac, by the same shared code: the magenta agents are
+  asked to draw on is keyed out, without a question, as the Mac does. **One that is not flat is
+  kept**: the Mac separates its subject with Vision, which has no equivalent here. The image is then
+  shown whole; when one cell of a sheet is so, all its cells are, so that the expressions look
+  alike. `BackgroundRemoval.separatesSubjects` is the one difference.
 - **Archives** are the same files everywhere. Each system's tests import what the other two wrote.
 - **Files on disk** follow the Mac's layout, `Avatars` in the data folder, with `FileLock` and
   `AtomicFileWriter`.

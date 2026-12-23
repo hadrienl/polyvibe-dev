@@ -5,29 +5,49 @@
 
   @testable import VibeAvatar
 
-  /// Windows and Linux (#510): no background is removed there, and the sprites are scaled by the
-  /// application itself.
+  /// Windows and Linux (#510): a background that is not flat stays there, for lack of Vision, and
+  /// the sprites are scaled by the application itself.
   @Suite("Avatars whose background is kept")
   struct KeptBackgroundTests {
-    @Test("The sheet Codex drew keeps its background: each cell is a sprite, whole")
-    func spikeSheet() throws {
+    /// A character on a background no single colour describes: its red and its green change from
+    /// one side to the other.
+    static func onGradient(columns: Int, rows: Int) throws -> Data {
+      var image = try ImageCodec.decode(
+        try drawnSheet(columns: columns, rows: rows, transparent: true))
+      for y in 0..<image.height {
+        for x in 0..<image.width where image.alpha(x, y) == 0 {
+          let offset = image.offset(x, y)
+          image.pixels[offset] = UInt8(x % 300 * 255 / 299)
+          image.pixels[offset + 1] = UInt8(y % 300 * 255 / 299)
+          image.pixels[offset + 2] = 90
+          image.pixels[offset + 3] = 255
+        }
+      }
+      return try ImageCodec.png(image)
+    }
+
+    @Test("A sheet whose background is not flat keeps it: each cell is a sprite, whole")
+    func sheet() throws {
       let sprites = try SpriteSheetProcessor.sprites(
-        fromSheet: try fixture("codex-sheet.jpg"), expressions: AvatarExpression.allCases)
+        fromSheet: try Self.onGradient(columns: 5, rows: 2),
+        expressions: AvatarExpression.allCases)
       #expect(Set(sprites.keys) == Set(AvatarExpression.allCases))
       for (expression, data) in sprites {
         let image = try ImageCodec.decode(data)
         #expect(image.width == 512 && image.height == 512, "\(expression)")
-        #expect(image.alpha(256, 256) == 255, "\(expression)")
-        #expect(!BackgroundRemoval.isEmpty(image), "\(expression)")
+        #expect(image.alpha(2, 2) == 255 && image.alpha(256, 256) == 255, "\(expression)")
       }
     }
 
-    @Test("An expression drawn again on a background is shown whole; an empty one is refused")
+    @Test("An expression drawn again on such a background is shown whole; on a flat one, keyed")
     func redrawn() throws {
-      let sprite = try SpriteSheetProcessor.sprite(
+      let kept = try SpriteSheetProcessor.sprite(
+        fromImage: try Self.onGradient(columns: 1, rows: 1), as: .eyesClosed, matching: nil)
+      #expect(try ImageCodec.decode(kept).alpha(2, 2) == 255)
+      let keyed = try SpriteSheetProcessor.sprite(
         fromImage: try fixture("codex-expression.png"), as: .eyesClosed, matching: nil)
-      #expect(try ImageCodec.decode(sprite).alpha(256, 256) == 255)
-      let empty = try drawnSheet(columns: 1, rows: 1, transparent: false, size: { _ in 0 })
+      #expect(try ImageCodec.decode(keyed).alpha(2, 2) == 0)
+      let empty = try drawnSheet(columns: 1, rows: 1, size: { _ in 0 })
       #expect(throws: AvatarProblem.emptyCell(.pleased)) {
         try SpriteSheetProcessor.sprite(fromImage: empty, as: .pleased, matching: nil)
       }

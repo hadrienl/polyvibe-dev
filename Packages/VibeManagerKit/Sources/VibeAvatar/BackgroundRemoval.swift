@@ -14,11 +14,12 @@ import VibeApplication
 /// magenta" comes back as a magenta. Where the border is not flat — the generator did not follow
 /// the instructions — the subject is separated by Vision instead.
 ///
-/// On Windows and Linux nothing is removed in this version (#510): an image keeps its background,
-/// and only one already transparent gives a character without one.
+/// Windows and Linux key a flat background out with this very code (#510). They have no Vision: an
+/// image whose background is not flat keeps it there.
 enum BackgroundRemoval {
-  /// Whether backgrounds are removed here: the one switch between the Mac and the others.
-  static let isAvailable: Bool = {
+  /// Whether a subject is separated from a background that is not flat: the one difference between
+  /// the Mac and the others.
+  static let separatesSubjects: Bool = {
     #if canImport(Vision)
       return true
     #else
@@ -48,11 +49,11 @@ enum BackgroundRemoval {
 
   /// Whether `image` has a background that stays: it is then shown whole, not cut around a character.
   static func isKept(in image: RGBAImage) -> Bool {
-    !isAvailable && transparentShare(ofBorderOf: image) < transparentBorderShare
+    !separatesSubjects && transparentShare(ofBorderOf: image) < transparentBorderShare
+      && flatBorderColour(of: image) == nil
   }
 
-  /// Whether nothing is drawn on the background `image` keeps: hardly a pixel away from its
-  /// border's colour.
+  /// Whether nothing is drawn on `image`: hardly a pixel away from its border's flat colour.
   static func isEmpty(_ image: RGBAImage) -> Bool {
     guard let background = flatBorderColour(of: image) else { return false }
     let drawn = stride(from: 0, to: image.pixels.count, by: 4).count(where: {
