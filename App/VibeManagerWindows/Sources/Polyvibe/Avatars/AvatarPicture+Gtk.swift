@@ -61,31 +61,33 @@
     }
   }
 
-  /// An expression of an avatar in a SwiftCrossUI view.
-  struct AvatarPicture: GtkWidgetRepresentable {
-    let image: DesktopAvatarImage?
+  /// The `GtkImage` of an `AvatarSlot`, in a box: SwiftCrossUI places its own widgets only.
+  struct AvatarSlotView: GtkWidgetRepresentable {
+    let slot: AvatarSlot
     let points: Int
-    /// What a screen reader says of it, when no text beside it does.
-    var label: String?
+    let label: String?
 
     func makeGtkWidget(context _: Context) -> Gtk.Box {
       let box = Gtk.Box(orientation: .vertical)
-      box.add(Gtk.Widget(AvatarImageWidget.make(points: points)))
+      let image = AvatarImageWidget.make(points: points)
+      box.add(Gtk.Widget(image))
+      if let label { NativeAccessibility.setLabel(label, of: image) }
+      slot.attach(box, points: points)
       return box
     }
 
-    func updateGtkWidget(_ box: Gtk.Box, context _: Context) {
-      guard let widget = gtk_widget_get_first_child(box.widgetPointer) else { return }
-      if AvatarImageWidget.show(image, in: widget, points: points), let image {
-        AvatarsProof.drew(image, points: points)
-      }
-      if let label { NativeAccessibility.setLabel(label, of: widget) }
-    }
+    func updateGtkWidget(_: Gtk.Box, context _: Context) {}
 
     func sizeThatFits(
       _: ProposedViewSize, gtkWidget _: Gtk.Box, context _: Context
     ) -> ViewSize {
       ViewSize(Double(points), Double(points))
+    }
+
+    /// Whether there was something to show.
+    static func draw(_ image: DesktopAvatarImage?, in box: Gtk.Box, points: Int) -> Bool {
+      guard let widget = gtk_widget_get_first_child(box.widgetPointer) else { return false }
+      return AvatarImageWidget.show(image, in: widget, points: points)
     }
   }
 #endif

@@ -56,28 +56,30 @@
     }
   }
 
-  /// An expression of an avatar in a SwiftCrossUI view.
-  struct AvatarPicture: WinUIElementRepresentable {
-    let image: DesktopAvatarImage?
+  /// The `Image` of an `AvatarSlot`.
+  struct AvatarSlotView: WinUIElementRepresentable {
+    let slot: AvatarSlot
     let points: Int
-    /// What a screen reader says of it, when no text beside it does.
-    var label: String?
+    let label: String?
 
     func makeWinUIElement(context _: Context) -> WinUI.Image {
-      AvatarImageElement.make(points: points)
+      let element = AvatarImageElement.make(points: points)
+      if let label { NativeAccessibility.setLabel(label, of: element) }
+      slot.attach(element, points: points)
+      return element
     }
 
-    func updateWinUIElement(_ element: WinUI.Image, context _: Context) {
-      if AvatarImageElement.show(image, in: element, points: points), let image {
-        AvatarsProof.drew(image, points: points)
-      }
-      if let label { NativeAccessibility.setLabel(label, of: element) }
-    }
+    func updateWinUIElement(_: WinUI.Image, context _: Context) {}
 
     func sizeThatFits(
       _: ProposedViewSize, winUIElement _: WinUI.Image, context _: Context
     ) -> ViewSize {
       ViewSize(Double(points), Double(points))
+    }
+
+    /// Whether there was something to show.
+    static func draw(_ image: DesktopAvatarImage?, in element: WinUI.Image, points: Int) -> Bool {
+      AvatarImageElement.show(image, in: element, points: points)
     }
   }
 #endif
