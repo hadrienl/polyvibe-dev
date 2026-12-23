@@ -209,8 +209,8 @@ public final class DesktopWebPanel {
     self.model = model
     self.workspace = workspace
     self.engine = engine
-    engine.found = { [weak self] in self?.remakeMissingPages() }
     self.hooks = hooks
+    engine.found = { [weak self] in self?.remakeMissingPages() }
     model.layout.keepsSidebar = true
   }
 
