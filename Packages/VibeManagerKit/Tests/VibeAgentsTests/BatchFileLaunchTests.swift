@@ -17,7 +17,7 @@ struct BatchFileLaunchTests {
     AgentLaunchPlan(
       providerID: id, executablePath: Self.program + name, arguments: ["-C", #"C:\dev\project"#],
       environment: ["CODEX_HOME": directory.path], workingDirectoryPath: #"C:\dev\project"#,
-      promptDelivery: .none)
+      promptDelivery: .none, version: AgentVersion(major: 2, minor: 1, patch: 337))
   }
 
   private let servers = [
