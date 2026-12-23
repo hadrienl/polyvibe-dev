@@ -191,6 +191,9 @@
       [(arguments: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral)] = []
     /// Kept: its event comes from it.
     private var bindings: CoreWebView2DevToolsProtocolEventReceiver?
+    private var failures: CoreWebView2DevToolsProtocolEventReceiver?
+    /// Why Chromium could not load the document of the navigation under way: `net::ERR_…`.
+    private var netError: String?
 
     init(engine: WebView2Engine, project: BrowserProject) {
       self.engine = engine
@@ -634,6 +637,17 @@
         guard let json = arguments?.parameterObjectAsJson else { return }
         MainActor.assumeIsolated { self?.bindingCalled(json) }
       }
+      failures = try? core.getDevToolsProtocolEventReceiver("Network.loadingFailed")
+      failures?.devToolsProtocolEventReceived.addHandler { [weak self] _, arguments in
+        guard let json = arguments?.parameterObjectAsJson,
+          let said = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+          said["type"] as? String == "Document", let error = said["errorText"] as? String
+        else { return }
+        MainActor.assumeIsolated { self?.netError = error }
+      }
+      // Only the failures are read: nothing of what is loaded is kept for them.
+      _ = try? await protocolCall(
+        core, "Network.enable", ["maxTotalBufferSize": 0, "maxResourceBufferSize": 0])
       _ = try? await protocolCall(
         core, "Runtime.addBinding",
         ["name": Self.inputBinding, "executionContextName": Self.inputWorld])
@@ -827,22 +841,42 @@
       }
       guard isMainFrame else { return }
       navigation = arguments.navigationId
+      netError = nil
       setLoading(true)
       delegate.pageProgressChanged(0.1)
       delegate.pageStartedNavigation()
     }
 
     private func navigationCompleted(_ arguments: CoreWebView2NavigationCompletedEventArgs) {
-      guard arguments.navigationId == navigation else { return }
-      setLoading(false)
-      delegate?.pageProgressChanged(1)
+      let ended = arguments.navigationId
+      guard ended == navigation else { return }
       let status = Int(arguments.httpStatusCode)
-      delegate?.pageAnswered(status: status == 0 ? nil : status)
       // An answer of 404 is a page like another: WebView2 counts it as a failure.
       if arguments.isSuccess || status != 0 {
-        delegate?.pageFinishedNavigation()
+        return navigationEnded(status: status == 0 ? nil : status, failure: nil)
+      }
+      let failure = Self.failure(arguments.webErrorStatus)
+      guard failure.kind == .other else { return navigationEnded(status: nil, failure: failure) }
+      // WebView2 says "unknown" of a connection refused. Chromium's own word for it comes by
+      // another way, maybe a moment later.
+      Task { [weak self] in
+        for _ in 0..<20 where self?.netError == nil && self?.navigation == ended {
+          try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard let self, self.navigation == ended, !self.isClosed else { return }
+        self.navigationEnded(
+          status: nil, failure: self.netError.map(BrowserPageFailure.init(netError:)) ?? failure)
+      }
+    }
+
+    private func navigationEnded(status: Int?, failure: BrowserPageFailure?) {
+      setLoading(false)
+      delegate?.pageProgressChanged(1)
+      delegate?.pageAnswered(status: status)
+      if let failure {
+        delegate?.pageFailed(failure)
       } else {
-        delegate?.pageFailed(Self.failure(arguments.webErrorStatus))
+        delegate?.pageFinishedNavigation()
       }
     }
 

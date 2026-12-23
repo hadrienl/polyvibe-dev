@@ -2278,6 +2278,8 @@ for the three systems, with the Mac's policy, questions, limits and answers. Wha
   session that is not on screen. WebView2 draws only a page that is visible: for its picture, one that
   is not is put under the session for a moment, transparent. With the window minimized it cannot be
   captured, and the tool says so.
+- **A server not started** is an unknown error for WebView2 (status 0). What Chromium's network says
+  of it is read from `Network.loadingFailed`, so that the page and the tool say that nothing listens.
 - **Addresses on Windows:** `C:\site\index.html` is a file's address. A file of another computer
   (`\\server\share`) is refused, to a page and its frames too: opening it would sign in there as the
   user. A picture a file's page names there is loaded, as in any browser.

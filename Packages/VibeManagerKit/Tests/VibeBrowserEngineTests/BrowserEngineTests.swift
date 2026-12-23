@@ -370,6 +370,16 @@ struct BrowserEngineSupportTests {
     #expect(BrowserPicture.size(ofPNG: Data("not a picture at all, really".utf8)) == nil)
   }
 
+  @Test("What Chromium's network says tells a server not started from the rest")
+  func netErrors() {
+    let refused = BrowserPageFailure(netError: "net::ERR_CONNECTION_REFUSED")
+    #expect(refused == BrowserPageFailure(.cannotConnect, reason: "ERR_CONNECTION_REFUSED"))
+    #expect(BrowserPageFailure(netError: "net::ERR_ABORTED").kind == .cancelled)
+    #expect(BrowserPageFailure(netError: "net::ERR_NAME_NOT_RESOLVED").kind == .unreachable)
+    #expect(BrowserPageFailure(netError: "net::ERR_CERT_DATE_INVALID").kind == .insecure)
+    #expect(BrowserPageFailure(netError: "net::ERR_UNSAFE_PORT").kind == .other)
+  }
+
   #if !canImport(Darwin)
     @Test("What a script gives keeps its numbers and its booleans apart")
     func values() throws {
