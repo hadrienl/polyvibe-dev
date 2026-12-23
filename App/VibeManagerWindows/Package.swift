@@ -148,6 +148,9 @@ let package = Package(
       .target(
         name: "CFolderPicker",
         linkerSettings: [.linkedLibrary("ole32"), .linkedLibrary("shell32")]))
+    // WinSparkle (#515), opened from the package when it is there, and the installer it brings.
+    package.targets.append(
+      .target(name: "CWinSparkle", linkerSettings: [.linkedLibrary("version")]))
     package.targets.append(
       .target(
         name: "CComposerClipboard",
@@ -171,6 +174,7 @@ let package = Package(
       target.dependencies.append("CSystemNotification")
       target.dependencies.append("CFolderPicker")
       target.dependencies.append("CMainQueue")
+      target.dependencies.append("CWinSparkle")
     }
   #endif
 #endif

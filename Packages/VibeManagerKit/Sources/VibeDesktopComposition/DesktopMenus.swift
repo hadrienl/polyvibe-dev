@@ -99,17 +99,20 @@ public final class DesktopMenus {
   private let openURL: @MainActor (URL) -> Void
   private let copyAsMarkdown: @MainActor () -> Void
   private let quit: (@MainActor () -> Void)?
+  private let openSettings: @MainActor () -> Void
   private var actions: [String: @MainActor () -> Void] = [:]
 
   public init(
     model: AppModel, surfaces: DesktopSurfaces, openURL: @escaping @MainActor (URL) -> Void,
-    copyAsMarkdown: @escaping @MainActor () -> Void = {}, quit: (@MainActor () -> Void)? = nil
+    copyAsMarkdown: @escaping @MainActor () -> Void = {}, quit: (@MainActor () -> Void)? = nil,
+    openSettings: @escaping @MainActor () -> Void = {}
   ) {
     self.model = model
     self.surfaces = surfaces
     self.openURL = openURL
     self.copyAsMarkdown = copyAsMarkdown
     self.quit = quit
+    self.openSettings = openSettings
   }
 
   /// The name of the button that opens these menus in GNOME's header bar.
@@ -702,7 +705,33 @@ public final class DesktopMenus {
         "export-diagnostics", String(localized: "Export Diagnostics…", bundle: .module),
         needs: .dialogs, enabled: model.canExportDiagnostics
       ) { [model] in model.beginDiagnosticsExport() },
+      separator,
+      update,
     ]
+  }
+
+  /// The Mac's « Check for Updates… » (#92, #515), in the menu where Windows and GNOME have it. A
+  /// copy that does not update itself still has it: it opens the page that says why.
+  private var update: DesktopMenuItem? {
+    guard let updates = model.updates else { return nil }
+    let check = String(localized: "Check for Updates…", bundle: .module)
+    if let ready = updates.readyToInstall, updates.canOfferReadyUpdate {
+      return button(
+        "check-for-updates",
+        String(localized: "Install Polyvibe \(ready.version) and Relaunch…", bundle: .module)
+      ) { updates.offerReadyUpdate() }
+    }
+    guard updates.isAvailable else {
+      return button("check-for-updates", check) { [model, openSettings] in
+        model.settingsPage = .updates
+        openSettings()
+      }
+    }
+    let title =
+      updates.waitingVersion.map {
+        String(localized: "Version \($0) Is Available…", bundle: .module)
+      } ?? check
+    return button("check-for-updates", title, enabled: updates.canCheck) { updates.checkNow() }
   }
 
   // MARK: - Building
