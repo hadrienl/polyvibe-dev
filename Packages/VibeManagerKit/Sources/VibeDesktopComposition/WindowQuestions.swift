@@ -46,6 +46,7 @@ extension WindowQuestion {
   }
 
   /// Before a button of the settings does what cannot be undone; nil when it asks nothing.
+  @MainActor
   public static func confirming(_ button: SettingsButton) -> WindowQuestion? {
     guard let confirmation = button.confirmation else { return nil }
     return WindowQuestion(
