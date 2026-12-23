@@ -106,12 +106,17 @@
     private static func set(_ label: WinUI.TextBlock, to text: String?) {
       label.visibility = text == nil ? .collapsed : .visible
       if let text { label.text = text }
+      label.opacity = captionOpacity
+    }
+
+    private static var captionOpacity: Double {
+      DesktopDisplay.shared.increasedContrast ? 1 : 0.7
     }
 
     private static func caption() -> WinUI.TextBlock {
       let label = WinUI.TextBlock()
       label.fontSize = 12
-      label.opacity = DesktopDisplay.shared.increasedContrast ? 1 : 0.7
+      label.opacity = captionOpacity
       label.textTrimming = .characterEllipsis
       return label
     }

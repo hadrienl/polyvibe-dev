@@ -26,5 +26,7 @@ expect accepted "a Mac and its twin" "{\"Kept on this Mac.\": $(fr 'Sur ce Mac.'
   \"Kept on this computer.\": $(fr 'Sur cet ordinateur.')}"
 expect refused "a twin whose translation names the Mac" "{\"Kept on this Mac.\": $(fr 'Sur ce Mac.'),
   \"Kept on this computer.\": $(fr 'Sur ce Mac.')}"
+expect refused "several Macs" "{\"Works on your Macs.\": $(fr 'Sur vos Macs.')}"
+expect refused "a translation alone that names the Mac" "{\"Kept here.\": $(fr 'Gardé sur ce Mac.')}"
 expect refused "a sentence about System Settings" "{\"Open System Settings\": $(fr 'Ouvrir')}"
 expect accepted "a sound of macOS" "{\"A sound of macOS\": $(fr 'Un son de macOS')}"

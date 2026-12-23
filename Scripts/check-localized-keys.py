@@ -4,8 +4,8 @@
 
 Xcode adds to the catalogs the strings of what it builds, the Mac's: a sentence written for Windows
 and Linux alone, or in a module whose catalog was not saved, stays in English everywhere without a
-word. A literal followed by `bundle: .module` must be in its own module's catalog, another one in
-any of them. An interpolation stands for any argument. Run by `Scripts/ci.sh`. Standard library only.
+word. A literal followed by `bundle: .module` must be in its own module's catalog, one followed by
+`bundle: .target("X")` in X's, another one in any of them. The desktop application is read too. An interpolation stands for any argument. Run by `Scripts/ci.sh`. Standard library only.
 """
 
 import json
@@ -13,7 +13,9 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent / "Packages/VibeManagerKit/Sources"
+REPOSITORY = Path(__file__).resolve().parent.parent
+ROOT = REPOSITORY / "Packages/VibeManagerKit/Sources"
+DESKTOP = REPOSITORY / "App/VibeManagerWindows/Sources"
 LITERAL = re.compile(
     r"(?:String\(\s*localized:|LocalizedStringResource\()\s*"
     r'("""(?:.|\n)*?"""|"(?:\\\((?:[^()]|\([^()]*\))*\)|\\.|[^"\\])*")'
@@ -46,22 +48,23 @@ def main():
         catalogs[catalog.parent.name] = {key_of_catalog(key) for key in strings}
     everywhere = set().union(*catalogs.values())
     read = missing = 0
-    for source in sorted(ROOT.glob("**/*.swift")):
-        module = source.relative_to(ROOT).parts[0]
-        if module not in catalogs:
-            continue
+    for source in sorted(ROOT.glob("**/*.swift")) + sorted(DESKTOP.glob("**/*.swift")):
+        module = source.relative_to(DESKTOP if DESKTOP in source.parents else ROOT).parts[0]
         text = source.read_text(encoding="utf-8")
         for found in LITERAL.finditer(text):
             key = key_of_literal(found[1])
             if not re.search("[A-Za-z]", key):
                 continue
             read += 1
-            own = re.match(r"\s*,\s*bundle: \.module\b", text[found.end():])
-            if key not in (catalogs[module] if own else everywhere):
+            bundle = re.match(
+                r'\s*,\s*bundle: \.(?:module\b|target\("(\w+)"\))', text[found.end():]
+            )
+            target = (bundle[1] or module) if bundle else None
+            if key not in catalogs.get(target, everywhere):
                 missing += 1
                 line = text.count("\n", 0, found.start()) + 1
                 shown = key.replace(ARGUMENT, "…")
-                print(f"{source.relative_to(ROOT)}:{line}: in no catalog: {shown!r}", file=sys.stderr)
+                print(f"{source.relative_to(REPOSITORY)}:{line}: in no catalog: {shown!r}", file=sys.stderr)
     if not read:
         sys.exit("No localized string found.")
     if missing:

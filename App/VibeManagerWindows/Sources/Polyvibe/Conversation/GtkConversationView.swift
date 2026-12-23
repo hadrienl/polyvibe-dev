@@ -86,7 +86,14 @@
       // for a change at the end: GTK keeps the text above as it is, and the reader with it.
       let anchor =
         change.kind == .start || (change.kind == .middle && !wasAtEnd) ? topAnchor() : nil
+      // Another conversation has a caret of its own, at its end.
+      let caret = change.kind == .replaced ? nil : caretAnchors()
       replace(change.range, with: change.blocks)
+      if let caret {
+        select(
+          caret.insert?.moved(by: change, lengths: lengths),
+          caret.bound?.moved(by: change, lengths: lengths))
+      }
       if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
         gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
       } else if let anchor {
@@ -116,7 +123,9 @@
 
       let shown = blocks
       guard !shown.isEmpty else { return }
+      let caret = caretAnchors()
       replace(0..<shown.count, with: shown)
+      select(caret.insert, caret.bound)
       // The same blocks, of the same lengths: the line at the top is where it was.
       if let anchor { scroll(to: anchor) }
     }
@@ -215,6 +224,35 @@
         red: color.red * alpha + base.red * (1 - alpha),
         green: color.green * alpha + base.green * (1 - alpha),
         blue: color.blue * alpha + base.blue * (1 - alpha))
+    }
+
+    // MARK: - The caret
+
+    /// Where the caret and the other end of the selection are, in their blocks: GTK carries both to
+    /// the end of a block written again, past the fold just opened with Return.
+    private func caretAnchors() -> (insert: ConversationAnchor?, bound: ConversationAnchor?) {
+      func anchor(_ mark: UnsafeMutablePointer<GtkTextMark>?) -> ConversationAnchor? {
+        var iter = GtkTextIter()
+        gtk_text_buffer_get_iter_at_mark(buffer, &iter, mark)
+        return ConversationAnchor(offset: Int(gtk_text_iter_get_offset(&iter)), lengths: lengths)
+      }
+      return (
+        anchor(gtk_text_buffer_get_insert(buffer)),
+        anchor(gtk_text_buffer_get_selection_bound(buffer))
+      )
+    }
+
+    private func select(_ insert: ConversationAnchor?, _ bound: ConversationAnchor?) {
+      guard let insert, insert.block < lengths.count else { return }
+      func iter(_ anchor: ConversationAnchor) -> GtkTextIter {
+        var iter = GtkTextIter()
+        let offset = lengths[..<anchor.block].reduce(0, +) + anchor.offset
+        gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
+        return iter
+      }
+      var caret = iter(insert)
+      var other = bound.flatMap { $0.block < lengths.count ? iter($0) : nil } ?? caret
+      gtk_text_buffer_select_range(buffer, &caret, &other)
     }
 
     // MARK: - Scrolling

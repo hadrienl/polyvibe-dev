@@ -29,6 +29,20 @@ public final class DesktopDisplay {
     portal == 1 || themeName?.hasPrefix("HighContrast") == true
   }
 
+  /// Whether the windows are dark: the portal's `color-scheme` when it has a preference, otherwise
+  /// what GTK was told, or the theme it draws with.
+  public nonisolated static func isDark(
+    portal: UInt32?, prefersDark: Bool, themeName: String?
+  ) -> Bool {
+    switch portal {
+    case 1: true
+    case 2: false
+    default:
+      (portal == nil && prefersDark) || themeName?.hasSuffix("Inverse") == true
+        || themeName?.hasSuffix("-dark") == true
+    }
+  }
+
   /// GTK's `gtk-xft-dpi`, in 1024ths of a dot per inch, as a scale: 96 dpi is 1. Negative when
   /// the desktop says nothing.
   public nonisolated static func textScale(xftDPI: Int) -> Double {

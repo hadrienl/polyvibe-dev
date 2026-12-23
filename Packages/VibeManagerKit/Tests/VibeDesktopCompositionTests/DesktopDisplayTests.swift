@@ -41,6 +41,17 @@ struct DesktopDisplayTests {
     #expect(!DesktopDisplay.asksForContrast(portal: nil, themeName: nil))
   }
 
+  @Test("The windows are dark as the portal says, or as GTK is without it")
+  func dark() {
+    let isDark = DesktopDisplay.isDark
+    #expect(isDark(1, false, "Adwaita"))
+    #expect(!isDark(2, true, "HighContrastInverse"))
+    #expect(!isDark(0, true, "Adwaita"))
+    #expect(isDark(0, false, "HighContrastInverse"))
+    #expect(isDark(nil, true, nil))
+    #expect(!isDark(nil, false, "HighContrast"))
+  }
+
   @Test("The text's scale is the system's, within what the windows can hold")
   func scale() {
     #expect(DesktopDisplay.textScale(xftDPI: 96 * 1024) == 1)

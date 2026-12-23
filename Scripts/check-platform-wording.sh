@@ -29,7 +29,7 @@ readonly mac_only='["A sound of macOS", "The alert sound of macOS",
 
 readonly problems='
   def twin: gsub("\\bthis Mac\\b"; "this computer") | gsub("\\bthe Mac\\b"; "the computer");
-  def names_mac: test("\\bMac(OS)?\\b|macOS|Finder|System Settings|⌘|⌥");
+  def names_mac: test("\\bMac(s|OS)?\\b|macOS|Finder|System Settings|[⌘⌥⌃⇧]");
   .strings as $strings
   | $strings | keys_unsorted[] | . as $key
   | if IN($mac_only[]) then empty
@@ -37,10 +37,11 @@ readonly problems='
       (twin) as $twin
       | if ($twin | names_mac) then "\($key)\tnames the Mac and has no wording for a computer"
         elif $strings[$twin] == null then "\($key)\tits twin is missing: \($twin)"
-        else ($strings[$twin].localizations // {} | to_entries[]
-          | select([.value | .. | objects | .stringUnit?.value? // empty | names_mac] | any)
-          | "\($twin)\tthe \(.key) translation names the Mac") end
-    else empty end
+        else empty end
+    else $strings[$key].localizations // {} | to_entries[]
+      | select([.value | .. | objects | .stringUnit?.value? // empty | names_mac] | any)
+      | "\($key)\tthe \(.key) translation names the Mac"
+    end
 '
 
 failed=0

@@ -162,11 +162,11 @@
         button.background = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
         button.borderThickness = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.padding = WinUI.Thickness(left: 0, top: 4, right: 0, bottom: 4)
-        // swift-winui projects no expand pattern: the state is in what the name begins with.
+        // swift-winui projects no expand pattern: the state is in the name.
         AutomationProperties.setName(
           button,
-          (isExpanded ? "▾ " : "▸ ")
-            + (line.spoken ?? [title, summary].compactMap { $0 }.joined(separator: ", ")))
+          SpokenState.expanded(
+            line.spoken ?? [title, summary].compactMap { $0 }.joined(separator: ", "), isExpanded))
         connect(button, command)
         return button
       }
@@ -206,7 +206,9 @@
     }
 
     private static func colour(_ tone: InspectorLine.Tone) -> UWP.Color? {
-      switch tone {
+      // Windows' contrast theme has its own, whatever the application's scheme says.
+      guard !DesktopDisplay.shared.increasedContrast else { return nil }
+      return switch tone {
       case .primary, .secondary: nil
       case .warning: NativePalette.color(.warning)
       case .critical: NativePalette.color(.error)

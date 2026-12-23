@@ -94,11 +94,11 @@ def key(*keys):
     subprocess.run(["xdotool", "key", *keys], check=True)
 
 
-def reach(name):
-    """Goes to a text by its name with Tab alone."""
+def reach(name, role="text"):
+    """Goes to a control by its name with Tab alone."""
     for _ in range(60):
         element = focused()
-        if element is not None and element["role"] == "text" and element["name"] == name:
+        if element is not None and element["role"] == role and element["name"] == name:
             print(f"OK: Tab reaches {name}", flush=True)
             return
         key("Tab")
@@ -228,6 +228,13 @@ def main():
     expect("the reply is written", lambda r: r["composerDraft"] == "Thank you")
     key("Return")
     expect("the agent has the reply", lambda r: "Thank you" in r["echoes"])
+    for name, screen in (("Usage, 0 min", "usage"), ("Session Notes, Empty", "notes")):
+        reach(name, "push button")
+        key("Return")
+        time.sleep(1)
+        take(screen, with_tabs=False)
+        key("Escape")
+        time.sleep(0.5)
 
     key("ctrl+shift+p")
     expect("Open Quickly opens", lambda r: r["stage"] == "quickOpen" and r["quickFocused"])

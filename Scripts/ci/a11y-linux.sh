@@ -20,7 +20,10 @@ data=$(mktemp -d)
 pids=()
 cleanup() {
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
-  rm -rf "$data"
+  # The application writes its report until it ends: given two seconds to.
+  sleep 2
+  for pid in "${pids[@]}"; do kill -9 "$pid" 2>/dev/null || true; done
+  rm -rf "$data" || true
 }
 trap cleanup EXIT
 export A11Y_PROJECT="$data/My project"

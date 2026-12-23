@@ -2561,7 +2561,8 @@ Left out for their licence, or that of the voice they come from: the voices trai
   pair. High contrast is read from `SPI_GETHIGHCONTRAST`, from the portal's `contrast`, and from
   the name of GTK's theme, which is how GNOME says it.
 - **Larger text.** WinUI enlarges its text by itself, SwiftCrossUI's GTK sizes are in points of
-  the application: the root font follows `gtk-xft-dpi`.
+  the application: the root font follows `gtk-xft-dpi`. The terminal's cells and glyphs are measured
+  at that same resolution: Cairo's own layouts know 96 dots per inch only.
 - **The audit** (`Scripts/ci/a11y-linux.sh`, `a11y-windows.ps1`, `a11y-check.py`) reads the real
   window from another process, over AT-SPI and UI Automation.
 - **Languages.** The audit runs in the 16 translations and refuses a sentence of the catalogs left in

@@ -37,6 +37,7 @@
     private var theme: ConversationTheme = .desktop(isDark: false)
     private var brushes: [String: WinUI.SolidColorBrush] = [:]
     private var isLoadingEarlier = false
+    private var contrast: ModelWatch<Bool>?
     private let monospace = WinUI.FontFamily("Cascadia Mono, Consolas")
     private static let fontSize = 14.0
 
@@ -63,6 +64,10 @@
       page.children.append(scrollViewer)
       // The first theme applied is often the one it starts with, which `applyTheme` skips.
       page.background = brush(theme.background)
+      // A theme of the user's is the same in high contrast: the bands are not.
+      contrast = ModelWatch({ DesktopDisplay.shared.increasedContrast }) { [weak self] _ in
+        self?.updateHighlighters()
+      }
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
       }

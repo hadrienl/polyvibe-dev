@@ -287,9 +287,13 @@
             case .heading:
               Text(row.title).font(.ui(.caption)).foregroundColor(.secondaryText)
             case .group(let isCollapsed):
-              line(row, title: (isCollapsed ? "▸ " : "▾ ") + row.title)
+              line(
+                row, title: (isCollapsed ? "▸ " : "▾ ") + row.title,
+                spoken: SpokenState.expanded(row.title, !isCollapsed))
             case .tab(let isActive, let isUnseen):
-              line(row, title: Self.mark(isActive: isActive, isUnseen: isUnseen) + row.title)
+              line(
+                row, title: Self.mark(isActive: isActive, isUnseen: isUnseen) + row.title,
+                spoken: SpokenState.selected(row.title, isActive))
             }
           }
           Button("+ " + DesktopWebPanel.label(.newTab), spoken: DesktopWebPanel.label(.newTab)) {
@@ -305,14 +309,17 @@
       return isUnseen ? "• " : ""
     }
 
-    private func line(_ row: WebPanelContent.Row, title: String) -> some View {
+    private func line(
+      _ row: WebPanelContent.Row, title: String, spoken: String
+    ) -> some View {
       HStack(spacing: 2) {
-        Button(Self.shortened(title)) {
+        Button(Self.shortened(title), spoken: spoken) {
           if let action = row.action { panel.desktop.perform(action) }
         }
         .help(row.title)
         Spacer()
         WebMenu.make("⋯", row.menu, panel: panel)
+          .spoken("\(DesktopWebPanel.label(.more)), \(row.title)")
       }
       .padding(.leading, row.isIndented ? 12 : 0)
     }

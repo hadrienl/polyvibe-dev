@@ -210,9 +210,10 @@
           of: name, get: { screen.draft.map(get) ?? "" },
           set: { text in screen.edit { set($0, text) } })
       )
-      .inspect(.onCreate) { element in
-        screen.register(element, as: name)
+      // Two templates may have a field of the same name under another title.
+      .inspect([.onCreate, .afterUpdate]) { element in
         NativeAccessibility.setLabel(title, of: element)
+        guard screen.register(element, as: name) else { return }
         NativeInput.observeKeys(of: element) { key in
           if key.name == .enter { screen.hearTyped(in: name) }
           return screen.lineKey(key)
@@ -268,9 +269,9 @@
           of: .template(name), get: { screen.draft?.value(for: name) ?? "" },
           set: { text in screen.edit { $0.setValue(text, for: name) } })
       )
-      .inspect(.onCreate) { element in
-        screen.register(element, as: .template(name))
+      .inspect([.onCreate, .afterUpdate]) { element in
         NativeAccessibility.setLabel(title, of: element)
+        guard screen.register(element, as: .template(name)) else { return }
         // Enter goes to the line here, as on the Mac.
         NativeInput.observeKeys(of: element) { screen.fieldKey($0) }
       }

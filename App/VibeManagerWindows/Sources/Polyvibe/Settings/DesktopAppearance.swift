@@ -13,6 +13,8 @@
       static let shared = DesktopAppearance()
       @SwiftCrossUI.Published private(set) var scheme: ColorScheme = .light
       private var proxy: UnsafeMutablePointer<GDBusProxy>?
+      /// The portal's `color-scheme`; `nil` without a portal that tells it.
+      private var portalScheme: UInt32?
       /// The portal's `contrast`; `nil` for one that does not know it.
       private var contrast: UInt32?
       /// The style of the labels the application makes itself, under SwiftCrossUI's own.
@@ -24,7 +26,8 @@
           "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
           "org.freedesktop.portal.Settings", nil, nil)
         contrast = read("contrast")
-        apply(read("color-scheme") ?? 0, changesTheme: proxy != nil)
+        portalScheme = read("color-scheme")
+        apply()
         followSettings()
         guard let proxy else { return }
         let callback:
@@ -68,7 +71,9 @@
 
       private func changed(_ key: String, to value: UInt32) {
         switch key {
-        case "color-scheme": apply(value, changesTheme: true)
+        case "color-scheme":
+          portalScheme = value
+          apply()
         case "contrast":
           contrast = value
           settingsChanged()
@@ -76,10 +81,10 @@
         }
       }
 
-      private func apply(_ value: UInt32, changesTheme: Bool) {
-        scheme = value == 1 ? .dark : .light
-        // Native controls must agree with the environment used for text and adaptive colours.
-        if changesTheme, let settings = gtk_settings_get_default() {
+      private func apply() {
+        // Native controls must agree with the environment used for text and adaptive colours. A
+        // desktop without a portal keeps the preference it gave GTK.
+        if let value = portalScheme, let settings = gtk_settings_get_default() {
           var dark = GValue()
           g_value_init(&dark, Bool.type)
           g_value_set_boolean(&dark, value == 1 ? 1 : 0)
@@ -109,6 +114,7 @@
           UnsafeMutableRawPointer($0).assumingMemoryBound(to: CGtk.GObject.self)
         }
         var theme: String?
+        var prefersDark = false
         var dpi = -1
         if let settings {
           var name = GValue()
@@ -116,17 +122,26 @@
           g_object_get_property(settings, "gtk-theme-name", &name)
           theme = g_value_get_string(&name).map { String(cString: $0) }
           g_value_unset(&name)
+          var dark = GValue()
+          g_value_init(&dark, Bool.type)
+          g_object_get_property(settings, "gtk-application-prefer-dark-theme", &dark)
+          prefersDark = g_value_get_boolean(&dark) != 0
+          g_value_unset(&dark)
           var number = GValue()
           g_value_init(&number, GType(6 << 2))  // G_TYPE_INT
           g_object_get_property(settings, "gtk-xft-dpi", &number)
           dpi = Int(g_value_get_int(&number))
           g_value_unset(&number)
         }
+        let isDark = DesktopDisplay.isDark(
+          portal: portalScheme, prefersDark: prefersDark, themeName: theme)
+        let shown: ColorScheme = isDark ? .dark : .light
+        if scheme != shown { scheme = shown }
         let display = DesktopDisplay.shared
         display.update(
           increasedContrast: DesktopDisplay.asksForContrast(portal: contrast, themeName: theme),
           textScale: DesktopDisplay.textScale(xftDPI: dpi))
-        style(isDark: scheme == .dark, increasedContrast: display.increasedContrast)
+        style(isDark: isDark, increasedContrast: display.increasedContrast)
       }
 
       private func style(isDark: Bool, increasedContrast: Bool) {
