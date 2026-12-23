@@ -143,3 +143,46 @@ run first agent terminal block blockClosed opened typed second renamed running a
   third closed back moved movedBack renaming named front dropped narrow wide
 run restored restored
 echo "OK: the drawer came back after a restart"
+
+# The window made narrow (#848), its drawer shown and hidden: it is not left lower than asked, and the
+# processor settles. It fell to its title bar, a processor busy, under what its content needs and a
+# little above.
+for phase in sized sizedWithoutDrawer; do
+  export POLYVIBE_TERMINALS_REPORT="$output/report-$phase.json"
+  POLYVIBE_TERMINALS_PHASE=$phase "$executable" >"$output/app-$phase.log" 2>&1 &
+  app=$!
+  matched=0
+  for _ in $(seq 1 600); do
+    if /usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+sys.exit(not (r["step"] == "sized" and r["done"]))' "$POLYVIBE_TERMINALS_REPORT" 2>/dev/null; then
+      matched=1
+      break
+    fi
+    sleep 0.1
+  done
+  [[ "$matched" == 1 ]] || { cat "$output/app-$phase.log"; echo "No session opened ($phase)"; exit 1; }
+  window=$(xdotool search --onlyvisible --name '^Polyvibe$' | tail -1)
+  for size in "1100 760" "1060 760" "1000 600" "1300 760"; do
+    read -r asked_width asked_height <<<"$size"
+    xdotool windowsize "$window" "$asked_width" "$asked_height"
+    sleep 3
+    start=$(cut -d ' ' -f 14,15 "/proc/$app/stat" | tr ' ' '+')
+    sleep 2
+    end=$(cut -d ' ' -f 14,15 "/proc/$app/stat" | tr ' ' '+')
+    used=$(((($end) - ($start)) * 100 / $(getconf CLK_TCK) / 2))
+    read -r width height < <(xdotool getwindowgeometry "$window" \
+      | sed -nE 's/.*Geometry: ([0-9]+)x([0-9]+).*/\1 \2/p')
+    import -window root "$output/terminals-$phase-$asked_width.png"
+    echo "$phase, ${asked_width}x$asked_height asked: ${width}x$height, $used % of a processor"
+    [[ "$width" -ge "$asked_width" && "$width" -le 1300 ]] \
+      || { echo "The window did not keep its width"; exit 1; }
+    [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
+      || { echo "The window did not keep its height"; exit 1; }
+    [[ "$used" -lt 30 ]] || { echo "The processor does not settle"; exit 1; }
+  done
+  kill "$app"
+  wait "$app" 2>/dev/null || true
+  app=
+done
+echo "OK: a narrow window keeps its height"

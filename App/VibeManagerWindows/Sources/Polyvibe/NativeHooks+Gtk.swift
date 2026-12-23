@@ -18,9 +18,51 @@
     /// toolbar, and its views cannot be put in it. It holds no button: the proof's buttons are in
     /// the window's toolbar row, where they do something.
     static func decorate(window: NativeWindow) {
-      guard let header = gtk_header_bar_new() else { return }
+      guard gtk_window_get_titlebar(windowPointer(window)) == nil,
+        let header = gtk_header_bar_new()
+      else { return }
       gtk_window_set_titlebar(windowPointer(window), header)
     }
+
+    /// Gives the window the room of its frame and title bar, each time SwiftCrossUI has laid it out
+    /// (#848). It hands GTK the size of the content for the window's own, the least one as the one
+    /// it sets when the content is wider than the window: the content then got less than it asked
+    /// for, and SwiftCrossUI set the size again, without end, 56 points lower each time.
+    static func fitContent(of window: NativeWindow) {
+      guard let root = window.getChild() as? Gtk.CustomRootWidget,
+        let native = gtk_widget_get_native(window.widgetPointer),
+        let surface = gtk_native_get_surface(native)
+      else { return }
+      // What GTK has given, both before what this layout asked for.
+      let width = gtk_widget_get_width(root.widgetPointer)
+      let height = gtk_widget_get_height(root.widgetPointer)
+      guard width > 0, height > 0 else { return }
+      let sides = max(gdk_surface_get_width(surface) - width, 0)
+      let bars = max(gdk_surface_get_height(surface) - height, 0)
+
+      // SwiftCrossUI has just set a size when it noted the same for the content: GTK's own is
+      // larger.
+      let size = window.size
+      let noted = root.getSize()
+      if size.width == noted.width, size.height == noted.height, sides > 0 || bars > 0 {
+        window.size = Gtk.Size(width: size.width + Int(sides), height: size.height + Int(bars))
+      }
+
+      var leastWidth: gint = 0
+      var leastHeight: gint = 0
+      gtk_widget_get_size_request(window.widgetPointer, &leastWidth, &leastHeight)
+      // Drawn again without SwiftCrossUI setting it, it is already the one given here.
+      let least = WindowSize(width: Int(leastWidth), height: Int(leastHeight))
+      let key = ObjectIdentifier(window)
+      guard leastWidth > 0, leastHeight > 0, leastSizes[key] != least else { return }
+      leastSizes[key] = WindowSize(
+        width: Int(leastWidth + sides), height: Int(leastHeight + bars))
+      gtk_widget_set_size_request(
+        window.widgetPointer, leastWidth + sides, leastHeight + bars)
+    }
+
+    /// The least size given to each window, its frame counted. The windows are few.
+    private static var leastSizes: [ObjectIdentifier: WindowSize] = [:]
 
     /// GTK's main loop is the process's: nothing to keep, but it is told to serve the main actor
     /// at once, which GtkBackend does every 50 ms.

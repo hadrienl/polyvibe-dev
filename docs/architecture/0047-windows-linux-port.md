@@ -1957,6 +1957,13 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   proof installs the package into an empty home, validates the entry (`desktop-file-validate`),
   launches the installed program on its own data, and checks its window's `app_id` under sway;
   that the dock of GNOME and the panel of KDE show the icon for it is left to a real machine.
+- **A window that keeps its content's room (#848).** SwiftCrossUI gives GTK the size of the content for
+  the window's own, frame and title bar left out (10 × 56 points under Xvfb): the least size, and the
+  one it sets when the content is wider than the window. The content never got what it asked for, and
+  the size was set again without end, 56 points lower each time, down to the title bar, a processor
+  busy; a window a few points wider than its announced minimum did it too. `NativeHooks.fitContent`
+  adds what is missing after each layout, on the main window and the settings'. `terminals-linux.sh`
+  makes the window narrow, its drawer shown and hidden. Not reported upstream.
 
 ## Sidebar (#494)
 
@@ -2455,7 +2462,7 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   closing it, its height, hidden and shown, the web view
   opened over it at its full width, a third tab closed while it has the keyboard; a tab dragged and
   another clicked twice with the real pointer, a file handed over as a drop hands it, the drawer at its
-  highest in a narrow and low window (1,140 points wide on Linux until #848); then a
+  highest in a narrow and low window; then a
   second launch on the same data, which must find the two tabs, the height and what the first shell
   showed. The shells run in the application (`VIBE_TERMINAL_HOST=off`): the second launch starts
   new ones under the old history.

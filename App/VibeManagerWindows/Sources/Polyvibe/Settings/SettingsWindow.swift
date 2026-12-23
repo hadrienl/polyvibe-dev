@@ -95,6 +95,7 @@
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow {
         NativeHooks.decorate(window: $0)
+        NativeHooks.fitContent(of: $0)
         SettingsQuestion.attach($0)
         shell.avatars?.window = $0
         shell.environment.alertSounds.chooseDestination = { [weak window = $0] name, chosen in
