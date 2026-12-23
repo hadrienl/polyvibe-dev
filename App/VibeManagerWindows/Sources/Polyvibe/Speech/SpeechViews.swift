@@ -3,6 +3,7 @@
   import SwiftCrossUI
   import VibeApplication
   import VibeDesktopComposition
+  import VibePresentation
 
   /// What dictation and the voice say over the composer (#511): the Mac's popover and pill.
   struct SpeechNotices: View {
@@ -13,8 +14,8 @@
         ForEach(panel.value?.notices ?? []) { notice in
           HStack {
             VStack(alignment: .leading, spacing: 2) {
-              Text(notice.title).font(.headline)
-              if let detail = notice.detail { Text(detail).font(.caption) }
+              Text(notice.title).font(.ui(.headline))
+              if let detail = notice.detail { Text(detail).font(.ui(.caption)) }
               if let progress = notice.progress { ProgressView(value: progress) }
               if notice.id == "recording" { SpeechLevel() }
             }
@@ -48,14 +49,18 @@
     var body: some View {
       HStack {
         if let microphone = panel.value?.microphone {
-          Button((microphone.isRecording ? "■ " : "🎙 ") + microphone.title) {
+          Button(
+            (microphone.isRecording ? "■ " : "🎙 ") + microphone.title, spoken: microphone.title
+          ) {
             SpeechScreen.shared.toggleDictation()
           }
           .disabled(!microphone.isEnabled)
         }
         if let audioMode = panel.value?.audioMode {
           Button(
-            (audioMode ? "🔊 " : "🔇 ") + String(localized: SpeechPresentation.audioModeTitle)
+            (audioMode ? "🔊 " : "🔇 ") + String(localized: SpeechPresentation.audioModeTitle),
+            spoken: SpokenState.selected(
+              String(localized: SpeechPresentation.audioModeTitle), audioMode)
           ) {
             SpeechScreen.shared.presentation.toggleAudioMode()
           }

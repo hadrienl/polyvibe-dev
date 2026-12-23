@@ -46,7 +46,7 @@
     private var content: some SwiftCrossUI.View {
       HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 12) {
-          Text(form.value.summary).font(.caption).foregroundColor(.gray)
+          Text(form.value.summary).font(.ui(.caption)).foregroundColor(.secondaryText)
           ForEach(form.value.rows) { row in AvatarRowView(row: row, perform: perform) }
           if form.value.isImporting { Text(AvatarPageWording.readingArchive) }
           Divider()
@@ -98,7 +98,7 @@
         VStack(alignment: .leading, spacing: 2) {
           Button(row.name) { perform(row.id) }.disabled(row.isSelected)
           Text(([row.detail] + row.badges).joined(separator: " · "))
-            .font(.caption).foregroundColor(.gray)
+            .font(.ui(.caption)).foregroundColor(.secondaryText)
         }
       }
     }
@@ -121,20 +121,22 @@
       VStack(alignment: .leading, spacing: 8) {
         Button(AvatarPageWording.create) { perform(.toggleCreation) }
           .disabled(!creation.isEnabled)
-        Text(creation.detail).font(.caption).foregroundColor(.gray)
+        Text(creation.detail).font(.ui(.caption)).foregroundColor(.secondaryText)
         if creation.isOpen {
           Text(AvatarPageWording.description)
-          TextEditor(text: $text).frame(minHeight: 90)
-          Text(AvatarPageWording.descriptionHelp).font(.caption).foregroundColor(.gray)
+          TextEditor(text: $text).frame(minHeight: 90).spoken(AvatarPageWording.description)
+          Text(AvatarPageWording.descriptionHelp).font(.ui(.caption)).foregroundColor(
+            .secondaryText)
           if !creation.agents.isEmpty {
             Text(AvatarPageWording.drawnBy)
             Picker(of: creation.agents.filter(\.isEnabled).map(Agent.init), selection: agent)
               .pickerStyle(.menu)
+              .spoken(AvatarPageWording.drawnBy)
             // Not in the menu, which cannot show a choice as disabled: said with why.
             ForEach(creation.agents.filter { !$0.isEnabled }) { agent in
-              Text(agent.title).font(.caption).foregroundColor(.gray)
+              Text(agent.title).font(.ui(.caption)).foregroundColor(.secondaryText)
             }
-            Text(AvatarPageWording.quota).font(.caption).foregroundColor(.gray)
+            Text(AvatarPageWording.quota).font(.ui(.caption)).foregroundColor(.secondaryText)
           }
           Button(AvatarPageWording.generate) { perform(.generate) }
             .disabled(!creation.canGenerate)
@@ -167,9 +169,9 @@
         HStack(alignment: .top, spacing: 12) {
           if preview.isAnimated { AvatarFaceView(face: screen.face) }
           VStack(alignment: .leading, spacing: 4) {
-            Text(preview.name).font(.headline)
+            Text(preview.name).font(.ui(.headline))
             Text(([preview.detail] + preview.badges).joined(separator: " · "))
-              .font(.caption).foregroundColor(.gray)
+              .font(.ui(.caption)).foregroundColor(.secondaryText)
             if let description = preview.description { Text(description) }
           }
           .frame(width: Self.titleWidth, alignment: .leading)
@@ -178,7 +180,7 @@
         // have their own whole, scrolled to where a language makes them longer. Each one is fixed,
         // not their line: SwiftCrossUI shares out a line again when it draws it, and cuts them.
         ForEach(Array(preview.notes.enumerated()), id: \.offset) { _, note in
-          Text(note.text).foregroundColor(note.isWarning ? .orange : .gray)
+          Text(note.text).foregroundColor(note.isWarning ? .warningText : .secondaryText)
             .frame(width: AvatarsPage.previewWidth, alignment: .leading)
         }
         if let progress = preview.progress {
@@ -216,9 +218,9 @@
 
     private var expressions: some SwiftCrossUI.View {
       VStack(alignment: .leading, spacing: 8) {
-        Text(AvatarPageWording.expressions).font(.headline)
+        Text(AvatarPageWording.expressions).font(.ui(.headline))
         if let detail = preview.expressionsDetail {
-          Text(detail).font(.caption).foregroundColor(.gray)
+          Text(detail).font(.ui(.caption)).foregroundColor(.secondaryText)
             .frame(width: AvatarsPage.previewWidth, alignment: .leading)
         }
         ForEach(
@@ -256,12 +258,12 @@
     var body: some SwiftCrossUI.View {
       VStack(spacing: 2) {
         AvatarPicture(image: tile.image, points: AvatarsPage.tilePoints, label: tile.name)
-        Text(tile.name).font(.caption).foregroundColor(tile.isMissing ? .orange : .gray)
+        Text(tile.name).font(.ui(.caption)).foregroundColor(
+          tile.isMissing ? .warningText : .secondaryText)
         if let button = tile.button {
           let help = button.help ?? button.title
-          Button(button.title) { perform(button.id) }
+          Button(button.title, spoken: help) { perform(button.id) }
             .disabled(!button.isEnabled)
-            .inspect(.afterUpdate) { NativeAccessibility.setLabel(help, of: $0) }
         }
       }
       .frame(width: AvatarsPage.tileWidth)
@@ -276,13 +278,13 @@
     var body: some SwiftCrossUI.View {
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 8) {
-          TextField(AvatarPageWording.name, text: $name)
+          TextField(AvatarPageWording.name, text: $name).spoken(AvatarPageWording.name)
           Button(AvatarPageWording.rename) { page.rename(to: name) }
             .disabled(name.isEmpty)
             .fixedSize()
           Button(AvatarPageWording.cancel) { page.rename(to: nil) }.fixedSize()
         }
-        Text(AvatarPageWording.nameLimit).font(.caption).foregroundColor(.gray)
+        Text(AvatarPageWording.nameLimit).font(.ui(.caption)).foregroundColor(.secondaryText)
       }
       .onChange(of: id, initial: true) {
         name = page.library.entry(id).map(AvatarPresentation.name(of:)) ?? ""

@@ -43,10 +43,15 @@
               ForEach(snapshot.value.groups) { group in
                 VStack(alignment: .leading, spacing: 4) {
                   if let title = group.title {
-                    Text(String(localized: title)).font(.caption).foregroundColor(.gray)
+                    Text(String(localized: title)).font(.ui(.caption))
+                      .foregroundColor(.secondaryText)
                   }
                   ForEach(group.pages, id: \.self) { page in
-                    Button(snapshot.value.names[page] ?? "") {
+                    Button(
+                      snapshot.value.names[page] ?? "",
+                      spoken: SpokenState.selected(
+                        snapshot.value.names[page] ?? "", snapshot.value.page == page)
+                    ) {
                       shell.environment.appModel.settingsPage = page
                     }
                     .disabled((snapshot.value.page.parent ?? snapshot.value.page) == page)
@@ -62,11 +67,11 @@
           ScrollView {
             VStack(alignment: .leading, spacing: 20) {
               if let parent = snapshot.value.page.parent {
-                Button("‹ " + AvatarPageWording.back) {
+                Button("‹ " + AvatarPageWording.back, spoken: AvatarPageWording.back) {
                   shell.environment.appModel.settingsPage = parent
                 }
               }
-              Text(snapshot.value.names[snapshot.value.page] ?? "").font(.title)
+              Text(snapshot.value.names[snapshot.value.page] ?? "").font(.ui(.title))
               if snapshot.value.page == .avatars, let avatars = shell.avatars {
                 AvatarsPage(screen: avatars)
               }
@@ -114,10 +119,10 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: 12) {
-        if let title = section.title { Text(title.string).font(.headline) }
+        if let title = section.title { Text(title.string).font(.ui(.headline)) }
         ForEach(section.rows) { row in SettingsRowView(row: row) }
         if let footer = section.footer {
-          Text(footer.string).font(.caption).foregroundColor(.gray)
+          Text(footer.string).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
         Divider()
       }
@@ -137,18 +142,31 @@
       VStack(alignment: .leading, spacing: 6) {
         control
         if let detail = row.detail {
-          Text(detail.string).font(.caption).foregroundColor(.gray)
+          Text(detail.string).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
         if !row.buttons.isEmpty {
           HStack {
-            ForEach(row.buttons) { button in
-              Button(button.title.string) { SettingsQuestion.press(button) }
-                .disabled(!button.isEnabled)
+            // One after the other, not in equal shares of the row's own width, where SwiftCrossUI cut
+            // the shorter title of two. The last ones first: a template's own name gives way.
+            ForEach(Array(row.buttons.enumerated()), id: \.element.id) { index, button in
+              Button(button.title.string, spoken: spokenTitle(of: button)) {
+                SettingsQuestion.press(button)
+              }
+              .disabled(!button.isEnabled)
+              .layoutPriority(Double(index))
             }
+            // The row is as wide as the page: a title of one letter, narrower than "…", stays whole.
+            Spacer()
           }
         }
       }
       .disabled(!row.isEnabled)
+    }
+
+    /// A button of a row that names something says what it acts on: a list has one "Remove" a row.
+    private func spokenTitle(of button: SettingsButton) -> String {
+      let (title, subject) = (button.title.string, row.title.string)
+      return subject.isEmpty || subject == title ? title : "\(title), \(subject)"
     }
 
     @ViewBuilder private var control: some View {
@@ -164,14 +182,20 @@
             selection: Binding(
               get: { options.first { $0.id == selection }.map { SettingsChoice(option: $0) } },
               set: { if let choice = $0 { set(choice.option.id) } })
-          ).pickerStyle(.menu)
+          ).pickerStyle(.menu).spoken(row.title.string)
         }
       case .stepper(let value, let range, let set):
         HStack {
           Text(row.title.string)
-          Button("−") { set(value - 1) }.disabled(value <= range.lowerBound)
+          Button("−", spoken: SpokenState.decrease("\(row.title.string), \(value)")) {
+            set(value - 1)
+          }
+          .disabled(value <= range.lowerBound)
           Text("\(value)")
-          Button("+") { set(value + 1) }.disabled(value >= range.upperBound)
+          Button("+", spoken: SpokenState.increase("\(row.title.string), \(value)")) {
+            set(value + 1)
+          }
+          .disabled(value >= range.upperBound)
         }
       case .editor(let text, let set):
         VStack(alignment: .leading, spacing: 4) {
@@ -179,19 +203,20 @@
           TextEditor(text: Binding(get: { text }, set: set))
             .inspect(.afterUpdate) {
               ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
+              NativeAccessibility.setLabel(row.title.string, of: $0)
             }
             .frame(minHeight: 160)
         }
       case .field(let text, let set):
         VStack(alignment: .leading, spacing: 4) {
           Text(row.title.string)
-          TextField(text: Binding(get: { text }, set: set))
+          TextField(text: Binding(get: { text }, set: set)).spoken(row.title.string)
         }
       case .entry(let placeholder, let submit, let perform):
         VStack(alignment: .leading, spacing: 4) {
           Text(row.title.string)
           HStack {
-            TextField(placeholder.string, text: $entered)
+            TextField(placeholder.string, text: $entered).spoken(row.title.string)
             Button(submit.string) { if perform(entered) { entered = "" } }
               .disabled(entered.isEmpty)
           }
@@ -199,7 +224,7 @@
       case .value(let value):
         VStack(alignment: .leading, spacing: 4) {
           Text(row.title.string)
-          Text(value.string).foregroundColor(.gray)
+          Text(value.string).foregroundColor(.secondaryText)
         }
       case .swatch(let hex):
         HStack {
@@ -219,7 +244,7 @@
           // Its buttons alone.
           EmptyView()
         } else if row.tone == .warning {
-          Text(row.title.string).foregroundColor(.orange)
+          Text(row.title.string).foregroundColor(.warningText)
         } else {
           Text(row.title.string)
         }

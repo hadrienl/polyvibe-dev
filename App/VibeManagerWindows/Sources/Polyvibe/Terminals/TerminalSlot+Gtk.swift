@@ -26,18 +26,6 @@
       NativeHooks.afterDelay(seconds: 0.05) { gtk_widget_grab_focus(field.widgetPointer) }
     }
 
-    /// Names the button SwiftCrossUI wrapped in containers.
-    static func labelButton(_ label: String, in widget: Gtk.Widget) {
-      var next: UnsafeMutablePointer<GtkWidget>? = widget.widgetPointer
-      while let current = next {
-        if gtk_widget_get_focusable(current) != 0 {
-          NativeAccessibility.setLabel(label, of: current)
-          return
-        }
-        next = gtk_widget_get_first_child(current)
-      }
-    }
-
     /// The parent is always one of this file's boxes.
     private static func detach(_ widget: UnsafeMutablePointer<GtkWidget>) {
       guard let parent = gtk_widget_get_parent(widget) else { return }

@@ -86,6 +86,16 @@ which each module's `Localization.swift` re-exports, and its `.module` names the
 string is written: a key, its arguments and its plural variants are those of the Mac. See
 `docs/architecture/0047-windows-linux-port.md`.
 
+A sentence that says "this Mac" and can be shown there has a twin that says "this computer" (#500).
+Both are written in the code, `HostPlatform.isMac` picks one, so that Xcode keeps both in the
+catalog whatever the system it builds for:
+
+```swift
+HostPlatform.isMac
+  ? String(localized: "Kept on this Mac.", bundle: .module)
+  : String(localized: "Kept on this computer.", bundle: .module)
+```
+
 ## What is not translated
 
 - The diagnostics log and its export: stable tokens, never sentences (ADR 0020). The plain-text
@@ -121,6 +131,9 @@ What French asks below holds for every language, in its own terms:
   model is listed in `TemplateWordingTests.modelWords`, and a template takes another one.
 
 ### Arabic, from right to left
+
+On Windows and Linux the texts are Arabic, and read from right to left, but the window is not
+mirrored: SwiftCrossUI places its views from left to right, whatever the language (#500).
 
 Arabic mirrors the interface: the sidebar and the inspector change sides, the toolbar and the
 lists read from the right, as SwiftUI and AppKit lay them out. What is not language stays from left
@@ -201,6 +214,15 @@ A word that names a model of an agent never names a template, in any language, n
   or is marked stale or in need of review. A language added to the project adds its plural
   categories to the script. `Scripts/test-check-localizations.sh` tries it on catalogs made for the
   occasion.
+- `Scripts/check-platform-wording.sh`, run by `Scripts/ci.sh`, fails when a sentence of a module
+  built on Windows and Linux names the Mac without its "this computer" twin, or when a translation
+  of the twin still names the Mac. The sentences said on the Mac alone are listed in the script.
+- `Scripts/check-localized-keys.py`, run by `Scripts/ci.sh`, reads the package's code and fails on a
+  sentence that is in no catalog, or not in its module's: Xcode adds the strings of the Mac's build
+  only, and four sentences of the desktop's settings had stayed in English in every language (#500).
+- `Scripts/ci/a11y-linux-languages.sh` opens the real window on Linux in each language, and fails on
+  a text of the catalogs left in English on the window, the draft of a session or a page of the
+  settings.
 - The unit tests resolve the labels in both languages through `VibeLocalizationTesting`, which reads
   the `fr.lproj` of a module's bundle: `String(localized:bundle:locale:)` formats with the locale it
   is given, but still picks the table of the process's language. A test runner declares no

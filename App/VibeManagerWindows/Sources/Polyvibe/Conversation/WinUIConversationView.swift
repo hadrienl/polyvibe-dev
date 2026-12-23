@@ -3,6 +3,8 @@
   import UWP
   import VibeApplication
   import VibeConversationDocument
+  import VibeDesktopComposition
+  import VibePresentation
   import WinUI
   import WindowsFoundation
 
@@ -35,6 +37,7 @@
     private var theme: ConversationTheme = .desktop(isDark: false)
     private var brushes: [String: WinUI.SolidColorBrush] = [:]
     private var isLoadingEarlier = false
+    private var contrast: ModelWatch<Bool>?
     private let monospace = WinUI.FontFamily("Cascadia Mono, Consolas")
     private static let fontSize = 14.0
 
@@ -45,6 +48,8 @@
       block.fontSize = Self.fontSize
       block.padding = WinUI.Thickness(left: 16, top: 16, right: 16, bottom: 16)
       scrollViewer = WinUI.ScrollViewer()
+      // Not the text itself: a name given to a text block takes the place of its text for Narrator.
+      NativeAccessibility.setLabel(ComposerWords.conversation, of: scrollViewer)
       scrollViewer.horizontalScrollBarVisibility = .disabled
       scrollViewer.verticalScrollBarVisibility = .auto
       scrollViewer.content = block
@@ -59,6 +64,10 @@
       page.children.append(scrollViewer)
       // The first theme applied is often the one it starts with, which `applyTheme` skips.
       page.background = brush(theme.background)
+      // A theme of the user's is the same in high contrast: the bands are not.
+      contrast = ModelWatch({ DesktopDisplay.shared.increasedContrast }) { [weak self] _ in
+        self?.updateHighlighters()
+      }
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
       }
@@ -138,16 +147,28 @@
           run.text = indent
           inlines.append(run)
         }
+        // The spans of one action are one link, for Tab as for Narrator: a fold's sign and title.
+        var last: (action: ConversationTextAction, link: WinUI.Hyperlink, text: String)?
         for span in paragraph.spans where !span.text.isEmpty {
           let run = WinUI.Run()
           run.text = span.text
           style(run, span.style)
           guard let action = span.action else {
             inlines.append(run)
+            last = nil
+            continue
+          }
+          if let same = last, same.action == action {
+            same.link.inlines.append(run)
+            let text = same.text + span.text
+            last = (action, same.link, text)
+            Self.name(same.link, text, action)
             continue
           }
           let link = WinUI.Hyperlink()
           link.inlines.append(run)
+          last = (action, link, span.text)
+          Self.name(link, span.text, action)
           link.underlineStyle = span.style.isUnderlined ? .single : .none
           link.foreground = brush(theme.color(span.style.color))
           link.click.addHandler { [weak self] _, _ in
@@ -160,6 +181,18 @@
         inlines.append(lineBreak)
       }
       return inlines
+    }
+
+    /// A fold says whether it is open, in place of the sign drawn before its title.
+    private static func name(
+      _ link: WinUI.Hyperlink, _ text: String, _ action: ConversationTextAction
+    ) {
+      guard case .fold(let fold) = action, let sign = text.first, "▾▸".contains(sign) else {
+        return
+      }
+      let title = text.dropFirst().trimmingCharacters(in: .whitespaces)
+      guard !title.isEmpty else { return }
+      WinUI.AutomationProperties.setName(link, SpokenState.expanded(title, !fold.expands))
     }
 
     /// Two em spaces a level.
@@ -200,6 +233,9 @@
       }
       guard let highlighters = block.textHighlighters else { return }
       highlighters.clear()
+      // In high contrast Windows gives a highlighted text its own colour, which could not be read on
+      // the band's: there is no band then.
+      guard !DesktopDisplay.shared.increasedContrast else { return }
       for (background, list) in ranges {
         let highlighter = WinUI.TextHighlighter()
         highlighter.background = brush(theme.color(background))

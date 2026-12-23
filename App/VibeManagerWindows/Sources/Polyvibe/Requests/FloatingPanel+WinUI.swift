@@ -268,7 +268,7 @@
         label.fontFamily = WinUI.FontFamily("Consolas")
       case .caption:
         label.fontSize = 12
-        label.opacity = 0.7
+        label.opacity = DesktopDisplay.shared.increasedContrast ? 1 : 0.7
       }
       return label
     }
