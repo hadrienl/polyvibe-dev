@@ -207,7 +207,9 @@ struct DesktopAgentsTests {
       let id = try await start(
         agent, "Day", prompt: "remember this\nask touch made.txt", in: workspace)
 
-      // Its request, answered from the palette.
+      // Its request, answered from the palette, which leaves out the session on screen.
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      model.select(nil)
       let requests = RequestPalettePresentation(model: model)
       #expect(await eventually { requests.cards.first?.answers.isEmpty == false }, "\(agent)")
       let card = try #require(requests.cards.first)
