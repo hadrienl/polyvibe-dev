@@ -138,19 +138,20 @@ function Invoke-Corner([int] $Right, [int] $Bottom) {
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   [PolyvibeNotifications.Shell]::Click($screen.Right - $Right, $screen.Bottom - $Bottom)
 }
-# Turns Do Not Disturb on by the bell of the notification center, empty then; false when Windows
-# does not say it is on. UI Automation sees nothing of the shell's windows from here: they are
+# Turns Do Not Disturb on or off by the bell of the notification center, empty then; false when
+# Windows does not say it is done. A new machine may start with it on. UI Automation sees nothing of the shell's windows from here: they are
 # found by their place, at 100 %.
-function Enable-Quiet {
+function Set-Quiet([bool] $On) {
+  if ([PolyvibeNotifications.Shell]::IsQuiet() -eq $On) { return $true }
   # The key of Windows and N.
   [PolyvibeNotifications.Shell]::OpenNotificationCenter()
   Start-Sleep -Seconds 2
   Invoke-Corner 41 379
   Start-Sleep -Seconds 1
-  Save-Screen 'center'
+  Save-Screen "center-$On"
   Send '{ESC}'
   Start-Sleep -Seconds 1
-  return [PolyvibeNotifications.Shell]::IsQuiet()
+  return [PolyvibeNotifications.Shell]::IsQuiet() -eq $On
 }
 # Whether a banner is on the screen: one gray around its buttons, over the white of the others.
 function Test-Banner {
@@ -213,7 +214,8 @@ try {
   $other = Start-Process notepad.exe -PassThru
   Start-Sleep -Seconds 3
 
-  if ([PolyvibeNotifications.Shell]::IsQuiet()) { Stop-Proof 'Do Not Disturb is on before the proof' }
+  $isAudible = Set-Quiet $false
+  if (-not $isAudible) { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned off here: the sounds are not proven.' }
   Set-OtherInFront
   Ask 'ask Background'
   if (Wait-Banner) {
@@ -252,13 +254,17 @@ try {
   Ask "import $(Resolve-Path (Join-Path $fixtures 'VibeDesktopSpeechTests\Fixtures\tone.mp3'))"
   $null = Expect 'an MP3 is imported, and is the alert sound' {
     param($r) $r.alertSound -like 'custom*' -and -not $r.soundProblem }
-  $null = Expect 'it is played once imported' { param($r) @($r.sounds)[-1] -like '*.wav' }
+  if ($isAudible) {
+    $null = Expect 'it is played once imported' { param($r) @($r.sounds)[-1] -like '*.wav' }
+  }
   $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count
   Ask 'ask Background'
   $toast = @(Wait-Toast 'the next request is notified' 1)[0]
   if ($toast -notmatch 'silent="true"') { Stop-Proof "the system plays its own sound too: $toast" }
-  $null = Expect 'the user''s sound is played' {
-    param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
+  if ($isAudible) {
+    $null = Expect 'the user''s sound is played' {
+      param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
+  }
   Start-Sleep -Seconds 1
   Save-Screen 'badge'
   [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
@@ -266,7 +272,7 @@ try {
     param($r) @($r.cards).Count -eq 0 -and -not $r.active }
   $null = Wait-Toast 'and its toast is gone' 0
 
-  if (Enable-Quiet) {
+  if (Set-Quiet $true) {
     'OK: Do Not Disturb is on'
     Set-OtherInFront
     $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count

@@ -220,8 +220,6 @@ for page in requests sounds; do
   echo "Settings, $page: ${WIDTH}x$HEIGHT, $busy % of a processor"
   [[ "$HEIGHT" -gt 300 && "$busy" -lt 60 ]] || fail "the page $page does not fit its window"
 done
-xdotool windowclose "$settings"
-sleep 1
 leave
 
 answer open
