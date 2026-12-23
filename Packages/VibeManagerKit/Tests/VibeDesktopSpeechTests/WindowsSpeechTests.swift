@@ -45,8 +45,8 @@
       #expect(speaker.count == 1)
     }
 
-    @Test("Read, stopped and read again at once, over and over: the process lives (#834)")
-    func readAgain() async throws {
+    @Test("Three readings made at once, over and over: the process lives (#834)")
+    func madeAtOnce() async throws {
       // Windows' engine ended the process within forty rounds of this.
       for _ in 0..<60 {
         try await withThrowingTaskGroup(of: Void.self) { group in
