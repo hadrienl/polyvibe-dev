@@ -12,6 +12,11 @@ public final class AlertSoundsForm {
   public let sounds: AlertSoundLibraryModel
   /// The system's panel to choose a sound's file, given by the window.
   @ObservationIgnored public var chooseFile: (@MainActor (_ title: String) async -> URL?)?
+  /// The system's panel to say where a sound is written, under the name proposed; given by the
+  /// window. Its answer is `nil` for a place where nothing can be, and does not come when the user
+  /// gives up.
+  @ObservationIgnored public var chooseDestination:
+    (@MainActor (_ name: String, _ chosen: @escaping @MainActor (URL?) -> Void) -> Void)?
   /// The sound being renamed, and its name so far.
   private var renaming: (id: AlertSoundID, name: String)?
 
@@ -74,6 +79,9 @@ public final class AlertSoundsForm {
         id: "rename", title: text(LocalizedStringResource("Rename…", bundle: .target("VibeUI"))),
         perform: { [weak self] in self?.renaming = (id, entry.name) }),
       SettingsButton(
+        id: "export", title: text(LocalizedStringResource("Export…", bundle: .target("VibeUI"))),
+        perform: { [weak self] in self?.export(entry) }),
+      SettingsButton(
         id: "delete", title: text(LocalizedStringResource("Delete…", bundle: .target("VibeUI"))),
         confirmation: SettingsConfirmation(
           title: text(
@@ -86,8 +94,7 @@ public final class AlertSoundsForm {
                 bundle: .target("VibeUI")))
             : text(
               LocalizedStringResource(
-                "It cannot be recovered.", bundle: .module,
-                comment: "Asked before an alert sound is deleted.")),
+                "It cannot be recovered. Export it first to keep it.", bundle: .target("VibeUI"))),
           confirm: text(LocalizedStringResource("Delete", bundle: .target("VibeUI")))),
         perform: { [sounds] in Task { await sounds.remove(id) } }),
     ]
@@ -304,6 +311,12 @@ public final class AlertSoundsForm {
     Task { [sounds] in
       let title = String(localized: "Import a File…", bundle: .target("VibeUI"))
       if let url = await chooseFile(title) { await sounds.importFile(url) }
+    }
+  }
+
+  private func export(_ entry: AlertSoundEntry) {
+    chooseDestination?(AlertSoundLibraryModel.exportFileName(entry.name)) { [sounds] url in
+      Task { await sounds.export(entry.id, to: url) }
     }
   }
 

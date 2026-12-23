@@ -97,6 +97,9 @@
         NativeHooks.decorate(window: $0)
         SettingsQuestion.attach($0)
         shell.avatars?.window = $0
+        shell.environment.alertSounds.chooseDestination = { [weak window = $0] name, chosen in
+          ArchiveDestination.choose(over: window, named: name, kind: "WAV", chosen)
+        }
       }
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }

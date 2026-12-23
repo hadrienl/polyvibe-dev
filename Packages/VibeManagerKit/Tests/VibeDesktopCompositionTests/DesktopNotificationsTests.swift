@@ -350,6 +350,26 @@ struct DesktopNotificationsTests {
     if case .field(_, let set) = rename.control { set("Bell") }
     press("save", in: "rename")
     await wait { form.sounds.entries.first?.name == "Bell" }
+
+    let exported = file.deletingLastPathComponent().appendingPathComponent(
+      "Exported-\(UUID().uuidString).wav")
+    defer { try? FileManager.default.removeItem(at: exported) }
+    var proposed = ""
+    form.chooseDestination = { name, chosen in
+      proposed = name
+      chosen(exported)
+    }
+    press("export", in: row)
+    await wait { FileManager.default.fileExists(atPath: exported.path) }
+    #expect(proposed == "Bell.wav")
+    let kept = await form.sounds.exportData(form.sounds.entries[0].id)
+    #expect(try Data(contentsOf: exported) == kept)
+    #expect(form.sounds.problem == nil)
+    form.chooseDestination = { _, chosen in chosen(nil) }
+    press("export", in: row)
+    await wait { form.sounds.problem == .exporting }
+    #expect(AlertSoundLibraryModel.exportFileName("Ding: 1/2?") == "Ding- 1-2-.wav")
+
     press("delete", in: row)
     await wait { form.sounds.entries.isEmpty }
     #expect(form.sounds.inUse == .systemDefault)

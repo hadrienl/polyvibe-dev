@@ -195,6 +195,9 @@ package enum AlertSoundPresentation {
     case .deleting:
       LocalizedStringResource(
         "The sound could not be deleted.", bundle: .module, comment: "A change that failed.")
+    case .exporting:
+      LocalizedStringResource(
+        "The sound could not be exported.", bundle: .module, comment: "Exporting failed.")
     }
   }
 }
