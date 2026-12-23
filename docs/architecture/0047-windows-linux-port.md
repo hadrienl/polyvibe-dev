@@ -857,7 +857,7 @@ dropped into a session is typed for it as for sh.
     - `VibeAgentsTests`, the list `Scripts/ci/windows-skipped-agents-tests.txt` with its reasons:
       95 tests, 89 after #490, one more with the merge of main (#720, below) and five with #501, from 111 before #490 (100 once the eleven Codex rollout tests left it). Mac paths as data (54, from 68: eleven of the launch plan's tests write
       their folders as Windows does, through `hostPath`, and run; three others ask a login shell and
-      are counted there), `/bin/sh` run for real (27 with #501, until the hooks take another form in #505), a
+      are counted there), `/bin/sh` run for real (27 with #501, the hooks take another form on Windows, tested by other suites, #505), a
       login shell (7), a file watcher not armed yet (2), a file's index after it is written
       again (1), the PowerShell mock agent (3), another process's folder (1, #720). Outside the list: the followers of appended lines,
       which wait for a source Windows does not arm yet (8), and the aside's answerer, whose CLI is a
@@ -868,7 +868,7 @@ dropped into a session is typed for it as for sh.
       `Scripts/ci/windows-skipped-application-tests.txt` with its reasons: how Windows writes a
       folder (16: an account's folder, the sessions' grouping by folder, recent folders, Open
       Quickly's paths, a worktree's main repository), which the windows that show them decide
-      (#493 and after); a patch's files as Codex's dialog prints them on the Mac (1, #505); the
+      (#493 and after); a patch's files as Codex's dialog prints them on the Mac (1, #518); the
       bound of one second on the archive rules' bench, which costs 2.4 s of processor time on
       Windows, Foundation's calendar being several times slower there (1, to be brought down
       where the rules are shown). Outside
@@ -2469,4 +2469,9 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   the application answers "undecided".
 - **Proof:** `DesktopAgentsTests` composes the application for real, on Windows and Linux, with
   stand-ins for both agents (`VibeStandInAgentFixture`) installed as npm does on Windows. They run
-  the hooks and the bridge as the CLIs are documented to. No signed-in agent runs in the CI.
+  the hooks and the bridge as the CLIs do. `Scripts/ci/check-agent-hooks.py` has the published Claude
+  Code and Codex run the Windows hooks and read the instructions' file, against a stub model;
+  `CodexHookTrustTests` has the published Codex approve them. No signed-in agent runs in the CI.
+- **To verify on a real machine (#518):** both agents signed in, on a clean Windows 11 and Ubuntu
+  24.04: the first turn, a request, the effort, closing and resuming; a coordinator and its child;
+  the time `Polyvibe.exe` takes to start as a hook; the dialogs Codex draws on Windows.
