@@ -40,6 +40,8 @@ def untranslated():
         for key, text in json.loads(file.read_text(encoding="utf-8")).items():
             if "%" not in key and isinstance(text, str):
                 (left if text != key else same).add(key)
+                # "Red" is a colour in English and a network in Spanish.
+                same.add(text)
     return left - same
 
 

@@ -94,6 +94,18 @@ def key(*keys):
     subprocess.run(["xdotool", "key", *keys], check=True)
 
 
+def reach(name):
+    """Goes to a text by its name with Tab alone."""
+    for _ in range(60):
+        element = focused()
+        if element is not None and element["role"] == "text" and element["name"] == name:
+            print(f"OK: Tab reaches {name}", flush=True)
+            return
+        key("Tab")
+        time.sleep(0.12)
+    sys.exit(f"FAILED: Tab does not reach {name}")
+
+
 def tabs(limit=90):
     """Presses Tab until the keyboard is back where it started."""
     stops = []
@@ -157,14 +169,7 @@ def conversation():
         if sentence not in text:
             sys.exit(f"FAILED: the conversation is not read: {sentence}\n{text[:2000]}")
     print("OK: the answer is read", flush=True)
-    for _ in range(40):
-        element = focused()
-        if element is not None and element["name"] == "Conversation":
-            break
-        key("Tab")
-        time.sleep(0.12)
-    else:
-        sys.exit("FAILED: Tab does not reach the conversation")
+    reach("Conversation")
     key("ctrl+Home")
     for _ in range(12):
         key("Return")
@@ -218,8 +223,7 @@ def main():
         "the session runs", lambda r: r["selected"] == "Reader" and "Reader" in r["listening"])
     time.sleep(1)
     take("session")
-    ask("focus composer")
-    expect("the caret is in the composer", lambda r: r["composerFocused"])
+    reach("Message to Mock Agent")
     subprocess.run(["xdotool", "type", "--delay", "30", "Thank you"], check=True)
     expect("the reply is written", lambda r: r["composerDraft"] == "Thank you")
     key("Return")
