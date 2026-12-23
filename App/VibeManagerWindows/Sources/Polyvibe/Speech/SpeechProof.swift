@@ -107,6 +107,19 @@
         try await reach("reading") { shows("reading") }
         Shell.shared.conversation.reader.perform(.readAloud(answer))
         try await reach("silent") { !shows("reading") && !shows("reading-failed") }
+        #if os(Windows)
+          // Started again while the reading stopped is still being made, over and over, as on ▶
+          // pressed again and again: Windows' engine ended the application (#834).
+          for _ in 0..<40 {
+            Shell.shared.conversation.reader.perform(.readAloud(answer))
+            try await Task.sleep(for: .milliseconds(40))
+            Shell.shared.conversation.reader.perform(.readAloud(answer))
+          }
+          Shell.shared.conversation.reader.perform(.readAloud(answer))
+          try await reach("read-again") { shows("reading") }
+          Shell.shared.conversation.reader.perform(.readAloud(answer))
+          try await reach("silent-again") { !shows("reading") && !shows("reading-failed") }
+        #endif
       }
       write("done", to: report)
     }

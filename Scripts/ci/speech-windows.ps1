@@ -1,6 +1,7 @@
 # Dictation and reading aloud in the real window (#511), with a recording in the microphone's place
 # and no sound: the small model offered and downloaded for real, what was said inserted at the caret
-# of the field, an answer read by Windows' voice then stopped; launched again, a microphone refused
+# of the field, an answer read by Windows' voice then stopped, started again and stopped over and
+# over without ending the application (#834); launched again, a microphone refused
 # (`SpeechProof`). Each step is checked from the report and screenshotted.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
@@ -69,7 +70,7 @@ function Test-Run([string] $Name, [string] $Recording, [string[]] $Steps) {
 }
 try {
   foreach ($name in $variables.Keys) { Set-Item "Env:$name" $variables[$name] }
-  Test-Run 'dictation' (Join-Path $fixtures 'french.wav') @('composer', 'offer', 'ready', 'recording', 'inserted', 'reading', 'silent')
+  Test-Run 'dictation' (Join-Path $fixtures 'french.wav') @('composer', 'offer', 'ready', 'recording', 'inserted', 'reading', 'silent', 'read-again', 'silent-again')
   Test-Run 'refused' 'denied' @('denied')
 } finally {
   foreach ($name in @($variables.Keys) + 'POLYVIBE_SPEECH_RECORDING') { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
