@@ -1,4 +1,5 @@
 import Foundation
+import VibeTerminal
 
 #if canImport(Glibc)
   import Glibc
@@ -113,26 +114,25 @@ struct AppImageFile: Sendable {
   /// taken, bring this window forward and leave.
   func openAfterExit(environment: [String: String] = ProcessInfo.processInfo.environment) {
     #if !os(Windows)
-      let waiter = Process()
-      waiter.executableURL = URL(fileURLWithPath: "/bin/sh")
-      waiter.arguments = [
-        "-c",
-        """
-        i=0
-        while kill -0 "$1" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
-        exec "$2"
-        """,
-        "polyvibe-relaunch", String(ProcessInfo.processInfo.processIdentifier), path,
-      ]
       // The next image's runtime sets its own; the activation token was this launch's.
       var variables = environment
       for name in [
         "APPDIR", "APPIMAGE", "ARGV0", "OWD", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID",
       ] { variables[name] = nil }
-      waiter.environment = variables
-      waiter.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
-      waiter.standardInput = FileHandle.nullDevice
-      try? waiter.run()
+      // A session of its own: what ends the application's never reaches it.
+      _ = try? DetachedProcess.spawn(
+        executableURL: URL(fileURLWithPath: "/bin/sh"),
+        arguments: [
+          "-c",
+          """
+          cd /
+          i=0
+          while kill -0 "$1" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
+          exec "$2"
+          """,
+          "polyvibe-relaunch", String(ProcessInfo.processInfo.processIdentifier), path,
+        ],
+        environment: variables.map { "\($0.key)=\($0.value)" })
     #endif
   }
 }
