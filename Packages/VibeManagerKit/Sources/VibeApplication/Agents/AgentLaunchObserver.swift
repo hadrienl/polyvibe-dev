@@ -175,6 +175,33 @@ public struct AgentLaunchFiles: Sendable {
     }
   }
 
+  /// Remembers the process that would not stop, for the next launches: nobody will hold its terminal
+  /// any more, and it may still read these files.
+  public func hold(for id: SessionID, by processIdentifier: Int32) {
+    let started = SystemProcessLivenessProbe().startTime(of: processIdentifier)
+    let text = "\(processIdentifier) \(started.map { "\($0.timeIntervalSince1970)" } ?? "")"
+    // Fails, and is not needed, where the session has no files.
+    try? Data(text.utf8).write(to: holder(of: id), options: .atomic)
+  }
+
+  /// Whether the process that would not stop is still there, or may be.
+  public func isHeld(_ id: SessionID) -> Bool {
+    guard let data = try? Data(contentsOf: holder(of: id)) else { return false }
+    let words = String(decoding: data, as: UTF8.self).split(separator: " ")
+    guard let process = words.first.flatMap({ Int32($0) }) else { return false }
+    let started = words.dropFirst().first.flatMap { Double($0) }
+      .map { Date(timeIntervalSince1970: $0) }
+    switch SystemProcessLivenessProbe().identify(processGroup: process, startedAt: started) {
+    case .matches, .unknown: return true
+    case .differs, .gone: return false
+    }
+  }
+
+  private func holder(of id: SessionID) -> URL {
+    directory.appendingPathComponent(id.rawValue.uuidString, isDirectory: true)
+      .appendingPathComponent("held-by.txt", isDirectory: false)
+  }
+
   /// A file still open cannot be deleted on Windows: the next launch tries again.
   public func remove(for id: SessionID) {
     try? FileManager.default.removeItem(

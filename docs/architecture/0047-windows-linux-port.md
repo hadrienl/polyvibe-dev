@@ -2517,8 +2517,10 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   fit, its instructions are a file it is told to read.
 - **When they go (#826):** once the session is archived — no command deletes one — and its process
   known to have ended; at launch, those of sessions archived or gone from the store. A closed session keeps its
-  own, being one to resume. Nothing goes at launch when the store is unread or empty, when another
-  copy or a host that does not answer may run the agents, or while the last run recorded an agent there.
+  own, being one to resume. Nothing goes at launch when the store is unread or empty, or while the
+  last run recorded an agent there; nor ever while another copy, or a host that does not answer, may
+  run the agents. An agent that would not stop is written beside its files (`held-by.txt`), which
+  stay as long as its process.
 - **The hooks on Windows** are the application's own executable, `Polyvibe.exe --agent-hook <agent>
   <event>` (`AgentActivityHookProgram`), which writes the line the scripts write; what it keeps of
   the input is looked up in the scripts' own tables. Linux keeps the Mac's `/bin/sh` scripts.
@@ -2804,8 +2806,8 @@ said, when, and what an answer does are common, and tested without a system.
   input that moves nothing, which gives it, and asks again. A copy on a
   folder of its own also removes its key.
   When Windows' notification service does not answer, at launch or later (#839), the application asks
-  again every five seconds, off the window's thread, then shows what still stands of what it could
-  not; the palette and the number go on meanwhile.
+  again every five seconds, off the window's thread, then shows the requests that still wait and
+  takes away the toasts answered meanwhile; the palette and the number go on meanwhile.
 - **Linux: `GNotification`**, with an action of the application, which carries the click's activation
   token: Wayland lets the window come forward. KDE gives that token in a signal GLib drops, up to
   2.86 at least (Ubuntu 24.04 has 2.80): the application listens to it itself. GNOME shows the

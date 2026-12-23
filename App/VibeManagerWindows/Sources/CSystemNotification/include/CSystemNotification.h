@@ -28,7 +28,8 @@ bool polyvibe_toasts_reachable(const wchar_t *identifier);
 bool polyvibe_toast_show(const wchar_t *tag, const wchar_t *xml, bool quietly);
 /// Whether a toast with this `tag` is still in the notification center.
 bool polyvibe_toast_is_shown(const wchar_t *tag);
-void polyvibe_toast_withdraw(const wchar_t *tag);
+/// False when Windows did not take it.
+bool polyvibe_toast_withdraw(const wchar_t *tag);
 /// 1 when Windows shows this copy's toasts, 0 when it does not, -1 when it does not say.
 int polyvibe_toasts_allowed(void);
 /// 1 while Do Not Disturb, or Windows 10's Focus Assist, keeps the toasts quiet, 0 while it does
@@ -36,8 +37,8 @@ int polyvibe_toasts_allowed(void);
 int polyvibe_toasts_quiet(void);
 /// Whether the user's session is locked; true too when Windows does not say.
 bool polyvibe_session_locked(void);
-/// Takes away every toast, and with `forgets` the registration itself.
-void polyvibe_toasts_close(bool forgets);
+/// Ends the answers; `clears` takes away every toast, `forgets` the registration itself.
+void polyvibe_toasts_close(bool clears, bool forgets);
 
 /// The number drawn over the taskbar's button of `window`, "9+" past nine; 0 takes it away.
 /// `description` is read by screen readers.

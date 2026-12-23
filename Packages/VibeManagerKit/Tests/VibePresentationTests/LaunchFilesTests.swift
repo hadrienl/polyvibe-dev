@@ -22,14 +22,20 @@ struct LaunchFilesTests {
     init(_ sessions: [WorkSession], previous: SessionRuntimeState? = nil) {
       store = SessionStore(sessions)
       recorder = SessionRuntimeRecorder(store: RuntimeStore(previous))
-      launcher = SessionLauncher(
+      launcher = Self.launcher(supervisor, store, recorder)
+      launcher.launchFiles = AgentLaunchFiles(directory: folder)
+    }
+
+    static func launcher(
+      _ supervisor: Supervisor, _ store: SessionStore, _ recorder: SessionRuntimeRecorder
+    ) -> SessionLauncher {
+      SessionLauncher(
         supervisor: supervisor, repository: store, agents: NoAgents(), recorder: recorder,
         viewportTimeout: .zero,
         screenReading: TerminalScreenReading(
           screen: { _, _, _ in "" }, screens: { _, _, _ in fatalError("Not read here") },
           lastLines: { _, _ in [] }, follower: { fatalError("Not read here") }),
         refuseLink: {})
-      launcher.launchFiles = AgentLaunchFiles(directory: folder)
     }
 
     func write(_ name: String, named file: String = "settings.json") throws {
@@ -91,8 +97,47 @@ struct LaunchFilesTests {
     let workspace = Workspace([session])
     defer { workspace.remove() }
     try workspace.write(for: session.id)
-    await workspace.supervisor.setStopsInto(.failed(.processOutcomeUnknown(processIdentifier: 7)))
+    await workspace.supervisor.setStopsInto(.failed(.processOutcomeUnknown(processIdentifier: 999_999)))
     #expect(await workspace.launcher.launch(session: session, plan: Self.plan))
+    try await workspace.archive(session.id)
+    #expect(workspace.hasFiles(session.id))
+    // That process, gone by the next launch, holds nothing any more.
+    let next = Self.relaunched(workspace)
+    await next.sweepLaunchFiles()
+    #expect(!workspace.hasFiles(session.id))
+  }
+
+  /// Another launcher on the same store and files, which knows of no terminal.
+  private static func relaunched(_ workspace: Workspace) -> SessionLauncher {
+    let launcher = Workspace.launcher(
+      Supervisor(), workspace.store, SessionRuntimeRecorder(store: RuntimeStore(nil)))
+    launcher.launchFiles = AgentLaunchFiles(directory: workspace.folder)
+    return launcher
+  }
+
+  @Test("An agent that would not stop, still there at the next launch, keeps its files")
+  func stillThere() async throws {
+    let session = Self.session("Stuck")
+    let workspace = Workspace([session])
+    defer { workspace.remove() }
+    try workspace.write(for: session.id)
+    // This very process: one that is there, and whose start is known.
+    await workspace.supervisor.setStopsInto(
+      .failed(
+        .processOutcomeUnknown(processIdentifier: ProcessInfo.processInfo.processIdentifier)))
+    #expect(await workspace.launcher.launch(session: session, plan: Self.plan))
+    try await workspace.archive(session.id)
+    await Self.relaunched(workspace).sweepLaunchFiles()
+    #expect(workspace.hasFiles(session.id))
+  }
+
+  @Test("Archived while a host that did not answer may run its agent, a session keeps its files")
+  func sealed() async throws {
+    let session = Self.session("Out of reach")
+    let workspace = Workspace([session])
+    defer { workspace.remove() }
+    try workspace.write(for: session.id)
+    await workspace.recorder.seal()
     try await workspace.archive(session.id)
     #expect(workspace.hasFiles(session.id))
   }

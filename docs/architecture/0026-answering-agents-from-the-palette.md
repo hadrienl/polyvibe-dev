@@ -59,7 +59,7 @@ outside untyped.
 ### Answered before the dialog is drawn (#830)
 
 A hook reports its request a moment before the agent draws its dialog. An answer whose key is read
-off the screen waits for it: the screen is read every 100 ms, thirty times at most, and nothing is typed
+off the screen waits for it: the screen is read every 100 ms, thirty times and three seconds at most, and nothing is typed
 until the dialog offers the answer. It is then read again once the log is read to its end. The answer
 is given up, as if the dialog had never offered it, when the session's requests change meanwhile —
 one settled, added or altered: the dialog drawn next may be another's — when the limit is over, or

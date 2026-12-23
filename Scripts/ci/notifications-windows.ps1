@@ -263,7 +263,8 @@ try {
     $null = Expect 'its toast answers it' { param($r) @($r.cards).Count -eq 0 }
     $null = Wait-Toast 'and is gone' 0
     Ask 'ask Background'
-    $null = Wait-Toast 'the next request is notified' 1
+    $toast = @(Wait-Toast 'the next request is notified' 1)[0]
+    $former = Get-Answer $toast 'allow'
     Save-Screen 'service-back'
 
     # Stopped while Polyvibe runs, then back.
@@ -275,7 +276,9 @@ try {
     Start-Notification
     $wanted = $false
     foreach ($attempt in 1..60) {
-      if (@(Get-Toast).Count -ge 1) { $wanted = $true; break }
+      # The new one alone: the one answered meanwhile is taken away.
+      $toasts = @(Get-Toast)
+      if ($toasts.Count -eq 1 -and (Get-Answer $toasts[0] 'allow') -ne $former) { $wanted = $true; break }
       Start-Sleep -Milliseconds 500
     }
     if (-not $wanted) { Stop-Proof 'the service stopped while Polyvibe runs: nothing is notified after it' }

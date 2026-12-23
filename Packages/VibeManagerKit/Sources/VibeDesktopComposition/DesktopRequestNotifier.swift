@@ -63,7 +63,7 @@ public final class DesktopRequestNotifier: RequestNotifying {
         token: Self.token(of: notification.id),
         title: DesktopNotification.bounded(
           notification.title, to: DesktopNotification.longestTitle), body: body,
-        buttons: buttons, onlyReplaces: notification.isSilent),
+        buttons: buttons, onlyReplaces: notification.isSilent, isRequest: true),
       for: .request(notification.id), sounds: !notification.isSilent)
   }
 

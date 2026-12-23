@@ -26,7 +26,10 @@
       private var window: NativeWindow?
       /// Waits for Windows' notification service, while it does not answer (#839).
       private var waiting: Task<Void, Never>?
-      /// What could not be shown meanwhile and still stands, in order: shown once it answers.
+      /// What it could not take away: a request answered must not keep its buttons.
+      private var unwithdrawn: Set<String> = []
+      /// The requests that could not be shown meanwhile and still wait, in order: shown once it
+      /// answers.
       private var missed: [DesktopNotification] = []
       private var isClosed = false
       private static let retryInterval = Duration.seconds(5)
@@ -112,9 +115,9 @@
             log.record(.lifecycle, .notice, "notifications.available")
             let missed = self.missed
             self.missed = []
-            for notification in missed where !self.display(notification) {
-              log.record(.lifecycle, .error, "notifications.refused")
-            }
+            self.withdraw(Array(self.unwithdrawn))
+            // Kept again should the service leave meanwhile.
+            for notification in missed { self.show(notification) }
             return
           }
         }
@@ -123,15 +126,20 @@
       let playsSystemSound = true
 
       func show(_ notification: DesktopNotification) {
+        unwithdrawn.remove(notification.token)
         if isStarted {
           if display(notification) { return }
+          // The service may be another since, started again: asked once more by a new notifier.
+          register()
+          if isStarted, display(notification) { return }
           Shell.shared.environment.diagnostics.record(
             .lifecycle, .error, "notifications.refused")
-          // Refused for what it holds, or the service gone since: only the second is waited for.
-          guard polyvibe_toasts_allowed() < 0 else { return }
+          // Refused for what it holds, or the service gone: only the second is waited for.
+          guard !isStarted || polyvibe_toasts_allowed() < 0 else { return }
           isStarted = false
           waitForService()
         }
+        guard notification.isRequest else { return }
         let place = missed.firstIndex { $0.token == notification.token }
         // Shown for the first time once the service answers, whatever it was renamed to.
         var kept = notification
@@ -152,16 +160,32 @@
 
       func withdraw(_ tokens: [String]) {
         missed.removeAll { tokens.contains($0.token) }
-        guard isStarted else { return }
-        for token in tokens { Wide.with([token]) { polyvibe_toast_withdraw($0[0]) } }
+        guard isStarted else {
+          unwithdrawn.formUnion(tokens)
+          return
+        }
+        for token in tokens {
+          if Wide.with([token], { polyvibe_toast_withdraw($0[0]) }) {
+            unwithdrawn.remove(token)
+          } else {
+            unwithdrawn.insert(token)
+          }
+        }
+        if !unwithdrawn.isEmpty, polyvibe_toasts_allowed() < 0 {
+          isStarted = false
+          waitForService()
+        }
       }
 
       func isAllowed() async -> Bool? {
+        // Not asked on the window's thread while it is known not to answer.
+        guard isStarted else { return nil }
         let answer = polyvibe_toasts_allowed()
         return answer < 0 ? nil : answer == 1
       }
 
       func quiet() async -> DesktopQuiet {
+        guard isStarted else { return .unknown }
         switch polyvibe_toasts_quiet() {
         case 0: .audible
         case 1: .quiet
@@ -177,6 +201,7 @@
         missed = []
         // A copy on a folder of its own leaves nothing of itself in the user's registry.
         polyvibe_toasts_close(
+          isStarted,
           DesktopEnvironment.applicationIdentifier() != DesktopEnvironment.applicationIdentifier)
       }
 

@@ -1263,8 +1263,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// when the store cannot be read or holds nothing, nor when another copy of the application, or a
   /// terminal host that did not answer, may run these agents.
   public func sweepLaunchFiles() async {
-    guard let launchFiles, await recorder?.isReadOnly() != true,
-      let stored = try? await repository.sessions(), !stored.isEmpty
+    guard let launchFiles, let stored = try? await repository.sessions(), !stored.isEmpty
     else { return }
     for id in launchFiles.sessions() {
       // An agent the last run left may still be there, though nobody holds it any more.
@@ -1277,7 +1276,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// archived, or gone from the store, and its process known to have ended. A closed session keeps
   /// its own, being one to resume. An archived one brought back has them written again as it starts.
   private func removeLaunchFiles(of id: SessionID, lastTerminal: (any TerminalSession)?) async {
-    guard let launchFiles else { return }
+    // Another copy, or a host that did not answer, may run agents this one cannot see.
+    guard let launchFiles, await recorder?.isReadOnly() != true, !launchFiles.isHeld(id) else {
+      return
+    }
     do {
       if let session = try await repository.session(id: id), session.status != .archived { return }
     } catch {
@@ -1285,7 +1287,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     }
     for terminal in [lastTerminal, await supervisor.session(for: id)].compactMap({ $0 }) {
       switch await terminal.state() {
-      case .starting, .running, .failed(.processOutcomeUnknown): return
+      case .failed(.processOutcomeUnknown(let processIdentifier)):
+        launchFiles.hold(for: id, by: processIdentifier)
+        return
+      case .starting, .running: return
       case .exited, .terminated, .failed: break
       }
     }

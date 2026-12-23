@@ -348,9 +348,11 @@ public struct AnswerAgentRequest: Sendable {
 
   /// How often the screen is read for a dialog not drawn yet (#830).
   public static let dialogWait: Duration = .milliseconds(100)
-  /// How many times it is, `dialogWait` apart: an agent's hook announces its request a moment
-  /// before the agent draws it. Past three seconds, the user is sent to the session.
+  /// How many times it is at most: an agent's hook announces its request a moment before the agent
+  /// draws it. Then the user is sent to the session.
   public static let dialogReadings = 30
+  /// How long it is at most, however long each reading of a long history takes.
+  static let dialogLimit: Duration = .seconds(3)
   /// How many readings in a row may show one same dialog that does not offer the answer: drawn
   /// whole by then, it never will.
   static let otherDialogReadings = 5
@@ -375,7 +377,8 @@ public struct AnswerAgentRequest: Sendable {
     else { return nil }
     var other: AgentDialogScreen?
     var otherReadings = 0
-    for _ in 0..<Self.dialogReadings {
+    let start = ContinuousClock.now
+    for _ in 0..<Self.dialogReadings where ContinuousClock.now - start < Self.dialogLimit {
       do {
         try await sleep(Self.dialogWait)
       } catch {
