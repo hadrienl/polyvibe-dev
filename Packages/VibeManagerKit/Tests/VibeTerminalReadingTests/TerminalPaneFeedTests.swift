@@ -344,6 +344,75 @@ struct TerminalPaneFeedTests {
     #expect(harness.text == "first\nits error\n-- restarted --\nnext")
   }
 
+  @Test("A question asked while put away is answered under the last process's end (#835)")
+  func endFedToAnswer() async {
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(pane: await Harness.pane(session), suspensionDelay: .zero) {
+      main.run($0)
+    }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+
+    main.hold()
+    await session.print("its error\r\n")
+    await harness.waitUntil { main.count == 1 }
+    let next = ScriptedSession(id: session.id)
+    feed.adopt(await Harness.pane(next))
+    await harness.putAway()
+    main.release()
+    await next.print("ready\u{1B}[6n")
+    await harness.waitUntil { await next.cursorReports > 0 }
+    #expect(feed.isSuspended)
+    #expect(harness.text == "first\nits error\nready")
+
+    feed.show(in: .own)
+    await next.print(" and on")
+    await harness.waitUntil { harness.text.contains("and on") }
+    #expect(harness.text == "first\nits error\nready and on")
+    #expect(await next.cursorReports == 1)
+    #expect(await session.sent.isEmpty)
+  }
+
+  @Test("A long end put away between two slices goes on where it stopped (#835)")
+  func longEndKeptWhilePutAway() async {
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(pane: await Harness.pane(session), suspensionDelay: .zero) {
+      main.run($0)
+    }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+
+    main.hold()
+    // More than a turn of the main loop feeds.
+    let end = (0..<40_000).map { "line \($0)\r\n" }.joined()
+    await session.print(end)
+    await harness.waitUntil { main.count == 1 }
+    let next = ScriptedSession(id: session.id)
+    await next.print("next")
+    feed.adopt(await Harness.pane(next))
+    await harness.waitUntil { main.count == 3 }
+    main.runHeld()
+    let before = feed.fedBytes
+    // One turn: some of the end, not all of it.
+    main.runHeld()
+    #expect(feed.fedBytes > before)
+    #expect(feed.fedBytes < before + end.utf8.count)
+    await harness.putAway()
+
+    main.release()
+    feed.show(in: .own)
+    await harness.waitUntil { harness.text.contains("next") }
+    // Every byte once.
+    #expect(feed.fedBytes == before + end.utf8.count + "next".utf8.count)
+    #expect(harness.text.hasSuffix("line 39999\nnext"))
+  }
+
   @Test("Keys and sizes reach the process in order, and only the user's keys count as typing")
   func input() async {
     let harness = await Harness.make()
