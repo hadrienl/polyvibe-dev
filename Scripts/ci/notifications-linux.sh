@@ -284,8 +284,16 @@ expect "a command is shown as it is written" "len(shown) == 4 and '$written' in 
 answer "lock on"
 expect "the session is locked" "c[-1].get('did') == 'lock on'"
 answer allow
-expect "Allow does not answer from the lock screen: the session is opened, its request waits" \
-  "r['active'] and r['selected'] == 'Background' and r['cards'] == ['Background']"
+expect "Allow opens the session from the lock screen" \
+  "r['active'] and r['selected'] == 'Background' and not r['composerReady']"
+# The palette leaves out the request of the session on screen: seen from the other one.
+xdotool key ctrl+shift+p
+expect "Open Quickly opens again" "r['quickFocused']"
+xdotool type --delay 30 Front
+expect "the other session is found again" "r['quickRows'][:1] == ['Front']"
+xdotool key Return
+expect "and does not answer: the request waits" \
+  "r['selected'] == 'Front' and r['cards'] == ['Background'] and not r['outcome']"
 
 kill "$app"
 wait "$app" || true

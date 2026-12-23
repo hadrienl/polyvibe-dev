@@ -2756,7 +2756,9 @@ said, when, and what an answer does are common, and tested without a system.
   (`CSystemNotification`), shows the same toasts. The application's name and icon are a key of the
   user's registry (`AppUserModelId`); the answers come from the banner and from the notification
   center by a COM class the running process registers, one for each copy (its CLSID comes from the
-  identifier). Toasts are taken away on quitting: nobody would hear a click on them. A copy on a
+  identifier). Toasts are taken away on quitting: nobody would hear a click on them.
+  A click does not always bring along the right to come forward: refused, the application sends an
+  input that moves nothing, which gives it, and asks again. A copy on a
   folder of its own also removes its key.
 - **Linux: `GNotification`**, with an action of the application, which carries the click's activation
   token: Wayland lets the window come forward. KDE gives that token in a signal GLib drops, up to

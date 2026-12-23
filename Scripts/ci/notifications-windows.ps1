@@ -297,7 +297,8 @@ try {
     [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
     $null = Expect 'Allow opens the session from the lock screen' { param($r) $r.selected -eq 'Background' }
     Start-Sleep -Seconds 2
-    $null = Expect 'and does not answer: the request waits' { param($r) @($r.cards).Count -eq 1 }
+    # The palette leaves out the request of the session on screen; its composer waits for the answer.
+    $null = Expect 'and does not answer: the request waits' { param($r) -not $r.composerReady -and -not $r.outcome }
   }
 } finally {
   foreach ($started in @($other, $process)) {

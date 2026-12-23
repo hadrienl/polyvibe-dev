@@ -34,6 +34,13 @@
         guard let handle = window.getHWND() else { return }
         if IsIconic(handle) { ShowWindow(handle, SW_RESTORE) }
         SetForegroundWindow(handle)
+        // A click on a notification does not always bring the right to come forward along (#508):
+        // the taskbar's button only blinks. An input of its own, which moves nothing, gives it.
+        if GetForegroundWindow() != handle {
+          var input = INPUT()
+          SendInput(1, &input, Int32(MemoryLayout<INPUT>.size))
+          SetForegroundWindow(handle)
+        }
       #else
         gtk_window_present(
           UnsafeMutableRawPointer(window.widgetPointer).assumingMemoryBound(to: GtkWindow.self))

@@ -131,7 +131,7 @@ struct DesktopAvatarsTests {
     let groups = model.settingsGroups(hasPermissions: false, scope: .desktop)
     #expect(model.shownSettingsPage(in: groups, scope: .desktop) == .avatars)
     #expect(!groups.flatMap(\.pages).contains(.avatars))
-    model.settingsPage = .alertSounds
+    model.settingsPage = .tickets
     #expect(model.shownSettingsPage(in: groups, scope: .desktop) == .general)
   }
 
