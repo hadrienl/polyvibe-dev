@@ -52,7 +52,7 @@ function Set-Feed([string] $Archives, [string] $Of) {
 }
 Set-Feed $address
 $server = Start-Process $python -PassThru -NoNewWindow -RedirectStandardOutput "$Output\server.out.log" -RedirectStandardError "$Output\server.log" `
-  -ArgumentList '-m', 'http.server', $Port, '--bind', '127.0.0.1', '--directory', "`"$served`""
+  -WorkingDirectory $served -ArgumentList "`"$(Join-Path $PSScriptRoot 'update-server.py')`"", $Port
 
 $reportPath = Join-Path $Output 'report.json'
 Remove-Item $reportPath, "$reportPath.command" -ErrorAction SilentlyContinue

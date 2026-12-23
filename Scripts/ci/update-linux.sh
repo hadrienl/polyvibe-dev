@@ -66,7 +66,8 @@ feed() {
   (cd "$served" && /usr/bin/python3 "$repository/Scripts/ci/update-feed.py" "$archives" <"$item")
 }
 feed "$address"
-/usr/bin/python3 -m http.server "$port" --bind 127.0.0.1 --directory "$served" >"$output/server.log" 2>&1 &
+(cd "$served" && exec /usr/bin/python3 "$repository/Scripts/ci/update-server.py" "$port") \
+  >"$output/server.log" 2>&1 &
 pids+=($!)
 
 export HOME="$work/home" DISPLAY=:93 GDK_BACKEND=x11 VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_BEHAVIOUR=--hold
