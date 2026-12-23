@@ -107,7 +107,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Type: files; Name: "{app}\*.replaced"
 
 [Files]
-Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: SetAside
+Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "LISEZMOI.txt"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: SetAside
 Source: "{#WebView2Setup}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: IsWebView2Missing
 
 [Icons]

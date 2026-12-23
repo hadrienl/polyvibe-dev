@@ -2,8 +2,8 @@
 # and its version, and its resource folders, the Swift runtime's DLLs, the Visual C++ runtime's DLLs
 # (app-local, as Microsoft allows), and the installer of the Windows App Runtime 1.5 that WinUI 3
 # needs, which the executable runs by itself, quietly, where that runtime is missing; the text of
-# the application in every language; and the licences of what it carries. `installer.ps1` makes the
-# installer and the portable archive from this folder.
+# the application in every language; the licences of what it carries; and the LISEZMOI.txt of the
+# portable archive. `installer.ps1` makes the installer and the archive from this folder.
 #
 # Usage: package.ps1 -BinPath <swift build --show-bin-path> -Output <folder> [-Version <2.0.0>] [-Build <1>]
 param(
@@ -21,6 +21,7 @@ if (-not $Version) { $Version = Get-PolyvibeVersion }
 New-Item -ItemType Directory -Force $Output | Out-Null
 
 Copy-Item (Join-Path $BinPath 'Polyvibe.exe') $Output
+Copy-Item (Join-Path $repository 'App\VibeManagerWindows\LISEZMOI.txt') $Output
 Get-ChildItem $BinPath -Filter '*.dll' | Copy-Item -Destination $Output
 # The portable catalog loader reads these beside the executable (#499).
 Get-ChildItem $BinPath -Filter 'Vibe*.json' | Copy-Item -Destination $Output

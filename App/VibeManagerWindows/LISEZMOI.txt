@@ -1,0 +1,53 @@
+Polyvibe pour Windows - archive portable (version de développement)
+===================================================================
+
+Rien à installer : Polyvibe fonctionne depuis ce dossier. Pour un raccourci dans
+le menu Démarrer et une désinstallation depuis Windows, prenez plutôt
+Polyvibe-windows-x64-setup.exe.
+
+Il faut Windows 10 (version 1809) ou plus récent, 64 bits.
+
+
+Lancer Polyvibe
+---------------
+
+1. Décompressez le fichier téléchargé : clic droit sur le .zip, puis
+   « Extraire tout... ». Mettez le dossier là où vous voulez le garder.
+
+2. Dans le dossier extrait, double-cliquez sur Polyvibe.exe.
+   - Windows SmartScreen prévient, car l'exécutable n'est pas signé :
+     cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
+   - Au premier lancement, si le Windows App Runtime 1.5 manque, Polyvibe
+     l'installe seul, sans fenêtre : la fenêtre peut mettre jusqu'à une minute
+     à s'ouvrir. Si elle ne s'ouvre pas, double-cliquez une fois sur
+     WindowsAppRuntimeInstaller.exe (même dossier), puis relancez Polyvibe.exe.
+   - La vue web a besoin de Microsoft Edge WebView2, déjà présent sur
+     Windows 11. S'il manque, elle indique où le télécharger.
+
+
+Ce qui fonctionne
+-----------------
+
+Les sessions Claude Code et Codex, la conversation et le champ de saisie, le
+terminal de l'agent et les terminaux à côté, la vue web, l'inspecteur, les
+menus, les réglages, les icônes et les thèmes, la dictée et la lecture à voix
+haute.
+
+Pas encore là : les avatars, les outils qui laissent un agent piloter la vue
+web, le compagnon iPhone et les mises à jour automatiques.
+
+
+Changer de version, supprimer
+-----------------------------
+
+Fermez Polyvibe, arrêtez les agents laissés en arrière-plan, puis remplacez ou
+supprimez le dossier.
+
+Vos données n'y sont pas : elles sont dans
+%LOCALAPPDATA%\com.hadrienl.VibeManager et restent en place. Pour essayer sans
+y toucher, lancez Polyvibe.exe depuis PowerShell avec un dossier à part :
+
+    $env:VIBE_DATA_DIRECTORY = "C:\Users\vous\polyvibe-essai"
+    .\Polyvibe.exe
+
+Licences : LICENSE.txt et THIRD-PARTY-NOTICES.txt.

@@ -31,6 +31,8 @@ cp -R "$package"/. "$image/usr/bin/"
 # What the desktop integration needs, out of the program's own folder.
 mv "$image/usr/bin/install.sh" "$image/usr/bin/icons" "$image/usr/bin/$id.desktop" \
   "$image/usr/bin/LICENSE.txt" "$image/usr/bin/THIRD-PARTY-NOTICES.txt" "$image/usr/share/polyvibe/"
+# The archive's, not the image's.
+rm -f "$image/usr/bin/LISEZMOI.txt"
 chmod 755 "$image/usr/bin/Polyvibe" "$image/usr/share/polyvibe/install.sh"
 install -m 755 "$here/AppRun" "$image/AppRun"
 cp "$image/usr/share/polyvibe/$id.desktop" "$image/"

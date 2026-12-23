@@ -625,7 +625,7 @@ cause, and fixes what can be fixed in the application.
   processor, memory, display adapters, screen, scale, Windows edition — not the computer's name —
   so a runner (« Microsoft Hyper-V Video », no GPU) is never taken for a person's computer. The CI run (`--measure`) drives the same interactions:
   20 characters, 8 sessions, 3 pages, 4 panel toggles, 10 resize steps of 10 px, 2 new sessions.
-- **The package** carried `LISEZMOI.txt`, three steps to try it, until the installer (#513). The Windows App
+- **The package** carries `LISEZMOI.txt`: how to start it, the double-click included. The Windows App
   Runtime 1.5 is installed at the first launch when its package is missing, silently
   (`WindowsAppRuntimeInstaller.exe --quiet`, no window, before WinUI starts): the runner has no
   runtime, and its first launch installed it in 5.9 – 7.6 s, exit code 0. swift-winui would
@@ -2629,6 +2629,8 @@ artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515
   started there. Outside the Mac those rates are now read without it.
 - **On Windows**, `Scripts/ci/check-windows-libraries.py` reads what each program and DLL of the package
   imports: all of it must be in the package or be Windows' own.
+- **`LISEZMOI.txt`**, in the portable archive and in the `tar.gz`, says how to start, replace and remove
+  Polyvibe, and what is not ported yet: to be kept true by the tickets that port it.
 - **The version** is the Mac's (`MARKETING_VERSION`) unless the release gives one. It is in the
   executable's resources on Windows, with the icon (rcedit 2.0.0), and in an `Info.plist` beside the
   program on both, which Foundation reads as on the Mac. That file has no identifier: Foundation would

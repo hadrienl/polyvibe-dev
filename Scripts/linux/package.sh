@@ -52,7 +52,8 @@ PLIST
 # Its menu entry, its icon and what installs them for the user (#493): the icon drawn from Design's at
 # each size of the hicolor theme, the small drawing below 48 pixels.
 cp "$repository/App/VibeManagerWindows/Linux/com.hadrienl.VibeManager.desktop" \
-  "$repository/App/VibeManagerWindows/Linux/install.sh" "$package/"
+  "$repository/App/VibeManagerWindows/Linux/install.sh" \
+  "$repository/App/VibeManagerWindows/Linux/LISEZMOI.txt" "$package/"
 desktop-file-validate "$package/com.hadrienl.VibeManager.desktop"
 for size in 16 24 32 48 64 128 256 512; do
   drawing="$repository/Design/AppIcon.svg"
