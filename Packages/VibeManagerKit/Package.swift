@@ -359,7 +359,12 @@ let package = Package(
       dependencies: [
         "VibeAvatar", "VibeApplication", "VibePersistence", "VibeAvatarLibraryTesting",
       ],
-      resources: [.copy("Fixtures")]
+      // One by one: on Linux, copying the folder whole fails now and then ("encountered an I/O
+      // error").
+      resources: [
+        .copy("Fixtures/avatar-linux.zip"), .copy("Fixtures/avatar-windows.zip"),
+        .copy("Fixtures/codex-expression.png"), .copy("Fixtures/codex-sheet.jpg"),
+      ]
     ),
     .testTarget(
       name: "VibeUITests",

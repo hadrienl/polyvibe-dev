@@ -7,7 +7,7 @@ import VibePersistence
 
 /// A fixture of this target: the sheet and the expression Codex drew in the spike of #41.
 func fixture(_ name: String) throws -> Data {
-  let url = try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: nil))
+  let url = try #require(Bundle.module.url(forResource: name, withExtension: nil))
   return try Data(contentsOf: url)
 }
 
