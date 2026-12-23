@@ -295,9 +295,9 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Polyvibe-linux-x86_64
-          path: |
-            ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz
-            ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz.sha256
+          # The archive and its checksum. One pattern: in a container, only a first line has its path
+          # translated.
+          path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz*
       # After Package: the tests are linked without `--static-swift-stdlib`, and the executable
       # packaged must be the one linked with it. The test product alone: `swift test` would also
       # build every target declared, swift-winui's C ones included, which need Windows' headers.
