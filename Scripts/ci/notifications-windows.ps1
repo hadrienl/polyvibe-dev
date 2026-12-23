@@ -2,9 +2,13 @@
 # application in front, Do Not Disturb off then on. The toasts are read back from Windows' own
 # notification center. The first is answered by a real click on its banner; the others as Windows
 # does, by the COM class the application registered, called from another process.
+#
+# -Locks ends by locking the session, where "Allow" must not answer. Nothing unlocks it again: only
+# for a machine that has nothing left to do on its screen.
 param(
   [Parameter(Mandatory)] [string] $Executable,
-  [Parameter(Mandatory)] [string] $Output
+  [Parameter(Mandatory)] [string] $Output,
+  [switch] $Locks
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
@@ -282,6 +286,18 @@ try {
     $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before }
   } else {
     '::warning title=Notifications (Windows)::Do Not Disturb could not be turned on here: not proven.'
+  }
+
+  if ($Locks) {
+    if (-not (Get-Toast)) { Ask 'ask Background' }
+    $toast = @(Wait-Toast 'a request waits' 1)[0]
+    rundll32.exe user32.dll,LockWorkStation
+    Start-Sleep -Seconds 5
+    "The lock screen's process: $((Get-Process LogonUI -ErrorAction SilentlyContinue).Id)"
+    [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
+    $null = Expect 'Allow opens the session from the lock screen' { param($r) $r.selected -eq 'Background' }
+    Start-Sleep -Seconds 2
+    $null = Expect 'and does not answer: the request waits' { param($r) @($r.cards).Count -eq 1 }
   }
 } finally {
   foreach ($started in @($other, $process)) {
