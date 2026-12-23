@@ -175,7 +175,8 @@
           .frame(width: Self.titleWidth, alignment: .leading)
         }
         // Each text has its width, on which it wraps: sideways, the page has no end. The buttons
-        // have theirs, and are scrolled to where a language makes them longer.
+        // have their own whole, scrolled to where a language makes them longer: beside the list,
+        // SwiftCrossUI offers this side half of its width only, and would cut them.
         ForEach(Array(preview.notes.enumerated()), id: \.offset) { _, note in
           Text(note.text).foregroundColor(note.isWarning ? .orange : .gray)
             .frame(width: AvatarsPage.previewWidth, alignment: .leading)
@@ -193,13 +194,16 @@
               Button(button.title) { perform(button.id) }.disabled(!button.isEnabled)
             }
           }
+          .fixedSize()
         }
         if let uses = preview.usesKeptDraft {
           Toggle(
             AvatarPageWording.useKept,
             isOn: SwiftCrossUI.Binding(
               get: { uses }, set: { screen.page.setUsesKeptDraft($0) })
-          ).toggleStyle(.checkbox)
+          )
+          .toggleStyle(.checkbox)
+          .frame(width: AvatarsPage.previewWidth, alignment: .leading)
         }
         if !preview.tiles.isEmpty { expressions }
       }
