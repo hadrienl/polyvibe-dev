@@ -19,10 +19,23 @@
     #if os(Linux)
       private static weak var window: Gtk.Widget?
 
+      /// Without the accessibility bus, GTK gives the window its test context, the only one that has
+      /// no announcement, and calls it all the same: any announcement ended the application.
+      private static func canAnnounce(_ widget: WidgetPointer) -> Bool {
+        guard let context = gtk_accessible_get_at_context(OpaquePointer(widget)) else {
+          return false
+        }
+        let instance = UnsafeMutableRawPointer(context)
+        defer { g_object_unref(instance) }
+        let name = g_type_name_from_instance(instance.assumingMemoryBound(to: GTypeInstance.self))
+        return name.map { String(cString: $0) } != "GtkTestATContext"
+      }
+
       static func install(on window: NativeWindow) {
         self.window = window
         Announcer.speak = { text, priority in
           guard let widget = SystemAnnouncer.window?.widgetPointer else { return }
+          guard SystemAnnouncer.canAnnounce(widget) else { return }
           let native =
             switch priority {
             case .low: GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_LOW

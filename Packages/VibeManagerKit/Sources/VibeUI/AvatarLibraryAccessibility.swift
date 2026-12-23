@@ -265,11 +265,4 @@ extension AvatarLibraryPresentation {
   static var newAvatarTitle: LocalizedStringResource {
     LocalizedStringResource("New Avatar", bundle: .module)
   }
-
-  /// The first line of a description that says something.
-  static func firstLine(of description: String) -> String? {
-    description.split(whereSeparator: \.isNewline)
-      .map { $0.trimmingCharacters(in: .whitespaces) }
-      .first { !$0.isEmpty }
-  }
 }

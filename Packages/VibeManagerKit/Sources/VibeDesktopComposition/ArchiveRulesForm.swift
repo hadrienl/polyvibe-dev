@@ -7,7 +7,7 @@ import VibePresentation
 /// The settings' page of the automatic archive (#405) outside the Mac: `ArchiveRulesSettingsView`
 /// and `ArchiveRuleSheet` as rows, on the same models and in the Mac's words. The sheet that makes
 /// or refines a rule opens in the page. Its test bench and the archive's reports (#408) are not
-/// here, nor the notification after an archive.
+/// here.
 @MainActor
 @Observable
 public final class ArchiveRulesForm {
@@ -27,7 +27,7 @@ public final class ArchiveRulesForm {
   }
 
   public var sections: [SettingsFormSection] {
-    [head] + (sheet.map { sections(of: $0) } ?? [ruleList, protectionList])
+    [head] + (sheet.map { sections(of: $0) } ?? [ruleList, protectionList, notice])
   }
 
   /// Another page, or the window closed: an agent translating is stopped, the sheet stays.
@@ -232,6 +232,22 @@ public final class ArchiveRulesForm {
         LocalizedStringResource(
           "A protected session is never archived by a rule, whatever the rule.",
           bundle: .target("VibeUI"))))
+  }
+
+  /// The notification after an archive (#508).
+  private var notice: SettingsFormSection {
+    let rules = rules
+    return SettingsFormSection(
+      id: "notice", title: nil,
+      rows: [
+        SettingsRow(
+          id: "notifies",
+          title: text(
+            LocalizedStringResource("Notify me after each archive", bundle: .target("VibeUI"))),
+          control: .toggle(
+            isOn: rules.set.notifies,
+            set: { notifies in Task { await rules.setNotifies(notifies) } }))
+      ])
   }
 
   // MARK: - The sheet

@@ -15,6 +15,8 @@ public enum RequestWording {
 
   public static var fold: String { String(localized: "Fold the requests", bundle: .module) }
 
+  public static var unfold: String { String(localized: "Show the requests", bundle: .module) }
+
   static var previous: String { String(localized: "Previous request", bundle: .module) }
 
   static var next: String { String(localized: "Next request", bundle: .module) }

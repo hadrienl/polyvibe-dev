@@ -35,6 +35,27 @@
       SetWindowPlacement(hwnd, &placement)
     }
 
+    /// The executable's icon (#513), in the title bar, the taskbar and Alt+Tab: WinUI gives its
+    /// windows none. The first one of the file, put there by `Scripts/windows/package.ps1`; without
+    /// it — a build not packaged — the window keeps Windows' own.
+    static func showIcon(on window: NativeWindow) {
+      guard let hwnd = window.getHWND() else { return }
+      // The length `PrivateExtractIconsW` reads.
+      var path = [WCHAR](repeating: 0, count: Int(MAX_PATH))
+      let length = GetModuleFileNameW(nil, &path, DWORD(path.count))
+      guard length > 0, length < DWORD(path.count) else { return }
+      for (kind, width, height) in [
+        (ICON_SMALL, SM_CXSMICON, SM_CYSMICON), (ICON_BIG, SM_CXICON, SM_CYICON),
+      ] {
+        // Kept as long as the window, which is as long as the process.
+        var icon: HICON?
+        _ = PrivateExtractIconsW(
+          path, 0, GetSystemMetrics(width), GetSystemMetrics(height), &icon, nil, 1, 0)
+        guard let icon else { continue }
+        SendMessageW(hwnd, UINT(WM_SETICON), WPARAM(kind), LPARAM(Int(bitPattern: icon)))
+      }
+    }
+
     static func current(of window: NativeWindow) -> WindowFrame? {
       guard let hwnd = window.getHWND() else { return nil }
       var placement = WINDOWPLACEMENT()

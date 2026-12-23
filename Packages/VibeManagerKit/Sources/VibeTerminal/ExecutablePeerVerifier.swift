@@ -22,7 +22,8 @@
   ///   looked at, and the pipe must still be connected then.
   /// - **The file**: `/proc/<pid>/exe` on Linux, `QueryFullProcessImageNameW` on Windows, compared
   ///   with this process's own (`ExecutableIdentity`). An update that replaces the file in place
-  ///   keeps the name, and with it the host.
+  ///   keeps the name, and with it the host; on Windows the installer gives the file still running
+  ///   another name first, which is known for what it is (`replacedSuffix`, #513).
   ///
   /// What this does not cover, as on a Mac's development build signed ad hoc: a process of the same
   /// user can already read and write what the user owns, the application's files among them.
@@ -104,12 +105,30 @@
     init(path: String, isInsideAppImage: Bool = false) {
       #if os(Windows)
         // Windows names a file without regard to case, with either slash.
-        self.path = path.replacingOccurrences(of: "/", with: "\\").lowercased()
+        self.path = Self.withoutReplacedSuffix(
+          path.replacingOccurrences(of: "/", with: "\\").lowercased())
       #else
         self.path = path
       #endif
       self.isInsideAppImage = isInsideAppImage
     }
+
+    #if os(Windows)
+      /// What `Scripts/windows/installer.iss` adds, with a number, to the name of a program that runs
+      /// while it installs over it: Windows does not let that file be written, but lets it be
+      /// renamed, and then gives the process its new name. `polyvibe.exe.1.replaced` is the
+      /// `polyvibe.exe` of the version before.
+      static let replacedSuffix = ".replaced"
+
+      private static func withoutReplacedSuffix(_ path: String) -> String {
+        guard path.hasSuffix(replacedSuffix) else { return path }
+        let numbered = path.dropLast(replacedSuffix.count)
+        guard let dot = numbered.lastIndex(of: ".") else { return path }
+        let number = numbered[numbered.index(after: dot)...]
+        guard !number.isEmpty, number.allSatisfy({ $0.isASCII && $0.isNumber }) else { return path }
+        return String(numbered[..<dot])
+      }
+    #endif
 
     /// This process's own.
     static func current() -> ExecutableIdentity? {

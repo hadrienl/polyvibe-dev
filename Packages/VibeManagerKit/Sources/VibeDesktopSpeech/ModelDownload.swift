@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import VibeApplication
 
 #if canImport(FoundationNetworking)
   import FoundationNetworking
@@ -78,6 +79,7 @@ final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
   private func run(_ configuration: URLSessionConfiguration) async throws {
     let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+      .keptOnLinux()
     defer { session.invalidateAndCancel() }
     let task = session.dataTask(with: URLRequest(url: file.url))
     lock.withLock { self.task = task }

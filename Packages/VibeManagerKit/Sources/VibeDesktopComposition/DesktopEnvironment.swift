@@ -18,7 +18,7 @@ import VibeTerminalReading
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
 /// from the application's own executable (ADR 0017, #502). What is not composed yet — the
 /// extra accounts and the endpoints, the archive's reports, the onboarding's preferences, the
-/// import of the agents' conversations, avatars, the companion, and more — is listed in ADR 0047,
+/// import of the agents' conversations, the companion, and more — is listed in ADR 0047,
 /// "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
@@ -43,6 +43,8 @@ public final class DesktopEnvironment {
     public var agentHelperExecutable: String?
     /// What hears and speaks, given the folder of its models. `nil` is the system's (#511).
     public var speech: (@MainActor (URL) -> DesktopSpeech)?
+    /// What plays the alert sounds. `nil` is the system's output (#508).
+    public var alertSoundPlayer: (any AlertSoundPlaying)?
 
     public init(
       environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -50,7 +52,8 @@ public final class DesktopEnvironment {
       providers: ((any DiagnosticLog) -> [any AgentProvider])? = nil,
       defaultsSuite: String? = nil,
       agentHelperExecutable: String? = TerminalHost.applicationExecutablePath(),
-      speech: (@MainActor (URL) -> DesktopSpeech)? = nil
+      speech: (@MainActor (URL) -> DesktopSpeech)? = nil,
+      alertSoundPlayer: (any AlertSoundPlaying)? = nil
     ) {
       self.environment = environment
       self.hostLaunch = hostLaunch
@@ -58,6 +61,7 @@ public final class DesktopEnvironment {
       self.defaultsSuite = defaultsSuite
       self.agentHelperExecutable = agentHelperExecutable
       self.speech = speech
+      self.alertSoundPlayer = alertSoundPlayer
     }
   }
 
@@ -77,6 +81,10 @@ public final class DesktopEnvironment {
   public let archiveRules: ArchiveRulesForm
   /// The web view's panel (#506); `nil` where the window gives no engine: a test.
   public let webPanel: DesktopWebPanel?
+  /// The settings' page of the alert sounds (#508).
+  public let alertSounds: AlertSoundsForm
+  /// The system's notifications; `nil` where the window gives none: a test.
+  private var notifier: DesktopRequestNotifier?
   private let activityTracker: TrackAgentActivity
   private let prepareForQuit: PrepareForQuit
   private let detachForQuit: DetachForQuit
@@ -88,7 +96,8 @@ public final class DesktopEnvironment {
     imageCodec: (any ImageCodec)? = nil, registerFont: (@Sendable (URL) -> Bool)? = nil,
     hasFont: @escaping @Sendable (String) -> Bool = { _ in false },
     projectIcons: any ProjectIconFinding = NoProjectIcons(),
-    makeWebEngine: (@MainActor (URL) throws -> any BrowserEngine)? = nil
+    makeWebEngine: (@MainActor (URL) throws -> any BrowserEngine)? = nil,
+    notifications: (any DesktopNotificationCenter)? = nil
   ) {
     let data = Self.dataLocation(
       environment: configuration.environment,
@@ -432,6 +441,25 @@ public final class DesktopEnvironment {
     self.archiveRules = ArchiveRulesForm(model: appModel, rules: archiveRules)
     appModel.floatingPanel = FloatingRequestPanelModel(
       preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
+    // The alert sound (#508), and the user's own beside this copy's data.
+    let alertSounds = Self.alertSounds(
+      in: dataFolder, defaultsSuite: data.defaultsSuite, agents: registry,
+      player: configuration.alertSoundPlayer ?? DesktopAlertSoundPlayer(beep: hooks.beep))
+    appModel.alertSounds = alertSounds
+    self.alertSounds = AlertSoundsForm(sounds: alertSounds)
+    Task { await alertSounds.load() }
+    // An agent whose turn ends with work of its own still running has not finished (#393).
+    let backgroundWork = BackgroundWorkProbe(
+      agents: registry, hint: { [activityTracker] id in await activityTracker.sourceEvent(for: id) }
+    )
+    appModel.isWaitingOnBackgroundWork = { [weak appModel] session in
+      guard let start = await appModel?.agentProcessStart(session.id) else { return false }
+      return await backgroundWork.isWaiting(session, processStart: start)
+    }
+    // The avatar that presents them (#510), and the library it is chosen from.
+    let avatars = Self.avatars(in: dataFolder, agents: registry, diagnostics: diagnostics)
+    appModel.avatarLibrary = avatars
+    Task { await avatars.load() }
     if let toolAddress, toolBridge != nil {
       toolChannel = Self.toolChannel(
         at: toolAddress, in: hostLocation, model: appModel, browser: web?.workspace,
@@ -459,8 +487,14 @@ public final class DesktopEnvironment {
     let speechModels = dataFolder.appendingPathComponent("SpeechModels", isDirectory: true)
     compose(
       configuration.speech?(speechModels)
-        ?? .ofThisSystem(models: speechModels, environment: configuration.environment),
-      hooks: hooks)
+        ?? .ofThisSystem(models: speechModels, environment: configuration.environment))
+    if let notifications {
+      appModel.openNotificationSettings = hooks.openNotificationSettings
+      let notifier = DesktopRequestNotifier(
+        model: appModel, center: notifications, activate: hooks.activate)
+      self.notifier = notifier
+      appModel.requestNotifier = notifier
+    }
   }
 
   /// Answers the web view's tools (#507) for the processes of every session and of their asides, and
@@ -565,6 +599,7 @@ public final class DesktopEnvironment {
     // What was typed in the notes first: the window asks about what could not be written (#498).
     _ = await appModel.notes.flushAll(deadline: .seconds(2))
     appModel.archiveRules?.stop()
+    notifier?.close()
     await appModel.layout.flush()
     await appModel.stopWatching()
     appModel.answerHookConsent(.undecided)

@@ -1,4 +1,5 @@
 import Foundation
+import VibeApplication
 
 #if canImport(FoundationNetworking)
   import FoundationNetworking
@@ -115,6 +116,7 @@ public final class URLSessionEndpointTransport: NSObject, EndpointTransport, @un
     configuration.timeoutIntervalForResource = 3_600
     configuration.httpMaximumConnectionsPerHost = 16
     session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+      .keptOnLinux()
   }
 
   public func invalidate() {

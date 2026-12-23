@@ -162,6 +162,11 @@ public final class AppModel {
   public var requestNotifier: (any RequestNotifying)? {
     didSet { requestsDidChange() }
   }
+  /// Whether the system lets the application notify, read last by `refreshNotificationPermission`;
+  /// `nil` while nobody knows. The settings of Windows and Linux say so when it does not (#508).
+  public internal(set) var systemAllowsNotifications: Bool?
+  /// Opens the system's own settings of the notifications; `nil` where none can be named (#508).
+  public var openNotificationSettings: (@MainActor () -> Void)?
   /// The requests above the other applications, by an avatar (#41). Set by the application: a
   /// workspace assembled without it has only the palette.
   public var floatingPanel: FloatingRequestPanelModel? {

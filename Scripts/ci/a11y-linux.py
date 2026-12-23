@@ -94,16 +94,19 @@ def key(*keys):
     subprocess.run(["xdotool", "key", *keys], check=True)
 
 
-def reach(name, role="text"):
-    """Goes to a control by its name with Tab alone."""
+def reach(name, role="text", starts=False):
+    """Goes to a control by its name with Tab alone; `starts` when what follows the name changes."""
+    met = []
     for _ in range(60):
         element = focused()
-        if element is not None and element["role"] == role and element["name"] == name:
-            print(f"OK: Tab reaches {name}", flush=True)
+        met.append(f"{element['role']} “{element['name']}”" if element is not None else "nothing")
+        found = element["name"] if element is not None and element["role"] == role else None
+        if found == name or (starts and found is not None and found.startswith(name)):
+            print(f"OK: Tab reaches {found}", flush=True)
             return
         key("Tab")
         time.sleep(0.12)
-    sys.exit(f"FAILED: Tab does not reach {name}")
+    sys.exit(f"FAILED: Tab does not reach {name}; it met: {', '.join(dict.fromkeys(met))}")
 
 
 def tabs(limit=90):
@@ -248,8 +251,9 @@ def main():
     expect("the reply is written", lambda r: r["composerDraft"] == "Thank you")
     key("Return")
     expect("the agent has the reply", lambda r: "Thank you" in r["echoes"])
-    for name, screen in (("Usage, 0 min", "usage"), ("Session Notes, Empty", "notes")):
-        reach(name, "push button")
+    # The usage goes from "0 min" to "< 1 min" when it is counted again, every thirty seconds.
+    for name, screen in (("Usage, ", "usage"), ("Session Notes, Empty", "notes")):
+        reach(name, "push button", starts=screen == "usage")
         key("Return")
         time.sleep(1)
         take(screen, with_tabs=False)

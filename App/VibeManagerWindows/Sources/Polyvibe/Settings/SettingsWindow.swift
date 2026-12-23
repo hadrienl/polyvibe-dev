@@ -12,20 +12,26 @@
     let names: [SettingsPage: String]
 
     @MainActor
-    init(model: AppModel, archiveRules: ArchiveRulesForm) {
+    init(model: AppModel, archiveRules: ArchiveRulesForm, alertSounds: AlertSoundsForm) {
       groups = model.settingsGroups(hasPermissions: false, scope: .desktop)
       let pages = groups.flatMap(\.pages)
-      page = pages.contains(model.settingsPage) ? model.settingsPage : .general
+      page = model.shownSettingsPage(in: groups, scope: .desktop)
       sections =
-        page == .archiveRules
-        ? archiveRules.sections : SettingsForm.sections(of: page, model: model)
-      names = Dictionary(uniqueKeysWithValues: pages.map { ($0, model.settingsTitle(for: $0)) })
+        switch page {
+        case .archiveRules: archiveRules.sections
+        case .alertSounds: alertSounds.sections
+        default: SettingsForm.sections(of: page, model: model)
+        }
+      // Those of the sidebar, and the one reached from one of them.
+      names = Dictionary(
+        (pages + [page]).map { ($0, model.settingsTitle(for: $0)) }, uniquingKeysWith: { $1 })
     }
   }
 
   struct SettingsWindow: View {
     let shell: Shell
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chooseFile) private var chooseFile
     @State var snapshot: ModelMirror<SettingsSnapshot>
 
     init(shell: Shell) {
@@ -48,11 +54,12 @@
                     Button(
                       snapshot.value.names[page] ?? "",
                       spoken: SpokenState.selected(
-                        snapshot.value.names[page] ?? "", snapshot.value.page == page)
+                        snapshot.value.names[page] ?? "",
+                        (snapshot.value.page.parent ?? snapshot.value.page) == page)
                     ) {
                       shell.environment.appModel.settingsPage = page
                     }
-                    .disabled(snapshot.value.page == page)
+                    .disabled((snapshot.value.page.parent ?? snapshot.value.page) == page)
                   }
                 }
               }
@@ -64,7 +71,15 @@
         } detail: {
           ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+              if let parent = snapshot.value.page.parent {
+                Button("‹ " + AvatarPageWording.back, spoken: AvatarPageWording.back) {
+                  shell.environment.appModel.settingsPage = parent
+                }
+              }
               Text(snapshot.value.names[snapshot.value.page] ?? "").font(.ui(.title))
+              if snapshot.value.page == .avatars, let avatars = shell.avatars {
+                AvatarsPage(screen: avatars)
+              }
               if snapshot.value.page == .conversation {
                 DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
               }
@@ -81,16 +96,28 @@
       .inspectWindow {
         NativeHooks.decorate(window: $0)
         SettingsQuestion.attach($0)
+        shell.avatars?.window = $0
+        shell.environment.alertSounds.chooseDestination = { [weak window = $0] name, chosen in
+          ArchiveDestination.choose(over: window, named: name, kind: "WAV", chosen)
+        }
       }
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
       .onChange(of: snapshot.value.page, initial: true) {
-        let rules = shell.environment.archiveRules
-        guard snapshot.value.page == .archiveRules else {
-          rules.closed()
-          return
+        let environment = shell.environment
+        let page = snapshot.value.page
+        if page != .archiveRules { environment.archiveRules.closed() }
+        environment.alertSounds.chooseFile = { [chooseFile] title in
+          await chooseFile(title: title, allowSelectingDirectories: false)
         }
-        Task { await rules.opened() }
+        Task {
+          switch page {
+          case .archiveRules: await environment.archiveRules.opened()
+          case .alertSounds: await environment.alertSounds.opened()
+          case .requests: await environment.appModel.refreshNotificationPermission()
+          default: break
+          }
+        }
       }
       .onDisappear { [shell] in
         SettingsQuestion.closed()
@@ -133,11 +160,11 @@
         if let detail = row.detail {
           Text(detail.string).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
-        if !row.buttons.isEmpty {
+        ForEach(row.buttonLines) { line in
           HStack {
             // One after the other, not in equal shares of the row's own width, where SwiftCrossUI cut
             // the shorter title of two. The last ones first: a template's own name gives way.
-            ForEach(Array(row.buttons.enumerated()), id: \.element.id) { index, button in
+            ForEach(Array(line.buttons.enumerated()), id: \.element.id) { index, button in
               Button(button.title.string, spoken: spokenTitle(of: button)) {
                 SettingsQuestion.press(button)
               }
@@ -155,7 +182,7 @@
     /// A button of a row that names something says what it acts on: a list has one "Remove" a row.
     private func spokenTitle(of button: SettingsButton) -> String {
       let (title, subject) = (button.title.string, row.title.string)
-      return subject.isEmpty || subject == title ? title : "\(title), \(subject)"
+      return subject.isEmpty || title.contains(subject) ? title : "\(title), \(subject)"
     }
 
     @ViewBuilder private var control: some View {

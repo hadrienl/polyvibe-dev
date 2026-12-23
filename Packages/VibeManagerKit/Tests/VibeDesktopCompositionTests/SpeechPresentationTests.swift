@@ -111,10 +111,6 @@ struct SpeechPresentationTests {
     func remove() async throws { lock.withLock { installed = [] } }
   }
 
-  private final class Notices {
-    var all: [String] = []
-  }
-
   @MainActor
   private struct Window {
     let environment: DesktopEnvironment
@@ -122,7 +118,7 @@ struct SpeechPresentationTests {
     let conversation = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
     let data: URL
     let suite: String
-    let notices: Notices
+    let notifications: StandInNotificationCenter
 
     init(
       transcriber: Transcriber?, recorder: Recorder = Recorder(),
@@ -132,8 +128,8 @@ struct SpeechPresentationTests {
         .appendingPathComponent("VibeSpeechWindow-\(UUID().uuidString)", isDirectory: true)
       try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
       suite = "polyvibe-speech-tests-\(UUID().uuidString)"
-      let notices = Notices()
-      self.notices = notices
+      let notifications = StandInNotificationCenter()
+      self.notifications = notifications
       environment = DesktopEnvironment(
         configuration: DesktopEnvironment.Configuration(
           environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],
@@ -141,7 +137,9 @@ struct SpeechPresentationTests {
           speech: { _ in
             DesktopSpeech(transcriber: transcriber, recorder: recorder, synthesizer: synthesizer)
           }),
-        hooks: DesktopHooks(notify: { title, _ in notices.all.append(title) }))
+        notifications: notifications)
+      // Another application is in front: the window says it itself when it is there.
+      environment.appModel.applicationWillResignActive()
       speech = SpeechPresentation(environment: environment)
       conversation.readAloud = environment.appModel.readAloud
       speech.show(conversation)
@@ -188,7 +186,7 @@ struct SpeechPresentationTests {
     window.speech.toggleDictation()
     window.speech.perform(.acceptDownload)
     await wait { window.notice == "ready" }
-    #expect(window.notices.all.count == 1)
+    await wait { window.notifications.shown.count == 1 }
     try await Task.sleep(for: .milliseconds(50))
     #expect(recorder.starts == 0)
 
@@ -210,7 +208,7 @@ struct SpeechPresentationTests {
     window.speech.toggleDictation()
     window.speech.perform(.acceptDownload)
     await wait { window.notice == "download-failed" }
-    #expect(window.notices.all.isEmpty)
+    #expect(window.notifications.shown.isEmpty)
     window.speech.perform(.dismiss)
     #expect(window.notice == nil)
     await window.close()
@@ -354,7 +352,7 @@ struct SpeechPresentationTests {
 
     row()?.buttons.first?.perform()
     await wait { row()?.buttons.map(\.id) == ["delete"] }
-    #expect(window.notices.all.count == 1)
+    await wait { window.notifications.shown.count == 1 }
     #expect(!readAloud.isReading)
     readAloud.settings.language = .french
     // What another language left can still be deleted.
