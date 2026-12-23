@@ -55,6 +55,9 @@ struct StandInAgent {
       exit(0)
     case "app-server":
       serve()
+    case "-p":
+      // Asked for the account's quota, outside any session: it has nothing to say.
+      exit(0)
     default:
       break
     }
