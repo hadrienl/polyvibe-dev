@@ -47,6 +47,26 @@ struct DesktopWebPanelTests {
     #expect(command("") == .webKitGTK(command: "sudo apt install libwebkitgtk-6.0-4"))
   }
 
+  @Test("A link of the agent's terminal and of a side terminal opens in the web view (#504)")
+  func terminalLinks() async throws {
+    let computer = Computer()
+    try await withPanel(computer) { panel, session in
+      let model = panel.model
+      let links = [
+        try #require(URL(string: "https://example.com/agent")),
+        try #require(URL(string: "https://example.com/side")),
+      ]
+      // Named first: the compiler stops on a call of what `#require` returns.
+      let openFromAgent = try #require(model.launcher?.openLink)
+      openFromAgent(session, links[0], .click(alternate: false))
+      let openFromSide = try #require(model.terminals?.openLink)
+      openFromSide(session, links[1], .click(alternate: false))
+      let shown = panel.workspace.browser(for: session).tabs.map(\.url)
+      #expect(Set(shown).isSuperset(of: links))
+      #expect(computer.opened.isEmpty)
+    }
+  }
+
   @Test("A missing component is said, its command copied, and looked for again")
   func missingComponent() async throws {
     let computer = Computer(missing: .webKitGTK(osRelease: "ID=ubuntu"))

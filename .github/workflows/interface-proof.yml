@@ -129,6 +129,11 @@ jobs:
       - name: Inspector
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/inspector-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\inspector"
+      # The drawer of side terminals (#504): used in a first launch, found again by a second one on
+      # the same data. Its checks fail the job.
+      - name: Side terminals
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/terminals-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\terminals"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -254,6 +259,11 @@ jobs:
       - name: Inspector
         if: ${{ !cancelled() }}
         run: Scripts/ci/inspector-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/inspector"
+      # The drawer of side terminals (#504): used in a first launch, found again by a second one on
+      # the same data. Its checks fail the job.
+      - name: Side terminals
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/terminals-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/terminals"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

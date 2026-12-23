@@ -7,6 +7,7 @@
   ///
   /// The session's view keeps its place whatever the web view does: its conversation is a native
   /// view, which cannot be made again. In turn, the web view is laid over it.
+  /// The drawer of side terminals is under both, out of this view (#504).
   struct WebArrangementView<Session: View>: View {
     let panel: WebPanel
     let session: Session

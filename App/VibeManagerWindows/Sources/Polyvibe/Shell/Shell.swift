@@ -53,6 +53,8 @@
     let conversation: ConversationScreen
     /// The bar under the session, its usage and its notes (#498).
     let inspector: InspectorScreen
+    /// The drawer of side terminals, and the agent's terminal (#504).
+    let terminals: TerminalsScreen
     /// The web view beside it (#506).
     let web: WebPanel?
     /// Where the window was left at the last launch, read before it opens.
@@ -107,13 +109,16 @@
         }
       }
       inspector = InspectorScreen(model: model)
+      terminals = TerminalsScreen(model: model, conversation: conversation)
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
       restoredFrame = frames.read()
       report = ShellReport(environment: ProcessInfo.processInfo.environment)
       web = WebPanel(environment: environment)
       menus = ShellMenus(
         menus: DesktopMenus(
-          model: model, surfaces: [.sessionList, .notes, .webView], openURL: hooks.openURL))
+          model: model,
+          surfaces: [.sessionList, .notes, .sideTerminals, .agentTerminal, .webView],
+          openURL: hooks.openURL))
       WebEngine.connect(menus: menus, model: model)
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
@@ -159,6 +164,7 @@
             model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
           }) { report.selected($0.first, status: $0.last) }
         }
+        TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
         }
@@ -182,6 +188,7 @@
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
+      terminals.start()
       proof?.run(on: conversation)
       #if os(Linux)
         ShellMenusGtk.install(on: window, menus: menus)

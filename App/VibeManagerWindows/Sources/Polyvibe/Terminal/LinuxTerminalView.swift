@@ -5,6 +5,7 @@
   import Gtk
   import SwiftTerm
   import VibeApplication
+  import VibeTerminalReading
   import VibeTerminalScreen
 
   /// The terminal drawn by GTK 4 (#503): a `GtkDrawingArea` that Cairo and Pango paint from the
@@ -19,7 +20,7 @@
   @MainActor
   final class LinuxTerminalView {
     let area: Gtk.DrawingArea
-    let model: TerminalPanelModel
+    let model: any TerminalViewSource
     var screen: TerminalScreen { model.screen }
 
     /// Each frame drawn: how long its drawing took, in seconds.
@@ -54,8 +55,15 @@
     /// The text Orca reads (#744): the history then the screen, as VoiceOver reads it on the Mac,
     /// given to the drawing area, whose class implements `GtkAccessibleText`, change by change.
     let accessibleText: TerminalAccessibleMirror
+    /// What a screen reader calls the terminal.
+    var accessibleName = "Terminal" {
+      didSet {
+        guard accessibleName != oldValue else { return }
+        Self.setAccessibleLabel(of: area.widgetPointer, to: accessibleName)
+      }
+    }
 
-    init(model: TerminalPanelModel) {
+    init(model: any TerminalViewSource) {
       self.model = model
       // A drawing area whose class implements GTK's accessible text (CTerminalAccessible).
       area = Gtk.DrawingArea(
@@ -68,7 +76,7 @@
       gtk_widget_set_hexpand(widget, 1)
       gtk_widget_set_vexpand(widget, 1)
       gtk_widget_set_cursor_from_name(widget, "text")
-      Self.setAccessibleLabel(of: widget, to: "Terminal")
+      Self.setAccessibleLabel(of: widget, to: accessibleName)
       linkClicks.interval = { Self.doubleClickInterval(widget) }
       // GTK's main loop does not run the main actor's tasks: the wait is GLib's.
       linkClicks.schedule = { delay, work in NativeHooks.afterDelay(seconds: delay.seconds, work) }
@@ -361,6 +369,13 @@
       return true
     }
 
+    isolated deinit {
+      gtk_im_context_set_client_widget(imContext, nil)
+      g_object_unref(UnsafeMutableRawPointer(imContext))
+      pango_font_description_free(font)
+      if let drawn { cairo_surface_destroy(drawn.surface) }
+    }
+
     func focus() {
       gtk_widget_grab_focus(area.widgetPointer)
     }
@@ -374,15 +389,19 @@
     /// Light or dark as the theme is: GTK tells the colour of the widget's text, light on a dark
     /// theme. The Mac's view follows the system's appearance so.
     private func followTheme() {
-      var color = GdkRGBA()
-      gtk_widget_get_color(area.widgetPointer, &color)
-      let luminance =
-        0.2126 * Double(color.red) + 0.7152 * Double(color.green)
-        + 0.0722 * Double(color.blue)
-      let dark = luminance > 0.5
+      let dark = Self.isDark(area.widgetPointer)
       guard dark != isDark else { return }
       isDark = dark
       screen.setTheme(dark ? .dark : .light)
+    }
+
+    static func isDark(_ widget: UnsafeMutablePointer<GtkWidget>) -> Bool {
+      var color = GdkRGBA()
+      gtk_widget_get_color(widget, &color)
+      let luminance =
+        0.2126 * Double(color.red) + 0.7152 * Double(color.green)
+        + 0.0722 * Double(color.blue)
+      return luminance > 0.5
     }
 
     private var isDark: Bool?
@@ -512,6 +531,8 @@
 
     // MARK: - Events
 
+    /// The widget can outlive its view by a moment, and send it more: a tab closed, a session that
+    /// goes (#504).
     private func connectSignals() {
       let widget = area.widgetPointer
       guard let keys = gtk_event_controller_key_new(),
@@ -522,34 +543,40 @@
       else { return }
       let raw = UnsafeMutableRawPointer(widget)
 
-      GtkSignals.onIntInt(raw, "resize") { [unowned self] width, height in
+      GtkSignals.onIntInt(raw, "resize") { [weak self] width, height in
+        guard let self else { return }
         resized(width: width, height: height)
       }
       // The recorded screen goes with the widget's window, as the terminal's panel closes.
-      GtkSignals.onVoid(raw, "unrealize") { [unowned self] in
+      GtkSignals.onVoid(raw, "unrealize") { [weak self] in
+        guard let self else { return }
         if let drawn { cairo_surface_destroy(drawn.surface) }
         drawn = nil
       }
 
       keyController = keys
       GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-pressed") {
-        [unowned self] keyval, keycode, state in
-        keyPressed(keyval: keyval, keycode: keycode, state: state)
+        [weak self] keyval, keycode, state in
+        guard let self else { return false }
+        return keyPressed(keyval: keyval, keycode: keycode, state: state)
       }
       GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-released") {
-        [unowned self] keyval, keycode, state in
+        [weak self] keyval, keycode, state in
+        guard let self else { return false }
         keyReleased(keyval: keyval, keycode: keycode, state: state)
         return false
       }
       gtk_widget_add_controller(widget, keys)
 
       gtk_im_context_set_client_widget(imContext, widget)
-      GtkSignals.onText(UnsafeMutableRawPointer(imContext), "commit") { [unowned self] text in
+      GtkSignals.onText(UnsafeMutableRawPointer(imContext), "commit") { [weak self] text in
+        guard let self else { return }
         preedit = ""
         screen.insert(text: text)
         setNeedsDisplay()
       }
-      GtkSignals.onVoid(UnsafeMutableRawPointer(imContext), "preedit-changed") { [unowned self] in
+      GtkSignals.onVoid(UnsafeMutableRawPointer(imContext), "preedit-changed") { [weak self] in
+        guard let self else { return }
         var text: UnsafeMutablePointer<CChar>?
         gtk_im_context_get_preedit_string(imContext, &text, nil, nil)
         preedit = text.map { String(cString: $0) } ?? ""
@@ -557,14 +584,18 @@
         setNeedsDisplay()
       }
 
-      GtkSignals.onVoid(UnsafeMutableRawPointer(focus), "enter") { [unowned self] in
+      GtkSignals.onVoid(UnsafeMutableRawPointer(focus), "enter") { [weak self] in
+        guard let self else { return }
         gtk_im_context_focus_in(imContext)
         screen.setFocused(true)
+        model.focusChanged(true)
         setNeedsDisplay()
       }
-      GtkSignals.onVoid(UnsafeMutableRawPointer(focus), "leave") { [unowned self] in
+      GtkSignals.onVoid(UnsafeMutableRawPointer(focus), "leave") { [weak self] in
+        guard let self else { return }
         gtk_im_context_focus_out(imContext)
         screen.setFocused(false)
+        model.focusChanged(false)
         // A key held as the focus left is never released here.
         pressedKeys.removeAll()
         setNeedsDisplay()
@@ -573,25 +604,30 @@
 
       let clickController = click
       gtk_gesture_single_set_button(click, 0)
-      GtkSignals.onPress(UnsafeMutableRawPointer(click), "pressed") { [unowned self] count, x, y in
+      GtkSignals.onPress(UnsafeMutableRawPointer(click), "pressed") { [weak self] count, x, y in
+        guard let self else { return }
         pressed(count: count, x: x, y: y, gesture: clickController)
       }
-      GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") { [unowned self] _, x, y in
+      GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") { [weak self] _, x, y in
+        guard let self else { return }
         released(x: x, y: y, gesture: clickController)
       }
       gtk_widget_add_controller(widget, clickController)
 
-      GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [unowned self] x, y in
+      GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [weak self] x, y in
+        guard let self else { return }
         moved(x: x, y: y, controller: motion)
       }
-      GtkSignals.onVoid(UnsafeMutableRawPointer(motion), "leave") { [unowned self] in
+      GtkSignals.onVoid(UnsafeMutableRawPointer(motion), "leave") { [weak self] in
+        guard let self else { return }
         screen.pointerMoved(to: nil)
         setNeedsDisplay()
       }
       gtk_widget_add_controller(widget, motion)
 
-      GtkSignals.onScroll(UnsafeMutableRawPointer(scroll), "scroll") { [unowned self] _, dy in
-        scrolled(dy: dy, controller: scroll)
+      GtkSignals.onScroll(UnsafeMutableRawPointer(scroll), "scroll") { [weak self] _, dy in
+        guard let self else { return false }
+        return scrolled(dy: dy, controller: scroll)
       }
       gtk_widget_add_controller(widget, scroll)
     }
@@ -634,6 +670,13 @@
         return true
       }
 
+      if modifiers.subtracting(.shift) == .control,
+        keyval == UInt32(GDK_KEY_Tab) || keyval == UInt32(GDK_KEY_ISO_Left_Tab),
+        model.movesTab(backward: modifiers.contains(.shift))
+      {
+        return true
+      }
+
       // The input method first, for what types text with no modifier but Shift: it composes,
       // and commits what the screen then inserts.
       let reportsAllKeys = screen.terminal.keyboardEnhancementFlags.contains(.reportAllKeys)
@@ -655,6 +698,7 @@
       let event = TerminalKeyEvent(
         key: key, modifiers: modifiers, text: text, isRepeat: isRepeat)
       let used = screen.key(event)
+      if key == .escape, modifiers.isEmpty { model.escapeTyped() }
       setNeedsDisplay()
       return used
     }
@@ -747,6 +791,8 @@
         at: cell(atX: x, y: y), pixel: (Int(x), Int(y)), button: button, modifiers: modifiers)
       if case .link(let url, let opensAtOnce) = outcome {
         linkClicks.linkClicked(clickCount: max(1, clickCount), command: opensAtOnce) {
+          [model, alternate = modifiers.contains(.alt)] in
+          guard !model.openLink(url, atOnce: opensAtOnce, alternate: alternate) else { return }
           Self.open(url)
         }
       }

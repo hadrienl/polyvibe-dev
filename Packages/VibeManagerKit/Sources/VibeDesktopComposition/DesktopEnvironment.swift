@@ -354,6 +354,12 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    // Without a web view, a link of an agent's terminal opens in the browser.
+    if launcher.openLink == nil {
+      launcher.openLink = { _, url, _ in
+        TerminalPaneModel.openOutside(url, refused: hooks.beep)
+      }
+    }
     if let web {
       web.workspace.project = { [weak appModel] id in
         BrowserProject(session: appModel?.sessions.first { $0.id == id })
