@@ -34,6 +34,8 @@ AppMutex={#Mutex}
 CloseApplications=no
 Compression={#Compression}
 SolidCompression=yes
+; Asked only when Windows speaks none of them.
+ShowLanguageDialog=auto
 LZMAUseSeparateProcess=yes
 LZMANumBlockThreads=4
 WizardStyle=modern
@@ -102,10 +104,6 @@ zh_Hant.StopAgents=Polyvibe 仍在背景執行，你的代理程式也在執行�
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
-; Files an earlier installation renamed, whose program has ended since.
-[InstallDelete]
-Type: files; Name: "{app}\*.replaced"
-
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "LISEZMOI.txt"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: SetAside
 Source: "{#WebView2Setup}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: IsWebView2Missing
@@ -120,9 +118,6 @@ Name: "{autodesktop}\Polyvibe"; Filename: "{app}\Polyvibe.exe"; Tasks: desktopic
 Filename: "{app}\WindowsAppRuntimeInstaller.exe"; Parameters: "--quiet"; StatusMsg: "{cm:InstallingComponent,Windows App Runtime}"; Flags: runhidden; Check: IsWindowsAppRuntimeMissing
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "{cm:InstallingComponent,Microsoft Edge WebView2}"; Flags: runhidden; Check: IsWebView2Missing
 Filename: "{app}\Polyvibe.exe"; Description: "{cm:LaunchProgram,Polyvibe}"; Flags: nowait postinstall skipifsilent
-
-[UninstallDelete]
-Type: files; Name: "{app}\*.replaced"
 
 [Code]
 var
@@ -155,39 +150,60 @@ begin
         Result := False;
 end;
 
-// A program or a library in use cannot be written over, but can be renamed: it is, just before the new
-// one is put under its name. ExecutablePeerVerifier knows a program renamed so.
+// The files renamed by an installation, in the program's folder and those inside it. The ones still in
+// use stay until the next installation, or the removal.
+procedure RemoveReplaced(const Folder: String);
+var
+  Found: TFindRec;
+begin
+  if not FindFirst(AddBackslash(Folder) + '*', Found) then Exit;
+  try
+    repeat
+      if Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+      begin
+        if (Found.Name <> '.') and (Found.Name <> '..') then
+          RemoveReplaced(AddBackslash(Folder) + Found.Name);
+      end
+      else if Lowercase(ExtractFileExt(Found.Name)) = '.replaced' then
+        DeleteFile(AddBackslash(Folder) + Found.Name);
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+// Every file already there is renamed just before the new one is put under its name: a program or a
+// library in use cannot be written over but can be renamed, and an installation that fails gives them
+// all their names back. ExecutablePeerVerifier knows a program renamed so.
 procedure SetAside;
 var
   Path, Aside: String;
-  Stream: TFileStream;
   Number: Integer;
 begin
   Path := ExpandConstant(CurrentFileName);
   if not FileExists(Path) then Exit;
-  try
-    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareExclusive);
-    Stream.Free;
-  except
-    Number := 1;
-    repeat
-      Aside := Path + '.' + IntToStr(Number) + '.replaced';
-      Number := Number + 1;
-    until not FileExists(Aside);
-    if RenameFile(Path, Aside) then
-    begin
-      Log('In use, renamed: ' + Aside);
-      if SetAsideFiles = nil then SetAsideFiles := TStringList.Create;
-      SetAsideFiles.Add(Path + '=' + Aside);
-    end
-    else
-      Log('In use, and not renamed: ' + Path);
-  end;
+  Number := 1;
+  repeat
+    Aside := Path + '.' + IntToStr(Number) + '.replaced';
+    Number := Number + 1;
+  until not FileExists(Aside);
+  if RenameFile(Path, Aside) then
+  begin
+    if SetAsideFiles = nil then SetAsideFiles := TStringList.Create;
+    SetAsideFiles.Add(Path + '=' + Aside);
+  end
+  else
+    Log('Not renamed: ' + Path);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then IsInstalled := True;
+  if CurStep = ssInstall then RemoveReplaced(ExpandConstant('{app}'));
+  if CurStep = ssPostInstall then
+  begin
+    IsInstalled := True;
+    RemoveReplaced(ExpandConstant('{app}'));
+  end;
 end;
 
 // Cancelled or failed: Inno Setup has taken its files back, and the renamed ones their names.
@@ -239,11 +255,12 @@ begin
   end;
 end;
 
-// With its window open, Inno Setup asks to close it (AppMutex), and its question is enough.
+// Asked with the window open too: Inno Setup then asks to close it (AppMutex), but says nothing of the
+// agents, which go on once it is closed.
 function InitializeUninstall: Boolean;
 begin
   Result := True;
-  if UninstallSilent or CheckForMutexes('{#Mutex}') then Exit;
+  if UninstallSilent then Exit;
   if ProgramProcesses(False) > 0 then
     Result := SuppressibleMsgBox(CustomMessage('StopAgents'), mbConfirmation, MB_YESNO, IDYES) = IDYES;
 end;
@@ -259,4 +276,5 @@ begin
     if ProgramProcesses(True) = 0 then Break;
     Sleep(500);
   end;
+  RemoveReplaced(ExpandConstant('{app}'));
 end;

@@ -49,7 +49,8 @@ function Open([string] $Name, [string] $DataDirectory) {
   Remove-Item -Force $report -ErrorAction SilentlyContinue
   $env:POLYVIBE_SHELL_REPORT = $report
   if ($DataDirectory) { $env:VIBE_DATA_DIRECTORY = $DataDirectory }
-  $process = Start-Process -FilePath $executable -PassThru
+  $process = Start-Process -FilePath $executable -PassThru `
+    -RedirectStandardOutput "$Output\run-$Name.log" -RedirectStandardError "$Output\run-$Name.err.log"
   # Kept open, or its exit code could not be read once it has ended.
   $null = $process.Handle
   Remove-Item Env:POLYVIBE_SHELL_REPORT, Env:VIBE_DATA_DIRECTORY -ErrorAction SilentlyContinue
@@ -60,8 +61,11 @@ function Open([string] $Name, [string] $DataDirectory) {
     if ($content -and $content.loaded -and $process.MainWindowHandle -ne [IntPtr]::Zero) { return $process }
     Start-Sleep -Milliseconds 200
   }
+  Save-Screen "$Name-not-loaded"
+  Get-Content "$Output\run-$Name.log", "$Output\run-$Name.err.log" -Tail 40 -ErrorAction SilentlyContinue | Out-Host
+  $state = if ($process.HasExited) { 'ended, exit code 0x{0:X8}' -f $process.ExitCode } else { 'still running' }
   if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
-  throw "No window with its sessions loaded ($Name)"
+  throw "No window with its sessions loaded ($Name): $state"
 }
 
 function Close($Process) {
@@ -93,9 +97,13 @@ Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $standard
 $shared = Join-Path $env:PUBLIC 'polyvibe-setup'
 New-Item -ItemType Directory -Force $shared | Out-Null
 icacls $shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
-# Start-Process hands them this account's TEMP, which they cannot write in.
-$temporary = $env:TEMP, $env:TMP
+# Start-Process hands them this account's environment: a TEMP they cannot write in, and the profile
+# Windows finds their own folders by.
+$ours = $env:TEMP, $env:TMP, $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA
 $env:TEMP = $env:TMP = $shared
+$env:USERPROFILE = "$env:SystemDrive\Users\$standard"
+$env:APPDATA = "$env:USERPROFILE\AppData\Roaming"
+$env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"
 try {
   Copy-Item $Previous (Join-Path $shared 'setup.exe')
   $credential = New-Object System.Management.Automation.PSCredential $standard, $secret
@@ -117,7 +125,7 @@ try {
     Assert 'and uninstalls it' { -not (Test-Path "$theirs\Polyvibe.exe") }
   }
 } finally {
-  $env:TEMP, $env:TMP = $temporary
+  $env:TEMP, $env:TMP, $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA = $ours
   Remove-LocalUser -Name $standard
   Remove-Item -Recurse -Force $shared -ErrorAction SilentlyContinue
 }
@@ -139,6 +147,10 @@ Copy-Item (Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePers
 $window = Open 'previous'
 Save-Screen 'previous'
 Assert 'it opens from the folder it was installed in' { $window.MainModule.FileName -eq $executable }
+Add-Type -Namespace Polyvibe -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr kind, IntPtr dpi);'
+Assert 'its window has its icon, small and large' {
+  # WM_GETICON
+  @(0, 1 | Where-Object { [Polyvibe.Window]::SendMessageW($window.MainWindowHandle, 0x7F, [IntPtr]$_, [IntPtr]::Zero) -ne [IntPtr]::Zero }).Count -eq 2 }
 $code = Install $Next 'refused'
 Assert "it is not replaced while its window is open (exit code $code)" {
   $code -ne 0 -and -not $window.HasExited -and

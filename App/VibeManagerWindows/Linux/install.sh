@@ -96,17 +96,18 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 mkdir -p "$program" "$(dirname "$entry")"
-# Copied beside, then put in place: the program running — the application, or the terminal host
-# that outlives it with the agents kept — keeps the file it started from, which cannot be written
-# over while it runs (`Text file busy`).
-cp "$source/Polyvibe" "$program/Polyvibe.new"
-chmod 755 "$program/Polyvibe.new"
-mv -f "$program/Polyvibe.new" "$program/Polyvibe"
-cp "$source"/*.json "$program/" 2>/dev/null || true
-find "$source" -maxdepth 1 -name '*.resources' -exec cp -R {} "$program/" \;
-cp "$source/Info.plist" "$source/LICENSE.txt" "$source/THIRD-PARTY-NOTICES.txt" "$program/"
-# What `--uninstall` needs, once the folder downloaded is gone.
-if [[ ! "$source/install.sh" -ef "$program/install.sh" ]]; then
+# Run from where it is installed, it only puts the entry back.
+if [[ ! "$source" -ef "$program" ]]; then
+  # Copied beside, then put in place: the program running — the application, or the terminal host
+  # that outlives it with the agents kept — keeps the file it started from, which cannot be written
+  # over while it runs (`Text file busy`).
+  cp "$source/Polyvibe" "$program/Polyvibe.new"
+  chmod 755 "$program/Polyvibe.new"
+  mv -f "$program/Polyvibe.new" "$program/Polyvibe"
+  cp "$source"/*.json "$program/" 2>/dev/null || true
+  find "$source" -maxdepth 1 -name '*.resources' -exec cp -R {} "$program/" \;
+  cp "$source/Info.plist" "$source/LICENSE.txt" "$source/THIRD-PARTY-NOTICES.txt" "$program/"
+  # What `--uninstall` needs, once the folder downloaded is gone.
   cp "$source/install.sh" "$program/install.sh.new"
   chmod 755 "$program/install.sh.new"
   mv -f "$program/install.sh.new" "$program/install.sh"

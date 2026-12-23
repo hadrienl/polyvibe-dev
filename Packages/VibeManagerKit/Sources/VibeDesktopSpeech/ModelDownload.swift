@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import VibeApplication
 
 #if canImport(FoundationNetworking)
   import FoundationNetworking

@@ -36,19 +36,22 @@
     }
 
     /// The executable's icon (#513), in the title bar, the taskbar and Alt+Tab: WinUI gives its
-    /// windows none. Resource 1, the one `Scripts/windows/package.ps1` puts in the executable;
-    /// without it — a build not packaged — the window keeps Windows' own.
+    /// windows none. The first one of the file, put there by `Scripts/windows/package.ps1`; without
+    /// it — a build not packaged — the window keeps Windows' own.
     static func showIcon(on window: NativeWindow) {
-      guard let hwnd = window.getHWND(), let module = GetModuleHandleW(nil) else { return }
-      let resource = UnsafePointer<WCHAR>(bitPattern: 1)
+      guard let hwnd = window.getHWND() else { return }
+      // The length `PrivateExtractIconsW` reads.
+      var path = [WCHAR](repeating: 0, count: Int(MAX_PATH))
+      let length = GetModuleFileNameW(nil, &path, DWORD(path.count))
+      guard length > 0, length < DWORD(path.count) else { return }
       for (kind, width, height) in [
         (ICON_SMALL, SM_CXSMICON, SM_CYSMICON), (ICON_BIG, SM_CXICON, SM_CYICON),
       ] {
-        guard
-          let icon = LoadImageW(
-            module, resource, UINT(IMAGE_ICON), GetSystemMetrics(width), GetSystemMetrics(height),
-            UINT(LR_SHARED))
-        else { continue }
+        // Kept as long as the window, which is as long as the process.
+        var icon: HICON?
+        _ = PrivateExtractIconsW(
+          path, 0, GetSystemMetrics(width), GetSystemMetrics(height), &icon, nil, 1, 0)
+        guard let icon else { continue }
         SendMessageW(hwnd, UINT(WM_SETICON), WPARAM(kind), LPARAM(Int(bitPattern: icon)))
       }
     }

@@ -2602,15 +2602,16 @@ artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515
 - **Installing over a version:** the window must be closed first (`AppMutex`, the mutex of #756); a
   silent installation gives up while it is open. The agents left running are not stopped, which
   Restart Manager would do: Windows refuses to write over a program that runs but lets it be renamed,
-  so the installer renames it (`Polyvibe.exe.1.replaced`) just before it puts the new one in place.
+  so the installer renames each file (`Polyvibe.exe.1.replaced`) just before it puts the new one in place.
   Windows then gives the running host its new name, and `ExecutablePeerVerifier` knows that suffix:
-  the new version takes the host back. The next installation removes the renamed files. An
-  installation that fails gives them their names back.
+  the new version takes the host back. The renamed files go at the end, those in use at the next
+  installation. One that fails or is cancelled gives them all their names back.
 - **Uninstalling** removes the program and keeps the data (`%LOCALAPPDATA%\com.hadrienl.VibeManager`)
   and the secrets in the Credential Manager. The host and its agents are stopped, after a question.
   Nothing offers to erase the data.
 - **Languages:** the installer speaks the 17, in the language of Windows. Hindi and Chinese are not in
-  Inno Setup: their community translations are in `Scripts/windows/languages`, completed.
+  Inno Setup: their community translations are in `Scripts/windows/languages`. The messages they lack,
+  in English then, are of features this installer does not use.
 - **Linux, the AppImage:** appimagetool 1.9.1 and the static runtime 20251108, which needs no libfuse
   on the machine, only FUSE itself. It carries the program with the Swift runtime linked in, and
   nothing of the system's. The host started from an image mounts it for itself (#502) and goes on
