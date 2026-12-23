@@ -135,11 +135,14 @@
         }
         if !row.buttons.isEmpty {
           HStack {
-            ForEach(row.buttons) { button in
+            // One after the other, not in equal shares: SwiftCrossUI cut the shorter title of two
+            // though there was room. The last ones first: a template's own name gives way.
+            ForEach(Array(row.buttons.enumerated()), id: \.element.id) { index, button in
               Button(button.title.string, spoken: spokenTitle(of: button)) {
                 SettingsQuestion.press(button)
               }
               .disabled(!button.isEnabled)
+              .layoutPriority(Double(index))
             }
           }
         }

@@ -49,6 +49,8 @@
           Button(DesktopThemeLabels.create.string) {
             model.toggle(systemIsDark: colorScheme == .dark)
           }
+          // Measured first: in equal shares, SwiftCrossUI cut the shorter of the two titles.
+          .layoutPriority(1)
           Button(DesktopThemeLabels.importTheme.string) { Task { await importTheme() } }
         }
         if value.open {
