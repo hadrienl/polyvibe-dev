@@ -307,9 +307,12 @@
       }
       WhisperTests.expectEnglish(
         try await heard("Ask not what your country can do for you.", .english))
+      // Everyday words: Piper never says a sentence twice the same way, and Whisper lost the rare
+      // ones of a fable in some of its readings.
       WhisperTests.expectFrench(
         try await heard(
-          "Certain renard gascon, d'autres disent normand, vit des raisins mûrs.", .french))
+          "Bonjour, demain matin nous irons au marché acheter du pain et des pommes.", .french),
+        expected: ["bonjour", "demain", "matin", "marche", "pain", "pommes"])
     }
 
     /// The sound server as the test's run set it up: `ready`, its output heard by nobody, or
