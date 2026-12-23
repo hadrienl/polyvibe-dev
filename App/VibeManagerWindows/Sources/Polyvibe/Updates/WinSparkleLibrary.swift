@@ -36,7 +36,7 @@
       _ event: PolyvibeSparkleEvent, _ path: UnsafePointer<UInt16>?
     ) {
       if event == PolyvibeSparkleInstaller, let path {
-        events?(.installer(path: String(decodingCString: path, as: UTF16.self)))
+        events?(.installer(at: String(decodingCString: path, as: UTF16.self)))
       } else {
         events?(event == PolyvibeSparkleFailed ? .failed : .ended)
       }

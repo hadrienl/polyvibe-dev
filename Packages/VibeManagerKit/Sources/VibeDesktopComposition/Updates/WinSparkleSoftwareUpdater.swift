@@ -32,7 +32,15 @@ public enum WinSparkleEvent: Equatable, Sendable {
   /// It failed, and WinSparkle said so in its window.
   case failed
   /// The installer is downloaded, its signature is good, and the user asked to install it.
-  case installer(path: String)
+  /// `digest`: its SHA-256 at that moment, `nil` when it could not be read. WinSparkle does not give
+  /// the signature: the digest is what tells, later, that the file is still the one it checked.
+  case installer(path: String, digest: String?)
+
+  /// Read at once, on the thread WinSparkle tells it from, before it lets go of the file.
+  public static func installer(at path: String) -> WinSparkleEvent {
+    .installer(
+      path: path, digest: try? UpdateDownload.digest(of: URL(fileURLWithPath: path)).sum)
+  }
 }
 
 /// What the installer says of itself in its version resource.
@@ -94,6 +102,8 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
 
   /// The version whose installer Windows did not start, to be said at the next launch.
   private static let notStarted = "updates.installerNotStarted"
+  /// Whether the installer had changed when its turn came, to be said at the next launch.
+  private static let changed = "updates.installerChanged"
 
   private let defaults: UserDefaults
   private let package: UpdatePackage?
@@ -104,7 +114,7 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
   private let ask: @MainActor (WindowQuestion) async -> Int
   private let failed: @MainActor (DiagnosticToken) -> Void
   private let schedule = UpdateSchedule()
-  private var ready: (candidate: UpdateCandidate, path: String)?
+  private var ready: (candidate: UpdateCandidate, path: String, digest: String)?
 
   public init(
     package: UpdatePackage?, engine: any WinSparkleEngine, environment: [String: String],
@@ -141,6 +151,10 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
     if let version = defaults.string(forKey: Self.notStarted) {
       defaults.removeObject(forKey: Self.notStarted)
       Task { _ = await ask(UpdateWording.installerNotStarted(version)) }
+    }
+    if defaults.bool(forKey: Self.changed) {
+      defaults.removeObject(forKey: Self.changed)
+      Task { _ = await ask(UpdateWording.refused) }
     }
     if started {
       schedule.start { [weak self] in self?.checkIfDue() }
@@ -199,10 +213,10 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
     case .failed:
       failed("check")
       onChange?()
-    case .installer(let path):
+    case .installer(let path, let digest):
       // What its signature covers, unlike the feed: an older installer, offered again under a higher
       // number, says its own.
-      guard let package, let installer = engine.installer(at: path),
+      guard let package, let digest, let installer = engine.installer(at: path),
         installer.build > package.build
       else {
         failed("installer")
@@ -214,7 +228,7 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
       let candidate = UpdateCandidate(
         version: installer.version,
         hostProtocol: engine.isInstalled ? installer.hostProtocol : Self.noProtocol)
-      ready = (candidate, path)
+      ready = (candidate, path, digest)
       onChange?()
       relaunchGate?(candidate, true)
     }
@@ -224,12 +238,17 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
 
   public func prepareInstallation() async -> Bool {
     guard let ready else { return false }
-    // Kept in the user's temporary folder, which anything may have emptied since.
-    if FileManager.default.fileExists(atPath: ready.path) { return true }
+    // Kept in the user's temporary folder, which anything may have emptied or written in since: it
+    // may have waited there for days after Later.
+    let file = URL(fileURLWithPath: ready.path)
+    let digest = await Task.detached { try? UpdateDownload.digest(of: file).sum }.value
+    if digest == ready.digest { return true }
     self.ready = nil
     failed("install")
     onChange?()
-    _ = await ask(UpdateWording.downloadFailed(ready.candidate.version))
+    _ = await ask(
+      digest == nil
+        ? UpdateWording.downloadFailed(ready.candidate.version) : UpdateWording.refused)
     return false
   }
 
@@ -237,11 +256,21 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
 
   public func applicationWillExit(installing: Bool, relaunching: Bool) {
     guard installing, let ready else { return }
+    // Again, as the last thing before it runs: quitting takes a while, and installs a version put
+    // off without asking.
+    let file = URL(fileURLWithPath: ready.path)
+    guard (try? UpdateDownload.digest(of: file).sum) == ready.digest else {
+      failed("install")
+      defaults.set(true, forKey: Self.changed)
+      defaults.synchronize()
+      return
+    }
     // Silent: the user has answered already. The installer waits for this process to end, and opens
     // Polyvibe again if asked, this program when it fails (installer.iss).
     let arguments = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG", "/UPDATE"]
     if !engine.run(
-      installer: ready.path, arguments: arguments + (relaunching ? ["/RELAUNCH=\(engine.program)"] : []))
+      installer: ready.path,
+      arguments: arguments + (relaunching ? ["/RELAUNCH=\(engine.program)"] : []))
     {
       failed("install")
       defaults.set(ready.candidate.version, forKey: Self.notStarted)

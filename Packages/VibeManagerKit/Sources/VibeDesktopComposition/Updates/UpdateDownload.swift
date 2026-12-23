@@ -89,6 +89,12 @@ final class UpdateDownload: NSObject, URLSessionDataDelegate, @unchecked Sendabl
   /// Whether the file is, byte for byte, the archive signed. Read again from the disk: what is
   /// installed is what was checked last, however long it waited there.
   static func matches(_ file: URL, _ item: UpdateFeed.Item) throws -> Bool {
+    let (sum, length) = try digest(of: file)
+    return length == item.length && sum == item.sha256.lowercased()
+  }
+
+  /// The SHA-256 of a file, in hexadecimal, and its length.
+  static func digest(of file: URL) throws -> (sum: String, length: Int64) {
     let handle = try FileHandle(forReadingFrom: file)
     defer { try? handle.close() }
     var digest = SHA256()
@@ -97,8 +103,7 @@ final class UpdateDownload: NSObject, URLSessionDataDelegate, @unchecked Sendabl
       digest.update(data: part)
       length += Int64(part.count)
     }
-    let sum = digest.finalize().map { String(format: "%02x", $0) }.joined()
-    return length == item.length && sum == item.sha256.lowercased()
+    return (digest.finalize().map { String(format: "%02x", $0) }.joined(), length)
   }
 
   private func run(_ url: URL, _ configuration: URLSessionConfiguration) async throws {

@@ -413,8 +413,9 @@ struct UpdatesTests {
     #expect(source.availability == .unavailable(.developmentBuild))
     let sections = UpdatesForm.sections(of: UpdatesModel(updater: source))
     #expect(sections.first?.id == "unavailable")
-    #expect(sections.dropFirst().flatMap(\.rows).filter { $0.id != "update-state" }
-      .allSatisfy { !$0.isEnabled })
+    #expect(
+      sections.dropFirst().flatMap(\.rows).filter { $0.id != "update-state" }
+        .allSatisfy { !$0.isEnabled })
   }
 
   // MARK: - WinSparkle
@@ -481,13 +482,13 @@ struct UpdatesTests {
     var offered: [UpdateCandidate] = []
     updater.relaunchGate = { candidate, _ in offered.append(candidate) }
     engine.installer = WinSparkleInstaller(product: "0.9.0", file: "9+host.1")
-    updater.received(.installer(path: copy.image.path))
+    updater.received(.installer(at: copy.image.path))
     while asked.isEmpty { await Task.yield() }
     #expect(asked == ["update-refused"])
     #expect(offered.isEmpty)
 
     engine.installer = WinSparkleInstaller(product: "1.1.0", file: "10.1+host.2")
-    updater.received(.installer(path: copy.image.path))
+    updater.received(.installer(at: copy.image.path))
     #expect(offered == [UpdateCandidate(version: "1.1.0", hostProtocol: 2)])
     #expect(await updater.prepareInstallation())
     updater.applicationWillExit(installing: false, relaunching: true)
@@ -509,8 +510,65 @@ struct UpdatesTests {
     // From the portable archive, the next version could not reach the host.
     engine.isInstalled = false
     engine.installer = WinSparkleInstaller(product: "1.1.0", file: "10.1+host.1")
-    updater.received(.installer(path: copy.image.path))
+    updater.received(.installer(at: copy.image.path))
     #expect(offered.last?.hostProtocol == 0)
+  }
+
+  @Test("An installer replaced since WinSparkle checked it is refused, and never started")
+  func replacedInstaller() async throws {
+    let copy = try Copy()
+    defer { copy.remove() }
+    let engine = Engine()
+    engine.installer = WinSparkleInstaller(product: "1.1.0", file: "11+host.1")
+    var asked: [String] = []
+    let updater = WinSparkleSoftwareUpdater(
+      package: UpdatePackage(
+        version: "1.0.0", build: try #require(UpdateBuild("10")),
+        publicKey: copy.key.publicKey.rawRepresentation.base64EncodedString(),
+        feed: URL(string: "https://polyvibe.dev/a.xml")),
+      engine: engine, environment: [:],
+      defaults: try #require(UserDefaults(suiteName: copy.suite)), registryPath: "Software\\Test",
+      language: "fr",
+      ask: {
+        asked.append($0.id)
+        return $0.cancelAnswer
+      })
+    updater.start()
+    let checked = Data("the installer WinSparkle checked".utf8)
+    let other = Data("another one of the same length...".utf8.prefix(checked.count))
+    #expect(other.count == checked.count)
+
+    // Put off, replaced meanwhile, then accepted: refused while there is a window to say it in.
+    try checked.write(to: copy.image)
+    updater.received(.installer(at: copy.image.path))
+    updater.setReadyUpdateAside()
+    try other.write(to: copy.image)
+    #expect(await updater.prepareInstallation() == false)
+    #expect(asked == ["update-refused"])
+    #expect(updater.readyToInstall == nil)
+
+    // Replaced between that look and the end of the process: said at the next launch, once.
+    try checked.write(to: copy.image)
+    updater.received(.installer(at: copy.image.path))
+    #expect(await updater.prepareInstallation())
+    try other.write(to: copy.image)
+    updater.applicationWillExit(installing: true, relaunching: true)
+    #expect(engine.runs.isEmpty)
+    asked = []
+    updater.start()
+    while asked.isEmpty { await Task.yield() }
+    updater.start()
+    for _ in 0..<20 { await Task.yield() }
+    #expect(asked == ["update-refused"])
+
+    // Gone altogether: downloaded again.
+    updater.received(.installer(at: copy.image.path))
+    try FileManager.default.removeItem(at: copy.image)
+    asked = []
+    #expect(await updater.prepareInstallation() == false)
+    #expect(asked == ["update-download"])
+    updater.received(.installer(at: copy.image.path))
+    #expect(updater.readyToInstall == nil, "What cannot be read is not installed.")
   }
 
   @Test("An installer says its version, its build and its host's protocol")
