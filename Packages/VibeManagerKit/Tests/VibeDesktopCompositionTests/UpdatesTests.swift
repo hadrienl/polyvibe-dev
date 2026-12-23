@@ -425,6 +425,7 @@ struct UpdatesTests {
     var feeds: [URL] = []
     var installer: WinSparkleInstaller?
     var runs: [[String]] = []
+    var isStarted = true
     let lastCheck: Date? = nil
     func start(
       _ configuration: WinSparkleConfiguration,
@@ -442,7 +443,7 @@ struct UpdatesTests {
     func installer(at path: String) -> WinSparkleInstaller? { installer }
     func run(installer path: String, arguments: [String]) -> Bool {
       runs.append(arguments)
-      return true
+      return isStarted
     }
   }
 
@@ -494,6 +495,16 @@ struct UpdatesTests {
     updater.applicationWillExit(installing: true, relaunching: true)
     #expect(engine.runs.count == 1)
     #expect(engine.runs.first?.last == "/RELAUNCH=C:\\My tools\\Polyvibe.exe")
+
+    // Refused by Windows, it is said at the next launch, once.
+    engine.isStarted = false
+    updater.applicationWillExit(installing: true, relaunching: true)
+    asked = []
+    updater.start()
+    while asked.isEmpty { await Task.yield() }
+    updater.start()
+    for _ in 0..<20 { await Task.yield() }
+    #expect(asked == ["update-installer"])
 
     // From the portable archive, the next version could not reach the host.
     engine.isInstalled = false

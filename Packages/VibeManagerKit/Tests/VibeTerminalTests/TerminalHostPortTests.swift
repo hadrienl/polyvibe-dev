@@ -459,6 +459,18 @@
         #expect(ExecutableIdentity.variable("APPIMAGE", in: environment) == nil)
       }
 
+      @Test("The AppImage of another application, inherited from its terminal, is not ours")
+      func inheritedAppImage() {
+        let environment = ["APPIMAGE": "/apps/Editor.AppImage", "APPDIR": "/tmp/.mount_Editor"]
+        let ours = AppImage.make(
+          environment: environment, executable: "/tmp/.mount_Editor/usr/bin/Polyvibe")
+        #expect(ours?.image == "/apps/Editor.AppImage")
+        for elsewhere in ["/home/me/polyvibe/Polyvibe", "/tmp/.mount_Editor2/usr/bin/Polyvibe"] {
+          #expect(AppImage.make(environment: environment, executable: elsewhere) == nil)
+        }
+        #expect(AppImage.make(environment: [:], executable: "/usr/bin/Polyvibe") == nil)
+      }
+
       @Test("A process is known by when it started, which its number alone does not tell")
       func startTime() throws {
         let mine = try #require(ExecutablePeerVerifier.startTime(of: getpid()))

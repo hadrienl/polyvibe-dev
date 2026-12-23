@@ -187,16 +187,28 @@
 
   #if os(Linux)
     /// The AppImage this process runs from, if any: the image's file (`APPIMAGE`) and the folder
-    /// it is mounted at (`APPDIR`), both set by the AppImage runtime.
+    /// it is mounted at (`APPDIR`), both set by the AppImage runtime. A program started from the
+    /// terminal of another application's AppImage has the other's: it must run from that folder.
     struct AppImage {
       let image: String
       let mountPoint: String
 
       static var current: AppImage? {
-        let environment = ProcessInfo.processInfo.environment
-        guard let image = environment["APPIMAGE"], image.hasPrefix("/"),
+        guard
+          let image = make(
+            environment: ProcessInfo.processInfo.environment,
+            executable: SystemProcessLivenessProbe().imagePath(of: getpid())),
+          FileManager.default.isExecutableFile(atPath: image.image)
+        else { return nil }
+        return image
+      }
+
+      static func make(environment: [String: String], executable: String?) -> AppImage? {
+        guard let executable,
+          let image = environment["APPIMAGE"], image.hasPrefix("/"),
           let mountPoint = environment["APPDIR"], mountPoint.hasPrefix("/"),
-          FileManager.default.isExecutableFile(atPath: image)
+          ExecutableIdentity.make(executable: executable, applicationDirectory: mountPoint)
+            .isInsideAppImage
         else { return nil }
         return AppImage(image: image, mountPoint: mountPoint)
       }

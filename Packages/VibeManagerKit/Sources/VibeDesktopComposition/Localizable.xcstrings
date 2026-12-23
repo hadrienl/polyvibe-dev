@@ -24034,6 +24034,106 @@
           }
         }
       }
+    },
+    "Windows did not start its installer: an antivirus or a rule of this computer may have stopped it. Nothing was changed. Try again, or download it from GitHub.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يشغّل Windows برنامج التثبيت: ربما أوقفه برنامج مكافحة فيروسات أو قاعدة على هذا الكمبيوتر. لم يتغيّر شيء. أعد المحاولة، أو نزّله من GitHub."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows hat das Installationsprogramm nicht gestartet: Möglicherweise wurde es von einem Virenschutz oder einer Regel dieses Computers blockiert. Es wurde nichts geändert. Versuche es erneut oder lade die Version von GitHub."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows no ha iniciado el instalador: puede que lo haya bloqueado un antivirus o una regla de este ordenador. No se ha cambiado nada. Inténtalo de nuevo o descárgalo de GitHub."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows n’a pas lancé l’installeur : un antivirus ou une règle de cet ordinateur l’a peut-être bloqué. Rien n’a été modifié. Réessayez, ou téléchargez cette version depuis GitHub."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows ने इंस्टॉलर शुरू नहीं किया: हो सकता है कि किसी एंटीवायरस या इस कंप्यूटर के किसी नियम ने उसे रोका हो। कुछ भी नहीं बदला गया। दोबारा कोशिश करें, या इसे GitHub से डाउनलोड करें।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows non ha avviato il programma di installazione: potrebbe averlo bloccato un antivirus o una regola di questo computer. Non è stato modificato nulla. Riprova o scaricalo da GitHub."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windowsがインストーラを起動しませんでした。ウイルス対策ソフトまたはこのコンピュータの規則によって停止された可能性があります。何も変更されていません。もう一度試すか、GitHubからダウンロードしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows가 설치 프로그램을 시작하지 않았습니다. 바이러스 백신이나 이 컴퓨터의 규칙이 차단했을 수 있습니다. 변경된 내용은 없습니다. 다시 시도하거나 GitHub에서 다운로드하십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows heeft het installatieprogramma niet gestart: mogelijk is het tegengehouden door een virusscanner of een regel van deze computer. Er is niets gewijzigd. Probeer het opnieuw of download het van GitHub."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Windows nie uruchomił instalatora: mógł go zablokować program antywirusowy lub reguła tego komputera. Nic nie zostało zmienione. Spróbuj ponownie lub pobierz tę wersję z GitHuba."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Windows não iniciou o instalador: um antivírus ou uma regra deste computador pode tê-lo bloqueado. Nada foi alterado. Tente novamente ou baixe-o do GitHub."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows не запустила установщик: возможно, его заблокировал антивирус или правило этого компьютера. Ничего не изменено. Повторите попытку или загрузите версию с GitHub."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows yükleyiciyi başlatmadı: bir antivirüs veya bu bilgisayardaki bir kural engellemiş olabilir. Hiçbir şey değiştirilmedi. Yeniden deneyin veya GitHub’dan indirin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows не запустила інсталятор: можливо, його заблокував антивірус або правило цього комп’ютера. Нічого не змінено. Спробуйте ще раз або завантажте версію з GitHub."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 未启动安装程序：可能被杀毒软件或此电脑的规则阻止。未做任何更改。请重试，或从 GitHub 下载。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 未啟動安裝程式：可能遭防毒軟體或此電腦的規則阻擋。未做任何變更。請再試一次，或從 GitHub 下載。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

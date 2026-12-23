@@ -92,6 +92,10 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
   /// WinSparkle shows what it finds: nothing waits.
   public let waitingVersion: String? = nil
 
+  /// The version whose installer Windows did not start, to be said at the next launch.
+  private static let notStarted = "updates.installerNotStarted"
+
+  private let defaults: UserDefaults
   private let package: UpdatePackage?
   private let engine: any WinSparkleEngine
   private let store: UpdateSettingsStore
@@ -108,6 +112,7 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
     ask: @escaping @MainActor (WindowQuestion) async -> Int,
     failed: @escaping @MainActor (DiagnosticToken) -> Void = { _ in }
   ) {
+    self.defaults = defaults
     self.package = package
     self.engine = engine
     store = UpdateSettingsStore(defaults: defaults)
@@ -132,6 +137,10 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
         registryPath: registryPath, language: language)
     ) { [weak self] event in
       Task { @MainActor in self?.received(event) }
+    }
+    if let version = defaults.string(forKey: Self.notStarted) {
+      defaults.removeObject(forKey: Self.notStarted)
+      Task { _ = await ask(UpdateWording.installerNotStarted(version)) }
     }
     if started {
       schedule.start { [weak self] in self?.checkIfDue() }
@@ -235,6 +244,9 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
       installer: ready.path, arguments: arguments + (relaunching ? ["/RELAUNCH=\(engine.program)"] : []))
     {
       failed("install")
+      defaults.set(ready.candidate.version, forKey: Self.notStarted)
+      // The process ends at once: nothing else would write it.
+      defaults.synchronize()
     }
   }
 }

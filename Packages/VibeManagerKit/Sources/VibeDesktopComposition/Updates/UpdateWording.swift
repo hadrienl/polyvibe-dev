@@ -187,6 +187,18 @@ enum UpdateWording {
           """, bundle: .module))
   }
 
+  /// Said at the next launch: Polyvibe was closed already.
+  static func installerNotStarted(_ version: String) -> WindowQuestion {
+    notice(
+      "update-installer",
+      String(localized: "Polyvibe \(version) could not be installed.", bundle: .module),
+      String(
+        localized: """
+          Windows did not start its installer: an antivirus or a rule of this computer may have \
+          stopped it. Nothing was changed. Try again, or download it from GitHub.
+          """, bundle: .module))
+  }
+
   private static var tryAgain: String {
     String(localized: "Check your connection, then try again.", bundle: .module)
   }
