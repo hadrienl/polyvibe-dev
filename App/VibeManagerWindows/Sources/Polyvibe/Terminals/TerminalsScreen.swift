@@ -423,14 +423,6 @@
     static var close: String { String(localized: "Close", bundle: .target("VibeUI")) }
     static var cancel: String { String(localized: "Cancel", bundle: .target("VibeUI")) }
     static var restart: String { String(localized: "Restart", bundle: .target("VibeUI")) }
-    static var closeQuestion: String {
-      String(localized: "Close this terminal?", bundle: .target("VibeUI"))
-    }
-    static func stillRunning(_ command: String) -> String {
-      String(
-        localized: "“\(command)” is still running in this terminal and will be stopped.",
-        bundle: .target("VibeUI"))
-    }
 
     static func ended(_ status: TerminalPaneModel.Status) -> String {
       switch status {

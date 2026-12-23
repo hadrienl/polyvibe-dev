@@ -154,7 +154,8 @@ public final class WindowQuestions {
   /// than the compiler can check.
   private var entry: Entry? {
     let readings: [@MainActor (WindowQuestions) -> Entry?] = [
-      { $0.asked }, { $0.identityFailure }, { $0.close }, { $0.setAside }, { $0.coordinatorStop },
+      { $0.asked }, { $0.identityFailure }, { $0.close }, { $0.terminalClose }, { $0.setAside },
+      { $0.coordinatorStop },
       { $0.archive }, { $0.statusRestart }, { $0.batch }, { $0.restartFailure },
       { $0.detachWarning }, { $0.notice },
     ]
@@ -201,6 +202,21 @@ public final class WindowQuestions {
       perform: [
         { askAgain in Task { await model.archive(session.id, askAgain: askAgain) } },
         { _ in model.cancelArchive() },
+      ])
+  }
+
+  /// A side terminal closed while a command runs in it (#504).
+  private var terminalClose: Entry? {
+    guard let pending = model.pendingTerminalClose else { return nil }
+    let model = model
+    return Entry(
+      question: WindowQuestion(
+        id: "terminal-\(pending.terminalID)", title: QuestionWording.closeTerminalQuestion,
+        message: QuestionWording.stillRunning(pending.command),
+        answers: [QuestionWording.closeTerminal, QuestionWording.cancel]),
+      perform: [
+        { _ in model.confirmCloseDrawerTerminal(pending) },
+        { _ in model.cancelCloseDrawerTerminal() },
       ])
   }
 
@@ -406,6 +422,17 @@ enum QuestionWording {
   static var cancel: String { String(localized: "Cancel", bundle: .target("VibeUI")) }
   static var ok: String { String(localized: "OK", bundle: .target("VibeUI")) }
   static var archive: String { String(localized: "Archive", bundle: .target("VibeUI")) }
+  static var closeTerminal: String {
+    String(localized: "Close Terminal", bundle: .target("VibeUI"))
+  }
+  static var closeTerminalQuestion: String {
+    String(localized: "Close this terminal?", bundle: .target("VibeUI"))
+  }
+  static func stillRunning(_ command: String) -> String {
+    String(
+      localized: "“\(command)” is still running in this terminal and will be stopped.",
+      bundle: .target("VibeUI"))
+  }
   static var closeSession: String {
     String(localized: "Close Session", bundle: .target("VibeUI"))
   }

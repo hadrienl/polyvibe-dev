@@ -81,11 +81,16 @@ struct DesktopSettingsTests {
     #expect(
       pages == [
         .general, .conversation, .sessionAppearance, .requests, .templates, .coordination,
-        .worktrees, .dictation, .privacy,
+        .worktrees, .dictation, .archiveRules, .privacy,
       ])
     for page in pages {
+      // The automatic archive's page has a form of its own.
+      let sections =
+        page == .archiveRules
+        ? environment.archiveRules.sections
+        : SettingsForm.sections(of: page, model: environment.appModel)
       #expect(
-        !SettingsForm.sections(of: page, model: environment.appModel).isEmpty,
+        !sections.isEmpty,
         "\(page) has nothing to show")
     }
   }

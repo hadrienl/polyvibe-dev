@@ -119,8 +119,8 @@ public final class SessionInspector {
     }
   }
 
-  /// The agent, its state, then every agent the session had. The Mac's "Switch To" opens the sheet
-  /// of the switch, which comes with the new session (#497): it is not offered here.
+  /// The agent, its state, then every agent the session had. The Mac's "Switch To" is not
+  /// here: the switch opens from the sidebar and the menus (#497).
   private func agentMenu(of session: WorkSession) -> InspectorStatusBar.Menu {
     let names = model.agentLabels
     guard let agent = session.agent else {

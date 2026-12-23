@@ -220,7 +220,10 @@
       inspector.start(in: window)
       dialogs = QuestionDialogs(questions: questions, window: window)
       let model = environment.appModel
-      selection = InspectorWatch({ model.selectedSessionID }) { [sessionStages] in
+      selection = InspectorWatch({
+        // A draft in the session's place leaves it, as another session does.
+        model.isPresentingNewSession ? nil : model.selectedSessionID
+      }) { [sessionStages] in
         sessionStages.keepChoices(selecting: $0)
       }
       creation.start(in: window)
