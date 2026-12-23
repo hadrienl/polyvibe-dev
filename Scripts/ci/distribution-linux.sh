@@ -16,7 +16,8 @@ install() {
     apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       libgtk-4-1 libsecret-1-0 libcurl4t64 xvfb dbus dbus-x11
   else
-    dnf install -y --setopt=install_weak_deps=False gtk4 libsecret libcurl \
+    # GTK opens libGLESv2 while it runs, which Fedora's desktops have and its container does not.
+    dnf install -y --setopt=install_weak_deps=False gtk4 libsecret libcurl libglvnd-gles \
       xorg-x11-server-Xvfb dbus-daemon
   fi
 }

@@ -29,7 +29,7 @@ trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
 ok() { echo "OK: $1"; }
 
 export HOME="$work/home" DISPLAY=:94 GDK_BACKEND=x11 VIBE_TERMINAL_HOST=off
-unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME VIBE_DATA_DIRECTORY
+unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME VIBE_DATA_DIRECTORY
 share="$HOME/.local/share"
 data="$share/com.hadrienl.VibeManager"
 entry="$share/applications/com.hadrienl.VibeManager.desktop"
@@ -109,7 +109,7 @@ before=$(sha256sum <"$data/sessions.json")
 open_and_close next "$image"
 grep -qxF "X-Polyvibe-Version=$version" "$entry"
 ok "the next version opens on the same sessions, and the entry has followed"
-known_version
+known_version || { find "$HOME" -name "*.jsonl" -exec tail -n 5 {} +; false; }
 ok "the application knows its version"
 
 "$image" --uninstall
