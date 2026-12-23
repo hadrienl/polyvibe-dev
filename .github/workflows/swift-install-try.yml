@@ -1,0 +1,55 @@
+name: Swift install try
+
+# Temporary: the two failures the action answers, made on purpose. Removed before the merge.
+on:
+  push:
+    branches: [ci/windows-swift-retry]
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    if: contains(github.event.head_commit.message, '[try]')
+    name: ${{ matrix.broken }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        broken: [path, toolchain, never]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/swift-windows
+      - name: Break it, then the action's check
+        id: check
+        shell: pwsh
+        run: |
+          $swift = "$env:USERPROFILE\AppData\Local\Programs\Swift"
+          Get-ChildItem $swift, "$swift\*" | ForEach-Object { Write-Host $_.FullName }
+          $env:Path = ($env:Path -split ';' -notmatch 'Programs\\Swift') -join ';'
+          if (Get-Command swift -ErrorAction SilentlyContinue) { throw 'swift is still found' }
+          if ('${{ matrix.broken }}' -ne 'path') { Remove-Item -Recurse -Force "$swift\Toolchains" }
+          $last = @{}
+          if ('${{ matrix.broken }}' -eq 'never') { $last.Last = $true }
+          & ./.github/actions/swift-windows/check.ps1 -Swift 6.4.2 @last
+          if ('${{ matrix.broken }}' -eq 'never') {
+            if ($LASTEXITCODE -ne 1) { throw 'the last check did not fail' }
+            exit 0
+          }
+      - name: The answer expected
+        if: matrix.broken != 'never'
+        shell: pwsh
+        run: |
+          $expected = if ('${{ matrix.broken }}' -eq 'path') { 'true' } else { 'false' }
+          if ('${{ steps.check.outputs.answers }}' -ne $expected) { throw 'not the answer expected' }
+      - name: Installed again
+        if: matrix.broken == 'toolchain'
+        uses: ./.github/actions/swift-windows
+      - name: Swift compiles
+        if: matrix.broken != 'never'
+        shell: pwsh
+        run: |
+          'print("compiled")' | Out-File -Encoding utf8 hello.swift
+          swiftc hello.swift -o hello.exe
+          if ((& ./hello.exe) -ne 'compiled') { throw 'nothing compiled' }
