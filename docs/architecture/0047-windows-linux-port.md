@@ -1770,7 +1770,8 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   each with its own ticket: the agents' web tools (#507) and with them the coordination
   tools, the extra accounts and the endpoints
   (`AgentAccountCatalog`, the account fallback and the gateway's adapter live in the Mac's
-  composition), the archive rules and their reports, the resume after a quota and the onboarding
+  composition), the automatic archive's
+  reports, the resume after a quota and the onboarding
   (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
   conversations (#693), the collection of diagnostics and the report of interactions that fail,
   avatars and alert sounds (#509, #510), the companion (#512), and
@@ -1804,8 +1805,20 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   side terminals, the runtime document told the quit was clean, the host told whether its agents go
   on — and the process ends, after six seconds at most, the Mac's deadline. Whether the agents go
   on is the Mac's decision: none in the host, nothing to keep; otherwise the quit preference, and
-  for "Ask", until its question is ported, they are left running, its first answer, which loses
-  nothing.
+  for "Ask" its question, asked before anything is stopped: Keep Running, Stop All, or Cancel, which
+  keeps the window open; "Don't ask again" writes the preference. The File menu's Quit (Ctrl+Shift+Q,
+  the Mac's ⌘Q) does what closing the window does. The question on notes not written comes after it.
+- **The window's questions:** `WindowQuestions` (`VibeDesktopComposition`) words, from what `AppModel`
+  holds, every question the Mac's window asks before a session is closed, archived or moved, on one
+  session or several, and what a command could not do; one at a time, since WinUI shows one dialog.
+  They are native dialogs, not SwiftCrossUI's alerts, which have no message and no box: a
+  `ContentDialog`; a modal `GtkMessageDialog` in C (`question.c`), `GtkAlertDialog` having no
+  room for "Don't ask again". Return is Cancel, except for the quit, whose Mac default is Keep
+  Running. On Windows, a question asked while another dialog is open waits for it, tried again
+  every 200 ms. The settings' "cannot be undone" questions (`SettingsQuestion`) use the same
+  dialogs, over their own window. SwiftCrossUI's `alert` is not to be used with fewer than three
+  buttons: left by Escape on Windows, it answers for the third and ends the application; on Linux
+  Escape closes it unanswered and it never opens again.
 - **Checked on real machines:** `Scripts/ci/shell-windows.ps1` and `Scripts/ci/shell-linux.sh`, in
   `interface-proof.yml`, launch the packaged executable twice on a copy of the session file a Mac
   wrote (#488): the sessions are shown, the window is moved and resized (`MoveWindow`; sway's
@@ -1925,8 +1938,8 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   window; on Linux, the application actions' accelerators. A shortcut on an item disabled does
   nothing. Copy, paste, undo and select all are the text fields' and the terminal's own. The menus
   are built again only when what they list changes; an item enabled, disabled, checked or
-  unchecked is updated in place, so a menu the user has open stays open. A move of status is not
-  offered until the dialogs and the session are ported: it can start an agent, or ask first.
+  unchecked is updated in place, so a menu the user has open stays open. The commands on a session are offered with
+  the questions they ask first (`.sessionCommands`).
   Left for a real machine: Alt+Shift is also a common switch of keyboard layout — Windows' default
   between input languages, xkb's `grp:alt_shift_toggle` on Linux — and whether Alt+Shift with a key
   switches the layout as well is to be tried there; on Windows, the menu writes the keys' English
@@ -1976,28 +1989,39 @@ The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothi
   `GtkListView` in the `navigation-sidebar` style over a `GtkStringList` and a `GtkMultiSelection`,
   written in C (`CSidebarGtk`) — GTK binds rows to the lines on screen only —, a `GtkPopoverMenu`
   for the menu. A header and a fold are activated, never selected: a click folds them.
-- **What the Mac does that is not ported:** the drag to reorder — SwiftCrossUI exposes no drag;
-  WinUI's `CanReorderItems` and GTK's `GtkDragSource` exist, but a drop must be mapped back
-  through groups and children to `move(_:toIndex:)` — is replaced by Move Up and Move Down in the
-  row's menu and Ctrl+Shift+Page Up / Page Down (the Mac's ⌥⌘↑ and ⌥⌘↓, as #773 maps them). The
-  swipe on a row is not ported: its actions are in the row's menu. A command whose effect another
-  part of the window shows is not offered until that part is ported: Restart, Change
-  Icon and Change Conversation Theme (#509), Reveal in Finder, Automatic Archive; New Session in
-  This Folder and Switch Agent are, since #497. A command on one session that asks
-  the Mac's own question first — Archive or Close while its agent works, a move that closes it — is
-  shown disabled, its name ending in "…", until that question is ported with the dialogs; the
-  question of a command on several sessions is asked (SwiftCrossUI's alert, which has no message:
-  the model's sentence follows the title); what a command could not do — the sessions a batch left
-  as they were, a group's name refused from its menu — is told after it by an alert of the same
-  kind, the Mac's toast and alert. A group's name refused in the bar is told under the field,
-  which stays open. The badge is the session's colour and the first letter
-  of its name: Windows and Linux have no SF Symbols. A name is edited in a bar above the list,
-  not in the row. The shortcut of each of the first nine sessions is not shown until the menus give
-  it (#773). The column tabs are SwiftCrossUI's toggle buttons, not a linked GTK group. The ticket's
-  mockup could not be opened from the session that ported the sidebar; the ticket's words were
-  followed.
+- **Dragging a row:** SwiftCrossUI exposes no drag; the native lists do (`GtkDragSource` and
+  `GtkDropTarget`; a `ListViewItem`'s own drag events, not `CanReorderItems`, which moves headers and
+  folds by itself). They say which line is held over which half of which row;
+  `SidebarPresentation.dropIndex(of:on:after:)` answers where it would land, or that it cannot, by
+  the Mac's rules: in the manual order only, a session inside its group, a child among its
+  siblings, a folder among the folders. A line marks the place. Move Up and Move Down stay, in the
+  menu and as Ctrl+Shift+Page Up / Page Down, for the keyboard.
+- **A session's commands:** Archive, Close and the moves of status ask the Mac's question when an
+  agent works (see "The window's questions"). Restart, Change Icon and Change Conversation Theme
+  open over the session what the Mac shows in a sheet or a popover, as rows of the settings' own
+  controls (`SessionStages`): the summary a restart sends, to be edited, with why the conversation is
+  not resumed; the badge's colour and the project's icon; the theme, previewed on the conversation
+  under it. Cancel gives back what was there. Show in Folder opens the file manager. A group's header
+  shows its project's icon.
+- **A group's folder, once the disk has answered:** a group is filed under its folder's path as
+  written, then under its real path, read on disk just after the launch. On Windows the two always
+  differ for a path written elsewhere. A name or a fold given before the answer was kept under the
+  first and lost: `AppModel.adopt` moves both to the real path. This is shared code, so the Mac's
+  groups gain the same, where a folder is reached through a symbolic link. When two spellings of one
+  folder each have a name, the one already on the real path is shown and the other is kept.
+- **Automatic archive (#405):** the rules run as on the Mac and have the same page in the settings
+  (`ArchiveRulesForm`), reached from the foot of the Done column too: a sentence translated by an
+  agent, what it will do and on which sessions, refined, tried first or turned on. The rule's sheet
+  opens in the page.
+- **What the Mac does that is not ported:** the swipe on a row: its actions are in the row's menu.
+  The choice of a symbol for a badge: Windows and Linux have no SF Symbols, the badge is the session's
+  colour and the first letter of its name, and a symbol chosen on a Mac is kept. The automatic
+  archive's reports (#408), its test bench and its notifications. A name is edited in a bar above the
+  list, not in the row; a group's name refused is told under the field, which stays open. The
+  column tabs are SwiftCrossUI's toggle buttons, not a linked GTK group. The ticket's mockup could
+  not be opened from the session that ported the sidebar; the ticket's words were followed.
 - **Not verified:** that five hundred sessions scroll smoothly on a real Windows 11 and under GNOME
-  (Wayland) and KDE; that a click during an update selects at once on a real machine; Narrator and
+  (Wayland) and KDE; a drag made by a person, with a mouse and by touch; that a click during an update selects at once on a real machine; Narrator and
   Orca reading the rows (each row carries the Mac's VoiceOver label: `AutomationProperties.Name`,
   `gtk_list_item_set_accessible_label`); the column tabs are read by their title, count and dot, not
   by the Mac's label, which SwiftCrossUI gives no way to set. The CI builds both lists and launches the application on
@@ -2150,15 +2174,13 @@ absent. Notifications shows the floating panel and the palette only (#497); the 
 notifications, avatars and alert sounds await their platform views (#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 The web view's page (#506) has where links open and the clearing of browsing data; the agents'
 permissions come with their tools (#507). Other pages disappear when their model is absent: additional accounts and
-endpoints (#493), companion (#512), ticket page reading, archive rules and
+endpoints (#493), companion (#512), ticket page reading and
 updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Font selection,
 symbol additions/reordering and template import/export still need their editors.
 Project worktree overrides can be added by repository path, edited and removed. These omissions are explicit;
 there are no placeholder switches for unimplemented platform services. The quit preference
-only offers Keep Running and Stop All: the desktop quit question is not ported (#493). A stored
-Ask (including the default) is shown as Keep Running, matching the shell's lossless fallback;
-choosing either offered answer writes it normally. The Mac still offers and asks its question.
+offers the Mac's three answers, Ask first (#493). The automatic archive has its page (#494).
 
 WinUIBackend reads `UISettings` and subscribes to `ColorValuesChanged`. The pinned GTK backend
 intends to read the portal but constructs a `Location` proxy in its Settings reader. The app's
@@ -2252,7 +2274,8 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 ("the state of `main` at the time of the implementation").
 
 - **What the desktop shows:** under the session, a bar with its agent (its state, every agent it
-  had), its reasoning effort and its usage; the usage button opens a popover with the context, the
+  had), its reasoning effort, its usage, its process's state once it no longer runs, in words, and Close
+  Session or Restart (#494); the usage button opens a popover with the context, the
   cost, the runs, the tokens, the coordinator's child sessions and the account's quota. A group's
   menu in the sidebar opens its folder's usage (#673), on its row. A button over the session opens
   its notes, in a popover or, detached, in a window of their own that follows the selection; so
@@ -2281,8 +2304,7 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **Not ported:** the Git list, the activity, the reorderable sections and the coordination pane,
   which the Mac removed; "Switch To" in the bar — the switch opens from the
   sidebar and the menus (#497); the sign-in steps of a
-  quota; the session's state icon and its Close and Restart buttons, which go with the terminal
-  pane — the state is said in the agent's menu; the popover's resizing by its corner; the
+  quota; the popover's resizing by its corner; the
   notes' window opening where it was left at the last launch — it stays where it is from one session
   to the next, and keeps its size while the application runs. Ticket titles
   are read through the web view (#506): their lines are shown when there are some.
@@ -2292,7 +2314,10 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
   modified, created or deleted at its first reading, in less than two seconds
   (`SessionGitDelayTests`, on the three platforms, with the real git). Nothing watches the
   repository meanwhile, as on the Mac.
-- **The interface proof:** with `POLYVIBE_INSPECTOR_REPORT`, the window opens each part in turn and
+- **The interface proof:** with `POLYVIBE_PARITY_REPORT` (`ParityProof`, `parity-linux.sh`,
+  `parity-windows.ps1`), the window shows a stopped session's composer, the quit question, a
+  session's icon and theme and the automatic archive's page, then quits by its menu. With
+  `POLYVIBE_INSPECTOR_REPORT`, the window opens each part in turn and
   reports what is on screen (`InspectorProof`); `inspector-linux.sh` (Xvfb) and
   `inspector-windows.ps1` check each step, screenshot it, and check that the notes are on disk.
   `DesktopInspectorTests` drives the presentation against the application composed for real.

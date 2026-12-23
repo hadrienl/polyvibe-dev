@@ -88,11 +88,39 @@ public final class SessionInspector {
     guard let session else { return nil }
     return InspectorStatusBar(
       sessionID: session.id, agent: agentMenu(of: session), effort: effortMenu(of: session),
-      usage: usageButton(of: session))
+      usage: usageButton(of: session), state: state(of: session), process: process(of: session))
   }
 
-  /// The agent, its state, then every agent the session had. The Mac's "Switch To" opens a sheet
-  /// Windows and Linux do not have yet: it is not offered.
+  private func state(of session: WorkSession) -> String? {
+    guard let status = model.pane(for: session.id)?.status, status != .running else { return nil }
+    return status.label
+  }
+
+  private func process(of session: WorkSession) -> InspectorStatusBar.Process {
+    if model.canClose(session) {
+      return InspectorStatusBar.Process(
+        command: .close,
+        title: String(
+          localized: "Close Session…", bundle: .module,
+          comment: "Stops a session's agent, asking first when it is at work."), isEnabled: true)
+    }
+    return InspectorStatusBar.Process(
+      command: .restart,
+      title: String(
+        localized: "Restart", bundle: .module, comment: "Starts the terminal's process again."),
+      isEnabled: model.canRestart(session))
+  }
+
+  public func run(_ command: InspectorStatusBar.Process.Command, for id: SessionID) {
+    let model = model
+    switch command {
+    case .close: Task { await model.requestClose(id) }
+    case .restart: Task { await model.restart(id) }
+    }
+  }
+
+  /// The agent, its state, then every agent the session had. The Mac's "Switch To" is not
+  /// here: the switch opens from the sidebar and the menus (#497).
   private func agentMenu(of session: WorkSession) -> InspectorStatusBar.Menu {
     let names = model.agentLabels
     guard let agent = session.agent else {

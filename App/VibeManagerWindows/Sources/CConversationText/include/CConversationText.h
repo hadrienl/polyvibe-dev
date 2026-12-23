@@ -26,6 +26,11 @@ typedef void (*ComposerPasteEnd)(void *session, const unsigned char *png, unsign
 void polyvibe_composer_connect(void *widget, ComposerKey key, ComposerFile file,
                                ComposerPasteStart start, ComposerPasteEnd end, ComposerInsertion insertion);
 
+/// The composer's field: its outline, the words shown while it is empty, whether it is written in.
+void polyvibe_composer_state(void *widget, const char *placeholder, int editable);
+/// Whether those words are on screen now.
+int polyvibe_composer_shows_placeholder(void *widget);
+
 void polyvibe_text_backdrop(void *view, const char *color, const char *image, const char *veil);
 
 typedef void (*PolyvibeRelease)(void *context);

@@ -139,9 +139,6 @@
     let notes: NotesPane
     let bar: ModelMirror<InspectorStatusBar?>
     let notesButton: ModelMirror<NotesPane.Button>
-    /// The question asked before quitting over notes not written.
-    let quitQuestion = QuitQuestion()
-
     /// The widgets the popovers point at, given by SwiftCrossUI as it makes them.
     var usageAnchor: NativeElement?
     var notesAnchor: NativeElement?
@@ -302,31 +299,6 @@
     }
   }
 
-  /// The alert before quitting (#498): the notes that could not be written, and what to do.
-  final class QuitQuestion: SwiftCrossUI.ObservableObject, @unchecked Sendable {
-    enum Answer {
-      case cancel
-      case copy
-      case quit
-    }
-
-    @SwiftCrossUI.Published private(set) var unsaved: NotesPane.UnsavedNotes?
-    private var continuation: CheckedContinuation<Answer, Never>?
-
-    @MainActor func ask(_ unsaved: NotesPane.UnsavedNotes) async -> Answer {
-      await withCheckedContinuation {
-        continuation = $0
-        self.unsaved = unsaved
-      }
-    }
-
-    @MainActor func answer(_ answer: Answer) {
-      unsaved = nil
-      continuation?.resume(returning: answer)
-      continuation = nil
-    }
-  }
-
   /// The bar under the session: its agent, its effort, its usage — the Mac's status bar.
   struct InspectorBar: View {
     @State var bar: ModelMirror<InspectorStatusBar?>
@@ -344,6 +316,9 @@
           if let effort = shown.effort {
             menu(effort, of: shown)
           }
+          if let state = shown.state {
+            Text(state).font(.caption).foregroundColor(.gray)
+          }
           Spacer()
           if let usage = shown.usage {
             Button(usage.title) { screen.toggleUsage() }
@@ -353,6 +328,10 @@
               }
               .help(usage.help)
           }
+          Button(shown.process.title) {
+            screen.inspector.run(shown.process.command, for: shown.sessionID)
+          }
+          .disabled(!shown.process.isEnabled)
         }
         .padding(8)
       }
@@ -395,30 +374,6 @@
           NativeAccessibility.setLabel(shown.spoken, of: button)
         }
         .disabled(!shown.isEnabled)
-    }
-  }
-
-  /// The question before quitting, over whatever the window shows.
-  struct QuitQuestionView: View {
-    @State var question: QuitQuestion
-
-    init(question: QuitQuestion) {
-      _question = State(wrappedValue: question)
-    }
-
-    var body: some View {
-      let unsaved = question.unsaved
-      // SwiftCrossUI's alert has a title and no message: both, one after the other.
-      Text("").frame(width: 0, height: 0)
-        .alert(
-          unsaved.map { $0.title + "\n\n" + $0.message } ?? "",
-          // Closed by its buttons, each of which answers.
-          isPresented: Binding(get: { unsaved != nil }, set: { _ in })
-        ) {
-          Button(unsaved?.copyTitle ?? "") { question.answer(.copy) }
-          Button(unsaved?.quitTitle ?? "") { question.answer(.quit) }
-          Button(unsaved?.cancelTitle ?? "") { question.answer(.cancel) }
-        }
     }
   }
 #endif

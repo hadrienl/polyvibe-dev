@@ -64,6 +64,26 @@
         let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
         MainActor.assumeIsolated { target.driver?.menuChosen(Int(identifier)) }
       }
+      callbacks.can_drag = { context, token in
+        guard let context, let token else { return 0 }
+        let name = String(cString: token)
+        let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
+        return MainActor.assumeIsolated { target.driver?.canDrag(name) == true ? 1 : 0 }
+      }
+      callbacks.can_drop = { context, token, over, after in
+        guard let context, let token, let over else { return 0 }
+        let (name, row) = (String(cString: token), String(cString: over))
+        let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
+        return MainActor.assumeIsolated {
+          target.driver?.canDrop(name, on: row, after: after != 0) == true ? 1 : 0
+        }
+      }
+      callbacks.dropped = { context, token, over, after in
+        guard let context, let token, let over else { return }
+        let (name, row) = (String(cString: token), String(cString: over))
+        let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
+        MainActor.assumeIsolated { target.driver?.dropped(name, on: row, after: after != 0) }
+      }
       handle = polyvibe_sidebar_new(name, callbacks)
       widget = Gtk.Widget(
         polyvibe_sidebar_widget(handle).assumingMemoryBound(to: GtkWidget.self))

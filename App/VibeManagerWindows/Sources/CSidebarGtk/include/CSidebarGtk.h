@@ -60,6 +60,11 @@ typedef struct PolyvibeSidebarCallbacks {
   void (*key)(void *context, int key);
   /// The entry of the menu shown last that was chosen.
   void (*menu_chosen)(void *context, int identifier);
+  /// Whether the row of `token` can be picked up, and dropped on the upper or the lower half
+  /// (`after`) of the row of `target`; then the drop itself.
+  int (*can_drag)(void *context, const char *token);
+  int (*can_drop)(void *context, const char *token, const char *target, int after);
+  void (*dropped)(void *context, const char *token, const char *target, int after);
 } PolyvibeSidebarCallbacks;
 
 /// A new list, held for the life of the process.
@@ -87,5 +92,15 @@ int polyvibe_sidebar_row_bounds(void *sidebar, const char *token, double *x, dou
 /// A menu at (x, y) in the list's coordinates; under the row of `at_row` when it is not NULL.
 void polyvibe_sidebar_show_menu(void *sidebar, const PolyvibeMenuEntry *entries, size_t count,
                                 double x, double y, const char *at_row);
+
+/// A question over a window: a title, a message, two or three answers, and a box to keep the
+/// answer when `check` is not NULL. `answered` is called once, unless `polyvibe_question_close`
+/// takes the question away first; `release` frees `context` in both cases.
+void *polyvibe_question_show(void *window, const char *title, const char *message,
+                             const char *const *answers, size_t count, int default_answer,
+                             int cancel_answer, const char *check,
+                             void (*answered)(void *context, int answer, int checked),
+                             void *context, void (*release)(void *context));
+void polyvibe_question_close(void *question);
 
 #endif

@@ -1,0 +1,44 @@
+#if os(Linux) || os(Windows)
+  import VibeDesktopComposition
+
+  #if os(Windows)
+    typealias NativeQuestionDialog = WinUIQuestionDialog
+  #else
+    typealias NativeQuestionDialog = GtkQuestionDialog
+  #endif
+
+  /// The window's questions (#493, #494), each in a native dialog over it, one at a time: WinUI
+  /// shows no two, and SwiftCrossUI's alerts have neither a message nor "Don't ask again".
+  @MainActor
+  final class QuestionDialogs {
+    private let questions: WindowQuestions
+    private unowned let window: NativeWindow
+    private var watch: InspectorWatch<WindowQuestion?>?
+    private var shown: (question: WindowQuestion, dialog: NativeQuestionDialog)?
+
+    init(questions: WindowQuestions, window: NativeWindow) {
+      self.questions = questions
+      self.window = window
+      watch = InspectorWatch({ questions.current }) { [weak self] in self?.show($0) }
+    }
+
+    /// Whether one is on screen, for the interface proof.
+    var isOpen: Bool { shown?.dialog.isOpen ?? false }
+    func cancelForProof() { shown?.dialog.cancel() }
+
+    private func show(_ question: WindowQuestion?) {
+      // The same question, its words read again: the dialog the user is reading stays.
+      guard question?.id != shown?.question.id else { return }
+      shown?.dialog.close()
+      shown = nil
+      guard let question else { return }
+      let dialog = NativeQuestionDialog(question) { [weak self] answer, dontAskAgain in
+        guard let self, self.shown?.question.id == question.id else { return }
+        self.shown = nil
+        self.questions.answer(answer, to: question, dontAskAgain: dontAskAgain)
+      }
+      shown = (question, dialog)
+      dialog.open(over: window)
+    }
+  }
+#endif

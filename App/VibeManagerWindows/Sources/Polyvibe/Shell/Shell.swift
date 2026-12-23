@@ -16,9 +16,12 @@
 
     let composer: ComposerSnapshot?
 
-    init(_ session: WorkSession, icons: FileSessionIconStore, composer: ComposerSnapshot?) {
+    init(
+      _ session: WorkSession, appearance: SessionAppearance, icons: FileSessionIconStore,
+      composer: ComposerSnapshot?
+    ) {
       self.composer = composer
-      icon = session.appearance.iconID.map { icons.fileURL(for: $0) }
+      icon = appearance.iconID.map { icons.fileURL(for: $0) }
       id = session.id
       name = session.name
       // The last part of its first folder's path, whichever system wrote it.
@@ -53,6 +56,15 @@
     let conversation: ConversationScreen
     /// The bar under the session, its usage and its notes (#498).
     let inspector: InspectorScreen
+    /// What the window asks over everything else (#493, #494), and the dialogs that ask it.
+    let questions: WindowQuestions
+    private(set) var dialogs: QuestionDialogs?
+    /// What is edited over the session: a restart's summary, its icon, its theme (#494).
+    let stages: ModelMirror<[SettingsFormSection]>
+    private let sessionStages: SessionStages
+    private var selection: InspectorWatch<SessionID?>?
+    /// Opens the settings' window, given by the main one.
+    var openSettings: (@MainActor () -> Void)?
     /// The new session, Open Quickly, the requests and the switch of agent (#497).
     let creation: CreationShell
     /// The drawer of side terminals, and the agent's terminal (#504).
@@ -89,15 +101,23 @@
       themePair = ModelMirror {
         let session = model.sessions.first { $0.id == model.selectedSessionID }
         return DesktopConversationThemes(
-          workspace: model.conversations, session: session?.conversationTheme)
+          workspace: model.conversations,
+          session: session.flatMap { model.displayedConversationTheme(of: $0) })
       }
       let sidebar = SidebarPresentation(model: model)
+      sidebar.revealFolder = { NativeHooks.reveal(path: $0) }
+      sidebar.openSettings = { Shell.shared.openSettings?() }
       self.sidebar = sidebar
+      questions = WindowQuestions(model: model, sidebar: sidebar)
+      let sessionStages = SessionStages(model: model)
+      self.sessionStages = sessionStages
+      stages = ModelMirror { sessionStages.sections }
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
       let icons = FileSessionIconStore(
         directory: environment.dataDirectory.appendingPathComponent("Icons"))
       sidebarDriver = SidebarListDriver(presentation: sidebar, icons: icons)
-      settings = ModelMirror { SettingsSnapshot(model: model) }
+      let archiveRules = environment.archiveRules
+      settings = ModelMirror { SettingsSnapshot(model: model, archiveRules: archiveRules) }
       selectedSession = ModelMirror {
         let session = model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }
@@ -107,7 +127,9 @@
           let snapshot = conversation.reader.model.flatMap { reader in
             reader.sessionID == selected.id ? ComposerSnapshot(reader, app: model) : nil
           }
-          return ShellSessionRow(selected, icons: icons, composer: snapshot)
+          return ShellSessionRow(
+            selected, appearance: model.displayedAppearance(of: selected), icons: icons,
+            composer: snapshot)
         }
       }
       inspector = InspectorScreen(model: model)
@@ -121,9 +143,9 @@
         menus: DesktopMenus(
           model: model,
           surfaces: CreationShell.surfaces.union([
-            .sessionList, .notes, .sideTerminals, .agentTerminal, .webView,
+            .sessionList, .notes, .sideTerminals, .agentTerminal, .webView, .sessionCommands,
           ]),
-          openURL: hooks.openURL))
+          openURL: hooks.openURL, quit: { Shell.shared.quit() }))
       WebEngine.connect(menus: menus, model: model)
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
@@ -175,6 +197,7 @@
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
         }
+        ParityProof.run(on: self)
       }
     }
 
@@ -195,6 +218,14 @@
       WindowPlacement.interceptClose(of: window) { [weak self] frame in self?.quit(keeping: frame) }
       WindowActivation.presentOnActivation(of: window) { [report] in report?.activated() }
       inspector.start(in: window)
+      dialogs = QuestionDialogs(questions: questions, window: window)
+      let model = environment.appModel
+      selection = InspectorWatch({
+        // A draft in the session's place leaves it, as another session does.
+        model.isPresentingNewSession ? nil : model.selectedSessionID
+      }) { [sessionStages] in
+        sessionStages.keepChoices(selecting: $0)
+      }
       creation.start(in: window)
       terminals.start()
       proof?.run(on: conversation)
@@ -212,10 +243,17 @@
       guard !isClosing else { return }
       isClosing = true
       Task {
+        // Agents left at work first, as on the Mac: nothing is stopped before the answer.
+        guard let keepingAgentsRunning = await questions.leavesAgentsRunning(in: environment)
+        else {
+          isClosing = false
+          return
+        }
+        sessionStages.keepChoices()
         // Notes that cannot be written are lost with the process: asked first, as on the Mac (#498).
         inspector.commitNotes()
         if let unsaved = await inspector.notes.flushBeforeQuitting() {
-          switch await inspector.quitQuestion.ask(unsaved) {
+          switch await questions.ask(about: unsaved) {
           case .cancel:
             isClosing = false
             return
@@ -230,15 +268,19 @@
           case .quit: break
           }
         }
-        shutDown(keeping: frame)
+        shutDown(keeping: frame, keepingAgentsRunning: keepingAgentsRunning)
       }
     }
 
-    private func shutDown(keeping frame: WindowFrame?) {
+    /// The File menu's Quit, Ctrl+Shift+Q: the window's close, with its place.
+    func quit() {
+      quit(keeping: window.flatMap { WindowPlacement.current(of: $0) })
+    }
+
+    private func shutDown(keeping frame: WindowFrame?, keepingAgentsRunning: Bool) {
       if let frame { frames.write(frame) }
       report?.closed(savedFrame: frame)
       let environment = environment
-      let keepingAgentsRunning = Self.keepsAgentsRunning(in: environment)
       Task {
         try? await Task.sleep(for: Self.shutdownDeadline)
         environment.diagnostics.record(.lifecycle, .error, "app.quitDeadlineReached")
@@ -254,19 +296,6 @@
 
     /// The Mac's `shutdownDeadline`: three seconds of grace per terminal, and the writes around it.
     private static let shutdownDeadline: Duration = .seconds(6)
-
-    /// Whether the agents go on once the window is closed, as the Mac decides it: no agent in the
-    /// host, nothing to keep; otherwise the quit preference. The Mac's question, for "Ask", is not
-    /// asked here yet: the agents are left running, its first answer, which loses nothing — the
-    /// next launch finds them as they were.
-    private static func keepsAgentsRunning(in environment: DesktopEnvironment) -> Bool {
-      guard environment.hostedRunningCount > 0 else { return false }
-      switch environment.appModel.quitBehavior {
-      case .keepRunning, .ask: return true
-      case .stopAll: return false
-      }
-    }
-
   }
 
   #if os(Windows)

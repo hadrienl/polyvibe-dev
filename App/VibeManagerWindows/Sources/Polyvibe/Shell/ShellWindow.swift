@@ -26,7 +26,6 @@
           ShellMenuBar(menus: shell.menus)
         #endif
         HStack {
-          QuitQuestionView(question: shell.inspector.quitQuestion)
           CreationButtons(model: shell.environment.appModel)
           Spacer()
           Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
@@ -37,11 +36,14 @@
             RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
           }
         } detail: {
-          CreationStage(shell.creation) {
-            ShellDetail(
-              session: shell.selectedSession, conversation: shell.conversation,
-              themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
-              web: shell.web)
+          VStack(spacing: 0) {
+            SessionStageView(sections: shell.stages)
+            CreationStage(shell.creation) {
+              ShellDetail(
+                session: shell.selectedSession, conversation: shell.conversation,
+                themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
+                web: shell.web)
+            }
           }
         }
       }
@@ -49,7 +51,9 @@
       .inspectWindow { shell.attach(window: $0) }
       .onAppear {
         let openWindow = openWindow
-        shell.creation.screen.openSettings = { openWindow(id: "settings") }
+        let openSettings: @MainActor () -> Void = { openWindow(id: "settings") }
+        shell.openSettings = openSettings
+        shell.creation.screen.openSettings = openSettings
         shell.start()
       }
     }
