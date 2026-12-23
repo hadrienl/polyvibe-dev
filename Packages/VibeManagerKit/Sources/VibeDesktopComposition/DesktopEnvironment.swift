@@ -18,7 +18,7 @@ import VibeTerminalReading
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
 /// from the application's own executable (ADR 0017, #502). What is not composed yet — the
 /// extra accounts and the endpoints, the archive rules, the onboarding's preferences, the import of
-/// the agents' conversations, avatars, the companion, and more — is listed in ADR 0047,
+/// the agents' conversations, the companion, and more — is listed in ADR 0047,
 /// "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
@@ -363,6 +363,10 @@ public final class DesktopEnvironment {
     appModel.applicationName = "Polyvibe"
     appModel.floatingPanel = FloatingRequestPanelModel(
       preferences: UserDefaultsFloatingPanelPreferences(suiteName: data.defaultsSuite))
+    // The avatar that presents them (#510), and the library it is chosen from.
+    let avatars = Self.avatars(in: dataFolder, agents: registry, diagnostics: diagnostics)
+    appModel.avatarLibrary = avatars
+    Task { await avatars.load() }
     // Without a web view, a link of an agent's terminal opens in the browser.
     if launcher.openLink == nil {
       launcher.openLink = { _, url, _ in

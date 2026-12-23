@@ -46,6 +46,8 @@
     let sidebarDriver: SidebarListDriver
     private var sidebarList: NativeSidebarList?
     let settings: ModelMirror<SettingsSnapshot>
+    /// The page of the avatars, in the settings (#510).
+    let avatars: AvatarsScreen?
     /// The session selected, as the detail shows it.
     let themePair: ModelMirror<DesktopConversationThemes>
     let selectedSession: ModelMirror<ShellSessionRow?>
@@ -98,6 +100,7 @@
         directory: environment.dataDirectory.appendingPathComponent("Icons"))
       sidebarDriver = SidebarListDriver(presentation: sidebar, icons: icons)
       settings = ModelMirror { SettingsSnapshot(model: model) }
+      avatars = model.desktopAvatars.map { AvatarsScreen(library: $0) }
       selectedSession = ModelMirror {
         let session = model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }
@@ -170,6 +173,7 @@
           }) { report.selected($0.first, status: $0.last) }
         }
         creation.runProof(environment)
+        if let avatars { AvatarsProof.run(on: avatars, model: environment.appModel) }
         TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
         SpeechProof.run(on: environment.appModel)
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in

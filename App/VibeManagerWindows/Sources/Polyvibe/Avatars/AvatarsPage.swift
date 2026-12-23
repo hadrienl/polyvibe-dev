@@ -1,0 +1,247 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import SwiftCrossUI
+  import VibeApplication
+  import VibeDesktopComposition
+  import VibePresentation
+
+  /// Settings › Notifications › Avatars on Windows and Linux (#510): the avatars and what makes one
+  /// on the left, the one selected on the right, as on the Mac (#154).
+  struct AvatarsPage: SwiftCrossUI.View {
+    typealias Form = AvatarPageForm<DesktopAvatarImage>
+
+    private let screen: AvatarsScreen
+    @SwiftCrossUI.State private var form: ModelMirror<Form>
+    @SwiftCrossUI.State private var asking = false
+    @Environment(\.chooseFile) private var chooseFile
+
+    init(screen: AvatarsScreen) {
+      self.screen = screen
+      _form = SwiftCrossUI.State(wrappedValue: screen.form)
+    }
+
+    var body: some SwiftCrossUI.View {
+      HStack(alignment: .top, spacing: 24) {
+        VStack(alignment: .leading, spacing: 12) {
+          Text(form.value.summary).font(.caption).foregroundColor(.gray)
+          ForEach(form.value.rows) { row in AvatarRowView(row: row, perform: perform) }
+          if form.value.isImporting { Text(AvatarPageWording.readingArchive) }
+          Divider()
+          AvatarCreationView(
+            screen: screen, creation: form.value.creation,
+            revision: form.value.descriptionRevision, perform: perform)
+        }
+        .frame(width: 260)
+        if let preview = form.value.preview {
+          AvatarPreviewView(
+            screen: screen, preview: preview, renaming: form.value.renaming, perform: perform)
+        }
+      }
+      .onAppear { screen.appear() }
+      .onDisappear { screen.disappear() }
+      .onChange(of: form.value.question?.id) { asking = form.value.question != nil }
+      .alert(
+        [form.value.question?.title, form.value.question?.message].compactMap { $0 }
+          .joined(separator: "\n\n"),
+        isPresented: $asking
+      ) {
+        Button(AvatarPageWording.cancel) { screen.page.answer(false) }
+        Button(form.value.question?.confirm ?? "") { screen.page.answer(true) }
+      }
+    }
+
+    private func perform(_ command: AvatarPageCommand) {
+      switch command {
+      case .importArchive:
+        Task {
+          guard let url = await chooseFile(title: AvatarPageWording.importArchive) else { return }
+          await screen.page.importArchive(at: url)
+        }
+      case .export(let id, let includingDescription):
+        screen.export(id, includingDescription: includingDescription)
+      default: screen.page.perform(command)
+      }
+    }
+  }
+
+  private struct AvatarRowView: SwiftCrossUI.View {
+    let row: AvatarsPage.Form.Row
+    let perform: @MainActor (AvatarPageCommand) -> Void
+
+    var body: some SwiftCrossUI.View {
+      HStack(spacing: 8) {
+        AvatarPicture(image: row.image, points: 44)
+        VStack(alignment: .leading, spacing: 2) {
+          Button(row.name) { perform(row.id) }.disabled(row.isSelected)
+          Text(([row.detail] + row.badges).joined(separator: " · "))
+            .font(.caption).foregroundColor(.gray)
+        }
+      }
+    }
+  }
+
+  /// The card that makes an avatar: described to an agent, or read from an archive.
+  private struct AvatarCreationView: SwiftCrossUI.View {
+    private struct Agent: Equatable, CustomStringConvertible {
+      let agent: AvatarsPage.Form.Agent
+      var description: String { agent.title }
+    }
+
+    let screen: AvatarsScreen
+    let creation: AvatarsPage.Form.Creation
+    let revision: Int
+    let perform: @MainActor (AvatarPageCommand) -> Void
+    @SwiftCrossUI.State private var text = ""
+
+    var body: some SwiftCrossUI.View {
+      VStack(alignment: .leading, spacing: 8) {
+        Button(AvatarPageWording.create) { perform(.toggleCreation) }
+          .disabled(!creation.isEnabled)
+        Text(creation.detail).font(.caption).foregroundColor(.gray)
+        if creation.isOpen {
+          Text(AvatarPageWording.description)
+          TextEditor(text: $text).frame(minHeight: 90)
+          Text(AvatarPageWording.descriptionHelp).font(.caption).foregroundColor(.gray)
+          if !creation.agents.isEmpty {
+            Text(AvatarPageWording.drawnBy)
+            Picker(of: creation.agents.map(Agent.init), selection: agent).pickerStyle(.menu)
+            Text(AvatarPageWording.quota).font(.caption).foregroundColor(.gray)
+          }
+          Button(AvatarPageWording.generate) { perform(.generate) }
+            .disabled(!creation.canGenerate)
+        }
+        Button(AvatarPageWording.importArchive) { perform(.importArchive) }
+          .disabled(!creation.isEnabled)
+      }
+      .onChange(of: text) { screen.page.describe(text) }
+      .onChange(of: revision, initial: true) { text = screen.page.library.description }
+    }
+
+    private var agent: SwiftCrossUI.Binding<Agent?> {
+      SwiftCrossUI.Binding(
+        get: { creation.agents.first { $0.id == creation.selectedAgent }.map(Agent.init) },
+        set: { choice in
+          if let agent = choice?.agent, agent.isEnabled { screen.page.selectAgent(agent.id) }
+        })
+    }
+  }
+
+  /// The avatar selected, in its role, what can be done to it, and its expressions.
+  private struct AvatarPreviewView: SwiftCrossUI.View {
+    let screen: AvatarsScreen
+    let preview: AvatarsPage.Form.Preview
+    let renaming: AvatarID?
+    let perform: @MainActor (AvatarPageCommand) -> Void
+
+    var body: some SwiftCrossUI.View {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
+          if preview.isAnimated { AvatarFaceView(face: screen.face) }
+          VStack(alignment: .leading, spacing: 4) {
+            Text(preview.name).font(.headline)
+            Text(([preview.detail] + preview.badges).joined(separator: " · "))
+              .font(.caption).foregroundColor(.gray)
+            if let description = preview.description { Text(description) }
+          }
+        }
+        ForEach(Array(preview.notes.enumerated()), id: \.offset) { _, note in
+          if note.isWarning {
+            Text(note.text).foregroundColor(.orange)
+          } else {
+            Text(note.text).foregroundColor(.gray)
+          }
+        }
+        if let progress = preview.progress { Text(progress) }
+        if let renaming { AvatarRenameView(page: screen.page, id: renaming) }
+        ForEach(Array(preview.buttons.enumerated()), id: \.offset) { _, line in
+          HStack(spacing: 8) {
+            ForEach(line) { button in
+              Button(button.title) { perform(button.id) }.disabled(!button.isEnabled)
+            }
+          }
+        }
+        if let uses = preview.usesKeptDraft {
+          Toggle(
+            AvatarPageWording.useKept,
+            isOn: SwiftCrossUI.Binding(
+              get: { uses }, set: { screen.page.setUsesKeptDraft($0) })
+          ).toggleStyle(.checkbox)
+        }
+        if !preview.tiles.isEmpty { expressions }
+      }
+    }
+
+    private static let columns = 5
+
+    private var expressions: some SwiftCrossUI.View {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(AvatarPageWording.expressions).font(.headline)
+        if let detail = preview.expressionsDetail {
+          Text(detail).font(.caption).foregroundColor(.gray)
+        }
+        ForEach(
+          Array(stride(from: 0, to: preview.tiles.count, by: Self.columns)), id: \.self
+        ) { start in
+          HStack(alignment: .top, spacing: 8) {
+            ForEach(Array(preview.tiles[start...].prefix(Self.columns))) { tile in
+              AvatarTileView(tile: tile, perform: perform)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// The preview's picture, on its own: it changes several times a second, and the page does not.
+  private struct AvatarFaceView: SwiftCrossUI.View {
+    @SwiftCrossUI.State private var face: ModelMirror<AvatarsScreen.Face>
+
+    init(face: ModelMirror<AvatarsScreen.Face>) {
+      _face = SwiftCrossUI.State(wrappedValue: face)
+    }
+
+    var body: some SwiftCrossUI.View {
+      AvatarPicture(
+        image: face.value.image, points: 120, label: AvatarPageWording.animatedPreview)
+    }
+  }
+
+  private struct AvatarTileView: SwiftCrossUI.View {
+    let tile: AvatarsPage.Form.Tile
+    let perform: @MainActor (AvatarPageCommand) -> Void
+
+    var body: some SwiftCrossUI.View {
+      VStack(spacing: 2) {
+        AvatarPicture(image: tile.image, points: 56, label: tile.name)
+        Text(tile.name).font(.caption).foregroundColor(tile.isMissing ? .orange : .gray)
+        if let button = tile.button {
+          let help = button.help ?? button.title
+          Button(button.title) { perform(button.id) }
+            .disabled(!button.isEnabled)
+            .inspect(.afterUpdate) { NativeAccessibility.setLabel(help, of: $0) }
+        }
+      }
+      .frame(width: 76)
+    }
+  }
+
+  private struct AvatarRenameView: SwiftCrossUI.View {
+    let page: AvatarPagePresentation<DesktopAvatarImage>
+    let id: AvatarID
+    @SwiftCrossUI.State private var name = ""
+
+    var body: some SwiftCrossUI.View {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
+          TextField(AvatarPageWording.name, text: $name)
+          Button(AvatarPageWording.rename) { page.rename(to: name) }.disabled(name.isEmpty)
+          Button(AvatarPageWording.cancel) { page.rename(to: nil) }
+        }
+        Text(AvatarPageWording.nameLimit).font(.caption).foregroundColor(.gray)
+      }
+      .onChange(of: id, initial: true) {
+        name = page.library.entry(id).map(AvatarPresentation.name(of:)) ?? ""
+      }
+    }
+  }
+#endif

@@ -14,9 +14,11 @@
     init(model: AppModel) {
       groups = model.settingsGroups(hasPermissions: false, scope: .desktop)
       let pages = groups.flatMap(\.pages)
-      page = pages.contains(model.settingsPage) ? model.settingsPage : .general
+      page = model.shownSettingsPage(in: groups, scope: .desktop)
       sections = SettingsForm.sections(of: page, model: model)
-      names = Dictionary(uniqueKeysWithValues: pages.map { ($0, model.settingsTitle(for: $0)) })
+      // Those of the sidebar, and the one reached from one of them.
+      names = Dictionary(
+        (pages + [page]).map { ($0, model.settingsTitle(for: $0)) }, uniquingKeysWith: { $1 })
     }
   }
 
@@ -44,7 +46,7 @@
                     Button(snapshot.value.names[page] ?? "") {
                       shell.environment.appModel.settingsPage = page
                     }
-                    .disabled(snapshot.value.page == page)
+                    .disabled((snapshot.value.page.parent ?? snapshot.value.page) == page)
                   }
                 }
               }
@@ -56,7 +58,15 @@
         } detail: {
           ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+              if let parent = snapshot.value.page.parent {
+                Button("‹ " + AvatarPageWording.back) {
+                  shell.environment.appModel.settingsPage = parent
+                }
+              }
               Text(snapshot.value.names[snapshot.value.page] ?? "").font(.title)
+              if snapshot.value.page == .avatars, let avatars = shell.avatars {
+                AvatarsPage(screen: avatars)
+              }
               if snapshot.value.page == .conversation {
                 DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
               }
@@ -70,7 +80,10 @@
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
-      .inspectWindow { NativeHooks.decorate(window: $0) }
+      .inspectWindow {
+        NativeHooks.decorate(window: $0)
+        shell.avatars?.window = $0
+      }
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
     }

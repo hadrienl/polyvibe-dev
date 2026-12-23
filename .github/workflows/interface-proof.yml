@@ -140,6 +140,11 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/creation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\creation"
+      # The page of the avatars (#510): an archive imported, kept, put in use and exported again. Its
+      # checks fail the job.
+      - name: Avatars
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/avatars-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\avatars"
       # Dictation and reading aloud (#511): the model downloaded, a recording dictated in the
       # microphone's place, an answer read. Its checks fail the job.
       - name: Dictation and reading aloud
@@ -284,6 +289,11 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() }}
         run: Scripts/ci/creation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/creation"
+      # The page of the avatars (#510): an archive imported, kept, put in use and exported again. Its
+      # checks fail the job.
+      - name: Avatars
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/avatars-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/avatars"
       # Dictation (#511): the model downloaded, a recording dictated in the microphone's place. Its
       # checks fail the job.
       - name: Dictation

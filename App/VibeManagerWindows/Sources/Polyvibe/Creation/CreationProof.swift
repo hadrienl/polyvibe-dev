@@ -49,6 +49,7 @@
         let composer = conversation.composer.element
         let form = QuickOpenForm(model)
         let point = panel.answerPoint
+        let avatar = panel.avatarPoint
         write(
           [
             "stage": name(of: screen.stage.value),
@@ -78,6 +79,9 @@
             },
             "active": panel.isApplicationActive,
             "panel": panel.isOnScreen,
+            "panelAvatar": avatar.map { [$0.x, $0.y] } ?? [],
+            "panelFolded": model.floatingPanel?.isCollapsed ?? false,
+            "avatarExpressions": panel.expressionsShown.map(\.rawValue).sorted(),
             "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
           ], to: path)
         return true
