@@ -1,0 +1,51 @@
+name: Accessibility trial (#500, temporary)
+
+on:
+  push:
+    branches: [feat/500-accessibility]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: a11y-trial
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: gh run download 51223537390 --name Polyvibe-windows-x64 --dir "$env:RUNNER_TEMP\app"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - shell: powershell
+        run: Scripts/ci/a11y-windows.ps1 -Executable "$env:RUNNER_TEMP\app\Polyvibe.exe" -Output "$env:RUNNER_TEMP\a11y" -ReportOnly
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: a11y-windows
+          path: ${{ runner.temp }}/a11y
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 xvfb imagemagick dbus at-spi2-core \
+            python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme fonts-dejavu-core \
+            libsecret-1-0 xdotool metacity x11-utils
+      - run: |
+          gh run download 51223537390 --name Polyvibe-linux-x86_64 --dir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP/app/Polyvibe-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/app"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: Scripts/ci/a11y-linux.sh "$RUNNER_TEMP/app/Polyvibe-linux-x86_64/Polyvibe" "$RUNNER_TEMP/a11y" --report-only
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: a11y-linux
+          path: ${{ runner.temp }}/a11y

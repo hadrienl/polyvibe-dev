@@ -1,0 +1,79 @@
+"""Judges the accessible trees a11y-linux.py and a11y-windows.ps1 took of Polyvibe's screens (#500):
+what a screen reader would be given, and what the keyboard reaches.
+
+Every control in sight must have a name with a letter or a digit in it, and not one that starts or
+ends with a mark drawn for the eye; Tab must go through more than one control and come back to the
+first, reaching every kind of control the screen shows.
+
+Usage: a11y-check.py <folder of *.json> [--report-only]
+"""
+
+import json
+import pathlib
+import sys
+
+# Both systems' names for what the user acts on: AT-SPI's roles, UI Automation's control types.
+CONTROLS = {
+    "button", "push button", "toggle button", "check box", "combo box", "entry", "text",
+    "password text", "link", "list item", "menu item", "check menu item", "radio button",
+    "slider", "spin button", "page tab", "terminal", "document text", "text box", "switch",
+    "Button", "SplitButton", "CheckBox", "ComboBox", "Edit", "Hyperlink", "ListItem", "MenuItem",
+    "RadioButton", "Slider", "Spinner", "TabItem", "Document",
+}
+MARKS = set("▾▸▴✓✕×•●○☑☐⋯›‹■−+🎙🔊🔇🔒")
+
+
+def problems(screen):
+    for element in screen["elements"]:
+        if element["role"] not in CONTROLS or not element.get("showing", True):
+            continue
+        name = (element.get("name") or "").strip()
+        where = f"{element['role']} {name!r} {element.get('path', '')}"
+        if not any(character.isalnum() for character in name):
+            yield f"no name: {where}"
+        elif name[0] in MARKS or name[-1] in MARKS:
+            yield f"a mark in the name: {where}"
+    stops = screen.get("tabs")
+    if stops is None:
+        return
+    if not screen.get("cycled"):
+        yield f"Tab does not come back after {len(stops)} stops"
+    reached = {stop["id"] for stop in stops}
+    for element in screen["elements"]:
+        if (
+            element["role"] in CONTROLS
+            and element.get("showing", True)
+            and element.get("enabled")
+            and element.get("focusable")
+            and element["role"] not in ("list item", "ListItem", "MenuItem", "menu item")
+            and element["id"] not in reached
+        ):
+            yield f"Tab never reaches: {element['role']} {element.get('name')!r}"
+
+
+def main():
+    folder = pathlib.Path(sys.argv[1])
+    failed = 0
+    files = sorted(folder.glob("*.json"))
+    if not files:
+        sys.exit("no tree was taken")
+    for file in files:
+        screen = json.loads(file.read_text(encoding="utf-8-sig"))
+        found = list(dict.fromkeys(problems(screen)))
+        failed += len(found)
+        stops = screen.get("tabs")
+        print(f"== {file.stem}: {len(screen['elements'])} elements"
+              + (f", {len(stops)} stops of Tab" if stops is not None else ""))
+        if stops:
+            print("   Tab: " + " > ".join(f"{s['role']} {s['name']!r}" for s in stops))
+        for problem in found:
+            print("   PROBLEM " + problem)
+    print(f"{failed} problem(s)")
+    if failed and "--report-only" not in sys.argv:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    # The runner of Windows prints in its own code page otherwise.
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()
