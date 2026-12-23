@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VibeApplication
 import VibeDomain
+import VibeLocalizationTesting
 
 @testable import VibeDesktopComposition
 @testable import VibePresentation
@@ -274,5 +275,49 @@ struct DesktopNotificationsTests {
     await wait { form.sounds.entries.isEmpty }
     #expect(form.sounds.inUse == .systemDefault)
     await window.close()
+  }
+
+  @Test("In every language, nothing that stays on one line is wider than the settings window")
+  func widths() async throws {
+    let window = try Window()
+    window.center.allowed = false
+    let model = window.environment.appModel
+    await model.refreshNotificationPermission()
+    let sections =
+      SettingsForm.sections(of: .requests, model: model) + window.environment.alertSounds.sections
+    let languages = [
+      "en", "ar", "de", "es", "fr", "hi", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "tr", "uk",
+      "zh-Hans", "zh-Hant",
+    ]
+    for row in sections.flatMap(\.rows) {
+      var texts = row.buttons.map(\.title)
+      if case .toggle = row.control { texts.append(row.title) }
+      for language in languages {
+        for case .localized(let resource) in texts {
+          let text = Localization.string(resource, in: language)
+          #expect(
+            SettingsRow.estimatedWidth(of: text) <= 600, "\(language), \(row.id): “\(text)”")
+        }
+      }
+    }
+    await window.close()
+  }
+
+  @Test("Buttons too many for a line go to the next, in their order")
+  func buttonLines() {
+    let titles = ["Play “Two rising notes”", "Use This Sound", "Change", "Rename…", "Delete…"]
+    func row(_ titles: [String]) -> SettingsRow {
+      SettingsRow(
+        id: "row", title: .verbatim("Row"), control: .text,
+        buttons: titles.enumerated().map { index, title in
+          SettingsButton(id: "\(index)", title: .verbatim(title), perform: {})
+        })
+    }
+    let lines = row(titles).buttonLines
+    #expect(lines.count == 2)
+    #expect(lines.flatMap(\.buttons).map(\.title.string) == titles)
+    #expect(row(["OK", "Cancel"]).buttonLines.count == 1)
+    #expect(row([]).buttonLines.isEmpty)
+    #expect(row([String(repeating: "W", count: 90)]).buttonLines.count == 1)
   }
 }

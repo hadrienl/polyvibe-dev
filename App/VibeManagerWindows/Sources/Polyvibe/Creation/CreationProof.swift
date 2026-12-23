@@ -107,6 +107,8 @@
               String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
             },
             "active": panel.isApplicationActive,
+            "settings": model.settingsPage == .alertSounds
+              ? "sounds" : model.settingsPage == .requests ? "requests" : "",
             "sounds": sounds,
             "alertSound": model.alertSounds.map { $0.inUse.rawValue } ?? "",
             "soundProblem": model.alertSounds?.problem.map { String(describing: $0) } ?? "",

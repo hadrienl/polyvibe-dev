@@ -2625,7 +2625,10 @@ said, when, and what an answer does are common, and tested without a system.
   GNOME does not show it, and it would say nothing more.
 - **The sounds' page** has the Mac's: composing with an agent, importing, renaming, deleting,
   changing and its versions. Not ported: Export, and the drawn wave. Windows' own sounds are in the
-  list of Notifications, not on this page.
+  list of Notifications, not on this page. A row's buttons go on as many lines as they need
+  (`SettingsRow.buttonLines`): a page wider than its window at its narrowest very probably makes
+  SwiftCrossUI and GTK lay each other out without end (#510). No width is imposed on the window; a
+  test checks the texts of one line in the 17 languages, and the Linux proof opens both pages.
 - **Lock screen.** Windows may show a toast's text there, and has no way for an application to hide
   it alone; the content is the kind of request unless the user chooses more.
 - **Proofs.** `notifications-linux.sh` answers as KDE's service then GNOME's (`notification-server.py`)

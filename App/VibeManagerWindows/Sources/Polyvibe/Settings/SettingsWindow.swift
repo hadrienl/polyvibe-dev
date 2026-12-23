@@ -147,9 +147,9 @@
         if let detail = row.detail {
           Text(detail.string).font(.caption).foregroundColor(.gray)
         }
-        if !row.buttons.isEmpty {
+        ForEach(row.buttonLines) { line in
           HStack {
-            ForEach(row.buttons) { button in
+            ForEach(line.buttons) { button in
               Button(button.title.string) { SettingsQuestion.press(button) }
                 .disabled(!button.isEnabled)
             }

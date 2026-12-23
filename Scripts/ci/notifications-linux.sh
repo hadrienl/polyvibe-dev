@@ -9,7 +9,10 @@ set -euo pipefail
 if [[ -z "${NOTIFICATIONS_IN_SESSION:-}" ]]; then
   mkdir -p "$2"
   for desktop in KDE GNOME; do
-    NOTIFICATIONS_IN_SESSION=1 XDG_CURRENT_DESKTOP=$desktop \
+    # GNOME's run in German, whose long words make the settings' pages the widest.
+    language=en
+    [[ "$desktop" == KDE ]] || language=de
+    NOTIFICATIONS_IN_SESSION=1 XDG_CURRENT_DESKTOP=$desktop LANGUAGE=$language \
       dbus-run-session -- "$0" "$1" "$2/${desktop,,}"
   done
   exit
@@ -162,6 +165,30 @@ read -r peak pitch < <(heard custom)
 echo "Heard: peak $peak, $pitch Hz"
 [[ "$peak" -gt 1000 && "$pitch" -gt 425 && "$pitch" -lt 455 ]] || fail "the user's sound is not heard"
 echo "OK: the user's sound is heard"
+
+# The settings' pages (#508): the window keeps its size, and the application rests once it is
+# drawn. A page too wide for it would shrink it to its title bar, laid out without end.
+windows() { xdotool search --onlyvisible --pid "$app" 2>/dev/null | sort; }
+ticks() { awk '{print $14 + $15}' "/proc/$app/stat"; }
+windows >"$data/windows"
+for page in requests sounds; do
+  ask "page $page"
+  expect "the settings show $page" "r['settings'] == '$page'"
+  sleep 4
+  before=$(ticks)
+  sleep 4
+  busy=$((($(ticks) - before) * 100 / 4 / $(getconf CLK_TCK)))
+  settings=$(windows | comm -13 "$data/windows" - | tail -1)
+  [[ -n "$settings" ]] || fail "the settings window is not found"
+  eval "$(xdotool getwindowgeometry --shell "$settings" | grep -E '^(WIDTH|HEIGHT)=')"
+  import -window root "$output/notifications-settings-$page.png"
+  echo "Settings, $page: ${WIDTH}x$HEIGHT, $busy % of a processor"
+  [[ "$HEIGHT" -gt 300 && "$busy" -lt 60 ]] || fail "the page $page does not fit its window"
+done
+xdotool windowclose "$settings"
+sleep 1
+leave
+
 answer open
 expect "a click on the notification brings Polyvibe in front, on the request" \
   "r['active'] and r['cards'] == ['Background']"
