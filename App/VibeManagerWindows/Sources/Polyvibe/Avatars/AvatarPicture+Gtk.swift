@@ -18,7 +18,7 @@
         let texture = gdk_memory_texture_new(
           Int32(side), Int32(side), GDK_MEMORY_R8G8B8A8, bytes, gsize(side * 4))
       else { return nil }
-      pointer = OpaquePointer(texture)
+      pointer = texture
     }
 
     deinit { g_object_unref(UnsafeMutableRawPointer(pointer)) }

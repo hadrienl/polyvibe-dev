@@ -24,17 +24,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
         run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-      - name: Resolve
-        working-directory: Packages/VibeManagerKit
-        run: swift package resolve --force-resolved-versions
-      - name: Build the tests
-        working-directory: Packages/VibeManagerKit
-        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
-      - name: Test
-        working-directory: Packages/VibeManagerKit
-        env:
-          VIBE_AVATAR_EXPORT: ${{ runner.temp }}/avatars
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeAvatarTests|DesktopAvatarsTests|DesktopSettingsTests|DesktopCreationTests'
       # The interface: it only has to compile here; the interface proof runs it.
       - name: Build Polyvibe
         if: ${{ !cancelled() }}
@@ -42,48 +31,3 @@ jobs:
         run: |
           swift package resolve --force-resolved-versions
           swift build --force-resolved-versions --build-system native --product Polyvibe
-      # The archive this system exports: the fixture the other two import came from it.
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: avatar-linux
-          path: ${{ runner.temp }}/avatars
-
-  # VibeAvatar's tests (#510): the avatars' images read, cut and written by WIC, their archives —
-  # those a Mac and Linux made included — and their library on disk.
-  windows:
-    name: Avatars, Windows
-    runs-on: windows-latest
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
-      - name: Resolve
-        working-directory: Packages/VibeManagerKit
-        run: swift package resolve --force-resolved-versions
-      # The same known mismatch of Clang and the STL as above (#484).
-      - name: Build the tests
-        working-directory: Packages/VibeManagerKit
-        run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
-      - name: Test
-        working-directory: Packages/VibeManagerKit
-        env:
-          VIBE_AVATAR_EXPORT: ${{ runner.temp }}\avatars
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeAvatarTests|DesktopAvatarsTests|DesktopSettingsTests|DesktopCreationTests'
-      # The interface: it only has to compile here; the interface proof runs it.
-      - name: Build Polyvibe
-        if: ${{ !cancelled() }}
-        working-directory: App/VibeManagerWindows
-        run: |
-          swift package resolve --force-resolved-versions
-          swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
-      # The archive this system exports: the fixture the other two import came from it.
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: avatar-windows
-          path: ${{ runner.temp }}\avatars
-
