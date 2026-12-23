@@ -73,6 +73,7 @@ struct DesktopWebPanelTests {
       let opened = await workspace.run(
         tool: "tab_open", arguments: ["url": "https://shop.example.com/cart"], session: session)
       #expect(!opened.isError)
+      if !panel.content.showsTabs { panel.perform(.toggleTabs) }
       let row = try #require(panel.content.rows.first { $0.id.hasPrefix("tab-") })
       #expect(row.description.contains(row.title))
 
