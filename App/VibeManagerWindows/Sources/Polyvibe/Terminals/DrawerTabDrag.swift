@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import Observation
+  import VibeApplication
   import VibeDomain
   import VibePresentation
 

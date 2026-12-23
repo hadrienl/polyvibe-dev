@@ -2,6 +2,7 @@
   import Foundation
   import SwiftCrossUI
   import UWP
+  import VibeApplication
   import VibeDomain
   import VibePresentation
   import WinSDK

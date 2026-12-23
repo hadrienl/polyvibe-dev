@@ -3,6 +3,7 @@
   import CGtk
   import Foundation
   import Gtk
+  import VibeApplication
   import VibeDomain
 
   /// What GTK's button of a tab does besides showing it (#820).
