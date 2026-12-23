@@ -55,7 +55,11 @@ public enum CoordinatorInstructions {
     (`--admin`…), and report each merge to the user. Never create a coordinator inside a child.
     8. When the user asks where things stand, read your children (sessions_list, session_read) \
     and give a short report: done, in progress, blocked, and what needs them.
-    9. Keep your own context small: every event you are told costs you a turn that reads all of \
+    9. Whenever you name a session to the user in a reply, write it as a Markdown link to its \
+    address, [its name](polyvibe://session/<its id>): Polyvibe shows it as a button that opens \
+    the session. Only in your replies: in notify_user or in a text said aloud, write the name \
+    alone.
+    10. Keep your own context small: every event you are told costs you a turn that reads all of \
     it again. You coordinate, the children work: do not read source files, logs or screenshots, \
     and do not build or test, yourself — that is a child's work, a new child's if need be. Read \
     of a ticket what planning needs. Keep your reports and your messages short.

@@ -3,6 +3,7 @@ import Foundation
 import SwiftTerm
 import Testing
 import VibeApplication
+import VibeDomain
 
 @testable import VibeTerminalUI
 
@@ -125,6 +126,33 @@ struct TerminalLinkViewTests {
       let local = view.convert(point(of: cell, in: view), from: nil)
       #expect(view.cell(at: local) == cell)
     }
+  }
+
+  @Test("The address of a session written as text is a link, wrapped too; a click opens it")
+  func sessionAddress() throws {
+    let address = SessionLink.address(of: SessionID())
+    #expect(TerminalPaneModel.opensOnClick(address))
+    let (view, window) = makeTerminal(text: "\u{1B}[?1000hé see \(address) here\r\n")
+    defer { window.close() }
+    #expect(view.link(atScreen: Position(col: 10, row: 0)) == address)
+    #expect(view.link(atScreen: Position(col: 3, row: 0)) == nil)
+    let cols = view.getTerminal().cols
+    view.feed(text: String(repeating: "x", count: cols - 11) + " " + address)
+    #expect(view.link(atScreen: Position(col: cols - 2, row: 1)) == address)
+    #expect(view.link(atScreen: Position(col: 2, row: 2)) == address)
+
+    // Under a program that follows the mouse, ⌘-click opens it.
+    var opened: [String] = []
+    view.openLinkFromMenu = { link, _ in opened.append(link) }
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      let event = try #require(
+        NSEvent.mouseEvent(
+          with: type, location: point(of: Position(col: 10, row: 0), in: view),
+          modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+          eventNumber: 0, clickCount: 1, pressure: 1))
+      if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+    }
+    #expect(opened == [address])
   }
 
   @Test("The menu of a link offers the external browser; elsewhere there is none")

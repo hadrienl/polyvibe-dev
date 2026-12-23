@@ -250,6 +250,7 @@ struct CoordinationToolsTests {
 
     let list = text(await call(model, "sessions_list", as: parent.id))
     #expect(list.contains(mine.id.rawValue.uuidString))
+    #expect(list.contains("\"link\""))
     #expect(!list.contains(theirs.id.rawValue.uuidString))
 
     let foreign = await call(
@@ -262,6 +263,19 @@ struct CoordinationToolsTests {
       model, "session_send",
       ["id": .string(theirs.id.rawValue.uuidString), "text": "hello"], as: parent.id)
     #expect(send.isError)
+  }
+
+  @Test("A coordinator's link to a child shows it; to a session gone, it stays put")
+  func sessionLink() async throws {
+    let mine = child("#351", of: parent, rank: 1)
+    let model = await makeModel([mine])
+    model.select(parent.id)
+    let gone = try #require(URL(string: SessionLink.address(of: SessionID())))
+    model.openLink(gone, from: parent.id, gesture: .click(alternate: false))
+    #expect(model.selectedSessionID == parent.id)
+    let link = try #require(URL(string: SessionLink.address(of: mine.id)))
+    model.openLink(link, from: parent.id, gesture: .click(alternate: false))
+    #expect(model.selectedSessionID == mine.id)
   }
 
   @Test("A child is created under its coordinator, marked, in To Do, and traced")

@@ -10,7 +10,7 @@ public struct InlineRun: Hashable, Sendable {
   public var isItalic = false
   public var isCode = false
   public var isStrikethrough = false
-  /// Web and mail links open normally; local targets are only revealed in Finder (ADR 0025).
+  /// Web and mail links open normally, a `SessionLink` shows its session; local targets are only revealed in Finder (ADR 0025).
   public var link: URL?
   /// A local launcher, rendered as an explicit command action rather than a URL.
   public var commandPath: String?
@@ -234,7 +234,8 @@ public enum MarkdownDocument {
 
   static func safeLink(_ destination: String?) -> URL? {
     guard let destination, let url = URL(string: destination),
-      let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme)
+      let scheme = url.scheme?.lowercased(),
+      ["http", "https", "mailto"].contains(scheme) || SessionLink.session(at: url) != nil
     else { return nil }
     return url
   }

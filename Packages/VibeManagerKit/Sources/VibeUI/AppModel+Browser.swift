@@ -322,6 +322,9 @@ extension AppModel {
       openInNewTab(url, from: id)
     case .browser, .system:
       openOutsideHandler(url)
+    case .session(let target):
+      // Gone, it is said: nothing would answer the click.
+      if sessions.contains(where: { $0.id == target }) { goToSession(target) } else { beep() }
     case .refused:
       beep()
     }
@@ -333,7 +336,7 @@ extension AppModel {
   public func openOutside(_ url: URL) {
     switch LinkRouting.externalRoute(for: url) {
     case .browser, .system: openOutsideHandler(url)
-    case .refused, .webView, .newTab: beep()
+    case .refused, .webView, .newTab, .session: beep()
     }
   }
 
