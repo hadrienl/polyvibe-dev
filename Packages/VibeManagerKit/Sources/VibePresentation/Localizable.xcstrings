@@ -226,7 +226,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cliquez sur ▶ sous une réponse de l’agent pour l’écouter, avec la voix du système pour cette langue : rien n’est envoyé nulle part."
+            "value" : "Cliquez sur ▶ sous une réponse de l’agent pour l’écouter, avec la voix du système pour cette langue : rien n’est envoyé nulle part."
           }
         },
         "hi" : {
@@ -627,7 +627,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La dictée fonctionne sur cet ordinateur, avec Whisper : ce que vous dites n’est jamais envoyé nulle part. Un modèle est téléchargé une fois, depuis Hugging Face, la première fois que vous dictez."
+            "value" : "La dictée fonctionne sur cet ordinateur, avec Whisper : ce que vous dites n’est jamais envoyé nulle part. Un modèle est téléchargé une fois, depuis Hugging Face, la première fois que vous dictez."
           }
         },
         "hi" : {
@@ -115423,7 +115423,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sous Wayland, le menu de la fenêtre (Alt+Espace) la garde au-dessus des autres : « Toujours au premier plan »."
+            "value" : "Sous Wayland, le menu de la fenêtre (Alt+Espace) la garde au-dessus des autres : « Toujours au premier plan »."
           }
         },
         "hi" : {
