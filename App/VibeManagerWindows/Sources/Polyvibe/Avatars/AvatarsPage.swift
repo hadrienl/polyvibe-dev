@@ -13,6 +13,10 @@
     static let rowPoints = 44
     static let facePoints = 120
     static let tilePoints = 56
+    static let tileWidth = 76
+    /// The two sides: together, what the settings window has room for at its first size.
+    static let listWidth = 236
+    static let previewWidth = 412
 
     private let screen: AvatarsScreen
     @SwiftCrossUI.State private var form: ModelMirror<Form>
@@ -23,8 +27,18 @@
       _form = SwiftCrossUI.State(wrappedValue: screen.form)
     }
 
+    /// Scrolled sideways when the window is narrower, so that the page asks for no width at all: on
+    /// GTK, content wider than the window makes SwiftCrossUI and GTK resize it in turn without end,
+    /// down to its title bar.
     var body: some SwiftCrossUI.View {
-      HStack(alignment: .top, spacing: 24) {
+      ScrollView(.horizontal) { content }
+        .onAppear { screen.appear() }
+        .onDisappear { screen.disappear() }
+        .onChange(of: form.value.question?.id) { ask() }
+    }
+
+    private var content: some SwiftCrossUI.View {
+      HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 12) {
           Text(form.value.summary).font(.caption).foregroundColor(.gray)
           ForEach(form.value.rows) { row in AvatarRowView(row: row, perform: perform) }
@@ -34,15 +48,12 @@
             screen: screen, creation: form.value.creation,
             revision: form.value.descriptionRevision, perform: perform)
         }
-        .frame(width: 260)
+        .frame(width: Self.listWidth, alignment: .leading)
         if let preview = form.value.preview {
           AvatarPreviewView(
             screen: screen, preview: preview, renaming: form.value.renaming, perform: perform)
         }
       }
-      .onAppear { screen.appear() }
-      .onDisappear { screen.disappear() }
-      .onChange(of: form.value.question?.id) { ask() }
     }
 
     /// Asked over the window as the settings ask; only the answer that confirms does anything.
@@ -155,16 +166,21 @@
               .font(.caption).foregroundColor(.gray)
             if let description = preview.description { Text(description) }
           }
+          .frame(width: Self.titleWidth, alignment: .leading)
         }
+        // Each text has its width, on which it wraps: sideways, the page has no end. The buttons
+        // have theirs, and are scrolled to where a language makes them longer.
         ForEach(Array(preview.notes.enumerated()), id: \.offset) { _, note in
-          if note.isWarning {
-            Text(note.text).foregroundColor(.orange)
-          } else {
-            Text(note.text).foregroundColor(.gray)
-          }
+          Text(note.text).foregroundColor(note.isWarning ? .orange : .gray)
+            .frame(width: AvatarsPage.previewWidth, alignment: .leading)
         }
-        if let progress = preview.progress { Text(progress) }
-        if let renaming { AvatarRenameView(page: screen.page, id: renaming) }
+        if let progress = preview.progress {
+          Text(progress).frame(width: AvatarsPage.previewWidth, alignment: .leading)
+        }
+        if let renaming {
+          AvatarRenameView(page: screen.page, id: renaming)
+            .frame(width: AvatarsPage.previewWidth, alignment: .leading)
+        }
         ForEach(Array(preview.buttons.enumerated()), id: \.offset) { _, line in
           HStack(spacing: 8) {
             ForEach(line) { button in
@@ -184,12 +200,15 @@
     }
 
     private static let columns = 5
+    /// Beside the picture.
+    private static let titleWidth = AvatarsPage.previewWidth - AvatarsPage.facePoints - 12
 
     private var expressions: some SwiftCrossUI.View {
       VStack(alignment: .leading, spacing: 8) {
         Text(AvatarPageWording.expressions).font(.headline)
         if let detail = preview.expressionsDetail {
           Text(detail).font(.caption).foregroundColor(.gray)
+            .frame(width: AvatarsPage.previewWidth, alignment: .leading)
         }
         ForEach(
           Array(stride(from: 0, to: preview.tiles.count, by: Self.columns)), id: \.self
@@ -234,7 +253,7 @@
             .inspect(.afterUpdate) { NativeAccessibility.setLabel(help, of: $0) }
         }
       }
-      .frame(width: 76)
+      .frame(width: AvatarsPage.tileWidth)
     }
   }
 
