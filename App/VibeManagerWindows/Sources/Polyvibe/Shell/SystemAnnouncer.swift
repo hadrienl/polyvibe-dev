@@ -23,13 +23,13 @@
         self.window = window
         Announcer.speak = { text, priority in
           guard let widget = SystemAnnouncer.window?.widgetPointer else { return }
-          gtk_accessible_announce(
-            OpaquePointer(widget), text,
+          let native =
             switch priority {
             case .low: GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_LOW
             case .medium: GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM
             case .high: GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_HIGH
-            })
+            }
+          gtk_accessible_announce(OpaquePointer(widget), text, native)
         }
       }
     #else

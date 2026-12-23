@@ -84,7 +84,7 @@
           g_value_init(&dark, Bool.type)
           g_value_set_boolean(&dark, value == 1 ? 1 : 0)
           g_object_set_property(
-            UnsafeMutableRawPointer(settings).assumingMemoryBound(to: GObject.self),
+            UnsafeMutableRawPointer(settings).assumingMemoryBound(to: CGtk.GObject.self),
             "gtk-application-prefer-dark-theme", &dark)
           g_value_unset(&dark)
         }
@@ -106,7 +106,7 @@
 
       private func settingsChanged() {
         let settings = gtk_settings_get_default().map {
-          UnsafeMutableRawPointer($0).assumingMemoryBound(to: GObject.self)
+          UnsafeMutableRawPointer($0).assumingMemoryBound(to: CGtk.GObject.self)
         }
         var theme: String?
         var dpi = -1

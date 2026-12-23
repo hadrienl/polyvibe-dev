@@ -5,10 +5,14 @@ Every control in sight must have a name with a letter or a digit in it, and not 
 ends with a mark drawn for the eye; Tab must go through more than one control and come back to the
 first, reaching every kind of control the screen shows.
 
+With A11Y_LANGUAGE and A11Y_CATALOGS (the folder of the compiled catalogs), a text in sight that is a
+sentence of the catalogs left in English is a problem too.
+
 Usage: a11y-check.py <folder of *.json> [--report-only]
 """
 
 import json
+import os
 import pathlib
 import sys
 
@@ -23,7 +27,30 @@ CONTROLS = {
 MARKS = set("▾▸▴✓✕×•●○☑☐⋯›‹■−+🎙🔊🔇🔒")
 
 
+def untranslated():
+    """The English sentences that read otherwise in the language of the run."""
+    language, folder = os.environ.get("A11Y_LANGUAGE"), os.environ.get("A11Y_CATALOGS")
+    if not language or not folder:
+        return set()
+    left, same = set(), set()
+    files = list(pathlib.Path(folder).glob(f"Vibe*.{language}.json"))
+    if not files:
+        sys.exit(f"no catalog in {language} in {folder}")
+    for file in files:
+        for key, text in json.loads(file.read_text(encoding="utf-8")).items():
+            if "%" not in key and isinstance(text, str):
+                (left if text != key else same).add(key)
+    return left - same
+
+
+ENGLISH = untranslated()
+
+
 def problems(screen):
+    for element in screen["elements"]:
+        for text in (element.get("name"), element.get("description")):
+            if text in ENGLISH:
+                yield f"left in English: {element['role']} {text!r}"
     for element in screen["elements"]:
         if element["role"] not in CONTROLS or not element.get("showing", True):
             continue

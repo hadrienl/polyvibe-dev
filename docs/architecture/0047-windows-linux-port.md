@@ -2505,3 +2505,27 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
   not heard. `SpeechProof` drives the real window with it, on both systems.
 - **To verify on a real machine:** a real microphone and its refusal on both systems; the sound of
   the voice; the notification; the time a dictation takes on an ordinary processor.
+
+## Accessibility and languages (#500)
+
+- **Narrator's crash (#787)** is still in the swift-winui pinned (0.2.2): `Upstream` in « UI
+  Automation without killing the window ». The application's own apartment keeps it away, and the
+  audit below reads the whole tree of the real window on each change to the interface.
+- **Names.** SwiftCrossUI has no accessibility API and puts a button's text in a panel, where UI
+  Automation does not look for a name: 14 of the 18 buttons of the main window had none. `Button`
+  and `Toggle` of `Shell/AccessibleControls.swift` shadow SwiftCrossUI's in the whole target, so
+  that a button without a name cannot be written by oversight. Menu items keep SwiftCrossUI's.
+- **Announcements.** `Announcer.speak` was the Mac's alone. Linux calls `gtk_accessible_announce`
+  (GTK 4.14). On Windows a notification needs an automation peer, and swift-winui projects no way
+  to ask an element for its own: an element of the window without a size holds one, as the
+  terminal does (#744).
+- **Contrast.** SwiftCrossUI's orange on white is at 2.3 to 1, its gray at 3.6. `DesktopPalette`
+  replaces them, in the views and in the native controls; `DesktopDisplayTests` computes each
+  pair. High contrast is read from `SPI_GETHIGHCONTRAST`, from the portal's `contrast`, and from
+  the name of GTK's theme, which is how GNOME says it.
+- **Larger text.** WinUI enlarges its text by itself, SwiftCrossUI's GTK sizes are in points of
+  the application: the root font follows `gtk-xft-dpi`.
+- **The audit** (`Scripts/ci/a11y-linux.sh`, `a11y-windows.ps1`, `a11y-check.py`) reads the real
+  window from another process, over AT-SPI and UI Automation.
+- **To verify on a real machine:** what Narrator and Orca say aloud and in what order, Accessibility
+  Insights, Windows' four contrast themes, the "Text size" setting of Windows, KDE.

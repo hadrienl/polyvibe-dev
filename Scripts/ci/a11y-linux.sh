@@ -4,6 +4,9 @@
 #
 # With A11Y_CONTRAST=1, under GNOME's high contrast theme and with its text half as large again.
 #
+# With A11Y_LANGUAGE=<language>, in that language: A11Y_CATALOGS is the folder of the compiled
+# catalogs, and a text left in English is a problem. A11Y_DISPLAY lets several run at once.
+#
 # Usage: a11y-linux.sh <Polyvibe executable> <output folder> [--report-only]
 set -euo pipefail
 if [[ -z "${A11Y_IN_SESSION:-}" ]]; then
@@ -25,9 +28,10 @@ mkdir "$A11Y_PROJECT"
 /usr/bin/python3 "$scripts/creation-sessions.py" 4 \
   <"$scripts/../../Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
   >"$data/sessions.json"
-export DISPLAY=:94 GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
+export DISPLAY=":${A11Y_DISPLAY:-94}" GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
 export VIBE_ENABLE_MOCK_AGENT=only VIBE_MOCK_BEHAVIOUR=--hold GTK_A11Y=atspi
 export POLYVIBE_CREATION_REPORT="$data/report.json"
+if [[ -n "${A11Y_LANGUAGE:-}" ]]; then export LANGUAGE="$A11Y_LANGUAGE" LC_ALL=C.UTF-8; fi
 if [[ "${A11Y_CONTRAST:-}" == 1 ]]; then
   # What GTK is told by GNOME's settings: its theme, and 144 dots per inch for text in place of 96.
   export XDG_CONFIG_HOME="$data/config"
@@ -35,17 +39,17 @@ if [[ "${A11Y_CONTRAST:-}" == 1 ]]; then
   printf '[Settings]\ngtk-theme-name=HighContrast\ngtk-xft-dpi=147456\n' \
     >"$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
 fi
-Xvfb :94 -screen 0 1500x1000x24 >"$output/xvfb.log" 2>&1 &
+Xvfb "$DISPLAY" -screen 0 1500x1000x24 >"$output/xvfb.log" 2>&1 &
 pids+=($!)
 sleep 2
-metacity --display=:94 >"$output/metacity.log" 2>&1 &
+metacity --display="$DISPLAY" >"$output/metacity.log" 2>&1 &
 pids+=($!)
 /usr/libexec/at-spi-bus-launcher --launch-immediately >"$output/at-spi.log" 2>&1 &
 pids+=($!)
 sleep 1
 # The bus Orca listens to, heard from outside: what the application announces.
-address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-  --method org.a11y.Bus.GetAddress | cut -d"'" -f2)
+address=$(dbus-send --session --print-reply=literal --dest=org.a11y.Bus /org/a11y/bus \
+  org.a11y.Bus.GetAddress | tr -d ' \n')
 dbus-monitor --address "$address" "member='Announcement'" >"$output/announcements.log" 2>&1 &
 pids+=($!)
 "$executable" >"$output/app.log" 2>&1 &

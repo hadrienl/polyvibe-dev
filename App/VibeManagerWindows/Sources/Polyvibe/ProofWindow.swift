@@ -140,13 +140,13 @@ private struct ProofDetail: View {
         Text("\(selection.messageCount) messages").font(.caption).foregroundColor(.gray)
       }
       Spacer()
-      Button(panel == .terminal ? "Fermer le terminal" : "Terminal") {
+      SwiftCrossUI.Button(panel == .terminal ? "Fermer le terminal" : "Terminal") {
         setPanel(panel == .terminal ? nil : .terminal)
       }
-      Button(panel == .browser ? "Fermer le navigateur" : "Browser") {
+      SwiftCrossUI.Button(panel == .browser ? "Fermer le navigateur" : "Browser") {
         setPanel(panel == .browser ? nil : .browser)
       }
-      Button("New session") { addSession() }
+      SwiftCrossUI.Button("New session") { addSession() }
         .proofSuggestedAction()
     }
     .padding(.horizontal, 16)
@@ -179,7 +179,7 @@ private struct ConversationView: View {
           if selection.hasEarlierMessages {
             HStack {
               Spacer()
-              Button("Messages précédents") { loadEarlier() }
+              SwiftCrossUI.Button("Messages précédents") { loadEarlier() }
               Spacer()
             }
           }
@@ -223,7 +223,7 @@ private struct Composer: View {
       TextField("Message the agent", text: draftBinding)
         .inspect(.onCreate) { ProofRun.shared.attach(textField: $0) }
         .inspect(.afterUpdate) { _ in ProofRun.shared.committed(.keystroke) }
-      Button("Send") { send() }
+      SwiftCrossUI.Button("Send") { send() }
         .proofSuggestedAction()
     }
     .padding(12)
@@ -253,7 +253,9 @@ private struct MeasuresLine: View {
     HStack(spacing: 8) {
       Text("Mesures : \(ProofRun.shared.measuresPath)").font(.caption).foregroundColor(.gray)
       Spacer()
-      Button("Afficher le fichier") { NativeHooks.reveal(path: ProofRun.shared.measuresPath) }
+      SwiftCrossUI.Button("Afficher le fichier") {
+        NativeHooks.reveal(path: ProofRun.shared.measuresPath)
+      }
     }
     .padding(.horizontal, 12)
     .padding(.bottom, 6)
@@ -271,7 +273,7 @@ private struct PanelView: View {
       HStack {
         Text(panel.title).font(.headline)
         Spacer()
-        Button("Fermer") { close() }
+        SwiftCrossUI.Button("Fermer") { close() }
       }
       #if os(Linux) || os(Windows)
         if panel == .terminal {

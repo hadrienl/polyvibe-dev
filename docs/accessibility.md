@@ -325,8 +325,32 @@ A status is never said by colour alone: each has its own symbol, and its label s
 With Increase Contrast and Reduce Transparency on, the status badges keep their shape, and the
 release checklist looks at them in both.
 
+## On Windows and Linux
+
+The Mac is the reference: the same words, taken from the same code, given to Narrator through UI
+Automation and to Orca through AT-SPI (#500).
+
+- **Names.** SwiftCrossUI has no accessibility API, and Narrator said "button" for each of its
+  buttons. The application's own `Button` and `Toggle` (`Shell/AccessibleControls.swift`) take its
+  place and name the native control; `.spoken(_:)` names a field, a menu or a picker. A title made
+  for the eye (`✕`, `▾`, a tab in front) takes the words of the Mac in `spoken:`, with its state:
+  "Refactor, selected", "Tools, collapsed".
+- **Announcements.** `Announcer` speaks through a UI Automation notification on Windows and
+  `gtk_accessible_announce` on Linux: everything the Mac announces is announced there.
+- **Contrast.** `DesktopPalette` holds the colours of secondary text, warnings and errors: 4.5 to 1
+  at least on the window's background in light and dark, 7 to 1 under high contrast.
+  High contrast is Windows' setting, or on Linux the one of the desktop's portal or GNOME's theme.
+- **Larger text.** Windows' "Text size" and GNOME's "Large Text" enlarge the whole window; the rows of
+  a fixed height grow with them.
+- **The conversation on Linux.** Its text has a caret, moved with the arrows; Return opens the link or
+  the fold under it. Tab leaves it.
+
 ## Checked by
 
+- `Scripts/ci/a11y-windows.ps1` and `Scripts/ci/a11y-linux.sh`: the real window, read from outside as a
+  screen reader does, in the usual colours and in high contrast (with larger text on Linux). Every
+  control in sight must have a name, and Tab must reach each of them and come back.
+- `DesktopDisplayTests`: the contrast of the palette's colours, in each appearance.
 - `SmokeTests` (XCUITest, `Scripts/ui-smoke.sh`): the nominal journey through keyboard shortcuts,
   on the built application.
 - `TerminalTextTests`: the terminal's accessibility element, its screen text and its last lines.

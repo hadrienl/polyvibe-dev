@@ -131,8 +131,24 @@ def ask(line):
     part.rename(REPORT.with_name(REPORT.name + ".command"))
 
 
+def translated():
+    """The screens a translation can break: the window, the draft and every page of the settings."""
+    time.sleep(1)
+    take("main", with_tabs=False)
+    key("ctrl+shift+n")
+    expect("the draft opens", lambda r: r["stage"] == "draft")
+    time.sleep(0.5)
+    take("draft", with_tabs=False)
+    for page in range(json.loads(REPORT.read_text())["settingsPages"]):
+        ask(f"settings {page}")
+        time.sleep(3 if page == 0 else 1)
+        take(f"settings-{page:02}", window=None, with_tabs=False)
+
+
 def main():
     expect("the sessions are shown", lambda r: r["sessions"] and r["active"], 90)
+    if "A11Y_LANGUAGE" in os.environ:
+        return translated()
     contrast = os.environ.get("A11Y_CONTRAST") == "1"
     expect(
         "the contrast and the text's size are the desktop's",
