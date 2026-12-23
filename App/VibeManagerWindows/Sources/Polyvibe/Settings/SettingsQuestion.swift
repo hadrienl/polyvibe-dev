@@ -2,6 +2,11 @@
   import VibeDesktopComposition
   import VibePresentation
 
+  #if os(Linux)
+    import CGtk
+    import Gtk
+  #endif
+
   /// What a button of the settings asks before it acts, in the native dialog of the window's
   /// questions (#499, #494), over the settings window.
   ///
@@ -45,9 +50,10 @@
     static func cancelForProof() { dialog?.cancel() }
 
     #if os(Linux)
-      /// The buttons of the settings whose title is drawn cut.
-      static var cutTitlesForProof: [String] {
-        window.map { NativeAccessibility.cutTitles(in: $0.widgetPointer) } ?? []
+      /// The buttons of the settings whose title is drawn cut; `nil` when no settings are shown.
+      static var cutTitlesForProof: [String]? {
+        guard let window, gtk_widget_get_mapped(window.widgetPointer) != 0 else { return nil }
+        return NativeAccessibility.cutTitles(in: window.widgetPointer)
       }
     #endif
   }

@@ -532,6 +532,7 @@
                 if let title = agent.signInTitle, let command = agent.signInCommand {
                   Button(title) { SystemActions.hooks.copy(command) }
                 }
+                Spacer()
               }
             }
           }

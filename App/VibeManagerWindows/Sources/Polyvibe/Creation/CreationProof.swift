@@ -119,7 +119,10 @@
       case "announce": Announcer.announce(argument)
       case "cut":
         #if os(Linux)
-          if let number = Int(argument) { cut = (number, SettingsQuestion.cutTitlesForProof) }
+          // No answer without a window: the script fails, instead of taking nothing for whole.
+          if let number = Int(argument), let titles = SettingsQuestion.cutTitlesForProof {
+            cut = (number, titles)
+          }
         #endif
       case "sample":
         if let count = Int(argument) {

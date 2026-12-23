@@ -135,8 +135,8 @@
         }
         if !row.buttons.isEmpty {
           HStack {
-            // One after the other, not in equal shares: SwiftCrossUI cut the shorter title of two
-            // though there was room. The last ones first: a template's own name gives way.
+            // One after the other, not in equal shares of the row's own width, where SwiftCrossUI cut
+            // the shorter title of two. The last ones first: a template's own name gives way.
             ForEach(Array(row.buttons.enumerated()), id: \.element.id) { index, button in
               Button(button.title.string, spoken: spokenTitle(of: button)) {
                 SettingsQuestion.press(button)
@@ -144,6 +144,8 @@
               .disabled(!button.isEnabled)
               .layoutPriority(Double(index))
             }
+            // The row is as wide as the page: a title of one letter, narrower than "…", stays whole.
+            Spacer()
           }
         }
       }

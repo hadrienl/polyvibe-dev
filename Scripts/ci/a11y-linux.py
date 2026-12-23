@@ -152,9 +152,16 @@ def expect(what, condition, seconds=40):
 
 
 def ask(line):
+    """Gives the application a command, once it has taken the one before: there is one file."""
+    command = REPORT.with_name(REPORT.name + ".command")
+    deadline = time.time() + 20
+    while command.exists():
+        if time.time() > deadline:
+            sys.exit(f"FAILED: a command is not read, before: {line}")
+        time.sleep(0.05)
     part = REPORT.with_name(REPORT.name + ".part")
     part.write_text(line)
-    part.rename(REPORT.with_name(REPORT.name + ".command"))
+    part.rename(command)
 
 
 def conversation():
