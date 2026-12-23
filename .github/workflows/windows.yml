@@ -218,7 +218,9 @@ jobs:
       - name: Build the tests
         working-directory: Packages/VibeManagerKit
         run: swift build --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product VibeManagerKitPackageTests
+      # 25 s at most when it goes well.
       - name: Test
+        timeout-minutes: 10
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeTerminalScreenTests|VibeTerminalReadingTests'
       - name: A hundred mebibytes of output
