@@ -2671,9 +2671,11 @@ said, when, and what an answer does are common, and tested without a system.
 - **Lock screen.** Windows may show a toast's text there, and has no way for an application to hide
   it alone; the content is the kind of request unless the user chooses more.
 - **Proofs.** `notifications-linux.sh` answers as KDE's service then GNOME's (`notification-server.py`)
-  and measures the pitch of what the sound server plays; `notifications-windows.ps1` reads the toasts
-  back from Windows' notification center and answers by the COM class, as Windows does.
-- **To verify on a real machine:** a real click on the banner, in the notification center, under
-  GNOME and under KDE; Do Not Disturb on Windows 10 and 11 and on both desktops; the sounds heard;
-  the taskbar's number at several scales, and after Explorer starts again; the lock screen: what is
+  and measures the pitch of what the sound server plays. `notifications-windows.ps1` reads the toasts
+  back from Windows' notification center, clicks a real banner, turns Do Not Disturb on by the
+  notification center's bell, and gives the other answers by the COM class, as Windows does. UI
+  Automation sees nothing of the shell's windows there: they are found by their place.
+- **To verify on a real machine:** a click in Windows' notification center, and one under a real
+  GNOME and a real KDE; Do Not Disturb on Windows 10 and on both desktops; the sounds heard; the
+  taskbar's number at several scales, and after Explorer starts again; the lock screen: what is
   shown there, and whether "Allow" can be pressed without unlocking, which the Mac refuses.
