@@ -189,8 +189,12 @@
     /// process of its own (`ProcessLaunchInventoryTests`). Only a folder that is one: the URI of a
     /// file would open it in its application (`/a/report.pdf/x` names `report.pdf`'s "folder").
     static func reveal(path: String) {
-      let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
       var isDirectory: ObjCBool = false
+      let url = URL(fileURLWithPath: path)
+      // A folder is opened itself: GIO cannot select it in its parent.
+      let folder =
+        FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+          && isDirectory.boolValue ? url : url.deletingLastPathComponent()
       guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
         isDirectory.boolValue
       else { return }

@@ -2118,6 +2118,11 @@ public final class AppModel {
       )
       guard !restart.needsConfirmation || confirmed else {
         if inBatch { return .skipped(.needsSummary) }
+        #if !os(macOS)
+          // The Mac's sheet is modal; the panel of Windows and Linux leaves the sidebar usable, and
+          // the summary being edited for another session must not be replaced under the user.
+          guard pendingRestart == nil else { return .skipped(.busy) }
+        #endif
         pendingRestart = PendingRestart(
           sessionID: id,
           sessionName: restart.session.name,

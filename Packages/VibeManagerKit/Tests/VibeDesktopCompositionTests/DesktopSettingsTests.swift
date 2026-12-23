@@ -81,13 +81,37 @@ struct DesktopSettingsTests {
     #expect(
       pages == [
         .general, .conversation, .sessionAppearance, .requests, .templates, .coordination,
-        .worktrees, .dictation, .privacy,
+        .worktrees, .dictation, .archiveRules, .privacy,
       ])
     for page in pages {
+      // The automatic archive's page has a form of its own.
+      let sections =
+        page == .archiveRules
+        ? environment.archiveRules.sections
+        : SettingsForm.sections(of: page, model: environment.appModel)
       #expect(
-        !SettingsForm.sections(of: page, model: environment.appModel).isEmpty,
+        !sections.isEmpty,
         "\(page) has nothing to show")
     }
+  }
+
+  @Test("A settings button that cannot be undone asks, and cancels when left unanswered")
+  func confirmation() throws {
+    var performed = false
+    let plain = SettingsButton(id: "plain", title: .verbatim("Plain"), perform: {})
+    #expect(WindowQuestion.confirming(plain) == nil)
+    let button = SettingsButton(
+      id: "clear", title: .verbatim("Clear…"),
+      confirmation: SettingsConfirmation(
+        title: .verbatim("Clear?"), message: .verbatim("It is lost."), confirm: .verbatim("Clear")),
+      perform: { performed = true })
+    let question = try #require(WindowQuestion.confirming(button))
+    #expect(question.title == "Clear?")
+    #expect(question.message == "It is lost.")
+    #expect(question.answers == ["Clear", SettingsForm.cancelTitle.string])
+    #expect(question.cancelAnswer == 1)
+    #expect(question.defaultAnswer == 1)
+    #expect(!performed)
   }
 
   @Test(
@@ -273,7 +297,7 @@ struct DesktopSettingsTests {
     }
   }
 
-  @Test("The quit setting only offers answers the desktop can carry out")
+  @Test("The quit setting offers the Mac's three answers, and asks first")
   func quitChoices() throws {
     let data = try Self.temporaryData()
     defer { try? FileManager.default.removeItem(at: data) }
@@ -284,9 +308,10 @@ struct DesktopSettingsTests {
     if case .choice(let selection, let options, _)? = Self.row(
       "quit-behavior", of: .general, in: environment.appModel)?.control
     {
-      #expect(selection == QuitBehavior.keepRunning.rawValue)
+      #expect(selection == QuitBehavior.ask.rawValue)
       #expect(
-        options.map(\.id) == [QuitBehavior.keepRunning.rawValue, QuitBehavior.stopAll.rawValue])
+        Set(options.map(\.id))
+          == Set([QuitBehavior.ask, .keepRunning, .stopAll].map(\.rawValue)))
     } else {
       Issue.record("No quit setting")
     }

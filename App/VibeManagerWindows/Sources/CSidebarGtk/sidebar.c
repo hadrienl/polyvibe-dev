@@ -55,6 +55,9 @@ typedef struct {
   // The list is being changed from Swift: what it says of it is not the user's.
   gboolean applying;
   gboolean by_keyboard;
+  // The line being dragged, and the row the drop is marked on.
+  char *dragged;
+  GtkWidget *marked;
 } Sidebar;
 
 static const char *TOKEN_KEY = "polyvibe-token";
@@ -126,6 +129,8 @@ static void set_text(GtkWidget *label, const char *text) {
 static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
   GtkWidget *image = child(row, "image");
   gboolean has_image = line && line->icon && g_file_test(line->icon, G_FILE_TEST_IS_REGULAR);
+  gtk_widget_remove_css_class(row, "polyvibe-drop-before");
+  gtk_widget_remove_css_class(row, "polyvibe-drop-after");
   gtk_widget_set_visible(image, has_image);
   if (has_image) gtk_image_set_from_file(GTK_IMAGE(image), line->icon);
   GtkWidget *badge = child(row, "badge");
@@ -161,6 +166,7 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
       break;
     }
     case POLYVIBE_SIDEBAR_GROUP:
+      // The project's icon, beside the mark that says whether the group is unfolded.
       gtk_label_set_text(GTK_LABEL(badge), line->expanded ? "▾" : "▸");
       gtk_widget_set_visible(badge, TRUE);
       gtk_widget_add_css_class(title, "heading");
@@ -330,13 +336,150 @@ static void on_pressed(GtkGestureClick *gesture, int presses, double x, double y
     sidebar->callbacks.menu_requested(sidebar->callbacks.context, token, x, y, 0);
     return;
   }
-  // A header or a fold is not selected: a click folds or unfolds it.
+  (void)presses;
+}
+
+/// A header or a fold is not selected: a click folds or unfolds it, once released — a press that
+/// becomes a drag never gets here.
+static void on_released(GtkGestureClick *gesture, int presses, double x, double y, gpointer data) {
+  Sidebar *sidebar = data;
+  GtkWidget *row = row_at(sidebar, x, y);
+  if (row == NULL || sidebar->dragged != NULL || presses != 1 ||
+      gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture)) != GDK_BUTTON_PRIMARY) {
+    return;
+  }
+  const char *token = g_object_get_data(G_OBJECT(row), TOKEN_KEY);
   Row *line = g_hash_table_lookup(sidebar->rows, token);
-  if (button == GDK_BUTTON_PRIMARY && presses == 1 && line != NULL &&
-      line->kind != POLYVIBE_SIDEBAR_SESSION) {
-    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+  if (line != NULL && line->kind != POLYVIBE_SIDEBAR_SESSION) {
     sidebar->callbacks.activated(sidebar->callbacks.context, token);
   }
+}
+
+// Arranging the rows by dragging one (#44). Swift says what can be picked up and where it can go.
+
+static void mark_drop(Sidebar *sidebar, GtkWidget *row, gboolean after) {
+  if (sidebar->marked != NULL) {
+    gtk_widget_remove_css_class(sidebar->marked, "polyvibe-drop-before");
+    gtk_widget_remove_css_class(sidebar->marked, "polyvibe-drop-after");
+    g_object_remove_weak_pointer(G_OBJECT(sidebar->marked), (gpointer *)&sidebar->marked);
+  }
+  sidebar->marked = row;
+  if (row == NULL) return;
+  g_object_add_weak_pointer(G_OBJECT(row), (gpointer *)&sidebar->marked);
+  gtk_widget_add_css_class(row, after ? "polyvibe-drop-after" : "polyvibe-drop-before");
+}
+
+/// A type of our own, not a string: a text field or another application would take one.
+static gpointer copy_row(gpointer row) { return g_strdup(row); }
+
+static GType row_type(void) {
+  static GType type = 0;
+  if (type == 0) type = g_boxed_type_register_static("PolyvibeSidebarRow", copy_row, g_free);
+  return type;
+}
+
+static GdkContentProvider *on_drag_prepare(GtkDragSource *source, double x, double y,
+                                           gpointer data) {
+  (void)source;
+  Sidebar *sidebar = data;
+  GtkWidget *row = row_at(sidebar, x, y);
+  if (row == NULL || sidebar->callbacks.can_drag == NULL) return NULL;
+  const char *token = g_object_get_data(G_OBJECT(row), TOKEN_KEY);
+  if (!sidebar->callbacks.can_drag(sidebar->callbacks.context, token)) return NULL;
+  g_free(sidebar->dragged);
+  sidebar->dragged = g_strdup(token);
+  return gdk_content_provider_new_typed(row_type(), token);
+}
+
+static void on_drag_begin(GtkDragSource *source, GdkDrag *drag, gpointer data) {
+  (void)drag;
+  Sidebar *sidebar = data;
+  GtkWidget *row =
+      sidebar->dragged ? g_hash_table_lookup(sidebar->bound, sidebar->dragged) : NULL;
+  if (row == NULL) return;
+  GdkPaintable *paintable = gtk_widget_paintable_new(row);
+  gtk_drag_source_set_icon(source, paintable, 0, 0);
+  g_object_unref(paintable);
+}
+
+static void end_drag(Sidebar *sidebar) {
+  mark_drop(sidebar, NULL, FALSE);
+  g_clear_pointer(&sidebar->dragged, g_free);
+}
+
+static void on_drag_end(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, gpointer data) {
+  (void)source;
+  (void)drag;
+  (void)delete_data;
+  end_drag(data);
+}
+
+/// The row a drop at (x, y) goes to, and on which of its halves; NULL where it cannot.
+static GtkWidget *drop_row(Sidebar *sidebar, double x, double y, gboolean *after) {
+  if (sidebar->dragged == NULL) return NULL;
+  GtkWidget *row = row_at(sidebar, x, y);
+  graphene_rect_t bounds;
+  if (row == NULL || !gtk_widget_compute_bounds(row, sidebar->view, &bounds)) return NULL;
+  *after = y > bounds.origin.y + bounds.size.height / 2;
+  const char *target = g_object_get_data(G_OBJECT(row), TOKEN_KEY);
+  return sidebar->callbacks.can_drop(sidebar->callbacks.context, sidebar->dragged, target, *after)
+             ? row
+             : NULL;
+}
+
+static GdkDragAction on_drop_motion(GtkDropTarget *target, double x, double y, gpointer data) {
+  (void)target;
+  Sidebar *sidebar = data;
+  gboolean after = FALSE;
+  GtkWidget *row = drop_row(sidebar, x, y, &after);
+  mark_drop(sidebar, row, after);
+  return row != NULL ? GDK_ACTION_MOVE : 0;
+}
+
+static void on_drop_leave(GtkDropTarget *target, gpointer data) {
+  (void)target;
+  mark_drop(data, NULL, FALSE);
+}
+
+static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, double y,
+                        gpointer data) {
+  (void)target;
+  (void)value;
+  Sidebar *sidebar = data;
+  gboolean after = FALSE;
+  GtkWidget *row = drop_row(sidebar, x, y, &after);
+  if (row == NULL) return FALSE;
+  // Copied: the move binds the rows again.
+  char *dragged = g_strdup(sidebar->dragged);
+  char *over = g_strdup(g_object_get_data(G_OBJECT(row), TOKEN_KEY));
+  end_drag(sidebar);
+  sidebar->callbacks.dropped(sidebar->callbacks.context, dragged, over, after);
+  g_free(dragged);
+  g_free(over);
+  return TRUE;
+}
+
+static void add_dragging(Sidebar *sidebar) {
+  GtkCssProvider *provider = gtk_css_provider_new();
+  gtk_css_provider_load_from_string(
+      provider,
+      ".polyvibe-drop-before { box-shadow: 0 -2px 0 0 currentColor; }"
+      ".polyvibe-drop-after { box-shadow: 0 2px 0 0 currentColor; }");
+  gtk_style_context_add_provider_for_display(gdk_display_get_default(),
+                                             GTK_STYLE_PROVIDER(provider),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_unref(provider);
+  GtkDragSource *source = gtk_drag_source_new();
+  gtk_drag_source_set_actions(source, GDK_ACTION_MOVE);
+  g_signal_connect(source, "prepare", G_CALLBACK(on_drag_prepare), sidebar);
+  g_signal_connect(source, "drag-begin", G_CALLBACK(on_drag_begin), sidebar);
+  g_signal_connect(source, "drag-end", G_CALLBACK(on_drag_end), sidebar);
+  gtk_widget_add_controller(sidebar->view, GTK_EVENT_CONTROLLER(source));
+  GtkDropTarget *target = gtk_drop_target_new(row_type(), GDK_ACTION_MOVE);
+  g_signal_connect(target, "motion", G_CALLBACK(on_drop_motion), sidebar);
+  g_signal_connect(target, "leave", G_CALLBACK(on_drop_leave), sidebar);
+  g_signal_connect(target, "drop", G_CALLBACK(on_drop), sidebar);
+  gtk_widget_add_controller(sidebar->view, GTK_EVENT_CONTROLLER(target));
 }
 
 static void on_menu_action(GSimpleAction *action, GVariant *parameter, gpointer data) {
@@ -380,7 +523,9 @@ void *polyvibe_sidebar_new(const char *accessible_name, PolyvibeSidebarCallbacks
   gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
   gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
   g_signal_connect(click, "pressed", G_CALLBACK(on_pressed), sidebar);
+  g_signal_connect(click, "released", G_CALLBACK(on_released), sidebar);
   gtk_widget_add_controller(sidebar->view, GTK_EVENT_CONTROLLER(click));
+  add_dragging(sidebar);
 
   sidebar->scrolled = gtk_scrolled_window_new();
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sidebar->scrolled), GTK_POLICY_NEVER,

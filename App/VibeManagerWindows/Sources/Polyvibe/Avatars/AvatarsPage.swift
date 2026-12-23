@@ -12,7 +12,6 @@
 
     private let screen: AvatarsScreen
     @SwiftCrossUI.State private var form: ModelMirror<Form>
-    @SwiftCrossUI.State private var asking = false
     @Environment(\.chooseFile) private var chooseFile
 
     init(screen: AvatarsScreen) {
@@ -39,15 +38,19 @@
       }
       .onAppear { screen.appear() }
       .onDisappear { screen.disappear() }
-      .onChange(of: form.value.question?.id) { asking = form.value.question != nil }
-      .alert(
-        [form.value.question?.title, form.value.question?.message].compactMap { $0 }
-          .joined(separator: "\n\n"),
-        isPresented: $asking
-      ) {
-        Button(AvatarPageWording.cancel) { screen.page.answer(false) }
-        Button(form.value.question?.confirm ?? "") { screen.page.answer(true) }
-      }
+      .onChange(of: form.value.question?.id) { ask() }
+    }
+
+    /// Asked over the window as the settings ask; only the answer that confirms does anything.
+    private func ask() {
+      guard let question = form.value.question else { return }
+      SettingsQuestion.press(
+        SettingsButton(
+          id: "avatar-question", title: .verbatim(question.confirm),
+          confirmation: SettingsConfirmation(
+            title: .verbatim(question.title), message: .verbatim(question.message),
+            confirm: .verbatim(question.confirm)),
+          perform: { [page = screen.page] in page.answer(true) }))
     }
 
     private func perform(_ command: AvatarPageCommand) {

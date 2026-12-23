@@ -243,11 +243,14 @@ public enum SettingsForm {
                 """,
                 bundle: .module, comment: "Under the setting of what quitting does to agents.")),
             control: .choice(
-              // Until the desktop quit question is ported (#493), its default `.ask`
-              // leaves agents running. Offer only the two answers the shell can execute.
-              selection: (model.quitBehavior == .ask
-                ? QuitBehavior.keepRunning : model.quitBehavior).rawValue,
+              selection: model.quitBehavior.rawValue,
               options: [
+                SettingsOption(
+                  id: QuitBehavior.ask.rawValue,
+                  title: text(
+                    LocalizedStringResource(
+                      "Ask", bundle: .module,
+                      comment: "What to do when quitting with agents running."))),
                 SettingsOption(
                   id: QuitBehavior.keepRunning.rawValue,
                   title: text(

@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Foundation
   import SwiftCrossUI
+  import VibeDesktopComposition
   import VibePresentation
 
   /// Read under Observation by ModelMirror, including the page selected by another surface.
@@ -11,11 +12,13 @@
     let names: [SettingsPage: String]
 
     @MainActor
-    init(model: AppModel) {
+    init(model: AppModel, archiveRules: ArchiveRulesForm) {
       groups = model.settingsGroups(hasPermissions: false, scope: .desktop)
       let pages = groups.flatMap(\.pages)
       page = model.shownSettingsPage(in: groups, scope: .desktop)
-      sections = SettingsForm.sections(of: page, model: model)
+      sections =
+        page == .archiveRules
+        ? archiveRules.sections : SettingsForm.sections(of: page, model: model)
       // Those of the sidebar, and the one reached from one of them.
       names = Dictionary(
         (pages + [page]).map { ($0, model.settingsTitle(for: $0)) }, uniquingKeysWith: { $1 })
@@ -82,10 +85,23 @@
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
       .inspectWindow {
         NativeHooks.decorate(window: $0)
+        SettingsQuestion.attach($0)
         shell.avatars?.window = $0
       }
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
+      .onChange(of: snapshot.value.page, initial: true) {
+        let rules = shell.environment.archiveRules
+        guard snapshot.value.page == .archiveRules else {
+          rules.closed()
+          return
+        }
+        Task { await rules.opened() }
+      }
+      .onDisappear { [shell] in
+        SettingsQuestion.closed()
+        shell.environment.archiveRules.closed()
+      }
     }
 
     private func report() {
@@ -93,7 +109,7 @@
     }
   }
 
-  private struct SettingsSectionView: View {
+  struct SettingsSectionView: View {
     let section: SettingsFormSection
 
     var body: some View {
@@ -116,8 +132,6 @@
   private struct SettingsRowView: View {
     let row: SettingsRow
     @State private var entered = ""
-    @State private var confirming = false
-    @State private var pending: SettingsButton?
 
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
@@ -128,31 +142,13 @@
         if !row.buttons.isEmpty {
           HStack {
             ForEach(row.buttons) { button in
-              Button(button.title.string) {
-                if button.confirmation != nil {
-                  pending = button
-                  confirming = true
-                } else {
-                  button.perform()
-                }
-              }
-              .disabled(!button.isEnabled)
+              Button(button.title.string) { SettingsQuestion.press(button) }
+                .disabled(!button.isEnabled)
             }
           }
         }
       }
       .disabled(!row.isEnabled)
-      .alert(
-        [pending?.confirmation?.title.string, pending?.confirmation?.message.string]
-          .compactMap { $0 }.joined(separator: "\n\n"),
-        isPresented: $confirming
-      ) {
-        Button(SettingsForm.cancelTitle.string) { pending = nil }
-        Button(pending?.confirmation?.confirm.string ?? "") {
-          pending?.perform()
-          pending = nil
-        }
-      }
     }
 
     @ViewBuilder private var control: some View {
@@ -180,7 +176,11 @@
       case .editor(let text, let set):
         VStack(alignment: .leading, spacing: 4) {
           Text(row.title.string)
-          TextEditor(text: Binding(get: { text }, set: set)).frame(minHeight: 160)
+          TextEditor(text: Binding(get: { text }, set: set))
+            .inspect(.afterUpdate) {
+              ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
+            }
+            .frame(minHeight: 160)
         }
       case .field(let text, let set):
         VStack(alignment: .leading, spacing: 4) {
@@ -215,7 +215,10 @@
           Text(row.title.string)
         }
       case .text:
-        if row.tone == .warning {
+        if row.title.string.isEmpty {
+          // Its buttons alone.
+          EmptyView()
+        } else if row.tone == .warning {
           Text(row.title.string).foregroundColor(.orange)
         } else {
           Text(row.title.string)

@@ -38,7 +38,6 @@
     var body: some View {
       let shown = snapshot.value
       let _ = screen.themes = themes
-      CloseTerminalQuestion(pending: screen.pendingClose, model: screen.model)
       GeometryReader { proxy in
         let total = proxy.size.height
         let drawer = shown?.drawer.flatMap { $0.isShown ? $0 : nil }
@@ -330,54 +329,6 @@
     private func title(of drawer: DrawerSnapshot?) -> String {
       guard let drawer else { return ">_" }
       return ">_" + (drawer.count > 0 ? " \(drawer.count)" : "") + TerminalMark.of(drawer.attention)
-    }
-  }
-
-  /// Asked before closing a terminal where a command runs, over whatever the window shows.
-  private struct CloseTerminalQuestion: View {
-    @State var pending: ModelMirror<PendingTerminalClose?>
-    let model: AppModel
-
-    init(pending: ModelMirror<PendingTerminalClose?>, model: AppModel) {
-      self.model = model
-      _pending = State(wrappedValue: pending)
-    }
-
-    var body: some View {
-      let asked = pending.value
-      // SwiftCrossUI's alert has a title and no message: both, one after the other.
-      Text("").frame(width: 0, height: 0)
-        .alert(
-          asked.map(question) ?? "",
-          // Closed by its buttons, each of which answers.
-          isPresented: Binding(get: { asked != nil }, set: { _ in })
-        ) {
-          #if os(Windows)
-            // WinUI's backend answers with the third button when the dialog goes without one —
-            // Escape, or the question withdrawn —, and fails if there is none. A dialog does not
-            // show a button without a title.
-            Button(TerminalWords.closeTerminal) { confirm(asked) }
-            Button("") {}
-            Button(TerminalWords.cancel) { model.cancelCloseDrawerTerminal() }
-          #else
-            Button(TerminalWords.cancel) { model.cancelCloseDrawerTerminal() }
-            Button(TerminalWords.closeTerminal) { confirm(asked) }
-          #endif
-        }
-    }
-
-    /// WinUI cuts a title after two lines: what runs is said there, the buttons ask the question.
-    private func question(_ asked: PendingTerminalClose) -> String {
-      let running = TerminalWords.stillRunning(asked.command)
-      #if os(Windows)
-        return running
-      #else
-        return TerminalWords.closeQuestion + "\n\n" + running
-      #endif
-    }
-
-    private func confirm(_ asked: PendingTerminalClose?) {
-      if let asked { model.confirmCloseDrawerTerminal(asked) }
     }
   }
 #endif
