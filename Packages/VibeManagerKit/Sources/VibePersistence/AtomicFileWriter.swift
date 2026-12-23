@@ -3,8 +3,8 @@ import Foundation
 /// Writes a file the way the stores do: a unique temporary file in the same folder, synchronized,
 /// then moved over. A crash leaves the old version or the new one, never half of either. The file
 /// is `0600`, and a folder created on the way `0700`; one that already exists keeps its own mode.
-enum AtomicFileWriter {
-  static func write(_ data: Data, to destination: URL) throws {
+package enum AtomicFileWriter {
+  package static func write(_ data: Data, to destination: URL) throws {
     let manager = FileManager.default
     let directory = destination.deletingLastPathComponent()
     if !manager.fileExists(atPath: directory.path) {

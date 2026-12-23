@@ -72,14 +72,14 @@
           ScrollView {
             VStack(alignment: .leading, spacing: 20) {
               if let parent = snapshot.value.page.parent {
-                Button(
-                  "‹ " + (snapshot.value.names[parent] ?? ""),
-                  spoken: snapshot.value.names[parent] ?? ""
-                ) {
+                Button("‹ " + AvatarPageWording.back, spoken: AvatarPageWording.back) {
                   shell.environment.appModel.settingsPage = parent
                 }
               }
               Text(snapshot.value.names[snapshot.value.page] ?? "").font(.ui(.title))
+              if snapshot.value.page == .avatars, let avatars = shell.avatars {
+                AvatarsPage(screen: avatars)
+              }
               if snapshot.value.page == .conversation {
                 DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
               }
@@ -96,6 +96,7 @@
       .inspectWindow {
         NativeHooks.decorate(window: $0)
         SettingsQuestion.attach($0)
+        shell.avatars?.window = $0
       }
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }

@@ -88,6 +88,7 @@
         let composer = conversation.composer.element
         let form = QuickOpenForm(model)
         let point = panel.answerPoint
+        let avatar = panel.avatarPoint
         write(
           [
             "stage": name(of: screen.stage.value),
@@ -123,6 +124,9 @@
             "soundProblem": model.alertSounds?.problem.map { String(describing: $0) } ?? "",
             "allowed": model.systemAllowsNotifications.map { $0 ? "yes" : "no" } ?? "unknown",
             "panel": panel.isOnScreen,
+            "panelAvatar": avatar.map { [$0.x, $0.y] } ?? [],
+            "panelFolded": model.floatingPanel?.isCollapsed ?? false,
+            "avatarExpressions": panel.expressionsShown.map(\.rawValue).sorted(),
             "panelAnswer": point.map { [$0.x, $0.y] } ?? [],
             "announced": Announcer.lastAnnouncement ?? "",
             "increasedContrast": DesktopDisplay.shared.increasedContrast,

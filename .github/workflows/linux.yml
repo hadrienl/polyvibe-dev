@@ -43,6 +43,7 @@ jobs:
           - { target: VibeConversationDocument, required: true }
           - { target: VibeDesktopSpeech, required: true }
           - { target: VibeBrowser, required: true }
+          - { target: VibeAvatar, required: true }
           - { target: VibeDesktopComposition, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,7 +75,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -110,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: Scripts/ci/apt-install.sh python3 zsh git libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh python3 zsh git libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -125,6 +126,34 @@ jobs:
         working-directory: Packages/VibeManagerKit
         run: swift test --skip-build --force-resolved-versions --build-system native --filter 'VibeDomainTests|VibeApplicationTests|VibeApplicationPortableTests'
 
+  # VibeAvatar's tests (#510): the avatars' images read, cut and written by gdk-pixbuf, their
+  # archives — those a Mac and Windows made included — and their library on disk.
+  avatar-tests:
+    name: VibeAvatarTests
+    runs-on: ubuntu-24.04
+    container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
+      - name: Resolve
+        working-directory: Packages/VibeManagerKit
+        run: swift package resolve --force-resolved-versions
+      - name: Build the tests
+        working-directory: Packages/VibeManagerKit
+        run: swift build --force-resolved-versions --build-system native --product VibeManagerKitPackageTests
+      - name: Test
+        working-directory: Packages/VibeManagerKit
+        env:
+          VIBE_AVATAR_EXPORT: ${{ runner.temp }}/avatars
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter VibeAvatarTests
+      # The archive this system exports: the fixture the other two import came from it.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: avatar-linux
+          path: ${{ runner.temp }}/avatars
+
   # VibePresentation's tests (#492): the models of the interface, without a window, with their text
   # read from the catalogs. And the application of Windows and Linux composed against a folder of
   # its own (#493): the sessions a Mac wrote, shown, and the selection restored.
@@ -138,7 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -166,7 +195,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev pkg-config pulseaudio pulseaudio-utils
+        run: Scripts/ci/apt-install.sh python3 libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config pulseaudio pulseaudio-utils
           gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
       - name: Resolve
         working-directory: Packages/VibeManagerKit
@@ -194,7 +223,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -224,7 +253,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -252,7 +281,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -290,7 +319,7 @@ jobs:
       - name: Claude Code and Codex in nvm
         shell: bash
         run: |
-          Scripts/ci/apt-install.sh curl ca-certificates git xz-utils libsecret-1-dev pkg-config
+          Scripts/ci/apt-install.sh curl ca-certificates git xz-utils libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
           cp /etc/skel/.bashrc /etc/skel/.profile "$HOME"/
           curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
           echo "045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  /tmp/nvm-install.sh" | sha256sum -c -
@@ -349,7 +378,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libsecret: VibePersistence links against it (#488), and the test product holds its tests.
       - name: System packages
-        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: A user who is not root
         run: |
           useradd --create-home tester
@@ -377,7 +406,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: Scripts/ci/apt-install.sh curl python3 libsecret-1-dev pkg-config
+        run: Scripts/ci/apt-install.sh curl python3 libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -409,7 +438,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
-        run: Scripts/ci/apt-install.sh libsecret-1-dev pkg-config gnome-keyring dbus-daemon procps unzip python3
+        run: Scripts/ci/apt-install.sh libsecret-1-dev libgdk-pixbuf-2.0-dev pkg-config gnome-keyring dbus-daemon procps unzip python3
       - name: A user who is not root
         run: |
           useradd --create-home tester

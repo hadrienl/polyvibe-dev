@@ -74,9 +74,12 @@ public struct AvatarImageProcessor: AvatarImageProcessing {
     guard !drawings.isEmpty else { throw AvatarProblem.archiveHasNoImage }
     // One image decoded at a time, and none larger than an avatar needs: an archive of large
     // images is refused rather than held in memory all at once.
+    drawings.sort { Self.order($0.0) < Self.order($1.0) }
     var side: Int?
     var sprites: [AvatarExpression: Data] = [:]
-    for (expression, contents) in drawings.sorted(by: { Self.order($0.0) < Self.order($1.0) }) {
+    // Outside the Mac (#510): the images whose background stays.
+    var kept = 0
+    for (expression, contents) in drawings {
       let image = try ImageCodec.decode(contents, maximumSide: Self.maximumDrawingSide)
       guard image.width == image.height else { throw AvatarProblem.imageNotSquare(expression) }
       guard image.width >= Self.minimumDrawingSide else {
@@ -86,7 +89,16 @@ public struct AvatarImageProcessor: AvatarImageProcessing {
         throw AvatarProblem.imagesOfDifferentSizes(expression)
       }
       side = image.width
+      if BackgroundRemoval.isKept(in: image) { kept += 1 }
       sprites[expression] = try SpriteSheetProcessor.sprite(fromDrawing: image, as: expression)
+    }
+    // One that keeps its background keeps them all, so that the expressions look alike.
+    if kept > 0, kept < drawings.count {
+      for (expression, contents) in drawings {
+        sprites[expression] = try SpriteSheetProcessor.sprite(
+          fromDrawing: ImageCodec.decode(contents, maximumSide: Self.maximumDrawingSide),
+          as: expression, keepsBackground: true)
+      }
     }
     var result = manifest ?? AvatarManifest(name: "", source: .imported)
     result.source = .imported

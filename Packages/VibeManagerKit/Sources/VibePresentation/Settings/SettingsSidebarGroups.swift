@@ -29,7 +29,7 @@ public struct SettingsWindowScope: Hashable, Sendable {
   /// Mac's). Pages whose model is not composed disappear by themselves.
   public static let desktop = SettingsWindowScope(
     showsFullDiskAccess: false,
-    unported: [.avatars, .backupAccounts, .tickets])
+    unported: [.backupAccounts, .tickets])
 }
 
 /// A group of the settings window's sidebar (#313): its title, and its pages in order.
@@ -64,6 +64,7 @@ extension AppModel {
     let isOffered =
       groups.contains { $0.pages.contains(page.parent ?? page) } && !scope.unported.contains(page)
       && (page != .alertSounds || alertSounds != nil)
+      && (page != .avatars || avatarLibrary != nil)
     return isOffered ? page : .general
   }
 

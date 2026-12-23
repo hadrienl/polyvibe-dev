@@ -1774,7 +1774,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   reports, the resume after a quota and the onboarding
   (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
   conversations (#693), the collection of diagnostics and the report of interactions that fail,
-  the avatars (#510), the alert sounds until #508, the companion (#512), and
+  the companion (#512), and
   the Mac's hang detector and memory sampler. Sessions resume at launch as on the Mac (a clean quit,
   or agents left running, brings them back): the agents run in the host, which keeps them whether a
   view shows them or not, and closing the window stops them or leaves them as the Mac would.
@@ -2171,7 +2171,7 @@ Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
 The window offers General, Conversation, Voice (#511), Badges, each composed agent, Coordination, Worktrees,
 Templates, and Privacy. Full Disk Access, entitlements, and the Mac's system settings are
 absent. Notifications shows the floating panel and the palette (#497), the system's
-notifications, the alert sound and the number on the icon (#508), and leads to the sounds' page; avatars await their platform view (#510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
+notifications, the alert sound and the number on the icon (#508), and leads to the sounds' page; the avatars have theirs (#510, below); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 The web view's page (#506) has where links open and the clearing of browsing data; the agents'
 permissions come with their tools (#507). Other pages disappear when their model is absent: additional accounts and
 endpoints (#493), companion (#512), ticket page reading and
@@ -2446,7 +2446,7 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   - KDE Plasma: Alt+F3 on the panel (Alt+Space is KRunner's), then "More Actions", "Keep Above
     Others". A window rule on its title keeps it so.
 - **Not ported:** a large paste turned into a file in the draft; the undo of Discard; the draft's
-  symbol and colour; a preview of the option under the pointer; in the panel, the avatar, the global
+  symbol and colour; a preview of the option under the pointer; in the panel, the global
   shortcut ⌃⌥⌘P and an answer in free words, for which it opens the session; the panel's place from
   one launch to the next.
 - **The interface proof:** `creation-linux.sh` (Xvfb, metacity) and `creation-windows.ps1` press real
@@ -2581,6 +2581,49 @@ the voice it was trained from, allow any use; Piper itself claims no right over 
 
 Left out for their licence, or that of the voice they come from: the voices trained from lessac
 (research only), hfc_female (non-commercial), ryan, tom, gilles, and siwis low.
+
+## Avatars (#510)
+
+The library, the archives, the generation and the animation are the Mac's (ADR 0029, ADR 0032); the
+pictures are read and drawn by each system.
+
+- **Pictures:** `ImageCodec` reads, scales and writes with ImageIO on the Mac, WIC on Windows and
+  gdk-pixbuf on Linux (`CDesktopImages`). The size is read from the header first: the limits of the
+  Mac hold before anything is decoded, and a huge picture is refused, not loaded. Colour profiles
+  are not applied: a picture in Display P3 looks slightly different from the Mac.
+- **A flat background is removed** as on the Mac, by the same shared code: the magenta agents are
+  asked to draw on is keyed out, without a question, as the Mac does. **One that is not flat is
+  kept**: the Mac separates its subject with Vision, which has no equivalent here. The image is then
+  shown whole; when one cell of a sheet is so, all its cells are, so that the expressions look
+  alike; an archive's images follow the same rule. An expression drawn again whose background
+  cannot go is refused when the others are cut out. `BackgroundRemoval.separatesSubjects` is the
+  one difference.
+- **Archives** are the same files everywhere. Each system's tests import what the other two wrote.
+- **Files on disk** follow the Mac's layout, `Avatars` in the data folder, with `FileLock` and
+  `AtomicFileWriter`.
+- **In the panel** the avatar is beside the requests, at the bottom right, a button that folds and
+  unfolds them. `FloatingPanelAvatar` gives `AvatarAnimator` the events the Mac's view gives it;
+  nothing runs while the panel is hidden. Motion is reduced when the system asks for it:
+  `gtk-enable-animations` on Linux, "Animation effects" on Windows. The panel can now stay on
+  screen without a request, its avatar alone, as on the Mac. Under Wayland, where the panel is an
+  ordinary window that stays open, the avatar moves as long as the panel is on, and that choice is
+  not offered.
+- **The page** is Settings › Notifications › Avatars, reached by "Manage Avatars…", with a way back.
+  `AvatarPagePresentation` turns the library into an `AvatarPageForm` of lines and buttons, compared
+  to know what to draw again; `AvatarLibraryPresentation` holds the decisions shared with the Mac.
+- **Three traps of SwiftCrossUI** met by the page. Content wider than the window makes it and GTK
+  resize the window in turn without end: the page scrolls sideways, and so asks for no width; its
+  wheel is handed to the page below, which GTK would not do. A representable keeps the value it was
+  made with: a picture goes through `AvatarSlot`, an object that stays the same. A row
+  offers its first child an equal share of what the others' minimums leave, which can be less than
+  its title needs even when the row has room for all: each button keeps its own size (`fixedSize`).
+- **Different from the Mac:** the actions are buttons rather than a ••• menu; an archive is chosen
+  in the file dialog, not dropped on the page.
+- **Proof:** `CreationProof` checks that the avatar moves in the panel and folds it;
+  `AvatarsProof` imports, keeps, uses and exports an archive in the real page. The system's file
+  dialogs are answered for the user.
+- **To verify on a real machine:** the file dialogs; the avatar on a screen at 150 %; a screen
+  reader on the page; a generation with a real agent.
 
 ## Accessibility and languages (#500)
 

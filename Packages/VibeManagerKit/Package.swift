@@ -161,7 +161,7 @@ let package = Package(
     ),
     // The avatar of the floating panel (#41): images decoded with bounds, backgrounds removed,
     // sheets cut, archives read and written, the avatar kept on disk. ImageIO, Core Graphics and
-    // Vision; no view, and no sentence of its own: its problems are said by VibeUI.
+    // Vision on the Mac, the system's codecs elsewhere (#510); no view, and no sentence of its own: its problems are said by VibeUI.
     .target(
       name: "VibeAvatar",
       dependencies: ["VibeApplication", "VibePersistence"],
@@ -359,7 +359,12 @@ let package = Package(
       dependencies: [
         "VibeAvatar", "VibeApplication", "VibePersistence", "VibeAvatarLibraryTesting",
       ],
-      resources: [.copy("Fixtures")]
+      // One by one: on Linux, copying the folder whole fails now and then ("encountered an I/O
+      // error").
+      resources: [
+        .copy("Fixtures/avatar-linux.zip"), .copy("Fixtures/avatar-windows.zip"),
+        .copy("Fixtures/codex-expression.png"), .copy("Fixtures/codex-sheet.jpg"),
+      ]
     ),
     .testTarget(
       name: "VibeUITests",
@@ -394,6 +399,7 @@ let package = Package(
     "VibeMarkdown", "VibeMarkdownTests", "VibeConversationDocument",
     "VibeConversationDocumentTests",
     "VibeBrowser", "VibeBrowserEngineTests",
+    "VibeAvatar", "VibeAvatarTests",
   ]
   package.targets.removeAll { !portedOutsideMac.contains($0.name) }
   package.products.removeAll { !portedOutsideMac.contains($0.name) }
@@ -420,7 +426,7 @@ let package = Package(
       dependencies: [
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
         "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
-        "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech",
+        "VibeAvatar", "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech",
       ],
       // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
       exclude: ["Localizable.xcstrings"]),
@@ -433,8 +439,9 @@ let package = Package(
     .testTarget(
       name: "VibeDesktopCompositionTests",
       dependencies: [
-        "VibeDesktopComposition", "VibeAgents", "VibeApplication", "VibeBrowser", "VibeDomain",
-        "VibePresentation", "VibeProcess", "VibeLocalizationTesting", "VibeStandInAgentFixture",
+        "VibeDesktopComposition", "VibeAgents", "VibeApplication", "VibeAvatar", "VibeBrowser",
+        "VibeDomain", "VibePresentation", "VibeProcess", "VibeLocalizationTesting",
+        "VibeStandInAgentFixture",
       ]),
   ]
   package.products.append(
@@ -549,6 +556,29 @@ let package = Package(
       "WebKitPage.swift",
     ]
   }
+  // VibeAvatar (#510): its images are read and written by the system, WIC on Windows and gdk-pixbuf
+  // on Linux, where the Mac has ImageIO.
+  package.targets.append(
+    .target(
+      name: "CDesktopImages",
+      linkerSettings: [
+        .linkedLibrary("windowscodecs", .when(platforms: [.windows])),
+        .linkedLibrary("ole32", .when(platforms: [.windows])),
+        .linkedLibrary("uuid", .when(platforms: [.windows])),
+      ]))
+  for target in package.targets where target.name == "VibeAvatar" {
+    target.dependencies.append("CDesktopImages")
+  }
+  #if os(Linux)
+    // GTK's own image reader, which its development package brings: `libgdk-pixbuf-2.0-dev`.
+    package.targets.append(
+      .systemLibrary(
+        name: "CGdkPixbuf", pkgConfig: "gdk-pixbuf-2.0",
+        providers: [.apt(["libgdk-pixbuf-2.0-dev"])]))
+    for target in package.targets where target.name == "CDesktopImages" {
+      target.dependencies.append("CGdkPixbuf")
+    }
+  #endif
   // VibePersistence (#488): sounds, pictures and fonts are read by Apple's frameworks, behind ports
   // whose Windows and Linux implementations came with #509; those of the sounds are in
   // VibeDesktopSpeech (#508). The tests drawing their fixtures with AppKit stay on the Mac.
