@@ -183,12 +183,18 @@ struct SpriteSheetProcessorTests {
 
   @Test("A PNG and a JPEG declaring a huge size are refused from their header, never decoded")
   func hugeSize() throws {
+    // ImageIO refuses such a header itself, before it gives the size: unreadable, for the Mac.
+    #if canImport(Darwin)
+      let refusal = AvatarProblem.unreadableImage
+    #else
+      let refusal = AvatarProblem.imageTooLarge
+    #endif
     // A real PNG of 16 pixels whose header says 100,000 on each side: 40 GB once decoded.
     var png = try ImageCodec.png(RGBAImage(width: 16, height: 16))
     png.replaceSubrange(16..<24, with: [0, 1, 0x86, 0xA0, 0, 1, 0x86, 0xA0])
     let crc = CRC32.checksum(png.subdata(in: 12..<29))
     png.replaceSubrange(29..<33, with: withUnsafeBytes(of: crc.bigEndian) { Data($0) })
-    #expect(throws: AvatarProblem.imageTooLarge) { try ImageCodec.decode(png) }
+    #expect(throws: refusal) { try ImageCodec.decode(png) }
     #expect(!ImageCodec.isSprite(png))
 
     // The JPEG of the spike, its frame header saying 65,000 on each side.
@@ -197,7 +203,7 @@ struct SpriteSheetProcessorTests {
       jpeg.range(of: Data([0xFF, 0xC0])) ?? jpeg.range(of: Data([0xFF, 0xC2])))
     let size = frame.lowerBound + 5
     jpeg.replaceSubrange(size..<(size + 4), with: [0xFD, 0xE8, 0xFD, 0xE8])
-    #expect(throws: AvatarProblem.imageTooLarge) { try ImageCodec.decode(jpeg) }
+    #expect(throws: refusal) { try ImageCodec.decode(jpeg) }
   }
 
   @Test("An image cut short is refused, or read; never a crash")
