@@ -148,16 +148,14 @@ def main():
     if not any(MARKER.encode() in body for body in bodies):
         sys.exit("claude: the instructions of the file did not reach the model")
     if sys.platform == "win32":
-        # Not a requirement, a fact worth knowing: how `claude.exe` reads a doubled quote, the only
-        # form of one that crosses `cmd.exe` (`BatchFileCommandLine`). Polyvibe sends it none.
+        # A doubled quote is the only form of one that crosses `cmd.exe` (`BatchFileCommandLine`).
+        # The C runtime reads it as one quote, `CommandLineToArgvW` does not: `claude.exe` must.
         bodies.clear()
         line = f'cmd.exe /e:ON /v:OFF /d /c ""{shutil.which("claude")}" -p "say ""one two"" three""'
         subprocess.run(line, cwd=project, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
         whole = any(b'say \\"one two\\" three' in body for body in bodies)
-        print("claude: a doubled quote is read", "whole" if whole else "otherwise", flush=True)
-        for body in bodies:
-            at = body.find(b"say ")
-            print(body[at:at + 60], flush=True)
+        if not whole:
+            sys.exit("claude: an argument holding quotes did not cross claude.cmd whole")
     if sys.platform != "win32":
         terminal = dict(env, TERM="xterm-256color", VIBE_AGENT_ACTIVITY_LOG=str(root / "tty.log"))
         if not stays_open(claude, project, terminal):

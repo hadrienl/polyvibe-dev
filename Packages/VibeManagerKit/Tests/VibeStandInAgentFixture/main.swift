@@ -15,7 +15,7 @@ import VibeTerminal
 //   prompt, takes what is typed there, and calls the tools of the server it was given. It answers
 //   nobody and reaches no network. What it was started with and what it was told are written in
 //   its folder.
-let arguments = CommandLine.arguments
+let arguments = ProgramArguments.all
 AgentActivityHookProgram.runIfRequested()
 if arguments.count >= 3, arguments[1] == BrowserBridge.bridgeFlag {
   guard let server = BrowserBridge.server(in: Array(arguments.dropFirst(3))) else { exit(64) }
