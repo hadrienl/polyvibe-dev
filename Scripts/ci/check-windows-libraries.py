@@ -6,7 +6,7 @@ calls them. Each must be in the package, beside the executable, or be Windows' o
 supported (Windows 10 1809): the Visual C++ and Swift runtimes never are, and the CI's machine, which
 has both, would not notice them missing.
 
-Usage: check-windows-libraries.py <package folder>
+Usage, from the package's folder: check-windows-libraries.py
 """
 
 import pathlib
@@ -68,7 +68,7 @@ def imports(path):
 
 
 def main():
-    package = pathlib.Path(sys.argv[1])
+    package = pathlib.Path.cwd()
     beside = {path.name.lower() for path in package.glob("*.dll")}
     programs = [package / "Polyvibe.exe", *sorted(package.glob("**/*.dll"))]
     missing = {}

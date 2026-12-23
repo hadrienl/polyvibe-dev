@@ -13,8 +13,9 @@ trap 'rm -rf "$work"' EXIT
 
 # Both free (MIT), pinned; the runtime is what mounts the image, put at its head.
 fetch() {
-  curl -fsSL --retry 3 -o "$work/$1" "$2"
-  echo "$3  $work/$1" | sha256sum --check --quiet
+  local name=$1 address=$2 hash=$3
+  curl -fsSL --retry 3 -o "$work/$name" "$address"
+  echo "$hash  $work/$name" | sha256sum --check --quiet
 }
 fetch appimagetool \
   https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \

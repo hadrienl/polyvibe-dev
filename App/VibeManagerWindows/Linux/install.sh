@@ -56,9 +56,9 @@ exec_line() {
 
 # The package's entry, starting the program given.
 entry_for() {
-  local line
+  local target=$1 line
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" == "Exec=Polyvibe" ]]; then exec_line "$1"; else printf '%s\n' "$line"; fi
+    if [[ "$line" == "Exec=Polyvibe" ]]; then exec_line "$target"; else printf '%s\n' "$line"; fi
   done <"$source/$id.desktop"
 }
 

@@ -31,8 +31,7 @@ find "$bin_path" -maxdepth 1 -name '*.resources' -exec cp -R {} "$package/" \;
 cp "$repository"/catalogs/*.json "$package/"
 # The licences: Polyvibe's own, and those of everything it carries, whisper.cpp's included (#511).
 cp "$repository/LICENSE" "$package/LICENSE.txt"
-python3 "$repository/Scripts/third-party-notices.py" linux \
-  "$repository/App/VibeManagerWindows/.build/checkouts" "$package/THIRD-PARTY-NOTICES.txt"
+(cd "$package" && python3 "$repository/Scripts/third-party-notices.py" linux)
 # Its version, which Foundation reads beside the executable as it does on the Mac
 # (`ApplicationFacts`). No identifier: the user's defaults are named after one, and theirs would be
 # lost.

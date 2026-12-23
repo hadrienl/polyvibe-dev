@@ -5,7 +5,7 @@ The packages' own licences are read from their checkouts, at the revision built.
 application's Package.resolved names must be said here to be in the program or not: a new dependency
 stops the packaging until someone has looked at its licence.
 
-Usage: third-party-notices.py <windows|linux> <checkouts folder> <output file>
+Written in the current folder. Usage: third-party-notices.py <windows|linux>
 """
 
 import json
@@ -14,6 +14,8 @@ import sys
 
 REPOSITORY = pathlib.Path(__file__).resolve().parent.parent
 RESOLVED = REPOSITORY / "App/VibeManagerWindows/Package.resolved"
+CHECKOUTS = REPOSITORY / "App/VibeManagerWindows/.build/checkouts"
+OUTPUT = "THIRD-PARTY-NOTICES.txt"
 LICENSES = REPOSITORY / "Scripts/licenses"
 
 # In the program, on both systems.
@@ -104,14 +106,14 @@ def read(path):
 
 
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in OTHERS:
+    if len(sys.argv) != 2 or sys.argv[1] not in OTHERS:
         sys.exit(__doc__.strip().splitlines()[-1])
-    system, checkouts, output = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+    system = sys.argv[1]
     pins = {pin["identity"]: pin for pin in json.loads(read(RESOLVED))["pins"]}
     unknown = sorted(set(pins) - SHIPPED_ON["windows"] - LEFT_OUT)
     if unknown:
         sys.exit(f"Not known to be in the program or not, see {__file__}: {', '.join(unknown)}")
-    folders = {path.name.lower(): path for path in checkouts.iterdir() if path.is_dir()}
+    folders = {path.name.lower(): path for path in CHECKOUTS.iterdir() if path.is_dir()}
 
     parts = [
         "Polyvibe is under the MIT licence (LICENSE.txt). It carries the software below, each under"
@@ -125,13 +127,13 @@ def main():
         folder = folders.get(location.rsplit("/", 1)[1].lower())
         files = [folder / name for name in NAMES if (folder / name).is_file()] if folder else []
         if not files:
-            sys.exit(f"No licence found for {identity} in {checkouts}")
+            sys.exit(f"No licence found for {identity} in {CHECKOUTS}")
         version = pin["state"].get("version") or pin["state"]["revision"]
         parts.append(section(f"{identity} {version}", location, [read(path) for path in files]))
     for title, about, path in OTHERS[system]:
         parts.append(section(title, about, [read(path)] if path else []))
-    output.write_text("\n".join(parts), encoding="utf-8")
-    print(f"{output.name}: {len(parts) - 1} components")
+    pathlib.Path(OUTPUT).write_text("\n".join(parts), encoding="utf-8")
+    print(f"{OUTPUT}: {len(parts) - 1} components")
 
 
 if __name__ == "__main__":

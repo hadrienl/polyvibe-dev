@@ -81,8 +81,8 @@ ok "the AppImage opens on the user's data"
 desktop-file-validate "$entry"
 grep -qxF "Exec=\"$image\"" "$entry"
 grep -qxF "TryExec=$image" "$entry"
-test -f "$share/icons/hicolor/scalable/apps/com.hadrienl.VibeManager.svg"
-test -f "$share/icons/hicolor/256x256/apps/com.hadrienl.VibeManager.png"
+[[ -f "$share/icons/hicolor/scalable/apps/com.hadrienl.VibeManager.svg" ]]
+[[ -f "$share/icons/hicolor/256x256/apps/com.hadrienl.VibeManager.png" ]]
 ok "its menu entry and its icon are installed at the first launch"
 
 stamp=$(stat -c '%i %Y' "$entry")
@@ -119,7 +119,7 @@ ok "the application knows its version"
 "$image" --uninstall
 [[ ! -e "$entry" ]]
 [[ -z "$(find "$share/icons" -name 'com.hadrienl.VibeManager.*')" ]]
-test -s "$data/sessions.json"
+[[ -s "$data/sessions.json" ]]
 echo "sessions.json before: $before after: $(sha256sum <"$data/sessions.json")"
 grep -q 'Persistance hors Mac' "$data/sessions.json"
 ok "uninstalled, the data stays"

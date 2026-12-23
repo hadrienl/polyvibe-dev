@@ -40,9 +40,13 @@ try {
 
 # The licences: Polyvibe's own, and those of everything it carries, whisper.cpp's included (#511).
 Copy-Item (Join-Path $repository 'LICENSE') (Join-Path $Output 'LICENSE.txt')
-python (Join-Path $repository 'Scripts\third-party-notices.py') windows `
-  (Join-Path $repository 'App\VibeManagerWindows\.build\checkouts') (Join-Path $Output 'THIRD-PARTY-NOTICES.txt')
-if ($LASTEXITCODE -ne 0) { throw 'The licences were not gathered.' }
+Push-Location $Output
+try {
+  python (Join-Path $repository 'Scripts\third-party-notices.py') windows
+  if ($LASTEXITCODE -ne 0) { throw 'The licences were not gathered.' }
+} finally {
+  Pop-Location
+}
 
 Set-PolyvibeVersion -Package $Output -Version $Version -Build $Build
 

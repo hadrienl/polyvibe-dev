@@ -50,8 +50,11 @@ jobs:
           python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$binPath"
           $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
           Scripts/windows/package.ps1 -BinPath $binPath -Output $package
-          python Scripts/ci/check-windows-libraries.py $package
+          $check = Resolve-Path Scripts/ci/check-windows-libraries.py
+          Push-Location $package
+          python $check
           if ($LASTEXITCODE -ne 0) { throw "A library is missing from the package" }
+          Pop-Location
           "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
