@@ -31,6 +31,12 @@ public enum ShellPath {
     return "'" + path.map { quotes.contains($0) ? "\($0)\($0)" : String($0) }.joined() + "'"
   }
 
+  /// A path as `cmd.exe` reads it back, the shell of a Windows without PowerShell: between double
+  /// quotes, which no file's name can hold there.
+  public static func quotedForCommandPrompt(_ path: String) -> String {
+    "\"" + path.replacing("/", with: "\\") + "\""
+  }
+
   /// The paths `escaped` wrote at the end of `text`, one after the other, and the text before them
   /// (#209): the files the composer joined to a prompt. Only absolute paths count, separated by
   /// spaces; a backslash takes the character after it as it is. Nil when `text` does not end with

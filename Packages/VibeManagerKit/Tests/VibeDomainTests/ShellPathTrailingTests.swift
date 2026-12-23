@@ -62,4 +62,9 @@ struct PowerShellPathTests {
   func quoted(path: String, expected: String) {
     #expect(ShellPath.quotedForPowerShell(path) == expected)
   }
+
+  @Test("Between double quotes for the command prompt")
+  func commandPrompt() {
+    #expect(ShellPath.quotedForCommandPrompt("C:/My Files/a.txt") == #""C:\My Files\a.txt""#)
+  }
 }

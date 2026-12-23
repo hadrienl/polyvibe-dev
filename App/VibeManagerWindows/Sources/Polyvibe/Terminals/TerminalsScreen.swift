@@ -222,7 +222,7 @@
       if let mount = mounted[terminal] { return mount }
       guard let pane = pane(of: terminal) else { return nil }
       let mount = MountedTerminal(pane: pane, isDark: isDark) {
-        [weak self, model] in model.canClaimKeyboard && self?.isRenamingTab != true
+        [weak self, model] in model.canClaimKeyboard && self?.isKeyboardHeld != true
       }
       switch terminal {
       case .agent(let id):
@@ -323,9 +323,22 @@
       drawer: { [weak self] in self?.snapshot.value?.drawer },
       move: { [weak self] in self?.model.selectedDrawer?.move($0, to: $1) })
 
-    /// A tab's name is being typed: its terminal, shown by the first of the two clicks, leaves the
-    /// keyboard to the field.
+    /// The field of a tab's name is shown.
     var isRenamingTab = false
+    /// Gives it the keyboard; the field is kept from one tab to the next.
+    var focusRenameField: (@MainActor () -> Void)?
+    private var keyboardHeldUntil: ContinuousClock.Instant?
+
+    /// The terminal shown by the first of the two clicks asks for the keyboard for a second: it is
+    /// the field's. A terminal asked for later has it.
+    private var isKeyboardHeld: Bool { keyboardHeldUntil.map { $0 > .now } ?? false }
+
+    func giveKeyboardToRenameField() {
+      keyboardHeldUntil = .now + .seconds(1)
+      focusRenameField?()
+    }
+
+    func endRenaming() { keyboardHeldUntil = nil }
 
     /// Files dropped on a terminal, or on a tab: typed there, as on the Mac.
     func dropFiles(_ files: [URL], on terminal: ShownTerminal?) -> Bool {

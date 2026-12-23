@@ -66,7 +66,9 @@ use_tabs() {
       read -r -a to < <(tab 1)
       xdotool mousemove --window "$window" "${to[@]}" click --repeat 2 --delay 120 1
       ;;
-    named) xdotool windowfocus "$window" key --clearmodifiers Return ;;
+    named)
+      xdotool windowfocus "$window" key ctrl+a type Tests
+      xdotool key Return ;;
   esac
 }
 
@@ -98,7 +100,8 @@ assert report['drawer'] == (step != 'hidden'), report
 second = step not in ('opened', 'typed')
 assert len(report['tabs']) == (3 if step == 'third' else 2 if second else 1), report
 if second and step != 'second':
-    assert report['tabs'][0 if step == 'moved' else 1] == 'Build', report
+    renamed = step in ('named', 'front', 'dropped', 'narrow', 'wide', 'restored')
+    assert report['tabs'][0 if step == 'moved' else 1] == ('Tests' if renamed else 'Build'), report
 assert report['renaming'] == (step == 'renaming'), report
 assert bool(report['asks']) == (step == 'asked'), report
 if step in ('typed', 'switched', 'shown', 'web', 'session', 'back', 'front', 'wide', 'restored'):

@@ -195,12 +195,16 @@
           HStack(spacing: 8) {
             TextField(TerminalWords.name, text: $name)
               // First: after another modifier, it would be given a container and not the field.
-              .inspect(.onCreate) {
-                TerminalSlots.focus($0)
-                NativeAccessibility.setLabel(TerminalWords.name, of: $0)
+              .inspect(.onCreate) { field in
+                screen.focusRenameField = { [weak field] in
+                  if let field { TerminalSlots.focus(field) }
+                }
+                screen.giveKeyboardToRenameField()
+                NativeAccessibility.setLabel(TerminalWords.name, of: field)
               }
               .onSubmit { rename(renaming) }
               .help(TerminalWords.renameHelp)
+              .onAppear { [screen] in screen.isRenamingTab = true }
               .onDisappear { [screen] in screen.isRenamingTab = false }
             Button(TerminalWords.renameNow) { rename(renaming) }
             Button(TerminalWords.cancel) { endRenaming() }
@@ -264,9 +268,9 @@
       guard let tab = screen.snapshot.value?.drawer?.tabs.first(where: { $0.id == id }) else {
         return
       }
-      screen.isRenamingTab = true
       name = tab.editableName
       renaming = id
+      screen.giveKeyboardToRenameField()
     }
 
     private func rename(_ id: TerminalID) {
@@ -276,7 +280,7 @@
 
     private func endRenaming() {
       renaming = nil
-      screen.isRenamingTab = false
+      screen.endRenaming()
       native?.requestFocus()
     }
   }

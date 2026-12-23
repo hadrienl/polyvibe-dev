@@ -77,10 +77,11 @@ ask() {
   printf '%s\n' "$1" >"$POLYVIBE_CREATION_REPORT.part"
   mv "$POLYVIBE_CREATION_REPORT.part" "$POLYVIBE_CREATION_REPORT.command"
 }
-# The settings window's size, and the processor the application takes for four seconds, in percent.
+# settles <name> <least width> <most width> <least height>: the settings window keeps a size within
+# these, and the application's share of a processor over four seconds is small.
 settles() {
   sleep 3
-  local before after start used
+  local before after start used width height
   before=$(xdotool getwindowgeometry "$window" | grep Geometry)
   start=$(cut -d ' ' -f 14,15 "/proc/$app/stat" | tr ' ' '+')
   sleep 4
@@ -89,6 +90,9 @@ settles() {
   import -window root "$output/settings-wide-page-$1.png"
   echo "$1: $before, then $after, $used % of a processor"
   [[ "$before" == "$after" ]] || fail "the window changed size by itself ($1)"
+  read -r width height < <(sed -E 's/.*: ([0-9]+)x([0-9]+).*/\1 \2/' <<<"$after")
+  [[ "$width" -ge "$2" && "$width" -le "$3" && "$height" -ge "$4" ]] \
+    || fail "the window is $width x $height ($1)"
   [[ "$used" -lt 30 ]] || fail "the processor does not settle ($1): $used %"
 }
 name=$(printf 'Solarized%.0s' $(seq 1 14))
@@ -104,8 +108,8 @@ for _ in $(seq 1 50); do
   sleep 0.2
 done
 [[ -n "$window" ]] || fail "no settings window"
-settles usual
+settles usual 900 1100 600
 xdotool windowsize "$window" 560 500
-settles narrow
+settles narrow 400 700 400
 kill -0 "$app" || fail "the application ended"
 echo "OK: a name of ${#name} characters leaves the settings window as it is"

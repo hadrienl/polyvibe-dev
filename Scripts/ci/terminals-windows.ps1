@@ -51,7 +51,8 @@ function Test-Step($Report, [string] $Step) {
   $second = $Step -notin @('opened', 'typed')
   $tabs = @($Report.tabs)
   if ($tabs.Count -ne $(if ($Step -eq 'third') { 3 } elseif ($second) { 2 } else { 1 })) { return $false }
-  if ($second -and $Step -ne 'second' -and $tabs[$(if ($Step -eq 'moved') { 0 } else { 1 })] -ne 'Build') { return $false }
+  if ($second -and $Step -ne 'second' -and $tabs[$(if ($Step -eq 'moved') { 0 } else { 1 })] -ne
+    $(if ($Step -in @('named', 'front', 'dropped', 'narrow', 'wide', 'restored')) { 'Tests' } else { 'Build' })) { return $false }
   if ($Report.renaming -ne ($Step -eq 'renaming')) { return $false }
   if (($Report.asks -ne '') -ne ($Step -eq 'asked')) { return $false }
   if ($Step -in @('typed', 'switched', 'shown', 'web', 'session', 'back', 'front', 'wide') -and
@@ -69,7 +70,7 @@ function Use-Tabs([string] $Step) {
   if ($Step -notin @('moved', 'movedBack', 'renaming', 'named')) { return }
   [Microsoft.VisualBasic.Interaction]::AppActivate($script:process.Id) | Out-Null
   Start-Sleep -Milliseconds 300
-  if ($Step -eq 'named') { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); return }
+  if ($Step -eq 'named') { [System.Windows.Forms.SendKeys]::SendWait('^aTests{ENTER}'); return }
   $points = (Get-Content $env:POLYVIBE_TERMINALS_REPORT -Raw -Encoding UTF8 | ConvertFrom-Json).tabPoints
   $from = $points[0]
   $to = $points[1]

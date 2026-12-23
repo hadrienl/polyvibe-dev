@@ -280,14 +280,17 @@ struct TerminalPaneFeedTests {
     await harness.waitUntil { harness.text.contains("second") }
     await harness.waitUntil { !harness.pane.isCatchingUp }
 
-    // Put away again before it is done, it says nothing any more.
+    // Put away again before it is done, it says nothing any more; shown at once, it says it again.
     await harness.putAway()
     main.hold()
     feed.show(in: .own)
     await harness.waitUntil { harness.pane.isCatchingUp }
     feed.show(in: .hidden)
     #expect(!harness.pane.isCatchingUp)
+    feed.show(in: .own)
+    await harness.waitUntil { harness.pane.isCatchingUp }
     main.release()
+    await harness.waitUntil { !harness.pane.isCatchingUp }
   }
 
   @Test("Output lost on its way is drawn again from the history, and answered once")

@@ -143,14 +143,14 @@
           text().contains(marker)
         },
         // The script's pointer, on the real tabs (#820): the first one dragged past the second,
-        // then back, then the second clicked twice and its field left with Return.
+        // then back, then the second clicked twice and another name typed in its field.
         Step(name: "moved", act: {}) { drawer?.terminals.first?.title == "Build" },
         Step(name: "movedBack", act: {}) { drawer?.terminals.last?.title == "Build" },
         Step(name: "renaming", act: {}) {
           screen.isRenamingTab && drawer?.activeTerminal?.title == "Build"
         },
         Step(name: "named", act: {}) {
-          !screen.isRenamingTab && drawer?.terminals.last?.customTitle == "Build"
+          !screen.isRenamingTab && drawer?.terminals.last?.customTitle == "Tests"
             && front().map(screen.hasKeyboard) == true
         },
         Step(name: "front", act: { model.selectPreviousDrawerTerminal() }) {
@@ -171,7 +171,7 @@
           act: {
             front().map { screen.type(Self.clearLine, in: $0) }
             room = front().flatMap(screen.roomUnder)
-            size = SystemActions.window.map(NativeHooks.size)
+            size = SystemActions.window.map { NativeHooks.size(of: $0) }
             SystemActions.window.map { NativeHooks.resize($0, width: 1000, height: 600) }
             model.showWebView()
             drawer?.setHeight(2_000)
@@ -180,7 +180,9 @@
         ) {
           polls += 1
           guard polls > 12, model.layout.columns.browser == .alternating, let room,
-            let now = front().flatMap(screen.roomUnder)
+            let now = front().flatMap(screen.roomUnder),
+            // As low as asked: a window grown for its content would hide what goes past it.
+            let window = SystemActions.window, NativeHooks.size(of: window).height <= 610
           else { return false }
           return now >= room - 1
         },
@@ -297,6 +299,7 @@
         "composer": screen.conversation.composerFocus.hasKeyboard,
         "failure": screen.model.restartFailure?.message ?? "",
         "renaming": screen.isRenamingTab,
+        "windowHeight": SystemActions.window.map { NativeHooks.size(of: $0).height } ?? 0,
         "roomUnder": front.flatMap { screen.roomUnder($0) } ?? -1,
         "tabPoints": drawer?.tabs.map { tab -> [Double] in
           guard let place = screen.tabDrag.middle(of: tab.id), let window = SystemActions.window

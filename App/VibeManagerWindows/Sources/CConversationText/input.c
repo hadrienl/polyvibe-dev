@@ -113,6 +113,8 @@ static gboolean pointer_event(GtkEventControllerLegacy *controller, GdkEvent *ev
   gtk_native_get_surface_transform(native, &left, &top);
   x -= left;
   if (type == GDK_MOTION_NOTIFY) {
+    // A press that drags is neither click of a double click.
+    if (ABS(x - pointer->last_x) > 5) pointer->presses = 0;
     if (gdk_event_get_modifier_state(event) & GDK_BUTTON1_MASK)
       pointer->pointer(pointer->context, PolyvibePointerMoved, x);
     return FALSE;

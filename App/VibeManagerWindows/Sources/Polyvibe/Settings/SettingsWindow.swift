@@ -141,7 +141,9 @@
       GeometryReader { proxy in
         // One view that scrolls both ways, not one in another: the wheel goes where it should.
         ScrollView([.horizontal, .vertical]) {
+          // At its own height whatever is left under it: a text editor would take it.
           page()
+            .fixedSize(horizontal: false, vertical: true)
             .frame(
               minWidth: proxy.size.width, idealWidth: proxy.size.width,
               minHeight: proxy.size.height, alignment: .topLeading)

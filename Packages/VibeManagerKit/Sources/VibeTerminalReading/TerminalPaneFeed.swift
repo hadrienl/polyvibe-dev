@@ -351,6 +351,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
       if place == .own, screen.isFocused { pane.setKeyboardFocus(true) }
     }
     resume()
+    announceCatchUp()
     honourFocusRequest()
     if place == .mirror { reportScreen() }
   }
@@ -741,8 +742,13 @@ public final class TerminalPaneFeed: TerminalViewSource {
   private func resume() {
     let wasSuspended = isSuspended
     stopSuspension()
-    guard wasSuspended else { return }
-    startReading()
+    if wasSuspended { startReading() }
+  }
+
+  /// Says that the terminal on screen catches up once that has lasted: read again after it was put
+  /// away, or left while it did and shown again before it was put away.
+  private func announceCatchUp() {
+    guard isCatchingUp, catchUpNotice == nil else { return }
     catchUpNotice = Task { [weak self] in
       try? await Task.sleep(for: Self.catchUpNoticeDelay)
       guard !Task.isCancelled, let self, self.isCatchingUp, self.place != .hidden else { return }

@@ -2206,8 +2206,8 @@ are not claims of a GNOME/KDE installation or of a person clicking every control
 SwiftCrossUI and GTK resize it in turn without end: a window reduced to its title bar, a processor
 busy. `SettingsPageFrame` holds every page: it is laid out at the width there is, and scrolls sideways
 if it cannot be that narrow. A menu is as wide as its longest line: `SettingsOption.menuTitle` cuts a
-free name past 40 characters in its middle, never a text of the application. A theme's file is refused
-past 40 characters, so a longer name comes from a theme that is gone, shown by its identifier, or from
+free name past 64 characters in its middle, never a text of the application. A theme's file is refused
+past 40 characters, so a name as long comes from a theme that is gone, shown by its identifier, or from
 a model. `settings-linux.sh` chooses such a theme, of 126 characters, and checks that the window keeps
 its size and that the processor settles, at the usual size and in a narrow window.
 
@@ -2438,8 +2438,8 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   state it is leaving, black on the accent colour for the tab in front.
 - **Files dropped on a terminal** go where the Mac's go (`AppModel.dropFiles`): their paths are typed,
   never run. A side terminal of Windows runs PowerShell, which does not read a path escaped with
-  backslashes: `ShellPath.quotedForPowerShell` puts it between single quotes. What could not be
-  dropped is said under the session.
+  backslashes: `ShellPath.quotedForPowerShell` puts it between single quotes (double ones for
+  `cmd.exe`, where there is no PowerShell). What could not be dropped is said under the session.
 - **"Updating the terminal…"** is laid over a terminal shown again that has not caught up after
   150 ms, as on the Mac; over it, because a line above it would change its size.
 - **The drawer at its highest** leaves the session 160 points, and now the room of what the Mac has

@@ -128,7 +128,14 @@ extension AppModel {
   public func dropFiles(
     _ files: [URL], on id: SessionID, target: SessionDropTarget = .session
   ) -> Bool {
-    guard !files.isEmpty, !announceRefusal(for: id, target: target) else { return false }
+    guard !files.isEmpty else { return false }
+    if case .refused(let refusal) = dropRoute(for: id, target: target) {
+      // Nothing on these systems shows a refusal under the pointer, as the Mac does.
+      show(
+        [Self.refusalAnnouncement(refusal, name: refusalName(for: id, target: target))],
+        offeringFullDiskAccess: false, for: id)
+      return false
+    }
     if case .sideTerminal(let terminal) = target {
       terminals?.existingDrawer(for: id)?.activate(terminal)
     }
@@ -309,16 +316,20 @@ extension AppModel {
     show(messages, offeringFullDiskAccess: guarded != nil, for: id)
   }
 
-  /// What is typed for `payloads`. A side terminal of Windows runs PowerShell, which does not read
-  /// a path escaped as a POSIX shell's is; an agent's prompt takes it as the composer writes it.
+  /// What is typed for `payloads`. A side terminal of Windows runs PowerShell, or `cmd.exe` without
+  /// it: neither reads a path escaped as a POSIX shell's is. An agent's prompt takes it as the composer writes it.
   private static func typed(_ payloads: [DropPayload], in target: SessionDropTarget)
     -> [DropPayload]
   {
     #if os(Windows)
       guard target != .session else { return payloads }
+      let shell = DefaultShell.windows(environment: ProcessInfo.processInfo.environment).path
+      let isCommandPrompt = shell.lowercased().hasSuffix("cmd.exe")
       return payloads.map { payload in
         guard case .file(let url) = payload else { return payload }
-        return .text(ShellPath.quotedForPowerShell(url.path))
+        return .text(
+          isCommandPrompt
+            ? ShellPath.quotedForCommandPrompt(url.path) : ShellPath.quotedForPowerShell(url.path))
       }
     #else
       return payloads
