@@ -49,7 +49,7 @@
 
     /// The avatar, a button that folds the requests, and shows them again.
     private let avatar = WinUI.Button()
-    private let picture = AvatarImageElement.make(points: avatarPoints)
+    private let picture = AvatarImageElement.make(points: WinUIFloatingPanel.avatarPoints)
     private let scroller = WinUI.ScrollViewer()
     /// The size the user left it, kept while the requests are folded and the window small.
     private var unfolded: (width: Int32, height: Int32)?

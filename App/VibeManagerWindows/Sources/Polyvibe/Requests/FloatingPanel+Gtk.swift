@@ -39,6 +39,7 @@
     /// The avatar, a button that folds the requests, and shows them again.
     private let avatar: WidgetPointer
     private let picture: WidgetPointer
+    private var avatarLabel: String?
 
     init(title: String) {
       window = gtk_window_new()
@@ -115,8 +116,12 @@
     /// The avatar as it looks now, and what a click on it does; whether it could be drawn.
     func show(_ image: DesktopAvatarImage?, label: String) -> Bool {
       let isDrawn = AvatarImageWidget.show(image, in: picture, points: Self.avatarPoints)
-      gtk_widget_set_tooltip_text(avatar, label)
-      NativeAccessibility.setLabel(label, of: avatar)
+      // Only when it changes: the picture does several times a second.
+      if label != avatarLabel {
+        avatarLabel = label
+        gtk_widget_set_tooltip_text(avatar, label)
+        NativeAccessibility.setLabel(label, of: avatar)
+      }
       if (gtk_widget_get_visible(avatar) != 0) != isDrawn {
         gtk_widget_set_visible(avatar, isDrawn ? 1 : 0)
         fit()
