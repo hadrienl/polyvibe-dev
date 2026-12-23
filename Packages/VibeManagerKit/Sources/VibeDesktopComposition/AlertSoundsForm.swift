@@ -87,7 +87,8 @@ public final class AlertSoundsForm {
                 bundle: .target("VibeUI")))
             : text(
               LocalizedStringResource(
-                "It cannot be recovered. Export it first to keep it.", bundle: .target("VibeUI"))),
+                "It cannot be recovered.", bundle: .module,
+                comment: "Asked before an alert sound is deleted.")),
           confirm: text(LocalizedStringResource("Delete", bundle: .target("VibeUI")))),
         perform: { [sounds] in Task { await sounds.remove(id) } }),
     ]

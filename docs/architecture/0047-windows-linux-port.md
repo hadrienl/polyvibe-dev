@@ -414,8 +414,8 @@ system calls under them, and where the secrets go, differ.
   these items, and write the sites, as it may write the web view's cookies (ADR 0023).
 - **Without effect:** Full Disk Access is granted outside the Mac, which has no TCC; the code
   identity is `.unidentified`, and the launch event says the application is unsigned until the
-  signing of #514. Sounds (`AudioFileAlertSoundDecoder`) are left out of the build outside the
-  Mac, behind their port, until #510; pictures and fonts (`FileSystemProjectIconFinder`,
+  signing of #514. `AudioFileAlertSoundDecoder` is left out of the build outside the
+  Mac, where `DesktopAlertSoundDecoder` (#508) reads the sounds behind the same port; pictures and fonts (`FileSystemProjectIconFinder`,
   `FileThemeImageStore`, `GoogleThemeFonts`) build on the three platforms since #509, behind
   `ImageCodec` and `ThemeFontLibrary`.
 - **Tests:** `VibePersistenceTests` runs on the three platforms. Left out outside the Mac:
@@ -1774,7 +1774,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   reports, the resume after a quota and the onboarding
   (in memory: their sheets are not ported, #494 to #499), the import of the agents' own
   conversations (#693), the collection of diagnostics and the report of interactions that fail,
-  avatars and alert sounds (#509, #510), the companion (#512), and
+  the avatars (#510), the alert sounds until #508, the companion (#512), and
   the Mac's hang detector and memory sampler. Sessions resume at launch as on the Mac (a clean quit,
   or agents left running, brings them back): the agents run in the host, which keeps them whether a
   view shows them or not, and closing the window stops them or leaves them as the Mac would.
@@ -2016,7 +2016,7 @@ The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothi
 - **What the Mac does that is not ported:** the swipe on a row: its actions are in the row's menu.
   The choice of a symbol for a badge: Windows and Linux have no SF Symbols, the badge is the session's
   colour and the first letter of its name, and a symbol chosen on a Mac is kept. The automatic
-  archive's reports (#408), its test bench and its notifications. A name is edited in a bar above the
+  archive's reports (#408) and its test bench; its notifications came with #508. A name is edited in a bar above the
   list, not in the row; a group's name refused is told under the field, which stays open. The
   column tabs are SwiftCrossUI's toggle buttons, not a linked GTK group. The ticket's mockup could
   not be opened from the session that ported the sidebar; the ticket's words were followed.
@@ -2169,9 +2169,9 @@ preference store is introduced. `ModelMirror` follows the page and its values th
 Observation; the SwiftCrossUI controls call the same setters as the Mac's views.
 
 The window offers General, Conversation, Voice (#511), Badges, each composed agent, Coordination, Worktrees,
-Templates, and Privacy. Full Disk Access, entitlements, the Dock badge and the Mac's system settings are
-absent. Notifications shows the floating panel and the palette only (#497); the system's
-notifications, avatars and alert sounds await their platform views (#509, #510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
+Templates, and Privacy. Full Disk Access, entitlements, and the Mac's system settings are
+absent. Notifications shows the floating panel and the palette (#497), the system's
+notifications, the alert sound and the number on the icon (#508), and leads to the sounds' page; avatars await their platform view (#510); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 The web view's page (#506) has where links open and the clearing of browsing data; the agents'
 permissions come with their tools (#507). Other pages disappear when their model is absent: additional accounts and
 endpoints (#493), companion (#512), ticket page reading and
@@ -2581,3 +2581,56 @@ the voice it was trained from, allow any use; Piper itself claims no right over 
 
 Left out for their licence, or that of the voice they come from: the voices trained from lessac
 (research only), hfc_female (non-commercial), ryan, tom, gilles, and siwis low.
+
+## Notifications and alert sounds (#508)
+
+`DesktopRequestNotifier` (`VibeDesktopComposition`) is the Mac's `SystemRequestNotifier` over a small
+port, `DesktopNotificationCenter`, which the application implements with each system's calls: what is
+said, when, and what an answer does are common, and tested without a system.
+
+- **What a notification does.** A click shows the request in the palette, as on the Mac; an "Open
+  Session" button leads to its session; "Allow" and "Refuse" are there when the Mac offers them, and
+  answer without bringing the window forward. An outcome replaces the one before for the same
+  session. The automatic archive's runs (#408) are told too, silently, and their switch is on the
+  archive's page; a click brings the application forward, its report having no window here. The
+  downloads of #511 use the same way, and their temporary hook is gone.
+- **Windows: `Windows.UI.Notifications`, not `AppNotificationManager`** as the ticket named it.
+  `AppNotificationManager` belongs to the Windows App SDK, which swift-winui does not project, and
+  for an application without a package it registers a COM server of its own that *starts* the
+  executable. The system's own API, called through its COM interfaces in C++
+  (`CSystemNotification`), shows the same toasts. The application's name and icon are a key of the
+  user's registry (`AppUserModelId`); the answers come from the banner and from the notification
+  center by a COM class the running process registers, one for each copy (its CLSID comes from the
+  identifier). Toasts are taken away on quitting: nobody would hear a click on them. A copy on a
+  folder of its own also removes its key.
+- **Linux: `GNotification`**, with an action of the application, which carries the click's activation
+  token: Wayland lets the window come forward. GNOME shows it only for an application whose `.desktop`
+  file is installed (#493). A session renamed keeps its former name in the notification already
+  there: whether it is still shown is not known, and one dismissed must not come back.
+- **Sounds.** Played by the application, as no toast plays a file of the user's without a package,
+  and no Linux desktop plays one with a GNotification. The default is the notifications' sound of
+  Windows' scheme, and `message-new-instant` of the desktop's sound theme on Linux, or its beep.
+  Imports are read by Media Foundation and by GStreamer, loaded when a file is read: the N editions
+  of Windows and a bare Linux start without them. M4A is not promised on Linux, where its decoder is
+  not installed by default: the message names WAV and MP3.
+- **Do Not Disturb.** The system decides for the notification; the application asks before it plays.
+  Windows 11 says it (`NotificationMode`). Windows 10 has no API: the state is read from the shell's
+  undocumented `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED`. Where neither answers, the application
+  plays nothing and the toast carries the system's sound, which the system silences. GNOME's setting
+  (`show-banners`, and the application's own switches) and KDE's `Inhibited` property are read on
+  Linux; another desktop is taken as audible.
+- **The number.** A red disc drawn in memory over the taskbar's button (`ITaskbarList3`), "9+" past
+  nine, described for screen readers; `com.canonical.Unity.LauncherEntry` on Linux, which Ubuntu's
+  dock and KDE show and GNOME alone does not. No `StatusNotifierItem`: the ticket made it optional,
+  GNOME does not show it, and it would say nothing more.
+- **The sounds' page** has the Mac's: composing with an agent, importing, renaming, deleting,
+  changing and its versions. Not ported: Export, and the drawn wave. Windows' own sounds are in the
+  list of Notifications, not on this page.
+- **Lock screen.** Windows may show a toast's text there, and has no way for an application to hide
+  it alone; the content is the kind of request unless the user chooses more.
+- **Proofs.** `notifications-linux.sh` answers as KDE's service then GNOME's (`notification-server.py`)
+  and measures the pitch of what the sound server plays; `notifications-windows.ps1` reads the toasts
+  back from Windows' notification center and answers by the COM class, as Windows does.
+- **To verify on a real machine:** a real click on the banner, in the notification center, under
+  GNOME and under KDE; Do Not Disturb on Windows 10 and 11 and on both desktops; the sounds heard;
+  the taskbar's number at several scales; the lock screen.
