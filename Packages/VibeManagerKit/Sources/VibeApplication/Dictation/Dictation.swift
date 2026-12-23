@@ -20,10 +20,18 @@ public enum DictationModelVariant: String, CaseIterable, Codable, Sendable {
 
   /// What it weighs once downloaded, as its repository names it: said before it is downloaded.
   public var downloadSize: Int64 {
-    switch self {
-    case .small: 216_000_000
-    case .largeTurbo: 626_000_000
-    }
+    #if canImport(Darwin)
+      switch self {
+      case .small: 216_000_000
+      case .largeTurbo: 626_000_000
+      }
+    #else
+      // whisper.cpp's files of the same models, on Windows and Linux (#511).
+      switch self {
+      case .small: 190_085_487
+      case .largeTurbo: 574_041_195
+      }
+    #endif
   }
 }
 

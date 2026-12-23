@@ -24,6 +24,9 @@ public struct DesktopHooks: Sendable {
   public var copy: @MainActor (String) -> Void
   /// Says that a gesture did nothing.
   public var beep: @MainActor () -> Void
+  /// Shows a notification of the system, unless the application's window is in front: its title,
+  /// its text.
+  public var notify: @MainActor (String, String) -> Void
 
   public init(
     activate: @escaping @MainActor () -> Void = {},
@@ -33,7 +36,8 @@ public struct DesktopHooks: Sendable {
     openURL: @escaping @MainActor (URL) -> Void = { _ in },
     launchAddress: @escaping @MainActor (URL) -> Void = { _ in },
     copy: @escaping @MainActor (String) -> Void = { _ in },
-    beep: @escaping @MainActor () -> Void = {}
+    beep: @escaping @MainActor () -> Void = {},
+    notify: @escaping @MainActor (String, String) -> Void = { _, _ in }
   ) {
     self.activate = activate
     self.presentError = presentError
@@ -43,6 +47,7 @@ public struct DesktopHooks: Sendable {
     self.launchAddress = launchAddress
     self.copy = copy
     self.beep = beep
+    self.notify = notify
   }
 }
 

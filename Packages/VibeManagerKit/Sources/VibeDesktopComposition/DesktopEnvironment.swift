@@ -2,6 +2,7 @@ import Foundation
 import VibeAgents
 import VibeApplication
 import VibeBrowser
+import VibeDesktopSpeech
 import VibeDomain
 import VibeGit
 import VibeMarkdown
@@ -17,7 +18,8 @@ import VibeTerminalReading
 /// selection, the runtime document that tells a quit from a crash, and a terminal host started
 /// from the application's own executable (ADR 0017, #502). What is not composed yet — the
 /// extra accounts and the endpoints, the archive rules, the onboarding's preferences, the import of
-/// the agents' conversations, dictation, avatars, the companion, and more — is listed in ADR 0047, "Application shell (#493)", each with its ticket of #481.
+/// the agents' conversations, avatars, the companion, and more — is listed in ADR 0047,
+/// "Application shell (#493)", each with its ticket of #481.
 @MainActor
 public final class DesktopEnvironment {
   /// What differs between the application and a test that composes it.
@@ -39,23 +41,29 @@ public final class DesktopEnvironment {
     /// The program an agent starts to reach its tools and, on Windows, to report its activity
     /// (#505): this executable. `nil` gives it no tools.
     public var agentHelperExecutable: String?
+    /// What hears and speaks, given the folder of its models. `nil` is the system's (#511).
+    public var speech: (@MainActor (URL) -> DesktopSpeech)?
 
     public init(
       environment: [String: String] = ProcessInfo.processInfo.environment,
       hostLaunch: HostLaunch = .bundled,
       providers: ((any DiagnosticLog) -> [any AgentProvider])? = nil,
       defaultsSuite: String? = nil,
-      agentHelperExecutable: String? = TerminalHost.applicationExecutablePath()
+      agentHelperExecutable: String? = TerminalHost.applicationExecutablePath(),
+      speech: (@MainActor (URL) -> DesktopSpeech)? = nil
     ) {
       self.environment = environment
       self.hostLaunch = hostLaunch
       self.providers = providers
       self.defaultsSuite = defaultsSuite
       self.agentHelperExecutable = agentHelperExecutable
+      self.speech = speech
     }
   }
 
   public let appModel: AppModel
+  /// The dictation's microphone, which may go while it is heard (#511).
+  public internal(set) var microphone: (any InterruptibleRecording)?
   public let diagnostics: Diagnostics
   /// Where this copy keeps what it writes.
   public let dataDirectory: URL
@@ -407,6 +415,11 @@ public final class DesktopEnvironment {
     webPanel = web.map { [appModel] in
       DesktopWebPanel(model: appModel, workspace: $0.workspace, engine: $0.engine, hooks: hooks)
     }
+    let speechModels = dataFolder.appendingPathComponent("SpeechModels", isDirectory: true)
+    compose(
+      configuration.speech?(speechModels)
+        ?? .ofThisSystem(models: speechModels, environment: configuration.environment),
+      hooks: hooks)
   }
 
   /// Answers the coordination tools (#352, #505) for the processes of every session but a child, as
@@ -567,7 +580,8 @@ public final class DesktopEnvironment {
   }
 
   /// Claude Code, Codex and Antigravity, as on the Mac; `VIBE_ENABLE_MOCK_AGENT=only` offers the
-  /// mock alone.
+  /// mock alone, with the options `VIBE_MOCK_BEHAVIOUR` gives its script: `--hold`, for the
+  /// interface proofs that write to it (#511).
   private static func providers(
     environment: [String: String], diagnostics: any DiagnosticLog,
     transcriptLocations: TranscriptLocationCache, shell: LoginShellEnvironment,

@@ -48,12 +48,16 @@
     }
 
     #if os(Windows)
-      private func grab() { _ = try? field?.focus(.programmatic) }
+      private func grab() {
+        SpeechScreen.shared.field.useCaret()
+        _ = try? field?.focus(.programmatic)
+      }
 
       var hasKeyboard: Bool { field.map { $0.focusState != .unfocused } ?? false }
     #else
       private func grab() {
         guard let widget = field?.widgetPointer, gtk_widget_get_mapped(widget) != 0 else { return }
+        SpeechScreen.shared.field.useCaret()
         gtk_widget_grab_focus(widget)
       }
 

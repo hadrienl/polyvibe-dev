@@ -65,6 +65,7 @@
       reader.show(
         model,
         workingDirectory: session.flatMap { RestartSession.workingDirectoryPath(of: $0) })
+      SpeechScreen.show(model)
     }
 
     /// Opens a web or mail address in the default browser or mail application: the reader lets

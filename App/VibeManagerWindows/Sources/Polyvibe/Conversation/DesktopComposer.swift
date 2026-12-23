@@ -44,6 +44,7 @@
 
     var body: some View {
       VStack(alignment: .leading) {
+        SpeechNotices()
         ForEach(snapshot.suggestions) { match in
           Button((snapshot.selectedCommand == match.id ? "› " : "") + match.command.invocation) {
             model.insertCommand(match.command)
@@ -56,6 +57,7 @@
           .inspect(.onCreate) {
             ComposerInput.connect($0, screen: screen)
             screen.composerFocus.connect($0)
+            SpeechScreen.shared.field.connect($0)
           }
           .frame(height: 96)
           .disabled(!snapshot.editable)
@@ -68,6 +70,7 @@
               }
             }
           }.disabled(!snapshot.editable)
+          SpeechButtons()
           if let effort = snapshot.effort {
             Text(String(localized: "Reasoning effort", bundle: .target("VibeUI")))
             let levels = (effort.offersDefault ? [""] : []) + effort.levels

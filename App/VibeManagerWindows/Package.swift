@@ -149,11 +149,17 @@ let package = Package(
       .target(
         name: "CComposerClipboard",
         linkerSettings: [.linkedLibrary("gdi32"), .linkedLibrary("user32")]))
+    // The notification of a speech model downloaded (#511).
+    package.targets.append(
+      .target(
+        name: "CSystemNotification",
+        linkerSettings: [.linkedLibrary("shell32"), .linkedLibrary("user32")]))
     for target in package.targets where target.name == "Polyvibe" {
       target.dependencies.append("CThemeWIC")
       target.dependencies.append("CTerminalUIA")
       target.dependencies.append("CWinUIApartment")
       target.dependencies.append("CComposerClipboard")
+      target.dependencies.append("CSystemNotification")
       target.dependencies.append("CFolderPicker")
       target.dependencies.append("CMainQueue")
     }
