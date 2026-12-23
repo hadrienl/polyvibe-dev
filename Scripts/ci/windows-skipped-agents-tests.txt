@@ -59,8 +59,9 @@ MessageAttachmentDecodingTests/imageWithItsSource
 SessionJournalReaderTests/claudeCode
 SessionJournalReaderTests/codex
 
-# `/bin/sh` run for real: the activity hooks are POSIX shell commands, which Windows runs once #505
-# gives them another form; the stand-in CLIs and the probe's own tests are shell scripts.
+# `/bin/sh` run for real: the activity hooks of the Mac and Linux, whose Windows form is tested by
+# AgentActivityHookProgramTests and DesktopAgentsTests (#505); the stand-in CLIs and the probe's own
+# tests are shell scripts.
 AgentActivityHookCommandTests/captures
 AgentActivityHookCommandTests/cutsLongInput
 AgentActivityHookCommandTests/dropsInput

@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import VibeApplication
 import VibeDomain
@@ -32,15 +31,20 @@ enum BrowserChannelHandshake {
   }
 }
 
-/// Reads a descriptor line by line, on the calling thread.
+/// Reads line by line, on the calling thread.
 /// Handed from the thread that connects to the one that reads, never used by two at once.
 final class LineReader: @unchecked Sendable {
-  private let descriptor: Int32
+  /// Fills a buffer, waiting for something to read: the count, 0 at the end.
+  private let read: (UnsafeMutableRawBufferPointer) -> Int
   private var buffer = Data()
   private var isAtEnd = false
 
-  init(descriptor: Int32) {
-    self.descriptor = descriptor
+  init(read: @escaping (UnsafeMutableRawBufferPointer) -> Int) {
+    self.read = read
+  }
+
+  convenience init(_ connection: ToolChannelConnection) {
+    self.init { connection.read(into: $0) }
   }
 
   /// The next line without its newline, or `nil` at the end or past the limit.
@@ -53,8 +57,7 @@ final class LineReader: @unchecked Sendable {
       }
       guard !isAtEnd, buffer.count < BrowserChannelHandshake.lineLimit else { return nil }
       var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-      let count = chunk.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
-      if count < 0, errno == EINTR { continue }
+      let count = chunk.withUnsafeMutableBytes { read($0) }
       if count <= 0 {
         isAtEnd = true
         if buffer.isEmpty { return nil }
@@ -67,21 +70,8 @@ final class LineReader: @unchecked Sendable {
   }
 }
 
-func writeAll(_ data: Data, to descriptor: Int32) -> Bool {
-  data.withUnsafeBytes { buffer in
-    var offset = 0
-    while offset < buffer.count {
-      let written = Darwin.write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
-      if written < 0, errno == EINTR { continue }
-      guard written > 0 else { return false }
-      offset += written
-    }
-    return true
-  }
-}
-
 /// The application's end of the channel: a socket the agents' bridges and the `vibe` command
-/// connect to, in the terminal host's private directory (#69).
+/// connect to, in the terminal host's private directory (#69) — on Windows, a named pipe (#505).
 ///
 /// A connection is accepted for one session: the one whose terminal the connecting process
 /// descends from (`BrowserChannelAuthorizer`). Nothing else is asked of it — no secret, no
@@ -112,8 +102,7 @@ public final class BrowserChannelListener {
   private let socketPath: String
   private let prepare: () throws -> Void
   private var servers: [String: Server]
-  private var listener: Int32 = -1
-  private var source: (any DispatchSourceRead)?
+  private var listener: ToolChannelListener?
 
   public init(
     socketPath: String,
@@ -144,20 +133,13 @@ public final class BrowserChannelListener {
   }
 
   public func start() throws {
-    guard listener < 0 else { return }
+    guard listener == nil else { return }
     try prepare()
-    // A socket something still listens on belongs to another copy running on the same data: it
-    // keeps it. One nobody answers on was left by a run that ended, and is replaced.
-    if let other = UnixSocket.connect(to: socketPath) {
-      close(other)
-      throw POSIXError(.EADDRINUSE)
-    }
-    unlink(socketPath)
-    let descriptor = try UnixSocket.listen(at: socketPath)
-    listener = descriptor
-    source = Self.acceptSource(on: descriptor) { [weak self] client in
+    let listener = try ToolChannelListener(address: socketPath)
+    self.listener = listener
+    Self.accept(on: listener) { [weak self] client in
       guard let self else {
-        close(client)
+        client.close()
         return
       }
       await self.admit(client)
@@ -166,51 +148,34 @@ public final class BrowserChannelListener {
 
   /// Accepts on a queue of its own. Built outside the main actor on purpose: a closure written in
   /// an isolated method is isolated too, and would trap when the queue runs it.
-  private nonisolated static func acceptSource(
-    on descriptor: Int32, admit: @escaping @MainActor @Sendable (Int32) async -> Void
-  ) -> any DispatchSourceRead {
-    let source = DispatchSource.makeReadSource(
-      fileDescriptor: descriptor, queue: DispatchQueue(label: "vibe.browser.accept"))
-    source.setEventHandler {
-      let client = accept(descriptor, nil, nil)
-      guard client >= 0 else { return }
-      _ = fcntl(client, F_SETFD, FD_CLOEXEC)
-      var noSignal: Int32 = 1
-      setsockopt(
-        client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+  private nonisolated static func accept(
+    on listener: ToolChannelListener,
+    admit: @escaping @MainActor @Sendable (ToolChannelConnection) async -> Void
+  ) {
+    listener.start { client in
       Task { @MainActor in await admit(client) }
     }
-    source.setCancelHandler { close(descriptor) }
-    source.resume()
-    return source
   }
 
   public func stop() {
     // A copy that found the socket taken never listened: the file is the other copy's, and
     // removing it would leave that copy's agents unable to reach it.
-    guard listener >= 0 else { return }
-    source?.cancel()
-    source = nil
-    listener = -1
-    unlink(socketPath)
+    listener?.stop()
+    listener = nil
   }
 
-  private func admit(_ client: Int32) async {
-    guard UnixSocket.peerUserIdentifier(of: client) == getuid(),
-      let token = UnixSocket.peerAuditToken(of: client)
-    else {
-      close(client)
+  private func admit(_ client: ToolChannelConnection) async {
+    guard let processIdentifier = client.ownPeerProcessIdentifier() else {
+      client.close()
       return
     }
-    // The pid is read from the audit token, which the kernel filled in at connection time.
-    let processIdentifier = pid_t(bitPattern: token.val.5)
     let lineage = ProcessAncestry.lineage(of: processIdentifier).map {
       ProcessLineageEntry(
         processIdentifier: $0.processIdentifier,
         parentProcessIdentifier: $0.parentProcessIdentifier,
         startedAt: ProcessStartTime(seconds: $0.startSeconds, microseconds: $0.startMicroseconds))
     }
-    let connection = BrowserChannelConnection(descriptor: client)
+    let connection = BrowserChannelConnection(client)
     // Whom the connection speaks for is settled at its hello, which names the server; a line
     // before it is the web view's, as it was before servers were named.
     let admission = Admission()
@@ -257,24 +222,22 @@ private final class Admission {
 /// One accepted connection: lines in on a thread of their own, each answered on the main actor,
 /// answers out in the order they are ready.
 final class BrowserChannelConnection: @unchecked Sendable {
-  private let descriptor: Int32
+  private let channel: ToolChannelConnection
   private let writes = DispatchQueue(label: "vibe.browser.connection.write")
-  private let lock = NSLock()
-  private var isClosed = false
 
-  init(descriptor: Int32) {
-    self.descriptor = descriptor
+  init(_ channel: ToolChannelConnection) {
+    self.channel = channel
   }
 
   func refuse(_ reason: String) {
     // The hello, if it came, is not waited for: the answer is the same.
-    _ = writeAll(BrowserChannelHandshake.refused(reason), to: descriptor)
+    channel.write(BrowserChannelHandshake.refused(reason))
     close()
   }
 
   func serve(_ respond: @escaping @MainActor @Sendable (Data) async -> Data?) {
     Thread.detachNewThread { [self] in
-      let reader = LineReader(descriptor: descriptor)
+      let reader = LineReader(channel)
       while let line = reader.next() {
         guard !line.isEmpty else { continue }
         Task { @MainActor in
@@ -287,19 +250,11 @@ final class BrowserChannelConnection: @unchecked Sendable {
   }
 
   private func write(_ data: Data) {
-    writes.async { [self] in
-      guard !lock.withLock({ isClosed }) else { return }
-      _ = writeAll(data, to: descriptor)
-    }
+    writes.async { [self] in _ = channel.write(data) }
   }
 
+  /// Once every answer already queued has left.
   private func close() {
-    writes.async { [self] in
-      let wasClosed = lock.withLock {
-        defer { isClosed = true }
-        return isClosed
-      }
-      if !wasClosed { Darwin.close(descriptor) }
-    }
+    writes.async { [self] in channel.close() }
   }
 }

@@ -1,0 +1,40 @@
+name: Swift on Windows
+description: >-
+  Installs Swift, and tries once more when it does not answer (#481). The installer sometimes says it
+  succeeded and leaves `swift` out of reach, before anything is compiled. Only the installation is
+  tried again: whatever is built or tested afterwards runs once, and fails the job as before.
+
+inputs:
+  swift:
+    description: The release of Swift.
+    default: "6.4.2"
+
+runs:
+  using: composite
+  steps:
+    - name: Install Swift
+      continue-on-error: true
+      uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+      with:
+        swift-version: swift-${{ inputs.swift }}-release
+        swift-build: ${{ inputs.swift }}-RELEASE
+    - name: Swift answers
+      id: first
+      shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/check.ps1" -Swift $env:SWIFT_RELEASE'
+      env:
+        SWIFT_RELEASE: ${{ inputs.swift }}
+    - name: Install Swift, second attempt
+      if: steps.first.outputs.answers != 'true'
+      continue-on-error: true
+      uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
+      with:
+        swift-version: swift-${{ inputs.swift }}-release
+        swift-build: ${{ inputs.swift }}-RELEASE
+    # The one that decides: without Swift, the job fails here.
+    - name: Swift answers, second attempt
+      if: steps.first.outputs.answers != 'true'
+      shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/check.ps1" -Swift $env:SWIFT_RELEASE -Last'
+      env:
+        SWIFT_RELEASE: ${{ inputs.swift }}

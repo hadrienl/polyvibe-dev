@@ -124,7 +124,16 @@ public protocol CodexAppServerConnecting: Sendable {
 public struct CodexAppServerProcess: CodexAppServerConnecting {
   private let timeout: Duration
 
-  public init(timeout: Duration = .seconds(5)) {
+  /// npm's `codex.cmd` starts `cmd.exe`, then Node, then Codex: longer on Windows (#505).
+  public static var defaultTimeout: Duration {
+    #if os(Windows)
+      .seconds(20)
+    #else
+      .seconds(5)
+    #endif
+  }
+
+  public init(timeout: Duration = CodexAppServerProcess.defaultTimeout) {
     self.timeout = timeout
   }
 

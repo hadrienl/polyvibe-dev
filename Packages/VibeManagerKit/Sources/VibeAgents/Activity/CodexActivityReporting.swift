@@ -38,7 +38,11 @@ public enum CodexActivityHooks {
 
   /// Every command the hooks run, as Codex lists them back.
   public static var commands: [String] {
-    hooks.map { AgentActivityHookCommand.command(event: $0.event, payload: $0.payload) }
+    commands(form: .current)
+  }
+
+  static func commands(form: AgentActivityHookForm) -> [String] {
+    hooks.map { form.command(agent: .codex, event: $0.event, payload: $0.payload) }
   }
 
   /// Codex writes a notification to its terminal, as OSC 9, when it draws a dialog (#273): the
@@ -54,8 +58,12 @@ public enum CodexActivityHooks {
 
   /// The `-c` options, one per event.
   public static func options() -> [String] {
+    options(form: .current)
+  }
+
+  static func options(form: AgentActivityHookForm) -> [String] {
     hooks.flatMap { hook -> [String] in
-      let command = AgentActivityHookCommand.command(event: hook.event, payload: hook.payload)
+      let command = form.command(agent: .codex, event: hook.event, payload: hook.payload)
       return [
         "-c",
         #"hooks.\#(hook.event)=[{hooks=[{type="command",timeout=\#(hook.timeout),command=\#(tomlString(command))}]}]"#,
@@ -237,8 +245,15 @@ extension String {
 
 extension CodexAgentProvider: AgentActivityReporting {
   public func reportingActivity(_ plan: AgentLaunchPlan, to log: URL) -> AgentLaunchPlan {
+    reportingActivity(plan, to: log, form: .current)
+  }
+
+  func reportingActivity(_ plan: AgentLaunchPlan, to log: URL, form: AgentActivityHookForm)
+    -> AgentLaunchPlan
+  {
     plan.reportingActivity(
-      options: CodexActivityHooks.options() + CodexActivityHooks.notificationOptions, to: log)
+      options: CodexActivityHooks.options(form: form) + CodexActivityHooks.notificationOptions,
+      to: log, form: form)
   }
 
   public func activityDecoder() -> any AgentSignalDecoding {

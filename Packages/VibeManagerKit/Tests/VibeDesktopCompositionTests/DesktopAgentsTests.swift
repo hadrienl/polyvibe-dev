@@ -1,0 +1,376 @@
+import Foundation
+import Testing
+import VibeAgents
+import VibeApplication
+import VibeDomain
+
+@testable import VibeDesktopComposition
+@testable import VibePresentation
+
+/// Claude Code and Codex end to end on Windows and Linux (#505), on the application composed for
+/// real and stand-ins installed where npm and the CLIs' own installers put theirs: `claude.cmd` and
+/// `codex.cmd` on Windows, run by `cmd.exe`. See `VibeStandInAgentFixture`.
+@MainActor
+@Suite("Agents end to end outside the Mac", .serialized, .timeLimit(.minutes(5)))
+struct DesktopAgentsTests {
+  static let agents = ["claude-code", "codex"]
+
+  @MainActor
+  private final class Workspace {
+    let root: URL
+    let suite = "polyvibe-agents-tests-\(UUID().uuidString)"
+    let environment: DesktopEnvironment
+    var model: AppModel { environment.appModel }
+
+    init() throws {
+      let manager = FileManager.default
+      root = manager.temporaryDirectory
+        .appendingPathComponent("Vibe agents \(UUID().uuidString.prefix(8))", isDirectory: true)
+      let home = root.appendingPathComponent("home", isDirectory: true)
+      let fixture = try Self.fixture()
+      #if os(Windows)
+        let data = home.appendingPathComponent("AppData/Roaming", isDirectory: true)
+        let programs = data.appendingPathComponent("npm", isDirectory: true)
+      #else
+        let programs = home.appendingPathComponent(".local/bin", isDirectory: true)
+      #endif
+      try manager.createDirectory(at: programs, withIntermediateDirectories: true)
+      for name in ["claude", "codex"] {
+        let record = root.appendingPathComponent(name, isDirectory: true)
+        try manager.createDirectory(at: record, withIntermediateDirectories: true)
+        #if os(Windows)
+          let native = { (url: URL) in url.path.replacingOccurrences(of: "/", with: "\\") }
+          // As npm's own ends: the program behind it, given `%*`.
+          try Data(
+            "@ECHO off\r\n\"\(native(fixture))\" --stand-in \(name) \"\(native(record))\" %*\r\n"
+              .utf8
+          ).write(to: programs.appendingPathComponent("\(name).cmd"))
+        #else
+          let script = programs.appendingPathComponent(name)
+          try Data(
+            "#!/bin/sh\nexec '\(fixture.path)' --stand-in \(name) '\(record.path)' \"$@\"\n".utf8
+          ).write(to: script)
+          try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        #endif
+      }
+      var variables = ProcessInfo.processInfo.environment
+      variables["VIBE_DATA_DIRECTORY"] = root.appendingPathComponent("data").path
+      variables["VIBE_TERMINAL_HOST"] = "off"
+      variables["HOME"] = home.path
+      variables["CLAUDE_CONFIG_DIR"] = root.appendingPathComponent("claude-home").path
+      variables["CODEX_HOME"] = root.appendingPathComponent("codex-home").path
+      #if os(Windows)
+        variables["USERPROFILE"] = home.path
+        for key in variables.keys where key.caseInsensitiveCompare("APPDATA") == .orderedSame {
+          variables[key] = nil
+        }
+        variables["APPDATA"] = data.path
+      #endif
+      environment = DesktopEnvironment(
+        configuration: DesktopEnvironment.Configuration(
+          environment: variables, hostLaunch: .none, defaultsSuite: suite,
+          agentHelperExecutable: fixture.path))
+    }
+
+    private static func fixture() throws -> URL {
+      #if os(Windows)
+        let name = "VibeStandInAgentFixture.exe"
+      #else
+        let name = "VibeStandInAgentFixture"
+      #endif
+      let executable = try #require(Bundle.main.executableURL)
+      let fixture = executable.deletingLastPathComponent().appendingPathComponent(name)
+      try #require(FileManager.default.isExecutableFile(atPath: fixture.path))
+      return fixture
+    }
+
+    func folder(_ name: String) throws -> URL {
+      let folder = root.appendingPathComponent(name, isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      return folder
+    }
+
+    /// What the stand-in of `agent` wrote in `<name>.jsonl`.
+    func notes(_ name: String, of agent: String) -> [[String: Any]] {
+      let folder = agent == "codex" ? "codex" : "claude"
+      let file = root.appendingPathComponent("\(folder)/\(name).jsonl")
+      let text = FileManager.default.contents(atPath: file.path).map {
+        String(decoding: $0, as: UTF8.self)
+      }
+      return (text ?? "").split(separator: "\n").compactMap {
+        try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+      }
+    }
+
+    func messages(of agent: String) -> [String] {
+      notes("messages", of: agent).compactMap { $0["message"] as? String }
+    }
+
+    func tearDown() async {
+      await environment.shutdown(keepingAgentsRunning: false)
+      try? FileManager.default.removeItem(at: root)
+      UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+  }
+
+  private func eventually(
+    _ limit: Duration = .seconds(60), _ condition: @MainActor () -> Bool
+  ) async -> Bool {
+    let deadline = ContinuousClock.now + limit
+    while ContinuousClock.now < deadline {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return condition()
+  }
+
+  /// Creates a session on `prompt` and waits for its agent; the hooks of Codex are approved when
+  /// they are asked about, which `asksConsent` expects or not.
+  private func start(
+    _ agent: String, _ name: String, prompt: String, in workspace: Workspace,
+    asksConsent: Bool? = nil
+  ) async throws -> SessionID {
+    let model = workspace.model
+    model.beginNewSession()
+    #expect(await eventually { model.newSessionModel?.agents.isEmpty == false })
+    let draft = try #require(model.newSessionModel)
+    await draft.folderChosen(try workspace.folder(name).path)
+    draft.draft.name = name
+    draft.draft.initialPrompt = prompt
+    draft.draftChanged()
+    if draft.draft.providerID != agent { await draft.select(agent: agent) }
+    let form = NewSessionForm(draft, themes: model.conversations.themes)
+    #expect(form.canSubmit, "\(form.status ?? "")")
+    model.sendNewSession(launching: true)
+    if asksConsent ?? (agent == "codex") {
+      #expect(await eventually { model.hookConsentRequest != nil })
+      // Nothing starts before the answer.
+      #expect(workspace.notes("starts", of: agent).isEmpty)
+      model.answerHookConsent(.approved)
+    }
+    #expect(await eventually { model.sessions.contains { $0.name == name } })
+    let id = try #require(model.sessions.first { $0.name == name }?.id)
+    #expect(await eventually { workspace.environment.launcher.isRunning(id) })
+    #expect(model.hookConsentRequest == nil)
+    return id
+  }
+
+  @Test("A first message of several lines reaches the agent whole, and its hooks report the turn")
+  func firstMessage() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      await workspace.model.load()
+      let prompt = "Fix the 100% & \"quoted\" case\nthen run: echo %PATH% | more\n\nThanks — é"
+      let id = try await start(agent, "Several lines", prompt: prompt, in: workspace)
+      #expect(await eventually { !workspace.messages(of: agent).isEmpty }, "\(agent)")
+      #expect(workspace.messages(of: agent) == [prompt], "\(agent)")
+      #expect(
+        await eventually { workspace.model.activity(for: id)?.source == .structured }, "\(agent)")
+      #expect(
+        await eventually { workspace.model.activity(for: id)?.activity == .idle }, "\(agent)")
+      let hooks = workspace.notes("hooks", of: agent)
+      #expect(!hooks.isEmpty)
+      #expect(hooks.allSatisfy { $0["status"] as? Int == 0 && $0["said"] as? String == "" })
+      await workspace.tearDown()
+    }
+  }
+
+  #if os(Windows)
+    @Test("A first message to type waits for the agent's dialog, and goes before a coordinator's")
+    func firstMessageWaits() async throws {
+      for agent in Self.agents {
+        let workspace = try Workspace()
+        let model = workspace.model
+        let trust = workspace.root.appendingPathComponent(
+          agent == "codex" ? "codex/trust" : "claude/trust")
+        try Data().write(to: trust)
+        await model.load()
+        let id = try await start(agent, "Trust", prompt: "One\ntwo", in: workspace)
+        #expect(await eventually { !workspace.notes("starts", of: agent).isEmpty }, "\(agent)")
+        // Longer than an agent at its prompt is given: nothing is typed into the dialog.
+        try await Task.sleep(for: .seconds(5))
+        #expect(workspace.notes("keys", of: agent).isEmpty, "\(agent)")
+        #expect(await model.typingBlock(of: id) == .firstMessage, "\(agent)")
+        #expect(await !model.typeCoordinationMessage("Later", into: id), "\(agent)")
+
+        let pane = try #require(workspace.environment.launcher.pane(for: id))
+        await pane.write([0x0D])
+        #expect(await eventually { workspace.messages(of: agent) == ["One\ntwo"] }, "\(agent)")
+        #expect(workspace.notes("keys", of: agent).count == 1, "\(agent)")
+        var isTyped = false
+        for _ in 0..<60 where !isTyped {
+          isTyped = await model.typeCoordinationMessage("Later", into: id)
+          if !isTyped { try await Task.sleep(for: .milliseconds(500)) }
+        }
+        #expect(
+          await eventually { workspace.messages(of: agent) == ["One\ntwo", "Later"] }, "\(agent)")
+        await workspace.tearDown()
+      }
+    }
+  #endif
+
+  @Test("A session opened again without its conversation hands its summary over whole")
+  func reopened() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let id = try await start(agent, "Reopened", prompt: "Hello", in: workspace)
+      #expect(await eventually { workspace.messages(of: agent) == ["Hello"] })
+      await model.close(id)
+      #expect(await eventually { !workspace.environment.launcher.isRunning(id) })
+      await model.restart(id)
+      let pending = try #require(model.pendingRestart)
+      #expect(pending.briefText.contains("\n"))
+      await model.confirmRestart(pending.briefText)
+      #expect(await eventually { workspace.messages(of: agent).count == 2 }, "\(agent)")
+      let words = { (text: String) in text.split(whereSeparator: \.isWhitespace) }
+      #expect(words(workspace.messages(of: agent).last ?? "") == words(pending.briefText))
+      #expect(model.hookConsentRequest == nil)
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("A request answered, an effort chosen, usage read, then closed and resumed")
+  func wholeDay() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      let launcher = workspace.environment.launcher
+      await model.load()
+      let id = try await start(
+        agent, "Day", prompt: "remember this\nask touch made.txt", in: workspace)
+
+      // Its request, answered from the palette, which leaves out the session on screen.
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      model.select(nil)
+      let requests = RequestPalettePresentation(model: model)
+      #expect(await eventually { requests.cards.first?.answers.isEmpty == false }, "\(agent)")
+      let card = try #require(requests.cards.first)
+      #expect(card.subject == "touch made.txt")
+      requests.send(.allowOnce, to: card.id)
+      #expect(await eventually { !workspace.notes("keys", of: agent).isEmpty }, "\(agent)")
+      let key = workspace.notes("keys", of: agent).first?["key"] as? String
+      #expect(key == (agent == "codex" ? "y" : "1"))
+      #expect(await eventually { requests.cards.isEmpty }, "\(agent)")
+      #expect(await eventually { model.activity(for: id)?.activity == .idle }, "\(agent)")
+
+      // Its effort, by the command or the panel of its CLI.
+      await model.refreshEffort(of: id)
+      #expect(model.effortMenu(for: id)?.levels.contains("high") == true, "\(agent)")
+      #expect(model.canChangeEffort(of: id))
+      model.setEffort("high", for: id)
+      #expect(await eventually { model.effortMenu(for: id)?.isApplying == false }, "\(agent)")
+      #expect(model.effortMenu(for: id)?.current == "high", "\(agent)")
+      #expect(await eventually { !workspace.notes("commands", of: agent).isEmpty }, "\(agent)")
+      let command = workspace.notes("commands", of: agent).first?["command"] as? String
+      #expect(command == (agent == "codex" ? "effort High" : "/effort high"))
+
+      // Its context, from the conversation it wrote.
+      #expect(
+        await eventually {
+          model.sessions.first { $0.id == id }?.agent?.resumeIdentifier != nil
+        }, "\(agent)")
+      let session = try #require(model.sessions.first { $0.id == id })
+      let context = await model.usage?.currentContext(of: session)
+      #expect((context?.usedTokens ?? 0) >= 20_000, "\(agent): \(String(describing: context))")
+      #expect((context?.percentUsed ?? 0) > 0, "\(agent): \(String(describing: context))")
+
+      // Closed, then resumed on that conversation, nothing asked.
+      await model.close(id)
+      #expect(await eventually { !launcher.isRunning(id) })
+      await model.restart(id)
+      #expect(model.pendingRestart == nil, "\(agent)")
+      #expect(
+        await eventually { workspace.notes("starts", of: agent).count == 2 },
+        "\(agent): \(String(describing: model.restartFailure))")
+      let arguments = workspace.notes("starts", of: agent).last?["arguments"] as? [String] ?? []
+      let identifier = try #require(session.agent?.resumeIdentifier)
+      #expect(arguments.contains(identifier), "\(agent)")
+      #expect(arguments.contains(agent == "codex" ? "resume" : "--resume"))
+      #expect(workspace.messages(of: agent).count == 1)
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("An agent is signed in again with its CLI's own command")
+  func signIn() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let provider = AgentProviderID(agent)
+      let wanted = agent == "codex" ? ["login"] : ["auth", "login"]
+      model.signIn(agent: provider)
+      #expect(
+        await eventually {
+          workspace.notes("sign-in", of: agent).contains { $0["arguments"] as? [String] == wanted }
+        }, "\(agent)")
+      #expect(await eventually { model.signIns[provider] == nil }, "\(agent)")
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("A coordinator creates a child with its tools, and follows it")
+  func coordinator() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let id = try await start(agent, "Coordinator", prompt: "Hello", in: workspace)
+      #expect(await eventually { workspace.messages(of: agent) == ["Hello"] })
+      await model.setCoordinating(true, for: id)
+
+      let mission = "Do this\nthen that"
+      let parameters = try JSONSerialization.data(withJSONObject: [
+        "name": "Child", "folder": try workspace.folder("child").path, "mission": mission,
+      ])
+      let call = "call session_create " + String(decoding: parameters, as: UTF8.self)
+      let launcher = workspace.environment.launcher
+      #expect(await launcher.typeMessage(call, into: id, state: { .atRest }).isDelivered)
+      #expect(await eventually { !workspace.notes("answers", of: agent).isEmpty }, "\(agent)")
+      let created = workspace.notes("answers", of: agent).first?["answer"] as? String ?? ""
+      #expect(created.contains("Created “Child”"), "\(agent): \(created)")
+      let child = try #require(model.sessions.first { $0.name == "Child" })
+      #expect(child.coordination?.coordinatorID == id)
+      #expect(
+        await eventually {
+          workspace.messages(of: agent).contains { $0.hasSuffix(mission) }
+        }, "\(agent)")
+
+      #expect(
+        await launcher.typeMessage("call sessions_list", into: id, state: { .atRest }).isDelivered)
+      #expect(await eventually { workspace.notes("answers", of: agent).count == 2 }, "\(agent)")
+      let list = workspace.notes("answers", of: agent).last?["answer"] as? String ?? ""
+      #expect(list.contains(child.id.rawValue.uuidString), "\(agent): \(list)")
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("Codex's hooks are asked about once; declined, the session starts without them")
+  func consent() async throws {
+    let approved = try Workspace()
+    await approved.model.load()
+    _ = try await start("codex", "First", prompt: "Hello", in: approved)
+    _ = try await start("codex", "Second", prompt: "Hello", in: approved, asksConsent: false)
+    await approved.tearDown()
+
+    let closed = try Workspace()
+    let model = closed.model
+    await model.load()
+    model.beginNewSession()
+    #expect(await eventually { model.newSessionModel?.agents.isEmpty == false })
+    let draft = try #require(model.newSessionModel)
+    await draft.folderChosen(try closed.folder("Closed").path)
+    draft.draft.name = "Closed"
+    draft.draftChanged()
+    if draft.draft.providerID != "codex" { await draft.select(agent: "codex") }
+    model.sendNewSession(launching: true)
+    #expect(await eventually { model.hookConsentRequest != nil })
+    model.answerHookConsent(.declined)
+    #expect(await eventually { !closed.notes("starts", of: "codex").isEmpty })
+    let arguments = closed.notes("starts", of: "codex").first?["arguments"] as? [String] ?? []
+    #expect(!arguments.contains { $0.hasPrefix("hooks.") })
+    await closed.tearDown()
+  }
+}

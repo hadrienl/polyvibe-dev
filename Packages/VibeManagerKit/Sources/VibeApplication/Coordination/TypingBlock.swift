@@ -9,6 +9,8 @@ public enum TypingBlock: String, Hashable, Sendable {
   case recentKeyboard
   case panel
   case promptText
+  /// The message it starts on is still to be typed: it goes first (#505).
+  case firstMessage
 
   /// Why the message waits, for the coordinator's agent.
   public var reason: String {
@@ -19,6 +21,7 @@ public enum TypingBlock: String, Hashable, Sendable {
     case .recentKeyboard: "the user is typing in it"
     case .panel: "a panel is open in its terminal"
     case .promptText: "its prompt holds text the user left there"
+    case .firstMessage: "its first message has not been typed yet"
     }
   }
 
@@ -53,7 +56,7 @@ public struct OutboxWait: Hashable, Sendable {
   public static func keepsAtRest(_ block: TypingBlock?) -> Bool {
     switch block {
     case .recentKeyboard, .panel, .promptText: true
-    case .notRunning, .working, .awaitingUser, nil: false
+    case .notRunning, .working, .awaitingUser, .firstMessage, nil: false
     }
   }
 }

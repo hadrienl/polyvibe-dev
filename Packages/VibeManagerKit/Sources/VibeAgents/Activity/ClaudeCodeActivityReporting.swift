@@ -64,15 +64,15 @@ public enum ClaudeCodeActivityHooks {
   /// The JSON handed to `--settings`. Keys are sorted, so the same hooks always make the same
   /// command line.
   public static func settings() -> String {
+    settings(form: .current)
+  }
+
+  static func settings(form: AgentActivityHookForm) -> String {
     var events: [String: Any] = [:]
     for hook in hooks {
       var group: [String: Any] = [
         "hooks": [
-          [
-            "type": "command",
-            "command": AgentActivityHookCommand.command(event: hook.event, payload: hook.payload),
-            "timeout": AgentActivityHookCommand.timeoutSeconds,
-          ]
+          handler(of: hook, form: form)
         ]
       ]
       if let matcher = hook.matcher { group["matcher"] = matcher }
@@ -81,6 +81,30 @@ public enum ClaudeCodeActivityHooks {
     let data = try? JSONSerialization.data(
       withJSONObject: ["hooks": events], options: [.sortedKeys, .withoutEscapingSlashes])
     return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+  }
+}
+
+extension ClaudeCodeActivityHooks {
+  /// The first Claude Code that runs a hook without a shell, from its `args`. An older one would
+  /// run the command alone: the application, without its flag.
+  static let minimumProgramVersion = AgentVersion(major: 2, minor: 1, patch: 139)
+
+  /// A script goes to the shell; the program is started as it is, its arguments apart: Claude Code
+  /// hands a command line to Git Bash or to PowerShell on Windows, whichever is installed.
+  static func handler(of hook: Hook, form: AgentActivityHookForm) -> [String: Any] {
+    var handler: [String: Any] = [
+      "type": "command", "timeout": AgentActivityHookCommand.timeoutSeconds,
+    ]
+    switch form {
+    case .shell:
+      handler["command"] = form.command(agent: .claude, event: hook.event, payload: hook.payload)
+    case .program(let path):
+      handler["command"] = path
+      handler["args"] = [
+        AgentActivityHookProgram.flag, AgentActivityHookProgram.Agent.claude.rawValue, hook.event,
+      ]
+    }
+    return handler
   }
 }
 
@@ -281,7 +305,20 @@ public struct ClaudeCodeInterruptionWatch: Sendable {
 
 extension ClaudeCodeAgentProvider: AgentActivityReporting {
   public func reportingActivity(_ plan: AgentLaunchPlan, to log: URL) -> AgentLaunchPlan {
-    plan.reportingActivity(options: ["--settings", ClaudeCodeActivityHooks.settings()], to: log)
+    reportingActivity(plan, to: log, form: .current)
+  }
+
+  func reportingActivity(_ plan: AgentLaunchPlan, to log: URL, form: AgentActivityHookForm)
+    -> AgentLaunchPlan
+  {
+    // Before that version, or perhaps before it, a hook would start the application itself.
+    if case .program = form,
+      plan.version.map({ $0 < ClaudeCodeActivityHooks.minimumProgramVersion }) ?? true
+    {
+      return plan
+    }
+    return plan.reportingActivity(
+      options: ["--settings", ClaudeCodeActivityHooks.settings(form: form)], to: log, form: form)
   }
 
   public func activityDecoder() -> any AgentSignalDecoding {

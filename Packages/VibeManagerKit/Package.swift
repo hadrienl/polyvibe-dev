@@ -424,11 +424,17 @@ let package = Package(
       ],
       // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
       exclude: ["Localizable.xcstrings"]),
+    // The application's binary as an agent starts it, and a stand-in for the agents themselves
+    // (#505). Listed by the tests so that it is built before them.
+    .executableTarget(
+      name: "VibeStandInAgentFixture",
+      dependencies: ["VibeAgentTools", "VibeAgents", "VibeBrowser", "VibeProcess", "VibeTerminal"],
+      path: "Tests/VibeStandInAgentFixture"),
     .testTarget(
       name: "VibeDesktopCompositionTests",
       dependencies: [
         "VibeDesktopComposition", "VibeAgents", "VibeApplication", "VibeBrowser", "VibeDomain",
-        "VibePresentation", "VibeLocalizationTesting",
+        "VibePresentation", "VibeProcess", "VibeLocalizationTesting", "VibeStandInAgentFixture",
       ]),
   ]
   package.products.append(
@@ -507,6 +513,9 @@ let package = Package(
   #else
     let posixTerminalFiles: [String] = []
   #endif
+  for target in package.targets where target.name == "VibeAgentsTests" {
+    target.dependencies.append("VibeStandInAgentFixture")
+  }
   for target in package.targets where target.name == "VibeTerminal" {
     target.exclude += macOnlyTerminalFiles + posixTerminalFiles
   }
@@ -526,15 +535,15 @@ let package = Package(
   }
   // VibeBrowser (#506): the tabs, their rules and what is kept of them. The engine is the
   // application's — WebView2, WebKitGTK —, behind `BrowserEngine`; WebKit's stays the Mac's, and
-  // with it the bridge that gives an agent its tools, which #507 ports.
+  // with it the web view's own tools, which #507 ports. The channel an agent reaches its tools
+  // through is there (#505), for the coordinator's.
   for target in package.targets where target.name == "VibeBrowser" {
     target.dependencies = [
-      "VibeAgentTools", "VibeApplication", "VibeDomain",
+      "VibeAgentTools", "VibeApplication", "VibeDomain", "VibeProcess", "VibeTerminal",
       .product(name: "Crypto", package: "swift-crypto"),
     ]
     target.exclude += [
-      "AgentToolServerDefinition+Browser.swift", "BrowserBridge.swift", "BrowserChannel.swift",
-      "BrowserDownloads.swift", "BrowserLinkGestures.swift", "BrowserMCPServer.swift",
+      "BrowserDownloads.swift", "BrowserLinkGestures.swift",
       "BrowserWebConfiguration.swift", "BrowserWorkspace+Tools.swift",
       "BrowserWorkspace+WebKit.swift", "JSONValue+WebKit.swift", "PageRenderingWatch.swift",
       "WebKitPage.swift",
