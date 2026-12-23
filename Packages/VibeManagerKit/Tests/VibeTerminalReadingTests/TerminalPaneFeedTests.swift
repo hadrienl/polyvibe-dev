@@ -310,7 +310,7 @@ struct TerminalPaneFeedTests {
     #expect(await next.sent.isEmpty)
   }
 
-  @Test("Put away before it was fed the last process's end, it shows it once back (#835)")
+  @Test("Put away before it was fed the last process's end and a notice, it shows both (#835)")
   func endKeptWhilePutAway() async {
     let main = HeldMain()
     let session = ScriptedSession(id: TerminalID())
@@ -321,25 +321,27 @@ struct TerminalPaneFeedTests {
     feed.show(in: .own)
     await session.print("first\r\n")
     await harness.waitUntil { harness.text.contains("first") }
-    await harness.putAway()
+
+    main.hold()
     await session.print("its error\r\n")
+    await harness.waitUntil { main.count == 1 }
     let next = ScriptedSession(id: session.id)
     await next.print("next")
     let pane = await Harness.pane(next)
-
-    main.hold()
-    feed.show(in: .own)
+    pane.post(notice: "-- restarted --\r\n")
     feed.adopt(pane)
-    // The end of the last process and the next one's history, handed over and not fed.
-    await harness.waitUntil { main.count >= 2 }
+    // That output, let go; the last process's end; the next one's history. Handed over, not fed.
+    await harness.waitUntil { main.count == 3 }
     main.runHeld()
     #expect(feed.isBehind)
     await harness.putAway()
     #expect(!feed.isBehind)
+    #expect(harness.text == "first")
+
     main.release()
     feed.show(in: .own)
     await harness.waitUntil { harness.text.contains("next") }
-    #expect(harness.text == "first\nits error\nnext")
+    #expect(harness.text == "first\nits error\n-- restarted --\nnext")
   }
 
   @Test("Keys and sizes reach the process in order, and only the user's keys count as typing")

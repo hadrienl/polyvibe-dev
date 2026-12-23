@@ -114,6 +114,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
   /// A process replaced before the screen was fed all of it: its end is shown first. Kept until the
   /// screen has it: put away or read again meanwhile, what was waiting to be fed is let go (#835).
   private var unfinished: (session: any TerminalSession, fedThrough: Int)?
+  /// The pane's notice, which it hands over once: kept until it is on screen, for the same reason.
+  private var notice: [UInt8] = []
   /// The screen is missing output, and is drawn again from the history before anything else.
   private var needsRepaint = false
   /// Whether the screen shows anything yet: a prelude fed over what it shows starts it over.
@@ -162,6 +164,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
     case above(ArraySlice<UInt8>)
     /// The end of the process before, from this place in its own stream.
     case end(ArraySlice<UInt8>, from: Int)
+    /// The line the application writes above the process: a restart's separator.
+    case notice
     /// What is on screen goes into the scrollback: the console that follows begins by erasing it.
     case scrollAway
     /// The output that follows starts at this place in the process's stream.
@@ -495,7 +499,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
         // The prelude holds all the screen showed of the process before: it starts over rather
         // than show it twice.
         if !prelude.isEmpty, hasFed || isBehind { queue.append(.startOver) }
-        queue.append(.above(pane.takePendingNotice()[...]))
+        notice += pane.takePendingNotice()
+        queue.append(.notice)
       }
       queue.append(contentsOf: above(prelude))
       queue.append(.place(history.startOffset))
@@ -587,6 +592,9 @@ public final class TerminalPaneFeed: TerminalViewSource {
           continue
         }
         unfinished = nil
+      case .notice:
+        feed(notice[...], replayed: true)
+        notice = []
       case .scrollAway:
         scrollAway()
       case .place(let offset):
