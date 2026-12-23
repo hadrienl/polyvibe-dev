@@ -1,0 +1,5 @@
+.build/
+.deps/
+Sources/IrohLib/
+Sources/Iroh/include/
+lib/

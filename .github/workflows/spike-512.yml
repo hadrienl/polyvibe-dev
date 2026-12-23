@@ -1,0 +1,119 @@
+name: Spike 512
+# Essai jetable de #512 : iroh-ffi avec Swift 6.4.2 sous Windows x64 et Linux x86_64. Cette branche
+# seulement, jamais de macOS.
+on:
+  push:
+    branches: ["spike/512-*"]
+permissions:
+  contents: read
+concurrency:
+  group: spike-512-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # Chaque machine sert et appelle : seule d'abord, puis l'une vers l'autre, puis UDP coupé.
+  connect:
+    name: connect ${{ matrix.os }} ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["1.1.0", "2.0.0"]
+        os: [windows, linux]
+        include:
+          - { os: windows, runner: windows-latest, target: windows-x86_64, other: linux }
+          - { os: linux, runner: ubuntu-24.04, target: linux-x86_64, other: windows }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: Spikes/iroh-512
+    env:
+      SEED: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.version }}
+      ME: ${{ matrix.os }}
+      OTHER: ${{ matrix.other }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: matrix.os == 'windows'
+        uses: ./.github/actions/swift-windows
+      - if: matrix.os == 'linux'
+        name: Swift
+        working-directory: .
+        run: |
+          docker create --name s swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+          sudo docker cp s:/usr/. /opt/swift-usr >/dev/null
+          echo /opt/swift-usr/bin >> "$GITHUB_PATH"
+          echo LD_LIBRARY_PATH=/opt/swift-usr/lib/swift/linux >> "$GITHUB_ENV"
+      - run: swift --version
+      - run: ./prepare.sh ${{ matrix.version }} release ${{ matrix.target }}
+      - name: Build
+        run: |
+          swift build --build-system native 2>&1 | tail -60
+          bin=$(swift build --build-system native --show-bin-path)
+          cp "$bin"/probe* . 2>/dev/null || true
+          ls -l probe*
+      - name: Serve
+        run: |
+          nohup ./probe serve --seed "$SEED-$ME" --name "$ME" --seconds 1200 > serve.log 2>&1 &
+          sleep 15; cat serve.log; grep -q ONLINE serve.log
+      - name: Same machine, two processes
+        run: ./probe connect --seed "$SEED-$ME" --name "$ME-self" --expect direct
+      - name: To the other machine
+        if: always()
+        run: ./probe connect --seed "$SEED-$OTHER" --name "$ME-cross" --wait 900
+      - name: Wait for the other machine
+        if: always()
+        run: |
+          for i in $(seq 180); do grep -q "GONE $ME <- $OTHER-cross" serve.log && break; sleep 5; done
+          cat serve.log
+      - name: Block UDP, except DNS
+        if: always()
+        run: |
+          if [ "$ME" = linux ]; then
+            sudo iptables -A OUTPUT ! -o lo -p udp ! --dport 53 -j DROP
+            sudo ip6tables -A OUTPUT ! -o lo -p udp ! --dport 53 -j DROP
+          else
+            powershell -Command "New-NetFirewallRule -DisplayName spike512 -Direction Outbound -Protocol UDP -RemotePort 1-52,54-65535 -Action Block | Out-Null; Get-NetFirewallProfile | Select Name,Enabled"
+          fi
+      - name: To the other machine, UDP blocked, by relay
+        if: always()
+        run: ./probe connect --seed "$SEED-$OTHER" --name "$ME-udpblocked" --wait 120 --expect relay
+      - name: Let the last calls end
+        if: always()
+        run: |
+          for i in $(seq 36); do grep -q "GONE $ME <- $OTHER-udpblocked" serve.log && break; sleep 5; done
+          sleep 20; cat serve.log
+
+  # La même bibliothèque, compilée depuis ses sources Rust.
+  source:
+    name: source ${{ matrix.os }} 1.1.0
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows, runner: windows-latest, target: windows-x86_64 }
+          - { os: linux, runner: ubuntu-24.04, target: linux-x86_64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: Spikes/iroh-512
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: matrix.os == 'windows'
+        uses: ./.github/actions/swift-windows
+      - if: matrix.os == 'linux'
+        name: Swift
+        working-directory: .
+        run: |
+          docker create --name s swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+          sudo docker cp s:/usr/. /opt/swift-usr >/dev/null
+          echo /opt/swift-usr/bin >> "$GITHUB_PATH"
+          echo LD_LIBRARY_PATH=/opt/swift-usr/lib/swift/linux >> "$GITHUB_ENV"
+      - run: rustc --version && ./prepare.sh 1.1.0 source ${{ matrix.target }}
+      - run: swift build --build-system native 2>&1 | tail -60
+      - name: Two processes
+        run: |
+          bin=$(swift build --build-system native --show-bin-path)
+          "$bin/probe" serve --seed "$GITHUB_RUN_ID-src-${{ matrix.os }}" --name src --seconds 60 &
+          "$bin/probe" connect --seed "$GITHUB_RUN_ID-src-${{ matrix.os }}" --name src-client --wait 60 --expect direct
