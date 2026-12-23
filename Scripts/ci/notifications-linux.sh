@@ -12,8 +12,15 @@ if [[ -z "${NOTIFICATIONS_IN_SESSION:-}" ]]; then
     # GNOME's run in German, whose long words make the settings' pages the widest.
     language=en
     [[ "$desktop" == KDE ]] || language=de
+    # KDE's run without the accessibility bus, as on a bare desktop: the session starts no service.
+    # Anything announced to a screen reader ended the application there.
+    session=(dbus-run-session)
+    if [[ "$desktop" == KDE ]]; then
+      grep -v '<standard_session_servicedirs' /usr/share/dbus-1/session.conf >"$2/session.conf"
+      session+=(--config-file="$(realpath "$2/session.conf")")
+    fi
     NOTIFICATIONS_IN_SESSION=1 XDG_CURRENT_DESKTOP=$desktop LANGUAGE=$language \
-      dbus-run-session -- "$0" "$1" "$2/${desktop,,}"
+      "${session[@]}" -- "$0" "$1" "$2/${desktop,,}"
   done
   exit
 fi
@@ -67,6 +74,16 @@ sleep 2
 metacity --display=:96 >"$output/metacity.log" 2>&1 &
 pids+=($!)
 sleep 1
+has_accessibility=no
+dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus org.a11y.Bus.GetAddress \
+  >/dev/null 2>&1 && has_accessibility=yes
+wanted=yes
+[[ "$desktop" == kde ]] && wanted=no
+[[ "$has_accessibility" == "$wanted" ]] || {
+  echo "FAILED: the accessibility bus, wanted: $wanted, there: $has_accessibility"
+  exit 1
+}
+echo "OK: the accessibility bus, there: $has_accessibility"
 "$executable" >"$output/app.log" 2>&1 &
 app=$!
 pids+=("$app")
@@ -148,8 +165,11 @@ other=${others[0]:-}
 [[ -n "$other" ]] || fail "the other application's window is not found"
 pactl info >/dev/null || fail "PulseAudio did not start"
 
+ask "announce Said aloud"
+expect "an announcement is made, the application goes on" "r['announced'] == 'Said aloud'"
 leave
 ask "ask Background"
+expect "a request in the background is announced" "'Background' in r['announced']"
 expect "a request in the background is notified, with its answers" \
   "len(shown) == 1 and 'Background' in shown[0]['shown'] and set(shown[0]['actions']) == {'open', 'allow', 'refuse', 'openSession'}"
 expect "the system's sound is played" "r['sounds'] == ['system']"

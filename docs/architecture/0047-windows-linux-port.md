@@ -2594,9 +2594,12 @@ Left out for their licence, or that of the voice they come from: the voices trai
   GTK names a button after its text before any label given to it: `setLabel` drops that relation.
   A drop-down keeps the choice made as its name, and is described by what it chooses.
 - **Announcements.** `Announcer.speak` was the Mac's alone. Linux calls `gtk_accessible_announce`
-  (GTK 4.14). On Windows a notification needs an automation peer: the one XAML makes for an empty
-  text of the window. A peer of the application's own, tried first, ended a client's walk of the
-  window on itself: 2 elements read in place of the whole window.
+  (GTK 4.14), but not without the accessibility bus: GTK's test context takes over
+  and has no such function, so that any announcement ended the application (a request, a session
+  moved, the count of a search). The proof of the notifications runs without that bus too (#508).
+  On Windows a notification needs an automation peer: the one XAML makes for an empty text of the
+  window. A peer of the application's own, tried first, ended a client's walk of the window on
+  itself: 2 elements read in place of the whole window.
 - **Tab** put a tab in SwiftCrossUI's text editors on Linux and never left them: the prompt and the
   composer were traps for the keyboard. No text accepts it any more.
 - **Contrast.** SwiftCrossUI's orange on white is at 2.3 to 1, its gray at 3.6. `DesktopPalette`

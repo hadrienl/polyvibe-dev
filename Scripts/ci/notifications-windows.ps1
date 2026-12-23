@@ -7,7 +7,7 @@ param(
   [Parameter(Mandatory)] [string] $Output
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes, WindowsBase
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -15,12 +15,6 @@ namespace PolyvibeNotifications {
   [ComImport, Guid("53E31837-6600-4A81-9395-75CFFE746F94"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   public interface INotificationActivationCallback {
     void Activate([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string arguments, IntPtr data, uint count);
-  }
-  // Windows' own switch of Do Not Disturb, which has no documented interface.
-  [ComImport, Guid("6BFF4732-81EC-4FFB-AE67-B6C1BC29631F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  public interface IQuietHoursSettings {
-    [return: MarshalAs(UnmanagedType.LPWStr)] string GetUserSelectedProfile();
-    void SetUserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] string profile);
   }
   public static class Shell {
     [DllImport("ntdll.dll")]
@@ -31,18 +25,13 @@ namespace PolyvibeNotifications {
     static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")]
     static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
-    // Gives the profile in use back, and what the shell publishes, which Windows 10 is read by.
-    public static string Quiet(string profile) {
-      var settings = (IQuietHoursSettings)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")));
-      settings.SetUserSelectedProfile(profile);
-      System.Threading.Thread.Sleep(1000);
-      return settings.GetUserSelectedProfile() + ", published " + Published();
-    }
-    public static string Published() {
+    // What the shell publishes of Do Not Disturb, which Windows 10 is read by: 0 when it is off.
+    public static bool IsQuiet() {
       ulong name = 0x0D83063EA3BF1C75;
       uint stamp, data, size = 4;
       int status = NtQueryWnfStateData(ref name, IntPtr.Zero, IntPtr.Zero, out stamp, out data, ref size);
-      return data + " (status " + status + ", " + size + " bytes)";
+      if (status != 0) throw new InvalidOperationException("Do Not Disturb cannot be read: " + status);
+      return data != 0;
     }
     [DllImport("user32.dll")]
     static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -145,69 +134,44 @@ function Get-Answer([string] $Toast, [string] $Action) {
   if ($Toast -notmatch "`"($Action\|[0-9a-f]+)`"") { Stop-Proof "the toast has no $Action`: $Toast" }
   return $Matches[1]
 }
-# What has a name at the bottom right of the screen, where Windows shows a banner and opens the
-# notification center: their windows are not among the children of UI Automation's root.
-function Get-ShellElement([int] $Height = 420) {
+function Invoke-Corner([int] $Right, [int] $Bottom) {
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $seen = @{}
-  for ($y = $screen.Bottom - $Height; $y -lt $screen.Bottom - 60; $y += 18) {
-    for ($x = $screen.Right - 350; $x -lt $screen.Right - 10; $x += 28) {
-      try {
-        $element = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point $x, $y))
-        $key = $element.GetRuntimeId() -join '.'
-        if (-not $seen[$key] -and $element.Current.Name) { $seen[$key] = $element; $element }
-      } catch { $null = $_ <# Gone meanwhile. #> }
-    }
-  }
+  [PolyvibeNotifications.Shell]::Click($screen.Right - $Right, $screen.Bottom - $Bottom)
 }
-function Invoke-Element($Element) {
-  $place = $Element.Current.BoundingRectangle
-  [PolyvibeNotifications.Shell]::Click([int]($place.X + $place.Width / 2), [int]($place.Y + $place.Height / 2))
-}
-# Turns Do Not Disturb on or off: by Windows' switch, else by the notification center's button;
-# false when neither answers.
-function Set-Quiet([bool] $On) {
-  $quietProfile = if ($On) { 'Microsoft.QuietHoursProfile.PriorityOnly' } else { 'Microsoft.QuietHoursProfile.Unrestricted' }
-  foreach ($attempt in 1..5) {
-    try {
-      Write-Host "Do Not Disturb, $On`: $([PolyvibeNotifications.Shell]::Quiet($quietProfile))"
-      return $true
-    } catch { $problem = $_; Start-Sleep -Seconds 1 }
-  }
-  Write-Host "The switch does not answer: $problem"
+# Turns Do Not Disturb on by the bell of the notification center, empty then; false when Windows
+# does not say it is on. UI Automation sees nothing of the shell's windows from here: they are
+# found by their place, at 100 %.
+function Enable-Quiet {
   # The key of Windows and N.
   [PolyvibeNotifications.Shell]::OpenNotificationCenter()
   Start-Sleep -Seconds 2
-  Save-Screen "center-$On"
-  $elements = @(Get-ShellElement)
-  $elements | ForEach-Object { Write-Host "  $($_.Current.ControlType.ProgrammaticName) “$($_.Current.Name)” $($_.Current.AutomationId)" }
-  $button = $elements | Where-Object { $_.Current.Name -match 'do not disturb' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } |
-    Select-Object -First 1
-  $isDone = $false
-  if ($button) {
-    $pattern = $null
-    $isToggle = $button.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref] $pattern)
-    $isOn = if ($isToggle) { "$($pattern.Current.ToggleState)" -eq 'On' } else { $button.Current.Name -match 'turn off|\bon\b' }
-    if ($isOn -ne $On) { Invoke-Element $button; Start-Sleep -Seconds 1 }
-    $isDone = $true
-  }
+  Invoke-Corner 41 379
+  Start-Sleep -Seconds 1
+  Save-Screen 'center'
   Send '{ESC}'
   Start-Sleep -Seconds 1
-  return $isDone
+  return [PolyvibeNotifications.Shell]::IsQuiet()
 }
-# Clicks a button of the banner on screen, as a person does; false when there is none.
-function Invoke-Banner([string] $Button) {
-  # A banner stays five seconds.
-  $deadline = (Get-Date).AddSeconds(6)
+# Whether a banner is on the screen: one gray around its buttons, over the white of the others.
+function Test-Banner {
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bitmap = New-Object System.Drawing.Bitmap 364, 238
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  try {
+    $graphics.CopyFromScreen($screen.Right - 380, $screen.Bottom - 238, 0, 0, $bitmap.Size)
+    # Under the text, then beside the buttons.
+    $points = @(@(20, 104), @(150, 104), @(340, 104), @(10, 140), @(354, 140))
+    $shades = @($points | ForEach-Object { $bitmap.GetPixel($_[0], $_[1]).GetBrightness() * 255 } | Sort-Object)
+    return $shades[-1] -lt 250 -and $shades[0] -gt 200 -and ($shades[-1] - $shades[0]) -lt 6
+  } finally { $graphics.Dispose(); $bitmap.Dispose() }
+}
+# Waits for a banner; it stays five seconds.
+function Wait-Banner {
+  $deadline = (Get-Date).AddSeconds(8)
   while ((Get-Date) -lt $deadline) {
-    $found = Get-ShellElement 260 | Where-Object { $_.Current.Name -eq $Button } | Select-Object -First 1
-    if ($found) {
-      Save-Screen 'banner'
-      Invoke-Element $found
-      return $true
-    }
+    if (Test-Banner) { Start-Sleep -Milliseconds 600; Save-Screen 'banner'; return $true }
+    Start-Sleep -Milliseconds 100
   }
-  Get-ShellElement 260 | ForEach-Object { Write-Host "  On screen: “$($_.Current.Name)”" }
   return $false
 }
 function New-ProofSession([string] $Name) {
@@ -249,14 +213,13 @@ try {
   $other = Start-Process notepad.exe -PassThru
   Start-Sleep -Seconds 3
 
-  $isAudible = Set-Quiet $false
-  "Do Not Disturb as the shell publishes it: $([PolyvibeNotifications.Shell]::Published())"
-  if (-not $isAudible) { '::warning title=Notifications (Windows)::Do Not Disturb cannot be turned off here.' }
+  if ([PolyvibeNotifications.Shell]::IsQuiet()) { Stop-Proof 'Do Not Disturb is on before the proof' }
   Set-OtherInFront
   Ask 'ask Background'
-  $isClicked = Invoke-Banner 'Open Session'
-  if ($isClicked) {
+  if (Wait-Banner) {
     'OK: a request in the background shows a banner'
+    # "Open Session", the last of its three buttons.
+    Invoke-Corner 85 102
     $null = Expect 'a real click on its button opens the right session, in front' {
       param($r) $r.selected -eq 'Background' -and $r.active }
   } else {
@@ -294,10 +257,8 @@ try {
   Ask 'ask Background'
   $toast = @(Wait-Toast 'the next request is notified' 1)[0]
   if ($toast -notmatch 'silent="true"') { Stop-Proof "the system plays its own sound too: $toast" }
-  if ($isAudible) {
-    $null = Expect 'the user''s sound is played' {
-      param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
-  }
+  $null = Expect 'the user''s sound is played' {
+    param($r) @($r.sounds).Count -eq $before + 1 -and @($r.sounds)[-1] -like '*.wav' }
   Start-Sleep -Seconds 1
   Save-Screen 'badge'
   [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
@@ -305,14 +266,17 @@ try {
     param($r) @($r.cards).Count -eq 0 -and -not $r.active }
   $null = Wait-Toast 'and its toast is gone' 0
 
-  if ($isAudible -and -not (Set-Quiet $true)) { Stop-Proof 'Do Not Disturb cannot be turned on' }
-  "Do Not Disturb as the shell publishes it: $([PolyvibeNotifications.Shell]::Published())"
-  Set-OtherInFront
-  $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count
-  Ask 'ask Background'
-  $null = Wait-Toast 'a request goes to the notification center during Do Not Disturb' 1
-  if (Invoke-Banner 'Open Session') { Stop-Proof 'a banner is shown during Do Not Disturb' }
-  $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before }
+  if (Enable-Quiet) {
+    'OK: Do Not Disturb is on'
+    Set-OtherInFront
+    $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count
+    Ask 'ask Background'
+    if (Wait-Banner) { Stop-Proof 'a banner is shown during Do Not Disturb' }
+    $null = Wait-Toast 'a request goes to the notification center during Do Not Disturb' 1
+    $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before }
+  } else {
+    '::warning title=Notifications (Windows)::Do Not Disturb could not be turned on here: not proven.'
+  }
 } finally {
   foreach ($started in @($other, $process)) {
     if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
