@@ -118,8 +118,17 @@ ComPtr<IToastNotificationHistory> history() {
   return result;
 }
 
-void clear() {
-  if (auto shown = history()) shown->ClearWithId(Text(identifier).value);
+bool clear() {
+  auto shown = history();
+  return shown && SUCCEEDED(shown->ClearWithId(Text(identifier).value));
+}
+
+ComPtr<IToastNotifier> notifier_of(const std::wstring &name) {
+  auto manager = factory<IToastNotificationManagerStatics>(
+      RuntimeClass_Windows_UI_Notifications_ToastNotificationManager);
+  ComPtr<IToastNotifier> result;
+  if (manager) manager->CreateToastNotifierWithId(Text(name).value, &result);
+  return result;
 }
 
 // Focus Assist on Windows 10, which has no API of its own: the profile in use, 0 when there is
@@ -146,6 +155,11 @@ bool polyvibe_toasts_start(
     const wchar_t *identifier_text, const wchar_t *name, const wchar_t *icon,
     const wchar_t *activator, polyvibe_toast_answer answered) {
   static ActivatorFactory activators;
+  static bool is_cleared = false;
+  // Started again: Windows' service went away meanwhile (#839).
+  notifier.Reset();
+  if (registration) CoRevokeClassObject(registration);
+  registration = 0;
   identifier = identifier_text;
   answer = answered;
   CLSID type;
@@ -169,16 +183,28 @@ bool polyvibe_toasts_start(
           type, &activators, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE, &registration))) {
     return false;
   }
-  clear();
-  auto manager = factory<IToastNotificationManagerStatics>(
-      RuntimeClass_Windows_UI_Notifications_ToastNotificationManager);
-  if (manager &&
-      SUCCEEDED(manager->CreateToastNotifierWithId(Text(identifier).value, &notifier))) {
+  notifier = notifier_of(identifier);
+  if (notifier) {
+    // What an earlier run left, once: started again, this one's own toasts stay.
+    if (!is_cleared) is_cleared = clear();
     return true;
   }
   CoRevokeClassObject(registration);
   registration = 0;
   return false;
+}
+
+bool polyvibe_toasts_reachable(const wchar_t *identifier_text) {
+  const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
+  NotificationSetting setting;
+  bool is_reachable = false;
+  {
+    // Its setting is read from the service, which making a notifier may not ask.
+    const auto probe = notifier_of(identifier_text);
+    is_reachable = probe && SUCCEEDED(probe->get_Setting(&setting));
+  }
+  if (SUCCEEDED(apartment)) RoUninitialize();
+  return is_reachable;
 }
 
 bool polyvibe_toast_show(const wchar_t *tag, const wchar_t *xml, bool quietly) {

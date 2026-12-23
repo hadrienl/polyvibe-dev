@@ -24,6 +24,12 @@
     private var badge = 0
     #if os(Windows)
       private var window: NativeWindow?
+      /// Waits for Windows' notification service, while it does not answer (#839).
+      private var waiting: Task<Void, Never>?
+      /// What could not be shown meanwhile and still stands, in order: shown once it answers.
+      private var missed: [DesktopNotification] = []
+      private var isClosed = false
+      private static let retryInterval = Duration.seconds(5)
     #else
       /// Until the desktop says otherwise: an entity shown is better than a command hidden.
       private var readsMarkup = true
@@ -34,24 +40,8 @@
       Self.current = self
       #if os(Windows)
         self.window = window
-        let identifier = DesktopEnvironment.applicationIdentifier()
-        let icon = Self.icon
-        isStarted = Wide.with([
-          identifier, "Polyvibe", icon ?? "", DesktopNotification.activator(for: identifier),
-        ]) { texts in
-          polyvibe_toasts_start(texts[0], texts[1], icon == nil ? nil : texts[2], texts[3]) {
-            guard let arguments = $0 else { return }
-            let text = String(decodingCString: arguments, as: UTF16.self)
-            MainActor.assumeIsolated {
-              guard let answer = DesktopNotification.answer(from: text) else { return }
-              SystemNotifications.current?.answered?(answer.token, answer.action)
-            }
-          }
-        }
-        if !isStarted {
-          Shell.shared.environment.diagnostics.record(
-            .lifecycle, .error, "notifications.unavailable")
-        }
+        register()
+        if !isStarted { waitForService() }
       #else
         isStarted = true
         polyvibe_notifications_start(UnsafeMutableRawPointer(window.widgetPointer)) {
@@ -85,20 +75,83 @@
         return file.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } }
       }
 
-      let playsSystemSound = true
-
-      func show(_ notification: DesktopNotification) {
-        guard isStarted else { return }
-        Wide.with([notification.token, notification.toast]) { texts in
-          if notification.onlyReplaces, !polyvibe_toast_is_shown(texts[0]) { return }
-          if !polyvibe_toast_show(texts[0], texts[1], notification.onlyReplaces) {
-            Shell.shared.environment.diagnostics.record(
-              .lifecycle, .error, "notifications.refused")
+      private func register() {
+        let identifier = DesktopEnvironment.applicationIdentifier()
+        let icon = Self.icon
+        isStarted = Wide.with([
+          identifier, "Polyvibe", icon ?? "", DesktopNotification.activator(for: identifier),
+        ]) { texts in
+          polyvibe_toasts_start(texts[0], texts[1], icon == nil ? nil : texts[2], texts[3]) {
+            guard let arguments = $0 else { return }
+            let text = String(decodingCString: arguments, as: UTF16.self)
+            MainActor.assumeIsolated {
+              guard let answer = DesktopNotification.answer(from: text) else { return }
+              SystemNotifications.current?.answered?(answer.token, answer.action)
+            }
           }
         }
       }
 
+      /// Asks again every few seconds, off the window's thread, until the service answers.
+      private func waitForService() {
+        guard waiting == nil, !isClosed else { return }
+        let log = Shell.shared.environment.diagnostics
+        log.record(.lifecycle, .error, "notifications.unavailable")
+        let identifier = DesktopEnvironment.applicationIdentifier()
+        waiting = Task { [weak self] in
+          while !Task.isCancelled {
+            try? await Task.sleep(for: Self.retryInterval)
+            let isReachable = await Task.detached {
+              Wide.with([identifier]) { polyvibe_toasts_reachable($0[0]) }
+            }.value
+            guard isReachable else { continue }
+            guard let self, !self.isClosed else { return }
+            self.register()
+            guard self.isStarted else { continue }
+            self.waiting = nil
+            log.record(.lifecycle, .notice, "notifications.available")
+            let missed = self.missed
+            self.missed = []
+            for notification in missed where !self.display(notification) {
+              log.record(.lifecycle, .error, "notifications.refused")
+            }
+            return
+          }
+        }
+      }
+
+      let playsSystemSound = true
+
+      func show(_ notification: DesktopNotification) {
+        if isStarted {
+          if display(notification) { return }
+          Shell.shared.environment.diagnostics.record(
+            .lifecycle, .error, "notifications.refused")
+          // Refused for what it holds, or the service gone since: only the second is waited for.
+          guard polyvibe_toasts_allowed() < 0 else { return }
+          isStarted = false
+          waitForService()
+        }
+        let place = missed.firstIndex { $0.token == notification.token }
+        // Shown for the first time once the service answers, whatever it was renamed to.
+        var kept = notification
+        if notification.onlyReplaces {
+          guard let place else { return }
+          kept.onlyReplaces = false
+          kept.playsSystemSound = missed[place].playsSystemSound
+        }
+        if let place { missed[place] = kept } else { missed.append(kept) }
+      }
+
+      private func display(_ notification: DesktopNotification) -> Bool {
+        Wide.with([notification.token, notification.toast]) { texts in
+          if notification.onlyReplaces, !polyvibe_toast_is_shown(texts[0]) { return true }
+          return polyvibe_toast_show(texts[0], texts[1], notification.onlyReplaces)
+        }
+      }
+
       func withdraw(_ tokens: [String]) {
+        missed.removeAll { tokens.contains($0.token) }
         guard isStarted else { return }
         for token in tokens { Wide.with([token]) { polyvibe_toast_withdraw($0[0]) } }
       }
@@ -119,7 +172,9 @@
       func isLocked() async -> Bool { polyvibe_session_locked() }
 
       func close() {
-        guard isStarted else { return }
+        isClosed = true
+        waiting?.cancel()
+        missed = []
         // A copy on a folder of its own leaves nothing of itself in the user's registry.
         polyvibe_toasts_close(
           DesktopEnvironment.applicationIdentifier() != DesktopEnvironment.applicationIdentifier)
