@@ -7,7 +7,6 @@
   /// What dictation and the voice say over the composer (#511): the Mac's popover and pill.
   struct SpeechNotices: View {
     @State var panel = SpeechScreen.shared.panel
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
       VStack(alignment: .leading, spacing: 4) {
@@ -22,7 +21,6 @@
             Spacer()
             ForEach(notice.buttons) { button in
               Button(button.title) {
-                SpeechScreen.shared.presentation.showSettings = { openWindow(id: "settings") }
                 SpeechScreen.shared.presentation.perform(button.action)
                 if button.action == .dictate { SpeechScreen.shared.field.focus() }
               }
@@ -45,6 +43,7 @@
   /// The composer's microphone, and the audio mode where there is a voice.
   struct SpeechButtons: View {
     @State var panel = SpeechScreen.shared.panel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
       HStack {
@@ -61,6 +60,10 @@
             SpeechScreen.shared.presentation.toggleAudioMode()
           }
         }
+      }
+      // Reading an answer without a voice leads there too, from the conversation.
+      .onAppear {
+        SpeechScreen.shared.presentation.showSettings = { openWindow(id: "settings") }
       }
     }
   }

@@ -2489,11 +2489,21 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
 - **The voice of Windows** is `Windows.Media.SpeechSynthesis`, called through its C++ ABI. A
   language with no installed voice is refused with what to check, never read by another
   language's voice.
-- **No voice on Linux yet:** Piper, which the ticket names, is now under GPL-3.0, as is espeak-ng,
-  its phonetics: neither can be linked into Polyvibe. It is accepted as a separate program,
-  downloaded on demand. But its current releases hold Python packages only, and its last standalone
-  program is in a repository archived since: which of them is used is asked on the ticket, with the
-  licence of each voice. Until then the synthesizer is `nil` there, and nothing offers to read.
+- **The voice of Linux** is Piper 1.9.2, under GPL-3.0 as is espeak-ng, its phonetics: neither can be
+  linked into Polyvibe, nor is either in the repository or the packages. `PiperSpeechSynthesizer`
+  runs it as a program of its own, the text on its input and the sound on its output, neither written
+  to the disk, one run for each passage while the one before is heard. The standalone program of 2023 no longer receives
+  fixes and is not used: the official Python package is, with the system's Python.
+- **Nothing is installed in Python.** The packages are wheels, unpacked with the standard library in
+  `SpeechModels/Piper`: neither pip nor venv, which Ubuntu leaves out, is needed. Python runs with
+  `-I -S`, without the user's packages nor the distribution's, and with none of the user's variables.
+  Python 3.12 (Ubuntu 24.04), 3.13 and 3.14 have their wheels; without one of them the settings say
+  so and nothing is offered to download.
+- **Piper is downloaded on a click** in Settings › Voice, which says what it weighs, where it comes
+  from and its licence: 142 MB with a first voice, 63 MB for each other language. Each file is pinned
+  in `PiperRelease`, address, size and SHA-256. Deleting it removes the program and every voice.
+- **Languages of Piper:** French, English, German, Spanish, Italian, Portuguese and Russian. Its
+  Chinese voice needs a model Piper downloads by itself, and it has no Japanese nor Korean voice.
 - **In the window:** `SpeechPresentation` turns both controllers into a `SpeechPanel` of words and
   actions; `Polyvibe/Speech` draws it over the composer. What was said goes to the caret when the
   field has had the keyboard, otherwise to the end of the draft.
@@ -2505,3 +2515,26 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
   not heard. `SpeechProof` drives the real window with it, on both systems.
 - **To verify on a real machine:** a real microphone and its refusal on both systems; the sound of
   the voice; the notification; the time a dictation takes on an ordinary processor.
+
+What is downloaded on Linux, and its licence. A voice is kept only when its recordings, and those of
+the voice it was trained from, allow any use; Piper itself claims no right over voices.
+
+| File | Licence |
+| --- | --- |
+| piper-tts 1.9.2, with espeak-ng | GPL-3.0-or-later |
+| onnxruntime 1.32.0 | MIT |
+| numpy 2.5.5 | BSD-3-Clause, and 0BSD, MIT, Zlib, CC0-1.0 for parts of it |
+| protobuf 7.37.1 | BSD-3-Clause |
+| packaging 26.4 | Apache-2.0 or BSD-2-Clause |
+| flatbuffers 26.12.11 | Apache-2.0 |
+| pathvalidate 3.3.1 | MIT |
+| fr_FR siwis, medium | CC BY 4.0 (SIWIS, University of Edinburgh), from hifi_tts_92, CC BY 4.0 |
+| en_US ljspeech, medium | public domain (LJ Speech), trained from scratch |
+| de_DE thorsten, medium | CC0 (Thorsten-Voice), from rdh, CC0 |
+| es_ES davefx, medium | CC0 (Nabu Casa voice datasets), from rdh, CC0 |
+| it_IT paola, medium | CC0 (the same), from hifi_tts_92, CC BY 4.0 |
+| pt_BR faber, medium | CC0 (the same), from hifi_tts_92, CC BY 4.0 |
+| ru_RU dmitri, medium | CC0 (the same), from hifi_tts_92, CC BY 4.0 |
+
+Left out for their licence, or that of the voice they come from: the voices trained from lessac
+(research only), hfc_female (non-commercial), ryan, tom, gilles, and siwis low.

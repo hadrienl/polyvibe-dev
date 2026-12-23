@@ -303,6 +303,107 @@
         }
       }
     },
+    "Click ▶ under an answer of the agent to hear it. %@ reads it on this computer: nothing is sent anywhere. It is a separate program, under the %@ licence, downloaded with its voice from %@ once you click Download." : {
+      "comment" : "Under the language answers are read in, in Settings › Voice, on Linux. The arguments: the program's name, its licence, the sites it is downloaded from.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انقر ▶ أسفل إجابة من الوكيل لسماعها. يقرأها %1$@ على هذا الحاسوب: لا يُرسل أي شيء إلى أي مكان. وهو برنامج مستقل، بموجب رخصة %2$@، يُنزَّل مع صوته من %3$@ بعد النقر على «تنزيل»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klicke auf ▶ unter einer Antwort des Agenten, um sie zu hören. %1$@ liest sie auf diesem Computer vor: Nichts wird irgendwohin gesendet. Es ist ein eigenständiges Programm unter der Lizenz %2$@, das mit seiner Stimme von %3$@ geladen wird, sobald du auf „Laden“ klickst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz clic en ▶ debajo de una respuesta del agente para escucharla. %1$@ la lee en este ordenador: no se envía nada a ningún sitio. Es un programa independiente, con licencia %2$@, que se descarga con su voz de %3$@ cuando haces clic en Descargar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cliquez sur ▶ sous une réponse de l’agent pour l’écouter. %1$@ la lit sur cet ordinateur : rien n’est envoyé nulle part. C’est un programme séparé, sous licence %2$@, téléchargé avec sa voix depuis %3$@ quand vous cliquez sur Télécharger."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "किसी उत्तर को सुनने के लिए एजेंट के उत्तर के नीचे ▶ पर क्लिक करें। %1$@ इसे इसी कंप्यूटर पर पढ़ता है: कुछ भी कहीं नहीं भेजा जाता। यह %2$@ लाइसेंस वाला एक अलग प्रोग्राम है, जो “डाउनलोड करें” पर क्लिक करने पर अपनी आवाज़ के साथ %3$@ से डाउनलोड होता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fai clic su ▶ sotto una risposta dell’agente per ascoltarla. %1$@ la legge su questo computer: non viene inviato nulla. È un programma separato, con licenza %2$@, scaricato con la sua voce da %3$@ quando fai clic su Scarica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの回答の下にある ▶ をクリックすると聞けます。%1$@ がこのコンピュータ上で読み上げ、何も送信されません。%1$@ は %2$@ ライセンスの独立したプログラムで、「ダウンロード」をクリックすると音声とともに %3$@ からダウンロードされます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 답변 아래의 ▶를 클릭하면 들을 수 있습니다. %1$@이(가) 이 컴퓨터에서 읽으며 아무것도 전송되지 않습니다. %2$@ 라이선스를 따르는 별도의 프로그램으로, 다운로드를 클릭하면 음성과 함께 %3$@에서 다운로드됩니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klik op ▶ onder een antwoord van de agent om het te horen. %1$@ leest het op deze computer voor: er wordt niets verstuurd. Het is een apart programma, onder de licentie %2$@, dat met zijn stem van %3$@ wordt gedownload zodra je op Download klikt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kliknij ▶ pod odpowiedzią agenta, aby ją usłyszeć. %1$@ czyta ją na tym komputerze: nic nie jest nigdzie wysyłane. To osobny program na licencji %2$@, pobierany wraz z głosem z %3$@ po kliknięciu „Pobierz”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clique em ▶ abaixo de uma resposta do agente para ouvi-la. %1$@ a lê neste computador: nada é enviado. É um programa separado, sob a licença %2$@, baixado com sua voz de %3$@ quando você clica em Baixar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нажмите ▶ под ответом агента, чтобы прослушать его. %1$@ читает его на этом компьютере: ничего никуда не отправляется. Это отдельная программа под лицензией %2$@, которая загружается вместе с голосом с %3$@ после нажатия кнопки «Загрузить»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dinlemek için aracının yanıtının altındaki ▶ simgesini tıklayın. %1$@ yanıtı bu bilgisayarda okur: hiçbir şey bir yere gönderilmez. %2$@ lisanslı ayrı bir programdır; İndir’i tıkladığınızda sesiyle birlikte %3$@ adresinden indirilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Натисніть ▶ під відповіддю агента, щоб прослухати її. %1$@ читає її на цьому комп’ютері: нічого нікуди не надсилається. Це окрема програма за ліцензією %2$@, яка завантажується разом із голосом із %3$@ після натискання «Завантажити»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按代理回答下方的 ▶ 即可收听。%1$@ 在这台电脑上朗读：不会发送任何内容。它是一个采用 %2$@ 许可证的独立程序，点按“下载”后会连同语音一起从 %3$@ 下载。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按一下代理回答下方的 ▶ 即可收聽。%1$@ 在這台電腦上朗讀：不會傳送任何內容。它是採用 %2$@ 授權條款的獨立程式，按一下「下載」後會連同語音一起從 %3$@ 下載。"
+          }
+        }
+      }
+    },
     "Create My Theme" : {
       "localizations" : {
         "ar" : {
@@ -1505,6 +1606,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未下載 · %@"
+          }
+        }
+      }
+    },
+    "Not found on this computer: %@. Install one of these versions, then open Polyvibe again." : {
+      "comment" : "In Settings › Voice, on Linux, when reading aloud cannot run. The argument: the versions of Python that would do, “Python 3.12, 3.13, 3.14”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غير موجود على هذا الحاسوب: %@. ثبّت أحد هذه الإصدارات، ثم افتح Polyvibe من جديد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Computer nicht gefunden: %@. Installiere eine dieser Versionen und öffne Polyvibe dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encuentra en este ordenador: %@. Instala una de estas versiones y vuelve a abrir Polyvibe."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introuvable sur cet ordinateur : %@. Installez l’une de ces versions, puis rouvrez Polyvibe."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस कंप्यूटर पर नहीं मिला: %@। इनमें से कोई एक संस्करण इंस्टॉल करें, फिर Polyvibe दोबारा खोलें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non trovato su questo computer: %@. Installa una di queste versioni, poi riapri Polyvibe."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコンピュータに見つかりません：%@。いずれかのバージョンをインストールしてから、Polyvibe を開き直してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 컴퓨터에서 찾을 수 없음: %@. 이 중 한 버전을 설치한 다음 Polyvibe를 다시 여십시오."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet gevonden op deze computer: %@. Installeer een van deze versies en open Polyvibe opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie znaleziono na tym komputerze: %@. Zainstaluj jedną z tych wersji, a potem otwórz Polyvibe ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não encontrado neste computador: %@. Instale uma destas versões e abra o Polyvibe novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не найдено на этом компьютере: %@. Установите одну из этих версий и снова откройте Polyvibe."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bilgisayarda bulunamadı: %@. Bu sürümlerden birini yükleyin, ardından Polyvibe’ı yeniden açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не знайдено на цьому комп’ютері: %@. Установіть одну з цих версій і знову відкрийте Polyvibe."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台电脑上未找到：%@。请安装其中一个版本，然后重新打开 Polyvibe。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這台電腦上找不到：%@。請安裝其中一個版本，然後重新打開 Polyvibe。"
           }
         }
       }

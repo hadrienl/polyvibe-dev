@@ -35,28 +35,8 @@
     public func remove() async throws {}
 
     public func speak(_ text: String, voice: SpeechVoice, language: SpeechLanguage) async throws {
-      let passages = SpeechPassages.split(text)
-      guard let first = passages.first else { return }
-      // The next passage is made while one is heard: a long answer starts at once, without a pause
-      // between two.
-      var next = Task { try await Self.synthesize(first, language: language) }
-      for index in passages.indices {
-        let wave = try await withTaskCancellationHandler {
-          try await next.value
-        } onCancel: { [next] in
-          next.cancel()
-        }
-        try Task.checkCancellation()
-        if index + 1 < passages.count {
-          let passage = passages[index + 1]
-          next = Task { try await Self.synthesize(passage, language: language) }
-        }
-        do {
-          try await speaker.play(wave)
-        } catch {
-          next.cancel()
-          throw error
-        }
+      try await SpeechReading.read(text, through: speaker) {
+        try await Self.synthesize($0, language: language)
       }
     }
 
@@ -73,40 +53,6 @@
         guard let wave = WaveFile(Data(bytes: bytes, count: count)) else { throw Failure.failed }
         return wave
       }
-    }
-  }
-
-  /// The default output, through waveOut.
-  struct SystemSpeaker: SpeechPlaying {
-    enum Failure: Error {
-      case noOutput
-    }
-
-    private final class Cancellation: @unchecked Sendable {
-      private let lock = NSLock()
-      private var isCancelled = false
-      var value: Bool { lock.withLock { isCancelled } }
-      func cancel() { lock.withLock { isCancelled = true } }
-    }
-
-    func play(_ wave: WaveFile) async throws {
-      let cancellation = Cancellation()
-      let status = try await withTaskCancellationHandler {
-        try await Blocking.run {
-          withExtendedLifetime(cancellation) {
-            polyvibe_speaker_play(
-              wave.samples, wave.samples.count, UInt32(wave.rate), UInt16(wave.channels),
-              { context in
-                guard let context else { return false }
-                return Unmanaged<Cancellation>.fromOpaque(context).takeUnretainedValue().value
-              }, Unmanaged.passUnretained(cancellation).toOpaque())
-          }
-        }
-      } onCancel: {
-        cancellation.cancel()
-      }
-      try Task.checkCancellation()
-      guard status == POLYVIBE_AUDIO_READY else { throw Failure.noOutput }
     }
   }
 #endif

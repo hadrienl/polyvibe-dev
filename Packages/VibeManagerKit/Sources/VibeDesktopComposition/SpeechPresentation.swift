@@ -70,6 +70,8 @@ public final class SpeechPresentation {
   public init(environment: DesktopEnvironment) {
     model = environment.appModel
     environment.microphone?.interrupted = { [weak self] in self?.microphoneLost() }
+    // Asked to read without a voice: where it is downloaded.
+    model.readAloud?.showSettings = { [weak self] in self?.showVoiceSettings() }
   }
 
   /// Unplugged while the user speaks: said, and what was heard until then is inserted.
@@ -149,7 +151,15 @@ public final class SpeechPresentation {
   }
 
   public func toggleAudioMode() {
-    model.readAloud?.settings.readsAnswers.toggle()
+    guard let readAloud = model.readAloud else { return }
+    readAloud.settings.readsAnswers.toggle()
+    // As on the Mac: without its voice, the settings show where it is downloaded.
+    if readAloud.settings.readsAnswers, !readAloud.isModelInstalled { showVoiceSettings() }
+  }
+
+  private func showVoiceSettings() {
+    model.settingsPage = .dictation
+    showSettings()
   }
 
   /// Escape in the field: a dictation is thrown away. Whether there was one.
@@ -176,8 +186,7 @@ public final class SpeechPresentation {
     case .dismissReading: model.readAloud?.dismissProblem()
     case .openVoiceSettings:
       model.readAloud?.dismissProblem()
-      model.settingsPage = .dictation
-      showSettings()
+      showVoiceSettings()
     }
   }
 
@@ -215,10 +224,7 @@ public final class SpeechPresentation {
         notices.append(
           SpeechPanel.Notice(
             id: "reading-failed", title: Self.text("The answer could not be read aloud."),
-            detail: String(
-              localized:
-                "Check that the system has a voice for the language chosen in Settings › Voice, then try again.",
-              bundle: .module, comment: "Under “The answer could not be read aloud.”, on Windows."),
+            detail: Self.readingAdvice(isProgram: readAloud.program != nil),
             buttons: [
               .init(action: .openVoiceSettings, title: Self.text("Settings")),
               .init(action: .dismissReading, title: Self.text("Dismiss")),
@@ -313,6 +319,20 @@ public final class SpeechPresentation {
           "Try again. If it keeps failing, delete the model in Settings › Voice and download it again."
         ), buttons: [dismiss])
     }
+  }
+
+  private static func readingAdvice(isProgram: Bool) -> String {
+    isProgram
+      ? String(
+        localized: """
+          Check the output chosen in the system's sound settings, then try again. If it keeps \
+          failing, delete the voice in Settings › Voice and download it again.
+          """,
+        bundle: .module, comment: "Under “The answer could not be read aloud.”, on Linux.")
+      : String(
+        localized:
+          "Check that the system has a voice for the language chosen in Settings › Voice, then try again.",
+        bundle: .module, comment: "Under “The answer could not be read aloud.”, on Windows.")
   }
 
   private static var microphoneAdvice: String {

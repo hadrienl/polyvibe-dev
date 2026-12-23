@@ -8,6 +8,12 @@ struct WaveFile {
   /// The channels one after the other for each instant.
   let samples: [Int16]
 
+  init(rate: Int, channels: Int, samples: [Int16]) {
+    self.rate = rate
+    self.channels = channels
+    self.samples = samples
+  }
+
   /// `nil` when `data` is not such a file.
   init?(_ data: Data) {
     let bytes = [UInt8](data)
