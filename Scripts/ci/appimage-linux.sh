@@ -51,7 +51,7 @@ sleep 1
 
 # Opens Polyvibe with the command given, waits for its sessions, then closes its window.
 open_and_close() {
-  local name=$1 app window
+  local name=$1 app content=
   shift
   local report="$output/report-$name.json"
   rm -f "$report"
@@ -59,11 +59,13 @@ open_and_close() {
   app=$!
   pids+=("$app")
   for _ in $(seq 1 600); do
-    grep -q '"loaded" *: *true' "$report" 2>/dev/null && break
+    # Read once whole: Polyvibe writes it again as it goes, and it is empty for an instant.
+    content=$(cat "$report" 2>/dev/null || true)
+    [[ "$content" == *'"loaded" : true'* ]] && break
     kill -0 "$app" 2>/dev/null || { tail -n 40 "$output/run-$name.log"; return 1; }
     sleep 0.1
   done
-  grep -q 'Persistance hors Mac' "$report"
+  [[ "$content" == *'Persistance hors Mac'* ]]
   sleep 1
   import -window root "$output/screenshot-$name.png" || true
   wmctrl -c Polyvibe
