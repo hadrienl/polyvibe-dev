@@ -59,7 +59,7 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   public static let notes = DesktopSurfaces(rawValue: 1 << 3)
   public static let sideTerminals = DesktopSurfaces(rawValue: 1 << 4)
   public static let webView = DesktopSurfaces(rawValue: 1 << 5)
-  /// The dialogs: rename, icon, theme, confirmations…
+  /// The other dialogs: import of conversations, diagnostics, attached files…
   public static let dialogs = DesktopSurfaces(rawValue: 1 << 6)
   public static let settings = DesktopSurfaces(rawValue: 1 << 7)
   public static let usage = DesktopSurfaces(rawValue: 1 << 8)
@@ -74,8 +74,11 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   public static let requests = DesktopSurfaces(rawValue: 1 << 12)
   /// The switch of agent (#497).
   public static let agentSwitch = DesktopSurfaces(rawValue: 1 << 13)
+  /// What the commands on a session show: the questions asked first, its name, its icon and its
+  /// theme edited, the summary a restart would send (#493, #494).
+  public static let sessionCommands = DesktopSurfaces(rawValue: 1 << 14)
 
-  public static let all = DesktopSurfaces(rawValue: (1 << 14) - 1)
+  public static let all = DesktopSurfaces(rawValue: (1 << 15) - 1)
 }
 
 /// The Mac's menu bar (`VibeManagerApp`'s commands) on Windows and Linux (#493): the same commands,
@@ -95,16 +98,18 @@ public final class DesktopMenus {
   private let model: AppModel
   private let openURL: @MainActor (URL) -> Void
   private let copyAsMarkdown: @MainActor () -> Void
+  private let quit: (@MainActor () -> Void)?
   private var actions: [String: @MainActor () -> Void] = [:]
 
   public init(
     model: AppModel, surfaces: DesktopSurfaces, openURL: @escaping @MainActor (URL) -> Void,
-    copyAsMarkdown: @escaping @MainActor () -> Void = {}
+    copyAsMarkdown: @escaping @MainActor () -> Void = {}, quit: (@MainActor () -> Void)? = nil
   ) {
     self.model = model
     self.surfaces = surfaces
     self.openURL = openURL
     self.copyAsMarkdown = copyAsMarkdown
+    self.quit = quit
   }
 
   /// The name of the button that opens these menus in GNOME's header bar.
@@ -176,6 +181,14 @@ public final class DesktopMenus {
         "import-conversations", String(localized: "Import Conversations…", bundle: .module),
         needs: .dialogs, enabled: model.canImportConversations
       ) { [model] in model.showConversationImport() },
+      separator,
+      quit.flatMap { quit in
+        button(
+          "quit",
+          String(
+            localized: "Quit", bundle: .module, comment: "Menu item that closes the application."),
+          .command("q"), action: quit)
+      },
     ]
   }
 
@@ -407,14 +420,15 @@ public final class DesktopMenus {
     if let plan = batchPlan(.restart) {
       items.append(
         button(
-          "restart", model.batchTitle(for: plan), .command("r"), needs: .dialogs, enabled: !creating
+          "restart", model.batchTitle(for: plan), .command("r"), needs: .sessionCommands,
+          enabled: !creating
         ) { [model] in Task { await model.requestBatch(plan) } })
     } else {
       items.append(
         button(
           "restart",
           selected.map(model.restartTitle) ?? String(localized: "Restart Session", bundle: .module),
-          .command("r"), needs: .session,
+          .command("r"), needs: .sessionCommands,
           enabled: !creating && (selected.map(model.canRestart) ?? false)
         ) { [model] in
           guard let session = model.selectedSession else { return }
@@ -433,21 +447,21 @@ public final class DesktopMenus {
       },
       button(
         "rename", String(localized: "Rename…", bundle: .module), .command("e"),
-        needs: .dialogs, enabled: !creating && canEditIdentity
+        needs: .sessionCommands, enabled: !creating && canEditIdentity
       ) { [model] in
         guard let id = model.selectedSessionID else { return }
         model.beginRename(id)
       },
       button(
         "change-icon", String(localized: "Change Icon…", bundle: .module), .command("i"),
-        needs: .dialogs, enabled: !creating && canEditIdentity
+        needs: .sessionCommands, enabled: !creating && canEditIdentity
       ) { [model] in
         guard let id = model.selectedSessionID else { return }
         model.beginAppearanceEditing(id)
       },
       button(
         "change-theme", String(localized: "Change Conversation Theme…", bundle: .module),
-        needs: .dialogs, enabled: !creating && canEditIdentity
+        needs: .sessionCommands, enabled: !creating && canEditIdentity
       ) { [model] in
         guard let id = model.selectedSessionID else { return }
         model.beginThemeEditing(id)
@@ -473,15 +487,15 @@ public final class DesktopMenus {
         return button(
           "status-\(index)",
           plan.isEmpty ? String(localized: status.label) : model.batchTitle(for: plan),
-          needs: .dialogs, enabled: !plan.isEmpty
+          needs: .sessionCommands, enabled: !plan.isEmpty
         ) { [model] in Task { await model.requestBatch(plan) } }
       }
     } else {
       items = SessionTaskStatus.columns.enumerated().map { index, status in
         // A move can start the agent, or ask first (a session running set aside, closed brought
-        // back): shown once the dialogs and the session are there to show it.
+        // back): the window shows both.
         toggle(
-          "status-\(index)", String(localized: status.label), needs: [.dialogs, .session],
+          "status-\(index)", String(localized: status.label), needs: .sessionCommands,
           isOn: model.selectedSession?.taskStatus == status
         ) { [model] isOn in
           guard isOn, let session = model.selectedSession else { return }
@@ -493,11 +507,11 @@ public final class DesktopMenus {
       separator,
       button(
         "next-status", String(localized: "Move to Next Status", bundle: .module),
-        DesktopShortcut(.pageDown, [.alt, .shift]), needs: [.dialogs, .session]
+        DesktopShortcut(.pageDown, [.alt, .shift]), needs: .sessionCommands
       ) { [model] in Self.moveStatus(of: model, forward: true) },
       button(
         "previous-status", String(localized: "Move to Previous Status", bundle: .module),
-        DesktopShortcut(.pageUp, [.alt, .shift]), needs: [.dialogs, .session]
+        DesktopShortcut(.pageUp, [.alt, .shift]), needs: .sessionCommands
       ) { [model] in Self.moveStatus(of: model, forward: false) },
     ]
     return submenu("status", String(localized: "Status", bundle: .module), enabled: enabled, items)
@@ -515,13 +529,14 @@ public final class DesktopMenus {
   private func close(enabled: Bool) -> DesktopMenuItem? {
     if let plan = batchPlan(.close) {
       return button(
-        "close-session", model.batchTitle(for: plan), .option("w"), needs: .dialogs,
+        "close-session", model.batchTitle(for: plan), .option("w"), needs: .sessionCommands,
         enabled: enabled
       ) { [model] in Task { await model.requestBatch(plan) } }
     }
     return button(
       "close-session", String(localized: "Close Session", bundle: .module), .option("w"),
-      needs: .dialogs, enabled: enabled && (model.selectedSession.map(model.canClose) ?? false)
+      needs: .sessionCommands,
+      enabled: enabled && (model.selectedSession.map(model.canClose) ?? false)
     ) { [model] in
       guard let session = model.selectedSession else { return }
       Task { await model.requestClose(session.id) }
@@ -533,7 +548,8 @@ public final class DesktopMenus {
     let archive: DesktopMenuItem?
     if let plan = batchPlan(.archive) {
       archive = button(
-        "archive", model.batchTitle(for: plan), .command("a"), needs: .dialogs, enabled: enabled
+        "archive", model.batchTitle(for: plan), .command("a"), needs: .sessionCommands,
+        enabled: enabled
       ) { [model] in Task { await model.requestBatch(plan) } }
     } else {
       let asks = selected.map(model.archiveAsks) ?? false
@@ -542,7 +558,7 @@ public final class DesktopMenus {
         asks
           ? String(localized: "Archive…", bundle: .module)
           : String(localized: "Archive", bundle: .module),
-        .command("a"), needs: .dialogs,
+        .command("a"), needs: .sessionCommands,
         enabled: enabled && (selected.map(model.canArchive) ?? false)
       ) { [model] in
         guard let session = model.selectedSession else { return }
@@ -552,7 +568,8 @@ public final class DesktopMenus {
     let unarchive: DesktopMenuItem?
     if let plan = batchPlan(.unarchive) {
       unarchive = button(
-        "unarchive", model.batchTitle(for: plan), .option("a"), needs: .dialogs, enabled: enabled
+        "unarchive", model.batchTitle(for: plan), .option("a"), needs: .sessionCommands,
+        enabled: enabled
       ) { [model] in Task { await model.requestBatch(plan) } }
     } else {
       unarchive = button(

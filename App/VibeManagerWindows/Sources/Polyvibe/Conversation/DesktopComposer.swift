@@ -16,6 +16,7 @@
     let suggestions: [AgentCommandMatch]
     let selectedCommand: String?
     let editable: Bool
+    let placeholder: String
     let canSend: Bool
     let working: Bool
     let effort: SessionEffortMenu?
@@ -29,6 +30,7 @@
         suggestions.indices.contains(model.selectedCommandIndex)
         ? suggestions[model.selectedCommandIndex].id : nil
       editable = model.acceptsInput
+      placeholder = ComposerInput.placeholder(of: model)
       canSend = model.canSend
       working = model.isAgentWorking
       effort = app.effortMenu(for: model.sessionID)
@@ -54,10 +56,15 @@
           Button(file.lastPathComponent + " ×") { model.removeAttachment(file) }
         }
         TextEditor(text: screen.draft(of: model))
-          .inspect(.onCreate) {
-            ComposerInput.connect($0, screen: screen)
-            screen.composerFocus.connect($0)
-            SpeechScreen.shared.field.connect($0)
+          // One inspection for both: a second one is handed the first one's container, not the
+          // field.
+          .inspect([.onCreate, .afterUpdate]) {
+            if ComposerInput.connectOnce($0, screen: screen) {
+              screen.composerFocus.connect($0)
+              SpeechScreen.shared.field.connect($0)
+            }
+            ComposerInput.show(
+              $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
           }
           .frame(height: 96)
           .disabled(!snapshot.editable)

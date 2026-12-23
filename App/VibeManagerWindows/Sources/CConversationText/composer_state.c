@@ -1,0 +1,100 @@
+// The composer's field on Linux as the Mac draws it (#494): an outline, and, while it is empty,
+// words that say what it is for or why it takes nothing. A `GtkTextView` has neither, and
+// SwiftCrossUI takes its background away: a field that took no input was an empty area.
+#include "CConversationText.h"
+#include <gtk/gtk.h>
+
+typedef struct {
+  GtkWidget *label;
+  gboolean wanted;
+  gboolean composing;
+} ComposerState;
+
+static const char *STATE_KEY = "polyvibe-composer-state";
+
+static void refresh(GtkTextView *view, ComposerState *state) {
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
+  gboolean empty = gtk_text_buffer_get_char_count(buffer) == 0;
+  gtk_widget_set_visible(state->label, state->wanted && empty && !state->composing);
+}
+
+static void preedit(GtkTextView *view, const char *text, ComposerState *state) {
+  state->composing = text && *text;
+  refresh(view, state);
+}
+
+static void changed(GtkTextBuffer *buffer, GtkTextView *view) {
+  (void)buffer;
+  ComposerState *state = g_object_get_data(G_OBJECT(view), STATE_KEY);
+  if (state) refresh(view, state);
+}
+
+static void install_style(GtkWidget *view) {
+  static gboolean installed = FALSE;
+  if (installed) return;
+  installed = TRUE;
+  GtkCssProvider *provider = gtk_css_provider_new();
+  gtk_css_provider_load_from_string(
+      provider,
+      "textview.polyvibe-composer { border: 1px solid alpha(currentColor, 0.3);"
+      " border-radius: 6px; }"
+      "textview.polyvibe-composer:focus-within { border-color: alpha(currentColor, 0.7); }"
+      "textview.polyvibe-composer.polyvibe-closed { border-style: dashed; }");
+  gtk_style_context_add_provider_for_display(gtk_widget_get_display(view),
+                                             GTK_STYLE_PROVIDER(provider),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_unref(provider);
+}
+
+static ComposerState *state_of(GtkTextView *view) {
+  ComposerState *state = g_object_get_data(G_OBJECT(view), STATE_KEY);
+  if (state) return state;
+  state = g_new0(ComposerState, 1);
+  install_style(GTK_WIDGET(view));
+  gtk_widget_add_css_class(GTK_WIDGET(view), "polyvibe-composer");
+  gtk_text_view_set_left_margin(view, 8);
+  gtk_text_view_set_right_margin(view, 8);
+  gtk_text_view_set_top_margin(view, 6);
+  gtk_text_view_set_bottom_margin(view, 6);
+  state->label = gtk_label_new(NULL);
+  gtk_widget_add_css_class(state->label, "dim-label");
+  gtk_label_set_xalign(GTK_LABEL(state->label), 0);
+  gtk_label_set_wrap(GTK_LABEL(state->label), TRUE);
+  gtk_label_set_max_width_chars(GTK_LABEL(state->label), 60);
+  // A click on the words is a click in the field.
+  gtk_widget_set_can_target(state->label, FALSE);
+  gtk_text_view_add_overlay(view, state->label, 8, 0);
+  g_object_set_data_full(G_OBJECT(view), STATE_KEY, state, g_free);
+  g_signal_connect(view, "preedit-changed", G_CALLBACK(preedit), state);
+  g_signal_connect_object(gtk_text_view_get_buffer(view), "changed", G_CALLBACK(changed), view, 0);
+  return state;
+}
+
+void polyvibe_composer_state(void *widget, const char *placeholder, int editable) {
+  if (!GTK_IS_TEXT_VIEW(widget)) return;
+  GtkTextView *view = GTK_TEXT_VIEW(widget);
+  ComposerState *state = state_of(view);
+  state->wanted = placeholder && *placeholder;
+  gtk_label_set_text(GTK_LABEL(state->label), placeholder ? placeholder : "");
+  // A text view gives what lies over it its minimum width, a word's when it wraps: the words are
+  // on one line when short, and on lines of 36 characters otherwise.
+  glong length = placeholder ? g_utf8_strlen(placeholder, -1) : 0;
+  gtk_label_set_width_chars(GTK_LABEL(state->label), (int)MIN(length, 36));
+  gtk_text_view_set_editable(view, editable);
+  gtk_text_view_set_cursor_visible(view, editable);
+  if (editable) {
+    gtk_widget_remove_css_class(GTK_WIDGET(view), "polyvibe-closed");
+  } else {
+    gtk_widget_add_css_class(GTK_WIDGET(view), "polyvibe-closed");
+  }
+  gtk_accessible_update_property(GTK_ACCESSIBLE(view), GTK_ACCESSIBLE_PROPERTY_PLACEHOLDER,
+                                 placeholder ? placeholder : "", GTK_ACCESSIBLE_PROPERTY_READ_ONLY,
+                                 !editable, -1);
+  refresh(view, state);
+}
+
+int polyvibe_composer_shows_placeholder(void *widget) {
+  if (!GTK_IS_TEXT_VIEW(widget)) return 0;
+  ComposerState *state = g_object_get_data(G_OBJECT(widget), STATE_KEY);
+  return state && gtk_widget_get_visible(state->label);
+}

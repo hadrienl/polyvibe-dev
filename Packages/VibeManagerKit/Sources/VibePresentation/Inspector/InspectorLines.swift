@@ -130,4 +130,20 @@ public struct InspectorStatusBar: Equatable, Sendable {
   public var effort: Menu?
   /// `nil` when usage is not composed.
   public var usage: Usage?
+  /// The agent's process, in words, unless it runs: the bar is then its buttons alone (#575).
+  public var state: String?
+  /// What stops the agent, or starts it again.
+  public var process: Process
+
+  public struct Process: Equatable, Sendable {
+    public enum Command: Equatable, Sendable {
+      /// The session's own Close, which asks first when its agent is at work (#238).
+      case close
+      case restart
+    }
+
+    public var command: Command
+    public var title: String
+    public var isEnabled: Bool
+  }
 }

@@ -45,10 +45,7 @@ jobs:
           - { target: VibeDesktopComposition, required: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -72,10 +69,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -102,10 +96,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -136,10 +127,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -163,10 +151,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -194,10 +179,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -221,10 +203,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -263,10 +242,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -304,10 +280,7 @@ jobs:
       VIBE_AGENT_DISCOVERY: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Claude Code and Codex from npm
         shell: pwsh
         run: |
@@ -395,10 +368,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -419,10 +389,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions
@@ -450,10 +417,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main, 2026-11-16
-        with:
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+      - uses: ./.github/actions/swift-windows
       - name: Resolve
         working-directory: Packages/VibeManagerKit
         run: swift package resolve --force-resolved-versions

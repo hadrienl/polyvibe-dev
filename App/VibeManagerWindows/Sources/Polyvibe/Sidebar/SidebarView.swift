@@ -12,8 +12,6 @@
     var searchText: String
     var emptyState: SidebarEmptyState?
     var rename: SidebarRename?
-    var question: SidebarQuestion?
-    var notice: SidebarNotice?
     var hasArchived: Bool
 
     @MainActor
@@ -24,8 +22,6 @@
       searchText = sidebar.searchText
       emptyState = sidebar.emptyState
       rename = sidebar.rename
-      question = sidebar.question
-      notice = sidebar.notice
       hasArchived = !sidebar.model.archivedSessions.isEmpty
     }
   }
@@ -94,27 +90,6 @@
       }
       .padding(8)
       .frame(minWidth: 260)
-      .alert(alertTitle(shown.question), isPresented: questionBinding(shown.question)) {
-        if let title = answer(.withoutRestart, in: shown.question) {
-          Button(title) { sidebar.answer(.withoutRestart) }
-        }
-        if let title = answer(.confirm, in: shown.question) {
-          Button(title) { sidebar.answer(.confirm) }
-        }
-        if let title = answer(.keepOpen, in: shown.question) {
-          Button(title) { sidebar.answer(.keepOpen) }
-        }
-        if let title = answer(.summarize, in: shown.question) {
-          Button(title) { sidebar.answer(.summarize) }
-        }
-        if let title = answer(.cancel, in: shown.question) {
-          Button(title) { sidebar.answer(.cancel) }
-        }
-      }
-      // After the question, never with it: WinUI shows one dialog at a time.
-      .alert(noticeTitle(shown.notice), isPresented: noticeBinding(shown)) {
-        Button(shown.notice?.dismissTitle ?? "") { sidebar.dismissNotice() }
-      }
     }
 
     // MARK: - The columns
@@ -237,35 +212,6 @@
           return .submenu(submenu)
         }
       }
-    }
-
-    // MARK: - The question of a command on several sessions
-
-    /// SwiftCrossUI's alert has a title and no message: both, one after the other.
-    private func alertTitle(_ question: SidebarQuestion?) -> String {
-      guard let question else { return "" }
-      return question.message.isEmpty ? question.title : question.title + "\n\n" + question.message
-    }
-
-    private func noticeTitle(_ notice: SidebarNotice?) -> String {
-      guard let notice else { return "" }
-      return notice.message.isEmpty ? notice.title : notice.title + "\n\n" + notice.message
-    }
-
-    private func noticeBinding(_ chrome: SidebarChrome) -> Binding<Bool> {
-      // Closed by its button, which dismisses it.
-      Binding(get: { chrome.notice != nil && chrome.question == nil }, set: { _ in })
-    }
-
-    private func questionBinding(_ question: SidebarQuestion?) -> Binding<Bool> {
-      // Closed by its buttons, each of which answers.
-      Binding(get: { question != nil }, set: { _ in })
-    }
-
-    private func answer(
-      _ kind: SidebarQuestion.Answer.Kind, in question: SidebarQuestion?
-    ) -> String? {
-      question?.answers.first { $0.kind == kind }?.title
     }
   }
 #endif
