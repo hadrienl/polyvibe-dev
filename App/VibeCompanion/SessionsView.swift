@@ -120,6 +120,7 @@ struct SessionsView: View {
           CreatingSessionView()
         } else {
           ConversationView(sessionID: id)
+            .environment(\.openURL, sessionLinks(from: id))
         }
       }
       .sheet(isPresented: $showsSearch) {
@@ -181,6 +182,18 @@ struct SessionsView: View {
         if isWaiting { shown.append(id) }
         path = shown
       }
+    }
+  }
+
+  /// A coordinator's link to a session shows it over the conversation; any other address is iOS's.
+  private func sessionLinks(from shown: String) -> OpenURLAction {
+    OpenURLAction { url in
+      guard RemoteSessionLink.isOwn(url) else { return .systemAction }
+      guard let id = RemoteSessionLink.sessionID(at: url), id != shown,
+        channel.sessions.contains(where: { $0.id == id })
+      else { return .discarded }
+      path.append(id)
+      return .handled
     }
   }
 

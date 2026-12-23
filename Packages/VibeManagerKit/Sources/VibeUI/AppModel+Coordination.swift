@@ -974,7 +974,8 @@ extension AppModel {
       start
       ? (launcher?.isRunning(id) == true ? "Its agent is starting." : "Its agent could not start.")
       : "It waits in To Do."
-    return "Created “\(creation.session.name)”, id \(id.rawValue.uuidString). \(state)"
+    return "Created “\(creation.session.name)”, id \(id.rawValue.uuidString), "
+      + "link \(SessionLink.address(of: id)). \(state)"
   }
 
   private func listChildren(of coordinator: WorkSession) -> String {
@@ -984,6 +985,7 @@ extension AppModel {
       var item: [String: JSONValue] = [
         "id": .string(child.id.rawValue.uuidString),
         "name": .string(child.name),
+        "link": .string(SessionLink.address(of: child.id)),
         "status": .string(child.taskStatus.rawValue),
         "agent": .string(child.agent?.providerID ?? ""),
         "running": .bool(launcher?.isRunning(child.id) == true),

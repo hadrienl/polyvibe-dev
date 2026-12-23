@@ -340,16 +340,18 @@ public final class TerminalPaneModel {
     switch LinkRouting.route(url, gesture: .browser, preference: .defaultBrowser, hasWebView: false)
     {
     case .browser, .system: ExternalOpening.open(url)
-    case .refused: NSSound.beep()
+    // A session is shown by the workspace, which sets `onOpenLink`.
+    case .refused, .session: NSSound.beep()
     case .webView, .newTab: break
     }
   }
 
-  /// Whether a plain click may open the link: a page or a mail address. Another application's
+  /// Whether a plain click may open the link: a page, a mail address or a session. Another application's
   /// address still opens with ⌘-click, as it did — refused with a beep when it is not a page.
   static func opensOnClick(_ link: String) -> Bool {
     guard let url = url(fromLink: link) else { return false }
     return LinkRouting.isPage(url) || LinkRouting.isMail(url)
+      || SessionLink.session(at: url) != nil
   }
 
   /// A link as the terminal gives it: an OSC 8 address, or text that looks like one.

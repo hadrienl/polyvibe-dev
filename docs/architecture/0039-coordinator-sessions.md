@@ -280,6 +280,26 @@ its children: both tools then say so, and `acknowledge_pending` lets them throug
 Not done: the application does not read the forge to check an integration itself (it knows no
 forge, see Consequences), and commitments are not yet shown in the sidebar.
 
+## Note — a coordinator links to a session
+
+Told « go and see such a session », the user had to find it in the sidebar. A coordinator now
+writes `[its name](polyvibe://session/<id>)`; its instructions say so, and `session_create` and
+`sessions_list` give the address.
+
+The address is a `SessionLink`, one more route of `LinkRouting`: a click in the conversation, or
+in the terminal, shows the session as Open Quickly does, an archived one included, and beeps when
+it is gone. The conversation gives it a background, as a button's. The iPhone companion pushes
+the session's conversation.
+
+**The scheme is not registered with macOS.** No page and no other application can use the address,
+and it is never handed outside. Any agent may write one: all it does, on the user's click, is
+change the session on screen.
+
+SwiftTerm finds no such address in plain text, so `AccessibleTerminalView` looks for it itself. A
+CLI that does not know the terminal draws OSC 8 links prints the address in full beside the name.
+`FORCE_HYPERLINK` would change that, but the commands the agent runs would inherit it and write
+escape sequences in output the agent reads.
+
 ## Note — an aside is not a child (#677)
 
 An aside (ADR 0051) is a conversation of the session, not a session: it has no record, no row and no

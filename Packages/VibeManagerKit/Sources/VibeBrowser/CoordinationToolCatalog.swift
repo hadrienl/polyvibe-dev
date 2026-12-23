@@ -75,7 +75,8 @@ public enum CoordinationToolCatalog {
     .init(
       name: "sessions_list",
       description: """
-        Lists your children: id, name, folder, agent, whether its agent is running, working, \
+        Lists your children: id, name, link to write when you point the user at one, folder, \
+        agent, whether its agent is running, working, \
         idle or waiting for the user, its task status, the request it waits on, its ticket, and \
         the branch and pull request it mentioned.
         """,

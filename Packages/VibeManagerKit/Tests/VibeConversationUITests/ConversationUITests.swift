@@ -163,6 +163,20 @@ struct MarkdownDocumentTests {
     #expect(MarkdownDocument.safeLink("file:///tmp/Polyvibe.app") == nil)
   }
 
+  @Test("The address of a session is a link; another address of its scheme is not")
+  func sessionLinks() {
+    let address = SessionLink.address(of: SessionID())
+    guard
+      case .paragraph(let runs) = MarkdownDocument.blocks(from: "Go see [Fix](\(address))").first
+    else {
+      Issue.record("Expected a paragraph")
+      return
+    }
+    #expect(runs.last?.text == "Fix")
+    #expect(runs.last?.link?.absoluteString == address)
+    #expect(MarkdownDocument.safeLink("polyvibe://session/x") == nil)
+  }
+
   @Test("Root-relative filenames with source references remain clickable")
   func rootRelativeSourceLinks() throws {
     let links = ConversationLinks(

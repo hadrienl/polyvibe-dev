@@ -267,8 +267,32 @@ public final class AccessibleTerminalView: TerminalView {
     if event.modifierFlags.contains(.command), programFollowsMouse, link(at: event) != nil {
       return
     }
+    pressedCell = cell(at: convert(event.locationInWindow, from: nil))
     super.mouseDown(with: event)
   }
+
+  /// SwiftTerm opens the links it finds itself; the address of a session written as text is one
+  /// only we know.
+  public override func mouseUp(with event: NSEvent) {
+    let cell = cell(at: convert(event.locationInWindow, from: nil))
+    let command = event.modifierFlags.contains(.command)
+    let withheld = programFollowsMouse && command
+    defer { pressedCell = nil }
+    guard let cell, withheld || (!programFollowsMouse && pressedCell == cell),
+      let address = writtenSessionLink(atScreen: cell)
+    else {
+      super.mouseUp(with: event)
+      return
+    }
+    // The program was not told of the press either.
+    if !withheld { super.mouseUp(with: event) }
+    linkClicks.linkClicked(clickCount: event.clickCount, command: command) { [weak self] in
+      self?.openLinkFromMenu?(address, .click(alternate: false))
+    }
+  }
+
+  /// The cell of the last press, to tell a click from a drag that selects.
+  private var pressedCell: Position?
 
   public override func menu(for event: NSEvent) -> NSMenu? {
     guard let link = link(at: event), let url = TerminalPaneModel.url(fromLink: link) else {
@@ -321,7 +345,27 @@ public final class AccessibleTerminalView: TerminalView {
 
   /// The link at a cell of the screen: an OSC 8 address, or text that reads as one.
   func link(atScreen cell: Position) -> String? {
-    getTerminal().link(at: .screen(cell), mode: .explicitAndImplicit)
+    writtenSessionLink(atScreen: cell)
+      ?? getTerminal().link(at: .screen(cell), mode: .explicitAndImplicit)
+  }
+
+  /// The address of a session written as text at a cell, on two rows if it wraps; `nil` when the
+  /// cell carries an OSC 8 link, which SwiftTerm opens.
+  private func writtenSessionLink(atScreen cell: Position) -> String? {
+    let terminal = getTerminal()
+    guard terminal.link(at: .screen(cell), mode: .explicitOnly) == nil else { return nil }
+    let rows = max(0, cell.row - 1)...min(terminal.rows - 1, cell.row + 1)
+    // One ASCII character a cell, so that an offset in the text is a cell.
+    var text = ""
+    for row in rows {
+      for column in 0..<terminal.cols {
+        let character = terminal.getCharacter(col: column, row: row) ?? " "
+        text.append(
+          character.isASCII && !character.isNewline && character != "\0" ? character : " ")
+      }
+    }
+    return SessionLink.address(
+      in: text, at: (cell.row - rows.lowerBound) * terminal.cols + cell.col)
   }
 
   func link(at event: NSEvent) -> String? {

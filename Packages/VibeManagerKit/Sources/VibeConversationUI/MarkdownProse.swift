@@ -181,6 +181,10 @@ enum MarkdownProse {
       }
       if let link = run.link {
         attributes[.link] = link
+        // A session's link reads as a button: it goes somewhere in the application.
+        if SessionLink.session(at: link) != nil {
+          attributes[.backgroundColor] = theme.codeBackground.nsColor
+        }
       }
       return NSAttributedString(string: run.text, attributes: attributes)
     }
