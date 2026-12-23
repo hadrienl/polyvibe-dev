@@ -1,0 +1,21 @@
+#!/bin/sh
+# What Polyvibe's AppImage starts (#513). `--uninstall` takes its menu entry and its icon back; anything
+# else is the application's, which the image also starts as the agents' terminal host and tools.
+here=${APPDIR:?}
+# Set by the AppImage's runtime for this program alone: left to the shells and agents Polyvibe starts,
+# ARGV0 would rename every program zsh runs.
+unset ARGV0 OWD
+case "${1:-}" in
+--uninstall)
+  exec "$here/usr/share/polyvibe/install.sh" --appimage "$APPIMAGE" --uninstall
+  ;;
+"")
+  # Opened as an application: in the menu from the first launch, and again once the image has moved
+  # or been replaced. Not for a copy on data of its own, which is for a test. Never in the way of the
+  # launch.
+  if [ -n "${APPIMAGE:-}" ] && [ -z "${VIBE_DATA_DIRECTORY:-}" ]; then
+    "$here/usr/share/polyvibe/install.sh" --appimage "$APPIMAGE" >/dev/null 2>&1 || true
+  fi
+  ;;
+esac
+exec "$here/usr/bin/Polyvibe" "$@"

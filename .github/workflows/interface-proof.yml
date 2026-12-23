@@ -43,14 +43,18 @@ jobs:
         run: swift test -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter DesktopThemeTests
       # What runs on a Windows machine without Swift: the executable, its resources, the Swift
       # runtime, the Visual C++ runtime, and the installer of the Windows App Runtime 1.5 that
-      # WinUI 3 needs, which the executable runs by itself, quietly, when the runtime is missing, and
-      # the LISEZMOI.txt that says how to try it.
+      # WinUI 3 needs, which the executable runs by itself, quietly, when the runtime is missing.
       - name: Package
         run: |
           $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
           python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$binPath"
           $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
-          Scripts/ci/package-polyvibe-windows.ps1 -BinPath $binPath -Output $package
+          Scripts/windows/package.ps1 -BinPath $binPath -Output $package
+          $check = Resolve-Path Scripts/ci/check-windows-libraries.py
+          Push-Location $package
+          python $check
+          if ($LASTEXITCODE -ne 0) { throw "A library is missing from the package" }
+          Pop-Location
           "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -172,6 +176,47 @@ jobs:
           path: ${{ runner.temp }}/proof
           if-no-files-found: warn
 
+  # What a person downloads (#513), made from the same package: the installer and the portable archive.
+  # Then the installer itself, silently: by a user who is no administrator, over a previous version
+  # whose program still runs, uninstalled. The previous version is this one under a lower number.
+  windows-installer:
+    name: Windows, installer
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Polyvibe-windows-x64
+          path: ${{ runner.temp }}/Polyvibe-windows-x64
+      - name: Installer and portable archive
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
+          Scripts/windows/installer.ps1 -Package $package -Output "$env:RUNNER_TEMP\installer"
+          . Scripts/windows/tools.ps1
+          $version = Get-PolyvibeVersion
+          Set-PolyvibeVersion -Package $package -Version "0.9.0" -Build 1
+          Scripts/windows/installer.ps1 -Package $package -Output "$env:RUNNER_TEMP\previous" -Compression none -InstallerOnly
+          "POLYVIBE_VERSION=$version" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-windows-x64-installer
+          path: ${{ runner.temp }}/installer
+          compression-level: 0
+      - name: Installed, replaced, uninstalled
+        run: >
+          Scripts/ci/installer-windows.ps1
+          -Previous "$env:RUNNER_TEMP\previous\Polyvibe-windows-x64-setup.exe"
+          -Next "$env:RUNNER_TEMP\installer\Polyvibe-windows-x64-setup.exe"
+          -NextVersion $env:POLYVIBE_VERSION -Output "$env:RUNNER_TEMP\proof"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: proof-windows-installer
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+
   linux:
     name: Linux (GTK 4)
     runs-on: ubuntu-24.04
@@ -208,37 +253,11 @@ jobs:
         run: |
           bin_path="$(swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native --static-swift-stdlib --show-bin-path)"
           python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$bin_path"
+          # The tarball keeps the executable bit, which an artifact's zip drops.
+          Scripts/linux/package.sh "$bin_path" "$RUNNER_TEMP"
           package="$RUNNER_TEMP/Polyvibe-linux-x86_64"
-          mkdir -p "$package"
-          cp "$bin_path/Polyvibe" "$package/"
-          cp "$bin_path"/Vibe*.json "$package/"
-          # Resource bundles of the dependencies, if any, sit next to the executable.
-          find "$bin_path" -maxdepth 1 -name '*.resources' -exec cp -R {} "$package/" \;
-          # The text in every language, read next to the executable (#483).
-          python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources catalogs
-          cp catalogs/*.json "$package/"
-          # whisper.cpp's licence (MIT) goes with it (#511).
-          cp Packages/VibeManagerKit/Sources/CWhisper/vendor/LICENSE "$package/whisper.cpp-LICENSE"
-          # Its menu entry, its icon and what installs them for the user (#493): the icon drawn from
-          # Design's at each size of the hicolor theme, the small drawing below 48 pixels.
-          cp App/VibeManagerWindows/Linux/com.hadrienl.VibeManager.desktop \
-            App/VibeManagerWindows/Linux/install.sh "$package/"
-          desktop-file-validate "$package/com.hadrienl.VibeManager.desktop"
-          for size in 16 24 32 48 64 128 256 512; do
-            drawing=Design/AppIcon.svg
-            [[ "$size" -lt 48 ]] && drawing=Design/AppIcon-small.svg
-            mkdir -p "$package/icons/${size}x${size}"
-            rsvg-convert -w "$size" -h "$size" "$drawing" \
-              -o "$package/icons/${size}x${size}/com.hadrienl.VibeManager.png"
-          done
-          mkdir -p "$package/icons/scalable"
-          cp Design/AppIcon.svg "$package/icons/scalable/com.hadrienl.VibeManager.svg"
-          echo "Libraries it needs:"
-          ldd "$package/Polyvibe"
           # WebKitGTK may be missing from a machine: the application must start without it (#506).
           if ldd "$package/Polyvibe" | grep -i webkit; then exit 1; fi
-          # A tarball keeps the executable bit, which an artifact's zip drops.
-          tar -czf "$RUNNER_TEMP/Polyvibe-linux-x86_64.tar.gz" -C "$RUNNER_TEMP" Polyvibe-linux-x86_64
           echo "POLYVIBE_PACKAGE=$package" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -348,5 +367,81 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: proof-linux
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+
+  # What a person downloads (#513), made from the same package: the AppImage, beside the tar.gz. The
+  # package opens on the distributions as they come, with the libraries Polyvibe declares and no
+  # other; the AppImage, mounted for real (a container has no FUSE), goes through its life, then
+  # through the application's own check.
+  linux-packages:
+    name: Linux, AppImage and distributions
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Polyvibe-linux-x86_64
+          path: ${{ runner.temp }}
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fuse3 libgtk-4-1 libsecret-1-0 libcurl4t64 \
+            desktop-file-utils xvfb metacity wmctrl imagemagick dbus dbus-x11 sway grim wtype \
+            fonts-dejavu-core adwaita-icon-theme
+      - name: AppImage
+        run: |
+          tar -xzf "$RUNNER_TEMP/Polyvibe-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
+          package="$RUNNER_TEMP/Polyvibe-linux-x86_64"
+          mkdir -p "$RUNNER_TEMP/appimage" "$RUNNER_TEMP/next"
+          Scripts/linux/appimage.sh "$package" "$RUNNER_TEMP/appimage/Polyvibe-linux-x86_64.AppImage"
+          # The next version: this one under a higher number.
+          cp -R "$package" "$RUNNER_TEMP/next/package"
+          sed -i '/CFBundleShortVersionString/{n;s|>.*<|>99.0.0<|;}' "$RUNNER_TEMP/next/package/Info.plist"
+          Scripts/linux/appimage.sh "$RUNNER_TEMP/next/package" "$RUNNER_TEMP/next/Polyvibe.AppImage"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-linux-x86_64-AppImage
+          path: ${{ runner.temp }}/appimage
+          compression-level: 0
+      - name: Installed, replaced, uninstalled
+        run: >
+          Scripts/ci/appimage-linux.sh "$RUNNER_TEMP/appimage/Polyvibe-linux-x86_64.AppImage"
+          "$RUNNER_TEMP/next/Polyvibe.AppImage" 99.0.0 "$RUNNER_TEMP/proof/appimage"
+      - name: Application window, from the AppImage
+        if: ${{ !cancelled() }}
+        run: >
+          Scripts/ci/shell-linux.sh "$RUNNER_TEMP/appimage/Polyvibe-linux-x86_64.AppImage"
+          "$RUNNER_TEMP/proof/shell"
+      # Ubuntu 24.04, the oldest supported, and what came after it; Fedora's two current releases.
+      - name: Distributions
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          pids=()
+          images=(
+            ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+            ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+            fedora:43@sha256:f01112b9a1f1d0504ad962d9adfa401425033f8ab067e0a821904ebdde5b8ca5
+            fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+          )
+          for index in "${!images[@]}"; do
+            docker run --rm -v "$PWD:/repository:ro" \
+              -v "$RUNNER_TEMP/Polyvibe-linux-x86_64:/package:ro" "${images[$index]}" \
+              bash /repository/Scripts/ci/distribution-linux.sh /repository /package \
+              >"$RUNNER_TEMP/distribution-$index.log" 2>&1 &
+            pids+=($!)
+          done
+          for index in "${!pids[@]}"; do
+            wait "${pids[$index]}" || status=1
+            cat "$RUNNER_TEMP/distribution-$index.log"
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: proof-linux-packages
           path: ${{ runner.temp }}/proof
           if-no-files-found: warn

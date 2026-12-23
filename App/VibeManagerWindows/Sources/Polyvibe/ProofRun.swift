@@ -1,5 +1,9 @@
 import Foundation
 
+#if os(Windows)
+  import WinSDK
+#endif
+
 /// What a person waits for in the proof window (#491), timed from the event that starts it to the
 /// moment the main thread has nothing more to do for it.
 enum InteractionKind: String, CaseIterable, Sendable {
@@ -476,11 +480,21 @@ struct FrameCounts {
 private let launch = Date()
 
 /// Progress on standard error, in seconds since `main`, so that a run that never ends says where it
-/// stopped.
+/// stopped. Nothing on Windows when there is none, as when the application is opened from Explorer or
+/// the Start menu: Foundation's `FileHandle.standardError` ends the process there (#513).
 func proofLog(_ message: String) {
   let seconds = Date().timeIntervalSince(launch)
   let line = "Polyvibe proof [\((seconds * 1_000).rounded() / 1_000) s] \(message)\n"
-  FileHandle.standardError.write(Data(line.utf8))
+  #if os(Windows)
+    guard let output = GetStdHandle(STD_ERROR_HANDLE), output != INVALID_HANDLE_VALUE else {
+      return
+    }
+    let bytes = Array(line.utf8)
+    var written: DWORD = 0
+    _ = WriteFile(output, bytes, DWORD(bytes.count), &written, nil)
+  #else
+    FileHandle.standardError.write(Data(line.utf8))
+  #endif
 }
 
 /// A window's size, in the unit the system sizes windows in.

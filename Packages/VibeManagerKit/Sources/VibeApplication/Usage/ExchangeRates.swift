@@ -1,10 +1,5 @@
 import Foundation
 
-#if canImport(FoundationXML)
-  // XMLParser has a module of its own outside Apple's platforms (#484).
-  import FoundationXML
-#endif
-
 /// The euro reference rates of the European Central Bank, to show costs in the currency chosen
 /// (#599): prices are in US dollars, converted through the euro at the day's rate.
 public struct ExchangeRates: Codable, Hashable, Sendable {
@@ -42,24 +37,17 @@ public struct ExchangeRates: Codable, Hashable, Sendable {
   /// not the list, and is refused.
   public static func parseECB(_ data: Data, fetchedAt: Date) throws -> ExchangeRates {
     let reader = ECBReader()
-    let parser = XMLParser(data: data)
-    parser.shouldResolveExternalEntities = false
-    parser.delegate = reader
-    guard parser.parse(), let day = reader.day, reader.rates["USD"] != nil,
+    guard reader.read(data), let day = reader.day, reader.rates["USD"] != nil,
       reader.rates.count >= 10
     else { throw ParseError.notTheRates }
     return ExchangeRates(day: day, fetchedAt: fetchedAt, perEuro: reader.rates)
   }
 
-  private final class ECBReader: NSObject, XMLParserDelegate {
+  fileprivate final class ECBReader: NSObject {
     var day: String?
     var rates: [String: Decimal] = [:]
 
-    func parser(
-      _: XMLParser, didStartElement element: String, namespaceURI _: String?,
-      qualifiedName _: String?, attributes: [String: String] = [:]
-    ) {
-      guard element == "Cube" else { return }
+    func cube(_ attributes: [String: String]) {
       if let time = attributes["time"], time.count == 10 { day = time }
       guard let currency = attributes["currency"], currency.count == 3,
         currency.allSatisfy({ $0.isASCII && $0.isUppercase }),
@@ -69,8 +57,51 @@ public struct ExchangeRates: Codable, Hashable, Sendable {
       else { return }
       rates[currency] = rate
     }
+
+    #if canImport(Darwin)
+      func read(_ data: Data) -> Bool {
+        let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = self
+        return parser.parse()
+      }
+    #else
+      /// The bank's `Cube` tags and their attributes, read without `XMLParser` (#513): outside the
+      /// Mac it brings libxml2, whose `libxml2.so.2` the recent distributions no longer have —
+      /// Ubuntu 26.04 ships `libxml2.so.16` —, and the application would not start there. A
+      /// document cut before its end is refused, as the parser refuses it.
+      func read(_ data: Data) -> Bool {
+        guard let text = String(data: data, encoding: .utf8),
+          text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("Envelope>")
+        else { return false }
+        for tag in text.split(separator: "<") where tag.hasPrefix("Cube") {
+          guard let end = tag.firstIndex(of: ">") else { return false }
+          // `Cube currency='USD' rate='1.0990'/`: every other piece is a value.
+          let pieces = tag[..<end].dropFirst("Cube".count)
+            .split(omittingEmptySubsequences: false) { $0 == "'" || $0 == "\"" }
+          var attributes: [String: String] = [:]
+          for index in stride(from: 0, to: pieces.count - 1, by: 2) {
+            let name = pieces[index].filter { !$0.isWhitespace && $0 != "=" }
+            attributes[name] = String(pieces[index + 1])
+          }
+          cube(attributes)
+        }
+        return true
+      }
+    #endif
   }
 }
+
+#if canImport(Darwin)
+  extension ExchangeRates.ECBReader: XMLParserDelegate {
+    func parser(
+      _: XMLParser, didStartElement element: String, namespaceURI _: String?,
+      qualifiedName _: String?, attributes: [String: String] = [:]
+    ) {
+      if element == "Cube" { cube(attributes) }
+    }
+  }
+#endif
 
 /// The currencies a cost can be shown in: the dollar the prices are in, and those the bank
 /// publishes that the application's languages use.
