@@ -226,7 +226,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cliquez sur ▶ sous une réponse de l’agent pour l’écouter, avec la voix du système pour cette langue : rien n’est envoyé nulle part."
+            "value" : "Cliquez sur ▶ sous une réponse de l’agent pour l’écouter, avec la voix du système pour cette langue : rien n’est envoyé nulle part."
           }
         },
         "hi" : {
@@ -327,7 +327,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cliquez sur ▶ sous une réponse de l’agent pour l’écouter. %1$@ la lit sur cet ordinateur : rien n’est envoyé nulle part. C’est un programme séparé, sous licence %2$@, téléchargé avec sa voix depuis %3$@ quand vous cliquez sur Télécharger."
+            "value" : "Cliquez sur ▶ sous une réponse de l’agent pour l’écouter. %1$@ la lit sur cet ordinateur : rien n’est envoyé nulle part. C’est un programme séparé, sous licence %2$@, téléchargé avec sa voix depuis %3$@ quand vous cliquez sur Télécharger."
           }
         },
         "hi" : {
@@ -728,7 +728,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La dictée fonctionne sur cet ordinateur, avec Whisper : ce que vous dites n’est jamais envoyé nulle part. Un modèle est téléchargé une fois, depuis Hugging Face, la première fois que vous dictez."
+            "value" : "La dictée fonctionne sur cet ordinateur, avec Whisper : ce que vous dites n’est jamais envoyé nulle part. Un modèle est téléchargé une fois, depuis Hugging Face, la première fois que vous dictez."
           }
         },
         "hi" : {
@@ -1634,7 +1634,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Introuvable sur cet ordinateur : %@. Installez l’une de ces versions, puis rouvrez Polyvibe."
+            "value" : "Introuvable sur cet ordinateur : %@. Installez l’une de ces versions, puis rouvrez Polyvibe."
           }
         },
         "hi" : {
