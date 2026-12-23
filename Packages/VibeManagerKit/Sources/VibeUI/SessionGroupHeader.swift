@@ -83,7 +83,7 @@ struct SessionGroupHeader: View {
       }
       Spacer(minLength: 4)
       HStack(spacing: 0) {
-        Text(verbatim: "\(group.sessions.count)")
+        Text(verbatim: "\(model.count(of: group))")
           .monospacedDigit()
           .foregroundStyle(.secondary)
           .frame(minWidth: 20, minHeight: 20)
@@ -151,7 +151,7 @@ struct SessionGroupHeader: View {
     .accessibilityIdentifier("session-group-header")
     .accessibilityLabel(
       SessionGroupStatus.accessibilityLabel(
-        for: group, summary: summary, isExpanded: isExpanded,
+        for: group, count: model.count(of: group), summary: summary, isExpanded: isExpanded,
         containsSelection: containsSelection)
     )
     .accessibilityAction(
@@ -245,7 +245,7 @@ struct SessionGroupHeader: View {
   }
 
   private var countHelp: Text {
-    let count = group.sessions.count
+    let count = model.count(of: group)
     switch model.filter.column {
     case .todo:
       return Text("\(count) to-do sessions in this folder", bundle: .module)
