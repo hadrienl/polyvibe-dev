@@ -447,8 +447,10 @@
     let notice: WebPanelContent.Notice
 
     var body: some View {
+      // Centred by its frame and not between two spacers: their spacing and a wide margin made it
+      // taller than what the drawer at its highest leaves, and pushed the drawer over the bar under
+      // the session (#857).
       VStack(spacing: 12) {
-        Spacer()
         Text(notice.title).font(.ui(.title2))
         Text(notice.message).foregroundColor(.secondaryText)
         if let command = notice.command {
@@ -461,9 +463,9 @@
             }
           }
         }
-        Spacer()
       }
-      .padding(24)
+      .padding(.horizontal, 24)
+      .padding(.vertical, 8)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
