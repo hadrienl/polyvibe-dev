@@ -53,7 +53,7 @@
             shell.dialogs?.answersForProof ?? ([], [])
           report.readings.append(
             Reading(language: sample.language, shown: answers.shown, cut: answers.cut))
-          write(report, to: path)
+          await write(report, to: path)
           try? await Task.sleep(for: .milliseconds(1_500))
           shell.dialogs?.cancelForProof()
           _ = await asked.value
@@ -62,9 +62,13 @@
       }
     }
 
-    private static func write(_ report: Report, to path: String) {
+    private static func write(_ report: Report, to path: String) async {
       guard let data = try? JSONEncoder().encode(report) else { return }
-      try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+      // Windows refuses to replace a file while the script reads it.
+      for _ in 0..<20 {
+        if (try? data.write(to: URL(fileURLWithPath: path), options: .atomic)) != nil { return }
+        try? await Task.sleep(for: .milliseconds(50))
+      }
     }
   }
 #endif

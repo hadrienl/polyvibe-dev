@@ -45,11 +45,12 @@ try {
       if ((Get-Date) -gt $deadline) { throw "The question in $($names[$place]) was not shown" }
       Start-Sleep -Milliseconds 100
       try {
-        $read = @((Get-Content $env:POLYVIBE_QUESTIONS_REPORT -Raw -Encoding UTF8 | ConvertFrom-Json).readings).Count
+        $report = Get-Content $env:POLYVIBE_QUESTIONS_REPORT -Raw -Encoding UTF8
+        $read = @(($report | ConvertFrom-Json).readings).Count
       } catch { $null = $_ <# Not written yet, or read while it is being replaced. #> }
     }
     Save-Screen $names[$place]
-    Get-Content $env:POLYVIBE_QUESTIONS_REPORT -Raw -Encoding UTF8 | python $check $place windows
+    $report | python $check $place windows
     if ($LASTEXITCODE -ne 0) { $failures++ }
   }
   if ($failures) { throw "$failures question(s) with an answer that cannot be read" }
