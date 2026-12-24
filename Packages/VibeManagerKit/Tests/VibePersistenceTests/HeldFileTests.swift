@@ -51,6 +51,44 @@
       }
       #expect(held == DWORD(ERROR_SHARING_VIOLATION))
       #expect(calls == 3)
+      calls = 0
+      let alone = FileReplacement.retrying(mayWait: { false }, pause: { _ in }) {
+        calls += 1
+        return DWORD(ERROR_SHARING_VIOLATION)
+      }
+      #expect(alone == DWORD(ERROR_SHARING_VIOLATION))
+      #expect(calls == 1)
+    }
+
+    @Test("On the main thread, a held file is asked for once")
+    @MainActor
+    func mainThread() {
+      var calls = 0
+      _ = FileReplacement.retrying(pause: { _ in }) {
+        calls += 1
+        return DWORD(ERROR_SHARING_VIOLATION)
+      }
+      #expect(calls == (Thread.isMainThread ? 1 : FileReplacement.longAttempts))
+    }
+
+    @Test("A folder is moved, in deep folders too, and never over another")
+    func folders() async throws {
+      try await Self.withFolder { folder in
+        var deep = folder
+        for _ in 0..<6 {
+          deep.appendPathComponent(String(repeating: "d", count: 50), isDirectory: true)
+        }
+        let source = deep.appendingPathComponent("source", isDirectory: true)
+        let taken = deep.appendingPathComponent("taken", isDirectory: true)
+        let target = deep.appendingPathComponent("target", isDirectory: true)
+        for made in [source, taken] {
+          try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+        }
+        #expect(throws: (any Error).self) { try PlatformFiles.moveFolder(source, to: taken) }
+        try PlatformFiles.moveFolder(source, to: target)
+        let names = try FileManager.default.contentsOfDirectory(atPath: deep.path)
+        #expect(Set(names) == ["taken", "target"])
+      }
     }
 
     @Test("A store's file held a moment is replaced once it is let go")
@@ -84,7 +122,7 @@
       try await Self.withFolder { folder in
         let store = FirstMessageStore(directory: folder)
         let id = SessionID()
-        try store.save("one", for: id)
+        try await store.saveAgain("one", for: id)
         let file = folder.appendingPathComponent(id.rawValue.uuidString, isDirectory: true)
           .appendingPathComponent("first-message.txt")
         let handle = try Self.hold(file)
@@ -94,9 +132,18 @@
         } catch {
           #expect(FileReplacement.isHeld(error))
         }
+        do {
+          try store.remove(for: id)
+          Issue.record("Removed while held by another program")
+        } catch {
+          #expect(FileReplacement.isHeld(error))
+        }
         _ = CloseHandle(handle)
         try await store.saveAgain("two", for: id)
         #expect(store.message(for: id) == "two")
+        try await store.removeAgain(for: id)
+        #expect(store.message(for: id) == nil)
+        try store.remove(for: id)
       }
     }
   }

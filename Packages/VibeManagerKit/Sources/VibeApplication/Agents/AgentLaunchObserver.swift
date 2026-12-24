@@ -158,8 +158,25 @@ public struct FirstMessageStore: Sendable {
     (try? Data(contentsOf: file(of: id))).map { String(decoding: $0, as: UTF8.self) }
   }
 
-  public func remove(for id: SessionID) {
-    try? FileManager.default.removeItem(at: file(of: id))
+  /// Asked once, for the main thread, as `save`. Nothing to remove is no error.
+  public func remove(for id: SessionID) throws {
+    try Self.remove(file(of: id))
+  }
+
+  /// Removed with the waits Windows may need, away from the main thread.
+  package func removeAgain(for id: SessionID) async throws {
+    let file = file(of: id)
+    try await Task.detached {
+      try FileReplacement.retryingWhileHeld { try Self.remove(file) }
+    }.value
+  }
+
+  private static func remove(_ file: URL) throws {
+    do {
+      try FileManager.default.removeItem(at: file)
+    } catch {
+      if FileManager.default.fileExists(atPath: file.path) { throw error }
+    }
   }
 }
 

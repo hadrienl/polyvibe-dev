@@ -168,6 +168,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     self.screenReading = screenReading
     self.refuseLink = refuseLink
     self.diagnostics = diagnostics
+    firstMessageFiles = FirstMessageFiles(diagnostics: diagnostics)
     self.supervisor = supervisor
     self.repository = repository
     self.agents = agents
@@ -447,8 +448,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Whether the message this session starts on is still to be typed: nothing else goes first.
   func awaitsFirstMessage(_ id: SessionID) -> Bool { firstMessages[id] != nil }
 
-  /// The writes of a first message under way, in order, when Windows refused one at once (#855).
-  private var firstMessageWrites: [SessionID: (token: UUID, task: Task<Void, Never>)] = [:]
+  private let firstMessageFiles: FirstMessageFiles
 
   /// What a launch, or the agent of the previous instance, still has to be typed. Kept on disk
   /// until it is, should the application quit and leave the agent waiting at a dialog of its start.
@@ -457,10 +457,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) {
     firstMessages.removeValue(forKey: id)?.task.cancel()
     guard let message else {
-      forgetFirstMessage(of: id)
+      firstMessageFiles.forget(id, in: firstMessageStore)
       return
     }
-    keepFirstMessage(message, for: id)
+    firstMessageFiles.keep(message, for: id, in: firstMessageStore)
     firstMessages[id] = (
       terminal,
       Task { [weak self] in
@@ -470,61 +470,9 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
           self.pane(for: id)?.session === terminal
         else { return }
         self.firstMessages[id] = nil
-        self.forgetFirstMessage(of: id)
+        self.firstMessageFiles.forget(id, in: self.firstMessageStore)
       }
     )
-  }
-
-  /// Keeps a message still to be typed on disk. When it cannot be, the message is typed all the same,
-  /// and lost only if the application quits before: the log says so (#855).
-  private func keepFirstMessage(_ message: String, for id: SessionID) {
-    guard let store = firstMessageStore else { return }
-    if firstMessageWrites[id] == nil {
-      do {
-        return try store.save(message, for: id)
-      } catch let error where FileReplacement.isHeld(error) {
-        // Another program holds the file a moment: waited for below.
-      } catch {
-        return firstMessageNotKept(id, error)
-      }
-    }
-    afterFirstMessageWrites(of: id) { [weak self] in
-      do {
-        try await store.saveAgain(message, for: id)
-      } catch {
-        self?.firstMessageNotKept(id, error)
-      }
-    }
-  }
-
-  /// Takes the message off the disk, after a write still waiting: it would be typed again.
-  private func forgetFirstMessage(of id: SessionID) {
-    guard let store = firstMessageStore else { return }
-    guard firstMessageWrites[id] != nil else { return store.remove(for: id) }
-    afterFirstMessageWrites(of: id) { store.remove(for: id) }
-  }
-
-  private func afterFirstMessageWrites(
-    of id: SessionID, _ operation: @escaping @MainActor () async -> Void
-  ) {
-    let previous = firstMessageWrites[id]?.task
-    let token = UUID()
-    let task = Task { [weak self] in
-      await previous?.value
-      await operation()
-      if self?.firstMessageWrites[id]?.token == token { self?.firstMessageWrites[id] = nil }
-    }
-    firstMessageWrites[id] = (token, task)
-  }
-
-  private func firstMessageNotKept(_ id: SessionID, _ error: any Error) {
-    var fields: [(name: StaticString, value: DiagnosticValue)] = [
-      ("session", diagnostics.pseudonym(id))
-    ]
-    if let code = DiagnosticValue.posixCode(of: error) { fields.append(("errno", code)) }
-    if let code = DiagnosticValue.win32Code(of: error) { fields.append(("win32", code)) }
-    diagnostics.log.record(
-      DiagnosticEvent(.session, .error, "session.firstMessageNotKept", fields: fields))
   }
 
   /// Types the message a session starts on into its agent, once its prompt is there: one that could
@@ -1044,6 +992,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       await observer.finished()
       await recorder?.awaiting(id, resumeIdentifier: observer.awaitedResumeIdentifier())
     }
+    // The next instance reads it there, to type it.
+    await firstMessageFiles.settled(id)
     // The run goes on without the application: the next launch says how it ended.
     await usage?.detached(id)
     await sideTerminals?.handOff(id)

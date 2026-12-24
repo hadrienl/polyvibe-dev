@@ -51,7 +51,7 @@ public enum FileReplacement {
       #if os(Windows)
         // Replacing the destination, and returning once the move is on disk.
         let error = Int(
-          retrying(attempts: attempts, pause: pause) {
+          retrying(attempts: attempts, mayWait: { !waitsAreOver }, pause: pause) {
             source.withCString(encodedAs: UTF16.self) { from in
               target.withCString(encodedAs: UTF16.self) { to in
                 MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
@@ -76,6 +76,35 @@ public enum FileReplacement {
     #endif
   }
 
+  /// The application quits: all its writes together wait for held files no longer than `duration`,
+  /// then each is tried once. One after the other, their waits would outlast the time the
+  /// application gives itself to quit, before the terminal host is told to keep the agents running.
+  public static func limitWaits(to duration: Duration) {
+    #if os(Windows)
+      waits.end(after: duration)
+    #endif
+  }
+
+  /// `operation`, tried again on Windows while it is refused because another program holds a file.
+  package static func retryingWhileHeld(_ operation: () throws -> Void) throws {
+    #if os(Windows)
+      var failure: (any Error)?
+      _ = retrying {
+        do {
+          try operation()
+          failure = nil
+          return 0
+        } catch {
+          failure = error
+          return DWORD(isHeld(error) ? ERROR_SHARING_VIOLATION : ERROR_GEN_FAILURE)
+        }
+      }
+      if let failure { throw failure }
+    #else
+      try operation()
+    #endif
+  }
+
   /// Whether an error is Windows' refusal of a file another program holds: it may not last.
   package static func isHeld(_ error: any Error) -> Bool {
     #if os(Windows)
@@ -97,15 +126,36 @@ public enum FileReplacement {
     /// The one place where Windows is asked again (#855). A reader or an antivirus holding a file a
     /// moment refuses that it be moved or replaced: `operation`, which gives Windows' code or 0, is
     /// tried until it is done, refused for another reason, or out of attempts. Its last code.
+    /// Tried once only where `mayWait` says no: on the main thread, or once the application quits
+    /// and its waits are over.
     package static func retrying(
-      attempts: Int = longAttempts, pause: (Int) -> Void = longPause, _ operation: () -> DWORD
+      attempts: Int = longAttempts,
+      mayWait: () -> Bool = { !Thread.isMainThread && !waitsAreOver },
+      pause: (Int) -> Void = longPause, _ operation: () -> DWORD
     ) -> DWORD {
       var error = operation()
-      for attempt in 0..<max(attempts - 1, 0) where isHeld(error) {
+      for attempt in 0..<max(attempts - 1, 0) {
+        guard isHeld(error), mayWait() else { break }
         pause(attempt)
         error = operation()
       }
       return error
+    }
+
+    private static let waits = Waits()
+
+    package static var waitsAreOver: Bool { waits.areOver }
+
+    /// Until when a held file is waited for, for the whole process.
+    private final class Waits: @unchecked Sendable {
+      private let lock = NSLock()
+      private var end: ContinuousClock.Instant?
+
+      var areOver: Bool { lock.withLock { end.map { ContinuousClock.now >= $0 } ?? false } }
+
+      func end(after duration: Duration) {
+        lock.withLock { end = ContinuousClock.now + duration }
+      }
     }
 
     private static func isHeld(_ error: DWORD) -> Bool {
@@ -114,7 +164,7 @@ public enum FileReplacement {
   #endif
 
   #if !canImport(Darwin)
-    private static func nativePath(_ url: URL) -> String? {
+    package static func nativePath(_ url: URL) -> String? {
       let path = url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } }
       #if os(Windows)
         // Past `MAX_PATH`, Windows only takes a drive's path written in full, as Foundation does.

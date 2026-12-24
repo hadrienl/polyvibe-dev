@@ -88,7 +88,7 @@ package enum PlatformFiles {
 
   /// Gives `source` the name `destination`, replacing whatever had it. `false` when it failed.
   /// With `waits`, Windows is asked again when another program holds the file a moment (#855): not
-  /// for the main thread, nor for the log, whose every line would wait.
+  /// for the log, whose every line would wait.
   static func rename(_ source: String, to destination: String, waits: Bool = false) -> Bool {
     #if os(Windows)
       return withWidePath(URL(fileURLWithPath: source)) { from in
@@ -109,21 +109,19 @@ package enum PlatformFiles {
   /// of the folder held open — an antivirus reading what was just written — refuses it a moment.
   package static func moveFolder(_ source: URL, to destination: URL) throws {
     #if os(Windows)
-      var failure: (any Error)?
-      _ = FileReplacement.retrying {
-        do {
-          try FileManager.default.moveItem(at: source, to: destination)
-          failure = nil
-          return 0
-        } catch {
-          failure = error
-          let mayPass =
-            FileManager.default.fileExists(atPath: source.path)
-            && !FileManager.default.fileExists(atPath: destination.path)
-          return DWORD(mayPass ? ERROR_SHARING_VIOLATION : ERROR_ALREADY_EXISTS)
+      let error = FileReplacement.retrying {
+        withWidePath(source) { from in
+          withWidePath(destination) { to in
+            // Nothing is replaced. An access refused because the name is taken will not pass.
+            if MoveFileExW(from, to, DWORD(MOVEFILE_WRITE_THROUGH)) { return 0 }
+            let error = GetLastError()
+            // `INVALID_FILE_ATTRIBUTES`, all ones: nothing has the name.
+            return GetFileAttributesW(to) == DWORD.max
+              ? error : DWORD(ERROR_ALREADY_EXISTS)
+          }
         }
       }
-      if let failure { throw failure }
+      if error != 0 { throw windowsError(error, writing: destination) }
     #else
       try FileManager.default.moveItem(at: source, to: destination)
     #endif
@@ -169,8 +167,7 @@ package enum PlatformFiles {
   #if os(Windows)
     /// The path as Windows' own APIs take it: its file system representation, in UTF-16.
     static func withWidePath<T>(_ url: URL, _ body: (UnsafePointer<WCHAR>) -> T) -> T {
-      let native = url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } }
-      return (native ?? url.path).withCString(encodedAs: UTF16.self, body)
+      (FileReplacement.nativePath(url) ?? url.path).withCString(encodedAs: UTF16.self, body)
     }
   #endif
 }
