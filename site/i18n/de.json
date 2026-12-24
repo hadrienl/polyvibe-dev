@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "Der Pull Request verweist auf das Issue, und der Changelog erwähnt es beim Release.",
   "footer.tagline": "Kostenlos und Open Source.",
   "footer.all_versions": "Alle Versionen",
+  "footer.signing": "Richtlinie zur Codesignatur",
   "nav.aria": "Hauptnavigation",
   "hero.shot_alt": "Fenster von Polyvibe: links die Liste der Sessions, in der Mitte eine Unterhaltung mit einem Agent.",
   "pain.list_aria": "Beispiel für parallele Sessions",

@@ -344,3 +344,11 @@ process is started for it, no secret reaches a file, an argument, an environment
 Not verified by the CI, and left to a real machine: a secret read back after the computer
 restarts, on Windows and on Linux, and KWallet's Secret Service (KDE Frameworks 5.97 and later),
 which the CI does not run.
+
+## Windows signatures (#514)
+
+The release job will hold one more secret, `SIGNPATH_API_TOKEN`, in the `release` environment beside
+the Mac's: it may ask for a signature, never approve one, which a person does on SignPath. No private
+key is on a runner: SignPath signs what it takes from GitHub's artifacts. Only the `sign-windows`
+action and SignPath's own, pinned to a commit, receive the token; pull requests run the same steps
+without it. [Code signing](code-signing.md) has the order of the steps.

@@ -1,0 +1,105 @@
+name: Sign for Windows
+description: >-
+  Has SignPath sign one of Polyvibe's own Windows files, in place (#514, docs/code-signing.md).
+  Without any of SignPath's settings it signs nothing and says so: the build stays unsigned and
+  green. With them, any
+  failure fails the job, and the file returned is checked with signtool.
+
+inputs:
+  path:
+    description: The file to sign, Polyvibe.exe or the installer. The signed one takes its place.
+    required: true
+  version:
+    description: The version the file must carry, as `Get-PolyvibeVersion` or the release gives it.
+    required: true
+  artifact-configuration-slug:
+    description: SignPath's artifact configuration, `program` or `installer` (Configuration/SignPath).
+    required: true
+  api-token:
+    description: SignPath's token, a secret of the `release` environment. Empty, nothing is signed.
+    default: ""
+  organization-id:
+    description: SignPath's organization.
+    default: ""
+  project-slug:
+    description: SignPath's project.
+    default: ""
+  signing-policy-slug:
+    description: SignPath's signing policy.
+    default: ""
+
+outputs:
+  signed:
+    description: "`true` when the file was signed."
+    value: ${{ steps.state.outputs.signed }}
+
+runs:
+  using: composite
+  steps:
+    # Checked signed or not: SignPath refuses a file whose product or version is not the one declared,
+    # and a release is no time to find out.
+    - name: Product and version
+      shell: pwsh
+      run: Scripts/windows/check-metadata.ps1 -Path $env:FILE -Version $env:VERSION
+      env:
+        FILE: ${{ inputs.path }}
+        VERSION: ${{ inputs.version }}
+    - name: Is SignPath configured?
+      id: state
+      shell: pwsh
+      run: |
+        $settings = 'ORGANIZATION', 'PROJECT', 'POLICY'
+        $given = @($settings | Where-Object { [Environment]::GetEnvironmentVariable($_) })
+        # Half a configuration is a mistake, never an unsigned release.
+        if (-not $env:TOKEN) {
+          if ($given) { throw "SignPath has no token, and yet: $($given -join ', ')" }
+          "signed=false" >> $env:GITHUB_OUTPUT
+          Write-Host "::notice title=Not signed::SignPath is not configured: $(Split-Path -Leaf $env:FILE) stays unsigned (#514)."
+          exit 0
+        }
+        if ($given.Count -ne $settings.Count) { throw "SignPath has a token, and only: $($given -join ', ')" }
+        "signed=true" >> $env:GITHUB_OUTPUT
+      env:
+        FILE: ${{ inputs.path }}
+        TOKEN: ${{ inputs.api-token }}
+        ORGANIZATION: ${{ inputs.organization-id }}
+        PROJECT: ${{ inputs.project-slug }}
+        POLICY: ${{ inputs.signing-policy-slug }}
+    # SignPath takes the file from GitHub, not from this machine: that is how it knows its origin.
+    - name: Hand the file to SignPath
+      id: unsigned
+      if: steps.state.outputs.signed == 'true'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: unsigned-${{ inputs.artifact-configuration-slug }}
+        path: ${{ inputs.path }}
+        if-no-files-found: error
+        retention-days: 7
+    # Waits for a person to approve the request on SignPath, two hours at most: a release calls this
+    # twice in one job, which GitHub ends after six hours.
+    - name: Sign
+      if: steps.state.outputs.signed == 'true'
+      uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+      with:
+        api-token: ${{ inputs.api-token }}
+        organization-id: ${{ inputs.organization-id }}
+        project-slug: ${{ inputs.project-slug }}
+        signing-policy-slug: ${{ inputs.signing-policy-slug }}
+        artifact-configuration-slug: ${{ inputs.artifact-configuration-slug }}
+        github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+        parameters: |
+          version: ${{ toJSON(inputs.version) }}
+        wait-for-completion-timeout-in-seconds: "7200"
+        output-artifact-directory: ${{ runner.temp }}/signed-${{ inputs.artifact-configuration-slug }}
+    - name: Check the signature
+      if: steps.state.outputs.signed == 'true'
+      shell: pwsh
+      run: |
+        $signed = Join-Path $env:SIGNED (Split-Path -Leaf $env:FILE)
+        Scripts/windows/verify-signature.ps1 -Path $signed
+        Scripts/windows/check-metadata.ps1 -Path $signed -Version $env:VERSION
+        Copy-Item -Force $signed $env:FILE
+      env:
+        FILE: ${{ inputs.path }}
+        VERSION: ${{ inputs.version }}
+        SIGNED: ${{ runner.temp }}/signed-${{ inputs.artifact-configuration-slug }}

@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "The pull request references the issue, and the changelog mentions it on release.",
   "footer.tagline": "Free and open source.",
   "footer.all_versions": "All versions",
+  "footer.signing": "Code signing policy",
   "nav.aria": "Main navigation",
   "hero.shot_alt": "Polyvibe window: the session list on the left, a conversation with an agent in the center.",
   "pain.list_aria": "Example of parallel sessions",
