@@ -3,12 +3,13 @@
 #   1. another file at the Windows App Runtime's address, no file at all, and a WebView2 bootstrapper
 #      that is not Microsoft's: each time the installer refuses, silently, with the code 7, and leaves
 #      nothing, neither of Polyvibe nor of Microsoft;
-#   2. the same refusal in its window, in French, for the screenshot;
+#   2. the same refusal in its window, in French, for the screenshot; then a download that never ends,
+#      stopped by its button: nothing is left either;
 #   3. the real addresses: both components are downloaded, verified and installed, then the program;
 #   4. both there: an installer whose addresses lead nowhere installs all the same;
 #   5. the runtime's framework alone, as an application of the Store leaves it: the rest is installed;
 #   6. WebView2 taken away again, an update goes on without it, whether nothing or another file is at
-#      its address, and that file is not run.
+#      its address, and that file is not run; stopped by the person, it leaves the version that was there.
 #
 # Usage: components-windows.ps1 -Output <folder>
 param([Parameter(Mandatory)] [string] $Output)
@@ -111,30 +112,95 @@ Assert-Refused 'no-signature' (New-Installer 'no-signature' `
 
 # 2. Enter answers each page: the shortcut, then Install.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$window = Start-Process -FilePath $wrong -PassThru -ArgumentList '/LANG=fr', "/LOG=`"$Output\window.log`""
-$shell = New-Object -ComObject WScript.Shell
-$deadline = (Get-Date).AddSeconds(90)
-$refused = $false
-while (-not $refused -and (Get-Date) -lt $deadline) {
-  Start-Sleep -Seconds 2
-  $refused = [bool] (Select-String -Path "$Output\window.log" -SimpleMatch 'PrepareToInstall failed' -Quiet -ErrorAction SilentlyContinue)
-  $started = [bool] (Select-String -Path "$Output\window.log" -SimpleMatch 'Downloading ' -Quiet -ErrorAction SilentlyContinue)
-  if (-not $refused -and -not $started -and $shell.AppActivate('Installation - Polyvibe')) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+Add-Type -Namespace Polyvibe -Name Buttons -MemberDefinition @'
+private delegate bool Visitor(IntPtr window, IntPtr parameter);
+[DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visitor, IntPtr parameter);
+[DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, Visitor visitor, IntPtr parameter);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(IntPtr window, System.Text.StringBuilder text, int count);
+[DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+// Presses the first button on screen that has one of these names (BM_CLICK), and returns its name.
+public static string Press(string[] names) {
+  string pressed = null;
+  EnumWindows((top, _) => {
+    if (IsWindowVisible(top)) EnumChildWindows(top, (child, __) => {
+      var text = new System.Text.StringBuilder(256);
+      GetWindowTextW(child, text, 256);
+      var name = text.ToString().Replace("&", "");
+      if (Array.IndexOf(names, name) < 0 || !IsWindowVisible(child)) return true;
+      pressed = name;
+      PostMessageW(child, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+      return false;
+    }, IntPtr.Zero);
+    return pressed == null;
+  }, IntPtr.Zero);
+  return pressed;
 }
-Start-Sleep -Seconds 1
-$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
-$bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$bitmap.Save((Join-Path $Output 'window.png'))
-$graphics.Dispose(); $bitmap.Dispose()
+'@
+$shell = New-Object -ComObject WScript.Shell
+
+# Opens the installer's window until it refuses, the download stopped on the way if asked, and closes it.
+# Whether it refused, and was still open then.
+function Test-WindowRefusal([string] $Setup, [string] $Name, [switch] $Stop) {
+  $log = "$Output\$Name.log"
+  $window = Start-Process -FilePath $Setup -PassThru -ArgumentList '/LANG=fr', "/LOG=`"$log`""
+  $has = { param($text) (Test-Path $log) -and [bool] (Select-String -Path $log -SimpleMatch $text -Quiet -ErrorAction SilentlyContinue) }
+  $deadline = (Get-Date).AddSeconds(90)
+  while (-not ($refused = & $has 'PrepareToInstall failed') -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 2
+    if (-not (& $has 'Downloading ')) {
+      if ($shell.AppActivate('Installation - Polyvibe')) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+    } elseif ($Stop) {
+      # The question it asks first, then the button: Windows' own Yes is in the machine's language.
+      $pressed = [Polyvibe.Buttons]::Press(@('Oui', 'Yes'))
+      if (-not $pressed) { $pressed = [Polyvibe.Buttons]::Press(@('Arrêter le téléchargement')) }
+      Write-Host "$Name`: pressed '$pressed'"
+    }
+  }
+  Start-Sleep -Seconds 1
+  $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+  $bitmap.Save((Join-Path $Output "$Name.png"))
+  $graphics.Dispose(); $bitmap.Dispose()
+  $refused -and -not $window.HasExited
+  # The window belongs to a copy the installer started.
+  Get-CimInstance Win32_Process -Filter "ParentProcessId = $($window.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue }
+}
+
+$stays = Test-WindowRefusal $wrong 'window'
 Assert 'the window says it in French, and stays' {
-  $refused -and -not $window.HasExited -and
-    (Get-Content -Raw "$Output\window.log").Contains('Impossible de vérifier que le fichier téléchargé pour Windows App Runtime 1.5') }
-# The window belongs to a copy the installer started.
-Get-CimInstance Win32_Process -Filter "ParentProcessId = $($window.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue }
+  $stays -and (Get-Content -Raw "$Output\window.log").Contains('Impossible de vérifier que le fichier téléchargé pour Windows App Runtime 1.5') }
 Assert 'and nothing was installed' { -not (Test-Path $app) -and -not (Test-AppRuntime) -and -not (Get-WebView2) }
+
+# On this machine, a file that would take an hour: the time to stop it.
+$slow = 'http://localhost:8514/slow.exe'
+$server = Start-Job {
+  $listener = New-Object System.Net.HttpListener
+  $listener.Prefixes.Add('http://localhost:8514/')
+  $listener.Start()
+  $some = New-Object byte[] 16384
+  while ($true) {
+    $context = $listener.GetContext()
+    try {
+      $context.Response.ContentLength64 = 512MB
+      while ($context.Request.HttpMethod -ne 'HEAD') {
+        $context.Response.OutputStream.Write($some, 0, $some.Length)
+        $context.Response.OutputStream.Flush()
+        Start-Sleep -Milliseconds 100
+      }
+      $context.Response.Close()
+    } catch { $context.Response.Abort() }
+  }
+}
+$stays = Test-WindowRefusal (New-Installer 'stopped' "AppRuntimeUrl=$slow") 'stopped' -Stop
+$log = Get-Content -Raw "$Output\stopped.log"
+Assert 'stopped: the window says the download was stopped, with the address, and stays' {
+  $stays -and $log.Contains('Windows App Runtime 1.5: Téléchargement annulé') -and $log.Contains($runtimeAddress) }
+Assert 'stopped: nothing was run nor installed' {
+  $log -notmatch 'ended with the code' -and -not (Test-Path $app) -and -not (Test-AppRuntime) -and -not (Get-WebView2) }
 
 # 3.
 $code = Install (New-Installer 'real' @()) 'real'
@@ -174,5 +240,16 @@ foreach ($case in @('update-no-file', '1.1.0', $nowhere, 'Not downloaded: '), @(
       $log.Contains($reason) -and $log.Contains('The update goes on without Microsoft Edge WebView2') }
   Assert "$name`: nothing was run" { $log -notmatch 'ended with the code' -and -not (Get-WebView2) }
 }
+# Stopped by the person: the update stops too, where a failure would have let it go on.
+$before = (Get-Item "$app\Polyvibe.exe").VersionInfo.ProductVersion
+Set-Version '1.3.0'
+$stays = Test-WindowRefusal (New-Installer 'update-stopped' "WebView2Url=$slow") 'update-stopped' -Stop
+$log = Get-Content -Raw "$Output\update-stopped.log"
+Assert "update-stopped: the version that was there stays ($before)" {
+  $stays -and $log.Contains('Microsoft Edge WebView2: Téléchargement annulé') -and
+    $log -notmatch 'ended with the code|The update goes on' -and
+    (Get-Item "$app\Polyvibe.exe").VersionInfo.ProductVersion -eq $before -and
+    -not (Get-ChildItem $app -Recurse -Filter '*.replaced') }
+Stop-Job $server; Remove-Job -Force $server
 
 if ($script:failures) { throw "$script:failures checks failed" }
