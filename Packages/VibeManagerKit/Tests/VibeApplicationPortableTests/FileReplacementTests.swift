@@ -35,7 +35,8 @@ struct FileReplacementTests {
       #expect(throws: (any Error).self) {
         try FileReplacement.write(Data("one".utf8), to: missing.appendingPathComponent("Bell.wav"))
       }
-      #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [])
+      let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+      #expect(left.isEmpty)
     }
   }
 
