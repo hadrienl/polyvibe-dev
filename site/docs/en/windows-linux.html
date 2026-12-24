@@ -27,7 +27,7 @@
 <p>It stays when you change version or remove Polyvibe: <code>%LOCALAPPDATA%\com.hadrienl.VibeManager</code> on Windows, <code>~/.local/share/com.hadrienl.VibeManager</code> on Linux. Secrets go to the Windows Credential Manager, or to the desktop's Secret Service.</p>
 
 <h2 id="differences">Differences between the versions</h2>
-<p>What is not listed here is meant to work the same way. The other pages of this documentation describe the Mac version.</p>
+<p>These are the differences known today. The other pages of this documentation describe the Mac version.</p>
 <table class="compare">
   <thead><tr><th>Feature</th><th>Mac</th><th>Windows</th><th>Linux</th></tr></thead>
   <tbody>
@@ -41,6 +41,10 @@
     <tr><td>In the conversation: reply to a paragraph, bookmarks, overview, Run button, images, dates</td><td>Yes</td><td>No</td><td>No</td></tr>
     <tr><td>Reports of the automatic archive</td><td>Yes</td><td>No</td><td>No</td></tr>
     <tr><td>Import of the agents' own conversations, resume after a quota, first-launch tour</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Updates</td><td>The app installs them</td><td>The installer installs them; a portable copy becomes an installed one</td><td>AppImage: replaces itself. Archive: opens the download page</td></tr>
+    <tr><td>Import and export of templates, adding or reordering badge symbols</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Large paste turned into a file, undo of Discard, free-text answer from the floating panel</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Antigravity activity and quota</td><td>Yes</td><td>Unknown</td><td>Unknown</td></tr>
     <tr><td>Export Diagnostics</td><td>Yes</td><td>No</td><td>No</td></tr>
     <tr><td>Floating panel</td><td>Stays on top; global shortcut</td><td>Stays on top; no global shortcut</td><td>X11: stays on top. Wayland: <a href="#wayland">you set it yourself</a>. No global shortcut</td></tr>
     <tr><td>Pending requests on the icon</td><td>Dock</td><td>Taskbar</td><td>Ubuntu dock and KDE; not GNOME alone</td></tr>

@@ -80,7 +80,7 @@
   "contrib.bug.title": "Bir şey çalışmıyor",
   "contrib.bug.text": "Ne kadar net olursa, o kadar hızlı düzelir.",
   "contrib.bug.l1": "Ne yaptığın ve ne beklediğin",
-  "contrib.bug.l2": "Sistemin, sürümü ve uygulamanın sürümü",
+  "contrib.bug.l2": "Sistemin, sistem sürümü ve uygulama sürümü",
   "contrib.bug.l3": "Mac'te tanılama dışa aktarımı (Help ▸ Export Diagnostics…)",
   "contrib.bug.cta": "Hata bildir",
   "contrib.idea.tag": "Fikir",

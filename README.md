@@ -126,19 +126,25 @@ Scripts/linux/local-build.sh
 ```
 
 It writes the package in `~/Downloads/Polyvibe-local-<commit>` and prints the line that opens it on a
-data folder of its own. `Scripts/linux/appimage.sh` makes the AppImage from such a folder.
+data folder of its own. `Scripts/linux/appimage.sh <that folder>/Polyvibe-linux-x86_64 <output>.AppImage`
+makes the AppImage.
 
 ### Tests
 
-From `Packages/VibeManagerKit`, on either system:
+The CI builds the tests, compiles the string catalogs beside them, then runs them module by module.
+On Linux, from the repository (the tests also need `zsh` and `git`):
 
 ```sh
-swift test --force-resolved-versions --build-system native
+kit=(--package-path Packages/VibeManagerKit --force-resolved-versions --build-system native)
+swift build "${kit[@]}" --product VibeManagerKitPackageTests
+python3 Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$(swift build "${kit[@]}" --show-bin-path)"
+swift test "${kit[@]}" --skip-build --filter VibeGitTests
 ```
 
-On Windows, add `-Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`. The CI runs them module by module,
-and compiles the string catalogs first with `Scripts/compile-xcstrings.py`; see
-[`windows.yml`](.github/workflows/windows.yml) and [`linux.yml`](.github/workflows/linux.yml).
+On Windows, the build also takes `-Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`, and some tests of
+the agents and of the application are left out (`Scripts/ci/windows-skipped-*-tests.txt`). The exact
+steps and the list of modules are in [`windows.yml`](.github/workflows/windows.yml) and
+[`linux.yml`](.github/workflows/linux.yml).
 
 ## Architecture
 

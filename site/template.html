@@ -14,8 +14,10 @@
   // Before the first paint: the download buttons of the visitor's system. A phone, a tablet or any
   // other system keeps the Mac's.
   (function (agent) {
-    if (/Android|CrOS|Windows Phone|Xbox/.test(agent)) return;
-    var os = /Windows NT/.test(agent) ? "os-windows" : /Linux/.test(agent) ? "os-linux" : "";
+    if (/Android|CrOS|Windows Phone|Xbox|Linux (aarch64|armv)/.test(agent)) return;
+    // A tablet asking for the desktop site calls itself Linux: its main pointer is a finger.
+    var os = /Windows NT/.test(agent) ? "os-windows"
+      : /Linux/.test(agent) && !matchMedia("(pointer: coarse)").matches ? "os-linux" : "";
     if (os) document.documentElement.classList.add(os);
   })(navigator.userAgent);
 </script>

@@ -190,7 +190,7 @@
   "card.agents.text": "Jede Session startet den Agent deiner Wahl, mit deinem Konto und seinen Modellen. Er setzt die Unterhaltung genau dort fort, wo sie aufgehört hat, und jedes Tool, das er aufruft, ist im Verlauf lesbar.",
   "more.tabs": "Angeheftete Tabs in der Web-Ansicht",
   "more.haptics": "Der Alarm auch auf dem Trackpad spürbar",
-  "hero.lede_all": "Polyvibe ist eine native App für macOS, Windows und Linux, mit der du mehrere Sitzungen von Claude Code, Codex und Antigravity nebeneinander führst, ohne bei einer den Faden zu verlieren. Kostenlos und Open Source.",
+  "hero.lede_all": "Polyvibe ist eine native App für macOS, Windows und Linux, mit der du mehrere Sessions von Claude Code, Codex und Antigravity nebeneinander führst, ohne bei einer den Faden zu verlieren. Kostenlos und Open Source.",
   "hero.cta_windows": "Für Windows laden",
   "hero.cta_linux": "Für Linux laden",
   "platforms.title": "Mac, Windows und Linux",

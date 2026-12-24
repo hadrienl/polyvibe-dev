@@ -27,7 +27,7 @@
 <p>Elles restent quand vous changez de version ou retirez Polyvibe : <code>%LOCALAPPDATA%\com.hadrienl.VibeManager</code> sous Windows, <code>~/.local/share/com.hadrienl.VibeManager</code> sous Linux. Les secrets vont dans le Gestionnaire d'identification de Windows, ou dans le service de secrets (Secret Service) du bureau.</p>
 
 <h2 id="differences">Les différences entre les versions</h2>
-<p>Ce qui n'est pas listé ici est censé fonctionner pareil. Les autres pages de cette documentation décrivent la version Mac.</p>
+<p>Ce sont les différences connues aujourd'hui. Les autres pages de cette documentation décrivent la version Mac.</p>
 <table class="compare">
   <thead><tr><th>Fonction</th><th>Mac</th><th>Windows</th><th>Linux</th></tr></thead>
   <tbody>
@@ -41,6 +41,10 @@
     <tr><td>Dans la conversation : répondre à un paragraphe, signets, vue d'ensemble, bouton Exécuter, images, dates</td><td>Oui</td><td>Non</td><td>Non</td></tr>
     <tr><td>Rapports de l'archivage automatique</td><td>Oui</td><td>Non</td><td>Non</td></tr>
     <tr><td>Import des conversations des agents, reprise après un quota, visite au premier lancement</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Mises à jour</td><td>L'app les installe</td><td>L'installeur les installe ; une copie portable devient une copie installée</td><td>AppImage : elle se remplace. Archive : ouvre la page de téléchargement</td></tr>
+    <tr><td>Import et export des gabarits, ajout ou tri des symboles de badge</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Long collage changé en fichier, annulation d'un brouillon abandonné, réponse libre depuis le panneau flottant</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Activité et quota d'Antigravity</td><td>Oui</td><td>Inconnus</td><td>Inconnus</td></tr>
     <tr><td>Exporter les diagnostics</td><td>Oui</td><td>Non</td><td>Non</td></tr>
     <tr><td>Panneau flottant</td><td>Reste au premier plan ; raccourci global</td><td>Reste au premier plan ; pas de raccourci global</td><td>X11 : reste au premier plan. Wayland : <a href="#wayland">à régler vous-même</a>. Pas de raccourci global</td></tr>
     <tr><td>Demandes en attente sur l'icône</td><td>Dock</td><td>Barre des tâches</td><td>Dock d'Ubuntu et KDE ; pas GNOME seul</td></tr>

@@ -209,6 +209,6 @@
   "platforms.tarball": ".tar.gz 压缩包",
   "platforms.shot_win_alt": "Windows 上的 Polyvibe 窗口。",
   "platforms.shot_linux_alt": "Linux 上的 Polyvibe 窗口。",
-  "platforms.shot_win_cap": "Windows：持续集成中的截图（Windows Server 2025），使用模拟代理。",
+  "platforms.shot_win_cap": "Windows：持续集成中的截图（Windows Server 2025），使用模拟智能体。",
   "platforms.shot_linux_cap": "Linux（GTK 4）：持续集成中在虚拟屏幕上的截图。"
 }
