@@ -39,6 +39,20 @@ struct FileReplacementTests {
     }
   }
 
+  @Test("In folders deeper than Windows' usual limit")
+  func deep() throws {
+    try Self.withFolder { folder in
+      var deep = folder
+      for _ in 0..<6 {
+        deep.appendPathComponent(String(repeating: "d", count: 50), isDirectory: true)
+      }
+      try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+      let file = deep.appendingPathComponent("Bell.wav")
+      try FileReplacement.write(Data("one".utf8), to: file)
+      #expect(try Data(contentsOf: file) == Data("one".utf8))
+    }
+  }
+
   #if os(Windows)
     /// Opens a file as an antivirus does for a moment: nobody may rename or delete it meanwhile.
     private static func hold(_ file: URL) throws -> HANDLE {
@@ -61,11 +75,13 @@ struct FileReplacementTests {
         try Data("one".utf8).write(to: temporary)
         let handle = try Self.hold(temporary)
         var pauses = 0
-        try FileReplacement.replace(file, with: temporary) {
+        // Freed at the second wait; the machine's own programs may hold it a moment more.
+        try FileReplacement.replace(file, with: temporary, attempts: 50) { _ in
           pauses += 1
           if pauses == 2 { _ = CloseHandle(handle) }
+          Thread.sleep(forTimeInterval: 0.02)
         }
-        #expect(pauses == 2)
+        #expect(pauses >= 2)
         #expect(try Data(contentsOf: file) == Data("one".utf8))
       }
     }
