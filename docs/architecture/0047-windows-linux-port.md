@@ -2774,7 +2774,7 @@ pictures are read and drawn by each system.
 What a person downloads: `Polyvibe-windows-x64-setup.exe` and `Polyvibe-windows-x64.zip`,
 `Polyvibe-linux-x86_64.AppImage` and `Polyvibe-linux-x86_64.tar.gz`. `Scripts/windows` and
 `Scripts/linux` make them; `interface-proof.yml` runs the same scripts, and keeps the results as
-artifacts. Nothing is signed (#514) or published (#516) yet; the updates are below (#515).
+artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#516) are below.
 
 - **Windows, the installer:** Inno Setup 6.7.4, for the current user
   (`%LOCALAPPDATA%\Programs\Polyvibe`), without administrator rights nor a question about the folder:
@@ -2822,8 +2822,9 @@ artifacts. Nothing is signed (#514) or published (#516) yet; the updates are bel
   `URLSession(configuration:)` in a shared module must call it.
 - **On Windows**, `Scripts/ci/check-windows-libraries.py` reads what each program and DLL of the package
   imports: all of it must be in the package or be Windows' own.
-- **`LISEZMOI.txt`**, in the portable archive and in the `tar.gz`, says how to start, replace and remove
-  Polyvibe, and what is not ported yet: to be kept true by the tickets that port it.
+- **`README.txt` and `LISEZMOI.txt`**, the same text in English and in French, in the portable archive
+  and in the `tar.gz`, say how to start, replace and remove Polyvibe, and what is not ported yet: to be
+  kept true, both, by the tickets that port it.
 - **The version** is the Mac's (`MARKETING_VERSION`) unless the release gives one. It is in the
   executable's resources on Windows, with the icon (rcedit 2.0.0), and in an `Info.plist` beside the
   program on both, which Foundation reads as on the Mac. That file has no identifier: Foundation would
@@ -2901,6 +2902,39 @@ put off is about to be installed.
   in the host, which the new version takes back. The Windows script presses WinSparkle's own buttons.
 - **To verify on a real machine (#518):** SmartScreen and an antivirus on the downloaded installer,
   WinSparkle's windows in dark mode and at 150 %, an AppImage updated under GNOME and KDE on Wayland.
+
+## Releases (#516)
+
+A tag `v<version>` builds the three platforms in `release.yml`, and their files go in one draft on
+GitHub Releases, published by hand (ADR 0021).
+
+- **One draft, made last.** The Mac's script no longer drafts in the workflow: it hands its files to the
+  job `draft`, which waits for the three platforms and for the Windows, Linux and Interface proof
+  workflows to be green on the commit. A platform that fails leaves nothing to publish, and the files
+  of the others as artifacts of the run; « Re-run failed jobs » makes it again, then the draft. GitHub
+  has no way to forbid publishing an incomplete draft: while the files are sent its title says not to,
+  and it is deleted if they do not all arrive. By hand from the
+  maintainer's Mac, `release.sh` still drafts the Mac's files alone.
+- **What the draft is checked for** (`Scripts/draft-release.sh`): the files expected and no other, each
+  one's SHA-256, and what the feeds will read of them. A wrong item of the Mac's would stop its feed.
+- **Keys apart from builds:** Polyvibe is built by jobs without any secret; the jobs `windows` and
+  `linux`, in the `release` environment, then sign. They ask for an approval of their own, once the
+  builds have ended. Only the last job may write to the repository.
+- **Without SignPath nor an update key,** a version goes out all the same: unsigned, and looking for no
+  update, which Settings and the release's page say. Half of a configuration fails.
+- **The Mac's users:** their feed is computed from `Polyvibe-<version>.appcast.json` alone. A test
+  holds it to the same bytes with and without the files of Windows and Linux
+  (`macFeedIgnoresDesktopFiles`). The Mac's build of a candidate is offered on the Unstable channel,
+  as before.
+- **Dry run:** a pull request that touches the packaging runs the same Windows and Linux jobs, without
+  the environment, then every check of the draft, on the real files and on wrong ones
+  (`Scripts/ci/release-dry-run.sh`).
+- **Local builds:** `Scripts/windows/local-build.ps1` and `Scripts/linux/local-build.sh`, named after
+  the branch's ticket in the window's title (`CFBundleDisplayName` in `Info.plist`).
+- **WinGet:** `Scripts/windows/winget-manifest.py` writes the manifest of each version, an artifact of
+  the run. It is submitted by hand, for a final version. Nothing of the kind on Linux in 2.0.0.
+- **Only a real tag will show:** the Mac's files handed over, the approvals, SignPath, the update key in
+  the environment, the draft itself.
 
 ## Notifications and alert sounds (#508)
 
