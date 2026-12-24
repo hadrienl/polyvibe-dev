@@ -20,8 +20,8 @@ typedef void (*polyvibe_toast_answer)(const wchar_t *arguments);
 /// Windows' notification service does not answer: called again once it does (#839).
 bool polyvibe_toasts_start(const wchar_t *identifier, const wchar_t *name, const wchar_t *icon,
                            const wchar_t *activator, polyvibe_toast_answer answer);
-/// Whether Windows' notification service answers for `identifier`. Called off the window's thread,
-/// which it could hold.
+/// Whether Windows' notification service answers for `identifier`. Asked again and again, it is
+/// called off the window's thread, which it could hold.
 bool polyvibe_toasts_reachable(const wchar_t *identifier);
 /// Shows the toast `xml` describes, in the place of the one with the same `tag`. `quietly` leaves
 /// it in the notification center, without a banner.
@@ -30,7 +30,8 @@ bool polyvibe_toast_show(const wchar_t *tag, const wchar_t *xml, bool quietly);
 bool polyvibe_toast_is_shown(const wchar_t *tag);
 /// False when Windows did not take it.
 bool polyvibe_toast_withdraw(const wchar_t *tag);
-/// 1 when Windows shows this copy's toasts, 0 when it does not, -1 when it does not say.
+/// 1 when Windows shows this copy's toasts, 0 when it does not, -1 when it does not say: so it is
+/// too, its service running, until this copy has shown a first one.
 int polyvibe_toasts_allowed(void);
 /// 1 while Do Not Disturb, or Windows 10's Focus Assist, keeps the toasts quiet, 0 while it does
 /// not, -1 when Windows does not say.

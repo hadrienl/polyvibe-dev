@@ -196,13 +196,9 @@ bool polyvibe_toasts_start(
 
 bool polyvibe_toasts_reachable(const wchar_t *identifier_text) {
   const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
-  NotificationSetting setting;
-  bool is_reachable = false;
-  {
-    // Its setting is read from the service, which making a notifier may not ask.
-    const auto probe = notifier_of(identifier_text);
-    is_reachable = probe && SUCCEEDED(probe->get_Setting(&setting));
-  }
+  // Making a notifier asks the service. Its setting says nothing of it: until a first toast is
+  // shown under this identifier it is not found (0x80070490), however well the service answers.
+  const bool is_reachable = notifier_of(identifier_text) != nullptr;
   if (SUCCEEDED(apartment)) RoUninitialize();
   return is_reachable;
 }

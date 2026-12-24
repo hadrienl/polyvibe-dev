@@ -95,18 +95,19 @@
         }
       }
 
+      private nonisolated static func isServiceReachable() -> Bool {
+        Wide.with([DesktopEnvironment.applicationIdentifier()]) { polyvibe_toasts_reachable($0[0]) }
+      }
+
       /// Asks again every few seconds, off the window's thread, until the service answers.
       private func waitForService() {
         guard waiting == nil, !isClosed else { return }
         let log = Shell.shared.environment.diagnostics
         log.record(.lifecycle, .error, "notifications.unavailable")
-        let identifier = DesktopEnvironment.applicationIdentifier()
         waiting = Task { [weak self] in
           while !Task.isCancelled {
             try? await Task.sleep(for: Self.retryInterval)
-            let isReachable = await Task.detached {
-              Wide.with([identifier]) { polyvibe_toasts_reachable($0[0]) }
-            }.value
+            let isReachable = await Task.detached { Self.isServiceReachable() }.value
             guard isReachable else { continue }
             guard let self, !self.isClosed else { return }
             self.register()
@@ -135,7 +136,7 @@
           Shell.shared.environment.diagnostics.record(
             .lifecycle, .error, "notifications.refused")
           // Refused for what it holds, or the service gone: only the second is waited for.
-          guard !isStarted || polyvibe_toasts_allowed() < 0 else { return }
+          guard !isStarted || !Self.isServiceReachable() else { return }
           isStarted = false
           waitForService()
         }
@@ -171,7 +172,7 @@
             unwithdrawn.insert(token)
           }
         }
-        if !unwithdrawn.isEmpty, polyvibe_toasts_allowed() < 0 {
+        if !unwithdrawn.isEmpty, !Self.isServiceReachable() {
           isStarted = false
           waitForService()
         }
