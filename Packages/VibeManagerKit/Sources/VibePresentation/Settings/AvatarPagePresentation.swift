@@ -176,7 +176,7 @@ public final class AvatarPagePresentation<Image: Equatable> {
     guard let data = await library.exportArchive(id, includingDescription: includingDescription)
     else { return }
     do {
-      try data.write(to: url, options: .atomic)
+      try await Task.detached { try FileReplacement.write(data, to: url) }.value
     } catch {
       library.exportFailed()
     }
