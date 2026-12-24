@@ -35,6 +35,7 @@ cp "$repository/LICENSE" "$package/LICENSE.txt"
 # each size of the hicolor theme, the small drawing below 48 pixels.
 cp "$repository/App/VibeManagerWindows/Linux/com.hadrienl.VibeManager.desktop" \
   "$repository/App/VibeManagerWindows/Linux/install.sh" \
+  "$repository/App/VibeManagerWindows/Linux/README.txt" \
   "$repository/App/VibeManagerWindows/Linux/LISEZMOI.txt" "$package/"
 desktop-file-validate "$package/com.hadrienl.VibeManager.desktop"
 for size in 16 24 32 48 64 128 256 512; do

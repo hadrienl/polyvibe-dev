@@ -112,7 +112,7 @@ zh_Hant.StopAgents=Polyvibe 仍在背景執行，你的代理程式也在執行�
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "LISEZMOI.txt"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: SetAside
+Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "\LISEZMOI.txt,\README.txt"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: SetAside
 Source: "{#WebView2Setup}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: IsWebView2Missing
 
 [Icons]

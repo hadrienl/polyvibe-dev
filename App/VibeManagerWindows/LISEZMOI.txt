@@ -1,5 +1,5 @@
-Polyvibe pour Windows - archive portable (version de développement)
-===================================================================
+Polyvibe pour Windows - archive portable
+========================================
 
 Rien à installer : Polyvibe fonctionne depuis ce dossier. Pour un raccourci dans
 le menu Démarrer et une désinstallation depuis Windows, prenez plutôt
@@ -42,9 +42,10 @@ Pas encore là : le compagnon iPhone.
 Changer de version, supprimer
 -----------------------------
 
-Polyvibe cherche ses nouvelles versions (menu Aide, et Réglages > Mises à jour)
-et installe celle que vous acceptez avec son installeur : il passe alors dans le
-menu Démarrer, et ce dossier ne sert plus.
+Réglages > Mises à jour dit si cette version cherche les suivantes. Si oui,
+Polyvibe installe celle que vous acceptez avec son installeur : il passe alors
+dans le menu Démarrer, et ce dossier ne sert plus. Sinon, les nouvelles versions
+sont sur https://github.com/hadrienl/polyvibe-dev/releases
 
 Pour changer de version à la main, ou le supprimer : fermez Polyvibe, arrêtez
 les agents laissés en arrière-plan, puis remplacez ou supprimez le dossier.
