@@ -454,6 +454,46 @@ struct ProcessArgumentsTests {
     #expect(own.first == CommandLine.arguments.first)
     #expect(ProcessArguments.of(-1) == nil)
   }
+
+  #if os(Linux)
+    /// An agent's command line is long: its instructions are in it. From 4096 bytes on, Foundation
+    /// gave more bytes than it had read, and the process could stop on them (#850).
+    @Test(
+      "A long command line is read whole, and nothing after it (#850)",
+      arguments: [100, 4_000, 4_096, 5_000, 8_192, 20_000, 100_000])
+    func longCommandLine(length: Int) throws {
+      let expected = [
+        "/bin/sh", "-c", "echo; read -r line", "sh", String(repeating: "é", count: length / 2), "",
+        "end",
+      ]
+      let process = Process()
+      process.executableURL = URL(fileURLWithPath: "/bin/sh")
+      process.arguments = Array(expected.dropFirst())
+      let input = Pipe()
+      let output = Pipe()
+      process.standardInput = input
+      process.standardOutput = output
+      try process.run()
+      // Its program runs: the kernel may still be writing its arguments as `run` returns.
+      #expect(output.fileHandleForReading.availableData == Data("\n".utf8))
+      let read = (0..<50).map { _ in ProcessArguments.of(process.processIdentifier) }
+      try input.fileHandleForWriting.close()
+      process.waitUntilExit()
+      // The sizes alone: the lines are long.
+      #expect(read.filter { $0 != expected }.map { $0?.map(\.utf8.count) } == [])
+      #expect(ProcessArguments.of(process.processIdentifier) == nil)
+    }
+
+    @Test("No bytes, a line cut short, bytes that are no UTF-8: read as they can be (#850)")
+    func oddCommandLines() {
+      #expect(ProcessArguments.split([]) == nil)
+      #expect(ProcessArguments.split([0]) == [""])
+      #expect(ProcessArguments.split(Array("a\0\0b\0".utf8)) == ["a", "", "b"])
+      #expect(ProcessArguments.split(Array("a\0cut".utf8)) == ["a", "cut"])
+      let invalid: [UInt8] = [0x61, 0, 0xFF, 0x62, 0xC3, 0]
+      #expect(ProcessArguments.split(invalid) == ["a", "\u{FFFD}b\u{FFFD}"])
+    }
+  #endif
 }
 
 @Suite("Messages kept for a child at rest (#464)")

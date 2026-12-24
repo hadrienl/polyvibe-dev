@@ -150,10 +150,10 @@
         guard
           let executable = SystemProcessLivenessProbe().imagePath(of: processIdentifier)
         else { return nil }
-        let environment = FileManager.default.contents(atPath: "/proc/\(processIdentifier)/environ")
+        let environment = ProcFile.contents(of: "/proc/\(processIdentifier)/environ")
         return make(
           executable: executable,
-          applicationDirectory: environment.flatMap { variable("APPDIR", in: $0) })
+          applicationDirectory: environment.flatMap { variable("APPDIR", in: Data($0)) })
       }
 
       /// An AppImage mounts itself at a new folder at each launch (`/tmp/.mount_…`), and the runtime

@@ -68,8 +68,9 @@ import Foundation
 
     /// `btime` in `/proc/stat`: when the machine started, in seconds.
     public func bootTime() -> Date? {
-      guard let data = FileManager.default.contents(atPath: "/proc/stat") else { return nil }
-      for line in String(decoding: data, as: UTF8.self).split(separator: "\n")
+      // Past 4096 bytes on a machine of many cores.
+      guard let stat = ProcFile.text(of: "/proc/stat") else { return nil }
+      for line in stat.split(separator: "\n")
       where line.hasPrefix("btime ") {
         guard let seconds = Double(line.dropFirst("btime ".count)), seconds > 0 else {
           return nil
