@@ -18,8 +18,7 @@ let package = Package(
     .package(
       url: "https://github.com/moreSwift/swift-cross-ui.git",
       revision: "d624dcce32f7d9670d59cf87eb821fdc60c63a42"),
-    // The application's launcher for every child, for the Windows App Runtime's installer; the
-    // terminal of the Terminal panel (#503).
+    // The application itself, and the terminal of the Terminal panel (#503).
     .package(path: "../../Packages/VibeManagerKit"),
     // The terminal's cells are SwiftTerm's positions (#503), at the version VibeManagerKit pins.
     .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.20.0"),
@@ -34,8 +33,6 @@ let package = Package(
           name: "WinUIBackend", package: "swift-cross-ui", condition: .when(platforms: [.windows])),
         .product(
           name: "GtkBackend", package: "swift-cross-ui", condition: .when(platforms: [.linux])),
-        .product(
-          name: "VibeProcess", package: "VibeManagerKit", condition: .when(platforms: [.windows])),
         // The Terminal panel's shell and its view (#503).
         .product(name: "Gtk", package: "swift-cross-ui", condition: .when(platforms: [.linux])),
         .product(

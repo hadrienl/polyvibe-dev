@@ -75,7 +75,6 @@ function Start-Shell([string] $Name) {
   $process = Start-Process -FilePath $Executable -PassThru `
     -RedirectStandardOutput (Join-Path $Output "run-$Name.log") `
     -RedirectStandardError (Join-Path $Output "run-$Name.err.log")
-  # The first launch may install the Windows App Runtime first.
   $deadline = (Get-Date).AddMinutes(4)
   while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
     $content = Read-Report $report

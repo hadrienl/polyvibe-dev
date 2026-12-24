@@ -42,8 +42,8 @@ jobs:
         working-directory: App/VibeManagerWindows
         run: swift test -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter DesktopThemeTests
       # What runs on a Windows machine without Swift: the executable, its resources, the Swift
-      # runtime, the Visual C++ runtime, and the installer of the Windows App Runtime 1.5 that
-      # WinUI 3 needs, which the executable runs by itself, quietly, when the runtime is missing.
+      # runtime and the Visual C++ runtime. The Windows App Runtime 1.5 that WinUI 3 needs is not in it
+      # (#514).
       - name: Package
         run: |
           $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
@@ -79,11 +79,10 @@ jobs:
           $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
           if (-not (Test-Path (Join-Path $package "Polyvibe.exe"))) { throw "No Polyvibe.exe in the artifact" }
           "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
-      # The runner has no Windows App Runtime 1.5: the first launch installs it, quietly, from the
-      # installer packaged above, as on a person's machine (`windowsAppRuntime` in its measures).
-      - name: Windows App Runtime 1.5, before the first launch
-        continue-on-error: true
-        run: Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime.1.5*' | Select-Object Name, Version, Architecture | Format-Table
+      # The runner has no Windows App Runtime 1.5: Polyvibe must say so and leave (#514). It is then
+      # installed from Microsoft's file, for everything below.
+      - name: Without the Windows App Runtime
+        run: Scripts/ci/app-runtime-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\runtime"
       - name: Launch and measure
         id: proof
         continue-on-error: true
@@ -181,6 +180,23 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: proof-windows
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+
+  # Microsoft's components, which the installer downloads when they are missing (#514): refused,
+  # installed, already there. With a small program in Polyvibe's place, so nothing is built first.
+  windows-components:
+    name: Windows, Microsoft's components
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Missing, refused, downloaded, already there
+        run: Scripts/ci/components-windows.ps1 -Output "$env:RUNNER_TEMP\proof"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: proof-windows-components
           path: ${{ runner.temp }}/proof
           if-no-files-found: warn
 

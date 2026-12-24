@@ -636,7 +636,8 @@ cause, and fixes what can be fixed in the application.
   otherwise run the same installer itself, in a console window. The installer goes through
   `BoundedProcess` (a Job Object, a five-minute timeout), the launcher
   `ProcessLaunchInventoryTests` requires for every child; it was `CreateProcessW` directly at first,
-  which that test forbids since #501.
+  which that test forbids since #501. (Since #514 the package no longer carries that installer: see
+  "Packages (#513)".)
 
 **Causes, measured** (Windows runner, run 48264648038, before; Linux runner, same run):
 
@@ -2767,12 +2768,13 @@ artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#5
   the agents' hooks and tools name the program, which stays at one path. Windows 10 1809 at least.
 - **The Windows App Runtime** is not embedded in the application (« self-contained »), unlike the
   ticket: swift-winui starts it through Microsoft's bootstrapper, which looks for the installed
-  package. The installer runs Microsoft's own installer of it when it is missing; if that fails, the
-  first launch tries again, as before (#491).
-- **WebView2** comes with Windows 11. Where it is missing the installer runs Microsoft's
-  bootstrapper, which downloads it. Without a network the installation goes on: the web view says
-  what to install (#506). The bootstrapper's permanent address gives a file that changes; the file
-  is taken at its own address and pinned.
+  package. **WebView2** comes with Windows 11.
+- **When one of the two is missing**, the installer downloads Microsoft's own installer of it, checks
+  it and runs it, before it writes any file (`PrepareToInstall`). Neither is in a package since #514,
+  for the licences ([code signing](../code-signing.md#what-the-windows-files-carry) has the checks).
+  If that fails nothing is installed. The portable archive sends its user to Microsoft's page:
+  Polyvibe no longer installs the runtime at its first launch, as it did since #491.
+  `components-windows.ps1` proves the refusals and the installation on a machine left without both.
 - **Installing over a version:** the window must be closed first (`AppMutex`, the mutex of #756); a
   silent installation gives up while it is open. The agents left running are not stopped, which
   Restart Manager would do: Windows refuses to write over a program that runs but lets it be renamed,
@@ -2819,7 +2821,8 @@ artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#5
   packages built and `Scripts/licenses` for the rest. A dependency nobody has classed stops the
   packaging. The packages are under MIT, BSD, Apache 2.0 or similar licences. The AppImage's runtime
   has libfuse (LGPL 2.1) linked in; its sources, and how to build it again, are public and named
-  there. Microsoft's files are redistributed unmodified, as their terms allow. Inno Setup,
+  there. Microsoft's files that remain, the Visual C++ runtime and the Windows App Runtime's
+  bootstrapper, are redistributed unmodified, as their terms allow. Inno Setup,
   appimagetool and rcedit are free, and stay on the machine that packages, but for Inno Setup's own
   installer code, whose licence allows it.
 - **Opened from the Start menu or Explorer**, a Windows program has no standard error, and Foundation's

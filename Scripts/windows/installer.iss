@@ -1,5 +1,5 @@
 ﻿; Polyvibe's Windows installer (#513): for the current user, without administrator rights. Compiled by
-; installer.ps1, which gives Source, WebView2Setup, Version, FileVersion, Build, HostProtocol and
+; installer.ps1, which gives Source, Version, FileVersion, Build, HostProtocol and
 ; Compression.
 ;
 ; - Installing over a version replaces the program and never touches the user's data, which is not in
@@ -9,10 +9,27 @@
 ; - Polyvibe runs it for an update (#515), as the last thing it does: /VERYSILENT /UPDATE, which waits
 ;   for that window to be gone, and /RELAUNCH=<program>, which opens Polyvibe again, that program if the
 ;   installation failed.
+; - The two components of Microsoft's it needs are not in it (#514): one that is missing is downloaded
+;   from Microsoft, checked, then installed, all before the first file of Polyvibe is written. Without
+;   them nothing is installed, and a silent installation ends with the code 7.
 ; - Uninstalling removes the program and keeps the data. Agents still running are stopped, once the
 ;   user has agreed.
 
 #define Mutex "Polyvibe-first-instance-com.hadrienl.VibeManager"
+
+; The Windows App Runtime 1.5, the version the WinUI bindings were generated against (1.5.9): one file,
+; checked against its hash. Scripts/ci/components-windows.ps1 gives others, to see them refused.
+#ifndef AppRuntimeUrl
+  #define AppRuntimeUrl "https://download.microsoft.com/download/4f5a8b87-f017-485d-8cf7-c16e82671dbe/WindowsAppRuntimeInstall-x64.exe"
+#endif
+#ifndef AppRuntimeHash
+  #define AppRuntimeHash "7418DC8DC18CFEE1CDC1B087A326EA6FD66E2E3A5E1C76D49FA948737A83A45E"
+#endif
+; WebView2's bootstrapper, at Microsoft's permanent address. The file there changes with its versions,
+; so a hash would refuse the next one: Microsoft's signature is checked instead.
+#ifndef WebView2Url
+  #define WebView2Url "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+#endif
 
 [Setup]
 AppId={{0E80CD9A-6703-46CE-83D5-B6986CCA3603}
@@ -90,6 +107,74 @@ tr.InstallingComponent=%1 yükleniyor…
 uk.InstallingComponent=Встановлення: %1…
 zh_Hans.InstallingComponent=正在安装 %1…
 zh_Hant.InstallingComponent=正在安裝 %1…
+en.ComponentNotDownloaded=%1, which Polyvibe needs, could not be downloaded from Microsoft. Check the Internet connection.
+ar.ComponentNotDownloaded=تعذّر تنزيل %1 من Microsoft، وهو ضروري لعمل Polyvibe. تحقّق من الاتصال بالإنترنت.
+de.ComponentNotDownloaded=%1 wird von Polyvibe benötigt, konnte aber nicht von Microsoft heruntergeladen werden. Prüfe die Internetverbindung.
+es.ComponentNotDownloaded=No se ha podido descargar de Microsoft %1, que Polyvibe necesita. Comprueba la conexión a Internet.
+fr.ComponentNotDownloaded=%1, dont Polyvibe a besoin, n’a pas pu être téléchargé chez Microsoft. Vérifiez la connexion à Internet.
+hi.ComponentNotDownloaded=%1, जिसकी Polyvibe को ज़रूरत है, Microsoft से डाउनलोड नहीं हो सका। इंटरनेट कनेक्शन जाँचें।
+it.ComponentNotDownloaded=Impossibile scaricare da Microsoft %1, necessario a Polyvibe. Controlla la connessione a Internet.
+ja.ComponentNotDownloaded=Polyvibeに必要な%1をMicrosoftからダウンロードできませんでした。インターネット接続を確認してください。
+ko.ComponentNotDownloaded=Polyvibe에 필요한 %1을(를) Microsoft에서 다운로드할 수 없습니다. 인터넷 연결을 확인하십시오.
+nl.ComponentNotDownloaded=%1, dat Polyvibe nodig heeft, kon niet bij Microsoft worden gedownload. Controleer de internetverbinding.
+pl.ComponentNotDownloaded=Nie udało się pobrać z serwerów Microsoft składnika %1, którego potrzebuje Polyvibe. Sprawdź połączenie z internetem.
+pt_BR.ComponentNotDownloaded=Não foi possível baixar da Microsoft o %1, de que o Polyvibe precisa. Verifique a conexão com a Internet.
+ru.ComponentNotDownloaded=Не удалось скачать с сайта Microsoft компонент %1, который нужен Polyvibe. Проверьте подключение к интернету.
+tr.ComponentNotDownloaded=Polyvibe için gereken %1 Microsoft’tan indirilemedi. İnternet bağlantısını denetleyin.
+uk.ComponentNotDownloaded=Не вдалося завантажити з сайту Microsoft компонент %1, потрібний Polyvibe. Перевірте з’єднання з інтернетом.
+zh_Hans.ComponentNotDownloaded=无法从 Microsoft 下载 Polyvibe 所需的 %1。请检查互联网连接。
+zh_Hant.ComponentNotDownloaded=無法從 Microsoft 下載 Polyvibe 所需的 %1。請檢查網際網路連線。
+en.ComponentNotVerified=The file downloaded for %1 could not be verified as Microsoft's. It was deleted without being opened.
+ar.ComponentNotVerified=تعذّر التحقّق من أن الملف الذي نُزّل من أجل %1 صادر عن Microsoft. حُذف من دون فتحه.
+de.ComponentNotVerified=Für die heruntergeladene Datei zu %1 konnte nicht bestätigt werden, dass sie von Microsoft stammt. Sie wurde ungeöffnet gelöscht.
+es.ComponentNotVerified=No se ha podido verificar que el archivo descargado para %1 sea de Microsoft. Se ha eliminado sin abrirlo.
+fr.ComponentNotVerified=Impossible de vérifier que le fichier téléchargé pour %1 vient bien de Microsoft. Il a été supprimé sans être ouvert.
+hi.ComponentNotVerified=%1 के लिए डाउनलोड की गई फ़ाइल Microsoft की है, इसकी पुष्टि नहीं हो सकी। उसे बिना खोले हटा दिया गया।
+it.ComponentNotVerified=Impossibile verificare che il file scaricato per %1 sia di Microsoft. È stato eliminato senza aprirlo.
+ja.ComponentNotVerified=%1用にダウンロードしたファイルがMicrosoftのものであることを確認できませんでした。ファイルは開かずに削除しました。
+ko.ComponentNotVerified=%1용으로 다운로드한 파일이 Microsoft의 파일인지 확인할 수 없습니다. 파일을 열지 않고 삭제했습니다.
+nl.ComponentNotVerified=Er kon niet worden vastgesteld dat het gedownloade bestand voor %1 van Microsoft is. Het is ongeopend verwijderd.
+pl.ComponentNotVerified=Nie udało się potwierdzić, że plik pobrany dla składnika %1 pochodzi od firmy Microsoft. Usunięto go bez otwierania.
+pt_BR.ComponentNotVerified=Não foi possível verificar se o arquivo baixado para o %1 é da Microsoft. Ele foi apagado sem ser aberto.
+ru.ComponentNotVerified=Не удалось подтвердить, что файл, скачанный для %1, принадлежит Microsoft. Он удалён и не открывался.
+tr.ComponentNotVerified=%1 için indirilen dosyanın Microsoft’a ait olduğu doğrulanamadı. Dosya açılmadan silindi.
+uk.ComponentNotVerified=Не вдалося підтвердити, що файл, завантажений для %1, належить Microsoft. Його видалено, не відкриваючи.
+zh_Hans.ComponentNotVerified=无法验证为 %1 下载的文件是否来自 Microsoft。该文件未被打开，已删除。
+zh_Hant.ComponentNotVerified=無法驗證為 %1 下載的檔案是否來自 Microsoft。該檔案未開啟，已刪除。
+en.ComponentNotInstalled=Microsoft's installer could not install %1, which Polyvibe needs.
+ar.ComponentNotInstalled=لم يتمكّن مثبّت Microsoft من تثبيت %1، وهو ضروري لعمل Polyvibe.
+de.ComponentNotInstalled=Das Installationsprogramm von Microsoft konnte %1 nicht installieren, das Polyvibe benötigt.
+es.ComponentNotInstalled=El instalador de Microsoft no ha podido instalar %1, que Polyvibe necesita.
+fr.ComponentNotInstalled=L’installeur de Microsoft n’a pas pu installer %1, dont Polyvibe a besoin.
+hi.ComponentNotInstalled=Microsoft का इंस्टॉलर %1 को इंस्टॉल नहीं कर सका, जिसकी Polyvibe को ज़रूरत है।
+it.ComponentNotInstalled=Il programma di installazione di Microsoft non è riuscito a installare %1, necessario a Polyvibe.
+ja.ComponentNotInstalled=Microsoftのインストーラーは、Polyvibeに必要な%1をインストールできませんでした。
+ko.ComponentNotInstalled=Microsoft 설치 프로그램이 Polyvibe에 필요한 %1을(를) 설치하지 못했습니다.
+nl.ComponentNotInstalled=Het installatieprogramma van Microsoft kon %1, dat Polyvibe nodig heeft, niet installeren.
+pl.ComponentNotInstalled=Instalator firmy Microsoft nie zdołał zainstalować składnika %1, którego potrzebuje Polyvibe.
+pt_BR.ComponentNotInstalled=O instalador da Microsoft não conseguiu instalar o %1, de que o Polyvibe precisa.
+ru.ComponentNotInstalled=Установщику Microsoft не удалось установить компонент %1, который нужен Polyvibe.
+tr.ComponentNotInstalled=Microsoft’un yükleyicisi, Polyvibe için gereken %1 bileşenini yükleyemedi.
+uk.ComponentNotInstalled=Інсталятору Microsoft не вдалося встановити компонент %1, потрібний Polyvibe.
+zh_Hans.ComponentNotInstalled=Microsoft 的安装程序未能安装 Polyvibe 所需的 %1。
+zh_Hant.ComponentNotInstalled=Microsoft 的安裝程式未能安裝 Polyvibe 所需的 %1。
+en.ComponentAdvice=You can install it yourself from Microsoft, then run this installer again:%n%1%n%nNo file of Polyvibe was installed or changed.
+ar.ComponentAdvice=يمكنك تثبيته بنفسك من Microsoft، ثم تشغيل هذا المثبّت من جديد:%n%1%n%nلم يُثبَّت أي ملف من Polyvibe ولم يُغيَّر.
+de.ComponentAdvice=Du kannst es selbst von Microsoft installieren und dieses Installationsprogramm dann erneut starten:%n%1%n%nEs wurde keine Datei von Polyvibe installiert oder geändert.
+es.ComponentAdvice=Puedes instalarlo tú desde Microsoft y volver a ejecutar este instalador:%n%1%n%nNo se ha instalado ni modificado ningún archivo de Polyvibe.
+fr.ComponentAdvice=Vous pouvez l’installer vous-même depuis Microsoft, puis relancer cet installeur :%n%1%n%nAucun fichier de Polyvibe n’a été installé ni modifié.
+hi.ComponentAdvice=आप इसे Microsoft से खुद इंस्टॉल कर सकते हैं, फिर यह इंस्टॉलर दोबारा चलाएँ:%n%1%n%nPolyvibe की कोई फ़ाइल न इंस्टॉल हुई, न बदली गई।
+it.ComponentAdvice=Puoi installarlo da Microsoft, poi eseguire di nuovo questo programma di installazione:%n%1%n%nNessun file di Polyvibe è stato installato o modificato.
+ja.ComponentAdvice=Microsoftからご自身でインストールしてから、このインストーラーをもう一度実行できます:%n%1%n%nPolyvibeのファイルはインストールも変更もされていません。
+ko.ComponentAdvice=Microsoft에서 직접 설치한 다음 이 설치 프로그램을 다시 실행할 수 있습니다.%n%1%n%nPolyvibe 파일은 설치되거나 변경되지 않았습니다.
+nl.ComponentAdvice=Je kunt het zelf bij Microsoft installeren en dit installatieprogramma daarna opnieuw starten:%n%1%n%nEr is geen bestand van Polyvibe geïnstalleerd of gewijzigd.
+pl.ComponentAdvice=Możesz zainstalować go samodzielnie ze strony Microsoft, a potem ponownie uruchomić ten instalator:%n%1%n%nŻaden plik Polyvibe nie został zainstalowany ani zmieniony.
+pt_BR.ComponentAdvice=Você pode instalá-lo por conta própria pela Microsoft e executar este instalador novamente:%n%1%n%nNenhum arquivo do Polyvibe foi instalado ou alterado.
+ru.ComponentAdvice=Вы можете установить его самостоятельно с сайта Microsoft, а затем снова запустить этот установщик:%n%1%n%nНи один файл Polyvibe не был установлен или изменён.
+tr.ComponentAdvice=Bileşeni Microsoft’tan kendiniz yükleyip bu yükleyiciyi yeniden çalıştırabilirsiniz:%n%1%n%nPolyvibe’ın hiçbir dosyası yüklenmedi veya değiştirilmedi.
+uk.ComponentAdvice=Ви можете встановити його самостійно з сайту Microsoft, а потім знову запустити цей інсталятор:%n%1%n%nЖодного файлу Polyvibe не встановлено й не змінено.
+zh_Hans.ComponentAdvice=你可以自行从 Microsoft 安装，然后重新运行此安装程序：%n%1%n%nPolyvibe 的任何文件均未安装或更改。
+zh_Hant.ComponentAdvice=你可以自行從 Microsoft 安裝，然後重新執行此安裝程式：%n%1%n%nPolyvibe 的任何檔案均未安裝或變更。
 en.StopAgents=Polyvibe is still running in the background, with your agents. Uninstalling stops them.%n%nYour sessions and settings are kept. Continue?
 ar.StopAgents=لا يزال Polyvibe يعمل في الخلفية مع وكلائك. ستؤدي إزالة التثبيت إلى إيقافهم.%n%nسيتم الاحتفاظ بجلساتك وإعداداتك. هل تريد المتابعة؟
 de.StopAgents=Polyvibe läuft mit deinen Agenten noch im Hintergrund. Die Deinstallation beendet sie.%n%nDeine Sitzungen und Einstellungen bleiben erhalten. Fortfahren?
@@ -113,25 +198,33 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "\LISEZMOI.txt,\README.txt"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: SetAside
-Source: "{#WebView2Setup}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: IsWebView2Missing
 
 [Icons]
 Name: "{autoprograms}\Polyvibe"; Filename: "{app}\Polyvibe.exe"
 Name: "{autodesktop}\Polyvibe"; Filename: "{app}\Polyvibe.exe"; Tasks: desktopicon
 
-; Neither failure stops the installation: without the Windows App Runtime Polyvibe installs it at its
-; first launch, and without WebView2 its web view says what to install.
 [Registry]
 ; The name and the icon of the notifications (#508), which the application writes when it starts.
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.hadrienl.VibeManager"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
-Filename: "{app}\WindowsAppRuntimeInstaller.exe"; Parameters: "--quiet"; StatusMsg: "{cm:InstallingComponent,Windows App Runtime}"; Flags: runhidden; Check: IsWindowsAppRuntimeMissing
-Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "{cm:InstallingComponent,Microsoft Edge WebView2}"; Flags: runhidden; Check: IsWebView2Missing
 Filename: "{app}\Polyvibe.exe"; Description: "{cm:LaunchProgram,Polyvibe}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+type
+  // A component of Microsoft's: its installer, what it is checked by (its hash, or Microsoft's
+  // signature without one), and the address a person is given.
+  TMicrosoftInstaller = record
+    Name, Url, Hash, FileName, Parameters, Address: String;
+  end;
+
+const
+  AppRuntime = 0;
+  WebView2 = 1;
+
 var
+  DownloadPage: TDownloadWizardPage;
+  InstallPage: TOutputProgressWizardPage;
   // The files renamed by this installation, and whether it went to its end.
   SetAsideFiles: TStringList;
   IsInstalled: Boolean;
@@ -197,6 +290,152 @@ begin
     for Index := 0 to GetArrayLength(Names) - 1 do
       if (Pos('Microsoft.WindowsAppRuntime.1.5_', Names[Index]) = 1) and (Pos('_x64_', Names[Index]) > 0) then
         Result := False;
+end;
+
+function IsMissing(Component: Integer): Boolean;
+begin
+  if Component = AppRuntime then Result := IsWindowsAppRuntimeMissing else Result := IsWebView2Missing;
+end;
+
+function InstallerOf(Component: Integer): TMicrosoftInstaller;
+begin
+  if Component = AppRuntime then
+  begin
+    Result.Name := 'Windows App Runtime 1.5';
+    Result.Url := '{#AppRuntimeUrl}';
+    Result.Hash := '{#AppRuntimeHash}';
+    Result.FileName := 'WindowsAppRuntimeInstall-x64.exe';
+    Result.Parameters := '--quiet';
+    // Leads to the very file above.
+    Result.Address := 'https://aka.ms/windowsappsdk/1.5/1.5.250108004/windowsappruntimeinstall-x64.exe';
+  end
+  else
+  begin
+    Result.Name := 'Microsoft Edge WebView2';
+    Result.Url := '{#WebView2Url}';
+    Result.Hash := '';
+    Result.FileName := 'MicrosoftEdgeWebview2Setup.exe';
+    Result.Parameters := '/silent /install';
+    Result.Address := 'https://aka.ms/webview2installer';
+  end;
+end;
+
+// Whether Windows finds the signature of a file of {tmp} whole and trusted, and Microsoft's. Its name
+// alone is given, from its folder: the folder's, a person's name, would have to be quoted. The modules
+// are Windows PowerShell's own: started from PowerShell 7, it would look for them among the other's.
+function IsSignedByMicrosoft(const FileName: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "$env:PSModulePath = $PSHOME + ''\Modules'';' +
+    ' $signature = Get-AuthenticodeSignature -LiteralPath ''.\' + FileName + ''';' +
+    ' if ($signature.Status -eq ''Valid'' -and $signature.SignerCertificate.Subject -like' +
+    ' ''CN=Microsoft Corporation, O=Microsoft Corporation, *'') { exit 0 }; exit 1"',
+    ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+function IsVerified(const Installer: TMicrosoftInstaller): Boolean;
+begin
+  if Installer.Hash = '' then
+    Result := IsSignedByMicrosoft(Installer.FileName)
+  else
+    Result := CompareText(GetSHA256OfFile(ExpandConstant('{tmp}\') + Installer.FileName), Installer.Hash) = 0;
+end;
+
+function Failure(const Cause: String; const Installer: TMicrosoftInstaller): String;
+begin
+  Result := FmtMessage(CustomMessage(Cause), [Installer.Name]) + #13#10#13#10 +
+    FmtMessage(CustomMessage('ComponentAdvice'), [Installer.Address]);
+end;
+
+// The reason why a component could not be had, or nothing. A file that is not verified is deleted.
+function DownloadInstaller(const Installer: TMicrosoftInstaller): String;
+begin
+  Result := '';
+  Log('Downloading ' + Installer.Name + ': ' + Installer.Url);
+  try
+    DownloadPage.Clear;
+    DownloadPage.Add(Installer.Url, Installer.FileName, '');
+    DownloadPage.Download;
+  except
+    Log('Not downloaded: ' + GetExceptionMessage);
+    Result := Failure('ComponentNotDownloaded', Installer);
+    Exit;
+  end;
+  if IsVerified(Installer) then
+    Log('Verified: ' + Installer.FileName)
+  else
+  begin
+    Log('Not verified, deleted: ' + Installer.FileName);
+    DeleteFile(ExpandConstant('{tmp}\') + Installer.FileName);
+    Result := Failure('ComponentNotVerified', Installer);
+  end;
+end;
+
+function RunInstaller(const Installer: TMicrosoftInstaller; Component: Integer): String;
+var
+  Code: Integer;
+  IsStarted: Boolean;
+begin
+  Result := '';
+  InstallPage.SetText(FmtMessage(CustomMessage('InstallingComponent'), [Installer.Name]), '');
+  IsStarted := Exec(ExpandConstant('{tmp}\') + Installer.FileName, Installer.Parameters, '', SW_HIDE,
+    ewWaitUntilTerminated, Code);
+  if IsStarted then
+    Log(Format('%s ended with the code %d', [Installer.FileName, Code]))
+  else
+    Log(Installer.FileName + ' did not start: ' + SysErrorMessage(Code));
+  // A code other than 0 may say that a newer one is there.
+  if not IsStarted or ((Code <> 0) and IsMissing(Component)) then
+    Result := Failure('ComponentNotInstalled', Installer);
+end;
+
+procedure InitializeWizard;
+begin
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), nil);
+  DownloadPage.ShowBaseNameInsteadOfUrl := True;
+  InstallPage := CreateOutputProgressPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc));
+end;
+
+// Before anything of Polyvibe is written. What is missing is all downloaded and verified before any of
+// it is run. What this returns is shown in the window, which can go back and try again; a silent
+// installation writes it in its log and ends with the code 7.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Missing: array[0..1] of Boolean;
+  Component: Integer;
+  Installer: TMicrosoftInstaller;
+begin
+  Result := '';
+  for Component := AppRuntime to WebView2 do Missing[Component] := IsMissing(Component);
+  if not Missing[AppRuntime] and not Missing[WebView2] then Exit;
+  DownloadPage.Show;
+  try
+    for Component := AppRuntime to WebView2 do
+      if Missing[Component] and (Result = '') then
+      begin
+        Installer := InstallerOf(Component);
+        Result := DownloadInstaller(Installer);
+      end;
+  finally
+    DownloadPage.Hide;
+  end;
+  if Result <> '' then Exit;
+  InstallPage.Show;
+  try
+    for Component := AppRuntime to WebView2 do
+    begin
+      InstallPage.SetProgress(Component, WebView2 + 1);
+      if Missing[Component] and (Result = '') then
+      begin
+        Installer := InstallerOf(Component);
+        Result := RunInstaller(Installer, Component);
+      end;
+    end;
+  finally
+    InstallPage.Hide;
+  end;
 end;
 
 // The files renamed by an installation, in the program's folder and those inside it. The ones still in

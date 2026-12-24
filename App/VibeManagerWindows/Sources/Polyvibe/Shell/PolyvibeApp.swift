@@ -14,7 +14,7 @@
   struct PolyvibeApp: App {
     init() {
       // Before WinUI starts, which needs it; nothing on Linux.
-      _ = NativeHooks.ensureWindowsAppRuntime()
+      _ = NativeHooks.requireWindowsAppRuntime()
     }
 
     #if os(Linux)

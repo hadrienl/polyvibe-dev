@@ -1,0 +1,138 @@
+# The two components of Microsoft's the installer downloads when they are missing (#514), on a machine
+# that is first left without them, with a small program in Polyvibe's place:
+#   1. another file at the Windows App Runtime's address, no file at all, and a WebView2 bootstrapper
+#      that is not Microsoft's: each time the installer refuses, silently, with the code 7, and leaves
+#      nothing, neither of Polyvibe nor of Microsoft;
+#   2. the same refusal in its window, in French, for the screenshot;
+#   3. the real addresses: both components are downloaded, verified and installed, then the program;
+#   4. both there: an installer whose addresses lead nowhere installs all the same.
+#
+# Usage: components-windows.ps1 -Output <folder>
+param([Parameter(Mandatory)] [string] $Output)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\windows\tools.ps1')
+New-Item -ItemType Directory -Force $Output | Out-Null
+$Output = (Resolve-Path $Output).Path
+$work = Join-Path $env:RUNNER_TEMP 'polyvibe-components'
+$app = Join-Path $env:LOCALAPPDATA 'Programs\Polyvibe'
+if (Test-Path $app) { throw "Polyvibe is already on this machine: $app" }
+
+# A failure does not stop the others from being looked for: they are counted at the end.
+$script:failures = 0
+function Assert([string] $Description, [scriptblock] $Condition) {
+  if (& $Condition) { Write-Host "OK: $Description"; return }
+  $script:failures += 1
+  Write-Host "FAILED: $Description"
+}
+
+function Test-AppRuntime { [bool] (Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime.1.5*') }
+
+function Get-WebView2 {
+  $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+  foreach ($key in "HKLM:\SOFTWARE\WOW6432Node\$client", "HKCU:\Software\$client") {
+    $version = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+    if ($version -and $version -ne '0.0.0.0') { return $version }
+  }
+}
+
+# The least a package has to be for installer.ps1.
+$package = Join-Path $work 'package'
+New-Item -ItemType Directory -Force $package | Out-Null
+Copy-Item "$env:ProgramFiles\Git\cmd\git.exe" (Join-Path $package 'Polyvibe.exe')
+Set-PolyvibeVersion -Package $package -Version '1.0.0' -Build 1
+
+function New-Installer([string] $Name, [string[]] $Define) {
+  $folder = Join-Path $work $Name
+  & (Join-Path $PSScriptRoot '..\windows\installer.ps1') -Package $package -Output $folder `
+    -Compression none -InstallerOnly -Define $Define | Out-Null
+  Join-Path $folder 'Polyvibe-windows-x64-setup.exe'
+}
+
+function Install([string] $Setup, [string] $Name) {
+  # As WinGet and an update do.
+  $process = Start-Process -FilePath $Setup -PassThru -ArgumentList `
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LANG=en', "/LOG=`"$Output\$Name.log`""
+  $null = $process.Handle
+  if (-not $process.WaitForExit(300000)) { throw "The installer still runs after five minutes ($Name)" }
+  $process.ExitCode
+}
+
+function Assert-Refused([string] $Name, [string] $Setup, [string] $Sentence, [string] $Address) {
+  $code = Install $Setup $Name
+  $log = Get-Content -Raw "$Output\$Name.log"
+  Assert "$Name`: the installer ends with the code 7 ($code)" { $code -eq 7 }
+  Assert "$Name`: it says why, with Microsoft's address" { $log.Contains($Sentence) -and $log.Contains($Address) }
+  Assert "$Name`: no program of Microsoft's was run" { $log -notmatch 'ended with the code' }
+  Assert "$Name`: neither Polyvibe nor a component is there" {
+    -not (Test-Path $app) -and -not (Test-AppRuntime) -and -not (Get-WebView2) }
+}
+
+# The runner has WebView2, which its own installer takes away.
+Write-Host "WebView2 at first: $(Get-WebView2); Windows App Runtime 1.5: $(Test-AppRuntime)"
+$own = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue |
+  Select-Object -First 1
+if ($own) {
+  $removal = Start-Process -FilePath $own.FullName -PassThru -Wait -ArgumentList `
+    '--uninstall', '--msedgewebview', '--system-level', '--force-uninstall'
+  Write-Host "WebView2 taken away: code $($removal.ExitCode)"
+}
+if ((Get-WebView2) -or (Test-AppRuntime)) { throw 'The machine still has a component: nothing here would be proved.' }
+
+# 1.
+$nowhere = 'https://polyvibe.invalid/none.exe'
+$runtimeAddress = 'https://aka.ms/windowsappsdk/1.5/1.5.250108004/windowsappruntimeinstall-x64.exe'
+$webView2Address = 'https://aka.ms/webview2installer'
+$wrong = New-Installer 'wrong-hash' "AppRuntimeHash=$('0' * 64)"
+Assert-Refused 'wrong-hash' $wrong 'The file downloaded for Windows App Runtime 1.5 could not be verified' $runtimeAddress
+Assert-Refused 'no-file' (New-Installer 'no-file' "AppRuntimeUrl=$nowhere") `
+  'Windows App Runtime 1.5, which Polyvibe needs, could not be downloaded' $runtimeAddress
+# Signed, and by someone else: Inno Setup's own installer. Then not signed at all: rcedit.
+Assert-Refused 'other-signature' (New-Installer 'other-signature' `
+    'WebView2Url=https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe') `
+  'The file downloaded for Microsoft Edge WebView2 could not be verified' $webView2Address
+Assert-Refused 'no-signature' (New-Installer 'no-signature' `
+    'WebView2Url=https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe') `
+  'The file downloaded for Microsoft Edge WebView2 could not be verified' $webView2Address
+
+# 2. Enter answers each page: the shortcut, then Install.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$window = Start-Process -FilePath $wrong -PassThru -ArgumentList '/LANG=fr', "/LOG=`"$Output\window.log`""
+$shell = New-Object -ComObject WScript.Shell
+$deadline = (Get-Date).AddSeconds(90)
+$refused = $false
+while (-not $refused -and (Get-Date) -lt $deadline) {
+  Start-Sleep -Seconds 2
+  $refused = [bool] (Select-String -Path "$Output\window.log" -SimpleMatch 'PrepareToInstall failed' -Quiet -ErrorAction SilentlyContinue)
+  $started = [bool] (Select-String -Path "$Output\window.log" -SimpleMatch 'Downloading ' -Quiet -ErrorAction SilentlyContinue)
+  if (-not $refused -and -not $started -and $shell.AppActivate('Polyvibe')) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+}
+Start-Sleep -Seconds 1
+$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+$graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+$bitmap.Save((Join-Path $Output 'window.png'))
+$graphics.Dispose(); $bitmap.Dispose()
+Assert 'the window says it in French, and stays' {
+  $refused -and -not $window.HasExited -and
+    (Get-Content -Raw "$Output\window.log").Contains('Impossible de vérifier que le fichier téléchargé pour Windows App Runtime 1.5') }
+# The window belongs to a copy the installer started.
+Get-CimInstance Win32_Process -Filter "ParentProcessId = $($window.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue }
+Assert 'and nothing was installed' { -not (Test-Path $app) -and -not (Test-AppRuntime) -and -not (Get-WebView2) }
+
+# 3.
+$code = Install (New-Installer 'real' @()) 'real'
+$log = Get-Content -Raw "$Output\real.log"
+Assert "real: the installer ends well ($code)" { $code -eq 0 -and (Test-Path "$app\Polyvibe.exe") }
+Assert 'real: both files are downloaded and verified' {
+  $log.Contains('Verified: WindowsAppRuntimeInstall-x64.exe') -and $log.Contains('Verified: MicrosoftEdgeWebview2Setup.exe') }
+Assert "real: both components are there (WebView2 $(Get-WebView2))" { (Test-AppRuntime) -and (Get-WebView2) }
+
+# 4.
+$code = Install (New-Installer 'present' "AppRuntimeUrl=$nowhere", "WebView2Url=$nowhere") 'present'
+Assert "present: the installer ends well without a download ($code)" {
+  $code -eq 0 -and (Get-Content -Raw "$Output\present.log") -notmatch 'Downloading ' }
+
+if ($script:failures) { throw "$script:failures checks failed" }

@@ -17,11 +17,11 @@ Opening Polyvibe
    - Windows SmartScreen warns you, because the program is not signed: click
      "More info", then "Run anyway". Before that, check your download:
      https://polyvibe.dev/en/docs/code-signing.html
-   - At the first launch, if the Windows App Runtime 1.5 is missing, Polyvibe
-     installs it by itself, without a window: its own window may take up to a
-     minute to open. If it does not open, double-click
-     WindowsAppRuntimeInstaller.exe once (same folder), then open Polyvibe.exe
-     again.
+   - Polyvibe needs the Windows App Runtime 1.5, from Microsoft, which this
+     archive does not contain. If it is missing, Polyvibe says so and offers
+     Microsoft's page. Its installer for x64 is also at this address: run it
+     once, then open Polyvibe.exe again.
+     https://aka.ms/windowsappsdk/1.5/1.5.250108004/windowsappruntimeinstall-x64.exe
    - The web view needs Microsoft Edge WebView2, which Windows 11 already has.
      If it is missing, the web view says where to download it.
 

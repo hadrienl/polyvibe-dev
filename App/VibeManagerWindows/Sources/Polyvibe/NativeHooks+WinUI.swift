@@ -3,7 +3,8 @@
   import Foundation
   import SwiftCrossUI
   import UWP
-  import VibeProcess
+  import VibeApplication
+  import VibeDesktopComposition
   import WinAppSDK
   import WinSDK
   import WinUI
@@ -232,11 +233,11 @@
       )
     }
 
-    /// The Windows App Runtime 1.5, which WinUI 3 needs: when its package is missing, the
-    /// installer packaged next to the executable is run, silently (`--quiet`, no window), before
-    /// WinUI starts. swift-winui would otherwise run it itself, but in a console window of its
-    /// own. Returns what happened, for the measures.
-    nonisolated static func ensureWindowsAppRuntime() -> [String: Any]? {
+    /// The Windows App Runtime 1.5, which WinUI 3 needs. The installer puts it on the computer; when
+    /// it is missing, as it may be for the portable archive, Polyvibe says so, offers Microsoft's page
+    /// and leaves: it carries no program of Microsoft's to install it with (#514). swift-winui would
+    /// otherwise have the bootstrapper say it, in English. Returns what was found, for the measures.
+    nonisolated static func requireWindowsAppRuntime() -> [String: Any]? {
       let family = "Microsoft.WindowsAppRuntime.1.5_8wekyb3d8bbwe"
       var count: UINT32 = 0
       var length: UINT32 = 0
@@ -247,62 +248,20 @@
       guard status == ERROR_SUCCESS else {
         return ["state": "not checked", "status": Int(status)]
       }
-      guard let folder = Bundle.main.executableURL?.deletingLastPathComponent() else {
-        return ["state": "missing; no executable folder"]
-      }
-      let installer = folder.appendingPathComponent("WindowsAppRuntimeInstaller.exe").path
-      guard FileManager.default.fileExists(atPath: installer) else {
-        return ["state": "missing; no installer next to the executable"]
-      }
-      proofLog("Windows App Runtime 1.5 missing: running its installer, quietly")
-      let started = Date()
-      // Through the application's launcher for every child (`ProcessLaunchInventoryTests`): no
-      // window, in a Job Object, stopped after five minutes rather than waited for forever. Before
-      // the window exists, so the start waits for it.
-      let request = BoundedProcessRequest(
-        executablePath: installer, arguments: ["--quiet"],
-        environment: ProcessInfo.processInfo.environment, timeout: .seconds(300))
-      let outcome = InstallerOutcome()
-      let done = DispatchSemaphore(value: 0)
-      Task.detached {
-        do {
-          outcome.result = .success(try await BoundedProcess.run(request))
-        } catch {
-          outcome.result = .failure(error)
+      proofLog("Windows App Runtime 1.5 missing: Microsoft's page is offered")
+      let text = WindowsAppRuntimeMissing.message + "\n\n" + WindowsAppRuntimeMissing.question
+      let answer = text.withCString(encodedAs: UTF16.self) { text in
+        WindowsAppRuntimeMissing.title.withCString(encodedAs: UTF16.self) { title in
+          MessageBoxW(nil, text, title, UINT(MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND))
         }
-        done.signal()
       }
-      done.wait()
-      let seconds = Date().timeIntervalSince(started)
-      switch outcome.result {
-      case .success(let result) where result.didTimeOut:
-        proofLog("installer stopped after \(seconds) s")
-        return [
-          "state": "missing; the installer outlived five minutes", "installerSeconds": seconds,
-        ]
-      case .success(let result) where result.exitCode != 0:
-        // The installer's exit code is an HRESULT: anything but 0 is a failed install.
-        proofLog("installer failed in \(seconds) s, exit code \(result.exitCode)")
-        return [
-          "state": "missing; the installer failed", "installerExitCode": Int(result.exitCode),
-          "installerSeconds": seconds,
-        ]
-      case .success(let result):
-        proofLog("installer finished in \(seconds) s, exit code \(result.exitCode)")
-        return [
-          "state": "installed at this launch", "installerExitCode": Int(result.exitCode),
-          "installerSeconds": seconds,
-        ]
-      case .failure(let error):
-        return ["state": "missing; the installer did not start", "error": "\(error)"]
-      case nil:
-        return ["state": "missing; the installer gave no outcome"]
+      if answer == IDYES {
+        // The application starts on the main thread, which is the main actor's.
+        MainActor.assumeIsolated {
+          _ = SystemActions.Opener().open(.inBrowser(WindowsAppRuntimeMissing.page))
+        }
       }
-    }
-
-    /// What the installer's task hands back to the waiting start, once, before it signals.
-    private final class InstallerOutcome: @unchecked Sendable {
-      var result: Result<BoundedProcessResult, Swift.Error>?
+      exit(1)
     }
 
     /// The window's client area, in pixels, which are points at 100 %.

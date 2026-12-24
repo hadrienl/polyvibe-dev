@@ -37,7 +37,7 @@
   <li><strong>The web view</strong> loads the pages you or your agents open. Words typed in its address bar are searched on DuckDuckGo. A ticket's page is loaded to read its title. On Windows the view is Microsoft Edge WebView2, which may check addresses with Microsoft Defender SmartScreen: see <a href="https://privacy.microsoft.com/privacystatement">Microsoft's privacy statement</a>.</li>
   <li><strong>Dictation</strong> happens on your computer. Its model is downloaded from <code>huggingface.co</code> when you ask for it. On Linux, so are the reading voices, along with their program from <code>files.pythonhosted.org</code>.</li>
   <li><strong>An image for a theme</strong> is downloaded from the address you give.</li>
-  <li><strong>The Windows installer</strong> has Microsoft's own installer download WebView2 when it is missing.</li>
+  <li><strong>The Windows installer</strong> downloads two Microsoft components from Microsoft when they are missing: the Windows App Runtime and WebView2. It checks each file before opening it.</li>
 </ul>
 
 <h2 id="checksum">Check a download</h2>
