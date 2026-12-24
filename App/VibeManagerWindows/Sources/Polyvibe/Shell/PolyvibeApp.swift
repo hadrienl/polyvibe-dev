@@ -26,6 +26,10 @@
       }
     #endif
 
+    private var settingsSize: (width: Int, height: Int) {
+      Shell.sizeOnScreen(width: 960, height: 760)
+    }
+
     /// "Polyvibe #159" in a local build (`local-build.sh`, `local-build.ps1`), so that copies side by
     /// side can be told apart (#516).
     private static let name =
@@ -39,7 +43,7 @@
       Window(SettingsForm.windowTitle.string, id: "settings") {
         DesktopAppearanceRoot { SettingsWindow(shell: Shell.shared) }
       }
-      .defaultSize(width: 960, height: 760)
+      .defaultSize(width: settingsSize.width, height: settingsSize.height)
       .defaultLaunchBehavior(SettingsReport.requested ? .presented : .suppressed)
     }
   }

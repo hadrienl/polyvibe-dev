@@ -123,12 +123,14 @@
           InspectorBar(screen: inspector)
           TerminalsButtons(screen: terminals).padding(8)
         }
-        .inspect(.onCreate) { [terminals] bar in
-          terminals.barHeight = { [weak bar] in
+        .inspect(.onCreate) { [terminals, inspector] bar in
+          terminals.barDrawn = { inspector.barFitting.drawn }
+          terminals.barEdges = { [weak bar] in
             guard let bar, let top = NativeDrawerTab.point(of: bar, x: 0, y: 0)?.y,
-              let bottom = NativeDrawerTab.point(of: bar, x: 0, y: 1)?.y
+              let bottom = NativeDrawerTab.point(of: bar, x: 0, y: 1)?.y,
+              let window = NativeDrawerTab.windowHeight(of: bar)
             else { return nil }
-            return bottom - top
+            return (height: bottom - top, under: window - bottom)
           }
         }
       }

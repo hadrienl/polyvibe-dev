@@ -176,6 +176,10 @@ struct DesktopInspectorTests {
       figures: Self.figures(cost: 1), percent: 55, family: Self.figures(cost: 3))
     #expect(summary.label(locale: english) == "◑ 55% · $1.00 · total $3.00")
     #expect(SessionUsageSummary(figures: nil, percent: nil).label(locale: english) == "—")
+    // What a narrow bar shows of it (#857).
+    #expect(summary.labelWithoutCost(locale: english) == "◑ 55%")
+    #expect(summary.gauge(locale: english) == "◑")
+    #expect(SessionUsageSummary(figures: nil, percent: nil).gauge(locale: english) == "—")
   }
 
   @Test("A folder's usage opens from its group's menu, and folds its details (#673)")

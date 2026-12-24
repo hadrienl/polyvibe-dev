@@ -42,6 +42,10 @@ function Save-Screen([string] $Name) {
 }
 function Test-Step($Report, [string] $Step) {
   if ($Report.step -ne $Step -or -not $Report.done) { return $false }
+  # On one line, and wholly in the window (#857).
+  if ($Report.barHeight -le 0 -or $Report.barHeight -ge 55 -or [math]::Abs($Report.barUnder) -ge 1) { return $false }
+  if ($Report.barNeeds -le 0 -or $Report.barNeeds -gt $Report.barOffered) { return $false }
+  if ($Step -eq 'fits') { return $true }
   if ($Report.agentTerminal -ne ($Step -eq 'terminal')) { return $false }
   if (($Report.block -eq '/model') -ne ($Step -eq 'block')) { return $false }
   if ($Step -in @('agent', 'terminal', 'block', 'blockClosed')) {
@@ -63,10 +67,7 @@ function Test-Step($Report, [string] $Step) {
   # A console erases the screen as it starts: what the shell before showed is in the scrollback.
   if ($Step -eq 'restored' -and $Report.buffer -notlike '*POLYVIBE-42*') { return $false }
   if ($Step -in @('resized', 'switched', 'shown', 'web', 'session', 'back', 'moved', 'movedBack', 'renaming',
-      'front', 'dropped') -and [math]::Abs($Report.height - 300) -ge 1) { return $false }
-  # Until #857: the bar under the session is counted lower than it is drawn, but after the window was
-  # narrowed; it then takes its due from the drawer, on the runner's low screen.
-  if ($Step -in @('wide', 'restored') -and ($Report.height -le 288 -or $Report.height -ge 301)) { return $false }
+      'front', 'dropped', 'wide', 'restored') -and [math]::Abs($Report.height - 300) -ge 1) { return $false }
   if ($Step -ne 'hidden' -and ($Report.grid[0] -le 40 -or $Report.grid[1] -lt 3)) { return $false }
   return $true
 }
@@ -135,9 +136,9 @@ function Invoke-Phase([string] $Phase, [string[]] $Steps) {
     Save-Screen $step
     if (-not $matched) { throw "The terminals did not reach the step ${step}: $($report | ConvertTo-Json -Compress)" }
     "OK: $step"
-    if ($step -in @('web', 'dropped', 'narrow', 'wide', 'restored')) {
+    if ($step -in @('fits', 'web', 'dropped', 'narrow', 'wide', 'restored')) {
       # What the drawer was fitted to, for a height under the one asked (#820).
-      "  window $($report.windowHeight), session and drawer $($report.room), kept for the session $($report.reserved) + its least height, bar under it $($report.barHeight), drawer $($report.height)"
+      "  window $($report.windowHeight), session and drawer $($report.room), kept for the session $($report.reserved) + its least height, bar under it $($report.barHeight) and $($report.barUnder) above the bottom, at step $($report.barStep) needing $($report.barNeeds) of $($report.barOffered), drawer $($report.height)"
     }
   }
   if (-not $script:process.WaitForExit(30000)) { throw 'Still running after its quit' }
@@ -147,9 +148,9 @@ try {
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:PATH = $agent + ';' + $path
   $env:POLYVIBE_TERMINALS_REPORT = Join-Path $Output 'report.json'
-  Invoke-Phase 'first' @('agent', 'terminal', 'block', 'blockClosed', 'opened', 'typed', 'second', 'renamed', 'running', 'asked', 'kept', 'resized', 'switched', 'hidden', 'shown', 'web', 'session', 'third',
+  Invoke-Phase 'first' @('fits', 'agent', 'terminal', 'block', 'blockClosed', 'opened', 'typed', 'second', 'renamed', 'running', 'asked', 'kept', 'resized', 'switched', 'hidden', 'shown', 'web', 'session', 'third',
     'closed', 'back', 'moved', 'movedBack', 'renaming', 'named', 'front', 'dropped', 'narrow', 'wide')
-  Invoke-Phase 'restored' @('restored')
+  Invoke-Phase 'restored' @('fits', 'restored')
   'OK: the drawer came back after a restart'
 } finally {
   $env:PATH = $path
