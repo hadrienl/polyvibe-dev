@@ -211,12 +211,13 @@ $service = @(Get-Service 'WpnUserService_*')[0]
 function Set-ServiceStart([int] $Start) {
   Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" Start $Start
 }
-# On the runner the service ends by itself as Do Not Disturb is switched, and Windows starts it
-# again: at once, then eight seconds later, even one stopped meanwhile. That is let pass first.
+# On the runner the service crashes as Do Not Disturb is switched (QuietHours.dll), and Windows has
+# it start again later, even one stopped meanwhile: after 1 second the first time, 16 at most. That
+# is let pass first.
 $switchedAt = [DateTime]::MinValue
 function Stop-Notification {
   if (-not $service) { throw 'No notification service was found for this user' }
-  while (((Get-Date) - $script:switchedAt).TotalSeconds -lt 20) { Start-Sleep -Milliseconds 500 }
+  while (((Get-Date) - $script:switchedAt).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 500 }
   Set-ServiceStart 4
   Stop-Service $service.Name -Force
   $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
