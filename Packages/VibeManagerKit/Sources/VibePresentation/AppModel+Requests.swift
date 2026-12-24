@@ -185,11 +185,18 @@ extension AppModel {
     guard let answerRequest, !answeringRequestIDs.contains(id) else { return false }
     let name = sessions.first { $0.id == id.sessionID }?.name ?? ""
     answeringRequestIDs.insert(id)
+    let selection = selectedSessionID
+    let start = ContinuousClock.now
     let outcome = await answerRequest(answer, to: id)
     answeringRequestIDs.remove(id)
     if [.notOnScreen, .otherDialog, .interrupted].contains(outcome) {
       setPresentation(.terminal, of: id.sessionID)
-      openSession(for: id)
+      // The dialog may have been waited for (#830): a user gone elsewhere meanwhile, to another
+      // session or another application, keeps the keyboard there, and is only told.
+      let hasMovedOn =
+        selectedSessionID != selection
+        || (!isApplicationActive && ContinuousClock.now - start > .seconds(1))
+      if !hasMovedOn { openSession(for: id) }
     }
     requestOutcome = RequestOutcome(
       id: UUID(), sessionName: name, answer: answer, outcome: outcome)

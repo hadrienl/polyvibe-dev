@@ -126,6 +126,11 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   public var typingState: (@MainActor (SessionID) -> TypingState)?
   /// Where a message still to be typed is kept (#505); `nil` where an agent is always handed it.
   public var firstMessageStore: FirstMessageStore?
+  /// The files written for the launches (#826); `nil` where no launch needs any.
+  public var launchFiles: AgentLaunchFiles?
+  /// Sessions being started, by how many calls: their files may be written before their pane says
+  /// that anything runs.
+  private var starts: [SessionID: Int] = [:]
   private var firstMessages: [SessionID: (terminal: any TerminalSession, task: Task<Void, Never>)] =
     [:]
 
@@ -247,6 +252,11 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       return .failed(reason: Self.archivedReason)
     }
     guard !isRunning(session.id) else { return .alreadyRunning }
+    starts[session.id, default: 0] += 1
+    defer {
+      let left = (starts[session.id] ?? 1) - 1
+      starts[session.id] = left > 0 ? left : nil
+    }
     // Asked of the store rather than of the value the caller holds. Between the moment a restart
     // read its session and the moment it gets here there is a detection and a launch plan, and a
     // session archived in that window would otherwise be handed a brand new process.
@@ -1232,6 +1242,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     if let terminal, !wasAlreadyUnreachable,
       case .failed(.processOutcomeUnknown(let processIdentifier)) = await terminal.state()
     {
+      // Nothing else says it once the application is started again (#826).
+      launchFiles?.hold(for: id, by: processIdentifier)
       return .unreachable(processIdentifier: processIdentifier)
     }
 
@@ -1242,7 +1254,60 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Releases the pane itself, and with it the terminal's replay buffer. Only archiving does it.
   public func dispose(_ id: SessionID) async {
     _ = await detach(id)
-    panes.removeValue(forKey: id)
+    let terminal = panes.removeValue(forKey: id)?.session
+    await removeLaunchFiles(of: id, lastTerminal: terminal)
+  }
+
+  // MARK: - The launches' files (#826)
+
+  /// Takes away the files of every session that is archived, or no longer in the store: what a
+  /// crash, or a version before #826, left. Once the agents left running are adopted. Nothing goes
+  /// when the store cannot be read or holds nothing, nor when another copy of the application, or a
+  /// terminal host that did not answer, may run these agents.
+  public func sweepLaunchFiles() async {
+    guard let launchFiles, let stored = try? await repository.sessions(), !stored.isEmpty
+    else { return }
+    for id in launchFiles.sessions() {
+      // An agent the last run left may still be there, though nobody holds it any more.
+      guard await recorder?.inheritedRecord(of: id) == nil else { continue }
+      await removeLaunchFiles(of: id, lastTerminal: nil)
+    }
+  }
+
+  /// Takes away the files of a session's launches, once no agent can read them: the session is
+  /// archived, or gone from the store, and its process known to have ended. A closed session keeps
+  /// its own, being one to resume. An archived one brought back has them written again as it starts.
+  private func removeLaunchFiles(of id: SessionID, lastTerminal: (any TerminalSession)?) async {
+    // Another copy, or a host that did not answer, may run agents this one cannot see.
+    guard let launchFiles, await recorder?.isReadOnly() != true, !launchFiles.isHeld(id) else {
+      return
+    }
+    // The agent the last run left, after a crash, when it may still be there.
+    if let record = await recorder?.inheritedRecord(of: id), let group = record.processGroup {
+      switch SystemProcessLivenessProbe().identify(
+        processGroup: group, startedAt: record.processStartedAt)
+      {
+      case .matches, .unknown: return
+      case .differs, .gone: break
+      }
+    }
+    do {
+      if let session = try await repository.session(id: id), session.status != .archived { return }
+    } catch {
+      return
+    }
+    for terminal in [lastTerminal, await supervisor.session(for: id)].compactMap({ $0 }) {
+      switch await terminal.state() {
+      case .failed(.processOutcomeUnknown(let processIdentifier)):
+        launchFiles.hold(for: id, by: processIdentifier)
+        return
+      case .starting, .running: return
+      case .exited, .terminated, .failed: break
+      }
+    }
+    // Brought back and started meanwhile. Nothing is waited for from here to the deletion.
+    guard starts[id] == nil, !isRunning(id) else { return }
+    launchFiles.remove(for: id)
   }
 
   /// A process that ends on its own closes its session, exactly as the command would.

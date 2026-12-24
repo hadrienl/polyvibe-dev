@@ -2966,6 +2966,8 @@ public final class AppModel {
     // Before anything is said or probed: these agents are running now, and their panes are how
     // the list shows it.
     await reattach(shutdown)
+    // Once they are adopted: the files of a running agent are never taken away (#826).
+    if case .loaded = state { await launcher?.sweepLaunchFiles() }
     // The wake-ups the coordinators asked for before the relaunch, once the agents left running
     // are adopted: a coordinator not running yet keeps its wake-up (#352).
     await startCoordination()

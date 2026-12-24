@@ -258,6 +258,7 @@ public final class DesktopEnvironment {
       refuseLink: hooks.beep)
     self.launcher = launcher
     launcher.firstMessageStore = FirstMessageStore(directory: launchFiles)
+    launcher.launchFiles = AgentLaunchFiles(directory: launchFiles)
     let agentProcesses = AgentProcessRegistry()
     launcher.processDidStart = { id, pid in agentProcesses.record(id, pid) }
     prepareForQuit = PrepareForQuit(repository: repository, runtime: launcher, recorder: recorder)
