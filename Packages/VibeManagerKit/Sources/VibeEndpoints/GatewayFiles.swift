@@ -107,7 +107,7 @@ public struct GatewayState: Codable, Hashable, Sendable {
   }
 
   public func write(to url: URL) throws {
-    try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    try FileReplacement.write(try JSONEncoder().encode(self), to: url)
   }
 
   public var baseURL: URL {

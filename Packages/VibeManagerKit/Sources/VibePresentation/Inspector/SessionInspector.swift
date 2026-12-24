@@ -126,7 +126,7 @@ public final class SessionInspector {
     guard let agent = session.agent else {
       let none = String(localized: "No agent recorded", bundle: .module)
       return InspectorStatusBar.Menu(
-        title: none,
+        title: none, shortTitle: none,
         help: String(localized: "This session was stored without an agent.", bundle: .module),
         items: [], isEnabled: false)
     }
@@ -146,7 +146,7 @@ public final class SessionInspector {
       }
     }
     return InspectorStatusBar.Menu(
-      title: label,
+      title: label, shortTitle: names.model(of: agent) ?? names.name(of: agent.providerID),
       help: String(
         localized: "Agent: \(label)", bundle: .module,
         comment: "Help of the status bar's menu of the agent: its name and model."),
@@ -171,6 +171,7 @@ public final class SessionInspector {
       }
     return InspectorStatusBar.Menu(
       title: EffortWording.title(of: menu.current),
+      shortTitle: EffortWording.name(of: menu.current),
       help: isWorking ? EffortWording.workingHelp : EffortWording.help,
       items: items, isEnabled: model.canChangeEffort(of: session.id))
   }
@@ -188,7 +189,10 @@ public final class SessionInspector {
       family: usage.familyUsage[session.id])
     let locale = Locale.current
     return InspectorStatusBar.Usage(
-      title: summary.label(locale: locale), help: summary.help(locale: locale),
+      title: summary.label(locale: locale),
+      titleWithoutCost: summary.labelWithoutCost(locale: locale),
+      gauge: summary.gauge(locale: locale),
+      help: summary.help(locale: locale),
       spoken: UsageWording.usage + ", " + summary.spoken(locale: locale))
   }
 
@@ -290,15 +294,7 @@ extension SessionUsageSummary {
   /// “◑ 55 % · $4.82 · total $31.40”: the Mac's widest label, its ring drawn by a character. A
   /// dash while nothing was read.
   func label(locale: Locale) -> String {
-    var parts: [String] = []
-    if let percent {
-      parts.append(
-        Self.ring(percent) + " " + (Double(percent) / 100).formatted(.percent.locale(locale)))
-    } else if let figures {
-      parts.append(UsagePresentation.duration(figures.total.runningTime))
-    } else {
-      parts.append("—")
-    }
+    var parts = [labelWithoutCost(locale: locale)]
     if let cost {
       parts.append(UsagePresentation.cost(cost, approximate: false, locale: locale))
     }
@@ -313,6 +309,19 @@ extension SessionUsageSummary {
           )))
     }
     return parts.joined(separator: " · ")
+  }
+
+  /// “◑ 55 %”, or the running time when the window is unknown.
+  package func labelWithoutCost(locale: Locale) -> String {
+    if let percent {
+      return Self.ring(percent) + " " + (Double(percent) / 100).formatted(.percent.locale(locale))
+    }
+    return figures.map { UsagePresentation.duration($0.total.runningTime) } ?? "—"
+  }
+
+  /// “◑”: the narrowest, when there is a share to draw.
+  package func gauge(locale: Locale) -> String {
+    percent.map(Self.ring) ?? labelWithoutCost(locale: locale)
   }
 
   static func ring(_ percent: Int) -> String {

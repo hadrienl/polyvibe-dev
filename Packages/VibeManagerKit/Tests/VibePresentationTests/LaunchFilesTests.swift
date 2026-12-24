@@ -16,12 +16,14 @@ struct LaunchFilesTests {
       .appendingPathComponent("AgentLaunches-\(UUID().uuidString)", isDirectory: true)
     let store: SessionStore
     let supervisor = Supervisor()
+    let runtime: RuntimeStore
     let recorder: SessionRuntimeRecorder
     let launcher: SessionLauncher
 
     init(_ sessions: [WorkSession], previous: SessionRuntimeState? = nil) {
       store = SessionStore(sessions)
-      recorder = SessionRuntimeRecorder(store: RuntimeStore(previous))
+      runtime = RuntimeStore(previous)
+      recorder = SessionRuntimeRecorder(store: runtime)
       launcher = Self.launcher(supervisor, store, recorder)
       launcher.launchFiles = AgentLaunchFiles(directory: folder)
     }
@@ -268,6 +270,35 @@ struct LaunchFilesTests {
     #expect(launcher.isRunning(session.id))
     #expect(workspace.hasFiles(session.id))
   }
+
+  /// Refused until then, the agent's tools said the application was closed (#847).
+  @Test("An agent's process is told of before the launch, or the adoption, writes to the disk")
+  func processToldFirst() async throws {
+    let started = Self.session("Started")
+    let adopted = Self.session("Adopted", .active)
+    let workspace = Workspace([started, adopted])
+    defer { workspace.remove() }
+    let log = Log()
+    workspace.launcher.processDidStart = { id, pid in log.lines.append("\(id) runs as \(pid)") }
+    let write: @MainActor @Sendable () -> Void = { log.lines.append("write") }
+    await workspace.store.setOnSave(write)
+    await workspace.runtime.setOnWrite(write)
+
+    #expect(await workspace.launcher.launch(session: started, plan: Self.plan))
+    #expect(log.lines.first == "\(started.id) runs as 4242")
+    #expect(log.lines.contains("write"))
+
+    log.lines = []
+    _ = await workspace.supervisor.start(adopted.id.agentTerminal)
+    #expect(await workspace.launcher.adopt(adopted))
+    #expect(log.lines.first == "\(adopted.id) runs as 4242")
+    #expect(log.lines.contains("write"))
+  }
+}
+
+@MainActor
+private final class Log {
+  var lines: [String] = []
 }
 
 private struct Unreadable: Error {}
@@ -280,6 +311,9 @@ private actor SessionStore: SessionRepository {
 
   func fail() { isUnreadable = true }
 
+  private var onSave: (@MainActor @Sendable () -> Void)?
+  func setOnSave(_ action: @escaping @MainActor @Sendable () -> Void) { onSave = action }
+
   func sessions() throws -> [WorkSession] {
     if isUnreadable { throw Unreadable() }
     return stored
@@ -287,7 +321,8 @@ private actor SessionStore: SessionRepository {
 
   func session(id: SessionID) -> WorkSession? { stored.first { $0.id == id } }
 
-  func save(_ session: WorkSession) {
+  func save(_ session: WorkSession) async {
+    await onSave?()
     stored.removeAll { $0.id == session.id }
     stored.append(session)
   }
@@ -297,7 +332,12 @@ private actor RuntimeStore: SessionRuntimeStateStore {
   private var state: SessionRuntimeState?
   init(_ state: SessionRuntimeState?) { self.state = state }
   func read() -> SessionRuntimeState? { state }
-  func write(_ state: SessionRuntimeState) { self.state = state }
+  private var onWrite: (@MainActor @Sendable () -> Void)?
+  func setOnWrite(_ action: @escaping @MainActor @Sendable () -> Void) { onWrite = action }
+  func write(_ state: SessionRuntimeState) async {
+    await onWrite?()
+    self.state = state
+  }
   func clear() { state = nil }
 }
 

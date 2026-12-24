@@ -34,10 +34,12 @@
     func sizeThatFits(
       _ proposal: ProposedViewSize, winUIElement: WinUI.MenuBar, context _: Context
     ) -> ViewSize {
-      // As wide as the window, as high as WinUI lays its menu bar out.
+      // As wide as the window, as high as WinUI lays its menu bar out: 40 points, its
+      // `MenuBarHeight`, which it only answers once it has been shown. Counted lower, the window's
+      // content went past its bottom until it was laid out again (#857).
       let allocation = WindowsFoundation.Size(width: .infinity, height: .infinity)
       try? winUIElement.measure(allocation)
-      return ViewSize(proposal.width ?? 640, Double(max(winUIElement.desiredSize.height, 32)))
+      return ViewSize(proposal.width ?? 640, Double(max(winUIElement.desiredSize.height, 40)))
     }
   }
 

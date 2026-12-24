@@ -319,7 +319,8 @@
     var shownHeight = SessionTerminalsDocument.defaultHeight
     /// What the drawer's height was fitted to, and the bar under the session: read by the proof.
     var drawerRoom = (total: 0.0, reserved: 0.0)
-    var barHeight: (@MainActor () -> Double?)?
+    var barEdges: (@MainActor () -> (height: Double, under: Double)?)?
+    var barDrawn: (@MainActor () -> (step: Int, needed: Double, offered: Double))?
 
     /// A tab dragged along the drawer's bar.
     private(set) lazy var tabDrag = DrawerTabDrag(

@@ -1974,6 +1974,20 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   `terminals-linux.sh` makes the window narrow, its drawer shown and hidden, then tiles it under i3,
   `settings-linux.sh` makes the settings' narrow, and `shell-linux.sh` tiles the window on a narrow
   screen under sway. Not reported upstream.
+- **A bar on one line, whole in the window (#857).** The bar under the session folded its labels when
+  the column was narrow: “Close Session…” on two lines on Windows, letter by letter on Linux, over the
+  terminal. SwiftCrossUI has no `ViewThatFits`: `FittedBar` measures the bar with all the room it
+  wants each time it is laid out, and `StatusBarFit` (`VibePresentation`, tested) picks the widest of
+  four steps that fits — the Mac's `StatusBarDensity`, without its icons —, the agent's whole name and
+  the whole usage staying in their tooltips, the process's state in the agent's menu. A step once measured is
+  remembered, so that the bar does not go back and forth. A bar that can still give up words does not
+  hold the window wide. On Windows the bar also went past the
+  window's bottom from its opening to its first resize: the window was asked 760 points high whatever
+  the screen, Windows made it smaller, and SwiftCrossUI laid its content out as asked. The main window
+  and the settings' are now asked no larger than the work area, and the menu bar, which answers 32
+  points until it has been shown, is counted 40 from the start. `terminals-windows.ps1` and
+  `terminals-linux.sh` read at every step the bar's height, its distance to the window's bottom, and
+  the width it needs against the one it has.
 
 ## Sidebar (#494)
 
@@ -2921,6 +2935,18 @@ GitHub Releases, published by hand (ADR 0021).
   the run. It is submitted by hand, for a final version. Nothing of the kind on Linux in 2.0.0.
 - **Only a real tag will show:** the Mac's files handed over, the approvals, SignPath, the update key in
   the environment, the draft itself.
+
+## Site, documentation and support (#517)
+
+- **The page offers what is published, and nothing else.** `site/build.mjs` looks for the newest
+  release holding both files of a system; without one, a Windows or Linux visitor is told the version
+  is not published, and no link to such a file is written. The publication of a release rebuilds the
+  page, so nothing is edited by hand. Without JavaScript, or on a phone, the page is the Mac's.
+- **One page of differences**, `site/docs/<lang>/windows-linux.html`, in English and French: every
+  ticket that ports a missing feature removes its row.
+- **Screenshots** come from the « Interface proof » artifacts, cropped to the window: Windows Server
+  2025 and GTK 4 on a virtual display, which their captions say. Captures of a real Windows 11 and a
+  real GNOME replace them after #518.
 
 ## Notifications and alert sounds (#508)
 

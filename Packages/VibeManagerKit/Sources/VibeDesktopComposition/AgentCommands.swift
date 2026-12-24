@@ -1,4 +1,5 @@
 import Foundation
+import VibeApplication
 import VibeBrowser
 import VibeTerminal
 
@@ -13,7 +14,9 @@ struct AgentCommands {
   let environment: [String: String]
 
   /// Written again at each launch, so that they follow the application when it moves.
-  static func install(at location: TerminalHostLocation, executable: String) -> AgentCommands? {
+  static func install(
+    at location: TerminalHostLocation, executable: String, diagnostics: Diagnostics
+  ) -> AgentCommands? {
     guard (try? location.prepare()) != nil else { return nil }
     let directory = location.directory.appendingPathComponent("bin", isDirectory: true)
     let commands = AgentCommands(directory: directory, executable: executable)
@@ -21,7 +24,19 @@ struct AgentCommands {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       for (name, script) in scripts(for: executable) {
         let command = directory.appendingPathComponent(name, isDirectory: false)
-        try Data(script.utf8).write(to: command, options: .atomic)
+        do {
+          try Data(script.utf8).write(to: command, options: .atomic)
+        } catch let error where FileReplacement.isHeld(error) {
+          // The application is starting, on its main thread: written a moment later (#855).
+          Task.detached {
+            do {
+              try FileReplacement.write(Data(script.utf8), to: command)
+            } catch {
+              let code = DiagnosticValue.win32Code(of: error) ?? .code(0)
+              diagnostics.record(.lifecycle, .error, "app.agentCommandNotWritten", ["win32": code])
+            }
+          }
+        }
         #if !os(Windows)
           try FileManager.default.setAttributes(
             [.posixPermissions: 0o700], ofItemAtPath: command.path)

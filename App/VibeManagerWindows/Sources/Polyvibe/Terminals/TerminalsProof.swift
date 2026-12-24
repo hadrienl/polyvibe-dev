@@ -50,8 +50,19 @@
         model.selectedSessionID.flatMap { model.conversations.existingModel(for: $0) }
       }
       return [
+        fits(screen),
         // Never shown: its question is answered all the same.
-        Step(name: "agent", act: {}) {
+        Step(
+          name: "agent",
+          act: {
+            #if os(Windows)
+              // As high as the runner's low screen lets it be: the drawer asks for its 300 points.
+              SystemActions.window.map {
+                NativeHooks.resize($0, width: NativeHooks.size(of: $0).width, height: 760)
+              }
+            #endif
+          }
+        ) {
           reopen(in: model)
           return agentText().contains("PROOF-AGENT answered")
         },
@@ -207,9 +218,7 @@
           // Written again for the next launch: the shell that drew its prompt anew in the narrow
           // window loses the line above it once its history is played again (#853).
           if polls == 8 { front().map { screen.type(Self.echo, in: $0) } }
-          // Until #857, the bar under the session takes its due from the drawer only then.
-          return polls > 16 && drawer?.height == Self.height
-            && screen.shownHeight > Self.height - 12
+          return polls > 16 && abs(screen.shownHeight - Self.height) < 1
         },
       ]
     }
@@ -245,8 +254,20 @@
       }
     }
 
+    /// The window as it opens — at the scene's size, then in the second launch at the place kept —,
+    /// nobody having resized it: the bar under the session ends where the window does (#857).
+    private static func fits(_ screen: TerminalsScreen) -> Step {
+      var polls = 0
+      return Step(name: "fits", act: {}) {
+        reopen(in: screen.model)
+        polls += 1
+        guard polls > 12, let bar = screen.barEdges?() else { return false }
+        return abs(bar.under) < 1
+      }
+    }
+
     /// The session opened, with its drawer or without, then nothing: the script sizes the window
-    /// (#848) and ends the application.
+    /// (#848), reads how the bar under the session is drawn (#857), and ends the application.
     private static func sized(_ screen: TerminalsScreen, isDrawerShown: Bool) -> [Step] {
       let model = screen.model
       var polls = 0
@@ -259,7 +280,12 @@
           if polls > 12, model.isDrawerShown != isDrawerShown { model.toggleDrawer() }
           return polls > 20 && model.isDrawerShown == isDrawerShown
         },
-        Step(name: "held", act: {}) { false },
+        Step(name: "held", act: {}) {
+          if let path = ProcessInfo.processInfo.environment["POLYVIBE_TERMINALS_REPORT"] {
+            write(state(of: screen, step: "held", isDone: false), to: path)
+          }
+          return false
+        },
       ]
     }
 
@@ -269,13 +295,14 @@
         model.selectedDrawer?.activeTerminalID.map { screen.buffer(of: .side($0)) } ?? ""
       }
       return [
+        fits(screen),
         // The stand-in leaves no conversation to resume: the session is opened again by hand, and
         // its drawer comes back with it.
         Step(name: "restored", act: {}) {
           reopen(in: model)
           return model.isDrawerShown && model.selectedDrawer?.terminals.count == 2
             && text().contains(marker)
-        }
+        },
       ]
     }
 
@@ -309,6 +336,8 @@
     ) -> [String: Any] {
       let drawer = screen.snapshot.value?.drawer
       let front = drawer?.activeID.map(ShownTerminal.side)
+      let bar = screen.barEdges?()
+      let drawn = screen.barDrawn?()
       return [
         "step": step, "done": isDone, "drawer": drawer?.isShown ?? false,
         "tabs": drawer?.tabs.map(\.title) ?? [],
@@ -316,7 +345,11 @@
         "height": screen.shownHeight,
         "room": screen.drawerRoom.total,
         "reserved": screen.drawerRoom.reserved,
-        "barHeight": screen.barHeight?() ?? -1,
+        "barHeight": bar?.height ?? -1,
+        "barUnder": bar?.under ?? -1,
+        "barStep": drawn?.step ?? -1,
+        "barNeeds": drawn?.needed ?? -1,
+        "barOffered": drawn?.offered ?? -1,
         "text": front.map { screen.text(of: $0) } ?? "",
         "buffer": front.map { screen.buffer(of: $0) } ?? "",
         "grid": front.map { screen.grid(of: $0) } ?? [],

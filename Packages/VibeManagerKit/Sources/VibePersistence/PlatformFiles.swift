@@ -1,4 +1,5 @@
 import Foundation
+import VibeApplication
 
 #if canImport(Darwin)
   import Darwin
@@ -22,19 +23,18 @@ package enum PlatformFiles {
       // `ReplaceFileW` keeps the destination's security descriptor, as the Mac keeps its mode. It
       // refuses a destination someone holds open without sharing its deletion; `MoveFileExW` is
       // tried then, which replaces the name as `rename` does.
-      let replaced = withWidePath(destination) { target in
-        withWidePath(temporary) { source in
-          ReplaceFileW(target, source, nil, DWORD(REPLACEFILE_IGNORE_MERGE_ERRORS), nil, nil)
+      // Both again when another program holds one of the two a moment (#855).
+      let error = FileReplacement.retrying {
+        withWidePath(destination) { target in
+          withWidePath(temporary) { source in
+            if ReplaceFileW(target, source, nil, DWORD(REPLACEFILE_IGNORE_MERGE_ERRORS), nil, nil) {
+              return 0
+            }
+            return moveError(source, target)
+          }
         }
       }
-      if !replaced, !rename(temporary.path, to: destination.path) {
-        throw CocoaError(
-          .fileWriteUnknown,
-          userInfo: [
-            NSFilePathErrorKey: destination.path,
-            NSUnderlyingErrorKey: NSError(domain: "Win32", code: Int(GetLastError())),
-          ])
-      }
+      if error != 0 { throw windowsError(error, writing: destination) }
     #elseif canImport(Darwin)
       _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
     #else
@@ -51,13 +51,51 @@ package enum PlatformFiles {
     #endif
   }
 
-  /// Gives `source` the name `destination`, replacing whatever had it. `false` when it failed.
-  static func rename(_ source: String, to destination: String) -> Bool {
+  /// Gives a temporary file its name, which nothing has yet. On Windows, asked again when another
+  /// program holds the file a moment (#855).
+  static func move(_ temporary: URL, to destination: URL) throws {
     #if os(Windows)
-      // `MoveFileExW`, replacing the destination and returning only once the move is on disk.
+      let error = FileReplacement.retrying {
+        withWidePath(temporary) { source in
+          withWidePath(destination) { target in moveError(source, target) }
+        }
+      }
+      if error != 0 { throw windowsError(error, writing: destination) }
+    #else
+      try FileManager.default.moveItem(at: temporary, to: destination)
+    #endif
+  }
+
+  #if os(Windows)
+    /// `MoveFileExW`, replacing the destination and returning only once the move is on disk: 0, or
+    /// Windows' code.
+    private static func moveError(
+      _ source: UnsafePointer<WCHAR>, _ destination: UnsafePointer<WCHAR>
+    ) -> DWORD {
+      MoveFileExW(source, destination, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        ? 0 : GetLastError()
+    }
+
+    private static func windowsError(_ code: DWORD, writing destination: URL) -> CocoaError {
+      CocoaError(
+        .fileWriteUnknown,
+        userInfo: [
+          NSFilePathErrorKey: destination.path,
+          NSUnderlyingErrorKey: NSError(domain: "Win32", code: Int(code)),
+        ])
+    }
+  #endif
+
+  /// Gives `source` the name `destination`, replacing whatever had it. `false` when it failed.
+  /// With `waits`, Windows is asked again when another program holds the file a moment (#855): not
+  /// for the log, whose every line would wait.
+  static func rename(_ source: String, to destination: String, waits: Bool = false) -> Bool {
+    #if os(Windows)
       return withWidePath(URL(fileURLWithPath: source)) { from in
         withWidePath(URL(fileURLWithPath: destination)) { to in
-          MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+          FileReplacement.retrying(attempts: waits ? FileReplacement.longAttempts : 1) {
+            moveError(from, to)
+          } == 0
         }
       }
     #elseif canImport(Darwin)
@@ -68,22 +106,25 @@ package enum PlatformFiles {
   }
 
   /// Gives the folder `source` the name `destination`, which nothing has (#510). On Windows a file
-  /// of the folder held open — an antivirus reading what was just written — refuses it a moment:
-  /// tried again for a fifth of a second.
+  /// of the folder held open — an antivirus reading what was just written — refuses it a moment.
   package static func moveFolder(_ source: URL, to destination: URL) throws {
     #if os(Windows)
-      for _ in 0..<10 {
-        do {
-          return try FileManager.default.moveItem(at: source, to: destination)
-        } catch {
-          guard FileManager.default.fileExists(atPath: source.path),
-            !FileManager.default.fileExists(atPath: destination.path)
-          else { throw error }
-          Sleep(20)
+      let error = FileReplacement.retrying {
+        withWidePath(source) { from in
+          withWidePath(destination) { to in
+            // Nothing is replaced. An access refused because the name is taken will not pass.
+            if MoveFileExW(from, to, DWORD(MOVEFILE_WRITE_THROUGH)) { return 0 }
+            let error = GetLastError()
+            // `INVALID_FILE_ATTRIBUTES`, all ones: nothing has the name.
+            return GetFileAttributesW(to) == DWORD.max
+              ? error : DWORD(ERROR_ALREADY_EXISTS)
+          }
         }
       }
+      if error != 0 { throw windowsError(error, writing: destination) }
+    #else
+      try FileManager.default.moveItem(at: source, to: destination)
     #endif
-    try FileManager.default.moveItem(at: source, to: destination)
   }
 
   /// What tells a file or a folder apart from the one that had its name before (#510): its inode —
@@ -126,8 +167,7 @@ package enum PlatformFiles {
   #if os(Windows)
     /// The path as Windows' own APIs take it: its file system representation, in UTF-16.
     static func withWidePath<T>(_ url: URL, _ body: (UnsafePointer<WCHAR>) -> T) -> T {
-      let native = url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } }
-      return (native ?? url.path).withCString(encodedAs: UTF16.self, body)
+      (FileReplacement.nativePath(url) ?? url.path).withCString(encodedAs: UTF16.self, body)
     }
   #endif
 }

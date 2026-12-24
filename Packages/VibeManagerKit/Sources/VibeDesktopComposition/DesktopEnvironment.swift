@@ -220,7 +220,10 @@ public final class DesktopEnvironment {
     }
     let commands =
       web == nil
-      ? nil : toolBridge.flatMap { AgentCommands.install(at: hostLocation, executable: $0) }
+      ? nil
+      : toolBridge.flatMap { [diagnostics] in
+        AgentCommands.install(at: hostLocation, executable: $0, diagnostics: diagnostics)
+      }
     let provideTools = ProvideAgentTools(
       agents: registry,
       setup: {

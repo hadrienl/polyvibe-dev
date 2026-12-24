@@ -172,7 +172,7 @@ public actor FileAlertSoundLibrary: AlertSoundLibrary {
       if fileManager.fileExists(atPath: url.path) {
         try PlatformFiles.replace(url, with: temporary)
       } else {
-        try fileManager.moveItem(at: temporary, to: url)
+        try PlatformFiles.move(temporary, to: url)
       }
     } catch {
       try? fileManager.removeItem(at: temporary)

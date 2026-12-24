@@ -86,11 +86,18 @@ run() {
     matched=0
     use_tabs "$step"
     for _ in $(seq 1 900); do
-      if /usr/bin/python3 - "$POLYVIBE_TERMINALS_REPORT" "$step" <<'PY' 2>"$output/check.log"
+      if /usr/bin/python3 - "$POLYVIBE_TERMINALS_REPORT" "$step" "$output" <<'PY' 2>"$output/check.log"
 import json, sys
 report, step = json.load(open(sys.argv[1])), sys.argv[2]
 assert report['step'] == step, f"at {report['step']}, not yet {step}"
 assert report['done'], report
+# Kept: a step refused is followed by the next, whose report takes its place.
+json.dump(report, open(f"{sys.argv[3]}/report-{step}.json", "w"))
+# On one line, and wholly in the window (#857).
+assert 0 < report['barHeight'] < 60 and abs(report['barUnder']) < 1, report
+assert 0 < report['barNeeds'] <= report['barOffered'], report
+if step == 'fits':
+    sys.exit()
 agent = step in ('agent', 'terminal', 'block', 'blockClosed')
 assert report['agentTerminal'] == (step == 'terminal'), report
 assert (report['block'] == '/model') == (step == 'block'), report
@@ -116,7 +123,7 @@ if step != 'hidden':
 PY
       then matched=1; break; fi
       kill -0 "$app" 2>/dev/null \
-        || { cat "$output/app-$phase.log"; echo "The application ended at $step"; exit 1; }
+        || { cat "$output/app-$phase.log" "$output/report-$step.json"; echo "The application ended at $step"; exit 1; }
       sleep 0.1
     done
     import -window root "$output/terminals-$step.png"
@@ -138,10 +145,10 @@ PY
   fi
 }
 
-run first agent terminal block blockClosed opened typed second renamed running asked kept resized switched hidden shown \
+run first fits agent terminal block blockClosed opened typed second renamed running asked kept resized switched hidden shown \
   web session \
   third closed back moved movedBack renaming named front dropped narrow wide
-run restored restored
+run restored fits restored
 echo "OK: the drawer came back after a restart"
 
 # Launches the window on its session, at the size given from outside. Sets `app` and `window`.
@@ -204,12 +211,23 @@ for phase in sized sizedWithoutDrawer; do
       "$used % of a processor"
     [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
       || { echo "The window did not keep its width"; exit 1; }
-    # Its content needs more than these: a lower least size would let it be cut unseen.
-    [[ "$asked_width" -gt 1060 || "$least" -gt "$asked_width" ]] \
+    # Its content needs more than these: a lower least size would let it be cut unseen. No more than
+    # the bar under the session at its narrowest (#857), 1091, and the dot of 13 points its terminals'
+    # button takes when one that is hidden prints.
+    [[ "$asked_width" -gt 1060 || ( "$least" -gt "$asked_width" && "$least" -lt 1120 ) ]] \
       || { echo "The least size is not the content's"; exit 1; }
     [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
       || { echo "The window did not keep its height"; exit 1; }
     [[ "$used" -lt 30 ]] || { echo "The processor does not settle"; exit 1; }
+    # On one line, and wholly in the window (#857).
+    /usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+narrow = int(sys.argv[2]) <= 1060
+print("  bar", r["barHeight"], "high,", r["barUnder"], "above the bottom, step", r["barStep"],
+      "needs", r["barNeeds"], "of", r["barOffered"])
+sys.exit(not (r["step"] == "held" and 0 < r["barHeight"] < 60 and abs(r["barUnder"]) < 1
+              and 0 < r["barNeeds"] <= r["barOffered"] and (r["barStep"] > 0 or not narrow)))' \
+      "$POLYVIBE_TERMINALS_REPORT" "$asked_width" || { echo "The bar folds, is cut, or leaves the window"; exit 1; }
   done
   close_sized "$phase"
 done

@@ -173,8 +173,18 @@
     /// beside a sidebar that does not fold (#506), as far as the screen has room for the window and
     /// its frame.
     var initialSize: (width: Int, height: Int) {
-      if let kept = WindowPlacement.defaultSize(restoring: restoredFrame) { return kept }
-      return (NativeHooks.workAreaInPoints().map { min(1_300, $0.width - 32) } ?? 1_300, 760)
+      if let kept = WindowPlacement.defaultSize(restoring: restoredFrame) {
+        return Self.sizeOnScreen(width: kept.width, height: kept.height)
+      }
+      return Self.sizeOnScreen(width: 1_300, height: 760)
+    }
+
+    /// A window's first size, as far as the screen has room for it, its title bar and its frame.
+    /// Windows makes a window that does not fit smaller without SwiftCrossUI hearing of it: its
+    /// content was laid out as asked, its bottom out of the window (#857).
+    static func sizeOnScreen(width: Int, height: Int) -> (width: Int, height: Int) {
+      guard let area = NativeHooks.workAreaInPoints() else { return (width, height) }
+      return (min(width, area.width - 32), min(height, area.height - 64))
     }
 
     /// The sidebar's native list, made the first time the window shows it: WinUI and GTK make
@@ -217,7 +227,8 @@
         startUpdates()
         creation.runProof(environment)
         if let avatars { AvatarsProof.run(on: avatars, model: environment.appModel) }
-        TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
+        // With its place, as a person quits: the second launch finds the window as it was (#857).
+        TerminalsProof.run(on: terminals) { [weak self] in self?.quit() }
         SpeechProof.run(on: environment.appModel)
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
@@ -328,6 +339,8 @@
     }
 
     private func shutDown(keeping frame: WindowFrame?, keepingAgentsRunning: Bool) {
+      // Well within the deadline below, whatever another program holds (#855).
+      FileReplacement.limitWaits(to: .seconds(1))
       if let frame { frames.write(frame) }
       report?.closed(savedFrame: frame)
       let environment = environment
