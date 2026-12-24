@@ -1,17 +1,19 @@
 #!/bin/zsh
 
-# Builds, signs, notarizes and packages a release of Polyvibe, then drafts it on GitHub
-# (ADR 0021). Two places run it:
+# Builds, signs, notarizes and packages a release of Polyvibe for the Mac (ADR 0021). Two places run
+# it:
 #
 # - **The release workflow**, `.github/workflows/release.yml`, when a tag `v<version>` is pushed.
 #   The tag must already be on `main`. The certificate and the notarization key come from the
 #   secrets of the protected `release` environment, go to a temporary keychain and files, and are
-#   deleted when the script ends, whatever the outcome.
+#   deleted when the script ends, whatever the outcome. It stops at the files: the workflow's last
+#   job drafts them with those of Windows and Linux (Scripts/draft-release.sh, #516).
 # - **The maintainer's Mac**, by hand, as a fallback: from `main`, before any tag exists, with the
 #   certificate in the login keychain and `xcrun notarytool store-credentials vibe-manager-notary`
-#   done once. The tag is created when the draft is published.
+#   done once. It drafts the release itself, with the Mac's files alone. The tag is created when the
+#   draft is published.
 #
-#   Scripts/release.sh 1.0.0            the whole release, up to a draft on GitHub Releases
+#   Scripts/release.sh 1.0.0            the whole release; by hand, up to a draft on GitHub Releases
 #   Scripts/release.sh 1.0.0 --dry-run  everything but notarization and the draft
 #
 # In the workflow (`GITHUB_ACTIONS=true`), it reads:
@@ -21,7 +23,7 @@
 #   NOTARY_API_KEY_ID, NOTARY_API_ISSUER_ID
 #   SPARKLE_ED_PRIVATE_KEY              the EdDSA key updates are signed with (#92), as
 #                                       `generate_keys -x` exports it
-#   GH_TOKEN                            to read the CI runs and create the draft
+#   GH_TOKEN                            to read the CI runs
 #
 # By hand, the EdDSA key is the one `generate_keys` keeps in the login keychain.
 #
@@ -385,13 +387,13 @@ if (( dry_run )); then
   exit 0
 fi
 
-step "Drafting the release"
-release_options=(--draft --title "Polyvibe $version" --generate-notes)
 if (( in_ci )); then
-  release_options+=(--verify-tag)
-else
-  release_options+=(--target "$commit")
+  step "The Mac's files are ready: the workflow's last job drafts the release"
+  exit 0
 fi
+
+step "Drafting the release"
+release_options=(--draft --title "Polyvibe $version" --generate-notes --target "$commit")
 # A version with a suffix — 1.0.0-rc.1 — is a release candidate.
 if [[ "$version" == *-* ]]; then release_options+=(--prerelease); fi
 gh release create "v$version" "$dmg" "$dmg.sha256" "$update_archive" "$appcast_item" \

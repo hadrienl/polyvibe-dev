@@ -3,7 +3,7 @@
 # (app-local, as Microsoft allows), and the installer of the Windows App Runtime 1.5 that WinUI 3
 # needs, which the executable runs by itself, quietly, where that runtime is missing; the text of
 # the application in every language; WinSparkle, which finds its updates; the licences of what it
-# carries; and the LISEZMOI.txt of the portable archive. `installer.ps1` makes the installer and the
+# carries; and the README.txt and LISEZMOI.txt of the portable archive. `installer.ps1` makes the installer and the
 # archive from this folder.
 #
 # Usage: package.ps1 -BinPath <swift build --show-bin-path> -Output <folder> [-Version <2.0.0>] [-Build <1>]
@@ -25,6 +25,7 @@ New-Item -ItemType Directory -Force $Output | Out-Null
 
 Copy-Item (Join-Path $BinPath 'Polyvibe.exe') $Output
 Copy-Item (Join-Path $repository 'App\VibeManagerWindows\LISEZMOI.txt') $Output
+Copy-Item (Join-Path $repository 'App\VibeManagerWindows\README.txt') $Output
 # Shown by Windows above the notifications (#508).
 Copy-Item (Join-Path $repository 'site\assets\icon-256.png') (Join-Path $Output 'Polyvibe.png')
 Get-ChildItem $BinPath -Filter '*.dll' | Copy-Item -Destination $Output

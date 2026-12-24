@@ -171,10 +171,14 @@ Another pair signs the updates of Windows and Linux (ADR 0047, "Updates (#515)")
 1. `Scripts/sign-desktop-update.py keys <folder>` makes it, in a folder outside the repository. Keep
    the private half offline, and put it in the secret `DESKTOP_UPDATE_ED_PRIVATE_KEY` of the
    `release` environment.
-2. The public half goes to the packaging scripts, as `POLYVIBE_UPDATE_PUBLIC_KEY`: a variable, it is
-   no secret.
-3. For each release, `Scripts/sign-desktop-update.py sign <platform> <archive> <version> <build>
-   <folder>` writes the item to publish beside the archive. It refuses a pair that does not match.
+2. The public half goes to the packaging scripts, as `POLYVIBE_UPDATE_PUBLIC_KEY`: a variable of the
+   **repository** (Settings → Secrets and variables → Actions → Variables), not of the environment. It
+   is no secret, and the jobs that build read it without entering the environment.
+3. The release workflow then signs each update (`Scripts/sign-release-update.py`). With one half and
+   not the other, or a pair that does not match, it fails and nothing is drafted.
+
+Without either, versions go out all the same and look for no update: whoever has one must download the
+next by hand, once.
 
 Nothing else vouches for these packages while they have no code signature (#514): a copy in the field
 accepts no update signed with another key. If the private half is lost, its users must download the

@@ -11,8 +11,8 @@ and may refuse. Until then Windows versions go out unsigned, with the warning ex
 
 ## What a release does, in this order
 
-`interface-proof.yml` (job `windows-installer`) runs these steps on every pull request, without a
-token. The release job (#516) runs the same ones, with it:
+The job `windows` of `release.yml` (#516) runs these steps, with the token once there is one.
+`interface-proof.yml` (job `windows-installer`) runs the same ones on every pull request, without it:
 
 1. `Scripts/windows/package.ps1` gathers the package, with its version. Nothing may write in
    `Polyvibe.exe` after the next step.
@@ -21,7 +21,8 @@ token. The release job (#516) runs the same ones, with it:
    signed program.
 4. `.github/actions/sign-windows` with the installer and `installer`.
 5. The update's own signature (#515, `Scripts/sign-desktop-update.py`): a key of its own, over the
-   installer's final bytes, so after its signature.
+   installer's final bytes, so after its signature. `Scripts/sign-release-update.py` calls it when
+   there is a key.
 6. `Scripts/checksums.py` on every file published, last. On Linux it is the only step of this list.
 
 ```yaml
@@ -43,8 +44,8 @@ token. The release job (#516) runs the same ones, with it:
   Inno Setup installer. The action waits two hours for each approval: the job needs a
   `timeout-minutes` of 330, under the six hours GitHub gives.
 - **GitHub's own runners only:** SignPath checks, for open source projects, that every job leading to
-  the signature ran on one. The release's Windows jobs must therefore not come after (`needs`) a job
-  that runs elsewhere; whether the Mac's `xcode-27` runner counts is to be checked.
+  the signature ran on one. The release's Windows jobs therefore come after (`needs`) none that runs
+  elsewhere; whether the Mac's `xcode-27` runner, in the same workflow, counts is to be checked.
 - **Checked every time**, signed or not: `check-metadata.ps1`, that both files say `Polyvibe` and the
   same product version, which SignPath requires. The installer's *file* version is free, and carries
   what the updates read (#515).
@@ -95,7 +96,7 @@ Nothing has been taken out. What could be done:
 | Already released in the form to be signed | **Not yet:** no Windows version is published |
 | "A certain verifiable reputation" | SignPath's to judge |
 | Functions described on the download page | The site; its Windows part comes with #517 |
-| "Code signing policy" on the home page and on the download or release pages | The site's footer, the README; to be added to each release's notes (#516) |
+| "Code signing policy" on the home page and on the download or release pages | The site's footer, the README, each release's notes (`Scripts/draft-release.sh`) |
 | Privacy policy | In that page, from what the code does |
 | Every member with two-factor authentication, on GitHub and on SignPath | For the maintainer to confirm |
 | Uninstallation; system changes announced | The installer's; for the current user only |
@@ -110,7 +111,7 @@ Nothing has been taken out. What could be done:
    the variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG`.
 3. Sign a release candidate first.
 4. Change what says "not signed": the policy page in both languages, the README, this page and the
-   portable archive's `LISEZMOI.txt`.
+   portable archive's `README.txt` and `LISEZMOI.txt`.
 5. Then only, the terminal host may check its peer's signature on Windows (#502): the place is marked
    in `ExecutablePeerVerifier`. The certificate is SignPath Foundation's, shared by every project it
    signs: its name alone would not prove that a program is Polyvibe.

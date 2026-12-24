@@ -1,5 +1,5 @@
-Polyvibe pour Linux - archive tar.gz (version de développement)
-===============================================================
+Polyvibe pour Linux - archive tar.gz
+====================================
 
 Le plus simple est l'AppImage, Polyvibe-linux-x86_64.AppImage : rendez-la
 exécutable, ouvrez-la, et elle s'ajoute au menu des applications. Cette archive
@@ -22,10 +22,13 @@ des applications (Développement) :
 
     ./install.sh
 
-Le programme va dans ~/.local/lib/polyvibe. Polyvibe signale ses nouvelles
-versions et ouvre leur page ; seule l'AppImage se met à jour elle-même. Pour passer à une nouvelle version,
-fermez Polyvibe et lancez le install.sh de la nouvelle archive. Pour le
-supprimer :
+Le programme va dans ~/.local/lib/polyvibe. Réglages > Mises à jour dit si cette
+version cherche les suivantes : elle ouvre alors leur page, car seule l'AppImage
+se met à jour elle-même. Sinon, elles sont sur
+https://github.com/hadrienl/polyvibe-dev/releases
+
+Pour passer à une nouvelle version, fermez Polyvibe et lancez le install.sh de la
+nouvelle archive. Pour le supprimer :
 
     ~/.local/lib/polyvibe/install.sh --uninstall
 

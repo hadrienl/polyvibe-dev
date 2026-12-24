@@ -6,6 +6,7 @@
 #                               (Scripts/sign-desktop-update.py). Without it the application looks
 #                               for none, and says so in its settings.
 #   POLYVIBE_UPDATE_FEED        another feed than polyvibe.dev's, for a test.
+#   POLYVIBE_DISPLAY_NAME       the window's title, for a local build (local-build.sh).
 #
 # Usage: properties.sh <package folder> <version> <build>
 set -euo pipefail
@@ -28,6 +29,13 @@ if [[ -n "${POLYVIBE_UPDATE_PUBLIC_KEY:-}" ]]; then
   <key>SUFeedURL</key>
   <string>${POLYVIBE_UPDATE_FEED:-https://polyvibe.dev/appcast-linux.json}</string>"
 fi
+name=
+if [[ -n "${POLYVIBE_DISPLAY_NAME:-}" ]]; then
+  escaped=$(printf '%s' "$POLYVIBE_DISPLAY_NAME" | sed 's/&/\&amp;/g; s/</\&lt;/g')
+  name="
+  <key>CFBundleDisplayName</key>
+  <string>$escaped</string>"
+fi
 cat >"$package/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -36,7 +44,7 @@ cat >"$package/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$version</string>
   <key>CFBundleVersion</key>
-  <string>$build</string>$updates
+  <string>$build</string>$name$updates
 </dict>
 </plist>
 PLIST

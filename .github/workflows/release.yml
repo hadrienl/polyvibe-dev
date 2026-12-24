@@ -1,25 +1,45 @@
 name: Release
 
-# A tag `v<version>` pushed on a commit of `main` builds, signs, notarizes and packages that
-# version, and drafts it on GitHub Releases (ADR 0021). The draft is published by hand, once the
-# release checklist is ticked.
+# A tag `v<version>` pushed on a commit of `main` builds, signs and packages that version for the Mac,
+# Windows and Linux, and drafts it on GitHub Releases with the files of all three (ADR 0021, #516). The
+# draft is published by hand, once the release checklist is ticked.
+#
+# Nothing is drafted until every platform has succeeded: one that fails holds the release back and
+# leaves the files of the others as artifacts of the run. "Re-run failed jobs" then does it again, and
+# the draft after it, without building the others once more.
+#
+# A pull request that touches the packaging runs the same Windows and Linux jobs dry: without the
+# `release` environment, whose secrets only a `v*` tag reaches, without a key nor a signature, and
+# without the Mac's jobs. Its last job makes every check of the draft and creates nothing.
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/actions/**"
+      - "App/VibeManagerWindows/**/*.txt"
+      - "Scripts/*release*"
+      - "Scripts/ci/release-dry-run.sh"
+      - "Scripts/checksums.py"
+      - "Scripts/sign-desktop-update.py"
+      - "Scripts/linux/**"
+      - "Scripts/windows/**"
 
 # Each job asks for what it needs.
 permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
       # To check that CI went green on the tagged commit.
       actions: read
     # The signing secrets live in this environment only. Protect it with a required reviewer and
@@ -41,7 +61,7 @@ jobs:
       - name: Install the Metal toolchain
         run: xcodebuild -downloadComponent MetalToolchain
 
-      - name: Build, sign, notarize and draft
+      - name: Build, sign and notarize
         env:
           VIBE_TEAM_ID: ${{ vars.VIBE_TEAM_ID }}
           DEVELOPER_ID_CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
@@ -56,9 +76,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: Scripts/release.sh "${GITHUB_REF_NAME#v}"
 
+      - name: The Mac's files
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p "$RUNNER_TEMP/files"
+          for kind in dmg dmg.sha256 zip appcast.json; do
+            cp "build/release/$version/Polyvibe-$version.$kind" "$RUNNER_TEMP/files/"
+          done
+
+      - name: Keep the Mac's files for the draft
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-mac
+          path: ${{ runner.temp }}/files
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
   # The mobile companion's iOS application, on TestFlight for the same tag: built while the Mac
-  # application is notarized. Signed by Apple with an App Store Connect API key (role Admin).
+  # application is notarized. Signed by Apple with an App Store Connect API key (role Admin). The draft
+  # does not wait for it.
   testflight:
+    if: github.event_name == 'push'
     runs-on: xcode-27
     timeout-minutes: 45
     permissions:
@@ -81,3 +120,256 @@ jobs:
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
         run: Scripts/testflight.sh "${GITHUB_REF_NAME#v}"
+
+  # The version and the build number, the Mac's (Scripts/release.sh). Dry, a candidate no one will ever
+  # release. SignPath wants every job before a signature on GitHub's own runners (docs/code-signing.md):
+  # the Windows jobs come after this one alone, never after a Mac's.
+  plan:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: plan
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            Scripts/release-plan.sh "${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_OUTPUT"
+          else
+            Scripts/release-plan.sh "99.0.0-rc.$GITHUB_RUN_NUMBER" --dry-run | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # The tests of Windows and Linux green on the tagged commit, as release.sh asks of the Mac's. Beside
+  # the builds, so as not to hold them; the draft waits for it.
+  desktop-tests:
+    name: Windows and Linux are green
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          # A pull request's own checks still run: only asked where they are.
+          OPTION: ${{ github.event_name == 'pull_request' && '--no-wait' || '' }}
+        run: Scripts/release-tests.sh "$COMMIT" $OPTION
+
+  # Built without any secret, apart from the job that signs: a dependency's build never runs beside a
+  # key. The public half of the update key is no secret: a variable of the repository, absent until the
+  # maintainer makes the pair (docs/operations.md), and the application then says it looks for no update.
+  windows-build:
+    name: Windows, build
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/swift-windows
+      - name: Build and package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          POLYVIBE_UPDATE_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.POLYVIBE_UPDATE_PUBLIC_KEY || '' }}
+        run: Scripts/windows/build.ps1 -Output "$env:RUNNER_TEMP\Polyvibe-windows-x64" -Version $env:VERSION -Build $env:BUILD
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package-windows
+          path: ${{ runner.temp }}/Polyvibe-windows-x64
+          if-no-files-found: error
+          overwrite: true
+
+  # The order of docs/code-signing.md. Two hours for each of SignPath's approvals, once it signs.
+  windows:
+    name: Windows, signature and installer
+    needs: [plan, windows-build]
+    runs-on: windows-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD: ${{ needs.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-windows
+          path: ${{ runner.temp }}/Polyvibe-windows-x64
+      - name: Sign Polyvibe.exe
+        uses: ./.github/actions/sign-windows
+        with:
+          path: ${{ runner.temp }}/Polyvibe-windows-x64/Polyvibe.exe
+          version: ${{ needs.plan.outputs.version }}
+          artifact-configuration-slug: program
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+      - name: Installer and portable archive
+        run: Scripts/windows/installer.ps1 -Package "$env:RUNNER_TEMP\Polyvibe-windows-x64" -Output "$env:RUNNER_TEMP\files"
+      - name: Sign the installer
+        uses: ./.github/actions/sign-windows
+        with:
+          path: ${{ runner.temp }}/files/Polyvibe-windows-x64-setup.exe
+          version: ${{ needs.plan.outputs.version }}
+          artifact-configuration-slug: installer
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+      - name: Sign the update
+        env:
+          POLYVIBE_UPDATE_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.POLYVIBE_UPDATE_PUBLIC_KEY || '' }}
+          DESKTOP_UPDATE_ED_PRIVATE_KEY: ${{ secrets.DESKTOP_UPDATE_ED_PRIVATE_KEY }}
+        run: >
+          python Scripts/sign-release-update.py windows-x64 "$env:RUNNER_TEMP\Polyvibe-windows-x64"
+          "$env:RUNNER_TEMP\files\Polyvibe-windows-x64-setup.exe" $env:VERSION $env:BUILD "$env:RUNNER_TEMP\files"
+      - name: Checksums
+        run: python Scripts/checksums.py "$env:RUNNER_TEMP\files\Polyvibe-windows-x64-setup.exe" "$env:RUNNER_TEMP\files\Polyvibe-windows-x64.zip"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-windows
+          path: ${{ runner.temp }}/files
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+      # For a final version, submitted by hand once it is published (docs/release-checklist.md).
+      - name: WinGet manifest
+        run: python Scripts/windows/winget-manifest.py $env:VERSION "$env:RUNNER_TEMP\files\Polyvibe-windows-x64-setup.exe" "$env:RUNNER_TEMP\winget"
+      - name: Is the manifest one WinGet reads?
+        if: github.event_name == 'pull_request'
+        run: |
+          winget validate --disable-interactivity --manifest "$env:RUNNER_TEMP\winget\manifests\h\HadrienLanneau\Polyvibe\$env:VERSION"
+          if ($LASTEXITCODE -ne 0) { throw "WinGet refuses the manifest: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: winget-manifest
+          path: ${{ runner.temp }}/winget
+          overwrite: true
+
+  linux-build:
+    name: Linux, build
+    needs: plan
+    runs-on: ubuntu-24.04
+    container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: Scripts/ci/apt-install.sh libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev pkg-config
+          python3 librsvg2-bin desktop-file-utils
+      - name: Build and package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          POLYVIBE_UPDATE_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.POLYVIBE_UPDATE_PUBLIC_KEY || '' }}
+        run: Scripts/linux/build.sh "$RUNNER_TEMP/package" "$VERSION" "$BUILD"
+      # The archive: it keeps the executable bit, which an artifact's zip drops.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package-linux
+          path: ${{ runner.temp }}/package/Polyvibe-linux-x86_64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  linux:
+    name: Linux, AppImage
+    needs: [plan, linux-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-linux
+          path: ${{ runner.temp }}/files
+      - name: System packages
+        run: sudo Scripts/ci/apt-install.sh desktop-file-utils
+      - name: AppImage
+        run: |
+          tar -xzf "$RUNNER_TEMP/files/Polyvibe-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
+          Scripts/linux/appimage.sh "$RUNNER_TEMP/Polyvibe-linux-x86_64" "$RUNNER_TEMP/files/Polyvibe-linux-x86_64.AppImage"
+      - name: Sign the update
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          POLYVIBE_UPDATE_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.POLYVIBE_UPDATE_PUBLIC_KEY || '' }}
+          DESKTOP_UPDATE_ED_PRIVATE_KEY: ${{ secrets.DESKTOP_UPDATE_ED_PRIVATE_KEY }}
+        run: >
+          python3 Scripts/sign-release-update.py linux-x86_64 "$RUNNER_TEMP/Polyvibe-linux-x86_64"
+          "$RUNNER_TEMP/files/Polyvibe-linux-x86_64.AppImage" "$VERSION" "$BUILD" "$RUNNER_TEMP/files"
+      - name: Checksums
+        run: python3 Scripts/checksums.py "$RUNNER_TEMP/files/Polyvibe-linux-x86_64.AppImage" "$RUNNER_TEMP/files/Polyvibe-linux-x86_64.tar.gz"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-linux
+          path: ${{ runner.temp }}/files
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  # The one job that may write to the repository: it runs nothing but this script, once all the others
+  # have succeeded.
+  draft:
+    name: Draft
+    if: github.event_name == 'push'
+    needs: [plan, release, desktop-tests, windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/files
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          GH_TOKEN: ${{ github.token }}
+        run: Scripts/draft-release.sh "$VERSION" "$BUILD" "$RUNNER_TEMP/files"
+
+  # The draft's checks on the real Windows and Linux files, beside stand-ins of the Mac's: without an
+  # update key as built, then with a pair made here and thrown away; then on files that are wrong.
+  dry-run:
+    name: Dry run of the draft
+    if: github.event_name == 'pull_request'
+    needs: [plan, desktop-tests, windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/files
+          merge-multiple: true
+      - env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+        run: Scripts/ci/release-dry-run.sh "$VERSION" "$BUILD" "$RUNNER_TEMP/files"

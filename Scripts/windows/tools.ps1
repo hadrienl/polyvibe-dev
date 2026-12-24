@@ -40,6 +40,7 @@ function Get-FileVersion([string] $Version, [string] $Build) {
 #   POLYVIBE_UPDATE_PUBLIC_KEY     the public half of the key that signs them, in base 64
 #                                  (Scripts/sign-desktop-update.py); none, and it looks for none.
 #   POLYVIBE_UPDATE_FEED, POLYVIBE_UPDATE_UNSTABLE_FEED    other feeds than polyvibe.dev's, for a test.
+#   POLYVIBE_DISPLAY_NAME          the window's title, for a local build (local-build.ps1).
 function Set-PolyvibeVersion {
   param(
     [Parameter(Mandatory)] [string] $Package,
@@ -80,6 +81,14 @@ function Set-PolyvibeVersion {
   <string>$unstable</string>
 "@
   }
+  $name = ''
+  if ($env:POLYVIBE_DISPLAY_NAME) {
+    $name = @"
+
+  <key>CFBundleDisplayName</key>
+  <string>$([Security.SecurityElement]::Escape($env:POLYVIBE_DISPLAY_NAME))</string>
+"@
+  }
   # No identifier: Foundation names the user's defaults after one, and theirs would be lost.
   @"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -89,7 +98,7 @@ function Set-PolyvibeVersion {
   <key>CFBundleShortVersionString</key>
   <string>$Version</string>
   <key>CFBundleVersion</key>
-  <string>$Build</string>$updates
+  <string>$Build</string>$name$updates
 </dict>
 </plist>
 "@ | Set-Content -Encoding utf8NoBOM (Join-Path $Package 'Info.plist')

@@ -13,6 +13,8 @@ GitHub.
 - [ ] `main` is where the release is cut from, pushed, and CI is green on its last commit.
 - [ ] The `ui-smoke` workflow is green on that commit (Actions → CI → Run workflow, if it has not
       run since).
+- [ ] The Windows, Linux and Interface proof workflows are green on that commit. The Release workflow
+      waits for them, three hours at most, and drafts nothing without them.
 - [ ] The model prices shipped for a first launch offline are fresh: `Scripts/update-model-prices.sh`,
       and its `model-prices.json` committed on `main` if it changed (#574).
 - [ ] The version follows the previous one: `1.2.3`, or `1.2.3-rc.1` for a release candidate.
@@ -24,14 +26,23 @@ GitHub.
       `DEVELOPER_ID_CERTIFICATE_PASSWORD`, `NOTARY_API_KEY_P8`, `NOTARY_API_KEY_ID`,
       `NOTARY_API_ISSUER_ID`, `SPARKLE_ED_PRIVATE_KEY`, and the variable `VIBE_TEAM_ID`; it
       requires a reviewer and only accepts `v*` tags.
+- [ ] Windows and Linux updates: the environment's secret `DESKTOP_UPDATE_ED_PRIVATE_KEY` and the
+      **repository's** variable `POLYVIBE_UPDATE_PUBLIC_KEY`, both or neither
+      ([operations](operations.md#the-key-of-windows-and-linux)). With neither, this version will look
+      for no update, and its users will have to download the next by hand.
+- [ ] Windows signature: SignPath's secret and three variables in the environment, all or none
+      ([code signing](code-signing.md#once-accepted)). With none, Windows files are not signed.
 - [ ] Settings → Pages → Source is **GitHub Actions** (once), and the last run of the Appcast
       workflow is green.
 
 ## Automatic
 
 - [ ] `git tag v<version> && git push origin v<version>`, then the Release workflow approved and run
-      to the end (by hand instead: `Scripts/release.sh <version>` from `main`, before tagging). It
-      checks, and stops at the first failure:
+      to the end. It asks for **two approvals**: at once for the Mac and TestFlight, then for Windows
+      and Linux when their builds have ended; and, once SignPath signs, two more on SignPath, within
+      two hours each. If a platform fails, nothing is drafted: « Re-run failed jobs » builds it again
+      and keeps the others' files. (By hand instead, for the Mac alone: `Scripts/release.sh <version>`
+      from `main`, before tagging.) For the Mac it checks, and stops at the first failure:
   - a clean tree, the tag on the commit being built and that commit on `main`, CI green on it;
   - a Developer ID Application certificate of the team;
   - the archive, built with `MARKETING_VERSION=<version>` and `CURRENT_PROJECT_VERSION` the
@@ -46,7 +57,15 @@ GitHub.
   - the update archive `Polyvibe-<version>.zip`, signed with the EdDSA key and verified with
     the key the application carries, and its entry `Polyvibe-<version>.appcast.json`;
   - the disk image built by `hdiutil`, signed, notarized, stapled, accepted by Gatekeeper;
-  - the SHA-256 of the image, and a **draft** release with the four files.
+  - the SHA-256 of the image.
+- [ ] For Windows and Linux, the same workflow:
+  - builds from the same commit, with the Mac's version and build number;
+  - checks the product and version of `Polyvibe.exe` and of the installer, and their signature when
+    there is one; the update's signature when there is a key;
+  - writes a `.sha256` beside each file.
+- [ ] The **draft** holds, and its last job has checked it, 12 files: the Mac's four; the installer, the
+      portable archive, the AppImage and the `tar.gz`, each with its `.sha256`. With an update key, 14:
+      a `.update.json` for each of Windows and Linux.
 - [ ] `Scripts/clean-install-check.sh Polyvibe-<version>.dmg`, on the image downloaded from the
       draft, passed:
       Gatekeeper and staples, installation in a folder of its own, TCC reset for the bundle, the
@@ -113,10 +132,28 @@ GitHub.
 - [ ] **Troubleshooting**: Help → Troubleshooting opens [operations](operations.md), and every
       recovery in it still matches the application.
 
+### Windows and Linux
+
+On real machines: Windows 11, and Ubuntu 24.04 with GNOME; for a final version Windows 10 and Fedora
+with KDE too. What the CI cannot see is listed in
+[#518](https://github.com/hadrienl/polyvibe-dev/issues/518).
+
+- [ ] **Windows**, from the draft's files: the SHA-256 of the installer matches. It installs without an
+      administrator, SmartScreen's warning is the one the site describes, Polyvibe opens from the Start
+      menu, a session with a real agent runs. Uninstalled, the data is still there.
+- [ ] The portable archive opens where it was extracted.
+- [ ] **Linux**, from the draft's files: `sha256sum --check` passes on both. The AppImage opens, is in
+      the applications menu, and runs a session with a real agent. `install.sh` of the `tar.gz`
+      installs, and its `--uninstall` removes.
+- [ ] Settings → Updates says what is true of this version: it looks for the next ones, or it has no key.
+- [ ] **Update from the version before**, when that one has a key: offered, installed, and an agent left
+      running taken back.
+
 ## Publishing
 
-- [ ] The draft's notes: what changed, then `<!-- release-checklist -->`, then this list filled in
-      and the SHA-256.
+- [ ] The draft's notes: what changed, above the line `<!-- release-checklist -->` the draft already
+      has; below it, the downloads and the code signing policy, to keep, then this list filled in and
+      the SHA-256.
 - [ ] Publish the draft.
 - [ ] The Appcast workflow went green, and `https://polyvibe.dev/appcast.xml`
       lists the version — without a channel for a final version, on `unstable` for a release
@@ -126,3 +163,11 @@ GitHub.
       address (ADR 0046).
 - [ ] A copy of the version before, on the right channel, offers this one (Polyvibe → Check
       for Updates…).
+- [ ] With an update key: `appcast-windows.xml` (a final version), `appcast-windows-unstable.xml` and
+      `appcast-linux.json`, at `https://polyvibe.dev/`, list the version.
+- [ ] **WinGet, for a final version only**, once it is published: take the artifact `winget-manifest` of
+      the Release run. On Windows, `winget validate --manifest <folder>`, then, once
+      `winget settings --enable LocalManifestFiles` has been run as an administrator,
+      `winget install --manifest <folder>`. Then propose the folder `manifests` in a pull request to
+      [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). Once it is accepted,
+      `winget install HadrienLanneau.Polyvibe` works.
