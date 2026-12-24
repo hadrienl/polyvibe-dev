@@ -25,6 +25,14 @@
     /// Whether one is on screen, for the interface proof.
     var isOpen: Bool { shown?.dialog.isOpen ?? false }
     func cancelForProof() { shown?.dialog.cancel() }
+    var answersForProof: (shown: [String], cut: [String]) {
+      #if os(Windows)
+        shown?.dialog.answersForProof ?? ([], [])
+      #else
+        // The width of a small screen.
+        shown?.dialog.answersForProof(room: 1_280) ?? ([], [])
+      #endif
+    }
 
     private func show(_ question: WindowQuestion?) {
       // The same question, its words read again: the dialog the user is reading stays.

@@ -88,6 +88,21 @@ struct DesktopNotificationsTests {
     #expect(condition(), sourceLocation: location)
   }
 
+  /// The export done again, for its error: the model only keeps that it failed.
+  private static func exportError(
+    of sounds: AlertSoundLibraryModel, to url: URL
+  ) async -> String {
+    guard let id = sounds.entries.first?.id, let data = await sounds.exportData(id) else {
+      return "the sound cannot be read"
+    }
+    do {
+      try data.write(to: url, options: .atomic)
+      return "written, \(data.count) bytes"
+    } catch {
+      return "\(error)"
+    }
+  }
+
   private static func request(
     _ id: AgentRequestID, isSilent: Bool = false
   ) -> RequestNotification {
@@ -360,7 +375,21 @@ struct DesktopNotificationsTests {
       chosen(exported)
     }
     press("export", in: row)
-    await wait { FileManager.default.fileExists(atPath: exported.path) }
+    // A busy Windows machine did not write it within the usual wait; a failed export ends this one.
+    let clock = ContinuousClock()
+    let start = clock.now
+    var isWritten = false
+    while !isWritten, form.sounds.problem == nil, clock.now - start < .seconds(60) {
+      try await Task.sleep(for: .milliseconds(25))
+      isWritten = FileManager.default.fileExists(atPath: exported.path)
+    }
+    if !isWritten {
+      let problem = form.sounds.problem.map { "\($0)" } ?? "none"
+      let waited = clock.now - start
+      let replay = await Self.exportError(of: form.sounds, to: exported)
+      Issue.record(
+        "Not exported after \(waited); the page's problem: \(problem); done again: \(replay)")
+    }
     #expect(proposed == "Bell.wav")
     let kept = await form.sounds.exportData(form.sounds.entries[0].id)
     #expect(try Data(contentsOf: exported) == kept)

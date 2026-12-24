@@ -86,8 +86,9 @@ ComPtr<IVoiceInformation> voice_for(const std::wstring &language) {
   return nullptr;
 }
 
-// Waits for an operation of the system, a minute at most.
-HRESULT wait_for(IUnknown *operation) {
+// Waits for an operation of the system, a minute at most, then ten seconds for it to be given up:
+// `is_left` when it is not even then.
+HRESULT wait_for(IUnknown *operation, bool *is_left) {
   ComPtr<IAsyncInfo> information;
   HRESULT result = operation->QueryInterface(IID_PPV_ARGS(&information));
   AsyncStatus status = AsyncStatus::Started;
@@ -98,10 +99,30 @@ HRESULT wait_for(IUnknown *operation) {
   }
   if (FAILED(result)) return result;
   if (status == AsyncStatus::Completed) return S_OK;
-  if (status == AsyncStatus::Started) information->Cancel();
+  information->Cancel();
+  for (int turn = 0; status == AsyncStatus::Started && turn < 1000; turn++) {
+    Sleep(10);
+    if (FAILED(information->get_Status(&status))) break;
+  }
+  *is_left = status == AsyncStatus::Started;
   return E_FAIL;
 }
 
+// One synthesis at a time in the process (#834). Windows' engine registers its telemetry as it starts
+// to speak (`MSTTSEngine_OneCore!CTTSEngine::LocalSpeak`), and ends the whole process, 0xC0000409,
+// when another synthesis has it registered: a reading stopped goes on being made while the next
+// one starts.
+SRWLOCK speaking = SRWLOCK_INIT;
+// A synthesis that would not end is still being made: none may start any more. Under `speaking`.
+bool is_engine_busy = false;
+
+struct Turn {
+  Turn() { AcquireSRWLockExclusive(&speaking); }
+  Turn(const Turn &) = delete;
+  ~Turn() { ReleaseSRWLockExclusive(&speaking); }
+};
+
+// The synthesizer is let go of before it returns, thus within the caller's turn.
 HRESULT synthesize(
     const std::wstring &text, IVoiceInformation *voice, uint8_t **bytes, size_t *count) {
   const Text name(RuntimeClass_Windows_Media_SpeechSynthesis_SpeechSynthesizer);
@@ -113,13 +134,14 @@ HRESULT synthesize(
   ComPtr<IRandomAccessStream> random;
   ComPtr<IStream> stream;
   UINT64 size = 0;
+  if (is_engine_busy) return E_FAIL;
   HRESULT result = RoActivateInstance(name.value, &instance);
   if (SUCCEEDED(result)) result = instance.As(&synthesizer);
   if (SUCCEEDED(result)) result = synthesizer->put_Voice(voice);
   if (SUCCEEDED(result)) {
     result = synthesizer->SynthesizeTextToStreamAsync(spoken.value, &operation);
   }
-  if (SUCCEEDED(result)) result = wait_for(operation.Get());
+  if (SUCCEEDED(result)) result = wait_for(operation.Get(), &is_engine_busy);
   if (SUCCEEDED(result)) result = operation->GetResults(&speech);
   if (SUCCEEDED(result)) result = speech.As(&random);
   if (SUCCEEDED(result)) result = random->get_Size(&size);
@@ -160,6 +182,7 @@ extern "C" polyvibe_audio_status polyvibe_speech_synthesize(
   const Apartment apartment;
   const ComPtr<IVoiceInformation> voice = voice_for(wide(language));
   if (!voice) return POLYVIBE_AUDIO_NO_VOICE;
+  const Turn turn;
   return SUCCEEDED(synthesize(wide(text), voice.Get(), bytes, count)) ? POLYVIBE_AUDIO_READY
                                                                       : POLYVIBE_AUDIO_FAILED;
 }

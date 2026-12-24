@@ -56,6 +56,19 @@ ticked. Otherwise nothing more is typed and the request still waits: it is finis
 terminal. A first question answered there already, or a box ticked there, leaves the answer from
 outside untyped.
 
+### Answered before the dialog is drawn (#830)
+
+A hook reports its request a moment before the agent draws its dialog. An answer whose key is read
+off the screen waits for it: the screen is read every 100 ms, thirty times and three seconds at most, and nothing is typed
+until the dialog offers the answer. It is then read again once the log is read to its end. The answer
+is given up, as if the dialog had never offered it, when the session's requests change meanwhile —
+one settled, added or altered: the dialog drawn next may be another's — when the limit is over, or
+once another dialog has stayed the same for half a second. Claude Code's refusal of a permission is
+Escape, read off no screen: it does not wait.
+
+An answer not typed opens its session, as before; not after a wait during which the user went to
+another session, or stayed in another application: they are told, and keep the keyboard.
+
 ### A queue per session
 
 Claude Code reports every pending permission as it is created — two sub-agents asking together

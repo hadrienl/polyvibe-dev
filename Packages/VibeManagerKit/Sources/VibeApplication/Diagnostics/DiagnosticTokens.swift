@@ -134,6 +134,29 @@ extension DiagnosticValue {
     }
     return nil
   }
+
+  /// The code Windows gave behind an error, when there is one. Foundation keeps it in a type of its
+  /// own that it does not make public, read by its one field; the files' replacements keep it in an
+  /// `NSError`.
+  public static func win32Code(of error: any Error) -> DiagnosticValue? {
+    #if os(Windows)
+      var current: (any Error)? = error
+      while let error = current {
+        if String(describing: type(of: error)) == "Win32Error",
+          let field = Mirror(reflecting: error).children.first(where: { $0.label == "code" }),
+          let code = field.value as? any BinaryInteger
+        {
+          return .code(Int32(clamping: code))
+        }
+        let bridged = error as NSError
+        if ["Win32", "FileReplacement"].contains(bridged.domain) {
+          return .code(Int32(clamping: bridged.code))
+        }
+        current = bridged.userInfo[NSUnderlyingErrorKey] as? any Error
+      }
+    #endif
+    return nil
+  }
 }
 extension QuitBehavior: DiagnosticTokenConvertible {}
 extension TypingBlock: DiagnosticTokenConvertible {}

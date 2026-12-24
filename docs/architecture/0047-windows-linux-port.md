@@ -1213,8 +1213,8 @@ and the way the host is started. The Mac's code paths are unchanged.
   `LockFileEx` on one byte far past the end of the file on Windows (`RuntimeFileLock`), so that the
   pid the instance lock holds can still be read by the second instance it refuses. The kernel lets
   go of either when its holder dies. `TerminalHostCleanup` uses them on the three platforms.
-- **The peer, without a signature:** Windows and Linux builds are not signed (#514 has not
-  decided). Each end requires of the other the same user and the same executable
+- **The peer, without a signature:** Windows and Linux builds are not signed (#514 waits for
+  SignPath, see [code signing](../code-signing.md)). Each end requires of the other the same user and the same executable
   (`ExecutablePeerVerifier`): `/proc/<pid>/exe` on Linux, `QueryFullProcessImageNameW` on Windows
   (case and slashes ignored). On Linux the peer's process is held through `SO_PEERPIDFD` (Linux 6.5,
   Ubuntu 24.04's kernel is 6.8) while its file is read, and must still be running afterwards, so
@@ -2360,6 +2360,9 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **The interface proof:** with `POLYVIBE_PARITY_REPORT` (`ParityProof`, `parity-linux.sh`,
   `parity-windows.ps1`), the window shows a stopped session's composer, the quit question, a
   session's icon and theme and the automatic archive's page, then quits by its menu. With
+  `POLYVIBE_QUESTIONS_REPORT` (`QuestionsProof`, `questions-*`), it asks a question with long answers
+  in each language and measures them in their buttons: a `ContentDialog` cuts an answer longer than a
+  third of its width, so `WinUIQuestionDialog` gives each button a text that wraps (#849). With
   `POLYVIBE_INSPECTOR_REPORT`, the window opens each part in turn and
   reports what is on screen (`InspectorProof`); `inspector-linux.sh` (Xvfb) and
   `inspector-windows.ps1` check each step, screenshot it, and check that the notes are on disk.
@@ -2519,6 +2522,12 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   (`AgentLaunchFitting`): Claude Code's settings and instructions, by `--settings` and
   `--append-system-prompt-file`. Codex takes its options on the command line only; when they do not
   fit, its instructions are a file it is told to read.
+- **When they go (#826):** once the session is archived — no command deletes one — and its process
+  known to have ended; at launch, those of sessions archived or gone from the store. A closed session keeps its
+  own, being one to resume. Nothing goes at launch when the store is unread or empty, or while the
+  last run recorded an agent there; nor ever while another copy, or a host that does not answer, may
+  run the agents. An agent that would not stop is written beside its files (`held-by.txt`), which
+  stay as long as its process.
 - **The hooks on Windows** are the application's own executable, `Polyvibe.exe --agent-hook <agent>
   <event>` (`AgentActivityHookProgram`), which writes the line the scripts write; what it keeps of
   the input is looked up in the scripts' own tables. Linux keeps the Mac's `/bin/sh` scripts.
@@ -2574,6 +2583,8 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
 - **The voice of Windows** is `Windows.Media.SpeechSynthesis`, called through its C++ ABI. A
   language with no installed voice is refused with what to check, never read by another
   language's voice.
+  One synthesis is made at a time (#834): two at once in a process, as when a reading is stopped and
+  another started, make Windows' engine end the whole process (`MSTTSEngine_OneCore`, 0xC0000409).
 - **The voice of Linux** is Piper 1.9.2, under GPL-3.0 as is espeak-ng, its phonetics: neither can be
   linked into Polyvibe, nor is either in the repository or the packages. `PiperSpeechSynthesizer`
   runs it as a program of its own, the text on its input and the sound on its output, neither written
