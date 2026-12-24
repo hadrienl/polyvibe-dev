@@ -139,20 +139,44 @@ public struct FirstMessageStore: Sendable {
       .appendingPathComponent("first-message.txt", isDirectory: false)
   }
 
-  public func save(_ message: String, for id: SessionID) {
+  /// Asked once, for the main thread: `saveAgain` when another program holds the file (#855).
+  public func save(_ message: String, for id: SessionID) throws {
     let file = file(of: id)
-    try? FileManager.default.createDirectory(
+    try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
-    try? Data(message.utf8).write(to: file, options: .atomic)
+    try Data(message.utf8).write(to: file, options: .atomic)
+  }
+
+  /// Written with the waits Windows may need, away from the main thread.
+  package func saveAgain(_ message: String, for id: SessionID) async throws {
+    let file = file(of: id)
+    try await Task.detached { try FileReplacement.write(Data(message.utf8), to: file) }.value
   }
 
   public func message(for id: SessionID) -> String? {
     (try? Data(contentsOf: file(of: id))).map { String(decoding: $0, as: UTF8.self) }
   }
 
-  public func remove(for id: SessionID) {
-    try? FileManager.default.removeItem(at: file(of: id))
+  /// Asked once, for the main thread, as `save`. Nothing to remove is no error.
+  public func remove(for id: SessionID) throws {
+    try Self.remove(file(of: id))
+  }
+
+  /// Removed with the waits Windows may need, away from the main thread.
+  package func removeAgain(for id: SessionID) async throws {
+    let file = file(of: id)
+    try await Task.detached {
+      try FileReplacement.retryingWhileHeld { try Self.remove(file) }
+    }.value
+  }
+
+  private static func remove(_ file: URL) throws {
+    do {
+      try FileManager.default.removeItem(at: file)
+    } catch {
+      if FileManager.default.fileExists(atPath: file.path) { throw error }
+    }
   }
 }
 
@@ -177,11 +201,12 @@ public struct AgentLaunchFiles: Sendable {
 
   /// Remembers the process that would not stop, for the next launches: nobody will hold its terminal
   /// any more, and it may still read these files.
-  public func hold(for id: SessionID, by processIdentifier: Int32) {
+  /// Not on the main thread: Windows may have it wait for the file (#855).
+  public func hold(for id: SessionID, by processIdentifier: Int32) async {
     let started = SystemProcessLivenessProbe().startTime(of: processIdentifier)
     let text = "\(processIdentifier) \(started.map { "\($0.timeIntervalSince1970)" } ?? "")"
     // Fails, and is not needed, where the session has no files.
-    try? Data(text.utf8).write(to: holder(of: id), options: .atomic)
+    try? FileReplacement.write(Data(text.utf8), to: holder(of: id))
   }
 
   /// Whether the process that would not stop is still there, or may be.

@@ -328,6 +328,8 @@
     }
 
     private func shutDown(keeping frame: WindowFrame?, keepingAgentsRunning: Bool) {
+      // Well within the deadline below, whatever another program holds (#855).
+      FileReplacement.limitWaits(to: .seconds(1))
       if let frame { frames.write(frame) }
       report?.closed(savedFrame: frame)
       let environment = environment

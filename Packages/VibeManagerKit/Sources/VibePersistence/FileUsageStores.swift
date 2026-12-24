@@ -42,7 +42,7 @@ public enum UsageStorage {
     if manager.fileExists(atPath: destination.path) {
       try PlatformFiles.replace(destination, with: temporaryURL)
     } else {
-      try manager.moveItem(at: temporaryURL, to: destination)
+      try PlatformFiles.move(temporaryURL, to: destination)
     }
     try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
   }

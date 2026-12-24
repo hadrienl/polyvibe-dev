@@ -31,7 +31,7 @@ enum BatchFileLaunch {
     try FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let file = directory.appendingPathComponent(name, isDirectory: false)
-    try Data(text.utf8).write(to: file, options: .atomic)
+    try FileReplacement.write(Data(text.utf8), to: file)
     #if os(Windows)
       return file.path.replacingOccurrences(of: "/", with: "\\")
     #else

@@ -168,6 +168,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     self.screenReading = screenReading
     self.refuseLink = refuseLink
     self.diagnostics = diagnostics
+    firstMessageFiles = FirstMessageFiles(diagnostics: diagnostics)
     self.supervisor = supervisor
     self.repository = repository
     self.agents = agents
@@ -447,6 +448,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Whether the message this session starts on is still to be typed: nothing else goes first.
   func awaitsFirstMessage(_ id: SessionID) -> Bool { firstMessages[id] != nil }
 
+  private let firstMessageFiles: FirstMessageFiles
+
   /// What a launch, or the agent of the previous instance, still has to be typed. Kept on disk
   /// until it is, should the application quit and leave the agent waiting at a dialog of its start.
   private func startFirstMessage(
@@ -454,10 +457,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) {
     firstMessages.removeValue(forKey: id)?.task.cancel()
     guard let message else {
-      firstMessageStore?.remove(for: id)
+      firstMessageFiles.forget(id, in: firstMessageStore)
       return
     }
-    firstMessageStore?.save(message, for: id)
+    firstMessageFiles.keep(message, for: id, in: firstMessageStore)
     firstMessages[id] = (
       terminal,
       Task { [weak self] in
@@ -467,7 +470,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
           self.pane(for: id)?.session === terminal
         else { return }
         self.firstMessages[id] = nil
-        self.firstMessageStore?.remove(for: id)
+        self.firstMessageFiles.forget(id, in: self.firstMessageStore)
       }
     )
   }
@@ -989,6 +992,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       await observer.finished()
       await recorder?.awaiting(id, resumeIdentifier: observer.awaitedResumeIdentifier())
     }
+    // The next instance reads it there, to type it.
+    await firstMessageFiles.settled(id)
     // The run goes on without the application: the next launch says how it ended.
     await usage?.detached(id)
     await sideTerminals?.handOff(id)
@@ -1243,7 +1248,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       case .failed(.processOutcomeUnknown(let processIdentifier)) = await terminal.state()
     {
       // Nothing else says it once the application is started again (#826).
-      launchFiles?.hold(for: id, by: processIdentifier)
+      await launchFiles?.hold(for: id, by: processIdentifier)
       return .unreachable(processIdentifier: processIdentifier)
     }
 
@@ -1299,7 +1304,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     for terminal in [lastTerminal, await supervisor.session(for: id)].compactMap({ $0 }) {
       switch await terminal.state() {
       case .failed(.processOutcomeUnknown(let processIdentifier)):
-        launchFiles.hold(for: id, by: processIdentifier)
+        await launchFiles.hold(for: id, by: processIdentifier)
         return
       case .starting, .running: return
       case .exited, .terminated, .failed: break
