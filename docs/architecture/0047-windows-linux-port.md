@@ -1961,9 +1961,13 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   the window's own, frame and title bar left out (10 × 56 points under Xvfb): the least size, and the
   one it sets when the content is wider than the window. The content never got what it asked for, and
   the size was set again without end, 56 points lower each time, down to the title bar, a processor
-  busy; a window a few points wider than its announced minimum did it too. `NativeHooks.fitContent`
-  adds what is missing after each layout, on the main window and the settings'. `terminals-linux.sh`
-  makes the window narrow, its drawer shown and hidden. Not reported upstream.
+  busy; a window a few points wider than its announced minimum did it too. After each layout of the
+  main window and of the settings', `NativeHooks.fitContent` gives the least size to the content,
+  which GTK completes by itself — not from the surface's size, which holds a shadow too on a real
+  desktop — and adds the frame to the size SwiftCrossUI has just set. A window held smaller than that,
+  by a tiling window manager, keeps its size and its content is cut: under X11, GTK does not ask
+  twice, and SwiftCrossUI asked without end. `terminals-linux.sh` makes the window narrow, its drawer
+  shown and hidden. Not reported upstream.
 
 ## Sidebar (#494)
 
