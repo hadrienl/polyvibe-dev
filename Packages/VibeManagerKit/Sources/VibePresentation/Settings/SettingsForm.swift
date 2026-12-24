@@ -26,6 +26,19 @@ public struct SettingsOption: Identifiable, Equatable, Sendable {
     self.id = id
     self.title = title
   }
+
+  /// The longest free name a menu of Windows and Linux shows whole (#828): past an avatar's 60
+  /// characters and a model's identifier, whose middle tells one from another.
+  package static let menuTitleLimit = 64
+
+  /// The title in a menu, which is as wide as its longest line: a free name — a model's, a theme
+  /// that is gone — is cut in its middle, a text of the application is not.
+  public var menuTitle: String {
+    switch title {
+    case .localized: title.string
+    case .verbatim(let name): DrawerSnapshot.tabTitle(name, limit: Self.menuTitleLimit)
+    }
+  }
 }
 
 /// A question a button asks before it acts: what it does cannot be undone.

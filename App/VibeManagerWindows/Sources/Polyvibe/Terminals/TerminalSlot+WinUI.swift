@@ -66,7 +66,13 @@
     let screen: TerminalsScreen
     let place: TerminalsScreen.SlotPlace
 
-    func makeWinUIElement(context _: Context) -> WinUI.ContentControl { TerminalSlots.makeSlot() }
+    func makeWinUIElement(context _: Context) -> WinUI.ContentControl {
+      let slot = TerminalSlots.makeSlot()
+      NativeInput.observeFiles(of: slot, zone: { nil }) { [screen, place] files, _ in
+        screen.dropFiles(files, on: screen.terminal(in: place))
+      }
+      return slot
+    }
 
     func updateWinUIElement(_ slot: WinUI.ContentControl, context: Context) {
       let view = screen.terminal(in: place).flatMap { screen.mount($0) }?.shownView()
@@ -102,6 +108,9 @@
       let grid = WinUI.Grid()
       grid.children.append(conversation.native.page)
       grid.children.append(context.coordinator.slot)
+      NativeInput.observeFiles(of: context.coordinator.slot, zone: { nil }) { [screen] files, _ in
+        screen.dropFiles(files, on: screen.terminal(in: .session))
+      }
       return grid
     }
 
