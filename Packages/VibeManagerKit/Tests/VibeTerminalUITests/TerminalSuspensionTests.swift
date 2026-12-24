@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftTerm
+import SwiftUI
 import Testing
 import VibeApplication
 import VibeDomain
@@ -267,6 +268,56 @@ struct TerminalSuspensionTests {
     #expect(harness.screen.contains("POLYVIBE-42"))
     #expect(view.getTerminal().cols == columns)
     #expect(view.getTerminal().rows == rows)
+  }
+
+  @Test("Fed before its view is laid out, a history keeps its last line whole (#853)")
+  func fedBeforeLayout() async {
+    // Longer than the 80 columns SwiftTerm has until the view is laid out, and the cursor on it.
+    let line = (0..<11).map { "column-\(100 + $0)" }.joined()
+    let history = TerminalHistorySnapshot(
+      bytes: Array(line.utf8), droppedByteCount: 0,
+      sizes: [TerminalHistorySize(offset: 0, size: TerminalSize(columns: 120, rows: 30))])
+    let view = TerminalView(frame: .zero)
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    await harness.waitForScreen(containing: "column-100")
+    view.setFrameSize(NSSize(width: 1_200, height: 400))
+    #expect(view.getTerminal().cols > line.count)
+    let shown = harness.allLines.map { $0.trimmingCharacters(in: .whitespaces) }.joined()
+    #expect(shown.contains(line))
+  }
+
+  @Test("Shown by SwiftUI, a terminal has its size before its history is fed (#853)")
+  func hostedSurface() async throws {
+    let (_, history) = Self.narrowedShell
+    let id = TerminalID()
+    let session = ScriptedSession(id: id)
+    await session.keep(history)
+    let pane = TerminalPaneModel(
+      terminalID: id, supervisor: NoSupervisor(), spec: nil, viewportTimeout: .zero)
+    await pane.adopt(session)
+    let host = NSHostingView(rootView: TerminalSurface(pane: pane, session: session))
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let view = try #require(Self.terminalView(in: host))
+    var screen: String {
+      let terminal = view.getTerminal()
+      return (0..<terminal.rows).compactMap { terminal.getLine(row: $0)?.translateToString() }
+        .joined(separator: "\n")
+    }
+    await session.print("\r\nready")
+    while !screen.contains("ready") { try? await Task.sleep(for: .milliseconds(5)) }
+    // Erased if the view had no size when it was fed: its history's sizes are not followed then.
+    #expect(screen.contains("POLYVIBE-42"))
+  }
+
+  private static func terminalView(in view: NSView) -> TerminalView? {
+    if let view = view as? TerminalView { return view }
+    return view.subviews.lazy.compactMap { terminalView(in: $0) }.first
   }
 
   @Test("A question asked of a suspended terminal is answered without showing it")

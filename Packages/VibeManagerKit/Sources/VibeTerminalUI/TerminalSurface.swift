@@ -602,10 +602,14 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
   }
 
   /// Gives the emulator the size what it is fed next was written for; the view's when that is `nil`.
+  ///
+  /// A view not laid out yet has no size to come back to, only SwiftTerm's 80 columns: narrowed to
+  /// them, the emulator would cut the line the cursor is on, which it never folds. It keeps them.
   private func takeReplaySize(_ size: TerminalSize?) {
-    guard let terminal = view?.getTerminal() else { return }
+    guard let view else { return }
+    let terminal = view.getTerminal()
     let own = measuredSize(of: terminal)
-    let next = size ?? own
+    let next = view.frame.isEmpty ? own : size ?? own
     keptSize = own
     replaySize = next
     if self.size(of: terminal) != next { terminal.resize(cols: next.columns, rows: next.rows) }
