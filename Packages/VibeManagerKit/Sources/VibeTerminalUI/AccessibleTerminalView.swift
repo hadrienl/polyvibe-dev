@@ -63,6 +63,26 @@ public final class AccessibleTerminalView: TerminalView {
   }
   private var escapeMonitor: Any?
 
+  /// Where a paste is read from: a test gives one of its own.
+  var pasteboard = NSPasteboard.general
+
+  /// SwiftTerm's own paste, of the text alone (`PastedText`). Without text, as with an image, a
+  /// program that asked for bracketed pastes is still told of one, as SwiftTerm does.
+  public override func paste(_ sender: Any) {
+    let text = pasteboard.string(forType: .string) ?? ""
+    let cleaned = PastedText.cleaned(text)
+    guard getTerminal().bracketedPasteMode else {
+      if !cleaned.isEmpty {
+        insertText(cleaned, replacementRange: NSRange(location: 0, length: 0))
+      }
+      return
+    }
+    unmarkText()
+    send(txt: "\u{1B}[200~")
+    send(txt: cleaned)
+    send(txt: "\u{1B}[201~")
+  }
+
   public override func removeFromSuperview() {
     onEscape = nil
     super.removeFromSuperview()

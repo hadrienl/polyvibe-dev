@@ -48,6 +48,20 @@ struct TerminalScreenTests {
     #expect(sent.noAnswers)
   }
 
+  @Test("Pasted text is cleaned, its line breaks and tabs kept")
+  func pasteCleaned() {
+    let terminal = screen()
+    let sent = recording(terminal)
+    let text = "a\tb\r\nc\u{1B}[31md\u{9B}0me\u{7F}\u{0}é 日本 👩‍💻"
+    let cleaned = "a\tb\r\nc[31md0meé 日本 👩‍💻"
+    terminal.paste(text)
+    terminal.feed(Array("\u{1B}[?2004h".utf8)[...])
+    terminal.paste(text)
+    terminal.paste("\u{7F}")
+
+    #expect(sent.texts == [cleaned, "\u{1B}[200~\(cleaned)\u{1B}[201~"])
+  }
+
   @Test("Text from a method of input is typed as it is")
   func inputMethod() {
     let terminal = screen()
