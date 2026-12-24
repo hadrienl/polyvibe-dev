@@ -111,5 +111,13 @@ done
 settles usual 900 1100 600
 xdotool windowsize "$window" 560 500
 settles narrow 400 700 400
+# Under the least width of its content, twice: it takes it back each time (#848).
+for width in 150 170; do
+  xdotool windowsize "$window" "$width" 500
+  sleep 1
+  least=$(xprop -id "$window" WM_NORMAL_HINTS | sed -nE 's/.*minimum size: ([0-9]+) by.*/\1/p')
+  [[ "${least:-0}" -gt "$width" ]] || fail "no least width above $width: ${least:-none}"
+  settles "least-$width" "$least" 700 400
+done
 kill -0 "$app" || fail "the application ended"
 echo "OK: a name of ${#name} characters leaves the settings window as it is"

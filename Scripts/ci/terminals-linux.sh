@@ -17,9 +17,9 @@ mkdir -p "$2"
 output=$(realpath "$2")
 repository=$(realpath "$(dirname "$0")/../..")
 data=$(mktemp -d)
-app= display=
+app= display= tiling= neighbour=
 cleanup() {
-  for pid in "$app" "$display"; do [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; done
+  for pid in "$neighbour" "$app" "$tiling" "$display"; do [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; done
   rm -rf "$data"
 }
 trap cleanup EXIT
@@ -143,3 +143,104 @@ run first agent terminal block blockClosed opened typed second renamed running a
   third closed back moved movedBack renaming named front dropped narrow wide
 run restored restored
 echo "OK: the drawer came back after a restart"
+
+# Launches the window on its session, at the size given from outside. Sets `app` and `window`.
+open_sized() {
+  local phase=$1 matched
+  export POLYVIBE_TERMINALS_REPORT="$output/report-$phase.json"
+  rm -f "$POLYVIBE_TERMINALS_REPORT"
+  POLYVIBE_TERMINALS_PHASE=$phase "$executable" >"$output/app-$phase.log" 2>&1 &
+  app=$!
+  matched=0
+  for _ in $(seq 1 600); do
+    if /usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+sys.exit(not (r["step"] == "sized" and r["done"]))' "$POLYVIBE_TERMINALS_REPORT" 2>/dev/null; then
+      matched=1
+      break
+    fi
+    sleep 0.1
+  done
+  [[ "$matched" == 1 ]] || { cat "$output/app-$phase.log"; echo "No session opened ($phase)"; exit 1; }
+  window=$(xdotool search --onlyvisible --name '^Polyvibe$' | tail -1)
+}
+
+# Sets `used`, the processor's share over two seconds, and `width` and `height`, the window's.
+measure() {
+  local start end
+  start=$(cut -d ' ' -f 14,15 "/proc/$app/stat" | tr ' ' '+')
+  sleep 2
+  end=$(cut -d ' ' -f 14,15 "/proc/$app/stat" | tr ' ' '+')
+  used=$(((($end) - ($start)) * 100 / $(getconf CLK_TCK) / 2))
+  read -r width height < <(xdotool getwindowgeometry "$window" \
+    | sed -nE 's/.*Geometry: ([0-9]+)x([0-9]+).*/\1 \2/p')
+}
+
+close_sized() {
+  kill "$app"
+  wait "$app" 2>/dev/null || true
+  app=
+  if grep -E '(Gtk|GLib|GLib-GObject|Gdk)-CRITICAL|GtkCustomRootWidget' "$output/app-$1.log"; then
+    echo "GTK complained: see above"
+    exit 1
+  fi
+}
+
+# The window made narrow (#848), its drawer shown and hidden: it is left neither lower than asked nor
+# narrower than its content, by the least size GTK gives the window, and the processor settles. It
+# fell to its title bar, a processor busy, under what its content needs and a little above. Twice in
+# a row under it: GTK does not ask twice for the size it needs.
+for phase in sized sizedWithoutDrawer; do
+  open_sized "$phase"
+  for size in "1100 760" "1060 760" "1040 760" "1000 600" "1300 760" "1100 760"; do
+    read -r asked_width asked_height <<<"$size"
+    xdotool windowsize "$window" "$asked_width" "$asked_height"
+    sleep 3
+    measure
+    least=$(xprop -id "$window" WM_NORMAL_HINTS \
+      | sed -nE 's/.*minimum size: ([0-9]+) by.*/\1/p')
+    import -window root "$output/terminals-$phase-$asked_width.png"
+    echo "$phase, ${asked_width}x$asked_height asked: ${width}x$height, at least $least wide," \
+      "$used % of a processor"
+    [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
+      || { echo "The window did not keep its width"; exit 1; }
+    # Its content needs more than these: a lower least size would let it be cut unseen.
+    [[ "$asked_width" -gt 1060 || "$least" -gt "$asked_width" ]] \
+      || { echo "The least size is not the content's"; exit 1; }
+    [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
+      || { echo "The window did not keep its height"; exit 1; }
+    [[ "$used" -lt 30 ]] || { echo "The processor does not settle"; exit 1; }
+  done
+  close_sized "$phase"
+done
+echo "OK: a narrow window keeps its height"
+
+# Held by a tiling window manager at half the screen, less than its content needs (#848): the
+# processor settles, and the window is whole again once it has the screen.
+printf '# i3 config file (v4)\nfont pango:monospace 8\ndefault_border none\n' >"$output/i3.conf"
+i3 -c "$output/i3.conf" >"$output/i3.log" 2>&1 &
+tiling=$!
+sleep 1
+open_sized sizedWithoutDrawer
+xterm &
+neighbour=$!
+# The session opened a few seconds ago, and its web view with it: they settle too.
+for _ in $(seq 1 10); do
+  sleep 1
+  measure
+  echo "tiled: ${width}x$height, $used % of a processor"
+  [[ "$used" -ge 30 ]] || break
+done
+import -window root "$output/terminals-tiled.png"
+[[ "$width" -le 720 ]] || { echo "The window is not held"; exit 1; }
+[[ "$used" -lt 30 ]] || { echo "The processor does not settle"; exit 1; }
+kill "$neighbour"
+wait "$neighbour" 2>/dev/null || true
+neighbour=
+sleep 3
+measure
+import -window root "$output/terminals-tiled-alone.png"
+echo "alone: ${width}x$height, $used % of a processor"
+[[ "$width" -ge 1390 && "$used" -lt 30 ]] || { echo "The window did not come back"; exit 1; }
+close_sized sizedWithoutDrawer
+echo "OK: a window held narrow settles"

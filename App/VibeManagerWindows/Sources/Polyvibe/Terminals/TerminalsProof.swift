@@ -25,8 +25,12 @@
       let environment = ProcessInfo.processInfo.environment
       guard let path = environment["POLYVIBE_TERMINALS_REPORT"] else { return }
       let steps =
-        environment["POLYVIBE_TERMINALS_PHASE"] == "restored"
-        ? restored(screen) : first(screen)
+        switch environment["POLYVIBE_TERMINALS_PHASE"] {
+        case "restored": restored(screen)
+        case "sized": sized(screen, isDrawerShown: true)
+        case "sizedWithoutDrawer": sized(screen, isDrawerShown: false)
+        default: first(screen)
+        }
       play(steps[...], on: screen, to: path, quit: quit)
     }
 
@@ -174,7 +178,7 @@
             front().map { screen.type(Self.clearLine, in: $0) }
             room = front().flatMap(screen.roomUnder)
             usual = SystemActions.window.flatMap { WindowPlacement.current(of: $0) }
-            SystemActions.window.map { NativeHooks.resize($0, width: Self.narrow, height: 600) }
+            SystemActions.window.map { NativeHooks.resize($0, width: 1000, height: 600) }
             model.showWebView()
             drawer?.setHeight(2_000)
             polls = 0
@@ -184,7 +188,8 @@
           guard polls > 12, model.layout.columns.browser == .alternating, let room,
             let now = front().flatMap(screen.roomUnder),
             // As low as asked: a window grown for its content would hide what goes past it.
-            let window = SystemActions.window, NativeHooks.size(of: window).height <= 610
+            let window = SystemActions.window,
+            (580...610).contains(NativeHooks.size(of: window).height)
           else { return false }
           return now >= room - 1
         },
@@ -207,16 +212,6 @@
             && screen.shownHeight > Self.height - 12
         },
       ]
-    }
-
-    /// Narrow enough for the web view to take turns with the session. Not less on GTK until #848 is
-    /// fixed: at 1,000, and at times at 1,100, the window falls to its title bar.
-    private static var narrow: Int {
-      #if os(Windows)
-        1000
-      #else
-        1140
-      #endif
     }
 
     /// A name a shell would read as two words.
@@ -248,6 +243,24 @@
       } else if model.canRestart(session) {
         Task { await model.restart(session.id) }
       }
+    }
+
+    /// The session opened, with its drawer or without, then nothing: the script sizes the window
+    /// (#848) and ends the application.
+    private static func sized(_ screen: TerminalsScreen, isDrawerShown: Bool) -> [Step] {
+      let model = screen.model
+      var polls = 0
+      return [
+        Step(name: "sized", act: {}) {
+          reopen(in: model)
+          guard model.selectedDrawer != nil else { return false }
+          polls += 1
+          // The drawer comes back with its session: put away once it has.
+          if polls > 12, model.isDrawerShown != isDrawerShown { model.toggleDrawer() }
+          return polls > 20 && model.isDrawerShown == isDrawerShown
+        },
+        Step(name: "held", act: {}) { false },
+      ]
     }
 
     private static func restored(_ screen: TerminalsScreen) -> [Step] {

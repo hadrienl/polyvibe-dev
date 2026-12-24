@@ -49,7 +49,10 @@
         }
       }
       .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
-      .inspectWindow { shell.attach(window: $0) }
+      .inspectWindow {
+        shell.attach(window: $0)
+        NativeHooks.fitContent(of: $0)
+      }
       .onAppear {
         let openWindow = openWindow
         let openSettings: @MainActor () -> Void = { openWindow(id: "settings") }

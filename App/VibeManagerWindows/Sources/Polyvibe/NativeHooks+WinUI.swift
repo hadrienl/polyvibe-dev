@@ -35,6 +35,9 @@
       // Nothing: SwiftCrossUI has no toolbar, and the proof keeps WinUI's own title bar.
     }
 
+    /// Nothing: the loop of #848 is GTK's alone.
+    static func fitContent(of _: NativeWindow) {}
+
     /// Calls `handler` each time WinUI has rendered a frame.
     static func observeFrames(of _: NativeWindow, _ handler: @escaping @MainActor () -> Void) {
       CompositionTarget.rendered.addHandler { _, _ in

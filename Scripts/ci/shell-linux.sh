@@ -253,6 +253,22 @@ if launch running; then
   rm -rf "$other"
   if kill -0 "$first_pid" 2>/dev/null; then echo "OK: the first process still runs beside it"
   else echo "FAILED: the first process still runs beside it"; status=1; fi
+  # Tiled on a screen narrower than its content (#848): GTK keeps the least size, the compositor cuts
+  # what goes past the tile, and the processor settles, which is what this checks.
+  swaymsg "[pid=$first_pid] floating disable" >/dev/null
+  swaymsg 'output HEADLESS-1 resolution 640x600' >/dev/null
+  sleep 3
+  start=$(cut -d ' ' -f 14,15 "/proc/$first_pid/stat" | tr ' ' '+')
+  sleep 3
+  end=$(cut -d ' ' -f 14,15 "/proc/$first_pid/stat" | tr ' ' '+')
+  used=$(((($end) - ($start)) * 100 / $(getconf CLK_TCK) / 3))
+  tiled=$(window_size)
+  WAYLAND_DISPLAY="$socket" grim "$output/screenshot-tiled.png" || echo "No screenshot."
+  if [[ "$used" -lt 30 && "$tiled" == '{"width": 640, "height": 600}' ]]; then
+    echo "OK: a window tiled too narrow settles ($tiled, $used % of a processor)"
+  else echo "FAILED: a window tiled too narrow settles ($tiled, $used % of a processor)"; status=1; fi
+  swaymsg 'output HEADLESS-1 resolution 1600x1000' >/dev/null
+  sleep 1
   pid=$first_pid
   close running
 fi
