@@ -203,7 +203,10 @@
           }
         ) {
           polls += 1
-          return polls > 8 && abs(screen.shownHeight - Self.height) < 1
+          // Written again for the next launch: the shell that drew its prompt anew in the narrow
+          // window loses the line above it once its history is played again (#853).
+          if polls == 8 { front().map { screen.type(Self.echo, in: $0) } }
+          return polls > 16 && abs(screen.shownHeight - Self.height) < 1
         },
       ]
     }

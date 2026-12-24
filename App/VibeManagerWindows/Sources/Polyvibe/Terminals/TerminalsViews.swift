@@ -72,7 +72,7 @@
     /// that: it would lower a drawer of the usual height in a window of the usual size.
     private static var composerPastMinimum: Double {
       #if os(Windows)
-        44
+        36
       #else
         34
       #endif

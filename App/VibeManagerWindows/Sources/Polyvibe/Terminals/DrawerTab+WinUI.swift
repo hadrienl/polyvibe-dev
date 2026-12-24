@@ -105,6 +105,23 @@
       if control.isChecked != isActive { control.isChecked = isActive }
       NativeAccessibility.setLabel(TerminalWords.spoken(tab), of: control)
     }
+
+    /// The title's own size with the button's padding and border around it: WinUI measured a tab
+    /// just opened or renamed about 10 points too narrow, and its last letters were cut.
+    func sizeThatFits(
+      _: ProposedViewSize, winUIElement control: DrawerTabControl, context _: Context
+    ) -> ViewSize {
+      let title = TextBlock()
+      title.text = control.content as? String ?? ""
+      title.fontSize = control.fontSize
+      title.fontWeight = control.fontWeight
+      try? title.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
+      let size = title.desiredSize
+      // WinUI's own values, which a button does not give before it is drawn.
+      return ViewSize(
+        Double(size.width).rounded(.up) + 11 + 11 + 2,
+        Double(size.height).rounded(.up) + 5 + 6 + 2)
+    }
   }
 
   @MainActor
