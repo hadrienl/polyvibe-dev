@@ -219,6 +219,7 @@
           self?.quit(keeping: nil)
         }
         ParityProof.run(on: self)
+        QuestionsProof.run(on: self)
       }
     }
 
