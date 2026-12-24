@@ -165,7 +165,7 @@ sys.exit(not (r["step"] == "sized" and r["done"]))' "$POLYVIBE_TERMINALS_REPORT"
   done
   [[ "$matched" == 1 ]] || { cat "$output/app-$phase.log"; echo "No session opened ($phase)"; exit 1; }
   window=$(xdotool search --onlyvisible --name '^Polyvibe$' | tail -1)
-  for size in "1100 760" "1060 760" "1040 760" "1000 600" "1300 760"; do
+  for size in "1100 760" "1060 760" "1040 760" "1000 600" "1300 760" "1100 760"; do
     read -r asked_width asked_height <<<"$size"
     xdotool windowsize "$window" "$asked_width" "$asked_height"
     sleep 3
