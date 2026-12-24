@@ -20,7 +20,7 @@ SYSTEM = set(
     dwmapi dwrite dxgi gdi32 imm32 iphlpapi kernel32 mf mfplat mfreadwrite mmdevapi mswsock msimg32 ncrypt netapi32
     normaliz ntdll ole32 oleaut32 pathcch powrprof propsys psapi rpcrt4 runtimeobject secur32 setupapi
     shcore shell32 shlwapi synchronization ucrtbase uiautomationcore user32 userenv uxtheme version
-    winhttp winmm windowscodecs wldap32 ws2_32 wtsapi32
+    winhttp wininet winmm windowscodecs wldap32 ws2_32 wtsapi32
     """.split()
 )
 

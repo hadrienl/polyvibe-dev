@@ -67,6 +67,11 @@ OTHERS = {
         ("libxml2, in Foundation", "https://gitlab.gnome.org/GNOME/libxml2", LICENSES / "libxml2.txt"),
         ("zlib, in Foundation", "https://zlib.net", LICENSES / "zlib.txt"),
         ("Brotli, in Foundation", "https://github.com/google/brotli", LICENSES / "brotli.txt"),
+        ("WinSparkle 0.9.4", "https://winsparkle.org", LICENSES / "winsparkle.txt"),
+        ("wxWidgets, in WinSparkle", "https://www.wxwidgets.org", LICENSES / "wxwidgets.txt"),
+        ("Expat, in WinSparkle", "https://libexpat.github.io", LICENSES / "expat.txt"),
+        ("OpenSSL, in WinSparkle", "https://www.openssl.org", LICENSES / "openssl.txt"),
+        ("ed25519, in WinSparkle", "https://github.com/orlp/ed25519", LICENSES / "ed25519.txt"),
         (
             "Microsoft Visual C++ runtime, Windows App Runtime installer and bootstrapper, and in the"
             " installer the Microsoft Edge WebView2 bootstrapper",

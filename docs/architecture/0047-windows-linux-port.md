@@ -1273,9 +1273,8 @@ and the way the host is started. The Mac's code paths are unchanged.
 - **Not verified on a real machine:** closing and reopening a real window, a GNOME session (whether
   the scope systemd gives an application started from the desktop stops what it left when its
   window closes: a scope ends once its processes have, and is not stopped by its first one
-  exiting, but this was not tried), a real AppImage, a Windows logout, an update installed by
-  WinSparkle or Inno Setup (an installer that replaces `Polyvibe.exe` may ask to close the running
-  host, which holds the file open: to be settled with the updates' ticket).
+  exiting, but this was not tried), a real AppImage, a Windows logout. An update that replaces the
+  program under its running host is proven in the CI, see "Updates (#515)".
 
 ## Terminal view (#503)
 
@@ -1873,8 +1872,8 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   application action (`app.<id>`). SwiftCrossUI's own menus are not used: they take no shortcut,
   and GTK's is a menu bar. An item whose effect a part not yet ported would draw — a dialog, the
   conversation, the web view — is not shown, rather than changing the model invisibly; each ticket
-  that ports a part declares it (`DesktopSurfaces`), and its items appear. Not carried over: About,
-  Settings and the updates (their windows come later), Close Window (Alt+F4 and the title bar's
+  that ports a part declares it (`DesktopSurfaces`), and its items appear. Settings came with #499, the
+  updates with #515. Not carried over: About, Close Window (Alt+F4 and the title bar's
   button), Quit (with the closing rules), and Archive Reports.
 - **The shortcuts, against the ticket's ⌘→Ctrl, ⌥→Alt:** on the Mac ⌘ never reaches a terminal, and
   that is what the mapping keeps. Ctrl with a letter is the terminal's and the agent's (Ctrl+W
@@ -2172,8 +2171,8 @@ absent. Notifications shows the floating panel and the palette (#497), the syste
 notifications, the alert sound and the number on the icon (#508), and leads to the sounds' page; the avatars have theirs (#510, below); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 The web view's page (#506) has where links open and the clearing of browsing data, and since #507
 what agents are given and the sites always allowed. Other pages disappear when their model is absent: additional accounts and
-endpoints (#493), companion (#512), ticket page reading and
-updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
+endpoints (#493), companion (#512) and ticket page reading.
+Updates has its page since #515. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Font selection,
 symbol additions/reordering and template import/export still need their editors.
 Project worktree overrides can be added by repository path, edited and removed. These omissions are explicit;
@@ -2713,7 +2712,7 @@ pictures are read and drawn by each system.
 What a person downloads: `Polyvibe-windows-x64-setup.exe` and `Polyvibe-windows-x64.zip`,
 `Polyvibe-linux-x86_64.AppImage` and `Polyvibe-linux-x86_64.tar.gz`. `Scripts/windows` and
 `Scripts/linux` make them; `interface-proof.yml` runs the same scripts, and keeps the results as
-artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515).
+artifacts. Nothing is signed (#514) or published (#516) yet; the updates are below (#515).
 
 - **Windows, the installer:** Inno Setup 6.7.4, for the current user
   (`%LOCALAPPDATA%\Programs\Polyvibe`), without administrator rights nor a question about the folder:
@@ -2786,6 +2785,60 @@ artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515
 - **To verify on a real machine (#518):** the installer's windows, SmartScreen, a Windows 10 1809
   without WebView2 nor the Windows App Runtime, the icon in the taskbar, GNOME's and KDE's menus, and
   FUSE on Fedora.
+
+## Updates (#515)
+
+The Mac's port `SoftwareUpdating` (ADR 0033) has two more adapters, in `VibeDesktopComposition/Updates`:
+`WinSparkleSoftwareUpdater` and `AppImageSoftwareUpdater`. What comes before Polyvibe quits is the
+Mac's own rule, `DecideUpdateRelaunch`, through `UpdateRelauncher`: agents left running go on in their
+host and the next version takes them back; a version that speaks another protocol of the host says so,
+and stops them only if the user agrees. That question also comes at an ordinary quit, when a version
+put off is about to be installed.
+
+- **A key of its own** signs the updates of Windows and Linux, an Ed25519 pair in Sparkle's format:
+  the Mac's can then be renewed alone, and neither release job holds the other's. The packages carry
+  the public half, given to the packaging scripts as `POLYVIBE_UPDATE_PUBLIC_KEY`. Without it a
+  package looks for nothing, and Settings says why. `docs/operations.md` says how to make the pair.
+- **The feeds** are computed with the Mac's, from the published releases, by the same workflow:
+  `appcast-windows.xml`, `appcast-windows-unstable.xml` (WinSparkle knows no channel, so the release
+  candidates have a feed of their own) and `appcast-linux.json` (the Linux packages have no XML
+  parser, see "Packages (#513)"). `Scripts/sign-desktop-update.py` writes the item of each release,
+  `Polyvibe-<version>-<platform>.update.json`. A wrong item leaves its version out, never the Mac's
+  feed.
+- **Windows:** WinSparkle 0.9.4 (MIT), the publisher's DLL, pinned, opened from the program's folder.
+  It looks, shows, downloads and checks the signature in its own windows. Polyvibe then starts the
+  installer itself, as the last thing it does: silent, it waits for the window's mutex to go, replaces
+  the files as any installation over a version, and opens Polyvibe again, the version before if it
+  failed. Polyvibe also says when to look: WinSparkle's own timer ends at the first check without a
+  network, and does not read a setting changed. The installer says its version, its build and the host's protocol in its version resource,
+  which the signature covers: an older one, offered under a higher number, is refused.
+  It may wait for days in the temporary folder after Later: its SHA-256, read as WinSparkle has just
+  checked it, is compared before Polyvibe quits for it and again just before it runs.
+- **No `minimumSystemVersion` in the Windows feed:** `Polyvibe.exe` has no manifest naming Windows 10,
+  so Windows tells WinSparkle it runs on Windows 8 and every version would be dropped as too recent.
+  The installer checks the minimum itself (`MinVersion`).
+- **Limits of WinSparkle:** it downloads nothing unasked, so Settings has no such choice on Windows; its
+  windows are in English for Hindi, which it does not have.
+- **The portable archive** updates by the installer: Polyvibe is then installed for the user, and the
+  folder it ran from is left as it is. The host only knows the program it was started from, so the
+  agents cannot be left running: Polyvibe says so first, as for another protocol.
+- **Linux, the AppImage:** the feed's signature covers a version, its build, its host's protocol, its
+  length and its SHA-256, checked with swift-crypto before a word is said of it. The image is
+  downloaded beside the one running, read again from the disk, then renamed over it: whoever opens it
+  finds one or the other, whole. That is the last thing Polyvibe does before it ends, since a quit can
+  be cancelled. The running copy and the host keep the image they opened. `$APPIMAGE` is only
+  believed when the program runs from that image: a terminal inside another application's AppImage
+  has the other's.
+- **The notes of a version and its channel** are not signed on Linux. The notes are shown as text; a
+  version with a suffix (`1.2.0-rc.1`) is a candidate whatever the feed says.
+- **A copy that cannot be replaced** (the `tar.gz`, an AppImage in a folder its user cannot write in)
+  is told of the version, with its page on GitHub, made from the signed version and not read from the
+  feed.
+- **Proof in the CI:** `update-windows.ps1` and `update-linux.sh`, with a key made for the test and a
+  feed on the runner: a changed archive refused, then N to N+1 from the application, an agent running
+  in the host, which the new version takes back. The Windows script presses WinSparkle's own buttons.
+- **To verify on a real machine (#518):** SmartScreen and an antivirus on the downloaded installer,
+  WinSparkle's windows in dark mode and at 150 %, an AppImage updated under GNOME and KDE on Wayland.
 
 ## Notifications and alert sounds (#508)
 

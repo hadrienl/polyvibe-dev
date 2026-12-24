@@ -41,8 +41,17 @@ if (-not (Test-Path $webView2)) {
 # The version is the package's: one place says it.
 $information = (Get-Item (Join-Path $Package 'Polyvibe.exe')).VersionInfo
 if (-not $information.ProductVersion) { throw 'Polyvibe.exe has no version: package.ps1 writes it.' }
+# What the version before reads in the installer it downloaded (#515): the whole build, which
+# Windows' four numbers cannot hold, and the protocol of the terminal host.
+$properties = Get-Content -Raw (Join-Path $Package 'Info.plist')
+if ($properties -notmatch '<key>CFBundleVersion</key>\s*<string>([\d.]+)</string>') { throw 'Info.plist has no build: package.ps1 writes it.' }
+$build = $Matches[1]
+$wire = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Sources\VibeTerminal\TerminalHostWire.swift'
+if ((Get-Content -Raw $wire) -notmatch '(?m)^ *static let protocolVersion = (\d+)\r?$') { throw "The terminal host's protocol version was not found" }
+$hostProtocol = $Matches[1]
 & $compiler /Qp "/DSource=$Package" "/DWebView2Setup=$webView2" "/DVersion=$($information.ProductVersion)" `
-  "/DFileVersion=$($information.FileVersion)" "/DCompression=$Compression" "/O$Output" `
+  "/DFileVersion=$($information.FileVersion)" "/DBuild=$build" "/DHostProtocol=$hostProtocol" `
+  "/DCompression=$Compression" "/O$Output" `
   (Join-Path $PSScriptRoot 'installer.iss')
 if ($LASTEXITCODE -ne 0) { throw 'The installer did not compile.' }
 

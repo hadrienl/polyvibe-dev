@@ -42,12 +42,13 @@
     /// waits until it listens.
     static func start(
       _ fixture: URL, at location: TerminalHostLocation, verifyingExecutable: Bool,
-      environment: [String: String] = [:]
+      environment: [String: String] = [:], idleGraceSeconds: Int = 10
     ) async throws {
       try location.prepare()
       // Left to idle for a while: a test reaches it several times, from clients it refuses too.
       var arguments = [
-        TerminalHost.argument, nativePath(location.directory), "--idle-grace-seconds", "10",
+        TerminalHost.argument, nativePath(location.directory), "--idle-grace-seconds",
+        String(idleGraceSeconds),
       ]
       if verifyingExecutable { arguments.append("--verify-executable") }
       let variables =
@@ -372,14 +373,28 @@
         try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
         let location = PortedHost.temporaryLocation()
         defer { try? FileManager.default.removeItem(at: location.directory) }
-        try await PortedHost.start(program, at: location, verifyingExecutable: true)
+        let clock = ContinuousClock()
+        let began = clock.now
+        // It holds no agent, unlike the one an update leaves, and would leave before a slow machine
+        // has started the new file.
+        try await PortedHost.start(
+          program, at: location, verifyingExecutable: true, idleGraceSeconds: 90)
+        let listening = clock.now
 
         // As the installer does: the file that runs renamed, the new one under its name.
         try FileManager.default.moveItem(
           at: program, to: folder.appendingPathComponent("Host.exe.1.replaced"))
         try TerminalTestSupport.copyExecutable(from: try hostFixtureURL(), to: program)
+        let replaced = clock.now
+        let answer = try PortedHost.probe(program, at: location, verifyingExecutable: true)
+        // What it takes to tell a refusal from a host that had left, idle (#846).
         #expect(
-          try PortedHost.probe(program, at: location, verifyingExecutable: true) == "connected 0")
+          answer == "connected 0",
+          """
+          The probe answered "\(answer)"; the host started in \(listening - began), was replaced in \
+          \(replaced - listening), the probe took \(clock.now - replaced), and the host is \
+          \(location.isListening ? "still there" : "gone").
+          """)
         await PortedHost.application(location, launcher: nil).relinquish(keepRunning: false)
       }
 
@@ -457,6 +472,18 @@
         let environment = Data("PATH=/bin\u{0}APPDIR=/tmp/.mount_A\u{0}HOME=/root\u{0}".utf8)
         #expect(ExecutableIdentity.variable("APPDIR", in: environment) == "/tmp/.mount_A")
         #expect(ExecutableIdentity.variable("APPIMAGE", in: environment) == nil)
+      }
+
+      @Test("The AppImage of another application, inherited from its terminal, is not ours")
+      func inheritedAppImage() {
+        let environment = ["APPIMAGE": "/apps/Editor.AppImage", "APPDIR": "/tmp/.mount_Editor"]
+        let ours = AppImage.make(
+          environment: environment, executable: "/tmp/.mount_Editor/usr/bin/Polyvibe")
+        #expect(ours?.image == "/apps/Editor.AppImage")
+        for elsewhere in ["/home/me/polyvibe/Polyvibe", "/tmp/.mount_Editor2/usr/bin/Polyvibe"] {
+          #expect(AppImage.make(environment: environment, executable: elsewhere) == nil)
+        }
+        #expect(AppImage.make(environment: [:], executable: "/usr/bin/Polyvibe") == nil)
       }
 
       @Test("A process is known by when it started, which its number alone does not tell")

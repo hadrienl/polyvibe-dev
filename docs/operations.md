@@ -130,6 +130,11 @@ missing from it was not published, or the Appcast workflow failed — run it aga
 tab. An update that cannot be installed can always be downloaded as a disk image from GitHub
 Releases and dragged over the application.
 
+On Windows and Linux the same menu is under Help. A package made without the public key says that it
+does not update itself; on Linux only the AppImage replaces itself, where its user can write. The
+feeds are `appcast-windows.xml`, `appcast-windows-unstable.xml` and `appcast-linux.json`, at the same
+address, and an update Windows could not install leaves its log in `%TEMP%` (`Setup Log….txt`).
+
 ### Something else
 
 Help → Export Diagnostics…, then open an issue with the file. `defaults write
@@ -158,6 +163,22 @@ environment. If it is lost or leaked:
 Never change the key on the day the Developer ID certificate is renewed: Sparkle lets one of the
 two change at a time, not both. The designated requirement names the team, not the certificate,
 so renewing the certificate alone changes nothing.
+
+### The key of Windows and Linux
+
+Another pair signs the updates of Windows and Linux (ADR 0047, "Updates (#515)").
+
+1. `Scripts/sign-desktop-update.py keys <folder>` makes it, in a folder outside the repository. Keep
+   the private half offline, and put it in the secret `DESKTOP_UPDATE_ED_PRIVATE_KEY` of the
+   `release` environment.
+2. The public half goes to the packaging scripts, as `POLYVIBE_UPDATE_PUBLIC_KEY`: a variable, it is
+   no secret.
+3. For each release, `Scripts/sign-desktop-update.py sign <platform> <archive> <version> <build>
+   <folder>` writes the item to publish beside the archive. It refuses a pair that does not match.
+
+Nothing else vouches for these packages while they have no code signature (#514): a copy in the field
+accepts no update signed with another key. If the private half is lost, its users must download the
+next version themselves; if it leaks, say so in the release's page as well.
 
 ## Uninstalling completely
 

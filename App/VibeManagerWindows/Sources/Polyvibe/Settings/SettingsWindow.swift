@@ -20,6 +20,7 @@
         switch page {
         case .archiveRules: archiveRules.sections
         case .alertSounds: alertSounds.sections
+        case .updates: model.updates.map(UpdatesForm.sections(of:)) ?? []
         default: SettingsForm.sections(of: page, model: model)
         }
       // Those of the sidebar, and the one reached from one of them.
