@@ -303,6 +303,10 @@ section[id], .release { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 
 .doc th, .doc td { text-align: start; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .doc th { font-weight: 600; color: var(--ink-soft); font-size: .84rem; }
 .doc td:first-child { white-space: nowrap; }
+/* Four columns of sentences: all of them wrap, and share the width. */
+.doc table.compare { display: table; table-layout: fixed; font-size: .88rem; overflow-wrap: break-word; }
+.doc table.compare td:first-child { white-space: normal; font-weight: 600; }
+.doc table.compare th, .doc table.compare td { padding-inline: 8px; }
 .doc dl { display: grid; gap: 4px 0; }
 .doc dt { font-weight: 650; margin-top: 10px; }
 .doc dd { margin: 0; color: var(--ink-soft); }
@@ -333,3 +337,20 @@ section[id], .release { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 
   .doc-cards { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) { .docs-side { grid-template-columns: 1fr; } .docs-pager { grid-template-columns: 1fr; } .pager-next { grid-column: 1; } }
+
+/* Windows et Linux : le script de l'en-tête pose os-windows ou os-linux, la construction has-win et
+   has-linux quand une release publiée a les fichiers. Sans eux, la page garde les boutons du Mac. */
+html:not(.os-windows) .dl-win, html:not(.os-linux) .dl-linux,
+html:not(.os-windows) .when-win, html:not(.os-linux) .when-linux,
+html.os-windows.has-win .dl-mac, html.os-linux.has-linux .dl-mac { display: none !important; }
+.soon { font-weight: 600; }
+.hero .soon { margin: 22px auto 0; max-width: 40rem; }
+.platform-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.platform-grid .btn { justify-self: start; }
+.platforms .head a { color: var(--violet); text-underline-offset: 2px; }
+.platform-grid a:not(.btn) { color: var(--violet); }
+.platform-shots { display: grid; grid-template-columns: minmax(0, 1008fr) minmax(0, 1300fr); gap: 20px; margin-top: 40px; align-items: start; }
+.platform-shots figure { margin: 0; }
+.platform-shots img { height: auto; }
+.platform-shots figcaption { margin-top: 10px; font-size: .88rem; color: var(--ink-soft); }
+@media (max-width: 860px) { .platform-grid, .platform-shots { grid-template-columns: minmax(0, 1fr); } }

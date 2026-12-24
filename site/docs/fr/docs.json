@@ -7,7 +7,7 @@
   "next": "Suivant",
   "pagerLabel": "Pages de la documentation",
   "groups": [
-    { "title": "Premiers pas", "pages": ["index", "install"] },
+    { "title": "Premiers pas", "pages": ["index", "install", "windows-linux"] },
     { "title": "Au quotidien", "pages": ["sessions", "organize", "archive", "conversation", "voice", "requests", "terminals"] },
     { "title": "Aller plus loin", "pages": ["templates", "agents", "coordination", "companion", "personalize", "settings", "shortcuts", "troubleshooting", "code-signing"] }
   ]

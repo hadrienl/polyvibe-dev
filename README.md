@@ -1,7 +1,8 @@
 # Polyvibe
 
-Polyvibe is a native macOS application for running several coding-agent sessions while keeping
-their terminals, repositories and tasks organized in one place.
+Polyvibe is a native application for running several coding-agent sessions while keeping their
+terminals, repositories and tasks organized in one place. It runs on macOS; a port to Windows and
+Linux is in progress (see [Windows and Linux](#windows-and-linux)).
 
 The application launches a SwiftUI state backed by an atomic, versioned local session store.
 Claude, Codex, terminal and live Git integrations are tracked as separate V1 issues.
@@ -21,6 +22,8 @@ Every release tag uploads a build of the same version to TestFlight
 (`Scripts/testflight.sh`, run by `.github/workflows/release.yml`).
 
 ## Requirements
+
+For the Mac application; see [Windows and Linux](#windows-and-linux) for the others.
 
 - macOS 14 or later
 - Xcode 16.4 or later with the macOS SDK
@@ -84,6 +87,58 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
+
+## Windows and Linux
+
+The port shares everything below the views with the Mac; its interface is written with SwiftCrossUI,
+on WinUI 3 and GTK 4 ([`docs/architecture/0047-windows-linux-port.md`](docs/architecture/0047-windows-linux-port.md)).
+It is built and tried by continuous integration only: nobody has tried it on a real Windows or Linux
+machine yet. What differs from the Mac is listed on the
+[site](https://polyvibe.dev/en/docs/windows-linux.html#differences)
+([source](site/docs/en/windows-linux.html)).
+
+To run it: Windows 10 (1809) or later, x64; or Ubuntu 24.04 or an equivalent distribution, x86_64,
+with GTK 4.14, and WebKitGTK 6.0 for the web view.
+
+To build it, both need Git and **Swift 6.4.2**. The Mac's `Scripts/ci.sh` does not run there.
+
+### Windows
+
+Also needed: Visual Studio with its C++ tools, Python 3 and PowerShell 7. From the repository:
+
+```powershell
+Scripts/windows/local-build.ps1
+```
+
+It resolves the packages, builds in release and writes the package in
+`Downloads\Polyvibe-local-<commit>`, then prints the two lines that open it on a data folder of its
+own. `Scripts/windows/installer.ps1` makes the installer and the portable archive from such a
+folder.
+
+### Linux
+
+Also needed, on Ubuntu 24.04:
+
+```sh
+sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev pkg-config \
+  python3 librsvg2-bin desktop-file-utils
+Scripts/linux/local-build.sh
+```
+
+It writes the package in `~/Downloads/Polyvibe-local-<commit>` and prints the line that opens it on a
+data folder of its own. `Scripts/linux/appimage.sh` makes the AppImage from such a folder.
+
+### Tests
+
+From `Packages/VibeManagerKit`, on either system:
+
+```sh
+swift test --force-resolved-versions --build-system native
+```
+
+On Windows, add `-Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`. The CI runs them module by module,
+and compiles the string catalogs first with `Scripts/compile-xcstrings.py`; see
+[`windows.yml`](.github/workflows/windows.yml) and [`linux.yml`](.github/workflows/linux.yml).
 
 ## Architecture
 

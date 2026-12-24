@@ -147,6 +147,8 @@ with KDE too. What the CI cannot see is listed in
 - [ ] **Linux**, from the draft's files: `sha256sum --check` passes on both. The AppImage opens, is in
       the applications menu, and runs a session with a real agent. `install.sh` of the `tar.gz`
       installs, and its `--uninstall` removes.
+- [ ] Once these trials are done, `site/docs/{en,fr}/windows-linux.html` and the README no longer say
+      that nothing was tried on a real machine, and the site's screenshots are those of real ones.
 - [ ] Settings → Updates says what is true of this version: it looks for the next ones, or it has no key.
 - [ ] **Update from the version before**, when that one has a key: offered, installed, and an agent left
       running taken back.

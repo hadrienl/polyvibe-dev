@@ -1,0 +1,68 @@
+<h1>Windows et Linux</h1>
+<p class="lede">Installer Polyvibe sous Windows et Linux, et ce qui change par rapport à la version Mac.</p>
+
+<div class="callout warn"><p><strong>Pas encore essayées sur une vraie machine.</strong> Ce que cette page dit de Windows et de Linux vient du code et des essais automatiques de l'intégration continue, sur des machines virtuelles avec des agents simulés. Regardez les <a href="https://github.com/hadrienl/polyvibe-dev/releases">versions publiées</a> : une version n'existe pour votre système que si elle en contient les fichiers.</p></div>
+
+<figure class="doc-shot"><img src="../../assets/shots/windows.jpg" alt="La fenêtre de Polyvibe sous Windows : la liste des sessions, une conversation et le champ de saisie." width="1008" height="712" decoding="async"><figcaption>Windows : capture de l'intégration continue (Windows Server 2025), avec un agent simulé.</figcaption></figure>
+<figure class="doc-shot"><img src="../../assets/shots/linux.jpg" alt="La fenêtre de Polyvibe sous Linux : la liste des sessions, le champ de saisie et deux terminaux." width="1300" height="760" loading="lazy" decoding="async"><figcaption>Linux (GTK 4) : capture de l'intégration continue, sur un écran virtuel.</figcaption></figure>
+
+<h2 id="windows">Installer sous Windows</h2>
+<p>Windows 10 version 1809 ou plus récent, 64 bits (x64).</p>
+<ul>
+  <li><strong>Installeur</strong>, <code>Polyvibe-windows-x64-setup.exe</code> : installe pour votre compte, sans droits d'administrateur. Il ajoute le Windows App Runtime et Microsoft Edge WebView2 s'ils manquent.</li>
+  <li><strong>Archive portable</strong>, <code>Polyvibe-windows-x64.zip</code> : décompressez-la et ouvrez <code>Polyvibe.exe</code>.</li>
+</ul>
+<p>Les fichiers ne sont pas encore signés : Windows peut afficher l'avertissement SmartScreen. <a href="code-signing.html#checksum">Vérifiez d'abord le téléchargement</a>, puis voyez <a href="code-signing.html#smartscreen">que répondre</a>.</p>
+
+<h2 id="linux">Installer sous Linux</h2>
+<p>Ubuntu 24.04 ou une distribution équivalente, x86_64, avec GTK 4.14 ou plus récent, libsecret et libcurl. La vue web demande WebKitGTK 6.0 ; sans lui, le reste de Polyvibe fonctionne.</p>
+<ul>
+  <li><strong>AppImage</strong>, <code>Polyvibe-linux-x86_64.AppImage</code> : rendez-la exécutable et ouvrez-la ; elle s'ajoute au menu des applications. <code>--uninstall</code> retire cette entrée. Il faut FUSE.</li>
+  <li><strong>Archive</strong>, <code>Polyvibe-linux-x86_64.tar.gz</code> : lancez <code>./Polyvibe</code> dans le dossier extrait, ou <code>./install.sh</code> pour l'installer dans votre compte.</li>
+</ul>
+<pre><code>chmod +x Polyvibe-linux-x86_64.AppImage
+./Polyvibe-linux-x86_64.AppImage</code></pre>
+
+<h2 id="data">Vos données</h2>
+<p>Elles restent quand vous changez de version ou retirez Polyvibe : <code>%LOCALAPPDATA%\com.hadrienl.VibeManager</code> sous Windows, <code>~/.local/share/com.hadrienl.VibeManager</code> sous Linux. Les secrets vont dans le Gestionnaire d'identification de Windows, ou dans le service de secrets (Secret Service) du bureau.</p>
+
+<h2 id="differences">Les différences entre les versions</h2>
+<p>Ce qui n'est pas listé ici est censé fonctionner pareil. Les autres pages de cette documentation décrivent la version Mac.</p>
+<table class="compare">
+  <thead><tr><th>Fonction</th><th>Mac</th><th>Windows</th><th>Linux</th></tr></thead>
+  <tbody>
+    <tr><td>Signature</td><td>Signée et notarisée</td><td>Pas encore signée : avertissement SmartScreen</td><td>Non signée : sommes SHA-256</td></tr>
+    <tr><td>Compagnon iPhone</td><td>Oui (Apple Silicon)</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Simulateurs et téléphones dans la vue web</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Plusieurs comptes par agent, endpoints personnalisés</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Balayer une session pour changer son statut</td><td>Oui</td><td>Non : menu de la ligne</td><td>Non : menu de la ligne</td></tr>
+    <tr><td>Détourage d'un avatar au fond non uni</td><td>Oui</td><td>Non : l'image est gardée entière</td><td>Non : l'image est gardée entière</td></tr>
+    <tr><td>Symbole du badge d'une session</td><td>Oui</td><td>Non : couleur et initiale</td><td>Non : couleur et initiale</td></tr>
+    <tr><td>Dans la conversation : répondre à un paragraphe, signets, vue d'ensemble, bouton Exécuter, images, dates</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Rapports de l'archivage automatique</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Import des conversations des agents, reprise après un quota, visite au premier lancement</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Exporter les diagnostics</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Panneau flottant</td><td>Reste au premier plan ; raccourci global</td><td>Reste au premier plan ; pas de raccourci global</td><td>X11 : reste au premier plan. Wayland : <a href="#wayland">à régler vous-même</a>. Pas de raccourci global</td></tr>
+    <tr><td>Demandes en attente sur l'icône</td><td>Dock</td><td>Barre des tâches</td><td>Dock d'Ubuntu et KDE ; pas GNOME seul</td></tr>
+    <tr><td>Icône dans la zone de notification</td><td>—</td><td>Aucune</td><td>Aucune, sous GNOME comme ailleurs</td></tr>
+    <tr><td>Dictée, sur votre ordinateur</td><td>Oui</td><td>Oui</td><td>Oui</td></tr>
+    <tr><td>Discussion à voix haute</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+    <tr><td>Lecture à voix haute</td><td>Oui</td><td>Voix de Windows</td><td><a href="#piper">Piper, téléchargé à la demande</a></td></tr>
+    <tr><td>Arabe</td><td>De droite à gauche</td><td>Traduit, fenêtre non inversée</td><td>Traduit, fenêtre non inversée</td></tr>
+    <tr><td>Raccourcis clavier</td><td><kbd>⌘</kbd></td><td colspan="2"><a href="shortcuts.html#windows-linux">Ctrl+Maj et Alt+Maj</a></td></tr>
+  </tbody>
+</table>
+<p>Antigravity est proposé sous Windows et Linux, mais seuls Claude Code et Codex y sont testés.</p>
+
+<h2 id="wayland">Le panneau flottant sous Wayland</h2>
+<p>Wayland ne permet pas à une application de placer sa fenêtre au-dessus des autres. Le panneau est une fenêtre ordinaire ; gardez-le au premier plan avec votre bureau :</p>
+<ul>
+  <li><strong>GNOME :</strong> <kbd>Alt+Espace</kbd> sur le panneau, puis <strong>Toujours au premier plan</strong>.</li>
+  <li><strong>KDE Plasma :</strong> <kbd>Alt+F3</kbd> sur le panneau, puis <strong>Plus d'actions › Garder au-dessus des autres</strong>.</li>
+</ul>
+
+<h2 id="piper">La voix de lecture sous Linux</h2>
+<p>La lecture à voix haute passe par <a href="https://github.com/OHF-Voice/piper1-gpl">Piper</a>, un programme séparé sous licence GPL-3.0, qui ne fait pas partie de Polyvibe. Vous le téléchargez depuis <strong>Réglages › Voix</strong> : 142 Mo avec une première voix, 63 Mo par autre langue. Il lui faut le Python 3.12, 3.13 ou 3.14 du système, et il parle français, anglais, allemand, espagnol, italien, portugais et russe.</p>
+
+<h2 id="bugs">Signaler un bug</h2>
+<p>L'export de diagnostic n'existe pas encore sur ces systèmes. Dans le <a href="https://github.com/hadrienl/polyvibe-dev/issues/new?template=bug_report.yml">rapport de bug</a>, donnez la version de Polyvibe et celle de votre système ; sous Linux, aussi la distribution, le bureau, et si la session est Wayland ou X11 (<code>echo $XDG_SESSION_TYPE</code>).</p>
