@@ -42,8 +42,12 @@ function Get-WebView2 {
 # The least a package has to be for installer.ps1.
 $package = Join-Path $work 'package'
 New-Item -ItemType Directory -Force $package | Out-Null
-Copy-Item "$env:ProgramFiles\Git\cmd\git.exe" (Join-Path $package 'Polyvibe.exe')
-Set-PolyvibeVersion -Package $package -Version '1.0.0' -Build 1
+function Set-Version([string] $Version) {
+  # From the original each time: rcedit refuses to write twice in this one.
+  Copy-Item -Force "$env:ProgramFiles\Git\cmd\git.exe" (Join-Path $package 'Polyvibe.exe')
+  Set-PolyvibeVersion -Package $package -Version $Version -Build 1
+}
+Set-Version '1.0.0'
 
 function New-Installer([string] $Name, [string[]] $Define) {
   $folder = Join-Path $work $Name
@@ -115,7 +119,7 @@ while (-not $refused -and (Get-Date) -lt $deadline) {
   Start-Sleep -Seconds 2
   $refused = [bool] (Select-String -Path "$Output\window.log" -SimpleMatch 'PrepareToInstall failed' -Quiet -ErrorAction SilentlyContinue)
   $started = [bool] (Select-String -Path "$Output\window.log" -SimpleMatch 'Downloading ' -Quiet -ErrorAction SilentlyContinue)
-  if (-not $refused -and -not $started -and $shell.AppActivate('Polyvibe')) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+  if (-not $refused -and -not $started -and $shell.AppActivate('Installation - Polyvibe')) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
 }
 Start-Sleep -Seconds 1
 $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -162,7 +166,7 @@ if (Get-WebView2) { throw 'WebView2 is still there: nothing would be proved.' }
 $unsigned = 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe'
 foreach ($case in @('update-no-file', '1.1.0', $nowhere, 'Not downloaded: '), @('update-no-signature', '1.2.0', $unsigned, 'Not verified, deleted: ')) {
   $name, $version, $address, $reason = $case
-  Set-PolyvibeVersion -Package $package -Version $version -Build 1
+  Set-Version $version
   $code = Install (New-Installer $name "WebView2Url=$address") $name
   $log = Get-Content -Raw "$Output\$name.log"
   Assert "$name`: the update is installed without WebView2 ($code)" {
