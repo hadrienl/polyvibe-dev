@@ -91,6 +91,10 @@ import json, sys
 report, step = json.load(open(sys.argv[1])), sys.argv[2]
 assert report['step'] == step, f"at {report['step']}, not yet {step}"
 assert report['done'], report
+# On one line, and wholly in the window (#857).
+assert 0 < report['barHeight'] < 60 and abs(report['barUnder']) < 1, report
+if step == 'fits':
+    sys.exit()
 agent = step in ('agent', 'terminal', 'block', 'blockClosed')
 assert report['agentTerminal'] == (step == 'terminal'), report
 assert (report['block'] == '/model') == (step == 'block'), report
@@ -138,10 +142,10 @@ PY
   fi
 }
 
-run first agent terminal block blockClosed opened typed second renamed running asked kept resized switched hidden shown \
+run first fits agent terminal block blockClosed opened typed second renamed running asked kept resized switched hidden shown \
   web session \
   third closed back moved movedBack renaming named front dropped narrow wide
-run restored restored
+run restored fits restored
 echo "OK: the drawer came back after a restart"
 
 # Launches the window on its session, at the size given from outside. Sets `app` and `window`.
@@ -192,7 +196,7 @@ close_sized() {
 # a row under it: GTK does not ask twice for the size it needs.
 for phase in sized sizedWithoutDrawer; do
   open_sized "$phase"
-  for size in "1100 760" "1060 760" "1040 760" "1000 600" "1300 760" "1100 760"; do
+  for size in "1100 760" "1060 760" "1000 600" "900 600" "800 600" "700 600" "1300 760" "1100 760"; do
     read -r asked_width asked_height <<<"$size"
     xdotool windowsize "$window" "$asked_width" "$asked_height"
     sleep 3
@@ -204,12 +208,15 @@ for phase in sized sizedWithoutDrawer; do
       "$used % of a processor"
     [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
       || { echo "The window did not keep its width"; exit 1; }
-    # Its content needs more than these: a lower least size would let it be cut unseen.
-    [[ "$asked_width" -gt 1060 || "$least" -gt "$asked_width" ]] \
-      || { echo "The least size is not the content's"; exit 1; }
     [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
       || { echo "The window did not keep its height"; exit 1; }
     [[ "$used" -lt 30 ]] || { echo "The processor does not settle"; exit 1; }
+    # On one line, and wholly in the window (#857).
+    /usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+print("  bar", r["barHeight"], "high,", r["barUnder"], "above the bottom")
+sys.exit(not (r["step"] == "held" and 0 < r["barHeight"] < 60 and abs(r["barUnder"]) < 1))' \
+      "$POLYVIBE_TERMINALS_REPORT" || { echo "The bar folds, or leaves the window"; exit 1; }
   done
   close_sized "$phase"
 done

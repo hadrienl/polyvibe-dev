@@ -25,6 +25,10 @@
       }
     #endif
 
+    private var settingsSize: (width: Int, height: Int) {
+      Shell.sizeOnScreen(width: 960, height: 760)
+    }
+
     var body: some Scene {
       WindowGroup("Polyvibe") {
         DesktopAppearanceRoot { ShellWindow(shell: Shell.shared) }
@@ -33,7 +37,7 @@
       Window(SettingsForm.windowTitle.string, id: "settings") {
         DesktopAppearanceRoot { SettingsWindow(shell: Shell.shared) }
       }
-      .defaultSize(width: 960, height: 760)
+      .defaultSize(width: settingsSize.width, height: settingsSize.height)
       .defaultLaunchBehavior(SettingsReport.requested ? .presented : .suppressed)
     }
   }

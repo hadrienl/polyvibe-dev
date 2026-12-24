@@ -140,6 +140,10 @@
       return [Double(origin.x) + place.x * scale, Double(origin.y) + place.y * scale]
     }
 
+    static func windowHeight(of element: WinUI.FrameworkElement) -> Double? {
+      element.xamlRoot.map { Double($0.size.height) }
+    }
+
     /// A point of the element, as fractions of its size, in the window's coordinates.
     static func point(
       of element: WinUI.FrameworkElement, x: Double, y: Double

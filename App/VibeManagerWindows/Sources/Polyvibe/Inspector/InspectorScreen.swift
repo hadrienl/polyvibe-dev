@@ -299,9 +299,11 @@
     }
   }
 
-  /// The bar under the session: its agent, its effort, its usage — the Mac's status bar.
+  /// The bar under the session: its agent, its effort, its usage — the Mac's status bar. On one
+  /// line whatever its width: its buttons give up words together (#857).
   struct InspectorBar: View {
     @State var bar: ModelMirror<InspectorStatusBar?>
+    @State var fitting = BarFitting()
     let screen: InspectorScreen
 
     init(screen: InspectorScreen) {
@@ -311,34 +313,43 @@
 
     var body: some View {
       if let shown = bar.value {
-        HStack(spacing: 8) {
-          menu(shown.agent, of: shown)
-          if let effort = shown.effort {
-            menu(effort, of: shown)
-          }
-          if let state = shown.state {
-            Text(state).font(.ui(.caption)).foregroundColor(.secondaryText)
-          }
-          Spacer()
-          if let usage = shown.usage {
-            Button(
-              usage.title, spoken: usage.spoken, native: { [screen] in screen.usageAnchor = $0 }
-            ) {
-              screen.toggleUsage()
+        let shape = shown.shape
+        let density = fitting.density(of: shape)
+        let titles = shown.titles(at: density)
+        FittedBar(fitting: fitting, shape: shape, density: density) {
+          HStack(spacing: 8) {
+            menu(shown.agent, title: titles.agent, of: shown)
+            if let effort = shown.effort, let title = titles.effort {
+              menu(effort, title: title, of: shown)
             }
-            .help(usage.help)
+            if let state = titles.state {
+              Text(state).font(.ui(.caption)).foregroundColor(.secondaryText).fixedSize()
+            }
+            Spacer()
+            if let usage = shown.usage, let title = titles.usage {
+              Button(
+                title, spoken: usage.spoken, native: { [screen] in screen.usageAnchor = $0 }
+              ) {
+                screen.toggleUsage()
+              }
+              .help(usage.help)
+              .fixedSize()
+            }
+            Button(titles.process) {
+              screen.inspector.run(shown.process.command, for: shown.sessionID)
+            }
+            .disabled(!shown.process.isEnabled)
+            .fixedSize()
           }
-          Button(shown.process.title) {
-            screen.inspector.run(shown.process.command, for: shown.sessionID)
-          }
-          .disabled(!shown.process.isEnabled)
+          .padding(8)
         }
-        .padding(8)
       }
     }
 
-    private func menu(_ menu: InspectorStatusBar.Menu, of bar: InspectorStatusBar) -> some View {
-      var native = Menu(menu.title) { Text("") }
+    private func menu(
+      _ menu: InspectorStatusBar.Menu, title: String, of bar: InspectorStatusBar
+    ) -> some View {
+      var native = Menu(title) { Text("") }
       let inspector = screen.inspector
       native.items = menu.items.map { item -> MenuItem in
         switch item.kind {

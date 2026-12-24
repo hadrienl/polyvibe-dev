@@ -110,6 +110,8 @@ public struct InspectorMenuItem: Equatable, Sendable {
 public struct InspectorStatusBar: Equatable, Sendable {
   public struct Menu: Equatable, Sendable {
     public var title: String
+    /// What a narrow bar shows: “Opus 5.5” for “Claude Code · Opus 5.5”, “High” for “Effort: High”.
+    public var shortTitle: String
     public var help: String
     public var items: [InspectorMenuItem]
     public var isEnabled: Bool
@@ -118,6 +120,10 @@ public struct InspectorStatusBar: Equatable, Sendable {
   public struct Usage: Equatable, Sendable {
     /// “◑ 55 % · $4.82”.
     public var title: String
+    /// “◑ 55 %”, for a narrow bar.
+    public var titleWithoutCost: String
+    /// “◑”, for a narrower one; as `titleWithoutCost` when the window is unknown.
+    public var gauge: String
     /// The whole value, on hover.
     public var help: String
     /// The whole value, for a screen reader.

@@ -1970,6 +1970,18 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   `terminals-linux.sh` makes the window narrow, its drawer shown and hidden, then tiles it under i3,
   `settings-linux.sh` makes the settings' narrow, and `shell-linux.sh` tiles the window on a narrow
   screen under sway. Not reported upstream.
+- **A bar on one line, whole in the window (#857).** The bar under the session folded its labels when
+  the column was narrow: “Close Session…” on two lines on Windows, letter by letter on Linux, over the
+  terminal. SwiftCrossUI has no `ViewThatFits`: `FittedBar` measures the bar with all the room it
+  wants each time it is laid out, and `StatusBarFit` (`VibePresentation`, tested) picks the widest of
+  four steps that fits — the Mac's `StatusBarDensity`, without its icons —, the whole value staying in
+  the tooltips. A step once measured is remembered, so that the bar does not go back and forth. A bar
+  that can still give up words does not hold the window wide. On Windows the bar also went past the
+  window's bottom from its opening to its first resize: the window was asked 760 points high whatever
+  the screen, Windows made it smaller, and SwiftCrossUI laid its content out as asked. The main window
+  and the settings' are now asked no larger than the work area, and the menu bar, which answers 32
+  points until it has been shown, is counted 40 from the start. `terminals-windows.ps1` and
+  `terminals-linux.sh` read the bar's height and its distance to the window's bottom at every step.
 
 ## Sidebar (#494)
 
