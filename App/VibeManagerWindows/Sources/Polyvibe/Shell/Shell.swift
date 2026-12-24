@@ -86,6 +86,8 @@
     private var window: NativeWindow?
     private var started = false
     private var isClosing = false
+    /// The updates (#515), once the window can ask.
+    private(set) var updates: UpdateRelauncher?
 
     private init() {
       ExternalOpening.opener = SystemActions.Opener()
@@ -158,7 +160,8 @@
           surfaces: CreationShell.surfaces.union([
             .sessionList, .notes, .sideTerminals, .agentTerminal, .webView, .sessionCommands,
           ]),
-          openURL: hooks.openURL, quit: { Shell.shared.quit() }))
+          openURL: hooks.openURL, quit: { Shell.shared.quit() },
+          openSettings: { Shell.shared.openSettings?() }))
       WebEngine.connect(menus: menus, model: model)
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
@@ -211,6 +214,7 @@
             model.selectedSession.map { [$0.name, String(describing: $0.taskStatus)] } ?? []
           }) { report.selected($0.first, status: $0.last) }
         }
+        startUpdates()
         creation.runProof(environment)
         if let avatars { AvatarsProof.run(on: avatars, model: environment.appModel) }
         TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
@@ -221,6 +225,18 @@
         ParityProof.run(on: self)
         QuestionsProof.run(on: self)
       }
+    }
+
+    private func startUpdates() {
+      #if os(Windows)
+        let winSparkle: (any WinSparkleEngine)? = WinSparkleLibrary()
+      #else
+        let winSparkle: (any WinSparkleEngine)? = nil
+      #endif
+      updates = environment.startUpdates(
+        questions: questions, winSparkle: winSparkle, openURL: SystemActions.hooks.openURL,
+        isBusy: { [weak self] in self?.isClosing ?? true }, quit: { [weak self] in self?.quit() })
+      UpdateProof.run(on: self)
     }
 
     /// The window, once SwiftCrossUI made it: its title bar, its place put back, and closing it
@@ -272,32 +288,38 @@
       isClosing = true
       Task {
         // Agents left at work first, as on the Mac: nothing is stopped before the answer.
-        guard let keepingAgentsRunning = await questions.leavesAgentsRunning(in: environment)
-        else {
-          isClosing = false
-          return
+        // Asked already when an update quits (#515): that answer stands for this quit.
+        let ready = updates?.quitBegins()
+        let answered: Bool?
+        if let decision = updates?.takeDecision() {
+          answered = decision && environment.hostedRunningCount > 0
+        } else {
+          answered = await questions.leavesAgentsRunning(in: environment, installing: ready)
         }
+        guard let keepingAgentsRunning = answered else { return stay() }
         sessionStages.keepChoices()
         // Notes that cannot be written are lost with the process: asked first, as on the Mac (#498).
         inspector.commitNotes()
         if let unsaved = await inspector.notes.flushBeforeQuitting() {
           switch await questions.ask(about: unsaved) {
           case .cancel:
-            isClosing = false
-            return
+            return stay()
           case .copy:
             inspector.notes.copy(unsaved)
             // Where nothing keeps the clipboard, quitting would lose them all the same: the window
             // stays, with the notes copied, until they are pasted.
-            guard await SystemActions.keepClipboard() else {
-              isClosing = false
-              return
-            }
+            guard await SystemActions.keepClipboard() else { return stay() }
           case .quit: break
           }
         }
         shutDown(keeping: frame, keepingAgentsRunning: keepingAgentsRunning)
       }
+    }
+
+    /// Quitting given up.
+    private func stay() {
+      isClosing = false
+      updates?.quitCancelled()
     }
 
     /// The File menu's Quit, Ctrl+Shift+Q: the window's close, with its place.
@@ -312,14 +334,21 @@
       Task {
         try? await Task.sleep(for: Self.shutdownDeadline)
         environment.diagnostics.record(.lifecycle, .error, "app.quitDeadlineReached")
-        environment.diagnostics.flush()
-        exit(0)
+        end()
       }
       Task { [report] in
         await environment.shutdown(keepingAgentsRunning: keepingAgentsRunning)
         report?.shutDown(keepingAgentsRunning: keepingAgentsRunning)
-        exit(0)
+        end()
       }
+    }
+
+    /// The process's end, whichever of the two gets here first: nothing suspends between them. What
+    /// is ready to install is, once everything is written and the host knows what to do.
+    private func end() -> Never {
+      updates?.applicationWillExit()
+      environment.diagnostics.flush()
+      exit(0)
     }
 
     /// The Mac's `shutdownDeadline`: three seconds of grace per terminal, and the writes around it.

@@ -3,6 +3,7 @@ import Observation
 import VibeApplication
 import VibeDomain
 import VibePresentation
+import VibeTerminal
 
 /// A question the window asks over everything else (#493, #494), as a native dialog draws it: what
 /// it asks, its answers, and, when the answer can be kept, "Don't ask again".
@@ -115,9 +116,19 @@ public final class WindowQuestions {
   /// Before quitting with agents left at work, as the Mac asks it: whether they go on in the
   /// background, or `nil` to stay. Asked only when there is something to leave, and only when the
   /// settings say to ask; "Don't ask again" writes the answer there.
-  public func leavesAgentsRunning(in environment: DesktopEnvironment) async -> Bool? {
+  ///
+  /// - Parameter ready: a version put off, installed as the application quits (#515). One that speaks
+  ///   another core of the host's protocol could not take back agents left running: not offered.
+  public func leavesAgentsRunning(
+    in environment: DesktopEnvironment, installing ready: UpdateCandidate? = nil
+  ) async -> Bool? {
     let hosted = environment.hostedRunningCount
     guard hosted > 0 else { return false }
+    if let ready, let speaks = ready.hostProtocol, speaks != TerminalHost.protocolVersion {
+      if model.quitBehavior == .stopAll { return false }
+      let question = UpdateWording.quitting(installing: ready.version)
+      return await ask(question).answer == question.cancelAnswer ? nil : false
+    }
     switch model.quitBehavior {
     case .keepRunning: return true
     case .stopAll: return false

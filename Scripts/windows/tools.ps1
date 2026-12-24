@@ -26,19 +26,25 @@ function Get-PolyvibeVersion {
   $line.Matches[0].Groups[1].Value
 }
 
-# `2.0.0-rc.1` and 7 give 2.0.0.7: Windows' own four numbers.
-function Get-FileVersion([string] $Version, [int] $Build) {
+# `2.0.0-rc.1` and 7 give 2.0.0.7: Windows' own four numbers. The build of a final version, 140.1
+# (ADR 0033), gives its first one, for want of room.
+function Get-FileVersion([string] $Version, [string] $Build) {
+  if ($Build -notmatch '^\d+(\.\d+)*$') { throw "Not a build: $Build" }
   if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') { throw "Not a version: $Version" }
-  "$($Matches[1]).$($Matches[2]).$($Matches[3]).$Build"
+  "$($Matches[1]).$($Matches[2]).$($Matches[3]).$($Build.Split('.')[0])"
 }
 
 # Gives the package its version: in Polyvibe.exe, with its icon, for Windows (Explorer, Task Manager);
-# in Info.plist beside it, which Foundation reads as it does on the Mac (`ApplicationFacts`).
+# in Info.plist beside it, which Foundation reads as it does on the Mac (`ApplicationFacts`). With them,
+# what its updates need (#515, `UpdatePackage`), from the environment:
+#   POLYVIBE_UPDATE_PUBLIC_KEY     the public half of the key that signs them, in base 64
+#                                  (Scripts/sign-desktop-update.py); none, and it looks for none.
+#   POLYVIBE_UPDATE_FEED, POLYVIBE_UPDATE_UNSTABLE_FEED    other feeds than polyvibe.dev's, for a test.
 function Set-PolyvibeVersion {
   param(
     [Parameter(Mandatory)] [string] $Package,
     [Parameter(Mandatory)] [string] $Version,
-    [Parameter(Mandatory)] [int] $Build
+    [Parameter(Mandatory)] [string] $Build
   )
   $number = Get-FileVersion $Version $Build
   # rcedit 2.0.0 (MIT), Electron's own tool: it stays on the machine that packages.
@@ -56,6 +62,24 @@ function Set-PolyvibeVersion {
     --set-version-string LegalCopyright 'Copyright (c) 2026 Hadrien Lanneau. MIT License.' `
     --set-version-string OriginalFilename Polyvibe.exe
   if ($LASTEXITCODE -ne 0) { throw 'The icon and the version were not written.' }
+  $updates = ''
+  if ($env:POLYVIBE_UPDATE_PUBLIC_KEY) {
+    $key = $env:POLYVIBE_UPDATE_PUBLIC_KEY.Trim()
+    if ([Convert]::FromBase64String($key).Length -ne 32) { throw 'POLYVIBE_UPDATE_PUBLIC_KEY is not a key.' }
+    $feed = if ($env:POLYVIBE_UPDATE_FEED) { $env:POLYVIBE_UPDATE_FEED } else { 'https://polyvibe.dev/appcast-windows.xml' }
+    $unstable = if ($env:POLYVIBE_UPDATE_UNSTABLE_FEED) { $env:POLYVIBE_UPDATE_UNSTABLE_FEED }
+      elseif ($env:POLYVIBE_UPDATE_FEED) { $feed }
+      else { 'https://polyvibe.dev/appcast-windows-unstable.xml' }
+    $updates = @"
+
+  <key>SUPublicEDKey</key>
+  <string>$key</string>
+  <key>SUFeedURL</key>
+  <string>$feed</string>
+  <key>PolyvibeUnstableFeedURL</key>
+  <string>$unstable</string>
+"@
+  }
   # No identifier: Foundation names the user's defaults after one, and theirs would be lost.
   @"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -65,7 +89,7 @@ function Set-PolyvibeVersion {
   <key>CFBundleShortVersionString</key>
   <string>$Version</string>
   <key>CFBundleVersion</key>
-  <string>$Build</string>
+  <string>$Build</string>$updates
 </dict>
 </plist>
 "@ | Set-Content -Encoding utf8NoBOM (Join-Path $Package 'Info.plist')

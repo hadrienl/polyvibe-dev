@@ -427,6 +427,8 @@ let package = Package(
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
         "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
         "VibeAvatar", "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech",
+        // The updates' signatures (#515).
+        .product(name: "Crypto", package: "swift-crypto"),
       ],
       // Compiled next to the executable by Scripts/compile-xcstrings.py, not by SwiftPM (#483).
       exclude: ["Localizable.xcstrings"]),
@@ -441,7 +443,7 @@ let package = Package(
       dependencies: [
         "VibeDesktopComposition", "VibeAgents", "VibeApplication", "VibeAvatar", "VibeBrowser",
         "VibeDomain", "VibePresentation", "VibeProcess", "VibeLocalizationTesting",
-        "VibeStandInAgentFixture",
+        "VibeStandInAgentFixture", .product(name: "Crypto", package: "swift-crypto"),
       ]),
   ]
   package.products.append(

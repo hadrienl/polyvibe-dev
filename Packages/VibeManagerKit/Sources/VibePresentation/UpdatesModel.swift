@@ -15,6 +15,8 @@ public final class UpdatesModel {
   public private(set) var waitingVersion: String?
   public private(set) var readyToInstall: UpdateCandidate?
   public private(set) var canOfferReadyUpdate = false
+  public private(set) var download: UpdateDownloadProgress?
+  public let reach: UpdateReach
 
   public init(updater: any SoftwareUpdating) {
     self.updater = updater
@@ -25,6 +27,8 @@ public final class UpdatesModel {
     waitingVersion = updater.waitingVersion
     readyToInstall = updater.readyToInstall
     canOfferReadyUpdate = updater.canOfferReadyUpdate
+    download = updater.download
+    reach = updater.reach
     updater.onChange = { [weak self] in self?.refresh() }
   }
 
@@ -57,5 +61,6 @@ public final class UpdatesModel {
     waitingVersion = updater.waitingVersion
     readyToInstall = updater.readyToInstall
     canOfferReadyUpdate = updater.canOfferReadyUpdate
+    download = updater.download
   }
 }

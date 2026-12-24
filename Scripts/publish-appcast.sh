@@ -1,7 +1,8 @@
 #!/bin/zsh
 
 # Builds the site that GitHub Pages serves: the landing page rendered from `site/`, and the Sparkle
-# feed `appcast.xml` computed beside it from the published releases (ADR 0033). Two places run it:
+# feed `appcast.xml` computed beside it from the published releases (ADR 0033), with those of Windows
+# and Linux (#515). Two places run it:
 #
 # - **The Appcast workflow**, `.github/workflows/appcast.yml`, when a release is published,
 #   unpublished, edited or deleted, and when `site/` changes on `main`. It uploads the folder to
@@ -16,7 +17,8 @@
 #
 # The feed is recomputed in full every time. A draft never enters it: its assets are not even
 # downloaded. No secret is needed: each release carries its EdDSA signature in its
-# `Polyvibe-<version>.appcast.json`, written by Scripts/release.sh.
+# `Polyvibe-<version>.appcast.json`, written by Scripts/release.sh, and in its `.update.json` for
+# Windows and Linux, written by Scripts/sign-desktop-update.py.
 
 set -euo pipefail
 
@@ -59,6 +61,25 @@ for tag in "${tags[@]}"; do
     --pattern 'Polyvibe-*.appcast.json' --output "$work/items/$tag.json"
 done
 
-echo "Generating the feed"
+# The items of Windows and Linux (#515), under names of their own: the pattern above does not see
+# them.
+for platform in windows-x64 linux-x86_64; do
+  mkdir -p "$work/desktop/$platform"
+  tags=("${(@f)$(
+    gh api --paginate "repos/$repository/releases" \
+      --jq '.[] | select(.draft == false)
+        | select(any(.assets[]; .name | startswith("Polyvibe-") and endswith("-'$platform'.update.json")))
+        | .tag_name'
+  )}")
+  for tag in "${tags[@]}"; do
+    [[ -n "$tag" ]] || continue
+    echo "Downloading the update item of $tag for $platform"
+    gh release download "$tag" --repo "$repository" \
+      --pattern "Polyvibe-*-$platform.update.json" --output "$work/desktop/$platform/$tag.json"
+  done
+done
+
+echo "Generating the feeds"
 swift run --package-path "$repository_root/Packages/ReleaseTools" appcast \
-  --releases "$work/releases.json" --items "$work/items" --output "$site/appcast.xml"
+  --releases "$work/releases.json" --items "$work/items" --output "$site/appcast.xml" \
+  --desktop-items "$work/desktop" --desktop-output "$site"
