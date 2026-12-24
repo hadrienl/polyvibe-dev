@@ -334,7 +334,7 @@ struct BrowserChannelTests {
   func notRecognized() async throws {
     let path = Self.socketPath()
     let connect = { @Sendable () -> BrowserBridge.ConnectionFailure? in
-      do {
+      do throws(BrowserBridge.ConnectionFailure) {
         try BrowserBridge.connect(to: path, verifier: NobodyVerifier()).channel.close()
         return nil
       } catch {
