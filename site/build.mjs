@@ -5,6 +5,9 @@
 //
 //   node site/build.mjs <output folder> [releases.json]
 //
+// The page names the Mac by default; on Windows and on Linux it offers that system's file instead, as
+// soon as a published release carries it. Until then it says it is not published, and links nowhere.
+//
 // releases.json is the GitHub API's list of releases, as `gh api --paginate --slurp` writes it
 // (Scripts/publish-appcast.sh passes the one it reads for the feed). Without it, the list is
 // fetched from the API; if that fails too, the changelog links to GitHub Releases instead.
@@ -35,9 +38,9 @@ const LANGS = [
 const DOC_LANGS = ["en", "fr"];
 
 const PAGES = [
-  { id: "index", file: "index.html", href: "", title: (t) => `Polyvibe · ${strip(t("hero.title"))}`, description: "hero.lede" },
-  { id: "changelog", file: "changelog.html", href: "changelog.html", title: (t) => `${strip(t("nav.changelog"))} · Polyvibe`, description: "cl.lede" },
-  { id: "contribute", file: "contribute.html", href: "contribute.html", title: (t) => `${strip(t("nav.contribute"))} · Polyvibe`, description: "contrib.lede" },
+  { id: "index", file: "index.html", href: "", title: (t) => `Polyvibe · ${strip(t("hero.title"))}`, description: () => flags.desktop ? "hero.lede_all" : "hero.lede" },
+  { id: "changelog", file: "changelog.html", href: "changelog.html", title: (t) => `${strip(t("nav.changelog"))} · Polyvibe`, description: () => "cl.lede" },
+  { id: "contribute", file: "contribute.html", href: "contribute.html", title: (t) => `${strip(t("nav.contribute"))} · Polyvibe`, description: () => "contrib.lede" },
 ];
 
 // The avatar's expressions, in the order of AvatarExpression.allCases: the page shows them in a row.
@@ -77,6 +80,21 @@ const docs = loadDocs();
 
 const releases = (await loadReleases()).filter((r) => !r.draft);
 const latest = releases[0];
+
+// The files of Windows and Linux, named as Scripts/draft-release.sh expects them.
+const DESKTOP_FILES = {
+  win: { setup: "Polyvibe-windows-x64-setup.exe", archive: "Polyvibe-windows-x64.zip" },
+  linux: { setup: "Polyvibe-linux-x86_64.AppImage", archive: "Polyvibe-linux-x86_64.tar.gz" },
+};
+// For each system, the newest published release that has both of its files, or nothing.
+const desktop = Object.fromEntries(Object.entries(DESKTOP_FILES).map(([os, files]) => {
+  const release = releases.find((r) => assetURL(r, files.setup) && assetURL(r, files.archive));
+  return [os, release && { version: version(release), setup: assetURL(release, files.setup), archive: assetURL(release, files.archive) }];
+}));
+const flags = {
+  win: !!desktop.win, nowin: !desktop.win, linux: !!desktop.linux, nolinux: !desktop.linux,
+  desktop: !!(desktop.win && desktop.linux), maconly: !(desktop.win && desktop.linux),
+};
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, "assets"), join(out, "assets"), { recursive: true });
@@ -132,7 +150,11 @@ function translator(code) {
 
 function renderPage(code, dir, ogLocale, page, t) {
   const block = new RegExp(`<!--PAGE:(\\w+)-->([\\s\\S]*?)<!--/PAGE:\\1-->`, "g");
-  let html = template.replace(block, (_, id, content) => (id === page.id ? content.trim() : ""));
+  let html = template.replace(block, (_, id, content) => (id === page.id ? content.trim() : ""))
+    .replace(/<!--IF:(\w+)-->([\s\S]*?)<!--\/IF:\1-->/g, (_, flag, content) => {
+      if (!(flag in flags)) throw new Error(`unknown condition ${flag}`);
+      return flags[flag] ? content.trim() : "";
+    });
 
   const version = latest ? latest.tag_name.replace(/^v/, "") : null;
   const up = "../".repeat(page.depth || 0);
@@ -141,8 +163,11 @@ function renderPage(code, dir, ogLocale, page, t) {
   const markers = {
     LANG: code,
     DIR: dir,
+    // What app.js's sibling in the page's head completes with the visitor's system.
+    HTML_CLASS: [flags.win && "has-win", flags.linux && "has-linux"].filter(Boolean).join(" "),
+    ...desktopMarkers(t),
     TITLE: escapeAttr(page.title(t)),
-    DESCRIPTION: page.description ? escapeAttr(strip(t(page.description))) : "",
+    DESCRIPTION: page.description ? escapeAttr(strip(t(page.description()))) : "",
     CANONICAL: `${SITE_URL}${code}/${page.href}`,
     ALTERNATES: [
       ...langs.map(([c]) => `<link rel="alternate" hreflang="${c}" href="${SITE_URL}${c}/${page.href}">`),
@@ -344,10 +369,12 @@ function releaseList(code, t) {
     const badges = (i === 0 ? `<span class="badge latest">${t("js.latest")}</span>` : "") +
       (r.prerelease ? `<span class="badge pre">${t("js.prerelease")}</span>` : `<span class="badge stable">${t("js.stable")}</span>`);
     const dmg = downloadURL(r);
+    const others = Object.values(DESKTOP_FILES).map(({ setup }) => [setup, assetURL(r, setup)]).filter(([, url]) => url)
+      .map(([name, url]) => `<a class="btn btn-ghost btn-sm" href="${escapeAttr(url)}">${escapeHTML(name)}</a>`).join("");
     return `<article class="release" id="${releaseId(r)}">
         <div class="rel-head"><h2>${escapeHTML(version(r))}</h2>${badges}<time class="rel-date" datetime="${escapeAttr(r.published_at)}">${escapeHTML(formatDate(r.published_at, code))}</time></div>
         <div class="rel-body" lang="${SOURCE_LANG}" dir="ltr">${markdown(publicNotes(r.body || ""))}</div>
-        <div class="rel-actions">${dmg ? `<a class="btn btn-primary btn-sm" href="${escapeAttr(dmg)}"><svg aria-hidden="true"><use href="#i-apple"/></svg>${withVersion(t, "js.download_version", version(r))}</a>` : ""}<a class="btn btn-ghost btn-sm" href="${escapeAttr(r.html_url)}">${t("js.view_on_github")}</a></div>
+        <div class="rel-actions">${dmg ? `<a class="btn btn-primary btn-sm" href="${escapeAttr(dmg)}"><svg aria-hidden="true"><use href="#i-apple"/></svg>${withVersion(t, "js.download_version", version(r))}</a>` : ""}${others}<a class="btn btn-ghost btn-sm" href="${escapeAttr(r.html_url)}">${t("js.view_on_github")}</a></div>
       </article>`;
   });
   items.push(`<p class="cl-note">${t("js.full_history", { url: `${GH}/releases` })}</p>`);
@@ -359,6 +386,20 @@ function releaseId(r) { return "v" + version(r).replace(/[^a-z0-9]/gi, "-"); }
 function downloadURL(r) {
   const dmg = (r.assets || []).find((a) => /\.dmg$/.test(a.name));
   return dmg && dmg.browser_download_url;
+}
+function assetURL(r, name) {
+  return (r.assets || []).find((a) => a.name === name)?.browser_download_url;
+}
+// Markers of a system without a published file are only met inside its <!--IF--> block, left out.
+function desktopMarkers(t) {
+  return Object.fromEntries(Object.entries(desktop).flatMap(([os, found]) => {
+    const prefix = os.toUpperCase();
+    return [
+      [`${prefix}_URL`, found ? escapeAttr(found.setup) : ""],
+      [`${prefix}_ARCHIVE_URL`, found ? escapeAttr(found.archive) : ""],
+      [`${prefix}_VERSION`, found ? withVersion(t, "js.version", found.version) : ""],
+    ];
+  }));
 }
 function formatDate(iso, code, options = { day: "numeric", month: "long", year: "numeric" }) {
   return new Date(iso).toLocaleDateString(code, options);

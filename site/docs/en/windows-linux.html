@@ -1,0 +1,72 @@
+<h1>Windows and Linux</h1>
+<p class="lede">How to install Polyvibe on Windows and Linux, and what differs from the Mac version.</p>
+
+<div class="callout warn"><p><strong>Not tried on a real machine yet.</strong> What this page says of Windows and Linux comes from the code and from automated tests in continuous integration, on virtual machines with simulated agents. Check the <a href="https://github.com/hadrienl/polyvibe-dev/releases">releases</a>: a version is published for your system only if it has its files.</p></div>
+
+<figure class="doc-shot"><img src="../../assets/shots/windows.jpg" alt="The Polyvibe window on Windows: the session list, a conversation and the message field." width="1008" height="712" decoding="async"><figcaption>Windows: screenshot from continuous integration (Windows Server 2025), with a simulated agent.</figcaption></figure>
+<figure class="doc-shot"><img src="../../assets/shots/linux.jpg" alt="The Polyvibe window on Linux: the session list, the message field and two side terminals." width="1300" height="760" loading="lazy" decoding="async"><figcaption>Linux (GTK 4): screenshot from continuous integration, on a virtual display.</figcaption></figure>
+
+<h2 id="windows">Install on Windows</h2>
+<p>Windows 10 version 1809 or later, 64-bit (x64).</p>
+<ul>
+  <li><strong>Installer</strong>, <code>Polyvibe-windows-x64-setup.exe</code>: installs for your account, without administrator rights. It adds the Windows App Runtime and Microsoft Edge WebView2 if they are missing.</li>
+  <li><strong>Portable archive</strong>, <code>Polyvibe-windows-x64.zip</code>: extract it and open <code>Polyvibe.exe</code>.</li>
+</ul>
+<p>The files are not signed yet, so Windows may show a SmartScreen warning. <a href="code-signing.html#checksum">Check the download</a> first, then see <a href="code-signing.html#smartscreen">what to answer</a>.</p>
+
+<h2 id="linux">Install on Linux</h2>
+<p>Ubuntu 24.04 or an equivalent distribution, x86_64, with GTK 4.14 or later, libsecret and libcurl. The web view needs WebKitGTK 6.0; without it, the rest of Polyvibe works.</p>
+<ul>
+  <li><strong>AppImage</strong>, <code>Polyvibe-linux-x86_64.AppImage</code>: make it executable and open it; it adds itself to the applications menu. <code>--uninstall</code> removes that entry. It needs FUSE.</li>
+  <li><strong>Archive</strong>, <code>Polyvibe-linux-x86_64.tar.gz</code>: run <code>./Polyvibe</code> in the extracted folder, or <code>./install.sh</code> to install it for your account.</li>
+</ul>
+<pre><code>chmod +x Polyvibe-linux-x86_64.AppImage
+./Polyvibe-linux-x86_64.AppImage</code></pre>
+
+<h2 id="data">Your data</h2>
+<p>It stays when you change version or remove Polyvibe: <code>%LOCALAPPDATA%\com.hadrienl.VibeManager</code> on Windows, <code>~/.local/share/com.hadrienl.VibeManager</code> on Linux. Secrets go to the Windows Credential Manager, or to the desktop's Secret Service.</p>
+
+<h2 id="differences">Differences between the versions</h2>
+<p>These are the differences known today. The other pages of this documentation describe the Mac version.</p>
+<table class="compare">
+  <thead><tr><th>Feature</th><th>Mac</th><th>Windows</th><th>Linux</th></tr></thead>
+  <tbody>
+    <tr><td>Signature</td><td>Signed and notarized</td><td>Not signed yet: SmartScreen warning</td><td>Not signed: SHA-256 checksums</td></tr>
+    <tr><td>iPhone companion</td><td>Yes (Apple silicon)</td><td>No</td><td>No</td></tr>
+    <tr><td>Simulators and phones in the web view</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Several accounts per agent, custom endpoints</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Swipe a session to change its status</td><td>Yes</td><td>No: use the row's menu</td><td>No: use the row's menu</td></tr>
+    <tr><td>Avatar cutout of a background that is not flat</td><td>Yes</td><td>No: the picture is kept whole</td><td>No: the picture is kept whole</td></tr>
+    <tr><td>Symbol of a session's badge</td><td>Yes</td><td>No: colour and first letter</td><td>No: colour and first letter</td></tr>
+    <tr><td>In the conversation: reply to a paragraph, bookmarks, overview, Run button, images, dates</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Reports of the automatic archive</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Import of the agents' own conversations, resume after a quota, first-launch tour</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Updates</td><td>The app installs them</td><td>The installer installs them; a portable copy becomes an installed one</td><td>AppImage: replaces itself. Archive: opens the download page</td></tr>
+    <tr><td>Import and export of templates, adding or reordering badge symbols</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Large paste turned into a file, undo of Discard, free-text answer from the floating panel</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Antigravity activity and quota</td><td>Yes</td><td>Unknown</td><td>Unknown</td></tr>
+    <tr><td>Export Diagnostics</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Floating panel</td><td>Stays on top; global shortcut</td><td>Stays on top; no global shortcut</td><td>X11: stays on top. Wayland: <a href="#wayland">you set it yourself</a>. No global shortcut</td></tr>
+    <tr><td>Pending requests on the icon</td><td>Dock</td><td>Taskbar</td><td>Ubuntu dock and KDE; not GNOME alone</td></tr>
+    <tr><td>Icon in the notification area</td><td>—</td><td>None</td><td>None, under GNOME or elsewhere</td></tr>
+    <tr><td>Dictation, on your computer</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Spoken discussion</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Reading aloud</td><td>Yes</td><td>Windows voices</td><td><a href="#piper">Piper, downloaded on request</a></td></tr>
+    <tr><td>Arabic</td><td>Right to left</td><td>Translated, window not mirrored</td><td>Translated, window not mirrored</td></tr>
+    <tr><td>Keyboard shortcuts</td><td><kbd>⌘</kbd></td><td colspan="2"><a href="shortcuts.html#windows-linux">Ctrl+Shift and Alt+Shift</a></td></tr>
+  </tbody>
+</table>
+<p>Antigravity is offered on Windows and Linux, but only Claude Code and Codex are tested there.</p>
+
+<h2 id="wayland">The floating panel under Wayland</h2>
+<p>Wayland does not let an application put its window above the others. The panel is an ordinary window; keep it above with your desktop:</p>
+<ul>
+  <li><strong>GNOME:</strong> press <kbd>Alt+Space</kbd> on the panel, then <strong>Always on Top</strong>.</li>
+  <li><strong>KDE Plasma:</strong> press <kbd>Alt+F3</kbd> on the panel, then <strong>More Actions › Keep Above Others</strong>.</li>
+</ul>
+
+<h2 id="piper">The reading voice on Linux</h2>
+<p>Reading aloud uses <a href="https://github.com/OHF-Voice/piper1-gpl">Piper</a>, a separate program under the GPL-3.0 that is not part of Polyvibe. You download it from <strong>Settings › Voice</strong>: 142 MB with a first voice, 63 MB for each other language. It needs the system's Python 3.12, 3.13 or 3.14, and speaks French, English, German, Spanish, Italian, Portuguese and Russian.</p>
+
+<h2 id="bugs">Report a bug</h2>
+<p>There is no diagnostics export on these systems yet. In the <a href="https://github.com/hadrienl/polyvibe-dev/issues/new?template=bug_report.yml">bug report</a>, give the version of Polyvibe and of your system; on Linux, also the distribution, the desktop, and whether the session is Wayland or X11 (<code>echo $XDG_SESSION_TYPE</code>).</p>
