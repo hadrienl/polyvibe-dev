@@ -66,13 +66,15 @@ extension AlertSoundLibraryModel {
     cacheDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent(
       "VibeManager-sounds", isDirectory: true),
     language: String = Locale.preferredLanguages.first ?? "en",
-    now: @escaping @Sendable () -> Date = Date.init
+    now: @escaping @Sendable () -> Date = Date.init,
+    diagnostics: any DiagnosticLog = NullDiagnosticLog()
   ) {
     self.init(
       library: library, preferences: preferences, decoder: decoder, generators: generators,
       installer: installer, player: player, rhythmPlayer: rhythmPlayer,
       systemAlertFile: systemAlertFile, systemSoundsDirectory: systemSoundsDirectory,
       cacheDirectory: cacheDirectory, language: language, now: now,
+      diagnostics: diagnostics,
       announce: { Announcer.announce($0) })
   }
 }
