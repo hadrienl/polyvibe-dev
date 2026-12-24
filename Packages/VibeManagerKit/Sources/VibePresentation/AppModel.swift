@@ -3504,11 +3504,6 @@ public final class AppModel {
     var previousSelection = preferredSelection ?? selectionBefore
     do {
       let sessions = try await loadSessions()
-      // Somewhere else was gone to while the store was read: that is where the user is now, and
-      // the selection of before must not take them back.
-      if let selectedSessionID, selectedSessionID != selectionBefore {
-        previousSelection = selectedSessionID
-      }
       state = .loaded(sessions)
       refreshFailure = nil
       resolveFolders()
@@ -3535,6 +3530,14 @@ public final class AppModel {
         layout.setFilter(reconciled)
       }
 
+      // Somewhere else was gone to since the reload began: that is where the user is now, and the
+      // selection of before must not take them back. Not to a session this list, read before it
+      // was stored, does not have yet.
+      if let selectedSessionID, selectedSessionID != selectionBefore,
+        sessions.contains(where: { $0.id == selectedSessionID })
+      {
+        previousSelection = selectedSessionID
+      }
       if let previousSelection, sessions.contains(where: { $0.id == previousSelection }) {
         preferredSelection = nil
         apply(selection: previousSelection)

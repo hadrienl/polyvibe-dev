@@ -36,7 +36,7 @@ struct SelectionDuringReloadTests {
     #expect(model.selectedSessionID == second.id)
   }
 
-  @Test("Nothing chosen meanwhile, the selection stays; gone from the store, it falls back")
+  @Test("Nothing chosen meanwhile, or a session the store does not have: the selection stays")
   func notChosenMeanwhile() async {
     let store = Store([first, second])
     let model = model(store)
