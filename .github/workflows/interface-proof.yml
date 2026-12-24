@@ -283,7 +283,8 @@ jobs:
     name: Linux (GTK 4)
     runs-on: ubuntu-24.04
     container: swift:6.4.2-noble@sha256:97b9d09f1e922ee794067ea8eec4874083c97d2d5027a6a409e398d82ebca016
-    timeout-minutes: 60
+    # Every step together takes 44 to 60 minutes, as fast as the machine: compiling, twice, is half.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # GTK 4 to build against; Xvfb, Weston and ImageMagick to launch and screenshot the window;
