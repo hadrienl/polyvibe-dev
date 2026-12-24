@@ -31,6 +31,42 @@ public enum BrowserBridge {
     "Polyvibe is not open: the web view is only there while the application is. "
     + "Ask the user to open Polyvibe, then try again."
 
+  /// Why the application could not be reached. Each says what happened: only the first means that
+  /// Polyvibe is not open (#847).
+  enum ConnectionFailure: Error, Equatable {
+    /// Nothing listens.
+    case closed
+    /// What listens could not be recognized as this application.
+    case notRecognized
+    /// The connection ended before the application had answered the hello.
+    case noAnswer
+    /// The application is open, and does not let this process in.
+    case refused(String)
+
+    /// What a call to a tool of `server` answers.
+    func message(for server: AgentToolServerDefinition) -> String {
+      switch self {
+      case .closed:
+        server.closedMessage
+      case .notRecognized:
+        "Polyvibe seems to be open, but it could not be recognized as the application these tools "
+          + "belong to. Try again; if it still fails, ask the user to restart this session."
+      case .noAnswer:
+        "Polyvibe ended the connection before it answered. Try again in a few seconds; if it "
+          + "still fails, ask the user whether Polyvibe is still open."
+      case .refused(let reason):
+        "Polyvibe is open, but refused this call. \(reason) If this session has just started, try "
+          + "again in a few seconds."
+      }
+    }
+  }
+
+  /// What a call answers when the application goes away before it has answered it: it may have been
+  /// done.
+  static let interruptedMessage =
+    "Polyvibe ended the connection before it answered this call, which may have been carried out: "
+    + "check before you make it again."
+
   /// Runs the bridge or the command if the arguments ask for one, and never returns then.
   public static func runIfRequested(
     arguments: [String] = CommandLine.arguments,
@@ -88,33 +124,30 @@ public enum BrowserBridge {
     BridgeProcess(socketPath: socketPath, server: server, verifier: verifier).run()
   }
 
-  /// Connects to the application and says hello. `nil` when it is not there, or not itself.
+  /// Connects to the application and says hello.
   static func connect(
     to socketPath: String, server: AgentToolServerDefinition = .browser,
     verifier: any TerminalHostPeerVerifier
-  ) -> (
-    channel: ToolChannelConnection, reader: LineReader
-  )? {
-    guard let channel = ToolChannelConnection.connect(to: socketPath) else { return nil }
-    guard channel.isAccepted(by: verifier),
-      channel.write(BrowserChannelHandshake.hello(server: server.name))
-    else {
+  ) throws(ConnectionFailure) -> (channel: ToolChannelConnection, reader: LineReader) {
+    guard let channel = ToolChannelConnection.connect(to: socketPath) else { throw .closed }
+    guard channel.isAccepted(by: verifier) else {
       channel.close()
-      return nil
+      throw .notRecognized
+    }
+    guard channel.write(BrowserChannelHandshake.hello(server: server.name)) else {
+      channel.close()
+      throw .noAnswer
     }
     let reader = LineReader(channel)
     guard let answer = reader.next(),
       let value = try? JSONDecoder().decode(JSONValue.self, from: answer)
     else {
       channel.close()
-      return nil
+      throw .noAnswer
     }
     guard value["vibe"]?.stringValue == "welcome" else {
-      if let reason = value["reason"]?.stringValue {
-        FileHandle.standardError.write(Data(("vibe: " + reason + "\n").utf8))
-      }
       channel.close()
-      return nil
+      throw .refused(value["reason"]?.stringValue ?? server.refusal)
     }
     return (channel, reader)
   }
@@ -151,24 +184,35 @@ final class BridgeProcess: @unchecked Sendable {
     let message = try? JSONDecoder().decode(JSONValue.self, from: line)
     let id = message?["id"]
     let method = message?["method"]?.stringValue
-    if connect() {
+    let failure: BrowserBridge.ConnectionFailure
+    do {
+      try connect()
       if let id, method != nil { lock.withLock { pending.append(id) } }
       let sent = lock.withLock { channel?.write(line + Data([0x0A])) ?? false }
       if sent { return }
+      // Answered below, as a call the application never had, unless the thread that reads has seen
+      // the end first and answered it.
+      let isAnswered = lock.withLock {
+        guard let id, method != nil else { return false }
+        let count = pending.count
+        pending.removeAll { $0 == id }
+        return pending.count == count
+      }
       disconnected()
+      if isAnswered { return }
+      failure = .noAnswer
+    } catch {
+      failure = error
+      FileHandle.standardError.write(Data("vibe: \(error.message(for: server))\n".utf8))
     }
-    answerAlone(id: id, method: method, parameters: message?["params"])
+    answerAlone(id: id, method: method, parameters: message?["params"], failure: failure)
   }
 
-  /// Whether the application is reached, connecting first if it is not.
-  private func connect() -> Bool {
-    if lock.withLock({ channel != nil }) { return true }
-    guard
-      let (connected, reader) = BrowserBridge.connect(
-        to: socketPath, server: server, verifier: verifier)
-    else {
-      return false
-    }
+  /// Reaches the application, unless it is already.
+  private func connect() throws(BrowserBridge.ConnectionFailure) {
+    if lock.withLock({ channel != nil }) { return }
+    let (connected, reader) = try BrowserBridge.connect(
+      to: socketPath, server: server, verifier: verifier)
     lock.withLock { channel = connected }
     Thread.detachNewThread { [self] in
       while let answer = reader.next() {
@@ -181,7 +225,6 @@ final class BridgeProcess: @unchecked Sendable {
       }
       disconnected()
     }
-    return true
   }
 
   /// The application went away: what it had not answered is answered here.
@@ -193,11 +236,14 @@ final class BridgeProcess: @unchecked Sendable {
       return pending
     }
     for id in unanswered {
-      emit(closedResult(id: id))
+      emit(errorResult(BrowserBridge.interruptedMessage, id: id))
     }
   }
 
-  private func answerAlone(id: JSONValue?, method: String?, parameters: JSONValue?) {
+  private func answerAlone(
+    id: JSONValue?, method: String?, parameters: JSONValue?,
+    failure: BrowserBridge.ConnectionFailure
+  ) {
     guard let id, let method else { return }
     switch method {
     case "initialize":
@@ -213,14 +259,14 @@ final class BridgeProcess: @unchecked Sendable {
     case "tools/list":
       emit(BrowserMCPServer.encode(result: server.listResult, id: id))
     case "tools/call":
-      emit(closedResult(id: id))
+      emit(errorResult(failure.message(for: server), id: id))
     default:
       emit(BrowserMCPServer.encode(error: -32601, message: "Method not found: \(method)", id: id))
     }
   }
 
-  func closedResult(id: JSONValue) -> Data {
-    BrowserMCPServer.encode(result: BrowserToolResult.error(server.closedMessage).json, id: id)
+  private func errorResult(_ message: String, id: JSONValue) -> Data {
+    BrowserMCPServer.encode(result: BrowserToolResult.error(message).json, id: id)
   }
 
   private func emit(_ line: Data) {
@@ -299,8 +345,18 @@ public enum BrowserCommandLine {
         return 2
       }
     #endif
-    guard let (channel, reader) = BrowserBridge.connect(to: socketPath, verifier: verifier)
-    else { return 3 }
+    let connection: (channel: ToolChannelConnection, reader: LineReader)
+    do {
+      connection = try BrowserBridge.connect(to: socketPath, verifier: verifier)
+    } catch {
+      FileHandle.standardError.write(Data("vibe: \(error.message(for: .browser))\n".utf8))
+      switch error {
+      case .closed: return 2
+      case .refused: return 3
+      case .notRecognized, .noAnswer: return 1
+      }
+    }
+    let (channel, reader) = connection
     defer { channel.close() }
     let request: JSONValue = [
       "jsonrpc": "2.0", "id": 1, "method": "tools/call",

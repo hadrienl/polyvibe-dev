@@ -3,6 +3,7 @@ import Testing
 import VibeApplication
 import VibeDomain
 import VibeProcess
+import VibeTerminal
 
 @testable import VibeBrowser
 
@@ -20,6 +21,11 @@ private final class RecordingRunner: BrowserToolRunning {
     sessions.append(session)
     return .text("ran \(tool)")
   }
+}
+
+@MainActor
+private final class Hellos {
+  var count = 0
 }
 
 @Suite("The channel between an agent's bridge and the application", .serialized)
@@ -104,6 +110,11 @@ struct BrowserChannelTests {
     return collected
   }
 
+  private static func text(_ answer: JSONValue?) -> String {
+    guard case .array(let content) = answer?["result"]?["content"] ?? .null else { return "" }
+    return content.compactMap { $0["text"]?.stringValue }.joined()
+  }
+
   private let call =
     #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tabs_list","arguments":{}}}"#
 
@@ -160,7 +171,7 @@ struct BrowserChannelTests {
     #endif
   }
 
-  @Test("A process from nowhere is refused, and its bridge says the web view is not there")
+  @Test("A process from nowhere is refused, and told so, not that the application is closed")
   func refused() async throws {
     let runner = RecordingRunner()
     let path = Self.socketPath()
@@ -178,6 +189,9 @@ struct BrowserChannelTests {
 
     let answers = try await exchange(socket: path, lines: [call], answers: 1)
     #expect(answers.first?["result"]?["isError"] == true)
+    let text = Self.text(answers.first)
+    #expect(text.contains(AgentToolServerDefinition.browser.refusal), "\(text)")
+    #expect(!text.contains("not open"), "\(text)")
     #expect(runner.sessions.isEmpty)
   }
 
@@ -242,6 +256,88 @@ struct BrowserChannelTests {
       socket: path, server: AgentToolServerDefinition.coordination.name, lines: [call], answers: 1)
     #expect(answers.first?["result"]?["isError"] == true)
     #expect(runner.sessions.isEmpty)
+    let text = Self.text(answers.first)
+    #expect(text.contains(AgentToolServerDefinition.coordination.refusal), "\(text)")
+    #expect(!text.contains("not open"), "\(text)")
+  }
+
+  @Test("A session let in a moment later is served at its next call, by the same bridge")
+  func servedOnceKnown() async throws {
+    let session = SessionID()
+    let runner = RecordingRunner()
+    let path = Self.socketPath()
+    let process = try Self.thisProcess(as: session)
+    let hellos = Hellos()
+    let listener = BrowserChannelListener(
+      socketPath: path,
+      prepare: {
+        // Nothing to prepare in a test.
+      }, runner: runner,
+      sessions: {
+        hellos.count += 1
+        return hellos.count == 1 ? [] : [process]
+      })
+    try listener.start()
+    defer { listener.stop() }
+
+    let again = call.replacingOccurrences(of: #""id":2"#, with: #""id":3"#)
+    let answers = try await exchange(socket: path, lines: [call, again], answers: 2)
+    #expect(answers.first { $0["id"] == 2 }?["result"]?["isError"] == true)
+    #expect(Self.text(answers.first { $0["id"] == 3 }) == "ran tabs_list")
+    #expect(runner.sessions == [session])
+  }
+
+  @Test("A connection ended before the welcome, or during a call, is not an application closed")
+  func connectionEnded() async throws {
+    for isWelcomed in [false, true] {
+      let path = Self.socketPath()
+      let listener = try ToolChannelListener(address: path)
+      listener.start { client in
+        Thread.detachNewThread {
+          let reader = LineReader(client)
+          _ = reader.next()
+          if isWelcomed {
+            client.write(BrowserChannelHandshake.welcome())
+            _ = reader.next()
+          }
+          client.close()
+        }
+      }
+      defer { listener.stop() }
+      let answers = try await exchange(socket: path, lines: [call], answers: 1)
+      #expect(answers.first?["result"]?["isError"] == true)
+      #expect(
+        Self.text(answers.first)
+          == (isWelcomed
+            ? BrowserBridge.interruptedMessage
+            : BrowserBridge.ConnectionFailure.noAnswer.message(for: .browser)))
+    }
+  }
+
+  private struct NobodyVerifier: TerminalHostPeerVerifier {
+    func accepts(peerOf descriptor: TerminalHostChannel) -> Bool { false }
+  }
+
+  @Test("What listens and is not this application is told apart from nothing listening")
+  func notRecognized() async throws {
+    let path = Self.socketPath()
+    let connect = { @Sendable () -> BrowserBridge.ConnectionFailure? in
+      do {
+        try BrowserBridge.connect(to: path, verifier: NobodyVerifier()).channel.close()
+        return nil
+      } catch {
+        return error
+      }
+    }
+    #expect(await Task.detached { connect() }.value == .closed)
+    let listener = BrowserChannelListener(
+      socketPath: path,
+      prepare: {
+        // Nothing to prepare in a test.
+      }, runner: RecordingRunner(), sessions: { [] })
+    try listener.start()
+    defer { listener.stop() }
+    #expect(await Task.detached { connect() }.value == .notRecognized)
   }
 
   @Test("With the application closed, the bridge still lists its tools and says why a call fails")
