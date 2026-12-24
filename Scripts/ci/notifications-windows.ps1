@@ -33,7 +33,8 @@ namespace PolyvibeNotifications {
     static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")]
     static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
-    // What the shell publishes of Do Not Disturb, which Windows 10 is read by: 0 when it is off.
+    // What the shell publishes of Do Not Disturb, 0 when it is off: what Polyvibe reads on Windows
+    // 10, and while the notification service is stopped.
     public static bool IsQuiet() {
       ulong name = 0x0D83063EA3BF1C75;
       uint stamp, data, size = 4;
@@ -226,7 +227,7 @@ function Start-Notification {
 }
 
 try {
-  if ($ServiceStopped) { $null = Set-Quiet $true; Stop-Notification; "OK: $($service.Name) is stopped" }
+  if ($ServiceStopped) { $isQuiet = Set-Quiet $true; Stop-Notification; "OK: $($service.Name) is stopped" }
   $env:VIBE_DATA_DIRECTORY = $data
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
@@ -255,7 +256,7 @@ try {
   if ($ServiceStopped) {
     Set-OtherInFront
     $before = Get-SoundCount
-    $isQuiet = [PolyvibeNotifications.Shell]::IsQuiet()
+    "Do Not Disturb, on before the stop: $isQuiet; published now: $([PolyvibeNotifications.Shell]::IsQuiet())"
     Ask 'ask Background'
     $null = Expect 'without the service, a request is still counted and shown' {
       param($r) @($r.cards).Count -eq 1 }

@@ -34,8 +34,9 @@ bool polyvibe_toast_withdraw(const wchar_t *tag);
 /// too, its service running, until this copy has shown a first one.
 int polyvibe_toasts_allowed(void);
 /// 1 while Do Not Disturb, or Windows 10's Focus Assist, keeps the toasts quiet, 0 while it does
-/// not, -1 when Windows does not say.
-int polyvibe_toasts_quiet(void);
+/// not, -1 when Windows does not say. Without `asks_service`, only what the shell publishes is
+/// read: for a notification service that is stopped, which the question would start again.
+int polyvibe_toasts_quiet(bool asks_service);
 /// Whether the user's session is locked; true too when Windows does not say.
 bool polyvibe_session_locked(void);
 /// Ends the answers; `clears` takes away every toast, `forgets` the registration itself.

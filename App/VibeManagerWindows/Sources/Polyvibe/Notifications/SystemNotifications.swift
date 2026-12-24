@@ -227,7 +227,7 @@
       }
 
       func quiet() async -> DesktopQuiet {
-        switch polyvibe_toasts_quiet() {
+        switch polyvibe_toasts_quiet(isStarted && Self.isServiceReachable()) {
         case 0: .audible
         case 1: .quiet
         default: .unknown

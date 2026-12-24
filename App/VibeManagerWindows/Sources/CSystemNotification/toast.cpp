@@ -265,13 +265,15 @@ int polyvibe_toasts_allowed(void) {
   return setting == NotificationSetting_Enabled ? 1 : 0;
 }
 
-int polyvibe_toasts_quiet(void) {
+int polyvibe_toasts_quiet(bool asks_service) {
   // A game or a presentation in full screen, whichever Windows it is.
   QUERY_USER_NOTIFICATION_STATE state;
   if (SUCCEEDED(SHQueryUserNotificationState(&state)) &&
       (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE)) {
     return 1;
   }
+  // The question below starts a stopped service again, even one the user disabled (#839).
+  if (!asks_service) return quiet_profile();
   // Windows 11 says it.
   auto manager = factory<IToastNotificationManagerStatics5>(
       RuntimeClass_Windows_UI_Notifications_ToastNotificationManager);
