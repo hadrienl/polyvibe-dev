@@ -217,17 +217,21 @@ echo "OK: a narrow window keeps its height"
 
 # Held by a tiling window manager at half the screen, less than its content needs (#848): the
 # processor settles, and the window is whole again once it has the screen.
-printf 'font pango:monospace 8\ndefault_border none\n' >"$output/i3.conf"
+printf '# i3 config file (v4)\nfont pango:monospace 8\ndefault_border none\n' >"$output/i3.conf"
 i3 -c "$output/i3.conf" >"$output/i3.log" 2>&1 &
 tiling=$!
 sleep 1
 open_sized sizedWithoutDrawer
 xterm &
 neighbour=$!
-sleep 3
-measure
+# The session opened a few seconds ago, and its web view with it: they settle too.
+for _ in $(seq 1 10); do
+  sleep 1
+  measure
+  echo "tiled: ${width}x$height, $used % of a processor"
+  [[ "$used" -ge 30 ]] || break
+done
 import -window root "$output/terminals-tiled.png"
-echo "tiled: ${width}x$height, $used % of a processor"
 [[ "$width" -le 720 ]] || { echo "The window is not held"; exit 1; }
 [[ "$used" -lt 30 ]] || { echo "The processor does not settle"; exit 1; }
 kill "$neighbour"
