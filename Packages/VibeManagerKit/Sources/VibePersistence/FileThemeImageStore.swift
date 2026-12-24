@@ -137,7 +137,7 @@ public struct FileThemeImageStore: ThemeImageStoring {
       guard
         FileManager.default.createFile(
           atPath: staging.path, contents: encoded, attributes: [.posixPermissions: 0o600]),
-        PlatformFiles.rename(staging.path, to: target.path)
+        PlatformFiles.rename(staging.path, to: target.path, waits: true)
       else { throw ThemeImageError.couldNotWrite }
     } catch {
       try? FileManager.default.removeItem(at: staging)

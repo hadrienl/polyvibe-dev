@@ -93,7 +93,7 @@ public actor FileSessionRuntimeStateStore: SessionRuntimeStateStore {
     if manager.fileExists(atPath: url.path) {
       try PlatformFiles.replace(url, with: temporaryURL)
     } else {
-      try manager.moveItem(at: temporaryURL, to: url)
+      try PlatformFiles.move(temporaryURL, to: url)
     }
     try? manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
   }

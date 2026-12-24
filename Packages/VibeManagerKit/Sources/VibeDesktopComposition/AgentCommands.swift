@@ -21,7 +21,12 @@ struct AgentCommands {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       for (name, script) in scripts(for: executable) {
         let command = directory.appendingPathComponent(name, isDirectory: false)
-        try Data(script.utf8).write(to: command, options: .atomic)
+        do {
+          try Data(script.utf8).write(to: command, options: .atomic)
+        } catch let error where FileReplacement.isHeld(error) {
+          // The application is starting, on its main thread: written a moment later (#855).
+          Task.detached { try? FileReplacement.write(Data(script.utf8), to: command) }
+        }
         #if !os(Windows)
           try FileManager.default.setAttributes(
             [.posixPermissions: 0o700], ofItemAtPath: command.path)

@@ -17,10 +17,7 @@ public enum FileReplacement {
         .appendingPathComponent(".\(UUID().uuidString.prefix(8)).tmp", isDirectory: false)
       do {
         try data.write(to: temporary)
-        try replace(destination, with: temporary, attempts: 9) { attempt in
-          // 20 ms, doubled up to 320: 1.58 s in all.
-          Thread.sleep(forTimeInterval: 0.02 * Double(1 << min(attempt, 4)))
-        }
+        try replace(destination, with: temporary, attempts: longAttempts, pause: longPause)
       } catch {
         try? FileManager.default.removeItem(at: temporary)
         throw error
@@ -52,22 +49,17 @@ public enum FileReplacement {
           .fileWriteInvalidFileName, userInfo: [NSFilePathErrorKey: destination.path])
       }
       #if os(Windows)
-        // Replacing the destination, and returning once the move is on disk. A reader or an
-        // antivirus holding either file a moment refuses it: tried again a few times.
-        var moved = false
-        var error = 0
-        for attempt in 0..<attempts {
-          moved = source.withCString(encodedAs: UTF16.self) { from in
-            target.withCString(encodedAs: UTF16.self) { to in
-              MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        // Replacing the destination, and returning once the move is on disk.
+        let error = Int(
+          retrying(attempts: attempts, pause: pause) {
+            source.withCString(encodedAs: UTF16.self) { from in
+              target.withCString(encodedAs: UTF16.self) { to in
+                MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                  ? 0 : GetLastError()
+              }
             }
-          }
-          error = Int(GetLastError())
-          guard !moved, error == Int(ERROR_ACCESS_DENIED) || error == Int(ERROR_SHARING_VIOLATION),
-            attempt < attempts - 1
-          else { break }
-          pause(attempt)
-        }
+          })
+        let moved = error == 0
       #else
         let moved = rename(source, target) == 0
         let error = Int(errno)
@@ -83,6 +75,43 @@ public enum FileReplacement {
       }
     #endif
   }
+
+  /// Whether an error is Windows' refusal of a file another program holds: it may not last.
+  package static func isHeld(_ error: any Error) -> Bool {
+    #if os(Windows)
+      guard case .code(let code)? = DiagnosticValue.win32Code(of: error) else { return false }
+      return isHeld(DWORD(bitPattern: code))
+    #else
+      return false
+    #endif
+  }
+
+  #if os(Windows)
+    package static let longAttempts = 9
+
+    /// 20 ms, doubled up to 320: 1.58 s in all over `longAttempts`. Not for the main thread.
+    package static func longPause(_ attempt: Int) {
+      Thread.sleep(forTimeInterval: 0.02 * Double(1 << min(attempt, 4)))
+    }
+
+    /// The one place where Windows is asked again (#855). A reader or an antivirus holding a file a
+    /// moment refuses that it be moved or replaced: `operation`, which gives Windows' code or 0, is
+    /// tried until it is done, refused for another reason, or out of attempts. Its last code.
+    package static func retrying(
+      attempts: Int = longAttempts, pause: (Int) -> Void = longPause, _ operation: () -> DWORD
+    ) -> DWORD {
+      var error = operation()
+      for attempt in 0..<max(attempts - 1, 0) where isHeld(error) {
+        pause(attempt)
+        error = operation()
+      }
+      return error
+    }
+
+    private static func isHeld(_ error: DWORD) -> Bool {
+      error == DWORD(ERROR_ACCESS_DENIED) || error == DWORD(ERROR_SHARING_VIOLATION)
+    }
+  #endif
 
   #if !canImport(Darwin)
     private static func nativePath(_ url: URL) -> String? {

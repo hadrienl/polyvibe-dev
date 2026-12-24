@@ -139,12 +139,19 @@ public struct FirstMessageStore: Sendable {
       .appendingPathComponent("first-message.txt", isDirectory: false)
   }
 
-  public func save(_ message: String, for id: SessionID) {
+  /// Asked once, for the main thread: `saveAgain` when another program holds the file (#855).
+  public func save(_ message: String, for id: SessionID) throws {
     let file = file(of: id)
-    try? FileManager.default.createDirectory(
+    try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
-    try? Data(message.utf8).write(to: file, options: .atomic)
+    try Data(message.utf8).write(to: file, options: .atomic)
+  }
+
+  /// Written with the waits Windows may need, away from the main thread.
+  package func saveAgain(_ message: String, for id: SessionID) async throws {
+    let file = file(of: id)
+    try await Task.detached { try FileReplacement.write(Data(message.utf8), to: file) }.value
   }
 
   public func message(for id: SessionID) -> String? {

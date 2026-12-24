@@ -324,8 +324,8 @@ public final class AlertSoundLibraryModel {
       try FileManager.default.createDirectory(
         at: cacheDirectory, withIntermediateDirectories: true,
         attributes: [.posixPermissions: 0o700])
-      try AlertSoundWave.encode(AlertSoundSynthesizer.render(sound.recipe)).write(
-        to: url, options: .atomic)
+      try FileReplacement.write(
+        AlertSoundWave.encode(AlertSoundSynthesizer.render(sound.recipe)), to: url)
       return url
     } catch {
       return nil
@@ -441,7 +441,7 @@ public final class AlertSoundLibraryModel {
       let written = await Task.detached(priority: .userInitiated) {
         if let previous, previous != url { try? FileManager.default.removeItem(at: previous) }
         let wave = AlertSoundWave.encode(AlertSoundSynthesizer.render(recipe))
-        return (try? wave.write(to: url, options: .atomic)) != nil
+        return (try? FileReplacement.write(wave, to: url)) != nil
       }.value
       // Another version asked for meanwhile is the one heard.
       guard written, versionPreview == url else { return }
