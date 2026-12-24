@@ -168,6 +168,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     self.screenReading = screenReading
     self.refuseLink = refuseLink
     self.diagnostics = diagnostics
+    firstMessageFiles = FirstMessageFiles(diagnostics: diagnostics)
     self.supervisor = supervisor
     self.repository = repository
     self.agents = agents
@@ -311,6 +312,11 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       // reads is the terminal's own rather than a second, vaguer sentence over it.
       return .failed(reason: nil)
     }
+    // Before anything that waits, the disk above all: the agent already runs, and its tools are
+    // refused until its process is known (#847).
+    if case .running(let processIdentifier) = await terminal.state() {
+      processDidStart?(session.id, processIdentifier)
+    }
 
     // The session becomes active before anything is armed on it: it is stored closed until a
     // process exists, so a launch that never reached one leaves a session the user can retry
@@ -367,7 +373,6 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // nothing left to look for at the next launch.
     if case .running(let processIdentifier) = await terminal.state() {
       await recorder?.started(session.id, processGroup: processIdentifier)
-      processDidStart?(session.id, processIdentifier)
     }
     startedAt[session.id] = launchedAt
     if case .typedOnceReady(let command) = plan.promptDelivery {
@@ -447,6 +452,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Whether the message this session starts on is still to be typed: nothing else goes first.
   func awaitsFirstMessage(_ id: SessionID) -> Bool { firstMessages[id] != nil }
 
+  private let firstMessageFiles: FirstMessageFiles
+
   /// What a launch, or the agent of the previous instance, still has to be typed. Kept on disk
   /// until it is, should the application quit and leave the agent waiting at a dialog of its start.
   private func startFirstMessage(
@@ -454,10 +461,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) {
     firstMessages.removeValue(forKey: id)?.task.cancel()
     guard let message else {
-      firstMessageStore?.remove(for: id)
+      firstMessageFiles.forget(id, in: firstMessageStore)
       return
     }
-    firstMessageStore?.save(message, for: id)
+    firstMessageFiles.keep(message, for: id, in: firstMessageStore)
     firstMessages[id] = (
       terminal,
       Task { [weak self] in
@@ -467,7 +474,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
           self.pane(for: id)?.session === terminal
         else { return }
         self.firstMessages[id] = nil
-        self.firstMessageStore?.remove(for: id)
+        self.firstMessageFiles.forget(id, in: self.firstMessageStore)
       }
     )
   }
@@ -885,6 +892,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     let pane = pane(for: session.id) ?? makePane(for: session.id, spec: nil)
     await pane.adopt(terminal)
     let state = await terminal.state()
+    // First, as for a launch: the agent may be calling its tools already (#847).
+    if case .running(let processIdentifier) = state {
+      processDidStart?(session.id, processIdentifier)
+    }
     diagnostics.record(
       .session, .info, "session.adopted",
       ["session": diagnostics.pseudonym(session.id), "state": .token(state.diagnosticToken)])
@@ -920,7 +931,6 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // written its conversation hands the same identifier to the next instance.
     await recorder?.started(
       session.id, processGroup: processIdentifier, awaitedResumeIdentifier: awaited)
-    processDidStart?(session.id, processIdentifier)
     // The side terminals it kept running are taken back with it.
     await sideTerminals?.sessionAdopted(session.id)
     return true
@@ -989,6 +999,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       await observer.finished()
       await recorder?.awaiting(id, resumeIdentifier: observer.awaitedResumeIdentifier())
     }
+    // The next instance reads it there, to type it.
+    await firstMessageFiles.settled(id)
     // The run goes on without the application: the next launch says how it ended.
     await usage?.detached(id)
     await sideTerminals?.handOff(id)
@@ -1243,7 +1255,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       case .failed(.processOutcomeUnknown(let processIdentifier)) = await terminal.state()
     {
       // Nothing else says it once the application is started again (#826).
-      launchFiles?.hold(for: id, by: processIdentifier)
+      await launchFiles?.hold(for: id, by: processIdentifier)
       return .unreachable(processIdentifier: processIdentifier)
     }
 
@@ -1299,7 +1311,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     for terminal in [lastTerminal, await supervisor.session(for: id)].compactMap({ $0 }) {
       switch await terminal.state() {
       case .failed(.processOutcomeUnknown(let processIdentifier)):
-        launchFiles.hold(for: id, by: processIdentifier)
+        await launchFiles.hold(for: id, by: processIdentifier)
         return
       case .starting, .running: return
       case .exited, .terminated, .failed: break

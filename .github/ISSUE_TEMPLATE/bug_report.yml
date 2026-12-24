@@ -27,17 +27,46 @@ body:
     id: version
     attributes:
       label: Polyvibe version
-      description: Polyvibe › About Polyvibe.
+      description: "Mac: Polyvibe › About Polyvibe. Windows: Settings › Apps › Installed apps. Linux, or the portable archive: the release you downloaded."
       placeholder: 1.0.0 (42)
     validations:
       required: true
-  - type: input
-    id: macos
+  - type: dropdown
+    id: system
     attributes:
-      label: macOS version
-      placeholder: macOS 15.5
+      label: System
+      options:
+        - macOS
+        - Windows
+        - Linux
     validations:
       required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: System version
+      placeholder: macOS 15.5, Windows 11 24H2…
+    validations:
+      required: true
+  - type: input
+    id: distribution
+    attributes:
+      label: Linux only — distribution
+      placeholder: Ubuntu 24.04, Fedora 44…
+  - type: input
+    id: desktop
+    attributes:
+      label: Linux only — desktop
+      placeholder: GNOME 46, KDE Plasma 6…
+  - type: dropdown
+    id: display-server
+    attributes:
+      label: Linux only — Wayland or X11
+      description: "`echo $XDG_SESSION_TYPE` in a terminal."
+      options:
+        - Wayland
+        - X11
+        - I don't know
   - type: dropdown
     id: agent
     attributes:

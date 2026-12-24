@@ -6,8 +6,9 @@ welcome. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUC
 ## Reporting a bug or asking for a feature
 
 Open an [issue](https://github.com/hadrienl/polyvibe-dev/issues/new/choose) with the matching
-template. For a bug, the version (**Polyvibe › About**), the macOS version, the agent involved
-and the steps to reproduce it are what make it fixable. **Help › Report an Issue…** in the
+template. For a bug, the version of Polyvibe (on the Mac, **Polyvibe › About**), the system and its
+version, the agent involved and the steps to reproduce it are what make it fixable. On Linux, add
+the distribution, the desktop, and whether the session is Wayland or X11. **Help › Report an Issue…** in the
 application opens the same page.
 
 A security problem is never reported in a public issue: see the [security policy](.github/SECURITY.md).
@@ -22,7 +23,8 @@ same pull request.
 
 ## Setting up
 
-Requirements and first steps are in the [README](README.md#requirements). In short:
+Requirements and first steps are in the [README](README.md#requirements), and those of Windows and
+Linux under [Windows and Linux](README.md#windows-and-linux). On the Mac, in short:
 
 1. Copy `Configuration/Local.xcconfig.example` to `Configuration/Local.xcconfig` and set your own
    `DEVELOPMENT_TEAM`. Without it the build is signed ad hoc and macOS asks again for every privacy
@@ -56,6 +58,11 @@ A few rules the review will look for:
   [`docs/accessibility.md`](docs/accessibility.md).
 - **Processes.** A new way to start a process, a new secret-bearing file or a wider environment
   updates [`docs/security-review.md`](docs/security-review.md).
+
+On Windows and Linux, build with `Scripts/windows/local-build.ps1` or
+`Scripts/linux/local-build.sh`, and run the package tests as the README says. Code for those two
+systems sits behind `#if !canImport(Darwin)`, `#if os(Windows)` or `#if os(Linux)`: the Mac's
+behaviour does not change.
 
 ## Pull requests
 

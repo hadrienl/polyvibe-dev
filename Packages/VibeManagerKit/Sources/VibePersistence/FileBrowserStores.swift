@@ -90,7 +90,7 @@ public actor FileBrowserStore: BrowserStateStore, BrowserActionLogStore {
         manager.createFile(
           atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600])
       else { return }
-      if !PlatformFiles.rename(temporary.path, to: url.path) {
+      if !PlatformFiles.rename(temporary.path, to: url.path, waits: true) {
         try? manager.removeItem(at: temporary)
       }
     } catch {

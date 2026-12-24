@@ -28,6 +28,16 @@ site/
   French, and the other languages say so.
 - **It refuses a language that lacks a text,** instead of silently showing French.
 
+## Windows and Linux
+
+The page names the Mac as it is written. A script in its head marks a Windows or a Linux desktop, and
+the build marks the page when a published release has that system's two files
+(`Polyvibe-windows-x64-setup.exe` and `.zip`, `Polyvibe-linux-x86_64.AppImage` and `.tar.gz`): only
+then do the buttons offer them. Without them the page says the version is not published, and links to
+no file. `<!--IF:win-->…<!--/IF:win-->` in the template keeps a passage for one of those states
+(`win`, `nowin`, `linux`, `nolinux`, `desktop`, `maconly`). To try the published state, give
+`build.mjs` a `releases.json` whose first release carries those assets.
+
 ## The documentation
 
 `/<lang>/docs/` is the user documentation, written in English and French only; the landing page

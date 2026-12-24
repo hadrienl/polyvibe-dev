@@ -82,7 +82,7 @@ public actor FileSessionJournalStore: SessionJournalStore {
       if manager.fileExists(atPath: destination.path) {
         try PlatformFiles.replace(destination, with: temporary)
       } else {
-        try manager.moveItem(at: temporary, to: destination)
+        try PlatformFiles.move(temporary, to: destination)
       }
       try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
     } catch let error as SessionJournalStoreError {

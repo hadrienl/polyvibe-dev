@@ -2926,6 +2926,18 @@ GitHub Releases, published by hand (ADR 0021).
 - **Only a real tag will show:** the Mac's files handed over, the approvals, SignPath, the update key in
   the environment, the draft itself.
 
+## Site, documentation and support (#517)
+
+- **The page offers what is published, and nothing else.** `site/build.mjs` looks for the newest
+  release holding both files of a system; without one, a Windows or Linux visitor is told the version
+  is not published, and no link to such a file is written. The publication of a release rebuilds the
+  page, so nothing is edited by hand. Without JavaScript, or on a phone, the page is the Mac's.
+- **One page of differences**, `site/docs/<lang>/windows-linux.html`, in English and French: every
+  ticket that ports a missing feature removes its row.
+- **Screenshots** come from the « Interface proof » artifacts, cropped to the window: Windows Server
+  2025 and GTK 4 on a virtual display, which their captions say. Captures of a real Windows 11 and a
+  real GNOME replace them after #518.
+
 ## Notifications and alert sounds (#508)
 
 `DesktopRequestNotifier` (`VibeDesktopComposition`) is the Mac's `SystemRequestNotifier` over a small

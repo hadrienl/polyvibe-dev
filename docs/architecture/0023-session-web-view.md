@@ -57,7 +57,10 @@ A local HTTP server was the other way. It would be reachable by every user of th
 need a secret, and it would fail for good in an agent started while the application was closed. The
 bridge starts either way: with the application closed it answers `initialize` and `tools/list`
 itself, says so when a tool is called, and connects again at the next call — which is how an agent
-left running in the terminal host (ADR 0017) gets its tools back after a relaunch.
+left running in the terminal host (ADR 0017) gets its tools back after a relaunch. It says that the
+application is closed only when nothing listens: refused, or cut off, it says that instead (#847).
+An agent is known to the channel as soon as its process runs, before its launch writes anything to
+the disk: it may call a tool before that is done.
 
 Turning off "Give agents the web view" in the settings closes that door too: the channel then lets
 no one in, rather than only leaving the tool server off the command line.
