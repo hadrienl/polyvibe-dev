@@ -144,11 +144,13 @@ run first agent terminal block blockClosed opened typed second renamed running a
 run restored restored
 echo "OK: the drawer came back after a restart"
 
-# The window made narrow (#848), its drawer shown and hidden: it is not left lower than asked, and the
-# processor settles. It fell to its title bar, a processor busy, under what its content needs and a
-# little above.
+# The window made narrow (#848), its drawer shown and hidden: it is left neither lower than asked nor
+# narrower than its content, by the least size GTK gives the window, and the processor settles. It
+# fell to its title bar, a processor busy, under what its content needs and a little above. Twice in
+# a row under it: GTK does not ask twice for the size it needs.
 for phase in sized sizedWithoutDrawer; do
   export POLYVIBE_TERMINALS_REPORT="$output/report-$phase.json"
+  rm -f "$POLYVIBE_TERMINALS_REPORT"
   POLYVIBE_TERMINALS_PHASE=$phase "$executable" >"$output/app-$phase.log" 2>&1 &
   app=$!
   matched=0
@@ -163,7 +165,7 @@ sys.exit(not (r["step"] == "sized" and r["done"]))' "$POLYVIBE_TERMINALS_REPORT"
   done
   [[ "$matched" == 1 ]] || { cat "$output/app-$phase.log"; echo "No session opened ($phase)"; exit 1; }
   window=$(xdotool search --onlyvisible --name '^Polyvibe$' | tail -1)
-  for size in "1100 760" "1060 760" "1000 600" "1300 760"; do
+  for size in "1100 760" "1060 760" "1040 760" "1000 600" "1300 760"; do
     read -r asked_width asked_height <<<"$size"
     xdotool windowsize "$window" "$asked_width" "$asked_height"
     sleep 3
@@ -173,9 +175,12 @@ sys.exit(not (r["step"] == "sized" and r["done"]))' "$POLYVIBE_TERMINALS_REPORT"
     used=$(((($end) - ($start)) * 100 / $(getconf CLK_TCK) / 2))
     read -r width height < <(xdotool getwindowgeometry "$window" \
       | sed -nE 's/.*Geometry: ([0-9]+)x([0-9]+).*/\1 \2/p')
+    least=$(xprop -id "$window" WM_NORMAL_HINTS \
+      | sed -nE 's/.*minimum size: ([0-9]+) by.*/\1/p')
     import -window root "$output/terminals-$phase-$asked_width.png"
-    echo "$phase, ${asked_width}x$asked_height asked: ${width}x$height, $used % of a processor"
-    [[ "$width" -ge "$asked_width" && "$width" -le 1300 ]] \
+    echo "$phase, ${asked_width}x$asked_height asked: ${width}x$height, at least $least wide," \
+      "$used % of a processor"
+    [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
       || { echo "The window did not keep its width"; exit 1; }
     [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
       || { echo "The window did not keep its height"; exit 1; }
@@ -184,5 +189,9 @@ sys.exit(not (r["step"] == "sized" and r["done"]))' "$POLYVIBE_TERMINALS_REPORT"
   kill "$app"
   wait "$app" 2>/dev/null || true
   app=
+  if grep -E '(Gtk|GLib|GLib-GObject|Gdk)-CRITICAL|GtkCustomRootWidget' "$output/app-$phase.log"; then
+    echo "GTK complained: see above"
+    exit 1
+  fi
 done
 echo "OK: a narrow window keeps its height"

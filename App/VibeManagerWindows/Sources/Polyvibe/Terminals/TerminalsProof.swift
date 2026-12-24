@@ -188,7 +188,8 @@
           guard polls > 12, model.layout.columns.browser == .alternating, let room,
             let now = front().flatMap(screen.roomUnder),
             // As low as asked: a window grown for its content would hide what goes past it.
-            let window = SystemActions.window, NativeHooks.size(of: window).height <= 610
+            let window = SystemActions.window,
+            (580...610).contains(NativeHooks.size(of: window).height)
           else { return false }
           return now >= room - 1
         },

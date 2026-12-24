@@ -31,54 +31,67 @@
     static func fitContent(of window: NativeWindow) {
       guard let root = window.getChild() as? Gtk.CustomRootWidget else { return }
       let widget = window.widgetPointer
-      var fit = fits[ObjectIdentifier(window)] ?? ContentFit()
-      defer { fits[ObjectIdentifier(window)] = fit }
+      let content = root.widgetPointer
+      let key = ObjectIdentifier(window)
+      var fit = fits[key].flatMap { $0.window === window ? $0 : nil } ?? ContentFit(window: window)
+      defer { fits[key] = fit }
+      let given = WindowSize(
+        width: Int(gtk_widget_get_width(content)), height: Int(gtk_widget_get_height(content)))
+      if given != fit.given { fit.refusals = 0 }
 
-      // The least size is the content's: GTK adds the rest to it by itself.
+      // The least size is the content's: GTK adds the rest to it by itself. -1 when there is none.
       var width: gint = 0
       var height: gint = 0
       gtk_widget_get_size_request(widget, &width, &height)
-      let least = WindowSize(width: Int(width), height: Int(height))
-      if least.width > 0, least.height > 0, least != fit.least {
+      let least = WindowSize(width: max(Int(width), 0), height: max(Int(height), 0))
+      if least != fit.least {
         fit.least = least
-        root.setMinimumSize(minimumWidth: least.width, minimumHeight: least.height)
+        gtk_widget_set_size_request(content, gint(least.width), gint(least.height))
+        if fit.isCut, least.width <= given.width, least.height <= given.height {
+          // It holds again: told the size it has, SwiftCrossUI lays it out at that one.
+          fit.isCut = false
+          root.preemptAllocatedSize(allocatedWidth: 0, allocatedHeight: 0)
+          gtk_widget_queue_allocate(content)
+        }
       }
 
       // SwiftCrossUI has just set a size when it noted the same for the content. Not before the
       // window is drawn: the size it opens at is the window's.
-      let given = WindowSize(
-        width: Int(gtk_widget_get_width(root.widgetPointer)),
-        height: Int(gtk_widget_get_height(root.widgetPointer)))
       let noted = root.getSize()
       let size = window.size
-      guard let least = fit.least, given.width > 0, given.height > 0,
-        size.width == noted.width, size.height == noted.height
+      guard given.width > 0, given.height > 0, size.width == noted.width,
+        size.height == noted.height
       else { return }
       gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, &width, nil, nil, nil)
       gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, -1, &height, nil, nil, nil)
-      window.size = Gtk.Size(
-        width: size.width + max(Int(width) - least.width, 0),
-        height: size.height + max(Int(height) - least.height, 0))
 
-      // Asked again while the content still gets the same: the window is held under its least size,
-      // by a tiling window manager for one, and X11's GTK does not ask twice. The content is cut
-      // rather than laid out again without end.
+      // Asked again while the content still gets the same: X11's GTK does not ask twice for a size
+      // it has asked for, so one a point wider is. Still refused, the window is held under its
+      // least size, by a tiling compositor for one: the content is cut rather than laid out again
+      // without end.
       let asked = WindowSize(width: size.width, height: size.height)
       fit.refusals = fit.asked == asked && fit.given == given ? fit.refusals + 1 : 0
       fit.asked = asked
       fit.given = given
-      if fit.refusals >= 3 {
+      window.size = Gtk.Size(
+        width: size.width + max(Int(width) - least.width, 0) + fit.refusals % 2,
+        height: size.height + max(Int(height) - least.height, 0))
+      fit.isCut = fit.refusals >= 3
+      if fit.isCut {
         root.preemptAllocatedSize(allocatedWidth: given.width, allocatedHeight: given.height)
       }
     }
 
     private struct ContentFit {
+      weak var window: NativeWindow?
       /// The least size of the content, as last given to GTK.
       var least: WindowSize?
       /// The content's size SwiftCrossUI last set, and the one it had then.
       var asked: WindowSize?
       var given: WindowSize?
       var refusals = 0
+      /// Laid out larger than the window, which is held.
+      var isCut = false
     }
 
     /// By window: they are few.
