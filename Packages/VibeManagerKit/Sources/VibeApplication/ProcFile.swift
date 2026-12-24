@@ -7,6 +7,8 @@
   /// Never through Foundation for a file that may reach 4096 bytes: `FileManager.contents(atPath:)`
   /// and `String(contentsOfFile:)` of Swift 6.4.0 to 6.4.3 then give more bytes than they read, past
   /// the end of their own memory, and the process can stop on them (#850).
+  ///
+  /// `ProcFileSystem` reads them the same way in `VibeProcess`, which this module does not link.
   public enum ProcFile {
     /// `nil` when it cannot be read, its process gone or another user's.
     public static func contents(of path: String) -> [UInt8]? {
