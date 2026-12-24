@@ -23,6 +23,11 @@ private final class RecordingRunner: BrowserToolRunning {
   }
 }
 
+/// A bridge to end from another task, which a `Process` allows.
+private struct Bridge: @unchecked Sendable {
+  let process: Process
+}
+
 @MainActor
 private final class Hellos {
   var count = 0
@@ -85,9 +90,10 @@ struct BrowserChannelTests {
     process.standardOutput = output
     try process.run()
     // A bridge that never answers ends the wait, with the answers it gave.
+    let bridge = Bridge(process: process)
     let watchdog = Task.detached {
       try await Task.sleep(for: .seconds(120))
-      process.terminate()
+      bridge.process.terminate()
     }
     defer { watchdog.cancel() }
     for line in lines {
