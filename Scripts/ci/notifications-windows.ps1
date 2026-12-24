@@ -117,6 +117,9 @@ function Expect([string] $What, [scriptblock] $Condition, [int] $Seconds = 30) {
   }
   Stop-Proof $What
 }
+function Get-SoundCount {
+  return @((Expect 'the sounds are read' { param($r) $null -ne $r.sounds }).sounds).Count
+}
 function Ask([string] $Line) {
   [System.IO.File]::WriteAllText("$reportPath.part", $Line)
   Move-Item -Force "$reportPath.part" "$reportPath.command"
@@ -223,7 +226,7 @@ function Start-Notification {
 }
 
 try {
-  if ($ServiceStopped) { Stop-Notification; "OK: $($service.Name) is stopped" }
+  if ($ServiceStopped) { $null = Set-Quiet $true; Stop-Notification; "OK: $($service.Name) is stopped" }
   $env:VIBE_DATA_DIRECTORY = $data
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
@@ -251,19 +254,18 @@ try {
 
   if ($ServiceStopped) {
     Set-OtherInFront
-    $before = @((Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).sounds).Count
+    $before = Get-SoundCount
     $isQuiet = [PolyvibeNotifications.Shell]::IsQuiet()
     Ask 'ask Background'
     $null = Expect 'without the service, a request is still counted and shown' {
       param($r) @($r.cards).Count -eq 1 }
-    if ($isQuiet) {
-      '::warning title=Notifications (Windows)::Do Not Disturb is on here: the sound without the service is not proven.'
-    } else {
-      $null = Expect 'and heard, played by Polyvibe' { param($r) @($r.sounds).Count -eq $before + 1 }
-    }
     # Longer than two of its tries: the window answers all along, and nothing was started again.
     Start-Sleep -Seconds 12
     Confirm-Stopped
+    if ($isQuiet) {
+      if ((Get-SoundCount) -ne $before) { Stop-Proof 'a sound was played without the service, during Do Not Disturb' }
+      'OK: nothing is heard without the service during Do Not Disturb'
+    } else { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned on before the launch: its silence without the service is not proven.' }
     [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
     $null = Expect 'the window still answers' { param($r) $r.active } 5
     Set-OtherInFront
@@ -274,16 +276,22 @@ try {
     [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
     $null = Expect 'its toast answers it' { param($r) @($r.cards).Count -eq 0 }
     $null = Wait-Toast 'and is gone' 0
+    $isAudible = Set-Quiet $false
+    Set-OtherInFront
     Ask 'ask Background'
     $toast = @(Wait-Toast 'the next request is notified' 1)[0]
     if ($toast -notmatch 'Background') { Stop-Proof 'the toast does not name the session' }
     Save-Screen 'service-back'
 
     # Stopped while Polyvibe runs: a new request is what finds it out.
+    $before = Get-SoundCount
     Stop-Notification
     Ask 'ask Third'
     $null = Expect 'stopped while Polyvibe runs, a request is shown in the window' {
       param($r) @($r.cards).Count -eq 2 }
+    if ($isAudible) {
+      $null = Expect 'and heard, played by Polyvibe' { param($r) @($r.sounds).Count -eq $before + 1 }
+    } else { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned off here: the sound without the service is not proven.' }
     Start-Sleep -Seconds 2
     Ask 'allow first'
     $null = Expect 'the one notified before is answered meanwhile' {
@@ -390,10 +398,10 @@ try {
   }
 } finally {
   foreach ($started in @($other, $process)) {
-    if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
+    if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
   }
   Get-ChildItem $registered -ErrorAction SilentlyContinue |
-    Where-Object { $_.PSChildName -like 'com.hadrienl.VibeManager.Isolated*' } | Remove-Item -Recurse
+    Where-Object { $_.PSChildName -like 'com.hadrienl.VibeManager.Isolated*' } | Remove-Item -Recurse -ErrorAction SilentlyContinue
   Remove-Item Env:POLYVIBE_CREATION_REPORT, Env:VIBE_DATA_DIRECTORY, Env:VIBE_TERMINAL_HOST, Env:VIBE_ENABLE_MOCK_AGENT, Env:VIBE_MOCK_BEHAVIOUR -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
   if ($ServiceStopped -and $service) { Start-Notification }

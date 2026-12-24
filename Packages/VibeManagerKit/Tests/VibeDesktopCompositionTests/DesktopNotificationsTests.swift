@@ -22,7 +22,13 @@ final class StandInNotificationCenter: DesktopNotificationCenter {
   private(set) var badge: Int?
   private(set) var isClosed = false
 
-  func show(_ notification: DesktopNotification) { shown.append(notification) }
+  /// Whether the system takes what it is given.
+  var takes = true
+
+  func show(_ notification: DesktopNotification) -> Bool {
+    shown.append(notification)
+    return takes
+  }
   func withdraw(_ tokens: [String]) { withdrawn += tokens }
   func setBadge(_ count: Int?) { badge = count }
   func isAllowed() async -> Bool? { allowed }
@@ -186,6 +192,26 @@ struct DesktopNotificationsTests {
     await wait { window.player.played.count == 1 }
     #expect(!window.center.shown[2].playsSystemSound)
     #expect(window.player.played != ["system"])
+    await window.close()
+  }
+
+  @Test("A sound left to a notification the system does not take is played by the application")
+  func notTaken() async throws {
+    let window = try Window()
+    window.center.playsSystemSound = true
+    window.center.takes = false
+    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "1")))
+    await wait { window.player.played == ["system"] }
+    #expect(window.center.shown.count == 1)
+
+    // Nothing is heard where the system keeps quiet, or does not say.
+    for (index, quietness) in [DesktopQuiet.quiet, .unknown].enumerated() {
+      window.center.quietness = quietness
+      window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "q\(index)")))
+      await wait { window.center.shown.count == index + 2 }
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(window.player.played == ["system"])
     await window.close()
   }
 

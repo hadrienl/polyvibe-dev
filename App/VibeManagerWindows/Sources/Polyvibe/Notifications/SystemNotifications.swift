@@ -31,9 +31,10 @@
       /// The requests that could not be shown meanwhile and still wait, in order: shown once it
       /// answers.
       private var missed: [DesktopNotification] = []
-      /// The requests Windows refused though its service answers, tried once more: it may refuse
-      /// the first ones as it comes back, or refuse them for what they hold.
-      private var retried: Set<String> = []
+      /// The requests Windows refused though its service answers, by token: each is tried once more.
+      private var refused: [String: DesktopNotification] = [:]
+      /// What Windows last said of this copy's toasts: it does not while its service is away.
+      private var wasAllowed: Bool?
       private var isClosed = false
       private static let retryInterval = Duration.seconds(5)
     #else
@@ -121,50 +122,64 @@
             self.missed = []
             self.withdraw(Array(self.unwithdrawn))
             // Kept again should the service leave meanwhile.
-            for notification in missed { self.show(notification) }
+            for notification in missed { _ = self.show(notification) }
             return
           }
         }
       }
 
-      /// Not while no toast can be shown: the application plays the sound then, on time.
-      var playsSystemSound: Bool { isStarted }
+      let playsSystemSound = true
 
-      func show(_ notification: DesktopNotification) {
+      func show(_ notification: DesktopNotification) -> Bool { show(notification, again: false) }
+
+      /// `again` for a request Windows refused once already, though its service answered.
+      private func show(_ notification: DesktopNotification, again: Bool) -> Bool {
         unwithdrawn.remove(notification.token)
-        if isStarted {
-          if display(notification) {
-            retried.remove(notification.token)
-            return
+        // Late, it is silent: the application played its sound on time.
+        var kept = notification
+        kept.onlyReplaces = false
+        kept.playsSystemSound = false
+        if notification.onlyReplaces {
+          if refused[notification.token] != nil {
+            refused[notification.token] = kept
+            return true
           }
+        } else {
+          refused[notification.token] = nil
+        }
+        if isStarted {
+          if display(notification) { return true }
           // The service may be another since, started again: asked once more by a new notifier.
           register()
-          if isStarted, display(notification) {
-            retried.remove(notification.token)
-            return
-          }
+          if isStarted, display(notification) { return true }
           Shell.shared.environment.diagnostics.record(
             .lifecycle, .error, "notifications.refused")
-          // The service gone is waited for; a request refused though it answers, only once.
           if isStarted, Self.isServiceReachable() {
-            guard notification.isRequest, retried.insert(notification.token).inserted else {
-              retried.remove(notification.token)
-              return
-            }
+            if notification.isRequest, !notification.onlyReplaces, !again { showAgain(kept) }
+            return false
           }
           isStarted = false
           waitForService()
         }
-        guard notification.isRequest else { return }
+        guard notification.isRequest else { return false }
         let place = missed.firstIndex { $0.token == notification.token }
         // Shown for the first time once the service answers, whatever it was renamed to.
-        var kept = notification
-        if notification.onlyReplaces {
-          guard let place else { return }
-          kept.onlyReplaces = false
-          kept.playsSystemSound = missed[place].playsSystemSound
-        }
+        if notification.onlyReplaces, place == nil { return false }
         if let place { missed[place] = kept } else { missed.append(kept) }
+        return false
+      }
+
+      /// Once more a little later: the service may refuse the first ones as it comes back. Not
+      /// further, as one may be refused for what it holds.
+      private func showAgain(_ notification: DesktopNotification) {
+        refused[notification.token] = notification
+        Task { [weak self] in
+          try? await Task.sleep(for: Self.retryInterval)
+          guard let self, !self.isClosed,
+            let kept = self.refused.removeValue(forKey: notification.token)
+          else { return }
+          _ = self.show(kept, again: true)
+        }
       }
 
       private func display(_ notification: DesktopNotification) -> Bool {
@@ -176,7 +191,7 @@
 
       func withdraw(_ tokens: [String]) {
         missed.removeAll { tokens.contains($0.token) }
-        retried.subtract(tokens)
+        for token in tokens { refused[token] = nil }
         guard isStarted else {
           unwithdrawn.formUnion(tokens)
           return
@@ -196,9 +211,9 @@
 
       func isAllowed() async -> Bool? {
         // Not asked on the window's thread while it is known not to answer.
-        guard isStarted else { return nil }
-        let answer = polyvibe_toasts_allowed()
-        return answer < 0 ? nil : answer == 1
+        let answer = isStarted ? polyvibe_toasts_allowed() : -1
+        if answer >= 0 { wasAllowed = answer == 1 }
+        return wasAllowed
       }
 
       func quiet() async -> DesktopQuiet {
@@ -215,6 +230,7 @@
         isClosed = true
         waiting?.cancel()
         missed = []
+        refused = [:]
         // A copy on a folder of its own leaves nothing of itself in the user's registry.
         polyvibe_toasts_close(
           isStarted,
@@ -231,10 +247,10 @@
       /// The desktop plays none with a GNotification: the application does.
       let playsSystemSound = false
 
-      func show(_ notification: DesktopNotification) {
+      func show(_ notification: DesktopNotification) -> Bool {
         // Whether one is still there is not known, and one dismissed must not come back: a session
         // renamed keeps its former name in the notification it has.
-        guard isStarted, !notification.onlyReplaces else { return }
+        guard isStarted, !notification.onlyReplaces else { return false }
         let actions = notification.buttons.map { strdup($0.action.rawValue) }
         let labels = notification.buttons.map { strdup($0.title) }
         defer { for text in actions + labels { free(text) } }
@@ -242,6 +258,7 @@
           notification.token, notification.title,
           readsMarkup ? notification.markupBody : notification.body,
           actions.map { UnsafePointer($0) }, labels.map { UnsafePointer($0) }, Int32(actions.count))
+        return true
       }
 
       func withdraw(_ tokens: [String]) {
