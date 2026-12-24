@@ -31,6 +31,9 @@
       /// The requests that could not be shown meanwhile and still wait, in order: shown once it
       /// answers.
       private var missed: [DesktopNotification] = []
+      /// The requests Windows refused though its service answers, tried once more: it may refuse
+      /// the first ones as it comes back, or refuse them for what they hold.
+      private var retried: Set<String> = []
       private var isClosed = false
       private static let retryInterval = Duration.seconds(5)
     #else
@@ -124,19 +127,31 @@
         }
       }
 
-      let playsSystemSound = true
+      /// Not while no toast can be shown: the application plays the sound then, on time.
+      var playsSystemSound: Bool { isStarted }
 
       func show(_ notification: DesktopNotification) {
         unwithdrawn.remove(notification.token)
         if isStarted {
-          if display(notification) { return }
+          if display(notification) {
+            retried.remove(notification.token)
+            return
+          }
           // The service may be another since, started again: asked once more by a new notifier.
           register()
-          if isStarted, display(notification) { return }
+          if isStarted, display(notification) {
+            retried.remove(notification.token)
+            return
+          }
           Shell.shared.environment.diagnostics.record(
             .lifecycle, .error, "notifications.refused")
-          // Refused for what it holds, or the service gone: only the second is waited for.
-          guard !isStarted || !Self.isServiceReachable() else { return }
+          // The service gone is waited for; a request refused though it answers, only once.
+          if isStarted, Self.isServiceReachable() {
+            guard notification.isRequest, retried.insert(notification.token).inserted else {
+              retried.remove(notification.token)
+              return
+            }
+          }
           isStarted = false
           waitForService()
         }
@@ -161,6 +176,7 @@
 
       func withdraw(_ tokens: [String]) {
         missed.removeAll { tokens.contains($0.token) }
+        retried.subtract(tokens)
         guard isStarted else {
           unwithdrawn.formUnion(tokens)
           return
@@ -186,8 +202,7 @@
       }
 
       func quiet() async -> DesktopQuiet {
-        guard isStarted else { return .unknown }
-        return switch polyvibe_toasts_quiet() {
+        switch polyvibe_toasts_quiet() {
         case 0: .audible
         case 1: .quiet
         default: .unknown

@@ -2812,6 +2812,8 @@ said, when, and what an answer does are common, and tested without a system.
   takes away the toasts answered meanwhile; the palette and the number go on meanwhile.
   It asks by making a notifier, which the service refuses while it is stopped. The notifier's setting
   says nothing of the service: until a copy has shown a first toast, Windows does not find it.
+  Meanwhile the application plays the alert sound itself, unless Do Not Disturb is on. A request
+  refused while the service answers is tried once more, then given up.
 - **Linux: `GNotification`**, with an action of the application, which carries the click's activation
   token: Wayland lets the window come forward. KDE gives that token in a signal GLib drops, up to
   2.86 at least (Ubuntu 24.04 has 2.80): the application listens to it itself. GNOME shows the
