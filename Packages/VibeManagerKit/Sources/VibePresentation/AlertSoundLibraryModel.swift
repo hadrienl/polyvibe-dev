@@ -725,7 +725,7 @@ public final class AlertSoundLibraryModel {
       return
     }
     do {
-      try await Task.detached { try data.write(to: url, options: .atomic) }.value
+      try await Task.detached { try FileReplacement.write(data, to: url) }.value
     } catch {
       recordExportFailure("write", error)
       problem = .exporting
