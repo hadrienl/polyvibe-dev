@@ -64,8 +64,8 @@ function Test-Step($Report, [string] $Step) {
   if ($Step -eq 'restored' -and $Report.buffer -notlike '*POLYVIBE-42*') { return $false }
   if ($Step -in @('resized', 'switched', 'shown', 'web', 'session', 'back', 'moved', 'movedBack', 'renaming',
       'front', 'dropped') -and [math]::Abs($Report.height - 300) -ge 1) { return $false }
-  # The bar under the session, once it says since when it runs, may take a few points of the drawer
-  # on the runner's low screen, where the session and the web view take turns.
+  # Until #857: the bar under the session is counted lower than it is drawn, but after the window was
+  # narrowed; it then takes its due from the drawer, on the runner's low screen.
   if ($Step -in @('wide', 'restored') -and ($Report.height -le 288 -or $Report.height -ge 301)) { return $false }
   if ($Step -ne 'hidden' -and ($Report.grid[0] -le 40 -or $Report.grid[1] -lt 3)) { return $false }
   return $true

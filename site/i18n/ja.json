@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "プルリクエストはイシューを参照し、リリース時には更新履歴にも記載されます。",
   "footer.tagline": "無料のオープンソース。",
   "footer.all_versions": "すべてのバージョン",
+  "footer.signing": "コード署名ポリシー",
   "nav.aria": "メインナビゲーション",
   "hero.shot_alt": "Polyvibe のウィンドウ：左にセッション一覧、中央にエージェントとの会話。",
   "pain.list_aria": "並行して動くセッションの例",

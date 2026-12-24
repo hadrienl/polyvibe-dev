@@ -1209,8 +1209,8 @@ and the way the host is started. The Mac's code paths are unchanged.
   `LockFileEx` on one byte far past the end of the file on Windows (`RuntimeFileLock`), so that the
   pid the instance lock holds can still be read by the second instance it refuses. The kernel lets
   go of either when its holder dies. `TerminalHostCleanup` uses them on the three platforms.
-- **The peer, without a signature:** Windows and Linux builds are not signed (#514 has not
-  decided). Each end requires of the other the same user and the same executable
+- **The peer, without a signature:** Windows and Linux builds are not signed (#514 waits for
+  SignPath, see [code signing](../code-signing.md)). Each end requires of the other the same user and the same executable
   (`ExecutablePeerVerifier`): `/proc/<pid>/exe` on Linux, `QueryFullProcessImageNameW` on Windows
   (case and slashes ignored). On Linux the peer's process is held through `SO_PEERPIDFD` (Linux 6.5,
   Ubuntu 24.04's kernel is 6.8) while its file is read, and must still be running afterwards, so

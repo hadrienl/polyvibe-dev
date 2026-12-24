@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "De pull request verwijst naar het issue, en de changelog noemt het bij de release.",
   "footer.tagline": "Gratis en open source.",
   "footer.all_versions": "Alle versies",
+  "footer.signing": "Beleid voor codeondertekening",
   "nav.aria": "Hoofdnavigatie",
   "hero.shot_alt": "Venster van Polyvibe: links de lijst met sessies, in het midden een gesprek met een agent.",
   "pain.list_aria": "Voorbeeld van parallelle sessies",

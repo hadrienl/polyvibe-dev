@@ -1,0 +1,58 @@
+<h1>Politique de signature du code</h1>
+<p class="lede">Qui répond des fichiers que vous téléchargez, ce que Polyvibe envoie sur le réseau, et comment vérifier un fichier vous-même.</p>
+
+<h2 id="status">Où en est-on</h2>
+<ul>
+  <li><strong>macOS :</strong> signé avec un Developer ID et notarisé par Apple.</li>
+  <li><strong>Windows :</strong> <strong>pas encore signé</strong>. Polyvibe compte s’adresser à SignPath Foundation, qui signe gratuitement des projets open source. Rien n’est accordé : tant que cette page ne dit pas le contraire, Windows <a href="#smartscreen">affiche un avertissement</a>.</li>
+  <li><strong>Linux :</strong> pas de signature. Chaque fichier a sa <a href="#checksum">somme SHA-256</a>. La première version n’a pas de signature GPG.</li>
+</ul>
+
+<h2 id="policy">La politique pour Windows</h2>
+<p>Elle s’applique dès la première version signée, si SignPath Foundation accepte le projet :</p>
+<blockquote><p lang="en">Free code signing provided by <a href="https://signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>.</p></blockquote>
+<ul>
+  <li>Windows indique alors <strong>SignPath Foundation</strong> comme éditeur.</li>
+  <li>Seuls <code>Polyvibe.exe</code> et son installeur sont signés, construits par GitHub Actions depuis le <a href="https://github.com/hadrienl/polyvibe-dev">code source public</a>. Les bibliothèques d’autres projets restent telles que leurs auteurs les publient.</li>
+  <li>Chaque version est approuvée à la main avant d’être signée.</li>
+</ul>
+<h3 id="roles">Rôles</h3>
+<ul>
+  <li>Écriture et relecture du code : <a href="https://github.com/hadrienl">hadrienl</a>. Une modification proposée par quelqu’un d’autre est relue avant d’être fusionnée.</li>
+  <li>Approbation des signatures : <a href="https://github.com/hadrienl">hadrienl</a>.</li>
+</ul>
+
+<h2 id="privacy">Confidentialité</h2>
+<p>Voici ce que fait Polyvibe sous Windows et Linux. Il n’a ni compte, ni télémétrie, ni publicité, et son auteur ne reçoit rien de vos sessions, de vos messages ou de vos fichiers. Comme toute requête, celles qui suivent montrent votre adresse IP au site qui répond.</p>
+<h3 id="by-itself">Sans qu’on le lui demande</h3>
+<ul>
+  <li><strong>Le prix des modèles</strong>, environ une fois par jour, depuis <code>raw.githubusercontent.com</code>. Si les coûts sont affichés dans une autre monnaie que le dollar, les taux de la Banque centrale européenne aussi, depuis <code>www.ecb.europa.eu</code>. Ce sont de simples téléchargements de fichiers publics, sans rien sur vous. Désactivez <a href="settings.html#usage">le suivi de l’utilisation des agents</a> pour arrêter les deux.</li>
+  <li><strong>Les mises à jour</strong>, dans une version qui se met à jour elle-même : la liste des versions sur <code>polyvibe.dev</code>. <a href="settings.html#updates">Réglages › Mises à jour</a> permet de l’arrêter.</li>
+  <li><strong>Les quotas de vos agents</strong> : Polyvibe demande à vos agents ce qu’il vous reste, et ils interrogent leur propre fournisseur. Désactiver <a href="settings.html#usage">le suivi de l’utilisation des agents</a> l’arrête aussi.</li>
+  <li><strong>La police d’un thème que vous avez ajouté</strong>, depuis Google Fonts, quand elle manque sur votre ordinateur.</li>
+</ul>
+<h3 id="on-request">Quand vous utilisez la fonction</h3>
+<ul>
+  <li><strong>Vos agents de code</strong> (Claude Code, Codex, Antigravity) parlent à leur propre fournisseur, avec votre compte et selon sa politique de confidentialité.</li>
+  <li><strong>La vue web</strong> charge les pages que vous ou vos agents ouvrez. Les mots saisis dans sa barre d’adresse sont cherchés sur DuckDuckGo. La page d’un ticket est chargée pour lire son titre. Sous Windows, la vue est Microsoft Edge WebView2, qui peut vérifier des adresses avec Microsoft Defender SmartScreen : voir la <a href="https://privacy.microsoft.com/privacystatement">déclaration de confidentialité de Microsoft</a>.</li>
+  <li><strong>La dictée</strong> se fait sur votre ordinateur. Son modèle est téléchargé depuis <code>huggingface.co</code> quand vous le demandez. Sous Linux, les voix de lecture aussi, avec leur programme depuis <code>files.pythonhosted.org</code>.</li>
+  <li><strong>Une image de thème</strong> est téléchargée depuis l’adresse que vous donnez.</li>
+  <li><strong>L’installeur Windows</strong> fait télécharger WebView2 par l’installeur de Microsoft quand il manque.</li>
+</ul>
+
+<h2 id="checksum">Vérifier un téléchargement</h2>
+<p>Chaque fichier Windows et Linux des <a href="https://github.com/hadrienl/polyvibe-dev/releases">versions sur GitHub</a> est accompagné d’un fichier du même nom terminé par <code>.sha256</code>. Il montre que votre copie est bien celle publiée là ; il ne prouve pas qui l’a publiée.</p>
+<p>Sous Windows, dans PowerShell, comparez le résultat au contenu du fichier <code>.sha256</code> (les majuscules ne comptent pas) :</p>
+<pre><code>Get-FileHash .\Polyvibe-windows-x64-setup.exe</code></pre>
+<p>Sous Linux, avec les deux fichiers dans le même dossier :</p>
+<pre><code>sha256sum --check Polyvibe-linux-x86_64.AppImage.sha256</code></pre>
+
+<h2 id="smartscreen">L’avertissement SmartScreen de Windows</h2>
+<p>Tant que Polyvibe n’est pas signé, Windows peut annoncer qu’il a « protégé votre ordinateur » d’une application non reconnue. Cela veut dire que Windows ne connaît pas le fichier, pas qu’il y a trouvé quelque chose.</p>
+<ol>
+  <li>Téléchargez uniquement depuis les <a href="https://github.com/hadrienl/polyvibe-dev/releases">versions sur GitHub</a>.</li>
+  <li><a href="#checksum">Vérifiez sa somme SHA-256</a>. Si elle diffère, supprimez le fichier sans l’ouvrir.</li>
+  <li>Dans l’avertissement, cliquez sur <strong>Informations complémentaires</strong>, puis sur <strong>Exécuter quand même</strong>.</li>
+</ol>
+<p>Laissez SmartScreen activé : ce choix ne vaut que pour ce fichier. Si votre organisation bloque les applications non signées, ou si le contrôle intelligent des applications est activé, ce bouton peut manquer : attendez une version signée.</p>
+<p>Une signature ne fait pas toujours disparaître l’avertissement aussitôt : Windows tient aussi compte du nombre de téléchargements d’un fichier.</p>
