@@ -2356,6 +2356,9 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **The interface proof:** with `POLYVIBE_PARITY_REPORT` (`ParityProof`, `parity-linux.sh`,
   `parity-windows.ps1`), the window shows a stopped session's composer, the quit question, a
   session's icon and theme and the automatic archive's page, then quits by its menu. With
+  `POLYVIBE_QUESTIONS_REPORT` (`QuestionsProof`, `questions-*`), it asks a question with long answers
+  in each language and measures them in their buttons: a `ContentDialog` cuts an answer longer than a
+  third of its width, so `WinUIQuestionDialog` gives each button a text that wraps (#849). With
   `POLYVIBE_INSPECTOR_REPORT`, the window opens each part in turn and
   reports what is on screen (`InspectorProof`); `inspector-linux.sh` (Xvfb) and
   `inspector-windows.ps1` check each step, screenshot it, and check that the notes are on disk.

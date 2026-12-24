@@ -57,6 +57,78 @@
         } else {
           .close
         }
+      // Its buttons exist once its template is there, before it is drawn.
+      dialog.loaded.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.wrapAnswers() }
+      }
+    }
+
+    /// The dialog's three buttons share its width equally and hold one line, cut where it ends
+    /// (#849): each answer is given a text that goes on under itself, and the buttons one height.
+    private func wrapAnswers() {
+      guard Self.wrapsAnswers else { return }
+      for (button, answer) in answerButtons where !(button.content is WinUI.TextBlock) {
+        let text = WinUI.TextBlock()
+        text.text = answer
+        text.textWrapping = .wrap
+        text.textAlignment = .center
+        button.content = text
+        button.verticalAlignment = .stretch
+        AutomationProperties.setName(button, answer)
+      }
+    }
+
+    /// The buttons on screen, by the names WinUI's template gives them, and their answers.
+    private var answerButtons: [(button: WinUI.Button, answer: String)] {
+      let answers = [
+        "PrimaryButton": dialog.primaryButtonText, "SecondaryButton": dialog.secondaryButtonText,
+        "CloseButton": dialog.closeButtonText,
+      ]
+      return Self.elements(WinUI.Button.self, under: dialog).compactMap { button in
+        guard let answer = answers[button.name], !answer.isEmpty else { return nil }
+        return (button, answer)
+      }
+    }
+
+    private static func elements<Element>(
+      _ type: Element.Type, under element: WinUI.DependencyObject
+    ) -> [Element] {
+      (0..<VisualTreeHelper.getChildrenCount(element)).flatMap { index -> [Element] in
+        guard let child = VisualTreeHelper.getChild(element, index) else { return [] }
+        if let found = child as? Element { return [found] }
+        return elements(type, under: child)
+      }
+    }
+
+    /// Off, the dialog is WinUI's own: the interface proof checks that it sees an answer cut.
+    static var wrapsAnswers = true
+
+    /// For the interface proof: the answers on screen, and those that do not fit in their button.
+    var answersForProof: (shown: [String], cut: [String]) {
+      let buttons = answerButtons
+      return (
+        buttons.map(\.answer),
+        buttons.filter { !Self.isWhole($0.answer, in: $0.button) }.map(\.answer)
+      )
+    }
+
+    private static func isWhole(_ answer: String, in button: WinUI.Button) -> Bool {
+      guard let shown = elements(WinUI.TextBlock.self, under: button).first, shown.text == answer
+      else { return false }
+      let (padding, border) = (button.padding, button.borderThickness)
+      let width = button.actualWidth - padding.left - padding.right - border.left - border.right
+      let height = button.actualHeight - padding.top - padding.bottom - border.top - border.bottom
+      // The room the same text asks for: on one line, or in the width of the button.
+      let text = WinUI.TextBlock()
+      text.text = answer
+      text.fontSize = shown.fontSize
+      text.fontFamily = shown.fontFamily
+      text.fontWeight = shown.fontWeight
+      text.textWrapping = shown.textWrapping
+      let room = shown.textWrapping == .noWrap ? Float.infinity : Float(width)
+      guard (try? text.measure(Size(width: room, height: .infinity))) != nil else { return false }
+      let asked = text.desiredSize
+      return Double(asked.width) <= width + 0.5 && Double(asked.height) <= height + 0.5
     }
 
     func open(over window: NativeWindow) {

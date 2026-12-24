@@ -1,0 +1,183 @@
+[
+  {
+    "language": "de-unwrapped",
+    "title": "Polyvibe 99.0.0 installieren und neu starten?",
+    "message": "Ein Agent läuft. Er kann während der Aktualisierung weiterarbeiten, und du findest ihn nach dem Neustart unverändert vor.",
+    "answers": [
+      "Weiterlaufen lassen und installieren",
+      "Alle stoppen und installieren",
+      "Später"
+    ],
+    "isUnwrapped": true
+  },
+  {
+    "language": "ar",
+    "title": "هل تريد تثبيت Polyvibe 99.0.0 وإعادة الفتح؟",
+    "message": "يوجد وكيل قيد التشغيل. يمكنه مواصلة العمل أثناء التحديث، وستجده كما هو بعد إعادة الفتح.",
+    "answers": [
+      "إبقاء التشغيل والتثبيت",
+      "إيقاف الكل والتثبيت",
+      "لاحقًا"
+    ]
+  },
+  {
+    "language": "de",
+    "title": "Polyvibe 99.0.0 installieren und neu starten?",
+    "message": "Ein Agent läuft. Er kann während der Aktualisierung weiterarbeiten, und du findest ihn nach dem Neustart unverändert vor.",
+    "answers": [
+      "Weiterlaufen lassen und installieren",
+      "Alle stoppen und installieren",
+      "Später"
+    ]
+  },
+  {
+    "language": "en",
+    "title": "Install Polyvibe 99.0.0 and relaunch?",
+    "message": "An agent is running. It can keep working during the update, and you will find it as it is after the relaunch.",
+    "answers": [
+      "Keep Running and Install",
+      "Stop All and Install",
+      "Later"
+    ]
+  },
+  {
+    "language": "es",
+    "title": "¿Instalar Polyvibe 99.0.0 y reabrir?",
+    "message": "Hay un agente en curso. Puede seguir trabajando durante la actualización y lo encontrarás tal cual tras la reapertura.",
+    "answers": [
+      "Dejar en ejecución e instalar",
+      "Detener todo e instalar",
+      "Más tarde"
+    ]
+  },
+  {
+    "language": "fr",
+    "title": "Installer Polyvibe 99.0.0 et relancer ?",
+    "message": "Un agent est en cours. Il peut continuer pendant la mise à jour, et vous le retrouverez tel quel après la relance.",
+    "answers": [
+      "Laisser tourner et installer",
+      "Tout arrêter et installer",
+      "Plus tard"
+    ]
+  },
+  {
+    "language": "hi",
+    "title": "Polyvibe 99.0.0 इंस्टॉल करके फिर से लॉन्च करें?",
+    "message": "एक एजेंट चल रहा है। वह अपडेट के दौरान काम जारी रख सकता है, और फिर से लॉन्च के बाद आप उसे वैसे ही पाएँगे।",
+    "answers": [
+      "चलने दें और इंस्टॉल करें",
+      "सभी रोकें और इंस्टॉल करें",
+      "बाद में"
+    ]
+  },
+  {
+    "language": "it",
+    "title": "Installare Polyvibe 99.0.0 e riaprire?",
+    "message": "Un agente è in esecuzione. Può continuare a lavorare durante l’aggiornamento e lo ritroverai così com’è dopo la riapertura.",
+    "answers": [
+      "Lascia in esecuzione e installa",
+      "Arresta tutto e installa",
+      "Più tardi"
+    ]
+  },
+  {
+    "language": "ja",
+    "title": "Polyvibe 99.0.0をインストールして再起動しますか？",
+    "message": "エージェントが実行中です。アップデート中も作業を続けられ、再起動後もそのままの状態で戻ります。",
+    "answers": [
+      "実行を続けてインストール",
+      "すべて停止してインストール",
+      "あとで"
+    ]
+  },
+  {
+    "language": "ko",
+    "title": "Polyvibe 99.0.0을(를) 설치하고 다시 실행하겠습니까?",
+    "message": "에이전트가 실행 중입니다. 업데이트 중에도 계속 작업할 수 있으며, 다시 실행한 후에도 그대로 이어집니다.",
+    "answers": [
+      "계속 실행하고 설치",
+      "모두 중단하고 설치",
+      "나중에"
+    ]
+  },
+  {
+    "language": "nl",
+    "title": "Polyvibe 99.0.0 installeren en herstarten?",
+    "message": "Er draait een agent. Deze kan tijdens de update doorwerken en je vindt hem na de herstart terug zoals hij was.",
+    "answers": [
+      "Laat draaien en installeer",
+      "Stop alles en installeer",
+      "Later"
+    ]
+  },
+  {
+    "language": "pl",
+    "title": "Zainstalować Polyvibe 99.0.0 i uruchomić ponownie?",
+    "message": "Agent działa. Może pracować dalej podczas uaktualniania, a po ponownym uruchomieniu zastaniesz go w niezmienionym stanie.",
+    "answers": [
+      "Pozostaw uruchomione i zainstaluj",
+      "Zatrzymaj wszystkie i zainstaluj",
+      "Później"
+    ]
+  },
+  {
+    "language": "pt-BR",
+    "title": "Instalar o Polyvibe 99.0.0 e reabrir?",
+    "message": "Um agente está em execução. Ele pode continuar trabalhando durante a atualização, e você o encontrará como está após a reabertura.",
+    "answers": [
+      "Manter em Execução e Instalar",
+      "Parar Todas e Instalar",
+      "Mais Tarde"
+    ]
+  },
+  {
+    "language": "ru",
+    "title": "Установить Polyvibe 99.0.0 и перезапустить?",
+    "message": "Агент работает. Он может продолжать работу во время обновления, и после перезапуска вы найдёте его в том же состоянии.",
+    "answers": [
+      "Оставить работать и установить",
+      "Остановить все и установить",
+      "Позже"
+    ]
+  },
+  {
+    "language": "tr",
+    "title": "Polyvibe 99.0.0 sürümü yüklenip uygulama yeniden açılsın mı?",
+    "message": "Bir ajan çalışıyor. Güncelleme sırasında çalışmaya devam edebilir; yeniden açıldıktan sonra onu olduğu gibi bulursunuz.",
+    "answers": [
+      "Çalışmaya Devam Etsin ve Yükle",
+      "Tümünü Durdur ve Yükle",
+      "Daha Sonra"
+    ]
+  },
+  {
+    "language": "uk",
+    "title": "Інсталювати Polyvibe 99.0.0 і перезапустити?",
+    "message": "Агент працює. Він може працювати й під час оновлення, а після перезапуску ви знайдете його в тому ж стані.",
+    "answers": [
+      "Не зупиняти й інсталювати",
+      "Зупинити всі й інсталювати",
+      "Пізніше"
+    ]
+  },
+  {
+    "language": "zh-Hans",
+    "title": "要安装 Polyvibe 99.0.0 并重新启动吗？",
+    "message": "有一个智能体正在运行。它可在更新期间继续工作，重新启动后会保持原样。",
+    "answers": [
+      "保持运行并安装",
+      "全部停止并安装",
+      "以后"
+    ]
+  },
+  {
+    "language": "zh-Hant",
+    "title": "要安裝 Polyvibe 99.0.0 並重新開啟嗎？",
+    "message": "有一個代理程式正在執行。它可在更新期間繼續工作，重新開啟後會維持原樣。",
+    "answers": [
+      "保持執行並安裝",
+      "全部停止並安裝",
+      "稍後"
+    ]
+  }
+]
