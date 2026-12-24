@@ -3500,9 +3500,15 @@ public final class AppModel {
       state = .loading
     }
 
-    let previousSelection = preferredSelection ?? selectedSessionID
+    let selectionBefore = selectedSessionID
+    var previousSelection = preferredSelection ?? selectionBefore
     do {
       let sessions = try await loadSessions()
+      // Somewhere else was gone to while the store was read: that is where the user is now, and
+      // the selection of before must not take them back.
+      if let selectedSessionID, selectedSessionID != selectionBefore {
+        previousSelection = selectedSessionID
+      }
       state = .loaded(sessions)
       refreshFailure = nil
       resolveFolders()
