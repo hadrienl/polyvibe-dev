@@ -253,8 +253,8 @@ if launch running; then
   rm -rf "$other"
   if kill -0 "$first_pid" 2>/dev/null; then echo "OK: the first process still runs beside it"
   else echo "FAILED: the first process still runs beside it"; status=1; fi
-  # Tiled on a screen narrower than its content (#848): the compositor decides, the window keeps the
-  # size it is given and the processor settles.
+  # Tiled on a screen narrower than its content (#848): GTK keeps the least size, the compositor cuts
+  # what goes past the tile, and the processor settles, which is what this checks.
   swaymsg "[pid=$first_pid] floating disable" >/dev/null
   swaymsg 'output HEADLESS-1 resolution 640x600' >/dev/null
   sleep 3

@@ -1966,9 +1966,11 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   which GTK completes by itself — not from the surface's size, which holds a shadow too on a real
   desktop — and adds the frame to the size SwiftCrossUI has just set. Under X11, GTK does not ask
   twice for a size: one a point wider is asked instead. A window still held smaller, by a tiling
-  compositor, keeps its size and its content is cut until it holds. `terminals-linux.sh` makes the
-  window narrow, its drawer shown and hidden, `settings-linux.sh` the settings', and `shell-linux.sh`
-  tiles the window on a narrow screen under sway. Not reported upstream.
+  window manager, keeps its size and its content is cut, until it needs less or gets more. Under
+  Wayland GTK never goes under the least size, and the compositor cuts what goes past the tile.
+  `terminals-linux.sh` makes the window narrow, its drawer shown and hidden, then tiles it under i3,
+  `settings-linux.sh` makes the settings' narrow, and `shell-linux.sh` tiles the window on a narrow
+  screen under sway. Not reported upstream.
 
 ## Sidebar (#494)
 

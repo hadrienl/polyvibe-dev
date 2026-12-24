@@ -37,7 +37,10 @@
       defer { fits[key] = fit }
       let given = WindowSize(
         width: Int(gtk_widget_get_width(content)), height: Int(gtk_widget_get_height(content)))
-      if given != fit.given { fit.refusals = 0 }
+      if given != fit.given {
+        fit.refusals = 0
+        fit.isCut = false
+      }
 
       // The least size is the content's: GTK adds the rest to it by itself. -1 when there is none.
       var width: gint = 0
@@ -45,12 +48,15 @@
       gtk_widget_get_size_request(widget, &width, &height)
       let least = WindowSize(width: max(Int(width), 0), height: max(Int(height), 0))
       if least != fit.least {
+        let previous = fit.least ?? least
         fit.least = least
         gtk_widget_set_size_request(content, gint(least.width), gint(least.height))
-        if fit.isCut, least.width <= given.width, least.height <= given.height {
-          // It holds again: told the size it has, SwiftCrossUI lays it out at that one.
+        if fit.isCut, least.width < previous.width || least.height < previous.height {
+          // It needs less than when it was cut: SwiftCrossUI, for which its size is not the one it
+          // noted, is told the one it has and lays it out again.
           fit.isCut = false
-          root.preemptAllocatedSize(allocatedWidth: 0, allocatedHeight: 0)
+          fit.refusals = 0
+          root.preemptAllocatedSize(allocatedWidth: given.width + 1, allocatedHeight: given.height)
           gtk_widget_queue_allocate(content)
         }
       }
@@ -67,8 +73,8 @@
 
       // Asked again while the content still gets the same: X11's GTK does not ask twice for a size
       // it has asked for, so one a point wider is. Still refused, the window is held under its
-      // least size, by a tiling compositor for one: the content is cut rather than laid out again
-      // without end.
+      // least size, by a tiling window manager for one: the content is cut rather than laid out
+      // again without end. Wayland's GTK never gives less than the least size: the compositor cuts.
       let asked = WindowSize(width: size.width, height: size.height)
       fit.refusals = fit.asked == asked && fit.given == given ? fit.refusals + 1 : 0
       fit.asked = asked

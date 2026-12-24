@@ -271,7 +271,7 @@ jobs:
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
-            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils xdotool metacity x11-utils xterm \
+            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils xdotool metacity i3-wm x11-utils xterm \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good pulseaudio pulseaudio-utils \
             sound-theme-freedesktop gsettings-desktop-schemas libglib2.0-bin
       - name: Resolve
