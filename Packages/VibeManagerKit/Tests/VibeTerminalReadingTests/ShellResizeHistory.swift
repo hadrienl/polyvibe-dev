@@ -1,3 +1,4 @@
+import Testing
 import VibeApplication
 
 /// What a shell wrote of a command, then of its prompt as its terminal went from 97 columns to 70
