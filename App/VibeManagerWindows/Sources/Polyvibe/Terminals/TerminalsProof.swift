@@ -2,6 +2,7 @@
   import Foundation
   import VibeApplication
   import VibeDomain
+  import VibePersistence
   import VibePresentation
 
   /// Opt-in run of the terminals for the interface proof (#504), when `POLYVIBE_TERMINALS_REPORT`
@@ -35,7 +36,8 @@
       func front() -> ShownTerminal? { drawer?.activeTerminalID.map(ShownTerminal.side) }
       var width: Int?
       var polls = 0
-      var size: WindowSize?
+      // As the application keeps it: what GTK shows of a window is less than the size it is given.
+      var usual: WindowFrame?
       var room: Double?
       func text() -> String { front().map { screen.text(of: $0) } ?? "" }
       func agent() -> ShownTerminal? { model.selectedSessionID.map(ShownTerminal.agent) }
@@ -171,7 +173,7 @@
           act: {
             front().map { screen.type(Self.clearLine, in: $0) }
             room = front().flatMap(screen.roomUnder)
-            size = SystemActions.window.map { NativeHooks.size(of: $0) }
+            usual = SystemActions.window.flatMap { WindowPlacement.current(of: $0) }
             SystemActions.window.map { NativeHooks.resize($0, width: Self.narrow, height: 600) }
             model.showWebView()
             drawer?.setHeight(2_000)
@@ -192,11 +194,7 @@
             model.toggleWebView()
             if model.isWebViewOpen { model.toggleWebView() }
             drawer?.setHeight(Self.height)
-            if let size {
-              SystemActions.window.map {
-                NativeHooks.resize($0, width: size.width, height: size.height)
-              }
-            }
+            SystemActions.window.map { WindowPlacement.restore(usual, on: $0) }
             polls = 0
           }
         ) {
