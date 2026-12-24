@@ -1298,7 +1298,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       case .failed(.processOutcomeUnknown(let processIdentifier)) = await terminal.state()
     {
       // Nothing else says it once the application is started again (#826).
-      launchFiles?.hold(for: id, by: processIdentifier)
+      await launchFiles?.hold(for: id, by: processIdentifier)
       return .unreachable(processIdentifier: processIdentifier)
     }
 
@@ -1354,7 +1354,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     for terminal in [lastTerminal, await supervisor.session(for: id)].compactMap({ $0 }) {
       switch await terminal.state() {
       case .failed(.processOutcomeUnknown(let processIdentifier)):
-        launchFiles.hold(for: id, by: processIdentifier)
+        await launchFiles.hold(for: id, by: processIdentifier)
         return
       case .starting, .running: return
       case .exited, .terminated, .failed: break

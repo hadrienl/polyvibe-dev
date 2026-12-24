@@ -184,11 +184,12 @@ public struct AgentLaunchFiles: Sendable {
 
   /// Remembers the process that would not stop, for the next launches: nobody will hold its terminal
   /// any more, and it may still read these files.
-  public func hold(for id: SessionID, by processIdentifier: Int32) {
+  /// Not on the main thread: Windows may have it wait for the file (#855).
+  public func hold(for id: SessionID, by processIdentifier: Int32) async {
     let started = SystemProcessLivenessProbe().startTime(of: processIdentifier)
     let text = "\(processIdentifier) \(started.map { "\($0.timeIntervalSince1970)" } ?? "")"
     // Fails, and is not needed, where the session has no files.
-    try? Data(text.utf8).write(to: holder(of: id), options: .atomic)
+    try? FileReplacement.write(Data(text.utf8), to: holder(of: id))
   }
 
   /// Whether the process that would not stop is still there, or may be.
