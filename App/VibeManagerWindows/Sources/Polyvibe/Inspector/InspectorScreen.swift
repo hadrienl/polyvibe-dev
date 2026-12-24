@@ -319,7 +319,8 @@
         let density = fitting.density(of: shape)
         let titles = shown.titles(at: density)
         FittedBar(fitting: fitting, shape: shape, density: density) {
-          HStack(spacing: 8) {
+          // Closer at the last step, for the bar to need less than the composer above it.
+          HStack(spacing: density == .gauge ? 4 : 8) {
             menu(shown.agent, title: titles.agent, of: shown)
             if let effort = shown.effort, let title = titles.effort {
               menu(effort, title: title, of: shown)
