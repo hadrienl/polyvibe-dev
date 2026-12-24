@@ -130,7 +130,11 @@ stays shared.
   Fast Startup hibernates rather than restarts, so the boot time may not change across a shutdown.
   `ProcessArguments` reads `/proc/<pid>/cmdline` on Linux; on Windows only the process's
   own, from `GetCommandLineW`: another's lives in that process's memory, which the Mac's callers
-  (the terminal's inspector, coordination) will need read when they are ported.
+  (the terminal's inspector, coordination) will need read when they are ported. On Linux the files
+  that may reach 4096 bytes (`/proc/<pid>/cmdline`, `/proc/<pid>/environ`, `/proc/stat`,
+  `/proc/cpuinfo`) are read by `ProcFile`, or by `ProcFileSystem` in `VibeProcess`, never by
+  Foundation: from Swift 6.4.0 to 6.4.3 it gives a wrong length for them and reads past its own
+  memory, which can stop the application (#850).
 - **Opening outside:** on Windows and Linux `ExternalOpening.open` hands the plan it already allowed
   to an `ExternalOpener` port, installed by the application as it starts, which opens a page in the
   default browser named explicitly, as the Mac does: `ShellExecuteW` on

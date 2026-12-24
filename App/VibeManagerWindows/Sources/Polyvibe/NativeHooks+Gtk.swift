@@ -6,6 +6,7 @@
   import Gtk
   import GtkBackend
   import SwiftCrossUI
+  import VibeApplication
 
   typealias NativeWindow = Gtk.ApplicationWindow
   typealias NativeScrollView = Gtk.ScrolledWindow
@@ -329,7 +330,7 @@
         "os": osRelease() ?? ProcessInfo.processInfo.operatingSystemVersionString,
         "gtk": "\(gtk_get_major_version()).\(gtk_get_minor_version()).\(gtk_get_micro_version())",
       ]
-      if let cpu = try? String(contentsOfFile: "/proc/cpuinfo", encoding: .utf8),
+      if let cpu = ProcFile.text(of: "/proc/cpuinfo"),
         let line = cpu.split(separator: "\n").first(where: { $0.hasPrefix("model name") }),
         let colon = line.firstIndex(of: ":")
       {
