@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath's artifact configuration `program` (docs/code-signing.md): copied by hand into SignPath,
+     which reads nothing here. Signs Polyvibe.exe alone: the libraries beside it are not ours. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Polyvibe.exe" product-name="Polyvibe" product-version="${version}">
+      <authenticode-sign description="Polyvibe" description-url="https://polyvibe.dev/" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

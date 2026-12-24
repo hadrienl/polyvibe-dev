@@ -1242,6 +1242,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     if let terminal, !wasAlreadyUnreachable,
       case .failed(.processOutcomeUnknown(let processIdentifier)) = await terminal.state()
     {
+      // Nothing else says it once the application is started again (#826).
+      launchFiles?.hold(for: id, by: processIdentifier)
       return .unreachable(processIdentifier: processIdentifier)
     }
 
@@ -1279,6 +1281,15 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // Another copy, or a host that did not answer, may run agents this one cannot see.
     guard let launchFiles, await recorder?.isReadOnly() != true, !launchFiles.isHeld(id) else {
       return
+    }
+    // The agent the last run left, after a crash, when it may still be there.
+    if let record = await recorder?.inheritedRecord(of: id), let group = record.processGroup {
+      switch SystemProcessLivenessProbe().identify(
+        processGroup: group, startedAt: record.processStartedAt)
+      {
+      case .matches, .unknown: return
+      case .differs, .gone: break
+      }
     }
     do {
       if let session = try await repository.session(id: id), session.status != .archived { return }
