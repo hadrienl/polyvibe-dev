@@ -153,6 +153,7 @@ public final class AlertSoundLibraryModel {
   @ObservationIgnored private let cacheDirectory: URL
   @ObservationIgnored private let language: String
   @ObservationIgnored private let now: @Sendable () -> Date
+  @ObservationIgnored private let diagnostics: any DiagnosticLog
   /// The name the notifications are given for the sound in use, once copied where they find it.
   @ObservationIgnored private(set) var installedName: String?
   /// The file a version was last heard from.
@@ -190,6 +191,7 @@ public final class AlertSoundLibraryModel {
     cacheDirectory: URL,
     language: String,
     now: @escaping @Sendable () -> Date,
+    diagnostics: any DiagnosticLog = NullDiagnosticLog(),
     announce: @escaping @MainActor (LocalizedStringResource) -> Void
   ) {
     self.library = library
@@ -202,6 +204,7 @@ public final class AlertSoundLibraryModel {
     self.cacheDirectory = cacheDirectory
     self.language = language
     self.now = now
+    self.diagnostics = diagnostics
     self.rhythmPlayer = rhythmPlayer
     self.systemAlertFile = systemAlertFile
     self.announce = announce
@@ -683,8 +686,28 @@ public final class AlertSoundLibraryModel {
 
   /// The file of a sound of the user's own, to export.
   public func exportData(_ id: AlertSoundID) async -> Data? {
-    guard let url = try? await library.fileURL(of: id) else { return nil }
-    return await Task.detached { try? Data(contentsOf: url) }.value
+    let url: URL
+    do {
+      url = try await library.fileURL(of: id)
+    } catch {
+      recordExportFailure("library", error)
+      return nil
+    }
+    do {
+      return try await Task.detached { try Data(contentsOf: url) }.value
+    } catch {
+      recordExportFailure("read", error)
+      return nil
+    }
+  }
+
+  /// Which step of an export failed, and the system's code for it: never a name nor a folder.
+  private func recordExportFailure(_ step: DiagnosticToken, _ error: any Error) {
+    var fields: [(name: StaticString, value: DiagnosticValue)] = [("step", .token(step))]
+    if let code = DiagnosticValue.posixCode(of: error) { fields.append(("errno", code)) }
+    if let code = DiagnosticValue.win32Code(of: error) { fields.append(("win32", code)) }
+    diagnostics.record(
+      DiagnosticEvent(.store, .error, "alertSound.exportFailed", fields: fields))
   }
 
   /// The name of the file a sound is exported to, in a form every system accepts.
@@ -697,11 +720,15 @@ public final class AlertSoundLibraryModel {
   /// where nothing can be written.
   package func export(_ id: AlertSoundID, to url: URL?) async {
     problem = nil
-    guard let url, let data = await exportData(id),
-      await Task.detached(operation: { (try? data.write(to: url, options: .atomic)) != nil }).value
-    else {
+    guard let url, let data = await exportData(id) else {
       problem = .exporting
       return
+    }
+    do {
+      try await Task.detached { try FileReplacement.write(data, to: url) }.value
+    } catch {
+      recordExportFailure("write", error)
+      problem = .exporting
     }
   }
 

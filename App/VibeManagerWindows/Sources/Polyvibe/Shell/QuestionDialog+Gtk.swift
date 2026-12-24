@@ -62,6 +62,19 @@
       }
     }
 
+    /// For the interface proof: the answers on screen, and those that do not fit in their button. A
+    /// button of GTK's dialog is as wide as its text: one drawn with an ellipsis, or a dialog wider
+    /// than `room`, is an answer that cannot be read.
+    func answersForProof(room: Int) -> (shown: [String], cut: [String]) {
+      guard let dialog else { return ([], []) }
+      let widget = dialog.assumingMemoryBound(to: GtkWidget.self)
+      guard gtk_widget_get_mapped(widget) != 0 else { return ([], []) }
+      guard Int(gtk_widget_get_width(widget)) <= room else {
+        return (question.answers, question.answers)
+      }
+      return (question.answers, NativeAccessibility.cutTitles(in: widget))
+    }
+
     /// The window manager's close, which answers as Escape does.
     func cancel() {
       if let dialog { gtk_window_close(OpaquePointer(dialog).map { UnsafeMutablePointer($0) }) }

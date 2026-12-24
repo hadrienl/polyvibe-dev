@@ -258,6 +258,7 @@ public final class DesktopEnvironment {
       refuseLink: hooks.beep)
     self.launcher = launcher
     launcher.firstMessageStore = FirstMessageStore(directory: launchFiles)
+    launcher.launchFiles = AgentLaunchFiles(directory: launchFiles)
     let agentProcesses = AgentProcessRegistry()
     launcher.processDidStart = { id, pid in agentProcesses.record(id, pid) }
     prepareForQuit = PrepareForQuit(repository: repository, runtime: launcher, recorder: recorder)
@@ -444,7 +445,8 @@ public final class DesktopEnvironment {
     // The alert sound (#508), and the user's own beside this copy's data.
     let alertSounds = Self.alertSounds(
       in: dataFolder, defaultsSuite: data.defaultsSuite, agents: registry,
-      player: configuration.alertSoundPlayer ?? DesktopAlertSoundPlayer(beep: hooks.beep))
+      player: configuration.alertSoundPlayer ?? DesktopAlertSoundPlayer(beep: hooks.beep),
+      diagnostics: diagnostics.log)
     appModel.alertSounds = alertSounds
     self.alertSounds = AlertSoundsForm(sounds: alertSounds)
     Task { await alertSounds.load() }

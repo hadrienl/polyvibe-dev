@@ -641,7 +641,8 @@ public final class AppEnvironment {
       player: SystemAlertSoundPlayer(),
       // The trackpad too (#555): a test never taps the developer's.
       rhythmPlayer: Self.bundleName().map { _ in TrackpadRhythmPlayer() },
-      cacheDirectory: dataFolder.appendingPathComponent("Sounds/Shipped", isDirectory: true))
+      cacheDirectory: dataFolder.appendingPathComponent("Sounds/Shipped", isDirectory: true),
+      diagnostics: diagnostics.log)
     appModel.alertSounds = alertSounds
     Task { await alertSounds.load() }
     // The automatic archive (#405): its rules in the data folder, translated by the agents that
