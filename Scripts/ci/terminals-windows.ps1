@@ -135,6 +135,10 @@ function Invoke-Phase([string] $Phase, [string[]] $Steps) {
     Save-Screen $step
     if (-not $matched) { throw "The terminals did not reach the step ${step}: $($report | ConvertTo-Json -Compress)" }
     "OK: $step"
+    if ($step -in @('web', 'dropped', 'narrow', 'wide', 'restored')) {
+      # What the drawer was fitted to, for a height under the one asked (#820).
+      "  window $($report.windowHeight), session and drawer $($report.room), kept for the session $($report.reserved) + its least height, bar under it $($report.barHeight), drawer $($report.height)"
+    }
   }
   if (-not $script:process.WaitForExit(30000)) { throw 'Still running after its quit' }
 }
