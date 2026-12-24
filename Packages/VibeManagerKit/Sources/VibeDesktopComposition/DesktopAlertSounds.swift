@@ -9,7 +9,7 @@ extension DesktopEnvironment {
   /// rhythm, and no notification finds a file of them: the application plays them itself.
   static func alertSounds(
     in dataFolder: URL, defaultsSuite: String?, agents: any AgentProviderResolving,
-    player: any AlertSoundPlaying
+    player: any AlertSoundPlaying, diagnostics: any DiagnosticLog
   ) -> AlertSoundLibraryModel {
     let directory = dataFolder.appendingPathComponent("Sounds", isDirectory: true)
     return AlertSoundLibraryModel(
@@ -21,6 +21,7 @@ extension DesktopEnvironment {
       systemSoundsDirectory: systemSoundsDirectory,
       cacheDirectory: directory.appendingPathComponent("Shipped", isDirectory: true),
       language: Locale.preferredLanguages.first ?? "en", now: { Date() },
+      diagnostics: diagnostics,
       announce: { Announcer.announce($0) })
   }
 
