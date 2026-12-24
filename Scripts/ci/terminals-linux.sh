@@ -86,11 +86,13 @@ run() {
     matched=0
     use_tabs "$step"
     for _ in $(seq 1 900); do
-      if /usr/bin/python3 - "$POLYVIBE_TERMINALS_REPORT" "$step" <<'PY' 2>"$output/check.log"
+      if /usr/bin/python3 - "$POLYVIBE_TERMINALS_REPORT" "$step" "$output" <<'PY' 2>"$output/check.log"
 import json, sys
 report, step = json.load(open(sys.argv[1])), sys.argv[2]
 assert report['step'] == step, f"at {report['step']}, not yet {step}"
 assert report['done'], report
+# Kept: a step refused is followed by the next, whose report takes its place.
+json.dump(report, open(f"{sys.argv[3]}/report-{step}.json", "w"))
 # On one line, and wholly in the window (#857).
 assert 0 < report['barHeight'] < 60 and abs(report['barUnder']) < 1, report
 assert 0 < report['barNeeds'] <= report['barOffered'], report
@@ -121,7 +123,7 @@ if step != 'hidden':
 PY
       then matched=1; break; fi
       kill -0 "$app" 2>/dev/null \
-        || { cat "$output/app-$phase.log"; echo "The application ended at $step"; exit 1; }
+        || { cat "$output/app-$phase.log" "$output/report-$step.json"; echo "The application ended at $step"; exit 1; }
       sleep 0.1
     done
     import -window root "$output/terminals-$step.png"
