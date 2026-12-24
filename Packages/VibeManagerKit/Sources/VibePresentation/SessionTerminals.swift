@@ -472,7 +472,7 @@ public final class SessionTerminalDrawer {
   /// restoration adds the previous shell's history to it, and it must not grow without end.
   private func setPrelude(_ bytes: [UInt8], of terminal: DrawerTerminal) {
     let limit = TerminalScrollbackLimits.default.maximumByteCount
-    terminal.prelude = bytes.count > limit ? Array(bytes.suffix(limit)) : bytes
+    terminal.prelude = TerminalHistorySizes.trimmed(marked: bytes, to: limit)
     terminal.pane.post(prelude: terminal.prelude)
     saveSoon()
   }

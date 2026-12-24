@@ -24,29 +24,33 @@ public enum TerminalHistorySizes {
 
   /// The most changes of size kept or followed: each has the screen laid out again, and what a
   /// program prints could ask for as many as it likes.
-  public static let maximumCount = 256
+  public static let maximumCount = 64
 
   /// `ESC ] 7853 ; columns ; rows BEL`: a control string of no terminal's, which a version of the
   /// application that does not know it shows nothing of.
   private static let prefix = Array("\u{1B}]7853;".utf8)
   private static let end: UInt8 = 0x07
   /// Beyond any screen: read from a file, a size is not taken at its word.
-  private static let maximumLength = 2_000
+  private static let maximumColumns = 1_000
+  private static let maximumRows = 500
 
-  /// The parts of `history` that follow `offset`.
-  public static func parts(of history: TerminalHistorySnapshot, after offset: Int) -> [Part] {
+  /// The parts of `history` that follow `offset`, up to `last` when there is one.
+  public static func parts(
+    of history: TerminalHistorySnapshot, after offset: Int, through last: Int? = nil
+  ) -> [Part] {
     let start = min(max(offset, history.startOffset), history.endOffset)
+    let end = min(max(last ?? history.endOffset, start), history.endOffset)
     var parts: [Part] = []
     var size: TerminalSize?
     var place = start
-    for change in history.sizes where change.offset < history.endOffset {
+    for change in history.sizes where change.offset < end {
       if change.offset > place {
         parts.append(Part(size: size, bytes: bytes(of: history, from: place, to: change.offset)))
         place = change.offset
       }
       size = change.size
     }
-    parts.append(Part(size: size, bytes: bytes(of: history, from: place, to: history.endOffset)))
+    parts.append(Part(size: size, bytes: bytes(of: history, from: place, to: end)))
     return parts
   }
 
@@ -59,15 +63,40 @@ public enum TerminalHistorySizes {
   /// `history` as one run of bytes, its sizes written in it: what a side terminal's file holds.
   public static func marked(_ history: TerminalHistorySnapshot) -> [UInt8] {
     parts(of: history, after: history.startOffset).reduce(into: []) { marked, part in
-      if let size = part.size {
-        marked += prefix + Array("\(size.columns);\(size.rows)".utf8) + [end]
-      }
+      if let size = part.size { marked += mark(of: size) }
       marked += part.bytes
     }
   }
 
+  private static func mark(of size: TerminalSize) -> [UInt8] {
+    prefix + Array("\(size.columns);\(size.rows)".utf8) + [end]
+  }
+
+  /// The last `limit` bytes of what `marked` wrote, starting with the size they were written for:
+  /// its mark may be among those let go of.
+  public static func trimmed(marked bytes: [UInt8], to limit: Int) -> [UInt8] {
+    guard bytes.count > limit else { return bytes }
+    var start = bytes.count - max(0, limit - longestMark)
+    var size: TerminalSize?
+    var place = 0
+    while place < start, let escape = bytes[place..<start].firstIndex(of: 0x1B) {
+      guard let (next, after) = mark(in: bytes[...], at: escape) else {
+        place = escape + 1
+        continue
+      }
+      size = next
+      place = after
+      // Never from the middle of a mark.
+      start = max(start, after)
+    }
+    guard let size else { return Array(bytes.suffix(limit)) }
+    return mark(of: size) + bytes[start...]
+  }
+
+  private static let longestMark = prefix.count + 10
+
   /// The parts of bytes `marked` wrote, the marks taken out. Those a version before this one wrote
-  /// are a single part, of no size.
+  /// are a single part, of no size. A size nothing follows is an empty part.
   public static func parts(ofMarked bytes: ArraySlice<UInt8>) -> [Part] {
     var parts: [Part] = []
     var size: TerminalSize?
@@ -83,7 +112,9 @@ public enum TerminalHistorySizes {
       start = after
       place = after
     }
-    if start < bytes.endIndex { parts.append(Part(size: size, bytes: bytes[start...])) }
+    if start < bytes.endIndex || size != nil {
+      parts.append(Part(size: size, bytes: bytes[start...]))
+    }
     let excess = parts.count - maximumCount
     guard excess > 0 else { return parts }
     return parts.enumerated().map { index, part in
@@ -103,7 +134,7 @@ public enum TerminalHistorySizes {
     let numbers = String(decoding: body[..<end], as: UTF8.self)
       .split(separator: ";", omittingEmptySubsequences: false).map { Int($0) }
     guard numbers.count == 2, let columns = numbers[0], let rows = numbers[1],
-      (1...maximumLength).contains(columns), (1...maximumLength).contains(rows)
+      (1...maximumColumns).contains(columns), (1...maximumRows).contains(rows)
     else { return nil }
     return (TerminalSize(columns: columns, rows: rows), end + 1)
   }

@@ -242,6 +242,7 @@ struct TerminalPaneFeedTests {
     #expect(harness.text.contains(ShellResizeHistory.output))
     #expect(feed.screen.terminal.cols == columns)
     // The process has the view's size alone: never those its history was fed at.
+    await harness.waitUntil { await !session.sizes.isEmpty }
     #expect(await session.sizes.allSatisfy { $0.columns == columns })
   }
 
@@ -261,6 +262,25 @@ struct TerminalPaneFeedTests {
     await session.print("\r\nready")
     await harness.waitUntil { harness.text.contains("ready") }
     #expect(harness.text.contains(ShellResizeHistory.output))
+    #expect(feed.screen.terminal.cols == 97)
+    await harness.waitUntil { await !session.sizes.isEmpty }
+    #expect(await session.sizes.allSatisfy { $0.columns == 97 })
+  }
+
+  @Test(
+    "Put away while its window was narrowed, a shell keeps its last output (#853)",
+    arguments: [ShellResizeHistory.bash, .zsh])
+  func narrowedThenCaughtUp(_ shell: ShellResizeHistory) async {
+    let harness = await Harness.make(history: shell.atFirst, suspensionDelay: .zero)
+    harness.feed.resize(columns: 97, rows: 24)
+    await harness.waitUntil { harness.text.contains(ShellResizeHistory.output) }
+    await harness.putAway()
+    await harness.session.keep(shell.history)
+    harness.feed.show(in: .own)
+    await harness.session.print("\r\nready")
+    await harness.waitUntil { harness.text.contains("ready") }
+    #expect(harness.text.contains(ShellResizeHistory.output))
+    #expect(harness.feed.screen.terminal.cols == 97)
   }
 
   @Test("What the prelude asks is answered to nobody, what the process asks is")
@@ -612,6 +632,39 @@ struct TerminalPaneFeedTests {
       let lines = String(decoding: kept, as: UTF8.self).split(separator: "\n")
         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
       #expect(lines == ["first", "old", "resumed", "second", "resumed again", "new"])
+    }
+
+    @Test("Above a Windows console wider than the one before it, folded lines are kept (#853)")
+    func widerConsole() async {
+      let start = "\u{1B}[?25l\u{1B}[2J\u{1B}[m\u{1B}[H"
+      let folded = (1...6).map { "\($0)" + String(repeating: "x", count: 89) }
+      let session = ScriptedSession(id: TerminalID())
+      await session.keep(
+        TerminalHistorySnapshot(
+          bytes: Array((start + "new").utf8), droppedByteCount: 0,
+          sizes: [TerminalHistorySize(offset: 0, size: ShellResizeHistory.wide)]))
+      let above = TerminalHistorySnapshot(
+        bytes: Array((start + folded.joined(separator: "\r\n")).utf8), droppedByteCount: 0,
+        sizes: [
+          TerminalHistorySize(offset: 0, size: TerminalSize(columns: 40, rows: 10))
+        ])
+      let pane = await Harness.pane(
+        session,
+        prelude: String(decoding: TerminalHistorySizes.marked(above), as: UTF8.self)
+          + String(decoding: DrawerRestoration.softReset, as: UTF8.self) + "\r\nresumed\r\n")
+      let feed = TerminalPaneFeed(
+        pane: pane, suspensionDelay: .seconds(60), consoleErasesScreen: true
+      ) { work in
+        Task { @MainActor in work() }
+      }
+      let harness = Harness(session: session, pane: pane, feed: feed)
+      feed.show(in: .own)
+      feed.resize(columns: 97, rows: 24)
+      await harness.waitUntil { harness.text == "new" }
+      let kept = String(decoding: feed.screen.terminal.getBufferAsData() as Data, as: UTF8.self)
+      for line in folded + ["resumed"] {
+        #expect(kept.contains(line))
+      }
     }
   #endif
 }

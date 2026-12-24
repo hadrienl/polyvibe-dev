@@ -42,7 +42,18 @@ struct TerminalHistory {
     if sizes.last?.offset == appendedByteCount { sizes.removeLast() }
     guard sizes.last?.size != size else { return }
     sizes.append(TerminalHistorySize(offset: appendedByteCount, size: size))
-    if sizes.count > TerminalHistorySizes.maximumCount { sizes.removeFirst() }
+    if sizes.count > TerminalHistorySizes.maximumCount { forgetBriefestSize() }
+  }
+
+  /// Lets go of the size the least was written for, which goes on at the one before: a window
+  /// dragged for long passes through many, and the first is that of all that came before.
+  private mutating func forgetBriefestSize() {
+    guard
+      let index = (1..<(sizes.count - 1)).min(by: {
+        sizes[$0 + 1].offset - sizes[$0].offset < sizes[$1 + 1].offset - sizes[$1].offset
+      })
+    else { return }
+    sizes.remove(at: index)
   }
 
   /// The sizes another buffer noted of the same stream, before this one followed it. The size this
