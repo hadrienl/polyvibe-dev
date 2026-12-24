@@ -205,8 +205,8 @@ function Set-OtherInFront {
   [Microsoft.VisualBasic.Interaction]::AppActivate($other.Id) | Out-Null
   $null = Expect 'another application is in front' { param($r) -not $r.active }
 }
-# The notification service of this user. Disabled while it is stopped, for no call to start it again;
-# whether it worked is checked before each start.
+# The notification service of this user. Disabled while it is stopped, which does not keep every call
+# from starting it again: whether it stayed stopped is checked before each start.
 $service = @(Get-Service 'WpnUserService_*')[0]
 function Set-ServiceStart([int] $Start) {
   Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" Start $Start
@@ -291,8 +291,8 @@ try {
     Save-Screen 'service-back'
 
     # Stopped while Polyvibe runs: a new request is what finds it out.
-    $before = Get-SoundCount
     Stop-Notification
+    $before = Get-SoundCount
     Ask 'ask Third'
     $null = Expect 'stopped while Polyvibe runs, a request is shown in the window' {
       param($r) @($r.cards).Count -eq 2 }
