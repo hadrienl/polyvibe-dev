@@ -197,7 +197,7 @@ close_sized() {
 # a row under it: GTK does not ask twice for the size it needs.
 for phase in sized sizedWithoutDrawer; do
   open_sized "$phase"
-  for size in "1100 760" "1060 760" "1000 600" "900 600" "800 600" "700 600" "1300 760" "1100 760"; do
+  for size in "1100 760" "1060 760" "1040 760" "1000 600" "1300 760" "1100 760"; do
     read -r asked_width asked_height <<<"$size"
     xdotool windowsize "$window" "$asked_width" "$asked_height"
     sleep 3
@@ -209,17 +209,22 @@ for phase in sized sizedWithoutDrawer; do
       "$used % of a processor"
     [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
       || { echo "The window did not keep its width"; exit 1; }
+    # Its content needs more than these: a lower least size would let it be cut unseen. No more than
+    # the bar under the session at its narrowest (#857), measured 1083 to 1091.
+    [[ "$asked_width" -gt 1060 || ( "$least" -gt "$asked_width" && "$least" -lt 1100 ) ]] \
+      || { echo "The least size is not the content's"; exit 1; }
     [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
       || { echo "The window did not keep its height"; exit 1; }
     [[ "$used" -lt 30 ]] || { echo "The processor does not settle"; exit 1; }
     # On one line, and wholly in the window (#857).
     /usr/bin/python3 -c 'import json, sys
 r = json.load(open(sys.argv[1]))
+narrow = int(sys.argv[2]) <= 1060
 print("  bar", r["barHeight"], "high,", r["barUnder"], "above the bottom, step", r["barStep"],
       "needs", r["barNeeds"], "of", r["barOffered"])
 sys.exit(not (r["step"] == "held" and 0 < r["barHeight"] < 60 and abs(r["barUnder"]) < 1
-              and 0 < r["barNeeds"] <= r["barOffered"]))' \
-      "$POLYVIBE_TERMINALS_REPORT" || { echo "The bar folds, is cut, or leaves the window"; exit 1; }
+              and 0 < r["barNeeds"] <= r["barOffered"] and (r["barStep"] > 0 or not narrow)))' \
+      "$POLYVIBE_TERMINALS_REPORT" "$asked_width" || { echo "The bar folds, is cut, or leaves the window"; exit 1; }
   done
   close_sized "$phase"
 done
