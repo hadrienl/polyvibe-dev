@@ -17,6 +17,7 @@
   /// two is.
   struct SessionArea<Composer: View>: View {
     @State var snapshot: ModelMirror<TerminalsSnapshot?>
+    @State var arrangement: ModelMirror<WebPanelArrangement>?
     let screen: TerminalsScreen
     let conversation: ConversationScreen
     let themes: DesktopConversationThemes
@@ -29,6 +30,7 @@
       @ViewBuilder composer: () -> Composer
     ) {
       _snapshot = State(wrappedValue: screen.snapshot)
+      _arrangement = State(wrappedValue: web?.arrangement)
       self.screen = screen
       self.conversation = conversation
       self.themes = themes
@@ -42,7 +44,8 @@
       GeometryReader { proxy in
         let total = proxy.size.height
         let drawer = shown?.drawer.flatMap { $0.isShown ? $0 : nil }
-        let height = drawer?.height(in: total) ?? 0
+        let height = drawer?.height(in: total, reserved: reserved(shown)) ?? 0
+        let _ = screen.drawerRoom = (total, reserved(shown))
         VStack(alignment: .leading, spacing: 0) {
           if let web {
             WebArrangementView(panel: web) { session(shown, height: total - height) }
@@ -56,6 +59,26 @@
       }
     }
 
+    /// What stands above the session, or under it: the choice between it and the web view, the
+    /// lines a drop has to say, and what the composer needs past the Mac's least height of a
+    /// session. Without their room, the drawer at its highest went past the window's bottom (#820).
+    private func reserved(_ shown: TerminalsSnapshot?) -> Double {
+      var points = 24.0 * Double(shown?.dropMessages.count ?? 0)
+      if case .inTurn = arrangement?.value { points += 48 }
+      if shown?.agentTerminal == nil { points += Self.composerPastMinimum }
+      return points * DesktopDisplay.shared.textScale
+    }
+
+    /// Measured: a line of the conversation, the composer's field and its buttons. No more than
+    /// that: it would lower a drawer of the usual height in a window of the usual size.
+    private static var composerPastMinimum: Double {
+      #if os(Windows)
+        36
+      #else
+        34
+      #endif
+    }
+
     private func session(_ shown: TerminalsSnapshot?, height: Double) -> some View {
       VStack(alignment: .leading, spacing: 0) {
         if let shown, let agent = shown.agentTerminal {
@@ -63,7 +86,16 @@
             screen: screen, terminal: .agent(shown.sessionID), failure: agent.failure,
             isStarting: agent.isStarting)
         }
-        SessionContent(screen: screen, conversation: conversation)
+        ZStack {
+          SessionContent(screen: screen, conversation: conversation)
+          if shown?.agentTerminal?.isCatchingUp == true { CatchUpNotice() }
+        }
+        if let messages = shown?.dropMessages, !messages.isEmpty {
+          VStack(alignment: .leading, spacing: 2) {
+            ForEach(messages, id: \.self) { Text($0).foregroundColor(.warningText) }
+          }
+          .padding(4)
+        }
         if let shown, let block = shown.block {
           TerminalBlock(
             screen: screen, sessionID: shown.sessionID, block: block,
@@ -71,6 +103,16 @@
         }
         if shown?.agentTerminal == nil { composer }
       }
+    }
+  }
+
+  /// Over a terminal shown again, while it draws what was written meanwhile: over it, not above it,
+  /// which would change its size.
+  private struct CatchUpNotice: View {
+    var body: some View {
+      Text(TerminalWords.updating)
+        .padding(8)
+        .background(Color.adaptive(light: .white, dark: .black))
     }
   }
 
@@ -118,6 +160,14 @@
     let height: Double
     @State var renaming: TerminalID?
     @State var name = ""
+    @State var landing: ModelMirror<Int?>
+
+    init(screen: TerminalsScreen, drawer: DrawerSnapshot, height: Double) {
+      self.screen = screen
+      self.drawer = drawer
+      self.height = height
+      _landing = State(wrappedValue: screen.tabDrag.mark)
+    }
 
     private var native: SessionTerminalDrawer? {
       screen.model.terminals?.existingDrawer(for: drawer.sessionID)
@@ -130,10 +180,16 @@
           .frame(height: 8)
         HStack(spacing: 4) {
           ScrollView(.horizontal) {
-            HStack(spacing: 4) {
+            HStack(spacing: 1) {
               ForEach(drawer.tabs) { tab in
-                DrawerTabButtons(screen: screen, tab: tab, isActive: tab.id == drawer.activeID)
+                HStack(spacing: 1) {
+                  LandingMark(isShown: landing.value == drawer.tabs.firstIndex(of: tab))
+                  DrawerTabButtons(screen: screen, tab: tab, isActive: tab.id == drawer.activeID) {
+                    startRenaming(tab.id)
+                  }
+                }
               }
+              LandingMark(isShown: landing.value == drawer.tabs.count)
             }
           }
           .frame(height: 36 * DesktopDisplay.shared.textScale)
@@ -151,12 +207,17 @@
           HStack(spacing: 8) {
             TextField(TerminalWords.name, text: $name)
               // First: after another modifier, it would be given a container and not the field.
-              .inspect(.onCreate) {
-                TerminalSlots.focus($0)
-                NativeAccessibility.setLabel(TerminalWords.name, of: $0)
+              .inspect(.onCreate) { field in
+                screen.focusRenameField = { [weak field] in
+                  if let field { TerminalSlots.focus(field) }
+                }
+                screen.giveKeyboardToRenameField()
+                NativeAccessibility.setLabel(TerminalWords.name, of: field)
               }
               .onSubmit { rename(renaming) }
               .help(TerminalWords.renameHelp)
+              .onAppear { [screen] in screen.isRenamingTab = true }
+              .onDisappear { [screen] in screen.isRenamingTab = false }
             Button(TerminalWords.renameNow) { rename(renaming) }
             Button(TerminalWords.cancel) { endRenaming() }
           }
@@ -177,7 +238,10 @@
           TerminalStateRow(
             screen: screen, terminal: .side(tab.id), failure: tab.failure,
             isStarting: tab.isStarting)
-          TerminalSlot(screen: screen, place: .drawer)
+          ZStack {
+            TerminalSlot(screen: screen, place: .drawer)
+            if tab.isCatchingUp { CatchUpNotice() }
+          }
         }
       }
       .frame(height: height)
@@ -190,10 +254,7 @@
       var menu = Menu("⋯") { Text("") }
       menu.items = [
         .button(
-          SwiftCrossUI.Button(TerminalWords.rename) {
-            name = tab.editableName
-            renaming = tab.id
-          })
+          SwiftCrossUI.Button(TerminalWords.rename) { startRenaming(tab.id) })
       ]
       if index > 0 {
         menu.items.append(
@@ -214,6 +275,16 @@
         .help(tab.title)
     }
 
+    /// The tab is read as it is now: the first of the two clicks may have changed it.
+    private func startRenaming(_ id: TerminalID) {
+      guard let tab = screen.snapshot.value?.drawer?.tabs.first(where: { $0.id == id }) else {
+        return
+      }
+      name = tab.editableName
+      renaming = id
+      screen.giveKeyboardToRenameField()
+    }
+
     private func rename(_ id: TerminalID) {
       native?.rename(id, to: name)
       endRenaming()
@@ -221,31 +292,62 @@
 
     private func endRenaming() {
       renaming = nil
+      screen.endRenaming()
       native?.requestFocus()
     }
   }
 
-  /// A tab: its title, a mark when it has news, and its close button.
+  /// Where the tab dragged would land. Always there: a line that came and went would move the tabs
+  /// under the pointer.
+  private struct LandingMark: View {
+    let isShown: Bool
+
+    var body: some View {
+      Color.accentText.frame(width: 2, height: 24).opacity(isShown ? 1 : 0)
+    }
+  }
+
+  /// A tab: its title, a mark when it has news, and its close button. Dragged to move it, clicked
+  /// twice to name it, and files can be dropped on it, as on the Mac (#820).
   private struct DrawerTabButtons: View {
     let screen: TerminalsScreen
     let tab: DrawerSnapshot.Tab
     let isActive: Bool
+    let startRenaming: @MainActor () -> Void
     @State private var redraws = 0
+
+    init(
+      screen: TerminalsScreen, tab: DrawerSnapshot.Tab, isActive: Bool,
+      startRenaming: @escaping @MainActor () -> Void
+    ) {
+      self.screen = screen
+      self.tab = tab
+      self.isActive = isActive
+      self.startRenaming = startRenaming
+    }
 
     var body: some View {
       HStack(spacing: 0) {
-        Toggle(
-          DrawerSnapshot.tabTitle(tab.title) + TerminalMark.of(tab.news),
-          spoken: TerminalWords.spoken(tab),
-          isOn: Binding(
-            get: { isActive },
-            set: { isOn in
-              // The tab in front stays there: it is drawn on again.
-              if isOn { screen.model.selectedDrawer?.activate(tab.id) } else { redraws += 1 }
-            })
-        )
-        .toggleStyle(.button)
-        .help(tab.title)
+        #if os(Windows)
+          DrawerTabToggle(screen: screen, id: tab.id, startRenaming: startRenaming)
+            .help(tab.title)
+        #else
+          Toggle(
+            DrawerSnapshot.tabTitle(tab.title) + TerminalMark.of(tab.news),
+            spoken: TerminalWords.spoken(tab),
+            isOn: Binding(
+              get: { isActive },
+              set: { isOn in
+                // The tab in front stays there: it is drawn on again.
+                if isOn { screen.model.selectedDrawer?.activate(tab.id) } else { redraws += 1 }
+              })
+          )
+          .toggleStyle(.button)
+          .inspect(.onCreate) { [screen, id = tab.id, startRenaming] in
+            NativeDrawerTab.connect($0, screen: screen, id: id, startRenaming: startRenaming)
+          }
+          .help(tab.title)
+        #endif
         Button("×", spoken: TerminalWords.close(tab.title)) {
           screen.model.requestCloseDrawerTerminal(tab.id)
         }
@@ -257,7 +359,7 @@
   }
 
   /// The mark of a terminal nobody is looking at, told apart by more than its colour (#231).
-  private enum TerminalMark {
+  enum TerminalMark {
     static func of(_ news: DrawerAttention) -> String {
       switch news {
       case .none: ""

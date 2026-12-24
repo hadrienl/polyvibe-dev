@@ -23,6 +23,8 @@ public struct DrawerSnapshot: Equatable {
     public let failure: TerminalPaneModel.Failure?
     /// Its shell is not there yet.
     public let isStarting: Bool
+    /// Shown again, it is drawing what its shell wrote meanwhile (#820).
+    public let isCatchingUp: Bool
   }
 
   public let sessionID: SessionID
@@ -56,7 +58,8 @@ public struct DrawerSnapshot: Equatable {
         news: isSeen
           ? .none : terminal.hasUnseenExit ? .ended : terminal.hasUnseenOutput ? .output : .none,
         failure: terminal.pane.failure,
-        isStarting: terminal.pane.status == .starting && terminal.pane.session == nil)
+        isStarting: terminal.pane.status == .starting && terminal.pane.session == nil,
+        isCatchingUp: terminal.pane.isCatchingUp)
     }
     activeID = drawer.activeTerminalID
     count = drawer.terminalCount
@@ -69,11 +72,27 @@ public struct DrawerSnapshot: Equatable {
   package static let sessionMinimumHeight = 160.0
 
   /// The drawer's height in `total` points shared with its session, as the Mac's window fits it:
-  /// seven tenths at most, and never less than its smallest.
-  public func height(in total: Double) -> Double {
+  /// seven tenths at most, and never less than its smallest. `reserved` is what else stands above
+  /// the session, which the Mac has elsewhere (#820).
+  public func height(in total: Double, reserved: Double = 0) -> Double {
     let lower = SessionTerminalsDocument.heightRange.lowerBound
-    let upper = max(lower, min(total * 0.7, total - Self.sessionMinimumHeight))
+    let upper = max(lower, min(total * 0.7, total - reserved - Self.sessionMinimumHeight))
     return min(max(height, lower), upper)
+  }
+
+  /// Where a tab dragged along the bar would land, given how far the pointer is past the middle of
+  /// each tab (#820): its index once moved.
+  public func destination(of id: TerminalID, pastMiddle: (TerminalID) -> Double?) -> Int {
+    tabs.filter { $0.id != id && (pastMiddle($0.id) ?? -1) > 0 }.count
+  }
+
+  /// The tab before which a line says so, `tabs.count` for the end of the bar; `nil` when the tab
+  /// would stay where it is.
+  public func landingMark(of id: TerminalID, destination: Int) -> Int? {
+    guard let index = tabs.firstIndex(where: { $0.id == id }), index != destination else {
+      return nil
+    }
+    return destination < index ? destination : destination + 1
   }
 
   /// A title short enough for a tab, cut in its middle: a command's end says as much as its start.

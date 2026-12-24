@@ -713,4 +713,50 @@ struct SessionTerminalsTests {
     #expect(cut.count == 28)
     #expect(cut.hasPrefix("npm run build") && cut.hasSuffix("interface"))
   }
+
+  @Test("What stands above the session keeps its room when the drawer is at its highest (#820)")
+  func reservedHeight() async {
+    let harness = Harness()
+    let drawer = harness.terminals.drawer(for: SessionID())
+    await drawer.show()
+    drawer.setHeight(2_000)
+    let shown = DrawerSnapshot(drawer)
+    #expect(shown.height(in: 500) == 340)
+    #expect(shown.height(in: 500, reserved: 40) == 300)
+    // Where seven tenths are the limit, what is reserved is in the other three.
+    #expect(shown.height(in: 1_000, reserved: 40) == 700)
+    #expect(
+      shown.height(in: 200, reserved: 40) == SessionTerminalsDocument.heightRange.lowerBound)
+  }
+
+  @Test(
+    "A tab dragged along the bar lands where the pointer is, and says so only if it moves (#820)")
+  func tabDestination() async {
+    let harness = Harness()
+    let drawer = harness.terminals.drawer(for: SessionID())
+    await drawer.show()
+    await drawer.newTerminal()
+    await drawer.newTerminal()
+    let shown = DrawerSnapshot(drawer)
+    let ids = shown.tabs.map(\.id)
+    // Tabs 100 points wide, side by side.
+    func destination(of index: Int, at x: Double) -> Int {
+      shown.destination(of: ids[index]) { id in
+        ids.firstIndex(of: id).map { x - (Double($0) * 100 + 50) }
+      }
+    }
+    #expect(destination(of: 0, at: 60) == 0)
+    #expect(destination(of: 0, at: 160) == 1)
+    #expect(destination(of: 0, at: 290) == 2)
+    #expect(destination(of: 2, at: 10) == 0)
+    #expect(destination(of: 2, at: 120) == 1)
+
+    #expect(shown.landingMark(of: ids[0], destination: 0) == nil)
+    #expect(shown.landingMark(of: ids[0], destination: 1) == 2)
+    #expect(shown.landingMark(of: ids[0], destination: 2) == 3)
+    #expect(shown.landingMark(of: ids[2], destination: 0) == 0)
+
+    drawer.move(ids[0], to: destination(of: 0, at: 160))
+    #expect(DrawerSnapshot(drawer).tabs.map(\.id) == [ids[1], ids[0], ids[2]])
+  }
 }

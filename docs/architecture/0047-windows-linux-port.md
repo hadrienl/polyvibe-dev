@@ -2201,6 +2201,17 @@ restoring its previous preference afterwards. Reports contain only page/row iden
 appearance, never user preference values. These tests complement the persistence tests; they
 are not claims of a GNOME/KDE installation or of a person clicking every control.
 
+**No page asks the window for its width (#828).** On GTK, content wider than the window made
+SwiftCrossUI and GTK resize it in turn without end: a window reduced to its title bar, a processor
+busy. `SettingsPageFrame` holds every page: it is laid out at the width there is, and scrolls sideways
+if it cannot be that narrow. That width is the one last drawn, not `GeometryReader`'s: SwiftCrossUI
+keeps a layout by the size proposed, which a view that scrolls both ways leaves out, so a page took the
+width of the first try, its narrowest. A menu is as wide as its longest line: `SettingsOption.menuTitle` cuts a
+free name past 64 characters in its middle, never a text of the application. A theme's file is refused
+past 40 characters, so a name as long comes from a theme that is gone, shown by its identifier, or from
+a model. `settings-linux.sh` chooses such a theme, of 126 characters, and checks that the window keeps
+its size and that the processor settles, at the usual size and in a narrow window.
+
 ## Web view (#506)
 
 The tabs, their groups, the ticket's tab, the questions and what is kept of them are the Mac's own
@@ -2422,21 +2433,38 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   web tab from a page or its address, a terminal from anywhere else. These two names take each
   other's place in the View menu: opened with the mouse from a page, the menu is built again.
 - **The words** are the Mac's strings, read from its catalogs in the 17 languages.
-- **Not ported:** a tab dragged along the bar (Move Left and Move Right do it), files dropped on a
-  terminal, a double click on a tab to rename it, the message shown while a terminal catches up.
+- **A tab with the mouse (#820):** dragged, it goes along the bar, a line showing where it would
+  land (`DrawerTabDrag`); clicked twice, it is named; files dropped on it go to its terminal. The
+  pointer is followed over the tab's own button, no drag of the system's is started. GTK's button
+  claims the press, so raw events are read before it (`polyvibe_pointer_connect`); WinUI's keeps it
+  from the handlers of `PointerPressed`, so `DrawerTabControl` overrides `OnPointerPressed` and its
+  neighbours. That button has a plain title: SwiftCrossUI gives a toggle's label the colour of the
+  state it is leaving, black on the accent colour for the tab in front.
+- **Files dropped on a terminal** go where the Mac's go (`AppModel.dropFiles`): their paths are typed,
+  never run. A side terminal of Windows runs PowerShell, which does not read a path escaped with
+  backslashes: `ShellPath.quotedForPowerShell` puts it between single quotes (double ones for
+  `cmd.exe`, where there is no PowerShell). What could not be dropped is said under the session.
+- **"Updating the terminal…"** is laid over a terminal shown again that has not caught up after
+  150 ms, as on the Mac; over it, because a line above it would change its size.
+- **The drawer at its highest** leaves the session 160 points, and now the room of what the Mac has
+  elsewhere: the choice between "Session" and "Web" in a narrow window, the lines of a drop, and what
+  the composer takes past those 160 points.
 - **The interface proof:** `TerminalsProof`, run by `terminals-linux.sh` (Xvfb) and
   `terminals-windows.ps1`, with a stand-in for Claude Code (`Scripts/ci/terminals-agent`). The
   session is opened again on it; on Linux it asks where the cursor is before its terminal was ever
   shown, and must be answered. Then its terminal in place of the conversation, the block of a panel
   and its closing with Escape; a drawer opened, typed in, a second tab named, the question before
   closing it, its height, hidden and shown, the web view
-  opened over it at its full width, a third tab closed while it has the keyboard; then a
+  opened over it at its full width, a third tab closed while it has the keyboard; a tab dragged and
+  another clicked twice with the real pointer, a file handed over as a drop hands it, the drawer at its
+  highest in a narrow and low window (1,140 points wide on Linux until #848); then a
   second launch on the same data, which must find the two tabs, the height and what the first shell
   showed. The shells run in the application (`VIBE_TERMINAL_HOST=off`): the second launch starts
   new ones under the old history.
 - **To verify on a real machine:** the block and the agent's terminal with a real agent; shells
   the host kept running, taken back after a restart; the handle dragged with a mouse and by touch;
-  focus after the drawer is hidden; Narrator and Orca on the tabs.
+  focus after the drawer is hidden; Narrator and Orca on the tabs; a file dragged from the desktop's
+  file manager onto a terminal and onto a tab.
 
 ## Creating, finding and answering (#497)
 
@@ -2496,7 +2524,9 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   the keyboard. `CreationProof` reports what is on screen, and stands in for the folder picker, a
   window of the system, and for the agent that asks. Open Quickly's limit of 100 ms is measured there
   on the release build, from the text to the frame with its rows painted, and in `DesktopCreationTests` without the
-  window.
+  window. The proof writes its report away from the main thread (#838): an atomic write waits for the
+  disk, and searches of 100 to 210 ms were that wait, in `fsync`, the main thread having computed for
+  6 to 11 ms. The application writes nothing on the main thread there.
 - **To verify on a real machine:** the panel on GNOME and KDE under Wayland — that opening it with the
   setting leaves the keyboard alone, and "Always on Top" —, under KWin on X11, over a full-screen
   application and on several screens; the folder picker of each desktop; files dropped on the draft;

@@ -1,4 +1,5 @@
 #if os(Linux) || os(Windows)
+  import Dispatch
   import Foundation
   import VibeApplication
   import VibeConversationDocument
@@ -22,7 +23,8 @@
   ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   ///   allow first     answers the first request of the palette
-  ///   page <name>     opens a page of the settings: "sounds", "requests"
+  ///   page <name>     opens a page of the settings: "sounds", "requests", "conversation"
+  ///   theme <name>    chooses a theme for the conversation, there or not (#828)
   ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
   enum CreationProof {
@@ -118,7 +120,10 @@
             },
             "active": panel.isApplicationActive,
             "settings": model.settingsPage == .alertSounds
-              ? "sounds" : model.settingsPage == .requests ? "requests" : "",
+              ? "sounds"
+              : model.settingsPage == .requests
+                ? "requests" : model.settingsPage == .conversation ? "conversation" : "",
+            "theme": model.conversations.appearance.lightTheme,
             "sounds": sounds,
             "alertSound": model.alertSounds.map { $0.inUse.rawValue } ?? "",
             "soundProblem": model.alertSounds?.problem.map { String(describing: $0) } ?? "",
@@ -171,8 +176,16 @@
           if let sound = sounds.selectedEntry { sounds.use(.custom(sound.id)) }
         }
       case "page":
-        model.settingsPage = argument == "sounds" ? .alertSounds : .requests
+        model.settingsPage =
+          switch argument {
+          case "sounds": .alertSounds
+          case "conversation": .conversation
+          default: .requests
+          }
         Shell.shared.openSettings?()
+      case "theme":
+        model.conversations.appearance.lightTheme = argument
+        model.conversations.appearance.darkTheme = argument
       case "announce": Announcer.announce(argument)
       case "cut":
         #if os(Linux)
@@ -263,10 +276,16 @@
       }
     }
 
+    /// Where the report is written, one after the other. Never on the main thread: an atomic write
+    /// waits for the disk (`fsync`), up to 200 ms on a runner, and it was counted in the search that
+    /// it held up (#838).
+    private static let reports = DispatchQueue(label: "com.hadrienl.VibeManager.creation-proof")
+
     private static func write(_ content: [String: Any], to path: String) {
       guard let data = try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])
       else { return }
-      try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+      let file = URL(fileURLWithPath: path)
+      reports.async { try? data.write(to: file, options: .atomic) }
     }
   }
 #endif

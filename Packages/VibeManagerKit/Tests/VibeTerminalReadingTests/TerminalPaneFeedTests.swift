@@ -256,6 +256,43 @@ struct TerminalPaneFeedTests {
     #expect(await harness.session.cursorReports == 1)
   }
 
+  @Test("Shown again, it says that it catches up only once that has lasted (#820)")
+  func catchUpNotice() async {
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(pane: await Harness.pane(session), suspensionDelay: .zero) {
+      main.run($0)
+    }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+    // A terminal shown for the first time starts: it does not catch up.
+    #expect(!harness.pane.isCatchingUp)
+
+    await harness.putAway()
+    await session.print("second")
+    main.hold()
+    feed.show(in: .own)
+    #expect(!harness.pane.isCatchingUp)
+    await harness.waitUntil { harness.pane.isCatchingUp }
+    main.release()
+    await harness.waitUntil { harness.text.contains("second") }
+    await harness.waitUntil { !harness.pane.isCatchingUp }
+
+    // Put away again before it is done, it says nothing any more; shown at once, it says it again.
+    await harness.putAway()
+    main.hold()
+    feed.show(in: .own)
+    await harness.waitUntil { harness.pane.isCatchingUp }
+    feed.show(in: .hidden)
+    #expect(!harness.pane.isCatchingUp)
+    feed.show(in: .own)
+    await harness.waitUntil { harness.pane.isCatchingUp }
+    main.release()
+    await harness.waitUntil { !harness.pane.isCatchingUp }
+  }
+
   @Test("Output lost on its way is drawn again from the history, and answered once")
   func dropped() async {
     let harness = await Harness.make(prelude: "above\r\n")

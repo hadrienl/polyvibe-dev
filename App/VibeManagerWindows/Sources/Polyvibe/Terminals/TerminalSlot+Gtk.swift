@@ -44,7 +44,13 @@
     let screen: TerminalsScreen
     let place: TerminalsScreen.SlotPlace
 
-    func makeGtkWidget(context _: Context) -> Gtk.Box { Gtk.Box(orientation: .vertical) }
+    func makeGtkWidget(context _: Context) -> Gtk.Box {
+      let slot = Gtk.Box(orientation: .vertical)
+      NativeInput.observeFiles(of: slot, zone: { nil }) { [screen, place] files, _ in
+        screen.dropFiles(files, on: screen.terminal(in: place))
+      }
+      return slot
+    }
 
     func updateGtkWidget(_ slot: Gtk.Box, context: Context) {
       let view = screen.terminal(in: place).flatMap { screen.mount($0) }?.shownView()
@@ -78,6 +84,9 @@
       gtk_widget_set_vexpand(context.coordinator.slot.widgetPointer, 1)
       box.add(scrolled)
       box.add(context.coordinator.slot)
+      NativeInput.observeFiles(of: context.coordinator.slot, zone: { nil }) { [screen] files, _ in
+        screen.dropFiles(files, on: screen.terminal(in: .session))
+      }
       return box
     }
 
