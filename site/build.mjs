@@ -76,7 +76,8 @@ if (broken) process.exit(1);
 const docs = loadDocs();
 
 const releases = (await loadReleases()).filter((r) => !r.draft);
-const latest = releases[0];
+// What the page offers for the Mac: a release may hold no disk image, such as a Windows and Linux beta.
+const latest = releases.find((r) => downloadURL(r));
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, "assets"), join(out, "assets"), { recursive: true });
@@ -156,7 +157,7 @@ function renderPage(code, dir, ogLocale, page, t) {
     HOME: up,
     DOCS_HREF: page.id === "docs" ? "./" : docsLang === code ? "docs/" : `../${docsLang}/docs/`,
     ...(page.doc ? docMarkers(code, page.doc) : {}),
-    DOWNLOAD_URL: latest ? downloadURL(latest) || latest.html_url : `${GH}/releases`,
+    DOWNLOAD_URL: latest ? downloadURL(latest) : `${GH}/releases`,
     VERSION: version ? withVersion(t, "js.version", version) : "",
     VERSION_LONG: version ? withVersion(t, "js.version_long", version) : escapeHTML(strip(t("hero.meta_macos"))),
     RELEASE_NAV: releases.map((r) => releaseNavItem(r, code)).join(""),
