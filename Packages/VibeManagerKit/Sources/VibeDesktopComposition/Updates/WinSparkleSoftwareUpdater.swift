@@ -281,7 +281,9 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
       installer: ready.path,
       arguments: arguments + (relaunching ? ["/RELAUNCH=\(engine.program)"] : []))
     if !isStarted { failed("install") }
-    defaults.set(ready.candidate.version, forKey: isStarted ? Self.started : Self.notStarted)
+    // One or the other, never what an earlier try left.
+    defaults.set(isStarted ? ready.candidate.version : nil, forKey: Self.started)
+    defaults.set(isStarted ? nil : ready.candidate.version, forKey: Self.notStarted)
     // The process ends at once: nothing else would write it.
     defaults.synchronize()
   }
