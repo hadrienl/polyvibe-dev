@@ -4,10 +4,13 @@ name: Appcast
 # the Sparkle feed `appcast.xml` generated beside it (ADR 0033). A release changes both: the feed,
 # and the download links and changelog of the page. The feed is recomputed in full from the
 # published releases on every run, never edited: unpublishing or deleting a release takes it out,
-# and a draft never enters it, since its assets are not even read.
+# and a draft never enters it, since its assets are not even read. The feeds of Windows
+# (`appcast-windows.xml`, `appcast-windows-unstable.xml`) and Linux (`appcast-linux.json`) are written
+# by the same run (#515).
 #
 # No secret here: the EdDSA signature of each archive is already in its `.appcast.json` asset,
-# written by Scripts/release.sh in the protected `release` environment. This workflow can only
+# written by Scripts/release.sh in the protected `release` environment, in the `.update.json` of
+# Scripts/sign-desktop-update.py for Windows and Linux. This workflow can only
 # point at archives that must still pass both the EdDSA and the Developer ID checks.
 #
 # A release event runs on the release's tag: its checkout, its `site/` and its generator would be

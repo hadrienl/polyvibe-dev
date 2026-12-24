@@ -126,4 +126,36 @@ public protocol SoftwareUpdating: AnyObject {
   func offerReadyUpdate()
   /// Called whenever `canCheck`, `lastCheck` or `settings` changed on the updater's side.
   var onChange: (() -> Void)? { get set }
+  /// The version being downloaded, and how much of it is there, from 0 to 1, where the updater has
+  /// no window of its own to say it (#515).
+  var download: UpdateDownloadProgress? { get }
+  /// What this updater does with a version it finds.
+  var reach: UpdateReach { get }
+}
+
+extension SoftwareUpdating {
+  // Sparkle's own answers: its window shows the download, and it does everything.
+  public var download: UpdateDownloadProgress? { nil }
+  public var reach: UpdateReach { .full }
+}
+
+/// A version being downloaded.
+public struct UpdateDownloadProgress: Equatable, Sendable {
+  public var version: String
+  public var fraction: Double
+
+  public init(version: String, fraction: Double) {
+    self.version = version
+    self.fraction = fraction
+  }
+}
+
+/// How far an updater goes with a new version (#515).
+public enum UpdateReach: Equatable, Sendable {
+  /// It downloads it, by itself if asked to, and installs it.
+  case full
+  /// It installs it, once the user has asked for it: WinSparkle never downloads unasked.
+  case asked
+  /// It says that it exists, with a link: a copy it cannot replace.
+  case notice
 }

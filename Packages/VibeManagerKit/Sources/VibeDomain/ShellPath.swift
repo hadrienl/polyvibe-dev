@@ -16,6 +16,27 @@ public enum ShellPath {
     return escaped
   }
 
+  /// A path as PowerShell reads it back (#820): with Windows' own separators, bare when it is plain,
+  /// otherwise between single quotes, where only a quote means something. PowerShell takes the
+  /// typographic single quotes for that quote too.
+  public static func quotedForPowerShell(_ path: String) -> String {
+    let path = path.replacing("/", with: "\\")
+    let isPlain = path.unicodeScalars.allSatisfy {
+      $0.properties.isAlphabetic || $0.properties.numericType != nil
+        || "\\:._-".unicodeScalars
+          .contains($0)
+    }
+    guard !isPlain else { return path }
+    let quotes: Set<Character> = ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}"]
+    return "'" + path.map { quotes.contains($0) ? "\($0)\($0)" : String($0) }.joined() + "'"
+  }
+
+  /// A path as `cmd.exe` reads it back, the shell of a Windows without PowerShell: between double
+  /// quotes, which no file's name can hold there.
+  public static func quotedForCommandPrompt(_ path: String) -> String {
+    "\"" + path.replacing("/", with: "\\") + "\""
+  }
+
   /// The paths `escaped` wrote at the end of `text`, one after the other, and the text before them
   /// (#209): the files the composer joined to a prompt. Only absolute paths count, separated by
   /// spaces; a backslash takes the character after it as it is. Nil when `text` does not end with
