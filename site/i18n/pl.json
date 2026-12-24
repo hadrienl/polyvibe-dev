@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "Pull request odwołuje się do zgłoszenia, a changelog wspomina o nim przy wydaniu.",
   "footer.tagline": "Darmowy i open source.",
   "footer.all_versions": "Wszystkie wersje",
+  "footer.signing": "Zasady podpisywania kodu",
   "nav.aria": "Główna nawigacja",
   "hero.shot_alt": "Okno Polyvibe: lista sesji po lewej, rozmowa z agentem pośrodku.",
   "pain.list_aria": "Przykład równoległych sesji",

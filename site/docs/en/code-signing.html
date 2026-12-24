@@ -1,0 +1,58 @@
+<h1>Code signing policy</h1>
+<p class="lede">Who vouches for the files you download, what Polyvibe sends over the network, and how to check a file yourself.</p>
+
+<h2 id="status">Where things stand</h2>
+<ul>
+  <li><strong>macOS:</strong> signed with a Developer ID and notarized by Apple.</li>
+  <li><strong>Windows:</strong> <strong>not signed yet</strong>. Polyvibe intends to ask SignPath Foundation, which signs open source projects for free. Nothing has been granted: until this page says otherwise, Windows <a href="#smartscreen">shows a warning</a>.</li>
+  <li><strong>Linux:</strong> not signed. Each file has its <a href="#checksum">SHA-256 checksum</a>. The first version has no GPG signature.</li>
+</ul>
+
+<h2 id="policy">The policy for Windows</h2>
+<p>It applies from the first signed version, if SignPath Foundation accepts the project:</p>
+<blockquote><p>Free code signing provided by <a href="https://signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>.</p></blockquote>
+<ul>
+  <li>Windows then names <strong>SignPath Foundation</strong> as the publisher.</li>
+  <li>Only <code>Polyvibe.exe</code> and its installer are signed, built by GitHub Actions from the <a href="https://github.com/hadrienl/polyvibe-dev">public source code</a>. The libraries of other projects are left as their authors publish them.</li>
+  <li>Each release is approved by hand before it is signed.</li>
+</ul>
+<h3 id="roles">Roles</h3>
+<ul>
+  <li>Committer and reviewer: <a href="https://github.com/hadrienl">hadrienl</a>. A change proposed by anyone else is reviewed before it is merged.</li>
+  <li>Approver of signatures: <a href="https://github.com/hadrienl">hadrienl</a>.</li>
+</ul>
+
+<h2 id="privacy">Privacy policy</h2>
+<p>This is what Polyvibe for Windows and Linux does. It has no account, no telemetry and no advertising, and its author receives none of your sessions, prompts or files. Like any request, those below show your IP address to the site that answers.</p>
+<h3 id="by-itself">Without being asked</h3>
+<ul>
+  <li><strong>Model prices</strong>, about once a day, from <code>raw.githubusercontent.com</code>. With costs shown in another currency than the dollar, the European Central Bank's rates too, from <code>www.ecb.europa.eu</code>. These are plain downloads of public files, with nothing about you. Turn off <a href="settings.html#usage">Track agent usage</a> to stop both.</li>
+  <li><strong>Updates</strong>, in a version that updates itself: the list of versions on <code>polyvibe.dev</code>. <a href="settings.html#updates">Settings › Updates</a> turns this off.</li>
+  <li><strong>Your agents' quotas</strong>: Polyvibe asks your agents what remains of yours, and they ask their own provider. Turning off <a href="settings.html#usage">Track agent usage</a> stops this too.</li>
+  <li><strong>The font of a theme you added</strong>, from Google Fonts, when it is missing on your computer.</li>
+</ul>
+<h3 id="on-request">When you use the feature</h3>
+<ul>
+  <li><strong>Your coding agents</strong> (Claude Code, Codex, Antigravity) talk to their own providers, with your account and under their privacy policies.</li>
+  <li><strong>The web view</strong> loads the pages you or your agents open. Words typed in its address bar are searched on DuckDuckGo. A ticket's page is loaded to read its title. On Windows the view is Microsoft Edge WebView2, which may check addresses with Microsoft Defender SmartScreen: see <a href="https://privacy.microsoft.com/privacystatement">Microsoft's privacy statement</a>.</li>
+  <li><strong>Dictation</strong> happens on your computer. Its model is downloaded from <code>huggingface.co</code> when you ask for it. On Linux, so are the reading voices, along with their program from <code>files.pythonhosted.org</code>.</li>
+  <li><strong>An image for a theme</strong> is downloaded from the address you give.</li>
+  <li><strong>The Windows installer</strong> has Microsoft's own installer download WebView2 when it is missing.</li>
+</ul>
+
+<h2 id="checksum">Check a download</h2>
+<p>Each Windows and Linux file on <a href="https://github.com/hadrienl/polyvibe-dev/releases">GitHub Releases</a> comes with a file of the same name ending in <code>.sha256</code>. It shows that your copy is the one published there; it does not prove who published it.</p>
+<p>On Windows, in PowerShell, compare the result with the content of the <code>.sha256</code> file (capital letters do not matter):</p>
+<pre><code>Get-FileHash .\Polyvibe-windows-x64-setup.exe</code></pre>
+<p>On Linux, with both files in the same folder:</p>
+<pre><code>sha256sum --check Polyvibe-linux-x86_64.AppImage.sha256</code></pre>
+
+<h2 id="smartscreen">The SmartScreen warning on Windows</h2>
+<p>While Polyvibe is not signed, Windows may say that it “protected your PC” from an unrecognized app. That means Windows does not know the file, not that it found something in it.</p>
+<ol>
+  <li>Download only from <a href="https://github.com/hadrienl/polyvibe-dev/releases">GitHub Releases</a>.</li>
+  <li><a href="#checksum">Check its SHA-256</a>. If it differs, delete the file and do not open it.</li>
+  <li>In the warning, click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+</ol>
+<p>Leave SmartScreen on: this choice is for this file only. If your organization blocks unsigned apps, or Smart App Control is on, there may be no such button: wait for a signed version.</p>
+<p>A signature does not always remove the warning at once: Windows also takes into account how often a file has been downloaded.</p>

@@ -17,6 +17,8 @@ Lancer Polyvibe
 2. Dans le dossier extrait, double-cliquez sur Polyvibe.exe.
    - Windows SmartScreen prévient, car l'exécutable n'est pas signé :
      cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
+     Avant cela, vérifiez votre téléchargement :
+     https://polyvibe.dev/fr/docs/code-signing.html
    - Au premier lancement, si le Windows App Runtime 1.5 manque, Polyvibe
      l'installe seul, sans fenêtre : la fenêtre peut mettre jusqu'à une minute
      à s'ouvrir. Si elle ne s'ouvre pas, double-cliquez une fois sur

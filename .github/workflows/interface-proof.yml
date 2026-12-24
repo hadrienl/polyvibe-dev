@@ -190,15 +190,46 @@ jobs:
         with:
           name: Polyvibe-windows-x64
           path: ${{ runner.temp }}/Polyvibe-windows-x64
+      - name: Version
+        run: |
+          . Scripts/windows/tools.ps1
+          "POLYVIBE_VERSION=$(Get-PolyvibeVersion)" >> $env:GITHUB_ENV
+      # The release's own steps (#514, docs/code-signing.md), without SignPath's token: nothing is
+      # signed here, ever. A signature asks a person's approval, and is a release's.
+      - name: Sign Polyvibe.exe
+        uses: ./.github/actions/sign-windows
+        with:
+          path: ${{ runner.temp }}/Polyvibe-windows-x64/Polyvibe.exe
+          version: ${{ env.POLYVIBE_VERSION }}
+          artifact-configuration-slug: program
       - name: Installer and portable archive
+        run: Scripts/windows/installer.ps1 -Package "$env:RUNNER_TEMP\Polyvibe-windows-x64" -Output "$env:RUNNER_TEMP\installer"
+      - name: Sign the installer
+        uses: ./.github/actions/sign-windows
+        with:
+          path: ${{ runner.temp }}/installer/Polyvibe-windows-x64-setup.exe
+          version: ${{ env.POLYVIBE_VERSION }}
+          artifact-configuration-slug: installer
+      - name: Checksums
+        run: |
+          $files = Get-ChildItem "$env:RUNNER_TEMP\installer" -File
+          python Scripts/checksums.py $files.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'No checksums' }
+          # As the site tells a person to.
+          foreach ($file in $files) {
+            $hash = (Get-FileHash $file.FullName).Hash
+            if ($hash -ne (Get-Content "$($file.FullName).sha256").Split(' ')[0]) { throw "$($file.Name): not its checksum" }
+          }
+      - name: The checks of a signature
+        run: >
+          Scripts/ci/signature-windows.ps1 -Program "$env:RUNNER_TEMP\Polyvibe-windows-x64\BlocksRuntime.dll"
+          -Installer "$env:RUNNER_TEMP\installer\Polyvibe-windows-x64-setup.exe" -Version $env:POLYVIBE_VERSION
+      - name: A previous version
         run: |
           $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
-          Scripts/windows/installer.ps1 -Package $package -Output "$env:RUNNER_TEMP\installer"
           . Scripts/windows/tools.ps1
-          $version = Get-PolyvibeVersion
           Set-PolyvibeVersion -Package $package -Version "0.9.0" -Build 1
           Scripts/windows/installer.ps1 -Package $package -Output "$env:RUNNER_TEMP\previous" -Compression none -InstallerOnly
-          "POLYVIBE_VERSION=$version" >> $env:GITHUB_ENV
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Polyvibe-windows-x64-installer
@@ -259,10 +290,14 @@ jobs:
           # WebKitGTK may be missing from a machine: the application must start without it (#506).
           if ldd "$package/Polyvibe" | grep -i webkit; then exit 1; fi
           echo "POLYVIBE_PACKAGE=$package" >> "$GITHUB_ENV"
+          python3 Scripts/checksums.py "$package.tar.gz"
+          (cd "$RUNNER_TEMP" && sha256sum --check Polyvibe-linux-x86_64.tar.gz.sha256)
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Polyvibe-linux-x86_64
-          path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz
+          # The archive and its checksum. One pattern: in a container, only a first line has its path
+          # translated.
+          path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz*
       # After Package: the tests are linked without `--static-swift-stdlib`, and the executable
       # packaged must be the one linked with it. The test product alone: `swift test` would also
       # build every target declared, swift-winui's C ones included, which need Windows' headers.
@@ -397,6 +432,8 @@ jobs:
           package="$RUNNER_TEMP/Polyvibe-linux-x86_64"
           mkdir -p "$RUNNER_TEMP/appimage" "$RUNNER_TEMP/next"
           Scripts/linux/appimage.sh "$package" "$RUNNER_TEMP/appimage/Polyvibe-linux-x86_64.AppImage"
+          python3 Scripts/checksums.py "$RUNNER_TEMP/appimage/Polyvibe-linux-x86_64.AppImage"
+          (cd "$RUNNER_TEMP/appimage" && sha256sum --check Polyvibe-linux-x86_64.AppImage.sha256)
           # The next version: this one under a higher number.
           cp -R "$package" "$RUNNER_TEMP/next/package"
           sed -i '/CFBundleShortVersionString/{n;s|>.*<|>99.0.0<|;}' "$RUNNER_TEMP/next/package/Info.plist"

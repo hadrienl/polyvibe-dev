@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "Pull request посилається на тікет, а changelog згадує його під час випуску.",
   "footer.tagline": "Безкоштовний і з відкритим кодом.",
   "footer.all_versions": "Усі версії",
+  "footer.signing": "Політика підписування коду",
   "nav.aria": "Головна навігація",
   "hero.shot_alt": "Вікно Polyvibe: список сесій ліворуч, розмова з агентом у центрі.",
   "pain.list_aria": "Приклад паралельних сесій",

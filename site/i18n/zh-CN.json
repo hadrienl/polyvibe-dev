@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "pull request 会引用该 issue，发布时更新日志也会提到它。",
   "footer.tagline": "免费且开源。",
   "footer.all_versions": "所有版本",
+  "footer.signing": "代码签名政策",
   "nav.aria": "主导航",
   "hero.shot_alt": "Polyvibe 窗口：左侧是会话列表，中间是与智能体的对话。",
   "pain.list_aria": "并行会话示例",

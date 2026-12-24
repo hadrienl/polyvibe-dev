@@ -107,6 +107,7 @@
   "contrib.flow.s3.text": "pull request 會引用該 issue，發布時更新紀錄也會提到它。",
   "footer.tagline": "免費且開放原始碼。",
   "footer.all_versions": "所有版本",
+  "footer.signing": "程式碼簽署政策",
   "nav.aria": "主要導覽",
   "hero.shot_alt": "Polyvibe 視窗：左側是工作階段清單，中間是與代理的對話。",
   "pain.list_aria": "並行工作階段範例",
