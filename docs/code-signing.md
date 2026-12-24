@@ -70,7 +70,7 @@ open-source component", but "you may include System Libraries", as section 1 of 
 | Swift runtime, Foundation, with ICU, curl, libxml2, zlib, Brotli | Apache 2.0, Unicode, curl, MIT, zlib; from swift.org | Yes | No: "unsigned binaries of upstream OSS projects" are allowed |
 | WinSparkle (#515), with wxWidgets, Expat, OpenSSL, ed25519 | MIT, and theirs; the project's own build | Yes | No, as above |
 | Inno Setup's code, in the installer | Inno Setup's licence, public sources | Yes, but the licence is not on OSI's list as far as we know | Little; to be declared |
-| `Microsoft.WindowsAppRuntime.Bootstrap.dll` (0.4 MB), in `swift-winui_CWinAppSDK.resources` | Binary under the same terms; its source is public, in microsoft/WindowsAppSDK (MIT) | The binary, no | Uncertain |
+| `Microsoft.WindowsAppRuntime.Bootstrap.dll` (0.4 MB), in `swift-winui_CWinAppSDK.resources` | Binary under Microsoft's Windows App SDK terms; its source is public, in microsoft/WindowsAppSDK (MIT) | The binary, no | Uncertain |
 | Visual C++ runtime (`msvcp140*`, `vcruntime140*`, `concrt140`, `vccorlib140`) | Visual Studio's redistributable files | **No** | Uncertain: it comes with "a compiler used to produce the work", but the FSF's [FAQ](https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL) says that a DLL distributed with the program is no longer a System Library |
 
 Downloaded on demand, in no package: Whisper's models. Piper (GPL-3.0) and its voices are for Linux

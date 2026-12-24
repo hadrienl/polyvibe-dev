@@ -5,7 +5,8 @@
 #      nothing, neither of Polyvibe nor of Microsoft;
 #   2. the same refusal in its window, in French, for the screenshot;
 #   3. the real addresses: both components are downloaded, verified and installed, then the program;
-#   4. both there: an installer whose addresses lead nowhere installs all the same.
+#   4. both there: an installer whose addresses lead nowhere installs all the same;
+#   5. the runtime's framework alone, as an application of the Store leaves it: the rest is installed.
 #
 # Usage: components-windows.ps1 -Output <folder>
 param([Parameter(Mandatory)] [string] $Output)
@@ -134,5 +135,16 @@ Assert "real: both components are there (WebView2 $(Get-WebView2))" { (Test-AppR
 $code = Install (New-Installer 'present' "AppRuntimeUrl=$nowhere", "WebView2Url=$nowhere") 'present'
 Assert "present: the installer ends well without a download ($code)" {
   $code -eq 0 -and (Get-Content -Raw "$Output\present.log") -notmatch 'Downloading ' }
+
+# 5.
+Get-AppxPackage | Where-Object Name -match 'AppRuntime' | Select-Object PackageFullName | Format-Table -Wrap | Out-Host
+function Get-LifetimeManager { Get-AppxPackage -Name 'Microsoft.WinAppRuntime.DDLM.5001.*' | Where-Object Architecture -eq 'X64' }
+Get-LifetimeManager | Remove-AppxPackage
+if (Get-LifetimeManager) { throw 'The runtime is still whole: nothing would be proved.' }
+Assert 'framework: it is there alone' { Test-AppRuntime }
+$code = Install (Join-Path $work 'real\Polyvibe-windows-x64-setup.exe') 'framework'
+Assert "framework: the runtime is completed ($code)" {
+  $code -eq 0 -and (Get-LifetimeManager) -and
+    (Get-Content -Raw "$Output\framework.log").Contains('Verified: WindowsAppRuntimeInstall-x64.exe') }
 
 if ($script:failures) { throw "$script:failures checks failed" }

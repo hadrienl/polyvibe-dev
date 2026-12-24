@@ -238,15 +238,14 @@
     /// and leaves: it carries no program of Microsoft's to install it with (#514). swift-winui would
     /// otherwise have the bootstrapper say it, in English. Returns what was found, for the measures.
     nonisolated static func requireWindowsAppRuntime() -> [String: Any]? {
-      let family = "Microsoft.WindowsAppRuntime.1.5_8wekyb3d8bbwe"
-      var count: UINT32 = 0
-      var length: UINT32 = 0
-      let status = family.withCString(encodedAs: UTF16.self) { family in
-        GetPackagesByPackageFamily(family, &count, nil, &length, nil)
-      }
-      if count > 0 { return ["state": "present"] }
-      guard status == ERROR_SUCCESS else {
-        return ["state": "not checked", "status": Int(status)]
+      guard let packages = packageNames() else { return ["state": "not checked"] }
+      // As installer.iss looks for them. The framework alone, which an application of the Store
+      // brings, is not enough for a program that is not one: Microsoft's bootstrapper also needs the
+      // package that keeps it in use (DDLM), 5001 being 1.5's number.
+      if ["Microsoft.WindowsAppRuntime.1.5_", "Microsoft.WinAppRuntime.DDLM.5001."].allSatisfy({
+        needed in packages.contains { $0.hasPrefix(needed) && $0.contains("_x64_") }
+      }) {
+        return ["state": "present"]
       }
       proofLog("Windows App Runtime 1.5 missing: Microsoft's page is offered")
       let text = WindowsAppRuntimeMissing.message + "\n\n" + WindowsAppRuntimeMissing.question
@@ -262,6 +261,29 @@
         }
       }
       exit(1)
+    }
+
+    /// The full names of this user's packages, as Windows keeps them; nil when it does not say.
+    nonisolated private static func packageNames() -> [String]? {
+      let path =
+        #"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"#
+      var key: HKEY?
+      let status = path.withCString(encodedAs: UTF16.self) {
+        RegOpenKeyExW(HKEY_CURRENT_USER, $0, 0, REGSAM(KEY_READ), &key)
+      }
+      guard status == ERROR_SUCCESS, let key else { return nil }
+      defer { RegCloseKey(key) }
+      var names: [String] = []
+      while true {
+        // A key's name has 255 characters at most.
+        var buffer = [WCHAR](repeating: 0, count: 256)
+        var length = DWORD(buffer.count)
+        guard
+          RegEnumKeyExW(key, DWORD(names.count), &buffer, &length, nil, nil, nil, nil)
+            == ERROR_SUCCESS
+        else { return names }
+        names.append(String(decoding: buffer.prefix(Int(length)), as: UTF16.self))
+      }
     }
 
     /// The window's client area, in pixels, which are points at 100 %.

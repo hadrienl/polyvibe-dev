@@ -268,28 +268,37 @@ begin
 end;
 
 // WebView2's own place in the registry, per machine then per user.
-function IsWebView2Missing: Boolean;
+function HasWebView2(RootKey: Integer): Boolean;
 var
-  Client, Version: String;
+  Version: String;
 begin
-  Client := 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
-  Result := not (
-    (RegQueryStringValue(HKLM32, 'SOFTWARE\' + Client, 'pv', Version) or
-      RegQueryStringValue(HKCU, 'Software\' + Client, 'pv', Version))
-    and (Version <> '') and (Version <> '0.0.0.0'));
+  Result := RegQueryStringValue(RootKey,
+    'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version)
+    and (Version <> '') and (Version <> '0.0.0.0');
 end;
 
-// The packages of this user, as Windows lists them for the Runtime 1.5 of x64.
+function IsWebView2Missing: Boolean;
+begin
+  Result := not HasWebView2(HKLM32) and not HasWebView2(HKCU);
+end;
+
+// The packages of this user, as Windows lists them for the Runtime 1.5 of x64: the framework, which an
+// application of the Store may have brought alone, and the one a program that is not from the Store
+// needs with it (DDLM, 5001 being 1.5's number). Polyvibe looks for the same (NativeHooks).
 function IsWindowsAppRuntimeMissing: Boolean;
 var
   Names: TArrayOfString;
   Index: Integer;
+  HasFramework, HasLifetimeManager: Boolean;
 begin
-  Result := True;
   if RegGetSubkeyNames(HKCU, 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages', Names) then
     for Index := 0 to GetArrayLength(Names) - 1 do
-      if (Pos('Microsoft.WindowsAppRuntime.1.5_', Names[Index]) = 1) and (Pos('_x64_', Names[Index]) > 0) then
-        Result := False;
+      if Pos('_x64_', Names[Index]) > 0 then
+      begin
+        if Pos('Microsoft.WindowsAppRuntime.1.5_', Names[Index]) = 1 then HasFramework := True;
+        if Pos('Microsoft.WinAppRuntime.DDLM.5001.', Names[Index]) = 1 then HasLifetimeManager := True;
+      end;
+  Result := not (HasFramework and HasLifetimeManager);
 end;
 
 function IsMissing(Component: Integer): Boolean;
@@ -335,18 +344,28 @@ begin
     ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
+// Not either when the file cannot be read, an antivirus having taken it for instance.
 function IsVerified(const Installer: TMicrosoftInstaller): Boolean;
 begin
-  if Installer.Hash = '' then
-    Result := IsSignedByMicrosoft(Installer.FileName)
-  else
-    Result := CompareText(GetSHA256OfFile(ExpandConstant('{tmp}\') + Installer.FileName), Installer.Hash) = 0;
+  try
+    if Installer.Hash = '' then
+      Result := IsSignedByMicrosoft(Installer.FileName)
+    else
+      Result := CompareText(GetSHA256OfFile(ExpandConstant('{tmp}\') + Installer.FileName), Installer.Hash) = 0;
+  except
+    Log('Not read: ' + GetExceptionMessage);
+    Result := False;
+  end;
+end;
+
+function WithAdvice(const Cause: String; const Installer: TMicrosoftInstaller): String;
+begin
+  Result := Cause + #13#10#13#10 + FmtMessage(CustomMessage('ComponentAdvice'), [Installer.Address]);
 end;
 
 function Failure(const Cause: String; const Installer: TMicrosoftInstaller): String;
 begin
-  Result := FmtMessage(CustomMessage(Cause), [Installer.Name]) + #13#10#13#10 +
-    FmtMessage(CustomMessage('ComponentAdvice'), [Installer.Address]);
+  Result := WithAdvice(FmtMessage(CustomMessage(Cause), [Installer.Name]), Installer);
 end;
 
 // The reason why a component could not be had, or nothing. A file that is not verified is deleted.
@@ -360,7 +379,11 @@ begin
     DownloadPage.Download;
   except
     Log('Not downloaded: ' + GetExceptionMessage);
-    Result := Failure('ComponentNotDownloaded', Installer);
+    // Stopped by the person, the connection is not to blame.
+    if DownloadPage.AbortedByUser then
+      Result := WithAdvice(Installer.Name + ': ' + SetupMessage(msgErrorDownloadAborted), Installer)
+    else
+      Result := Failure('ComponentNotDownloaded', Installer);
     Exit;
   end;
   if IsVerified(Installer) then
@@ -375,7 +398,7 @@ end;
 
 function RunInstaller(const Installer: TMicrosoftInstaller; Component: Integer): String;
 var
-  Code: Integer;
+  Code, Attempt: Integer;
   IsStarted: Boolean;
 begin
   Result := '';
@@ -386,9 +409,16 @@ begin
     Log(Format('%s ended with the code %d', [Installer.FileName, Code]))
   else
     Log(Installer.FileName + ' did not start: ' + SysErrorMessage(Code));
-  // A code other than 0 may say that a newer one is there.
-  if not IsStarted or ((Code <> 0) and IsMissing(Component)) then
-    Result := Failure('ComponentNotInstalled', Installer);
+  // Whether it is there says more than the code, which may be an error when a newer one is. Windows may
+  // take a moment to list it.
+  if IsStarted then
+    for Attempt := 1 to 20 do
+    begin
+      if not IsMissing(Component) then Exit;
+      if Code <> 0 then Break;
+      Sleep(500);
+    end;
+  Result := Failure('ComponentNotInstalled', Installer);
 end;
 
 procedure InitializeWizard;

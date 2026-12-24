@@ -7639,6 +7639,107 @@
         }
       }
     },
+    "Its installer stopped before the end. Nothing was changed. Download it from GitHub and open it: it will say why.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقّف برنامج التثبيت قبل النهاية. لم يتغيّر شيء. نزّله من GitHub وافتحه: سيوضّح السبب."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Installationsprogramm wurde vorzeitig beendet. Es wurde nichts geändert. Lade es von GitHub und öffne es: Es nennt dann den Grund."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El instalador se ha detenido antes de terminar. No se ha cambiado nada. Descárgalo de GitHub y ábrelo: te dirá el motivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’installeur s’est arrêté avant la fin. Rien n’a été modifié. Téléchargez-le depuis GitHub et ouvrez-le : il dira pourquoi."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इंस्टॉलर पूरा होने से पहले रुक गया। कुछ भी नहीं बदला गया। इसे GitHub से डाउनलोड करके खोलें: यह कारण बताएगा।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il programma di installazione si è interrotto prima della fine. Non è stato modificato nulla. Scaricalo da GitHub e aprilo: ti dirà il motivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストーラが途中で停止しました。何も変更されていません。GitHubからダウンロードして開くと、理由が表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설치 프로그램이 끝나기 전에 중단되었습니다. 변경된 내용은 없습니다. GitHub에서 다운로드하여 열면 이유가 표시됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het installatieprogramma is voortijdig gestopt. Er is niets gewijzigd. Download het van GitHub en open het: het vertelt dan waarom."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalator zatrzymał się przed końcem. Nic nie zostało zmienione. Pobierz go z GitHuba i otwórz: poda przyczynę."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O instalador parou antes do fim. Nada foi alterado. Baixe-o do GitHub e abra-o: ele dirá o motivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установщик остановился до завершения. Ничего не изменено. Загрузите его с GitHub и откройте: он сообщит причину."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yükleyici bitmeden durdu. Hiçbir şey değiştirilmedi. GitHub’dan indirip açın: nedenini söyleyecektir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Інсталятор зупинився до завершення. Нічого не змінено. Завантажте його з GitHub і відкрийте: він повідомить причину."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装程序在完成前停止了。未做任何更改。请从 GitHub 下载并打开它：它会说明原因。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝程式在完成前停止了。未做任何變更。請從 GitHub 下載並開啟它：它會說明原因。"
+          }
+        }
+      }
+    },
     "Its web content process stopped. Other tabs and the terminal were not affected.": {
       "localizations": {
         "ar": {
