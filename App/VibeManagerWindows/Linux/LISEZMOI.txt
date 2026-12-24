@@ -23,7 +23,7 @@ des applications (Développement) :
     ./install.sh
 
 Le programme va dans ~/.local/lib/polyvibe. Réglages > Mises à jour dit si cette
-version cherche les suivantes : elle ouvre alors leur page, car seule l'AppImage
+version cherche les suivantes. Si oui, elle ouvre leur page, car seule l'AppImage
 se met à jour elle-même. Sinon, elles sont sur
 https://github.com/hadrienl/polyvibe-dev/releases
 

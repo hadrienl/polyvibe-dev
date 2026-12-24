@@ -102,15 +102,41 @@ if ((dry_run)); then
 fi
 
 tag="v$version"
+releases="repos/$GITHUB_REPOSITORY/releases"
 # Drafts included: a second one under the same tag would leave two to choose from.
-existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$tag\") | .html_url")
-[[ -z "$existing" ]] || fail "$tag already has a release, left as it is: $existing. Delete that draft to have it made again."
+existing=$(gh api --paginate "$releases" \
+  --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end + \" \" + .html_url")
+case "$existing" in
+  "") ;;
+  published*) fail "$tag is already published, and left as it is: ${existing#* }" ;;
+  *) fail "$tag already has a draft, left as it is: ${existing#* }. Delete that draft to have it made again." ;;
+esac
+gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .ref
+
 body=$(mktemp)
 # GitHub's own notes, as `gh release create --generate-notes` asks for them: this creates nothing.
-gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$tag" --jq .body >"$body"
+gh api --method POST "$releases/generate-notes" -f tag_name="$tag" --jq .body >"$body"
 { echo; notes; } >>"$body"
-options=(--draft --verify-tag --title "Polyvibe $version" --notes-file "$body")
 # A version with a suffix — 2.0.0-rc.1 — is a release candidate: only the unstable channel sees it.
-if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
-gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" "${options[@]}"
+prerelease=false
+if [[ "$version" == *-* ]]; then prerelease=true; fi
+
+# A draft can be published at any moment: until it holds every file its title says not to, and it is
+# deleted if they do not all arrive. By its number: this one, and no other.
+id=$(gh api --method POST "$releases" -f tag_name="$tag" -f name="Polyvibe $version (incomplete, do not publish)" \
+  -F body=@"$body" -F draft=true -F prerelease="$prerelease" --jq .id)
+complete=0
+withdraw() {
+  ((complete)) && return
+  echo "draft-release: not every file arrived, the draft is deleted" >&2
+  gh api --method DELETE "$releases/$id" \
+    || echo "::error::The incomplete draft of $tag is still there: delete it by hand." >&2
+}
+trap withdraw EXIT
+gh release upload "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY"
+arrived=$(gh api --paginate "$releases/$id/assets" --jq '.[] | select(.state == "uploaded") | "\(.name) \(.size)"' | LC_ALL=C sort)
+sent=$(for file in "${files[@]}"; do echo "$file $(wc -c <"$file" | tr -d ' ')"; done | LC_ALL=C sort)
+[[ "$arrived" == "$sent" ]] || fail "GitHub does not have the files sent: $arrived"
+gh api --method PATCH "$releases/$id" -f name="Polyvibe $version" --jq .html_url
+complete=1
 echo "Draft $tag created. Work through docs/release-checklist.md, then publish it."

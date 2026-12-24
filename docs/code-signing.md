@@ -11,7 +11,8 @@ and may refuse. Until then Windows versions go out unsigned, with the warning ex
 
 ## What a release does, in this order
 
-The job `windows` of `release.yml` (#516) runs these steps, with the token once there is one.
+The jobs `windows-build` (the first step) and `windows` (the others) of `release.yml` (#516) run
+these steps, with the token once there is one.
 `interface-proof.yml` (job `windows-installer`) runs the same ones on every pull request, without it:
 
 1. `Scripts/windows/package.ps1` gathers the package, with its version. Nothing may write in
@@ -23,7 +24,7 @@ The job `windows` of `release.yml` (#516) runs these steps, with the token once 
 5. The update's own signature (#515, `Scripts/sign-desktop-update.py`): a key of its own, over the
    installer's final bytes, so after its signature. `Scripts/sign-release-update.py` calls it when
    there is a key.
-6. `Scripts/checksums.py` on every file published, last. On Linux it is the only step of this list.
+6. `Scripts/checksums.py` on every file published, last. On Linux the last two are the only steps of this list.
 
 ```yaml
 - uses: ./.github/actions/sign-windows

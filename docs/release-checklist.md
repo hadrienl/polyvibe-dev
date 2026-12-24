@@ -14,7 +14,8 @@ GitHub.
 - [ ] The `ui-smoke` workflow is green on that commit (Actions → CI → Run workflow, if it has not
       run since).
 - [ ] The Windows, Linux and Interface proof workflows are green on that commit. The Release workflow
-      waits for them, three hours at most, and drafts nothing without them.
+      waits for them, three hours at most, and drafts nothing without them. **Merge nothing into
+      `main` until they have ended**: the next merge cancels them, and nothing is drafted.
 - [ ] The model prices shipped for a first launch offline are fresh: `Scripts/update-model-prices.sh`,
       and its `model-prices.json` committed on `main` if it changed (#574).
 - [ ] The version follows the previous one: `1.2.3`, or `1.2.3-rc.1` for a release candidate.
@@ -39,7 +40,7 @@ GitHub.
 
 - [ ] `git tag v<version> && git push origin v<version>`, then the Release workflow approved and run
       to the end. It asks for **two approvals**: at once for the Mac and TestFlight, then for Windows
-      and Linux when their builds have ended; and, once SignPath signs, two more on SignPath, within
+      and Linux when both builds have ended (three, if one is approved before the other is ready); and, once SignPath signs, two more on SignPath, within
       two hours each. If a platform fails, nothing is drafted: « Re-run failed jobs » builds it again
       and keeps the others' files. (By hand instead, for the Mac alone: `Scripts/release.sh <version>`
       from `main`, before tagging.) For the Mac it checks, and stops at the first failure:
@@ -151,6 +152,8 @@ with KDE too. What the CI cannot see is listed in
 
 ## Publishing
 
+- [ ] GitHub's generated list (« What's Changed ») is replaced by notes written for users: the update
+      windows show everything above the marker.
 - [ ] The draft's notes: what changed, above the line `<!-- release-checklist -->` the draft already
       has; below it, the downloads and the code signing policy, to keep, then this list filled in and
       the SHA-256.

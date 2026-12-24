@@ -23,8 +23,8 @@ applications menu (Development):
     ./install.sh
 
 The program goes to ~/.local/lib/polyvibe. Settings > Updates says whether this
-version looks for the next ones: it then opens their page, since only the AppImage
-updates itself. If not, they are at
+version looks for the next ones. If it does, it opens their page, since only the
+AppImage updates itself. If not, they are at
 https://github.com/hadrienl/polyvibe-dev/releases
 
 To move to a new version, close Polyvibe and run the install.sh of the new

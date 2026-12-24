@@ -101,4 +101,44 @@ for change in "s/\"build\":\"$build\"/\"build\":\"1\"/" 's/"length":9/"length":1
   back "Polyvibe-$version.appcast.json"
 done
 draft >/dev/null
+
+echo "== The draft itself, before a stand-in of GitHub"
+mkdir "$work/bin"
+cat >"$work/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+# Answers what draft-release.sh asks, writes it down, and reaches nothing.
+echo "$*" >>"$STUB_LOG"
+case "$*" in
+  *generate-notes*) echo "What changed" ;;
+  "api --paginate"*/assets*) cat "$STUB_LOG.assets" ;;
+  "api --paginate"*) echo -n "$STUB_EXISTING" ;;
+  "release upload"*)
+    [[ -z "$STUB_BROKEN" ]] || exit 1
+    shift 3
+    for file in "$@"; do
+      [[ "$file" == --repo ]] && break
+      echo "$file $(wc -c <"$file" | tr -d ' ')"
+    done >"$STUB_LOG.assets"
+    ;;
+  *"--method POST"*) echo 42 ;;
+esac
+STUB
+chmod +x "$work/bin/gh"
+real() {
+  : >"$work/calls"
+  STUB_LOG="$work/calls" STUB_EXISTING=$1 STUB_BROKEN=$2 GITHUB_REPOSITORY=stand/in PATH="$work/bin:$PATH" \
+    "$repository/Scripts/draft-release.sh" "$version" "$build" "$files" >"$work/log" 2>&1
+}
+real "" "" || { cat "$work/log"; exit 1; }
+grep -q -- '-F draft=true -F prerelease=true' "$work/calls"
+grep -q -- "--method PATCH repos/stand/in/releases/42 -f name=Polyvibe $version --jq" "$work/calls"
+if grep -q DELETE "$work/calls"; then echo "FAILED: a complete draft deleted"; exit 1; fi
+if real "" broken; then echo "FAILED: a broken upload passes"; exit 1; fi
+grep -q -- '--method DELETE repos/stand/in/releases/42$' "$work/calls"
+if grep -q PATCH "$work/calls"; then echo "FAILED: an incomplete draft made ready"; exit 1; fi
+for state in published draft; do
+  if real "$state https://example.org" ""; then echo "FAILED: drafted over a $state release"; exit 1; fi
+  if grep -q 'POST\|DELETE\|PATCH\|upload' "$work/calls"; then echo "FAILED: a $state release touched"; exit 1; fi
+  grep 'draft-release:' "$work/log"
+done
 echo "== Dry run passed: nothing was drafted"

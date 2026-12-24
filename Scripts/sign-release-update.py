@@ -16,6 +16,8 @@ import subprocess
 import sys
 
 NAMES = ("POLYVIBE_UPDATE_PUBLIC_KEY", "DESKTOP_UPDATE_ED_PRIVATE_KEY")
+# "Re-run failed jobs" would leave out the builds, which succeeded without the key.
+AGAIN = "Once the settings are right, run the jobs 'Windows, build' and 'Linux, build' again."
 
 
 def main():
@@ -25,9 +27,9 @@ def main():
     given = [name for name in NAMES if os.environ.get(name, "").strip()]
     carried = plistlib.loads((pathlib.Path(package) / "Info.plist").read_bytes()).get("SUPublicEDKey", "")
     if len(given) == 1:
-        sys.exit(f"Only {given[0]} is set: an update needs both {' and '.join(NAMES)}")
+        sys.exit(f"Only {given[0]} is set: an update needs both {' and '.join(NAMES)}. {AGAIN}")
     if carried != os.environ.get(NAMES[0], "").strip():
-        sys.exit("The package does not carry the public key of this release: build it again")
+        sys.exit(f"The package does not carry the public key of this release. {AGAIN}")
     if not given:
         print(f"::notice title=No update::There is no update key: {platform} looks for no update (#516).")
         return

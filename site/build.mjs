@@ -346,7 +346,7 @@ function releaseList(code, t) {
     const dmg = downloadURL(r);
     return `<article class="release" id="${releaseId(r)}">
         <div class="rel-head"><h2>${escapeHTML(version(r))}</h2>${badges}<time class="rel-date" datetime="${escapeAttr(r.published_at)}">${escapeHTML(formatDate(r.published_at, code))}</time></div>
-        <div class="rel-body" lang="${SOURCE_LANG}" dir="ltr">${markdown(r.body || "")}</div>
+        <div class="rel-body" lang="${SOURCE_LANG}" dir="ltr">${markdown(publicNotes(r.body || ""))}</div>
         <div class="rel-actions">${dmg ? `<a class="btn btn-primary btn-sm" href="${escapeAttr(dmg)}"><svg aria-hidden="true"><use href="#i-apple"/></svg>${withVersion(t, "js.download_version", version(r))}</a>` : ""}<a class="btn btn-ghost btn-sm" href="${escapeAttr(r.html_url)}">${t("js.view_on_github")}</a></div>
       </article>`;
   });
@@ -363,6 +363,10 @@ function downloadURL(r) {
 function formatDate(iso, code, options = { day: "numeric", month: "long", year: "numeric" }) {
   return new Date(iso).toLocaleDateString(code, options);
 }
+
+// What comes before the marker, as ReleaseNotes.swift does for the update windows: the downloads and
+// the filled-in checklist below it stay on GitHub.
+function publicNotes(body) { return body.split("<!-- release-checklist -->")[0]; }
 
 // The subset of Markdown release notes use: headings, bullet lists, paragraphs, bold, code, links.
 function markdown(text) {

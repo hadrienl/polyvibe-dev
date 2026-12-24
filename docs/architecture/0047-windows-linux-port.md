@@ -2850,7 +2850,8 @@ GitHub Releases, published by hand (ADR 0021).
   job `draft`, which waits for the three platforms and for the Windows, Linux and Interface proof
   workflows to be green on the commit. A platform that fails leaves nothing to publish, and the files
   of the others as artifacts of the run; « Re-run failed jobs » makes it again, then the draft. GitHub
-  has no way to forbid publishing an incomplete draft, which is why there is none. By hand from the
+  has no way to forbid publishing an incomplete draft: while the files are sent its title says not to,
+  and it is deleted if they do not all arrive. By hand from the
   maintainer's Mac, `release.sh` still drafts the Mac's files alone.
 - **What the draft is checked for** (`Scripts/draft-release.sh`): the files expected and no other, each
   one's SHA-256, and what the feeds will read of them. A wrong item of the Mac's would stop its feed.
