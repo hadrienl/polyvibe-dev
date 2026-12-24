@@ -55,12 +55,18 @@ echo "== With one, of the moment"
 DESKTOP_UPDATE_ED_PRIVATE_KEY=$(cat "$work/key/private-key.txt")
 POLYVIBE_UPDATE_PUBLIC_KEY=$(cat "$work/key/public-key.txt")
 export DESKTOP_UPDATE_ED_PRIVATE_KEY POLYVIBE_UPDATE_PUBLIC_KEY
+ln -s "$files" "$work/files"
 package() {
-  rm -rf "$work/package"
-  mkdir "$work/package"
-  "$repository/Scripts/linux/properties.sh" "$work/package" "$version" "$build"
+  local platform
+  for platform in windows-x64 linux-x86_64; do
+    mkdir -p "$work/Polyvibe-$platform"
+    "$repository/Scripts/linux/properties.sh" "$work/Polyvibe-$platform" "$version" "$build"
+  done
 }
-sign() { "$repository/Scripts/sign-release-update.py" "$1" "$work/package" "$files/$2" "$version" "$build" "$files"; }
+sign() {
+  local platform=$1
+  (cd "$work" && "$repository/Scripts/sign-release-update.py" "$platform")
+}
 unsigned() {
   if "$@" >"$work/log" 2>&1; then
     echo "FAILED: signed"
@@ -70,18 +76,18 @@ unsigned() {
 }
 # A package built before there was a key, then half a pair.
 POLYVIBE_UPDATE_PUBLIC_KEY='' package
-unsigned sign linux-x86_64 Polyvibe-linux-x86_64.AppImage
+unsigned sign linux-x86_64
 package
-DESKTOP_UPDATE_ED_PRIVATE_KEY='' unsigned sign linux-x86_64 Polyvibe-linux-x86_64.AppImage
-sign windows-x64 Polyvibe-windows-x64-setup.exe
+DESKTOP_UPDATE_ED_PRIVATE_KEY='' unsigned sign linux-x86_64
+sign windows-x64
 refused "one platform's update alone"
-sign linux-x86_64 Polyvibe-linux-x86_64.AppImage
+sign linux-x86_64
 draft >"$work/log"
 if grep -q 'does not look for updates' "$work/log"; then echo "FAILED: the notes say there is no update"; exit 1; fi
 
 echo "== What must hold the draft back"
-aside() { mv "$files/$1" "$work/aside"; }
-back() { mv "$work/aside" "$files/$1"; }
+aside() { local name=$1; mv "$files/$name" "$work/aside"; }
+back() { local name=$1; mv "$work/aside" "$files/$name"; }
 for name in Polyvibe-windows-x64-setup.exe Polyvibe-linux-x86_64.tar.gz.sha256 "Polyvibe-$version.dmg"; do
   aside "$name"
   refused "no $name"

@@ -11,7 +11,8 @@ wait=1
 
 # The conclusion of the latest run, `running`, or nothing when there is none.
 state() {
-  gh run list --repo "$GITHUB_REPOSITORY" --commit "$commit" --workflow "$1" --json conclusion,status \
+  local workflow=$1
+  gh run list --repo "$GITHUB_REPOSITORY" --commit "$commit" --workflow "$workflow" --json conclusion,status \
     --jq '.[0] | if . == null then "" elif .status == "completed" then .conclusion else "running" end'
 }
 

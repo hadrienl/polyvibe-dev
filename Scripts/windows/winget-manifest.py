@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Writes the WinGet manifest of a version (#516): the three files microsoft/winget-pkgs expects, in
-<output folder>/manifests/h/HadrienLanneau/Polyvibe/<version>. It submits nothing: that is the
+"""Writes the WinGet manifest of a version (#516): the four files microsoft/winget-pkgs expects, in
+winget/manifests/h/HadrienLanneau/Polyvibe/<version>. It submits nothing: that is the
 maintainer's, once the version is final and published (docs/release-checklist.md).
 
-To be run on the installer as published, after its signature: the manifest holds its SHA-256. The rest
-comes from installer.iss, so that both always say the same.
+To be run from the folder that holds the installer as published, in files/, after its signature: the
+manifest holds its SHA-256. The rest comes from installer.iss, so that both always say the same.
 
-Usage: winget-manifest.py <version> <installer> <output folder>
+Usage: winget-manifest.py <version>
 """
 
 import hashlib
@@ -18,6 +18,7 @@ IDENTIFIER = "HadrienLanneau.Polyvibe"
 SCHEMA = "1.10.0"
 SITE = "https://polyvibe.dev"
 SOURCE = "https://github.com/hadrienl/polyvibe-dev"
+INSTALLER = pathlib.Path("files/Polyvibe-windows-x64-setup.exe")
 SCRIPT = pathlib.Path(__file__).resolve().with_name("installer.iss")
 
 
@@ -46,18 +47,18 @@ def locale(name, language, summary):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 2:
         sys.exit(__doc__.strip().splitlines()[-1])
-    version, installer, output = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+    version = sys.argv[1]
     if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", version):
         sys.exit(f"Not a version: {version}")
-    with installer.open("rb") as file:
+    with INSTALLER.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest().upper()
     # Inno Setup names its entry in Windows' list of applications after AppId, whose first brace is
     # doubled in the script.
     product = setting(r"^AppId=\{(\{[0-9A-F-]+\})$") + "_is1"
     minimum = setting(r"^MinVersion=([\d.]+)$")
-    address = f"{SOURCE}/releases/download/v{version}/{installer.name}"
+    address = f"{SOURCE}/releases/download/v{version}/{INSTALLER.name}"
     files = {
         "": manifest("version", version, "DefaultLocale: en-US\n"),
         ".installer": manifest(
@@ -80,7 +81,7 @@ def main():
             locale("fr-FR", "fr", "Menez plusieurs sessions d'agents de code côte à côte, avec leurs terminaux."),
         ),
     }
-    folder = output / "manifests/h" / IDENTIFIER.replace(".", "/") / version
+    folder = pathlib.Path("winget/manifests/h") / IDENTIFIER.replace(".", "/") / version
     folder.mkdir(parents=True, exist_ok=True)
     for suffix, text in files.items():
         # Bytes: the same line ends wherever it runs.
