@@ -2515,6 +2515,12 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   (`AgentLaunchFitting`): Claude Code's settings and instructions, by `--settings` and
   `--append-system-prompt-file`. Codex takes its options on the command line only; when they do not
   fit, its instructions are a file it is told to read.
+- **When they go (#826):** once the session is archived — no command deletes one — and its process
+  known to have ended; at launch, those of sessions archived or gone from the store. A closed session keeps its
+  own, being one to resume. Nothing goes at launch when the store is unread or empty, or while the
+  last run recorded an agent there; nor ever while another copy, or a host that does not answer, may
+  run the agents. An agent that would not stop is written beside its files (`held-by.txt`), which
+  stay as long as its process.
 - **The hooks on Windows** are the application's own executable, `Polyvibe.exe --agent-hook <agent>
   <event>` (`AgentActivityHookProgram`), which writes the line the scripts write; what it keeps of
   the input is looked up in the scripts' own tables. Linux keeps the Mac's `/bin/sh` scripts.
@@ -2570,6 +2576,8 @@ WhisperKit, AVFoundation and Qwen3-TTS fill on the Mac.
 - **The voice of Windows** is `Windows.Media.SpeechSynthesis`, called through its C++ ABI. A
   language with no installed voice is refused with what to check, never read by another
   language's voice.
+  One synthesis is made at a time (#834): two at once in a process, as when a reading is stopped and
+  another started, make Windows' engine end the whole process (`MSTTSEngine_OneCore`, 0xC0000409).
 - **The voice of Linux** is Piper 1.9.2, under GPL-3.0 as is espeak-ng, its phonetics: neither can be
   linked into Polyvibe, nor is either in the repository or the packages. `PiperSpeechSynthesizer`
   runs it as a program of its own, the text on its input and the sound on its output, neither written

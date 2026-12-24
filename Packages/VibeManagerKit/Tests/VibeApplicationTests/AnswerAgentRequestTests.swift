@@ -585,6 +585,101 @@ struct AnswerAgentRequestTests {
     }
   }
 
+  /// Answers before the agent drew its dialog; `whileWaiting` is told of each wait for it, from 1.
+  private func answerEarly(
+    _ fixture: Fixture, _ live: LiveScreen, to request: AgentRequestID,
+    whileWaiting: @escaping @Sendable (Int) async -> Void
+  ) async -> (outcome: AnswerAgentRequest.Outcome, waits: Int) {
+    let waits = Redraws()
+    let answer = AnswerAgentRequest(
+      tracker: fixture.tracker,
+      write: { id, bytes in await fixture.terminals.write(bytes, to: id) },
+      screen: { _ in await live.text },
+      sleep: { duration in
+        if duration == AnswerAgentRequest.dialogWait {
+          await waits.count()
+          await whileWaiting(await waits.value)
+        }
+        await Task.yield()
+      })
+    let outcome = await answer(.allowOnce, to: request)
+    return (outcome, await waits.value)
+  }
+
+  @Test("Answered before its dialog is drawn, a request gets its key as soon as it is (#830)")
+  func answeredBeforeDrawn() async {
+    let live = LiveScreen("Working…")
+    let fixture = Fixture(live: live, keymap: ScreenKeymap())
+    let (id, request) = await fixture.asking("touch a")
+    let result = await answerEarly(fixture, live, to: request) { wait in
+      // Nothing is typed while no dialog shows.
+      #expect(await fixture.terminals.written[id] == nil)
+      if wait == 3 { await live.show(" ❯ 1. Yes\n   2. No") }
+    }
+    #expect(result.outcome == .sent)
+    #expect(result.waits == 3)
+    #expect(await fixture.terminals.written[id] == [Array("1".utf8)])
+  }
+
+  @Test("A dialog never drawn is given up on within the limit, nothing typed (#830)")
+  func neverDrawn() async {
+    let live = LiveScreen("Working…")
+    let fixture = Fixture(live: live, keymap: ScreenKeymap())
+    let (id, request) = await fixture.asking("touch a")
+    let result = await answerEarly(fixture, live, to: request) { _ in }
+    #expect(result.outcome == .notOnScreen)
+    #expect(result.waits == AnswerAgentRequest.dialogReadings)
+    #expect(await fixture.terminals.written[id] == nil)
+    #expect(await fixture.tracker.isFirstRequest(request))
+  }
+
+  @Test("A dialog that stays without the answer is not waited on to the limit (#830)")
+  func otherDialogStays() async {
+    let live = LiveScreen(" ❯ 1. Maybe\n   2. No")
+    let fixture = Fixture(live: live, keymap: ScreenKeymap())
+    let (id, request) = await fixture.asking("touch a")
+    let result = await answerEarly(fixture, live, to: request) { _ in }
+    #expect(result.outcome == .notOnScreen)
+    #expect(result.waits < AnswerAgentRequest.dialogReadings)
+    #expect(await fixture.terminals.written[id] == nil)
+  }
+
+  @Test("A request gone while its dialog is waited for: the next one's gets no key (#830)")
+  func goneBeforeDrawn() async {
+    let live = LiveScreen("Working…")
+    let fixture = Fixture(live: live, keymap: ScreenKeymap())
+    let (id, request) = await fixture.asking("touch a")
+    let result = await answerEarly(fixture, live, to: request) { wait in
+      guard wait == 2 else { return }
+      // Settled without a dialog; the agent then asks for something else, and draws that.
+      await fixture.logs.write("done", at: t1, for: id, payload: "touch a")
+      await fixture.logs.write("ask", at: t1, for: id, payload: "rm b")
+      #expect(
+        await eventually(fixture.tracker, id) {
+          $0?.requests.map(\.reference.subject) == ["rm b"]
+        })
+      await live.show(" ❯ 1. Yes\n   2. No")
+    }
+    #expect(result.outcome == .requestGone)
+    #expect(await fixture.terminals.written[id] == nil)
+    #expect(await fixture.tracker.state(for: id)?.requests.count == 1)
+  }
+
+  @Test("Another request arrived while the dialog is waited for: whose it is, is not known (#830)")
+  func joinedBeforeDrawn() async {
+    let live = LiveScreen("Working…")
+    let fixture = Fixture(live: live, keymap: ScreenKeymap())
+    let (id, request) = await fixture.asking("touch a")
+    let result = await answerEarly(fixture, live, to: request) { wait in
+      guard wait == 2 else { return }
+      await fixture.logs.write("ask", at: t1, for: id, payload: "rm b")
+      #expect(await eventually(fixture.tracker, id) { $0?.requests.count == 2 })
+      await live.show(" ❯ 1. Yes\n   2. No")
+    }
+    #expect(result.outcome != .sent)
+    #expect(await fixture.terminals.written[id] == nil)
+  }
+
   @Test("A request that goes away between two keystrokes stops the answer halfway")
   func interrupted() async {
     let fixture = Fixture()

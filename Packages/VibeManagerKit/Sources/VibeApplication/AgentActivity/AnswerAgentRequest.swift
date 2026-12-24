@@ -106,14 +106,14 @@ public struct AnswerAgentRequest: Sendable {
       await tracker.keystrokes(
         for: answer, to: id, screen: await tracker.dialogScreen(before, in: id.sessionID)) ?? []
     var written: [[UInt8]] = []
-    var redrawn: String?
-    let outcome = await give(answer, to: id, written: &written, redrawn: &redrawn)
-    // Drawn again before anything was typed: the report shows what the keys were read off.
-    if let redrawn {
-      before = redrawn
+    var reread: String?
+    let outcome = await give(answer, to: id, written: &written, reread: &reread)
+    // Read again before anything was typed: the report shows what the keys were read off.
+    if let reread {
+      before = reread
       keys =
         await tracker.keystrokes(
-          for: answer, to: id, screen: await tracker.dialogScreen(redrawn, in: id.sessionID)) ?? []
+          for: answer, to: id, screen: await tracker.dialogScreen(reread, in: id.sessionID)) ?? []
     }
     if [.notOnScreen, .otherDialog, .interrupted].contains(outcome), let request {
       await failed(
@@ -135,13 +135,13 @@ public struct AnswerAgentRequest: Sendable {
 
   private func give(
     _ answer: AgentAnswer, to id: AgentRequestID, written: inout [[UInt8]],
-    redrawn: inout String?
+    reread: inout String?
   ) async -> Outcome {
     guard await tracker.offers(answer, to: id) else {
       return await tracker.isFirstRequest(id) ? .notAnswerable : .requestGone
     }
     let read = await readScreen(answering: answer, to: id)
-    if read.isRedrawn { redrawn = read.text }
+    if read.isReread { reread = read.text }
     var text = read.text
     // Whose dialog is drawn is read off the screen, against every request the agent reported
     // before drawing it (#283). The screen is read first: every dialog on it was reported by then,
@@ -153,7 +153,7 @@ public struct AnswerAgentRequest: Sendable {
         return await tracker.isFirstRequest(id) ? .otherDialog : .requestGone
       }
       text = await screen(id.sessionID)
-      if read.isRedrawn { redrawn = text }
+      if read.isReread { reread = text }
       guard let text, await tracker.dialogOnScreen(text, readBefore: before, isFor: id) else {
         let isFirst = await tracker.isFirstRequest(id)
         // A dialog no hook reports may be the one drawn: its card takes this one's place, to be
@@ -346,13 +346,79 @@ public struct AnswerAgentRequest: Sendable {
   /// draw long after its terminal was given its size back.
   public static let redrawReadings = 3
 
+  /// How often the screen is read for a dialog not drawn yet (#830).
+  public static let dialogWait: Duration = .milliseconds(100)
+  /// How many times it is at most: an agent's hook announces its request a moment before the agent
+  /// draws it. Then the user is sent to the session.
+  public static let dialogReadings = 30
+  /// How long it is at most, however long each reading of a long history takes.
+  static let dialogLimit: Duration = .seconds(3)
+  /// How many readings in a row may show one same dialog that does not offer the answer: drawn
+  /// whole by then, it never will.
+  static let otherDialogReadings = 5
+
+  /// What the session's terminal shows, and whether it is a later reading than the first: drawn
+  /// again, or its dialog waited for.
+  private func readScreen(answering answer: AgentAnswer, to id: AgentRequestID) async
+    -> (text: String?, isReread: Bool)
+  {
+    let read = await readScreenRedrawn(answering: answer, to: id)
+    guard await !screen(read.text, answers: answer, to: id),
+      let drawn = await awaitDialog(answering: answer, to: id)
+    else { return read }
+    return (drawn, true)
+  }
+
+  /// The screen once it shows the dialog `answer` is given to, answered before the agent drew it
+  /// (#830); `nil` when it is not drawn in time, or when the requests of the session change
+  /// meanwhile: the dialog drawn next may then be another's.
+  private func awaitDialog(answering answer: AgentAnswer, to id: AgentRequestID) async -> String? {
+    guard let asked = await tracker.state(for: id.sessionID)?.requests, asked.first?.id == id
+    else { return nil }
+    var other: AgentDialogScreen?
+    var otherReadings = 0
+    let start = ContinuousClock.now
+    for _ in 0..<Self.dialogReadings where ContinuousClock.now - start < Self.dialogLimit {
+      do {
+        try await sleep(Self.dialogWait)
+      } catch {
+        return nil
+      }
+      let text = await screen(id.sessionID)
+      if await screen(text, answers: answer, to: id) {
+        // Whatever the agent reported before drawing it is known once the log is read to its end,
+        // and the dialog must still be there: one drawn for another request is not answered.
+        guard await tracker.catchUp(id.sessionID), await isAsked(asked, in: id.sessionID)
+        else { return nil }
+        let settled = await screen(id.sessionID)
+        guard
+          await tracker.dialogScreen(settled, in: id.sessionID)
+            == tracker.dialogScreen(text, in: id.sessionID)
+        else { continue }
+        return settled
+      }
+      guard await isAsked(asked, in: id.sessionID) else { return nil }
+      let drawn = await tracker.dialogScreen(text, in: id.sessionID)
+      otherReadings = drawn != nil && drawn == other ? otherReadings + 1 : 0
+      other = drawn
+      guard otherReadings < Self.otherDialogReadings else { return nil }
+    }
+    return nil
+  }
+
+  /// Whether the session still asks exactly `requests`, none added, settled or changed.
+  private func isAsked(_ requests: [AgentRequest], in id: SessionID) async -> Bool {
+    let now = await tracker.state(for: id)?.requests ?? []
+    return now.map(\.id) == requests.map(\.id) && now.map(\.content) == requests.map(\.content)
+  }
+
   /// What the session's terminal shows, and whether it was drawn again first: when the dialog
   /// that takes `answer` is not read off it — none, or another's left over — and the history it
   /// is replayed from was trimmed (#563). A dialog is drawn once; an agent that draws by
   /// differences then sends only what changes — ten hours of a spinner later, the history kept
   /// holds the spinner, not the dialog still drawn under it.
-  private func readScreen(answering answer: AgentAnswer, to id: AgentRequestID) async
-    -> (text: String?, isRedrawn: Bool)
+  private func readScreenRedrawn(answering answer: AgentAnswer, to id: AgentRequestID) async
+    -> (text: String?, isReread: Bool)
   {
     var text = await screen(id.sessionID)
     guard await !screen(text, answers: answer, to: id), await redraw(id.sessionID) else {
