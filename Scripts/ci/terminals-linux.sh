@@ -212,7 +212,7 @@ for phase in sized sizedWithoutDrawer; do
     [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
       || { echo "The window did not keep its width"; exit 1; }
     # Its content needs more than these: a lower least size would let it be cut unseen. No more than
-    # the composer above the bar (#857).
+    # the bar under the session at its narrowest (#857).
     [[ "$asked_width" -gt 1060 || ( "$least" -gt "$asked_width" && "$least" -lt 1100 ) ]] \
       || { echo "The least size is not the content's"; exit 1; }
     [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \

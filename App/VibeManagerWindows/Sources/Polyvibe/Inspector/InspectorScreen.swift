@@ -319,8 +319,7 @@
         let density = fitting.density(of: shape)
         let titles = shown.titles(at: density)
         FittedBar(fitting: fitting, shape: shape, density: density) {
-          // Closer at the last step, for the bar to need less than the composer above it.
-          HStack(spacing: density == .gauge ? 4 : 8) {
+          HStack(spacing: 8) {
             menu(shown.agent, title: titles.agent, of: shown)
             if let effort = shown.effort, let title = titles.effort {
               menu(effort, title: title, of: shown)
@@ -328,7 +327,8 @@
             if let state = titles.state {
               Text(state).font(.ui(.caption)).foregroundColor(.secondaryText).fixedSize()
             }
-            Spacer()
+            // What it takes when it is measured: without it, the bar would claim less than it needs.
+            Spacer(minLength: 8)
             if let usage = shown.usage, let title = titles.usage {
               Button(
                 title, spoken: usage.spoken, native: { [screen] in screen.usageAnchor = $0 }
