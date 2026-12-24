@@ -212,7 +212,7 @@
       func isAllowed() async -> Bool? {
         // Not asked on the window's thread while it is known not to answer.
         var answer = isStarted ? polyvibe_toasts_allowed() : -1
-        if isStarted, answer < 0, wasAllowed != nil {
+        if isStarted, !isClosed, answer < 0, wasAllowed != nil {
           // It said so before: the service may be another since. Without a new notifier, a former
           // "no" would last as long as the application.
           register()
