@@ -269,7 +269,7 @@
         #"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"#
       var key: HKEY?
       let status = path.withCString(encodedAs: UTF16.self) {
-        RegOpenKeyExW(HKEY_CURRENT_USER, $0, 0, REGSAM(KEY_READ), &key)
+        RegOpenKeyExW(HKEY_CURRENT_USER, $0, 0, REGSAM(KEY_ENUMERATE_SUB_KEYS), &key)
       }
       guard status == ERROR_SUCCESS, let key else { return nil }
       defer { RegCloseKey(key) }
