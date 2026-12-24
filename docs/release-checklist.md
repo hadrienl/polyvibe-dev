@@ -14,8 +14,9 @@ GitHub.
 - [ ] The `ui-smoke` workflow is green on that commit (Actions → CI → Run workflow, if it has not
       run since).
 - [ ] The Windows, Linux and Interface proof workflows are green on that commit. The Release workflow
-      waits for them, three hours at most, and drafts nothing without them. **Merge nothing into
-      `main` until they have ended**: the next merge cancels them, and nothing is drafted.
+      waits for them, three hours at most, and drafts nothing without them. A later merge into
+      `main` does not cancel them. It does cancel CI, the Mac's: **merge nothing into `main` until CI
+      has ended** on that commit.
 - [ ] The model prices shipped for a first launch offline are fresh: `Scripts/update-model-prices.sh`,
       and its `model-prices.json` committed on `main` if it changed (#574).
 - [ ] The version follows the previous one: `1.2.3`, or `1.2.3-rc.1` for a release candidate.
