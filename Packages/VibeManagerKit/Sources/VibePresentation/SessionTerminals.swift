@@ -444,7 +444,7 @@ public final class SessionTerminalDrawer {
         return
       }
       // Ended while the application was closed: what the host kept of it is fresher than disk.
-      scrollback = prelude + (await kept.history().bytes)
+      scrollback = prelude + TerminalHistorySizes.marked(await kept.history())
     }
     if scrollback == nil, dependencies.preferences.keepsScrollback {
       scrollback = await dependencies.store.loadScrollback(of: terminal.id, in: sessionID)
@@ -480,7 +480,8 @@ public final class SessionTerminalDrawer {
   /// Everything the tab shows of its current shell: what is above it, then its own output.
   private func shownHistory(of terminal: DrawerTerminal) async -> [UInt8]? {
     guard let session = terminal.pane.session else { return nil }
-    return terminal.pane.prelude(above: session) + (await session.history().bytes)
+    return terminal.pane.prelude(above: session)
+      + TerminalHistorySizes.marked(await session.history())
   }
 
   /// Writes down what each tab shows, then stops them all: the session is closing. The drawer

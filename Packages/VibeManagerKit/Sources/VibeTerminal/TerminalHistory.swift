@@ -17,6 +17,8 @@ struct TerminalHistory {
   /// Every byte ever appended, trimmed or not: where the stream stands (#248). Bytes lost before
   /// they reached this buffer are not counted — nobody was shown them.
   private(set) var appendedByteCount = 0
+  /// The sizes the output was written for (#853), those of the output trimmed since but the last.
+  private var sizes: [TerminalHistorySize] = []
 
   init(limits: TerminalScrollbackLimits) {
     self.limits = limits
@@ -30,7 +32,32 @@ struct TerminalHistory {
     }
     return TerminalHistorySnapshot(
       bytes: bytes, droppedByteCount: droppedByteCount,
-      startOffset: appendedByteCount - bytes.count)
+      startOffset: appendedByteCount - bytes.count, sizes: sizes)
+  }
+
+  /// The terminal has this size from here on.
+  mutating func note(_ size: TerminalSize) {
+    guard size.isUsable, sizes.last?.size != size else { return }
+    // Nothing was written for the size before: it was passed through, as while a window is dragged.
+    if sizes.last?.offset == appendedByteCount { sizes.removeLast() }
+    guard sizes.last?.size != size else { return }
+    sizes.append(TerminalHistorySize(offset: appendedByteCount, size: size))
+    if sizes.count > TerminalHistorySizes.maximumCount { sizes.removeFirst() }
+  }
+
+  /// The sizes another buffer noted of the same stream, before this one followed it. The size this
+  /// one was last given goes on from here.
+  mutating func adopt(_ earlier: [TerminalHistorySize]) {
+    let current = sizes.last?.size
+    sizes = earlier.suffix(TerminalHistorySizes.maximumCount).filter {
+      $0.size.isUsable && $0.offset <= appendedByteCount
+    }
+    if let current { note(current) }
+  }
+
+  private mutating func forgetTrimmedSizes() {
+    let start = appendedByteCount - byteCount
+    while sizes.count > 1, sizes[1].offset <= start { sizes.removeFirst() }
   }
 
   /// Memory held by the blocks still in the history, which the budget only bounds while each block
@@ -72,6 +99,7 @@ struct TerminalHistory {
 
     let droppedNow = trim()
     droppedByteCount += droppedNow
+    if droppedNow > 0 { forgetTrimmedSizes() }
     compactIfNeeded()
     return droppedNow
   }

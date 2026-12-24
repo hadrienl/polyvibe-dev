@@ -442,7 +442,8 @@ public actor TerminalHostServer {
       .attached(
         session: id,
         state: attachment.state,
-        droppedByteCount: attachment.history.droppedByteCount
+        droppedByteCount: attachment.history.droppedByteCount,
+        sizes: attachment.history.sizes
       ),
       to: client
     )

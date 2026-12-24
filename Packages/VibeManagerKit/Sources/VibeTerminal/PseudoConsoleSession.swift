@@ -66,6 +66,7 @@
       historyBuffer = TerminalHistory(limits: spec.scrollback)
       currentState = .starting
       lastSize = spec.initialSize
+      historyBuffer.note(spec.initialSize)
     }
 
     private func begin() {
@@ -123,6 +124,7 @@
     public func resize(to size: TerminalSize) {
       guard size.isUsable, size != lastSize, !isFinalized else { return }
       lastSize = size
+      historyBuffer.note(size)
       redrawGeneration += 1
       console.resize(to: size)
     }

@@ -519,9 +519,9 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
       }
       replay.isOn = true
       feed(pane.takePendingNotice())
-      feed(prelude)
+      feedAtTheirSizes(TerminalHistorySizes.parts(ofMarked: prelude[...]))
       replay.isOn = false
-      feed(history.bytes)
+      feedAtTheirSizes(TerminalHistorySizes.parts(of: history, after: history.startOffset))
       self.fedThrough = history.endOffset
       return
     }
@@ -568,8 +568,23 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
     view?.getTerminal().clearScrollback()
     guard let session else { return }
     replay.isOn = true
-    feed(pane.prelude(above: session))
+    feedAtTheirSizes(TerminalHistorySizes.parts(ofMarked: pane.prelude(above: session)[...]))
     replay.isOn = false
+  }
+
+  /// Feeds a history at the sizes it was written for (#853), then gives the view its own size back.
+  /// All at once: the view is laid out between two turns of the main loop, never in the middle.
+  /// The emulator alone is resized, so nothing tells the process.
+  private func feedAtTheirSizes(_ parts: [TerminalHistorySizes.Part]) {
+    guard let terminal = view?.getTerminal() else { return }
+    let (columns, rows) = (terminal.cols, terminal.rows)
+    for part in parts where !part.bytes.isEmpty {
+      if let size = part.size { terminal.resize(cols: size.columns, rows: size.rows) }
+      feed(Array(part.bytes))
+    }
+    guard terminal.cols != columns || terminal.rows != rows else { return }
+    terminal.resize(cols: columns, rows: rows)
+    view?.needsDisplay = true
   }
 
   /// Feeds `bytes` in slices, so the keyboard and the other views are served between two.

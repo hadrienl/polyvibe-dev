@@ -212,7 +212,11 @@ struct TerminalHostMessage: Codable, Equatable, Sendable {
     case started(processIdentifier: Int32)
     case startFailed(TerminalError)
     /// Sent once the history has been, so that "attached" means "everything before now is here".
-    case attached(session: TerminalID, state: TerminalProcessState, droppedByteCount: Int)
+    /// `sizes` are those the history was written for (#853): absent from a host that predates
+    /// them, and passed over by an application that does.
+    case attached(
+      session: TerminalID, state: TerminalProcessState, droppedByteCount: Int,
+      sizes: [TerminalHistorySize]? = nil)
     case stopped(state: TerminalProcessState)
     case done
     case unknownSession

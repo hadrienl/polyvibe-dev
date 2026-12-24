@@ -4,9 +4,9 @@ import SwiftTerm
 import Testing
 import VibeApplication
 import VibeDomain
+import VibePresentation
 
 @testable import VibeTerminalUI
-import VibePresentation
 
 /// A process that writes what the test says, keeps it all in its history, and records what the
 /// terminal answers.
@@ -105,12 +105,14 @@ private struct Harness {
   let view: TerminalView
 
   static func make(
-    view: TerminalView = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+    view: TerminalView = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400)),
+    prelude: [UInt8] = []
   ) async -> Harness {
     let id = TerminalID()
     let session = ScriptedSession(id: id)
     let pane = TerminalPaneModel(
       terminalID: id, supervisor: NoSupervisor(), spec: nil, viewportTimeout: .zero)
+    if !prelude.isEmpty { pane.post(prelude: prelude) }
     // The pane sends the view's answers to the process, as it does to a real one.
     await pane.adopt(session)
     let coordinator = TerminalSurfaceCoordinator(pane: pane, suspensionDelay: .zero)
@@ -186,6 +188,29 @@ struct TerminalSuspensionTests {
     // Drawn again, and the pane no longer says it is catching up.
     #expect(harness.view.alphaValue == 1)
     #expect(!harness.pane.isCatchingUp)
+  }
+
+  @Test("Brought back after its window was narrowed, a shell's last output is still there (#853)")
+  func narrowedThenRestored() async {
+    // What bash wrote as its terminal went from 97 columns to 70 and back.
+    let prompt = "user@machine:~/Documents/a-long-folder-name/another-long-folder-name-xy $ "
+    let atFirst = "\(prompt)echo $((42))\r\nPOLYVIBE-42\r\n\(prompt)"
+    let narrowed = "\r\u{1B}[K\(prompt.dropLast(3))\ry $ "
+    let start = atFirst.utf8.count
+    let sizes = [(0, 97), (start, 70), (start + narrowed.utf8.count, 97)]
+    let history = TerminalHistorySnapshot(
+      bytes: Array((atFirst + narrowed + "\r\u{1B}[K\u{1B}[A\(prompt)").utf8), droppedByteCount: 0,
+      sizes: sizes.map {
+        TerminalHistorySize(offset: $0.0, size: TerminalSize(columns: $0.1, rows: 24))
+      })
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    await harness.session.print("\r\nready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(harness.screen.contains("POLYVIBE-42"))
+    #expect(view.getTerminal().cols == columns)
+    #expect(view.getTerminal().rows == rows)
   }
 
   @Test("A question asked of a suspended terminal is answered without showing it")

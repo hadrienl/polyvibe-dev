@@ -13,6 +13,7 @@ private actor ScriptedSession: TerminalSession {
   nonisolated let id: TerminalID
   private var printed: [UInt8] = []
   private var trimmed = 0
+  private var historySizes: [TerminalHistorySize] = []
   private var subscribers: [UUID: AsyncStream<TerminalEvent>.Continuation] = [:]
   private var stateReaders: [AsyncStream<TerminalEvent>.Continuation] = []
   private(set) var written: [[UInt8]] = []
@@ -63,7 +64,12 @@ private actor ScriptedSession: TerminalSession {
   func state() -> TerminalProcessState { .running(processIdentifier: 7) }
   func history() -> TerminalHistorySnapshot {
     TerminalHistorySnapshot(
-      bytes: Array(printed[trimmed...]), droppedByteCount: trimmed, startOffset: trimmed)
+      bytes: Array(printed[trimmed...]), droppedByteCount: trimmed, startOffset: trimmed,
+      sizes: historySizes)
+  }
+  func keep(_ history: TerminalHistorySnapshot) {
+    printed = history.bytes
+    historySizes = history.sizes
   }
   func write(_ bytes: [UInt8]) { written.append(bytes) }
   /// As a real one, it ignores a size it already has.
@@ -216,6 +222,45 @@ struct TerminalPaneFeedTests {
     await harness.session.print("two")
     await harness.waitUntil { harness.text.contains("two") }
     #expect(harness.text == "earlier\none\ntwo")
+  }
+
+  @Test(
+    "Brought back after its window was narrowed, a shell's last output is still there (#853)",
+    arguments: [ShellResizeHistory.bash, .zsh], [97, 70, 120])
+  func narrowedThenRestored(_ shell: ShellResizeHistory, columns: Int) async {
+    let session = ScriptedSession(id: TerminalID())
+    let pane = await Harness.pane(
+      session, prelude: String(decoding: TerminalHistorySizes.marked(shell.history), as: UTF8.self))
+    let feed = TerminalPaneFeed(pane: pane, suspensionDelay: .seconds(60)) { work in
+      Task { @MainActor in work() }
+    }
+    let harness = Harness(session: session, pane: pane, feed: feed)
+    feed.show(in: .own)
+    feed.resize(columns: columns, rows: 24)
+    await session.print("\r\nready")
+    await harness.waitUntil { harness.text.contains("ready") }
+    #expect(harness.text.contains(ShellResizeHistory.output))
+    #expect(feed.screen.terminal.cols == columns)
+    // The process has the view's size alone: never those its history was fed at.
+    #expect(await session.sizes.allSatisfy { $0.columns == columns })
+  }
+
+  @Test(
+    "Shown in a new view, a shell whose window was narrowed keeps its last output (#853)",
+    arguments: [ShellResizeHistory.bash, .zsh])
+  func narrowedThenShownAgain(_ shell: ShellResizeHistory) async {
+    let session = ScriptedSession(id: TerminalID())
+    await session.keep(shell.history)
+    let pane = await Harness.pane(session)
+    let feed = TerminalPaneFeed(pane: pane, suspensionDelay: .seconds(60)) { work in
+      Task { @MainActor in work() }
+    }
+    let harness = Harness(session: session, pane: pane, feed: feed)
+    feed.show(in: .own)
+    feed.resize(columns: 97, rows: 24)
+    await session.print("\r\nready")
+    await harness.waitUntil { harness.text.contains("ready") }
+    #expect(harness.text.contains(ShellResizeHistory.output))
   }
 
   @Test("What the prelude asks is answered to nobody, what the process asks is")

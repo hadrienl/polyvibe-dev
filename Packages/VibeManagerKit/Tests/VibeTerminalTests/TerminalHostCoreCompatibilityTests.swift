@@ -40,6 +40,12 @@ struct TerminalHostCoreCompatibilityTests {
       #"{"attached":{"state":{"running":{"processIdentifier":99}},"session":\#(session),"droppedByteCount":0}}"#,
       .attached(session: id, state: .running(processIdentifier: 99), droppedByteCount: 0)
     ),
+    (
+      #"{"attached":{"state":{"running":{"processIdentifier":99}},"session":\#(session),"droppedByteCount":0,"sizes":[{"offset":3,"size":{"columns":80,"rows":24}}]}}"#,
+      .attached(
+        session: id, state: .running(processIdentifier: 99), droppedByteCount: 0,
+        sizes: [TerminalHistorySize(offset: 3, size: TerminalSize(columns: 80, rows: 24))])
+    ),
     (#"{"stopped":{"state":{"exited":{"code":0}}}}"#, .stopped(state: .exited(code: 0))),
     (#"{"done":{}}"#, .done),
     (#"{"unknownSession":{}}"#, .unknownSession),

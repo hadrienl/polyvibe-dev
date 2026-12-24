@@ -547,6 +547,35 @@ struct TerminalHostTests {
     await host.shutDown()
   }
 
+  @Test("Taken back after a relaunch, a history keeps the sizes it was written for (#853)")
+  func reattachedHistoryKeepsItsSizes() async throws {
+    let host = try InProcessTerminalHost()
+    let first = host.supervisor()
+    let id = TerminalID()
+    let session = try await first.start(
+      TerminalTestSupport.spec(script: "echo at-first; read go; echo narrowed; read stop"), for: id)
+    let transcript = await Transcript.follow(session)
+    #expect(await transcript.waitFor("at-first"))
+    let narrow = TerminalSize(columns: 61, rows: 20)
+    await session.resize(to: narrow)
+    await session.write("go\r")
+    #expect(await transcript.waitFor("narrowed"))
+    #expect(await session.history().sizes.map(\.size) == [.default, narrow])
+    await first.relinquish(keepRunning: true)
+
+    let second = host.supervisor()
+    _ = await second.reconnect()
+    let adopted = try #require(await second.session(for: id))
+    let history = await adopted.history()
+    #expect(history.sizes.map(\.size) == [.default, narrow])
+    let parts = TerminalHistorySizes.parts(of: history, after: 0)
+      .map { String(decoding: $0.bytes, as: UTF8.self) }
+    #expect(parts.first?.contains("at-first") == true)
+    #expect(parts.last?.contains("narrowed") == true)
+    await second.relinquish(keepRunning: false)
+    await host.shutDown()
+  }
+
   @Test("Taken back after a relaunch, a session keeps its own history limits (#367)")
   func reattachedSessionKeepsItsLimits() async throws {
     let host = try InProcessTerminalHost()

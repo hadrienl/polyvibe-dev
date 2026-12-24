@@ -145,6 +145,7 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
         supervisor: self,
         state: .running(processIdentifier: processIdentifier),
         scrollback: spec.scrollback,
+        size: spec.initialSize,
         needsRedraw: false
       )
       mirrors[id] = mirror
@@ -653,9 +654,10 @@ public actor HostedTerminalSupervisor: TerminalSupervisor, TerminalHosting, Agen
 
   private func route(_ message: TerminalHostMessage) async {
     switch message.body {
-    case .attached(let id, let state, let dropped):
+    case .attached(let id, let state, let dropped, let sizes):
       noteGroup(of: state, for: id)
-      await mirrors[id]?.receiveAttached(state: state, droppedByteCount: dropped)
+      await mirrors[id]?.receiveAttached(
+        state: state, droppedByteCount: dropped, sizes: sizes)
       if state.isFinished {
         noteTruncationsLeft(by: id)
         release(id)
