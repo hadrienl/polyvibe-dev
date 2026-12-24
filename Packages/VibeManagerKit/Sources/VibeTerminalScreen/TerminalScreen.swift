@@ -1,5 +1,6 @@
 import Foundation
 import SwiftTerm
+import VibeApplication
 
 /// A terminal as the views of Windows and Linux use it (#503): SwiftTerm's emulator, and all that
 /// the Mac's view does around it but draw — the selection, the mouse told to the program or used
@@ -168,8 +169,10 @@ public final class TerminalScreen {
     sendUserInput(Array(text.utf8))
   }
 
-  /// A paste, bracketed when the program asked for it so that it is not run line by line.
+  /// A paste, its text cleaned (`PastedText`), bracketed when the program asked for it so that it
+  /// is not run line by line.
   public func paste(_ text: String) {
+    let text = PastedText.cleaned(text)
     guard !text.isEmpty else { return }
     var bytes = Array(text.utf8)
     if terminal.bracketedPasteMode {

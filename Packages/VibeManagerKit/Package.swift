@@ -96,7 +96,7 @@ let package = Package(
     // Linux; it imports no interface framework (AppKit only for the Mac's double-click interval).
     .target(
       name: "VibeTerminalScreen",
-      dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")]
+      dependencies: ["VibeApplication", .product(name: "SwiftTerm", package: "SwiftTerm")]
     ),
     // The text of a terminal read back by SwiftTerm without a view (#493): what the launcher reads
     // of an agent's screen, on the three platforms. VibeTerminalUI re-exports it. And what feeds
