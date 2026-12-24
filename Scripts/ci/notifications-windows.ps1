@@ -155,6 +155,7 @@ function Invoke-Corner([int] $Right, [int] $Bottom) {
 # found by their place, at 100 %.
 function Set-Quiet([bool] $On) {
   if ([PolyvibeNotifications.Shell]::IsQuiet() -eq $On) { return $true }
+  $script:switchedAt = Get-Date
   # The key of Windows and N.
   [PolyvibeNotifications.Shell]::OpenNotificationCenter()
   Start-Sleep -Seconds 2
@@ -210,8 +211,12 @@ $service = @(Get-Service 'WpnUserService_*')[0]
 function Set-ServiceStart([int] $Start) {
   Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" Start $Start
 }
+# On the runner the service ends by itself as Do Not Disturb is switched, and Windows starts it
+# again: at once, then eight seconds later, even one stopped meanwhile. That is let pass first.
+$switchedAt = [DateTime]::MinValue
 function Stop-Notification {
   if (-not $service) { throw 'No notification service was found for this user' }
+  while (((Get-Date) - $script:switchedAt).TotalSeconds -lt 20) { Start-Sleep -Milliseconds 500 }
   Set-ServiceStart 4
   Stop-Service $service.Name -Force
   $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
