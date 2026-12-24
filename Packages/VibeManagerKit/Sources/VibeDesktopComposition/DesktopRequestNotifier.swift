@@ -63,7 +63,7 @@ public final class DesktopRequestNotifier: RequestNotifying {
         token: Self.token(of: notification.id),
         title: DesktopNotification.bounded(
           notification.title, to: DesktopNotification.longestTitle), body: body,
-        buttons: buttons, onlyReplaces: notification.isSilent),
+        buttons: buttons, onlyReplaces: notification.isSilent, isRequest: true),
       for: .request(notification.id), sounds: !notification.isSilent)
   }
 
@@ -160,8 +160,8 @@ public final class DesktopRequestNotifier: RequestNotifying {
       // choice too when it does not say whether it is quiet.
       let isSystems = center.playsSystemSound && (sound == .systemDefault || quiet == .unknown)
       shown.playsSystemSound = sound != silence && isSystems
-      center.show(shown)
-      guard sound != silence, !isSystems, quiet == .audible else { return }
+      let isTaken = center.show(shown)
+      guard sound != silence, !isSystems || !isTaken, quiet == .audible else { return }
       if fixed != nil { model?.alertSounds?.play(sound) } else { model?.alertSounds?.playAlert() }
     }
   }

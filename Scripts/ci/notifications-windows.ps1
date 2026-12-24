@@ -5,10 +5,14 @@
 #
 # -Locks ends by locking the session, where "Allow" must not answer. Nothing unlocks it again: only
 # for a machine that has nothing left to do on its screen.
+#
+# -ServiceStopped checks something else, alone (#839): Polyvibe started while Windows' notification
+# service is stopped works, and finds its notifications again once the service is back.
 param(
   [Parameter(Mandatory)] [string] $Executable,
   [Parameter(Mandatory)] [string] $Output,
-  [switch] $Locks
+  [switch] $Locks,
+  [switch] $ServiceStopped
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
@@ -29,7 +33,8 @@ namespace PolyvibeNotifications {
     static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")]
     static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
-    // What the shell publishes of Do Not Disturb, which Windows 10 is read by: 0 when it is off.
+    // What the shell publishes of Do Not Disturb, 0 when it is off: what Polyvibe reads on Windows
+    // 10, and while the notification service is stopped.
     public static bool IsQuiet() {
       ulong name = 0x0D83063EA3BF1C75;
       uint stamp, data, size = 4;
@@ -113,6 +118,9 @@ function Expect([string] $What, [scriptblock] $Condition, [int] $Seconds = 30) {
   }
   Stop-Proof $What
 }
+function Get-SoundCount {
+  return @((Expect 'the sounds are read' { param($r) $null -ne $r.sounds }).sounds).Count
+}
 function Ask([string] $Line) {
   [System.IO.File]::WriteAllText("$reportPath.part", $Line)
   Move-Item -Force "$reportPath.part" "$reportPath.command"
@@ -147,6 +155,7 @@ function Invoke-Corner([int] $Right, [int] $Bottom) {
 # found by their place, at 100 %.
 function Set-Quiet([bool] $On) {
   if ([PolyvibeNotifications.Shell]::IsQuiet() -eq $On) { return $true }
+  $script:switchedAt = Get-Date
   # The key of Windows and N.
   [PolyvibeNotifications.Shell]::OpenNotificationCenter()
   Start-Sleep -Seconds 2
@@ -196,8 +205,35 @@ function Set-OtherInFront {
   [Microsoft.VisualBasic.Interaction]::AppActivate($other.Id) | Out-Null
   $null = Expect 'another application is in front' { param($r) -not $r.active }
 }
+# The notification service of this user. Disabled while it is stopped, which does not keep every call
+# from starting it again: whether it stayed stopped is checked before each start.
+$service = @(Get-Service 'WpnUserService_*')[0]
+function Set-ServiceStart([int] $Start) {
+  Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" Start $Start
+}
+# On the runner the service crashes as Do Not Disturb is switched (QuietHours.dll), and Windows has
+# it start again later, even one stopped meanwhile: after 1 second the first time, 16 at most. That
+# is let pass first.
+$switchedAt = [DateTime]::MinValue
+function Stop-Notification {
+  if (-not $service) { throw 'No notification service was found for this user' }
+  while (((Get-Date) - $script:switchedAt).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 500 }
+  Set-ServiceStart 4
+  Stop-Service $service.Name -Force
+  $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+}
+function Confirm-Stopped {
+  $service.Refresh()
+  if ($service.Status -ne 'Stopped') { Stop-Proof "the service is $($service.Status): nothing is proven" }
+}
+function Start-Notification {
+  Set-ServiceStart 2
+  Start-Service $service.Name
+  $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+}
 
 try {
+  if ($ServiceStopped) { $isQuiet = Set-Quiet $true; Stop-Notification; "OK: $($service.Name) is stopped" }
   $env:VIBE_DATA_DIRECTORY = $data
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
@@ -218,9 +254,72 @@ try {
   $activator = $key.GetValue('CustomActivator')
   "Registered: $identifier, $activator, icon $($key.GetValue('IconUri'))"
   New-ProofSession 'Background'
+  if ($ServiceStopped) { New-ProofSession 'Third' }
   New-ProofSession 'Front'
   $other = Start-Process notepad.exe -PassThru
   Start-Sleep -Seconds 3
+
+  if ($ServiceStopped) {
+    Set-OtherInFront
+    $before = Get-SoundCount
+    "Do Not Disturb, on before the stop: $isQuiet; published now: $([PolyvibeNotifications.Shell]::IsQuiet())"
+    Ask 'ask Background'
+    $null = Expect 'without the service, a request is still counted and shown' {
+      param($r) @($r.cards).Count -eq 1 }
+    # Longer than two of its tries: the window answers all along, and nothing was started again.
+    Start-Sleep -Seconds 12
+    Confirm-Stopped
+    if ($isQuiet) {
+      if ((Get-SoundCount) -ne $before) { Stop-Proof 'a sound was played without the service, during Do Not Disturb' }
+      'OK: nothing is heard without the service during Do Not Disturb'
+    } else { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned on before the launch: its silence without the service is not proven.' }
+    [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
+    $null = Expect 'the window still answers' { param($r) $r.active } 5
+    Set-OtherInFront
+    Save-Screen 'service-stopped'
+    Start-Notification
+    'OK: the service runs again'
+    $toast = @(Wait-Toast 'the request that waits is notified, Polyvibe not started again' 1)[0]
+    [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
+    $null = Expect 'its toast answers it' { param($r) @($r.cards).Count -eq 0 }
+    $null = Wait-Toast 'and is gone' 0
+    $isAudible = Set-Quiet $false
+    Set-OtherInFront
+    Ask 'ask Background'
+    $toast = @(Wait-Toast 'the next request is notified' 1)[0]
+    if ($toast -notmatch 'Background') { Stop-Proof 'the toast does not name the session' }
+    Save-Screen 'service-back'
+
+    # Stopped while Polyvibe runs: a new request is what finds it out.
+    Stop-Notification
+    $before = Get-SoundCount
+    Ask 'ask Third'
+    $null = Expect 'stopped while Polyvibe runs, a request is shown in the window' {
+      param($r) @($r.cards).Count -eq 2 }
+    if ($isAudible) {
+      $null = Expect 'and heard, played by Polyvibe' { param($r) @($r.sounds).Count -eq $before + 1 }
+    } else { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned off here: the sound without the service is not proven.' }
+    Start-Sleep -Seconds 2
+    Ask 'allow first'
+    $null = Expect 'the one notified before is answered meanwhile' {
+      param($r) @($r.cards).Count -eq 1 -and @($r.cards)[0] -eq 'Third' }
+    Confirm-Stopped
+    Start-Notification
+    # Read before Polyvibe asks again: whether Windows itself kept the toast of the answered one.
+    if (@(Get-Toast) -match 'Background') { 'OK: Windows kept the toast of the answered request' }
+    else { '::warning title=Notifications (Windows)::The toast of the answered request was not seen after the service came back: its removal by Polyvibe is not proven.' }
+    $toast = ''
+    foreach ($attempt in 1..60) {
+      $toasts = @(Get-Toast)
+      if ($toasts.Count -eq 1 -and $toasts[0] -match 'Third') { $toast = $toasts[0]; break }
+      Start-Sleep -Milliseconds 500
+    }
+    if (-not $toast) { $toasts; Stop-Proof 'the service stopped while Polyvibe runs: the request that waits is not the only one notified after it' }
+    'OK: the service back, the request that waits is the only one notified'
+    [PolyvibeNotifications.Shell]::Activate($activator, $identifier, (Get-Answer $toast 'allow'))
+    $null = Expect 'and its toast answers it' { param($r) @($r.cards).Count -eq 0 }
+    return
+  }
 
   $isAudible = Set-Quiet $false
   if (-not $isAudible) { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned off here: the sounds are not proven.' }
@@ -288,6 +387,12 @@ try {
     if (Wait-Banner) { Stop-Proof 'a banner is shown during Do Not Disturb' }
     $null = Wait-Toast 'a request goes to the notification center during Do Not Disturb' 1
     $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before }
+    if (-not $Locks) {
+      # Left as a new machine is, for the proofs that follow: no toast, no Do Not Disturb.
+      Ask 'allow first'
+      $null = Wait-Toast 'answered, its toast is gone' 0
+      if (-not (Set-Quiet $false)) { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned off again.' }
+    }
   } else {
     '::warning title=Notifications (Windows)::Do Not Disturb could not be turned on here: not proven.'
   }
@@ -306,10 +411,11 @@ try {
   }
 } finally {
   foreach ($started in @($other, $process)) {
-    if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
+    if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
   }
   Get-ChildItem $registered -ErrorAction SilentlyContinue |
-    Where-Object { $_.PSChildName -like 'com.hadrienl.VibeManager.Isolated*' } | Remove-Item -Recurse
+    Where-Object { $_.PSChildName -like 'com.hadrienl.VibeManager.Isolated*' } | Remove-Item -Recurse -ErrorAction SilentlyContinue
   Remove-Item Env:POLYVIBE_CREATION_REPORT, Env:VIBE_DATA_DIRECTORY, Env:VIBE_TERMINAL_HOST, Env:VIBE_ENABLE_MOCK_AGENT, Env:VIBE_MOCK_BEHAVIOUR -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+  if ($ServiceStopped -and $service) { Start-Notification }
 }
