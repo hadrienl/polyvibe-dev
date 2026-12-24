@@ -195,8 +195,8 @@
         Step(
           name: "wide",
           act: {
-            model.toggleWebView()
-            if model.isWebViewOpen { model.toggleWebView() }
+            // The session in front again: where they take turns, the command swaps them.
+            if model.layout.showsBrowserWhenAlternating { model.toggleWebView() }
             drawer?.setHeight(Self.height)
             SystemActions.window.map { WindowPlacement.restore(usual, on: $0) }
             polls = 0
@@ -206,7 +206,9 @@
           // Written again for the next launch: the shell that drew its prompt anew in the narrow
           // window loses the line above it once its history is played again (#853).
           if polls == 8 { front().map { screen.type(Self.echo, in: $0) } }
-          return polls > 16 && abs(screen.shownHeight - Self.height) < 1
+          // On the runner's low screen, the bar under the session may take a few points of it.
+          return polls > 16 && drawer?.height == Self.height
+            && screen.shownHeight > Self.height - 12
         },
       ]
     }
@@ -311,6 +313,9 @@
         "tabs": drawer?.tabs.map(\.title) ?? [],
         "active": drawer?.tabs.firstIndex { $0.id == drawer?.activeID } ?? -1,
         "height": screen.shownHeight,
+        "room": screen.drawerRoom.total,
+        "reserved": screen.drawerRoom.reserved,
+        "barHeight": screen.barHeight?() ?? -1,
         "text": front.map { screen.text(of: $0) } ?? "",
         "buffer": front.map { screen.buffer(of: $0) } ?? "",
         "grid": front.map { screen.grid(of: $0) } ?? [],

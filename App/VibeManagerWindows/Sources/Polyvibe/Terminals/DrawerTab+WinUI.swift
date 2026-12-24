@@ -19,6 +19,8 @@
   final class DrawerTabControl: WinUI.ToggleButton {
     enum Pointer { case pressed, moved, released, cancelled }
     var pointer: (@MainActor (Pointer, Double) -> Void)?
+    /// What `content` was given: WinUI does not give a text back as a `String`.
+    var title = ""
 
     private func tell(_ kind: Pointer, _ args: WinUI.PointerRoutedEventArgs?) {
       // In the window's coordinates, as the middles of the tabs.
@@ -98,7 +100,10 @@
         return
       }
       let title = DrawerSnapshot.tabTitle(tab.title) + TerminalMark.of(tab.news)
-      if control.content as? String != title { control.content = title }
+      if control.title != title {
+        control.title = title
+        control.content = title
+      }
       // Measured next, at its own size: SwiftCrossUI may keep the one it gave the last title.
       control.width = .nan
       control.height = .nan
@@ -112,7 +117,7 @@
       _: ProposedViewSize, winUIElement control: DrawerTabControl, context _: Context
     ) -> ViewSize {
       let title = TextBlock()
-      title.text = control.content as? String ?? ""
+      title.text = control.title
       title.fontSize = control.fontSize
       title.fontWeight = control.fontWeight
       try? title.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))

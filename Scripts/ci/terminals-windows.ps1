@@ -54,14 +54,19 @@ function Test-Step($Report, [string] $Step) {
   if ($second -and $Step -ne 'second' -and $tabs[$(if ($Step -eq 'moved') { 0 } else { 1 })] -ne
     $(if ($Step -in @('named', 'front', 'dropped', 'narrow', 'wide', 'restored')) { 'Tests' } else { 'Build' })) { return $false }
   if ($Report.renaming -ne ($Step -eq 'renaming')) { return $false }
+  # Tabs as wide as their titles: without them, a tab and its cross are 61 points.
+  if ($Step -in @('switched', 'web', 'named', 'narrow', 'wide') -and
+    $Report.tabPoints[1][0] - $Report.tabPoints[0][0] -lt 85) { return $false }
   if (($Report.asks -ne '') -ne ($Step -eq 'asked')) { return $false }
   if ($Step -in @('typed', 'switched', 'shown', 'web', 'session', 'back', 'front', 'wide') -and
     $Report.text -notlike '*POLYVIBE-42*') { return $false }
   # A console erases the screen as it starts: what the shell before showed is in the scrollback.
   if ($Step -eq 'restored' -and $Report.buffer -notlike '*POLYVIBE-42*') { return $false }
   if ($Step -in @('resized', 'switched', 'shown', 'web', 'session', 'back', 'moved', 'movedBack', 'renaming',
-      'front', 'dropped', 'wide', 'restored') -and
-    [math]::Abs($Report.height - 300) -ge 1) { return $false }
+      'front', 'dropped') -and [math]::Abs($Report.height - 300) -ge 1) { return $false }
+  # The bar under the session, once it says since when it runs, may take a few points of the drawer
+  # on the runner's low screen, where the session and the web view take turns.
+  if ($Step -in @('wide', 'restored') -and ($Report.height -le 288 -or $Report.height -ge 301)) { return $false }
   if ($Step -ne 'hidden' -and ($Report.grid[0] -le 40 -or $Report.grid[1] -lt 3)) { return $false }
   return $true
 }
@@ -130,6 +135,10 @@ function Invoke-Phase([string] $Phase, [string[]] $Steps) {
     Save-Screen $step
     if (-not $matched) { throw "The terminals did not reach the step ${step}: $($report | ConvertTo-Json -Compress)" }
     "OK: $step"
+    if ($step -in @('web', 'dropped', 'narrow', 'wide', 'restored')) {
+      # What the drawer was fitted to, for a height under the one asked (#820).
+      "  window $($report.windowHeight), session and drawer $($report.room), kept for the session $($report.reserved) + its least height, bar under it $($report.barHeight), drawer $($report.height)"
+    }
   }
   if (-not $script:process.WaitForExit(30000)) { throw 'Still running after its quit' }
 }

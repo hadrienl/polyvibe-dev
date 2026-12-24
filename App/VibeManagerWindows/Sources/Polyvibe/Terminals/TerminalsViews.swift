@@ -45,6 +45,7 @@
         let total = proxy.size.height
         let drawer = shown?.drawer.flatMap { $0.isShown ? $0 : nil }
         let height = drawer?.height(in: total, reserved: reserved(shown)) ?? 0
+        let _ = screen.drawerRoom = (total, reserved(shown))
         VStack(alignment: .leading, spacing: 0) {
           if let web {
             WebArrangementView(panel: web) { session(shown, height: total - height) }
