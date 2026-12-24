@@ -2,6 +2,7 @@
   import Foundation
   import VibeApplication
   import VibeDomain
+  import VibePersistence
   import VibePresentation
 
   /// Opt-in run of the terminals for the interface proof (#504), when `POLYVIBE_TERMINALS_REPORT`
@@ -35,6 +36,9 @@
       func front() -> ShownTerminal? { drawer?.activeTerminalID.map(ShownTerminal.side) }
       var width: Int?
       var polls = 0
+      // As the application keeps it: what GTK shows of a window is less than the size it is given.
+      var usual: WindowFrame?
+      var room: Double?
       func text() -> String { front().map { screen.text(of: $0) } ?? "" }
       func agent() -> ShownTerminal? { model.selectedSessionID.map(ShownTerminal.agent) }
       func agentText() -> String { agent().map { screen.text(of: $0) } ?? "" }
@@ -140,7 +144,98 @@
         Step(name: "back", act: { model.selectPreviousDrawerTerminal() }) {
           text().contains(marker)
         },
+        // The script's pointer, on the real tabs (#820): the first one dragged past the second,
+        // then back, then the second clicked twice and another name typed in its field.
+        Step(name: "moved", act: {}) { drawer?.terminals.first?.title == "Build" },
+        Step(name: "movedBack", act: {}) { drawer?.terminals.last?.title == "Build" },
+        Step(name: "renaming", act: {}) {
+          screen.isRenamingTab && drawer?.activeTerminal?.title == "Build"
+        },
+        Step(name: "named", act: {}) {
+          !screen.isRenamingTab && drawer?.terminals.last?.customTitle == "Tests"
+            && front().map(screen.hasKeyboard) == true
+        },
+        Step(name: "front", act: { model.selectPreviousDrawerTerminal() }) {
+          text().contains(marker) && front().map(screen.hasKeyboard) == true
+        },
+        // What a drop hands to the window: the drag itself comes from another application.
+        Step(
+          name: "dropped",
+          act: {
+            try? Data().write(to: dropped)
+            _ = screen.dropFiles([dropped], on: screen.terminal(in: .drawer))
+          }
+        ) { text().filter { !$0.isWhitespace }.contains(typedPath.filter { !$0.isWhitespace }) },
+        // Narrow and low, the web view in turn with the session, the drawer as high as it goes: what
+        // stands under it stays in the window.
+        Step(
+          name: "narrow",
+          act: {
+            front().map { screen.type(Self.clearLine, in: $0) }
+            room = front().flatMap(screen.roomUnder)
+            usual = SystemActions.window.flatMap { WindowPlacement.current(of: $0) }
+            SystemActions.window.map { NativeHooks.resize($0, width: Self.narrow, height: 600) }
+            model.showWebView()
+            drawer?.setHeight(2_000)
+            polls = 0
+          }
+        ) {
+          polls += 1
+          guard polls > 12, model.layout.columns.browser == .alternating, let room,
+            let now = front().flatMap(screen.roomUnder),
+            // As low as asked: a window grown for its content would hide what goes past it.
+            let window = SystemActions.window, NativeHooks.size(of: window).height <= 610
+          else { return false }
+          return now >= room - 1
+        },
+        Step(
+          name: "wide",
+          act: {
+            // The session in front again: where they take turns, the command swaps them.
+            if model.layout.showsBrowserWhenAlternating { model.toggleWebView() }
+            drawer?.setHeight(Self.height)
+            SystemActions.window.map { WindowPlacement.restore(usual, on: $0) }
+            polls = 0
+          }
+        ) {
+          polls += 1
+          // Written again for the next launch: the shell that drew its prompt anew in the narrow
+          // window loses the line above it once its history is played again (#853).
+          if polls == 8 { front().map { screen.type(Self.echo, in: $0) } }
+          // Until #857, the bar under the session takes its due from the drawer only then.
+          return polls > 16 && drawer?.height == Self.height
+            && screen.shownHeight > Self.height - 12
+        },
       ]
+    }
+
+    /// Narrow enough for the web view to take turns with the session. Not less on GTK until #848 is
+    /// fixed: at 1,000, and at times at 1,100, the window falls to its title bar.
+    private static var narrow: Int {
+      #if os(Windows)
+        1000
+      #else
+        1140
+      #endif
+    }
+
+    /// A name a shell would read as two words.
+    private static let dropped = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Polyvibe proof.txt")
+    private static var typedPath: String {
+      #if os(Windows)
+        ShellPath.quotedForPowerShell(dropped.path)
+      #else
+        ShellPath.escaped(dropped.path)
+      #endif
+    }
+    /// Takes back what the drop typed, which nobody runs.
+    private static var clearLine: String {
+      #if os(Windows)
+        "\u{1B}"
+      #else
+        "\u{15}"
+      #endif
     }
 
     /// The session the fixture left open: closed by the launch, whose last run never quit, and
@@ -206,6 +301,9 @@
         "tabs": drawer?.tabs.map(\.title) ?? [],
         "active": drawer?.tabs.firstIndex { $0.id == drawer?.activeID } ?? -1,
         "height": screen.shownHeight,
+        "room": screen.drawerRoom.total,
+        "reserved": screen.drawerRoom.reserved,
+        "barHeight": screen.barHeight?() ?? -1,
         "text": front.map { screen.text(of: $0) } ?? "",
         "buffer": front.map { screen.buffer(of: $0) } ?? "",
         "grid": front.map { screen.grid(of: $0) } ?? [],
@@ -216,6 +314,14 @@
         "agentGrid": screen.snapshot.value.map { screen.grid(of: .agent($0.sessionID)) } ?? [],
         "composer": screen.conversation.composerFocus.hasKeyboard,
         "failure": screen.model.restartFailure?.message ?? "",
+        "renaming": screen.isRenamingTab,
+        "windowHeight": SystemActions.window.map { NativeHooks.size(of: $0).height } ?? 0,
+        "roomUnder": front.flatMap { screen.roomUnder($0) } ?? -1,
+        "tabPoints": drawer?.tabs.map { tab -> [Double] in
+          guard let place = screen.tabDrag.middle(of: tab.id), let window = SystemActions.window
+          else { return [] }
+          return NativeDrawerTab.pointer(at: place, in: window)
+        } ?? [],
         "asks": screen.pendingClose.value?.command ?? "",
       ]
     }

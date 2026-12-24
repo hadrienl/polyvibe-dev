@@ -5,6 +5,7 @@
 # tar.gz a person downloads. `appimage.sh` makes the AppImage from the same folder.
 #
 # Usage: package.sh <swift build --show-bin-path> <output folder> [version] [build]
+#        A release gives POLYVIBE_UPDATE_PUBLIC_KEY in the environment: see properties.sh.
 #        The folder made is <output folder>/Polyvibe-linux-x86_64, the archive beside it.
 set -euo pipefail
 bin_path=$1
@@ -13,10 +14,6 @@ repository=$(cd "$(dirname "$0")/../.." && pwd)
 # The Mac's version, unless the release gives its own.
 version=${3:-$(sed -n 's/^MARKETING_VERSION *= *//p' "$repository/Configuration/Shared.xcconfig")}
 build=${4:-1}
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ || ! "$build" =~ ^[0-9]+$ ]]; then
-  echo "Not a version: $version ($build)" >&2
-  exit 1
-fi
 
 name=Polyvibe-linux-x86_64
 package="$output/$name"
@@ -32,21 +29,7 @@ cp "$repository"/catalogs/*.json "$package/"
 # The licences: Polyvibe's own, and those of everything it carries, whisper.cpp's included (#511).
 cp "$repository/LICENSE" "$package/LICENSE.txt"
 (cd "$package" && python3 "$repository/Scripts/third-party-notices.py" linux)
-# Its version, which Foundation reads beside the executable as it does on the Mac
-# (`ApplicationFacts`). No identifier: the user's defaults are named after one, and theirs would be
-# lost.
-cat >"$package/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleShortVersionString</key>
-  <string>$version</string>
-  <key>CFBundleVersion</key>
-  <string>$build</string>
-</dict>
-</plist>
-PLIST
+"$repository/Scripts/linux/properties.sh" "$package" "$version" "$build"
 
 # Its menu entry, its icon and what installs them for the user (#493): the icon drawn from Design's at
 # each size of the hicolor theme, the small drawing below 48 pixels.

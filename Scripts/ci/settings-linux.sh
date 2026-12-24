@@ -48,3 +48,68 @@ PY
   import -window root "$output/settings-$mode.png"
   echo "OK: settings window in $mode mode, process $app"
 done
+
+# A theme that is gone, whose name has 120 characters, on the page that shows it in a menu (#828):
+# a page wider than its window made SwiftCrossUI and GTK resize it in turn without end. The window
+# keeps its size and the processor settles, at the window's usual size, then in a narrow one.
+kill "$app" && wait "$app" 2>/dev/null || true
+unset POLYVIBE_SETTINGS_REPORT
+export POLYVIBE_CREATION_REPORT="$output/wide-page.json"
+rm -f "$POLYVIBE_CREATION_REPORT"
+"$executable" >"$output/app-wide-page.log" 2>&1 &
+app=$!
+fail() {
+  import -window root "$output/settings-wide-page-failed.png"
+  tail -20 "$output/app-wide-page.log"
+  echo "FAILED: $1"
+  exit 1
+}
+expect() {
+  for _ in $(seq 1 150); do
+    if /usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+sys.exit(0 if eval(sys.argv[2]) else 1)' "$POLYVIBE_CREATION_REPORT" "$1" 2>/dev/null; then return; fi
+    sleep 0.2
+  done
+  fail "$1"
+}
+ask() {
+  printf '%s\n' "$1" >"$POLYVIBE_CREATION_REPORT.part"
+  mv "$POLYVIBE_CREATION_REPORT.part" "$POLYVIBE_CREATION_REPORT.command"
+}
+# settles <name> <least width> <most width> <least height>: the settings window keeps a size within
+# these, and the application's share of a processor over four seconds is small.
+settles() {
+  sleep 3
+  local before after start used width height
+  before=$(xdotool getwindowgeometry "$window" | grep Geometry)
+  start=$(cut -d ' ' -f 14,15 "/proc/$app/stat" | tr ' ' '+')
+  sleep 4
+  used=$((($(cut -d ' ' -f 14,15 "/proc/$app/stat" | tr ' ' '+') - ($start)) * 100 / $(getconf CLK_TCK) / 4))
+  after=$(xdotool getwindowgeometry "$window" | grep Geometry)
+  import -window root "$output/settings-wide-page-$1.png"
+  echo "$1: $before, then $after, $used % of a processor"
+  [[ "$before" == "$after" ]] || fail "the window changed size by itself ($1)"
+  read -r width height < <(sed -E 's/.*: ([0-9]+)x([0-9]+).*/\1 \2/' <<<"$after")
+  [[ "$width" -ge "$2" && "$width" -le "$3" && "$height" -ge "$4" ]] \
+    || fail "the window is $width x $height ($1)"
+  [[ "$used" -lt 30 ]] || fail "the processor does not settle ($1): $used %"
+}
+name=$(printf 'Solarized%.0s' $(seq 1 14))
+expect "r['stage'] == 'none'"
+ask "theme $name"
+expect "r['theme'] == '$name'"
+ask "page conversation"
+expect "r['settings'] == 'conversation'"
+window=
+for _ in $(seq 1 50); do
+  window=$(xdotool search --onlyvisible --name '^Settings$' | tail -1 || true)
+  [[ -z "$window" ]] || break
+  sleep 0.2
+done
+[[ -n "$window" ]] || fail "no settings window"
+settles usual 900 1100 600
+xdotool windowsize "$window" 560 500
+settles narrow 400 700 400
+kill -0 "$app" || fail "the application ended"
+echo "OK: a name of ${#name} characters leaves the settings window as it is"

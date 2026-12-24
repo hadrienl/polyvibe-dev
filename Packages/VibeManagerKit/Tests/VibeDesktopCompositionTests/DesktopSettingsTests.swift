@@ -95,6 +95,17 @@ struct DesktopSettingsTests {
     }
   }
 
+  @Test("A menu shows a free name whole, and cuts one no name should reach (#828)")
+  func menuTitles() {
+    let name = "Solarized " + String(repeating: "x", count: 100) + " Light"
+    let long = SettingsOption(id: "a", title: .verbatim(name)).menuTitle
+    #expect(long.count == SettingsOption.menuTitleLimit)
+    #expect(long.hasPrefix("Solarized") && long.hasSuffix("Light"))
+    for name in ["Nord", "us.anthropic.claude-opus-4-5-20251101-v1:0"] {
+      #expect(SettingsOption(id: "b", title: .verbatim(name)).menuTitle == name)
+    }
+  }
+
   @Test("A symbol of the badges is called by its name, not by its SF Symbol's (#500)")
   func symbolNames() throws {
     let data = try Self.temporaryData()

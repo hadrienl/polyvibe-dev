@@ -1273,9 +1273,8 @@ and the way the host is started. The Mac's code paths are unchanged.
 - **Not verified on a real machine:** closing and reopening a real window, a GNOME session (whether
   the scope systemd gives an application started from the desktop stops what it left when its
   window closes: a scope ends once its processes have, and is not stopped by its first one
-  exiting, but this was not tried), a real AppImage, a Windows logout, an update installed by
-  WinSparkle or Inno Setup (an installer that replaces `Polyvibe.exe` may ask to close the running
-  host, which holds the file open: to be settled with the updates' ticket).
+  exiting, but this was not tried), a real AppImage, a Windows logout. An update that replaces the
+  program under its running host is proven in the CI, see "Updates (#515)".
 
 ## Terminal view (#503)
 
@@ -1873,8 +1872,8 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   application action (`app.<id>`). SwiftCrossUI's own menus are not used: they take no shortcut,
   and GTK's is a menu bar. An item whose effect a part not yet ported would draw — a dialog, the
   conversation, the web view — is not shown, rather than changing the model invisibly; each ticket
-  that ports a part declares it (`DesktopSurfaces`), and its items appear. Not carried over: About,
-  Settings and the updates (their windows come later), Close Window (Alt+F4 and the title bar's
+  that ports a part declares it (`DesktopSurfaces`), and its items appear. Settings came with #499, the
+  updates with #515. Not carried over: About, Close Window (Alt+F4 and the title bar's
   button), Quit (with the closing rules), and Archive Reports.
 - **The shortcuts, against the ticket's ⌘→Ctrl, ⌥→Alt:** on the Mac ⌘ never reaches a terminal, and
   that is what the mapping keeps. Ctrl with a letter is the terminal's and the agent's (Ctrl+W
@@ -2172,8 +2171,8 @@ absent. Notifications shows the floating panel and the palette (#497), the syste
 notifications, the alert sound and the number on the icon (#508), and leads to the sounds' page; the avatars have theirs (#510, below); backup accounts await their composition. Templates use the shared library's explicit save, validation, unsaved-navigation question, field settings and preview.
 The web view's page (#506) has where links open and the clearing of browsing data, and since #507
 what agents are given and the sites always allowed. Other pages disappear when their model is absent: additional accounts and
-endpoints (#493), companion (#512), ticket page reading and
-updates. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
+endpoints (#493), companion (#512) and ticket page reading.
+Updates has its page since #515. Badge symbol names remain identifiers, as in the shared palette; the desktop editor
 can remove and restore them, and add, remove and restore colours. Font selection,
 symbol additions/reordering and template import/export still need their editors.
 Project worktree overrides can be added by repository path, edited and removed. These omissions are explicit;
@@ -2201,6 +2200,17 @@ runner's application theme preference, broadcasts the change and makes the same 
 restoring its previous preference afterwards. Reports contain only page/row identifiers and
 appearance, never user preference values. These tests complement the persistence tests; they
 are not claims of a GNOME/KDE installation or of a person clicking every control.
+
+**No page asks the window for its width (#828).** On GTK, content wider than the window made
+SwiftCrossUI and GTK resize it in turn without end: a window reduced to its title bar, a processor
+busy. `SettingsPageFrame` holds every page: it is laid out at the width there is, and scrolls sideways
+if it cannot be that narrow. That width is the one last drawn, not `GeometryReader`'s: SwiftCrossUI
+keeps a layout by the size proposed, which a view that scrolls both ways leaves out, so a page took the
+width of the first try, its narrowest. A menu is as wide as its longest line: `SettingsOption.menuTitle` cuts a
+free name past 64 characters in its middle, never a text of the application. A theme's file is refused
+past 40 characters, so a name as long comes from a theme that is gone, shown by its identifier, or from
+a model. `settings-linux.sh` chooses such a theme, of 126 characters, and checks that the window keeps
+its size and that the processor settles, at the usual size and in a narrow window.
 
 ## Web view (#506)
 
@@ -2423,21 +2433,38 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   web tab from a page or its address, a terminal from anywhere else. These two names take each
   other's place in the View menu: opened with the mouse from a page, the menu is built again.
 - **The words** are the Mac's strings, read from its catalogs in the 17 languages.
-- **Not ported:** a tab dragged along the bar (Move Left and Move Right do it), files dropped on a
-  terminal, a double click on a tab to rename it, the message shown while a terminal catches up.
+- **A tab with the mouse (#820):** dragged, it goes along the bar, a line showing where it would
+  land (`DrawerTabDrag`); clicked twice, it is named; files dropped on it go to its terminal. The
+  pointer is followed over the tab's own button, no drag of the system's is started. GTK's button
+  claims the press, so raw events are read before it (`polyvibe_pointer_connect`); WinUI's keeps it
+  from the handlers of `PointerPressed`, so `DrawerTabControl` overrides `OnPointerPressed` and its
+  neighbours. That button has a plain title: SwiftCrossUI gives a toggle's label the colour of the
+  state it is leaving, black on the accent colour for the tab in front.
+- **Files dropped on a terminal** go where the Mac's go (`AppModel.dropFiles`): their paths are typed,
+  never run. A side terminal of Windows runs PowerShell, which does not read a path escaped with
+  backslashes: `ShellPath.quotedForPowerShell` puts it between single quotes (double ones for
+  `cmd.exe`, where there is no PowerShell). What could not be dropped is said under the session.
+- **"Updating the terminal…"** is laid over a terminal shown again that has not caught up after
+  150 ms, as on the Mac; over it, because a line above it would change its size.
+- **The drawer at its highest** leaves the session 160 points, and now the room of what the Mac has
+  elsewhere: the choice between "Session" and "Web" in a narrow window, the lines of a drop, and what
+  the composer takes past those 160 points.
 - **The interface proof:** `TerminalsProof`, run by `terminals-linux.sh` (Xvfb) and
   `terminals-windows.ps1`, with a stand-in for Claude Code (`Scripts/ci/terminals-agent`). The
   session is opened again on it; on Linux it asks where the cursor is before its terminal was ever
   shown, and must be answered. Then its terminal in place of the conversation, the block of a panel
   and its closing with Escape; a drawer opened, typed in, a second tab named, the question before
   closing it, its height, hidden and shown, the web view
-  opened over it at its full width, a third tab closed while it has the keyboard; then a
+  opened over it at its full width, a third tab closed while it has the keyboard; a tab dragged and
+  another clicked twice with the real pointer, a file handed over as a drop hands it, the drawer at its
+  highest in a narrow and low window (1,140 points wide on Linux until #848); then a
   second launch on the same data, which must find the two tabs, the height and what the first shell
   showed. The shells run in the application (`VIBE_TERMINAL_HOST=off`): the second launch starts
   new ones under the old history.
 - **To verify on a real machine:** the block and the agent's terminal with a real agent; shells
   the host kept running, taken back after a restart; the handle dragged with a mouse and by touch;
-  focus after the drawer is hidden; Narrator and Orca on the tabs.
+  focus after the drawer is hidden; Narrator and Orca on the tabs; a file dragged from the desktop's
+  file manager onto a terminal and onto a tab.
 
 ## Creating, finding and answering (#497)
 
@@ -2497,7 +2524,9 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   the keyboard. `CreationProof` reports what is on screen, and stands in for the folder picker, a
   window of the system, and for the agent that asks. Open Quickly's limit of 100 ms is measured there
   on the release build, from the text to the frame with its rows painted, and in `DesktopCreationTests` without the
-  window.
+  window. The proof writes its report away from the main thread (#838): an atomic write waits for the
+  disk, and searches of 100 to 210 ms were that wait, in `fsync`, the main thread having computed for
+  6 to 11 ms. The application writes nothing on the main thread there.
 - **To verify on a real machine:** the panel on GNOME and KDE under Wayland — that opening it with the
   setting leaves the keyboard alone, and "Always on Top" —, under KWin on X11, over a full-screen
   application and on several screens; the folder picker of each desktop; files dropped on the draft;
@@ -2713,7 +2742,7 @@ pictures are read and drawn by each system.
 What a person downloads: `Polyvibe-windows-x64-setup.exe` and `Polyvibe-windows-x64.zip`,
 `Polyvibe-linux-x86_64.AppImage` and `Polyvibe-linux-x86_64.tar.gz`. `Scripts/windows` and
 `Scripts/linux` make them; `interface-proof.yml` runs the same scripts, and keeps the results as
-artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515).
+artifacts. Nothing is signed (#514) or published (#516) yet; the updates are below (#515).
 
 - **Windows, the installer:** Inno Setup 6.7.4, for the current user
   (`%LOCALAPPDATA%\Programs\Polyvibe`), without administrator rights nor a question about the folder:
@@ -2786,6 +2815,60 @@ artifacts. Nothing is signed (#514), published (#516) or updated by itself (#515
 - **To verify on a real machine (#518):** the installer's windows, SmartScreen, a Windows 10 1809
   without WebView2 nor the Windows App Runtime, the icon in the taskbar, GNOME's and KDE's menus, and
   FUSE on Fedora.
+
+## Updates (#515)
+
+The Mac's port `SoftwareUpdating` (ADR 0033) has two more adapters, in `VibeDesktopComposition/Updates`:
+`WinSparkleSoftwareUpdater` and `AppImageSoftwareUpdater`. What comes before Polyvibe quits is the
+Mac's own rule, `DecideUpdateRelaunch`, through `UpdateRelauncher`: agents left running go on in their
+host and the next version takes them back; a version that speaks another protocol of the host says so,
+and stops them only if the user agrees. That question also comes at an ordinary quit, when a version
+put off is about to be installed.
+
+- **A key of its own** signs the updates of Windows and Linux, an Ed25519 pair in Sparkle's format:
+  the Mac's can then be renewed alone, and neither release job holds the other's. The packages carry
+  the public half, given to the packaging scripts as `POLYVIBE_UPDATE_PUBLIC_KEY`. Without it a
+  package looks for nothing, and Settings says why. `docs/operations.md` says how to make the pair.
+- **The feeds** are computed with the Mac's, from the published releases, by the same workflow:
+  `appcast-windows.xml`, `appcast-windows-unstable.xml` (WinSparkle knows no channel, so the release
+  candidates have a feed of their own) and `appcast-linux.json` (the Linux packages have no XML
+  parser, see "Packages (#513)"). `Scripts/sign-desktop-update.py` writes the item of each release,
+  `Polyvibe-<version>-<platform>.update.json`. A wrong item leaves its version out, never the Mac's
+  feed.
+- **Windows:** WinSparkle 0.9.4 (MIT), the publisher's DLL, pinned, opened from the program's folder.
+  It looks, shows, downloads and checks the signature in its own windows. Polyvibe then starts the
+  installer itself, as the last thing it does: silent, it waits for the window's mutex to go, replaces
+  the files as any installation over a version, and opens Polyvibe again, the version before if it
+  failed. Polyvibe also says when to look: WinSparkle's own timer ends at the first check without a
+  network, and does not read a setting changed. The installer says its version, its build and the host's protocol in its version resource,
+  which the signature covers: an older one, offered under a higher number, is refused.
+  It may wait for days in the temporary folder after Later: its SHA-256, read as WinSparkle has just
+  checked it, is compared before Polyvibe quits for it and again just before it runs.
+- **No `minimumSystemVersion` in the Windows feed:** `Polyvibe.exe` has no manifest naming Windows 10,
+  so Windows tells WinSparkle it runs on Windows 8 and every version would be dropped as too recent.
+  The installer checks the minimum itself (`MinVersion`).
+- **Limits of WinSparkle:** it downloads nothing unasked, so Settings has no such choice on Windows; its
+  windows are in English for Hindi, which it does not have.
+- **The portable archive** updates by the installer: Polyvibe is then installed for the user, and the
+  folder it ran from is left as it is. The host only knows the program it was started from, so the
+  agents cannot be left running: Polyvibe says so first, as for another protocol.
+- **Linux, the AppImage:** the feed's signature covers a version, its build, its host's protocol, its
+  length and its SHA-256, checked with swift-crypto before a word is said of it. The image is
+  downloaded beside the one running, read again from the disk, then renamed over it: whoever opens it
+  finds one or the other, whole. That is the last thing Polyvibe does before it ends, since a quit can
+  be cancelled. The running copy and the host keep the image they opened. `$APPIMAGE` is only
+  believed when the program runs from that image: a terminal inside another application's AppImage
+  has the other's.
+- **The notes of a version and its channel** are not signed on Linux. The notes are shown as text; a
+  version with a suffix (`1.2.0-rc.1`) is a candidate whatever the feed says.
+- **A copy that cannot be replaced** (the `tar.gz`, an AppImage in a folder its user cannot write in)
+  is told of the version, with its page on GitHub, made from the signed version and not read from the
+  feed.
+- **Proof in the CI:** `update-windows.ps1` and `update-linux.sh`, with a key made for the test and a
+  feed on the runner: a changed archive refused, then N to N+1 from the application, an agent running
+  in the host, which the new version takes back. The Windows script presses WinSparkle's own buttons.
+- **To verify on a real machine (#518):** SmartScreen and an antivirus on the downloaded installer,
+  WinSparkle's windows in dark mode and at 150 %, an AppImage updated under GNOME and KDE on Wayland.
 
 ## Notifications and alert sounds (#508)
 

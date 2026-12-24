@@ -47,6 +47,19 @@ void polyvibe_keys_connect(void *widget, int after_content, PolyvibeKeyHandler k
 void polyvibe_files_connect(void *widget, PolyvibeFilesHandler files, void *context,
                             PolyvibeRelease release);
 
+/// The main button of the pointer over a widget, which still gets every event.
+enum {
+  PolyvibePointerPressed,
+  PolyvibePointerMoved,
+  PolyvibePointerReleased,
+  PolyvibePointerDoubleClicked,
+  PolyvibePointerCancelled,
+};
+/// `x` in the window's coordinates.
+typedef void (*PolyvibePointerHandler)(void *context, int kind, double x);
+void polyvibe_pointer_connect(void *widget, PolyvibePointerHandler handler, void *context,
+                              PolyvibeRelease release);
+
 /// Whether a window of the application other than `except` has the keyboard, at first and at each
 /// change (#497).
 typedef void (*PolyvibeActivity)(void *context, int active);

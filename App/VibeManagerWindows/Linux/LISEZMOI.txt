@@ -22,7 +22,8 @@ des applications (Développement) :
 
     ./install.sh
 
-Le programme va dans ~/.local/lib/polyvibe. Pour passer à une nouvelle version,
+Le programme va dans ~/.local/lib/polyvibe. Polyvibe signale ses nouvelles
+versions et ouvre leur page ; seule l'AppImage se met à jour elle-même. Pour passer à une nouvelle version,
 fermez Polyvibe et lancez le install.sh de la nouvelle archive. Pour le
 supprimer :
 
@@ -39,7 +40,7 @@ notifications et leurs sons, la dictée et la lecture à voix haute (sa voix se
 télécharge dans Réglages). Un agent peut aussi piloter la vue web, et Polyvibe
 demande avant qu'il agisse sur un autre site.
 
-Pas encore là : le compagnon iPhone et les mises à jour automatiques.
+Pas encore là : le compagnon iPhone.
 
 
 Vos données
