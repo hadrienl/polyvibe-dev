@@ -380,6 +380,12 @@ try {
     if (Wait-Banner) { Stop-Proof 'a banner is shown during Do Not Disturb' }
     $null = Wait-Toast 'a request goes to the notification center during Do Not Disturb' 1
     $null = Expect 'and nothing is heard' { param($r) @($r.sounds).Count -eq $before }
+    if (-not $Locks) {
+      # Left as a new machine is, for the proofs that follow: no toast, no Do Not Disturb.
+      Ask 'allow first'
+      $null = Wait-Toast 'answered, its toast is gone' 0
+      if (-not (Set-Quiet $false)) { '::warning title=Notifications (Windows)::Do Not Disturb could not be turned off again.' }
+    }
   } else {
     '::warning title=Notifications (Windows)::Do Not Disturb could not be turned on here: not proven.'
   }

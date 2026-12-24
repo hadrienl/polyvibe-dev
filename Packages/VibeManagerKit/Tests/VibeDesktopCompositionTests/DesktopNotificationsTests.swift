@@ -200,18 +200,20 @@ struct DesktopNotificationsTests {
     let window = try Window()
     window.center.playsSystemSound = true
     window.center.takes = false
-    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "1")))
-    await wait { window.player.played == ["system"] }
-    #expect(window.center.shown.count == 1)
-
-    // Nothing is heard where the system keeps quiet, or does not say.
+    // Nothing is heard where the system keeps quiet, or does not say: first, as an alert played
+    // silences those that follow it at once.
     for (index, quietness) in [DesktopQuiet.quiet, .unknown].enumerated() {
       window.center.quietness = quietness
       window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "q\(index)")))
-      await wait { window.center.shown.count == index + 2 }
+      await wait { window.center.shown.count == index + 1 }
     }
     try await Task.sleep(for: .milliseconds(100))
-    #expect(window.player.played == ["system"])
+    #expect(window.player.played.isEmpty)
+
+    window.center.quietness = .audible
+    window.notifier.post(Self.request(AgentRequestID(sessionID: SessionID(), key: "1")))
+    await wait { window.player.played == ["system"] }
+    #expect(window.center.shown.count == 3)
     await window.close()
   }
 
