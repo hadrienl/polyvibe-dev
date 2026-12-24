@@ -202,7 +202,7 @@
           // Written again for the next launch: the shell that drew its prompt anew in the narrow
           // window loses the line above it once its history is played again (#853).
           if polls == 8 { front().map { screen.type(Self.echo, in: $0) } }
-          // On the runner's low screen, the bar under the session may take a few points of it.
+          // Until #857, the bar under the session takes its due from the drawer only then.
           return polls > 16 && drawer?.height == Self.height
             && screen.shownHeight > Self.height - 12
         },
