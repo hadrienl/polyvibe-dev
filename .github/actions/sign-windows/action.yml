@@ -75,6 +75,8 @@ runs:
         path: ${{ inputs.path }}
         if-no-files-found: error
         retention-days: 7
+        # The job run again after a refusal or a missed approval hands it over once more.
+        overwrite: true
     # Waits for a person to approve the request on SignPath, two hours at most: a release calls this
     # twice in one job, which GitHub ends after six hours.
     - name: Sign

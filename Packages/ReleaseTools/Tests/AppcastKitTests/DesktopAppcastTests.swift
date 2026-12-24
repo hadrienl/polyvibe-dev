@@ -67,6 +67,57 @@ struct DesktopAppcastTests {
     #expect(XMLParser(data: Data(unstable.utf8)).parse())
   }
 
+  /// A release holds the files of the three systems (#516): the Mac's feed must not see the others.
+  @Test("The files of Windows and Linux change nothing in the Mac's feed, candidate or not")
+  func macFeedIgnoresDesktopFiles() throws {
+    func release(_ version: String, candidate: Bool, desktop: Bool) -> GitHubRelease {
+      var release = Self.release(version, candidate: candidate)
+      let mac = [".dmg", ".dmg.sha256", ".zip", ".appcast.json"].map { "Polyvibe-\(version)\($0)" }
+      let others = [
+        "Polyvibe-windows-x64-setup.exe", "Polyvibe-windows-x64-setup.exe.sha256",
+        "Polyvibe-windows-x64.zip", "Polyvibe-windows-x64.zip.sha256",
+        "Polyvibe-linux-x86_64.AppImage", "Polyvibe-linux-x86_64.AppImage.sha256",
+        "Polyvibe-linux-x86_64.tar.gz", "Polyvibe-linux-x86_64.tar.gz.sha256",
+        "Polyvibe-\(version)-windows-x64.update.json",
+        "Polyvibe-\(version)-linux-x86_64.update.json",
+      ]
+      // Theirs first: the order GitHub lists them in must not matter.
+      release.assets = ((desktop ? others : []) + mac).map {
+        GitHubRelease.Asset(
+          name: $0, size: 10, browserDownloadURL: "https://example.org/\(version)/\($0)")
+      }
+      return release
+    }
+    func item(_ version: String, _ build: String) -> Data {
+      Data(
+        """
+        {"version":"\(version)","build":"\(build)","archive":"Polyvibe-\(version).zip",\
+        "length":10,"edSignature":"c2ln","minimumSystemVersion":"14.0","hostProtocol":1}
+        """.utf8)
+    }
+    let items = [
+      "v1.2.0": item("1.2.0", "10.1"), "v2.0.0-rc.1": item("2.0.0-rc.1", "20"),
+      "v2.0.0": item("2.0.0", "20.1"),
+    ]
+    func feed(desktop: Bool) throws -> Appcast.Result {
+      try Appcast.generate(
+        releases: [
+          release("1.2.0", candidate: false, desktop: false),
+          release("2.0.0-rc.1", candidate: true, desktop: desktop),
+          release("2.0.0", candidate: false, desktop: desktop),
+        ], items: items)
+    }
+    let result = try feed(desktop: true)
+    let alone = try feed(desktop: false)
+    #expect(result.xml == alone.xml)
+    #expect(result.skipped.isEmpty)
+    #expect(result.entries.map(\.channel) == [nil, "unstable", nil])
+    for entry in result.entries {
+      #expect(entry.archiveURL.hasSuffix("/Polyvibe-\(entry.item.version).zip"))
+    }
+    #expect(!result.xml.contains("windows") && !result.xml.contains("linux"))
+  }
+
   @Test("An item that contradicts its release is left out, and stops nothing")
   func contradictions() throws {
     let result = try Self.generate(

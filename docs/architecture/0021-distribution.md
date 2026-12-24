@@ -111,6 +111,10 @@ Decided by the maintainer on 2026-12-23.
   it would be one more key to keep, and Linux requires none. The updates have a signature of their
   own (#515).
 
+**One release for the three platforms** (#516): the workflow drafts it once all of them have succeeded,
+so that one that fails holds the publication back and touches none of the others' files. See
+[ADR 0047](0047-windows-linux-port.md), "Releases (#516)".
+
 The order of the steps, the inventory of what is shipped and what is left to do are in
 [code signing](../code-signing.md).
 

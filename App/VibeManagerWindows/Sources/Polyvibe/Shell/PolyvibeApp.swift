@@ -1,4 +1,5 @@
 #if os(Linux) || os(Windows)
+  import Foundation
   import SwiftCrossUI
   import VibeDesktopComposition
   import VibePresentation
@@ -25,8 +26,13 @@
       }
     #endif
 
+    /// "Polyvibe #159" in a local build (`local-build.sh`, `local-build.ps1`), so that copies side by
+    /// side can be told apart (#516).
+    private static let name =
+      Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? "Polyvibe"
+
     var body: some Scene {
-      WindowGroup("Polyvibe") {
+      WindowGroup(Self.name) {
         DesktopAppearanceRoot { ShellWindow(shell: Shell.shared) }
       }
       .defaultSize(width: Shell.shared.initialSize.width, height: Shell.shared.initialSize.height)
