@@ -227,7 +227,8 @@
         startUpdates()
         creation.runProof(environment)
         if let avatars { AvatarsProof.run(on: avatars, model: environment.appModel) }
-        TerminalsProof.run(on: terminals) { [weak self] in self?.quit(keeping: nil) }
+        // With its place, as a person quits: the second launch finds the window as it was (#857).
+        TerminalsProof.run(on: terminals) { [weak self] in self?.quit() }
         SpeechProof.run(on: environment.appModel)
         InspectorProof.run(on: inspector, sidebar: sidebar) { [weak self] in
           self?.quit(keeping: nil)
