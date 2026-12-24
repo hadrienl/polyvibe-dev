@@ -2772,7 +2772,8 @@ artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#5
 - **When one of the two is missing**, the installer downloads Microsoft's own installer of it, checks
   it and runs it, before it writes any file (`PrepareToInstall`). Neither is in a package since #514,
   for the licences ([code signing](../code-signing.md#what-the-windows-files-carry) has the checks).
-  If that fails nothing is installed. The portable archive sends its user to Microsoft's page:
+  If that fails nothing is installed, but for an update, which goes on without WebView2: the web view
+  says what to install (#506). The portable archive sends its user to Microsoft's page:
   Polyvibe no longer installs the runtime at its first launch, as it did since #491.
   `components-windows.ps1` proves the refusals and the installation on a machine left without both.
 - **Installing over a version:** the window must be closed first (`AppMutex`, the mutex of #756); a

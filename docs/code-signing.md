@@ -87,7 +87,10 @@ component is missing, and before any file of Polyvibe is written:
   valid for Windows, and Microsoft Corporation's.
 - **A file that is not verified is deleted, never run.** A download, a check or an installation that
   fails stops ours: a message gives Microsoft's address, no file of Polyvibe is written, and a silent
-  installation (WinGet, an update) ends with the code 7.
+  installation (WinGet, an update) ends with the code 7. Polyvibe says at its next launch that an
+  update stopped.
+- **An update goes on without WebView2** when it cannot be had: the web view then says what is missing,
+  with Microsoft's address. The file that is not verified is not run then either.
 - **The portable archive** has neither. Without the Windows App Runtime, Polyvibe says so when it
   opens and offers Microsoft's page; without WebView2, its web view does.
 - **What it costs:** a computer that lacks one of them needs the Internet to install Polyvibe, or its

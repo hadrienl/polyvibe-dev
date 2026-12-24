@@ -11,7 +11,8 @@
 ;   installation failed.
 ; - The two components of Microsoft's it needs are not in it (#514): one that is missing is downloaded
 ;   from Microsoft, checked, then installed, all before the first file of Polyvibe is written. Without
-;   them nothing is installed, and a silent installation ends with the code 7.
+;   them nothing is installed, and a silent installation ends with the code 7. An update alone goes on
+;   without WebView2: the web view then says what is missing.
 ; - Uninstalling removes the program and keeps the data. Agents still running are stopped, once the
 ;   user has agreed.
 
@@ -428,6 +429,19 @@ begin
   InstallPage := CreateOutputProgressPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc));
 end;
 
+// Polyvibe is on this computer already, here or, for the portable archive that updates itself, elsewhere.
+function IsUpdate: Boolean;
+begin
+  Result := HasParameter('/UPDATE') or FileExists(ExpandConstant('{app}\Polyvibe.exe'));
+end;
+
+// WebView2 alone, for an update, may be done without: the version before did, and its web view says what
+// to install. Not when the person stopped the download, who then stops the update.
+function IsDispensable(Component: Integer): Boolean;
+begin
+  Result := (Component = WebView2) and IsUpdate and not DownloadPage.AbortedByUser;
+end;
+
 // Before anything of Polyvibe is written. What is missing is all downloaded and verified before any of
 // it is run. What this returns is shown in the window, which can go back and try again; a silent
 // installation writes it in its log and ends with the code 7.
@@ -447,6 +461,12 @@ begin
       begin
         Installer := InstallerOf(Component);
         Result := DownloadInstaller(Installer);
+        if (Result <> '') and IsDispensable(Component) then
+        begin
+          Log('The update goes on without ' + Installer.Name);
+          Missing[Component] := False;
+          Result := '';
+        end;
       end;
   finally
     DownloadPage.Hide;
@@ -461,6 +481,11 @@ begin
       begin
         Installer := InstallerOf(Component);
         Result := RunInstaller(Installer, Component);
+        if (Result <> '') and IsDispensable(Component) then
+        begin
+          Log('The update goes on without ' + Installer.Name);
+          Result := '';
+        end;
       end;
     end;
   finally

@@ -6,7 +6,9 @@
 #   2. the same refusal in its window, in French, for the screenshot;
 #   3. the real addresses: both components are downloaded, verified and installed, then the program;
 #   4. both there: an installer whose addresses lead nowhere installs all the same;
-#   5. the runtime's framework alone, as an application of the Store leaves it: the rest is installed.
+#   5. the runtime's framework alone, as an application of the Store leaves it: the rest is installed;
+#   6. WebView2 taken away again, an update goes on without it, whether nothing or another file is at
+#      its address, and that file is not run.
 #
 # Usage: components-windows.ps1 -Output <folder>
 param([Parameter(Mandatory)] [string] $Output)
@@ -69,15 +71,20 @@ function Assert-Refused([string] $Name, [string] $Setup, [string] $Sentence, [st
     -not (Test-Path $app) -and -not (Test-AppRuntime) -and -not (Get-WebView2) }
 }
 
-# The runner has WebView2, which its own installer takes away.
-Write-Host "WebView2 at first: $(Get-WebView2); Windows App Runtime 1.5: $(Test-AppRuntime)"
-$own = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue |
-  Select-Object -First 1
-if ($own) {
-  $removal = Start-Process -FilePath $own.FullName -PassThru -Wait -ArgumentList `
-    '--uninstall', '--msedgewebview', '--system-level', '--force-uninstall'
-  Write-Host "WebView2 taken away: code $($removal.ExitCode)"
+# Its own installer takes WebView2 away, the machine's or the user's.
+function Remove-WebView2 {
+  foreach ($place in @(${env:ProgramFiles(x86)}, '--system-level'), @($env:LOCALAPPDATA, '--user-level')) {
+    $own = Get-ChildItem "$($place[0])\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue |
+      Select-Object -First 1
+    if (-not $own) { continue }
+    $removal = Start-Process -FilePath $own.FullName -PassThru -Wait -ArgumentList `
+      '--uninstall', '--msedgewebview', $place[1], '--force-uninstall'
+    Write-Host "WebView2 taken away ($($place[1])): code $($removal.ExitCode)"
+  }
 }
+
+Write-Host "WebView2 at first: $(Get-WebView2); Windows App Runtime 1.5: $(Test-AppRuntime)"
+Remove-WebView2
 if ((Get-WebView2) -or (Test-AppRuntime)) { throw 'The machine still has a component: nothing here would be proved.' }
 
 # 1.
@@ -88,6 +95,8 @@ $wrong = New-Installer 'wrong-hash' "AppRuntimeHash=$('0' * 64)"
 Assert-Refused 'wrong-hash' $wrong 'The file downloaded for Windows App Runtime 1.5 could not be verified' $runtimeAddress
 Assert-Refused 'no-file' (New-Installer 'no-file' "AppRuntimeUrl=$nowhere") `
   'Windows App Runtime 1.5, which Polyvibe needs, could not be downloaded' $runtimeAddress
+Assert-Refused 'no-webview2' (New-Installer 'no-webview2' "WebView2Url=$nowhere") `
+  'Microsoft Edge WebView2, which Polyvibe needs, could not be downloaded' $webView2Address
 # Signed, and by someone else: Inno Setup's own installer. Then not signed at all: rcedit.
 Assert-Refused 'other-signature' (New-Installer 'other-signature' `
     'WebView2Url=https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe') `
@@ -146,5 +155,20 @@ $code = Install (Join-Path $work 'real\Polyvibe-windows-x64-setup.exe') 'framewo
 Assert "framework: the runtime is completed ($code)" {
   $code -eq 0 -and (Get-LifetimeManager) -and
     (Get-Content -Raw "$Output\framework.log").Contains('Verified: WindowsAppRuntimeInstall-x64.exe') }
+
+# 6.
+Remove-WebView2
+if (Get-WebView2) { throw 'WebView2 is still there: nothing would be proved.' }
+$unsigned = 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe'
+foreach ($case in @('update-no-file', '1.1.0', $nowhere, 'Not downloaded: '), @('update-no-signature', '1.2.0', $unsigned, 'Not verified, deleted: ')) {
+  $name, $version, $address, $reason = $case
+  Set-PolyvibeVersion -Package $package -Version $version -Build 1
+  $code = Install (New-Installer $name "WebView2Url=$address") $name
+  $log = Get-Content -Raw "$Output\$name.log"
+  Assert "$name`: the update is installed without WebView2 ($code)" {
+    $code -eq 0 -and (Get-Item "$app\Polyvibe.exe").VersionInfo.ProductVersion -eq $version -and
+      $log.Contains($reason) -and $log.Contains('The update goes on without Microsoft Edge WebView2') }
+  Assert "$name`: nothing was run" { $log -notmatch 'ended with the code' -and -not (Get-WebView2) }
+}
 
 if ($script:failures) { throw "$script:failures checks failed" }
