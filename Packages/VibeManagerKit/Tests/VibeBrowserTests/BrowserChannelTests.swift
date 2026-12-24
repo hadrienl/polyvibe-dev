@@ -84,6 +84,12 @@ struct BrowserChannelTests {
     process.standardInput = input
     process.standardOutput = output
     try process.run()
+    // A bridge that never answers ends the wait, with the answers it gave.
+    let watchdog = Task.detached {
+      try await Task.sleep(for: .seconds(120))
+      process.terminate()
+    }
+    defer { watchdog.cancel() }
     for line in lines {
       try input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
     }

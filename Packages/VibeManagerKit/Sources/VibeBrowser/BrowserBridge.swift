@@ -55,10 +55,16 @@ public enum BrowserBridge {
         "Polyvibe ended the connection before it answered. Try again in a few seconds; if it "
           + "still fails, ask the user whether Polyvibe is still open."
       case .refused(let reason):
-        "Polyvibe is open, but refused this call. \(reason) If this session has just started, try "
-          + "again in a few seconds."
+        "Polyvibe is open, but refused this call. \(reason) If this session, or Polyvibe "
+          + "itself, has just started, try again in a few seconds."
       }
     }
+  }
+
+  /// Written for whoever reads the program's errors. Nobody may: a pipe closed at the other end is
+  /// not a reason to stop.
+  static func report(_ message: String) {
+    try? FileHandle.standardError.write(contentsOf: Data("vibe: \(message)\n".utf8))
   }
 
   /// What a call answers when the application goes away before it has answered it: it may have been
@@ -162,6 +168,9 @@ final class BridgeProcess: @unchecked Sendable {
   private var channel: ToolChannelConnection?
   /// Requests sent to the application and not answered yet: answered here if it goes away.
   private var pending: [JSONValue] = []
+  /// The failure last reported, said once until it changes: an agent may never read the errors, and
+  /// a full pipe would stop the bridge. The thread that reads the agent's lines alone uses it.
+  private var reported: BrowserBridge.ConnectionFailure?
 
   init(
     socketPath: String, server: AgentToolServerDefinition, verifier: any TerminalHostPeerVerifier
@@ -186,51 +195,60 @@ final class BridgeProcess: @unchecked Sendable {
     let method = message?["method"]?.stringValue
     let failure: BrowserBridge.ConnectionFailure
     do {
-      try connect()
-      if let id, method != nil { lock.withLock { pending.append(id) } }
-      let sent = lock.withLock { channel?.write(line + Data([0x0A])) ?? false }
-      if sent { return }
-      // Answered below, as a call the application never had, unless the thread that reads has seen
-      // the end first and answered it.
-      let isAnswered = lock.withLock {
-        guard let id, method != nil else { return false }
-        let count = pending.count
-        pending.removeAll { $0 == id }
-        return pending.count == count
+      let connected = try connect()
+      reported = nil
+      let isSent = lock.withLock {
+        guard channel === connected else { return false }
+        let request = method == nil ? nil : id
+        if let request { pending.append(request) }
+        if connected.write(line + Data([0x0A])) { return true }
+        // The application never had it: it is answered below, not as a call cut short.
+        if request != nil { pending.removeLast() }
+        return false
       }
-      disconnected()
-      if isAnswered { return }
+      if isSent { return }
+      disconnected(from: connected)
       failure = .noAnswer
     } catch {
       failure = error
-      FileHandle.standardError.write(Data("vibe: \(error.message(for: server))\n".utf8))
+      if reported != error { BrowserBridge.report(error.message(for: server)) }
+      reported = error
     }
     answerAlone(id: id, method: method, parameters: message?["params"], failure: failure)
   }
 
   /// Reaches the application, unless it is already.
-  private func connect() throws(BrowserBridge.ConnectionFailure) {
-    if lock.withLock({ channel != nil }) { return }
+  private func connect() throws(BrowserBridge.ConnectionFailure) -> ToolChannelConnection {
+    if let channel = lock.withLock({ channel }) { return channel }
     let (connected, reader) = try BrowserBridge.connect(
       to: socketPath, server: server, verifier: verifier)
     lock.withLock { channel = connected }
     Thread.detachNewThread { [self] in
       while let answer = reader.next() {
         if let value = try? JSONDecoder().decode(JSONValue.self, from: answer),
-          let id = value["id"]
+          let id = value["id"], id != .null
         {
-          lock.withLock { pending.removeAll { $0 == id } }
+          let isAwaited = lock.withLock {
+            guard let index = pending.firstIndex(of: id) else { return false }
+            pending.remove(at: index)
+            return true
+          }
+          // Already answered here, the connection having failed meanwhile.
+          guard isAwaited else { continue }
         }
         emit(answer)
       }
-      disconnected()
+      disconnected(from: connected)
     }
+    return connected
   }
 
-  /// The application went away: what it had not answered is answered here.
-  private func disconnected() {
+  /// The application went away: what it had not answered is answered here. Nothing for a connection
+  /// another has replaced since.
+  private func disconnected(from connected: ToolChannelConnection) {
     let unanswered: [JSONValue] = lock.withLock {
-      channel?.close()
+      guard channel === connected else { return [] }
+      connected.close()
       channel = nil
       defer { pending = [] }
       return pending
@@ -349,7 +367,7 @@ public enum BrowserCommandLine {
     do {
       connection = try BrowserBridge.connect(to: socketPath, verifier: verifier)
     } catch {
-      FileHandle.standardError.write(Data("vibe: \(error.message(for: .browser))\n".utf8))
+      BrowserBridge.report(error.message(for: .browser))
       switch error {
       case .closed: return 2
       case .refused: return 3
