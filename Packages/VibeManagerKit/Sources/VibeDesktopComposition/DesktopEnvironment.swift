@@ -444,7 +444,8 @@ public final class DesktopEnvironment {
     // The alert sound (#508), and the user's own beside this copy's data.
     let alertSounds = Self.alertSounds(
       in: dataFolder, defaultsSuite: data.defaultsSuite, agents: registry,
-      player: configuration.alertSoundPlayer ?? DesktopAlertSoundPlayer(beep: hooks.beep))
+      player: configuration.alertSoundPlayer ?? DesktopAlertSoundPlayer(beep: hooks.beep),
+      diagnostics: diagnostics.log)
     appModel.alertSounds = alertSounds
     self.alertSounds = AlertSoundsForm(sounds: alertSounds)
     Task { await alertSounds.load() }
