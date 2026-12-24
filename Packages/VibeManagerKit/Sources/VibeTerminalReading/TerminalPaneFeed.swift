@@ -141,7 +141,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
 
   /// Nothing is drawn while the screen catches up on what it missed: it would show it
   /// fast-forwarding.
-  private var isCatchingUp = false
+  package private(set) var isCatchingUp = false
   /// Says so on the pane, once it has lasted (#820).
   private var catchUpNotice: Task<Void, Never>?
   /// On while what is fed has nobody to answer: its questions are not for the process running now,
@@ -399,7 +399,15 @@ public final class TerminalPaneFeed: TerminalViewSource {
   }
 
   /// Gives the screen the size what it is fed next was written for; its own when that is `nil`.
+  ///
+  /// Until a view measures it or its process has a size, it has none of its own, only the default:
+  /// it keeps the last one, for narrowed it would cut the line the cursor is on, which is never
+  /// folded.
   private func setReplaySize(_ size: TerminalSize?) {
+    guard size != nil || hasMeasured || pane.processSize != nil else {
+      keptSize = nil
+      return
+    }
     let own = ownSize
     keptSize = size == nil ? nil : own
     let next = size ?? own
@@ -517,7 +525,9 @@ public final class TerminalPaneFeed: TerminalViewSource {
     guard reading == self.reading else { return }
     if offset < history.startOffset { queue.append(.startOver) }
     var place = max(offset, history.startOffset)
-    for part in TerminalHistorySizes.parts(of: history, after: offset) {
+    // Nothing to feed, the screen is left as it is: made smaller and larger again, it would lose the
+    // rows under the cursor.
+    for part in TerminalHistorySizes.parts(of: history, after: offset) where !part.bytes.isEmpty {
       queue += [.size(part.size), .end(part.bytes, from: place)]
       place += part.bytes.count
     }
@@ -552,7 +562,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
       queue.append(.place(history.startOffset))
       start = history.startOffset
     }
-    for part in TerminalHistorySizes.parts(of: history, after: start) {
+    for part in TerminalHistorySizes.parts(of: history, after: start) where !part.bytes.isEmpty {
       backlog.add(part.bytes.count)
       queue += [.size(part.size), .output(part.bytes)]
     }

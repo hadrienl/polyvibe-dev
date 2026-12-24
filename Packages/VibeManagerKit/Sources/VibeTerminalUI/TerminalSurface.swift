@@ -610,9 +610,10 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
     let terminal = view.getTerminal()
     let own = measuredSize(of: terminal)
     let next = view.frame.isEmpty ? own : size ?? own
-    keptSize = own
-    replaySize = next
     if self.size(of: terminal) != next { terminal.resize(cols: next.columns, rows: next.rows) }
+    keptSize = own
+    // Read back: SwiftTerm has a least size.
+    replaySize = self.size(of: terminal)
   }
 
   private func restoreOwnSize() {
@@ -623,12 +624,13 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
     guard keptSize != nil, let view else { return }
     let terminal = view.getTerminal()
     let own = measuredSize(of: terminal)
-    guard size(of: terminal) != own else { return }
-    terminal.resize(cols: own.columns, rows: own.rows)
+    if size(of: terminal) != own {
+      terminal.resize(cols: own.columns, rows: own.rows)
+      view.needsDisplay = true
+    }
     // Laid out meanwhile at the very size it was fed at, the view had nothing to change: it
     // measures itself again.
     view.setFrameSize(view.frame.size)
-    view.needsDisplay = true
   }
 
   /// Feeds a history all at once: the view is laid out between two turns of the main loop, never in

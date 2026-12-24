@@ -139,8 +139,13 @@ private struct Harness {
   /// The rows of the screen and of its scrollback, top to bottom.
   var allLines: [String] {
     let terminal = view.getTerminal()
-    let top = -terminal.getTopVisibleRow()
-    return (top..<terminal.rows).compactMap { terminal.getLine(row: $0)?.translateToString() }
+    let top = terminal.buffer.totalLinesTrimmed
+    var lines: [String] = []
+    while let line = terminal.getScrollInvariantLine(row: top + lines.count) {
+      // Without the cells nothing was written in, which are not spaces.
+      lines.append(line.translateToString(trimRight: true))
+    }
+    return lines
   }
 
   func waitForScreen(containing text: String) async {
@@ -248,7 +253,7 @@ struct TerminalSuspensionTests {
     let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
     await harness.session.print("ready")
     await harness.waitForScreen(containing: "ready")
-    let shown = harness.allLines.map { $0.trimmingCharacters(in: .whitespaces) }
+    let shown = harness.allLines
     for index in 0..<count {
       #expect(shown.count { $0 == "line \(index)" } == 1)
     }
@@ -282,8 +287,21 @@ struct TerminalSuspensionTests {
     await harness.waitForScreen(containing: "column-100")
     view.setFrameSize(NSSize(width: 1_200, height: 400))
     #expect(view.getTerminal().cols > line.count)
-    let shown = harness.allLines.map { $0.trimmingCharacters(in: .whitespaces) }.joined()
-    #expect(shown.contains(line))
+    #expect(harness.allLines.joined().contains(line))
+  }
+
+  @Test("A history of a size no terminal can have leaves the view its own (#853)")
+  func tooNarrow() async {
+    let history = TerminalHistorySnapshot(
+      bytes: Array("ab".utf8), droppedByteCount: 0,
+      sizes: [TerminalHistorySize(offset: 0, size: TerminalSize(columns: 1, rows: 24))])
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    await harness.session.print("\r\nready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(view.getTerminal().cols == columns)
+    #expect(view.getTerminal().rows == rows)
   }
 
   @Test("Shown by SwiftUI, a terminal has its size before its history is fed (#853)")

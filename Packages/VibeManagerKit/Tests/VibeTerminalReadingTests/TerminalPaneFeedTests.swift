@@ -283,6 +283,51 @@ struct TerminalPaneFeedTests {
     #expect(harness.feed.screen.terminal.cols == 97)
   }
 
+  @Test("Fed before a view measures it, a terminal keeps its last line whole (#853)")
+  func fedBeforeItsView() async {
+    // Longer than the default width, and the cursor on it.
+    let line = (0..<11).map { "column-\(100 + $0)" }.joined()
+    let session = ScriptedSession(id: TerminalID())
+    await session.keep(
+      TerminalHistorySnapshot(
+        bytes: Array(line.utf8), droppedByteCount: 0,
+        sizes: [TerminalHistorySize(offset: 0, size: TerminalSize(columns: 120, rows: 30))]))
+    let pane = await Harness.pane(session)
+    let feed = TerminalPaneFeed(pane: pane, suspensionDelay: .seconds(60)) { work in
+      Task { @MainActor in work() }
+    }
+    let harness = Harness(session: session, pane: pane, feed: feed)
+    feed.show(in: .own)
+    await harness.waitUntil { feed.fedBytes == line.utf8.count && !feed.isCatchingUp }
+    feed.resize(columns: 130, rows: 30)
+    #expect(harness.text.contains(line))
+    #expect(feed.screen.terminal.cols == 130)
+  }
+
+  @Test("Shown again with nothing new, a terminal keeps what is under its cursor (#853)")
+  func idleAfterItsWindowGrew() async {
+    let lines = (0..<40).map { "line \($0)\r\n" }.joined() + "footer\u{1B}[3A"
+    let session = ScriptedSession(id: TerminalID())
+    await session.keep(
+      TerminalHistorySnapshot(
+        bytes: Array(lines.utf8), droppedByteCount: 0,
+        sizes: [TerminalHistorySize(offset: 0, size: TerminalSize(columns: 80, rows: 24))]))
+    let pane = await Harness.pane(session)
+    let feed = TerminalPaneFeed(pane: pane, suspensionDelay: .zero) { work in
+      Task { @MainActor in work() }
+    }
+    let harness = Harness(session: session, pane: pane, feed: feed)
+    feed.show(in: .own)
+    feed.resize(columns: 80, rows: 24)
+    await harness.waitUntil { harness.text.contains("footer") && !feed.isCatchingUp }
+    feed.resize(columns: 80, rows: 40)
+    await harness.putAway()
+    feed.show(in: .own)
+    await harness.waitUntil { !feed.isSuspended && !feed.isCatchingUp }
+    #expect(harness.text.contains("footer"))
+    #expect(feed.screen.terminal.rows == 40)
+  }
+
   @Test("What the prelude asks is answered to nobody, what the process asks is")
   func answers() async {
     let harness = await Harness.make(prelude: "\u{1B}[6n", history: "ab\u{1B}[6n")
