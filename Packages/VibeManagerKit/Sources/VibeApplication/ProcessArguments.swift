@@ -56,14 +56,19 @@ import Foundation
   public enum ProcessArguments {
     public static func of(_ processIdentifier: Int32) -> [String]? {
       guard processIdentifier > 0,
-        let data = FileManager.default.contents(atPath: "/proc/\(processIdentifier)/cmdline"),
-        !data.isEmpty
+        let bytes = ProcFile.contents(of: "/proc/\(processIdentifier)/cmdline")
       else { return nil }
-      var arguments = data.split(separator: 0, omittingEmptySubsequences: false).map {
+      return split(bytes)
+    }
+
+    /// `nil` for no bytes: a process that ended and is not reaped yet, or one of the kernel's.
+    static func split(_ bytes: [UInt8]) -> [String]? {
+      guard !bytes.isEmpty else { return nil }
+      var arguments = bytes.split(separator: 0, omittingEmptySubsequences: false).map {
         String(decoding: $0, as: UTF8.self)
       }
       // The NUL that ends the last argument.
-      if data.last == 0 { arguments.removeLast() }
+      if bytes.last == 0 { arguments.removeLast() }
       return arguments
     }
   }
