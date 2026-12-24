@@ -96,6 +96,8 @@ struct StatusBarFitTests {
     #expect(fit.claimed(600, offered: 0, of: "bar", at: .full) == 0)
     _ = Self.settle(&fit, Self.widths, in: 350)
     #expect(fit.claimed(600, offered: 0, of: "bar", at: .full) == 300)
+    // Its words change: the window keeps its least width until they are measured.
+    #expect(fit.claimed(600, offered: 0, of: "other", at: .full) == 300)
     #expect(fit.claimed(600, offered: 450, of: "bar", at: .full) == 450)
     #expect(fit.claimed(600, offered: 900, of: "bar", at: .full) == 600)
     // Nothing left to give up: the window has to keep this much.

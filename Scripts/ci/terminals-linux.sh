@@ -93,6 +93,7 @@ assert report['step'] == step, f"at {report['step']}, not yet {step}"
 assert report['done'], report
 # On one line, and wholly in the window (#857).
 assert 0 < report['barHeight'] < 60 and abs(report['barUnder']) < 1, report
+assert 0 < report['barNeeds'] <= report['barOffered'], report
 if step == 'fits':
     sys.exit()
 agent = step in ('agent', 'terminal', 'block', 'blockClosed')
@@ -214,9 +215,11 @@ for phase in sized sizedWithoutDrawer; do
     # On one line, and wholly in the window (#857).
     /usr/bin/python3 -c 'import json, sys
 r = json.load(open(sys.argv[1]))
-print("  bar", r["barHeight"], "high,", r["barUnder"], "above the bottom")
-sys.exit(not (r["step"] == "held" and 0 < r["barHeight"] < 60 and abs(r["barUnder"]) < 1))' \
-      "$POLYVIBE_TERMINALS_REPORT" || { echo "The bar folds, or leaves the window"; exit 1; }
+print("  bar", r["barHeight"], "high,", r["barUnder"], "above the bottom, step", r["barStep"],
+      "needs", r["barNeeds"], "of", r["barOffered"])
+sys.exit(not (r["step"] == "held" and 0 < r["barHeight"] < 60 and abs(r["barUnder"]) < 1
+              and 0 < r["barNeeds"] <= r["barOffered"]))' \
+      "$POLYVIBE_TERMINALS_REPORT" || { echo "The bar folds, is cut, or leaves the window"; exit 1; }
   done
   close_sized "$phase"
 done

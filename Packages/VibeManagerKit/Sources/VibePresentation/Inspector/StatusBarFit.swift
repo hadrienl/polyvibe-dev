@@ -57,6 +57,8 @@ public struct StatusBarFit: Equatable, Sendable {
   public private(set) var available: Double?
   /// The widths measured, by the bar's `shape`.
   private var widths: [String: [Density: Double]] = [:]
+  /// The narrowest step's, for a bar whose words have just changed.
+  private var lastGauge = 0.0
 
   public init() {}
 
@@ -71,10 +73,12 @@ public struct StatusBarFit: Equatable, Sendable {
     width: Double, of shape: String, at density: Density, available: Double
   ) {
     self.available = available
-    // The text's size changed: what was measured before says nothing any more.
-    if let known = widths[shape]?[density], abs(known - width) > 4 { widths = [:] }
+    // The text's size changed: what was measured before says nothing any more. A few points are
+    // a font whose digits are not all as wide.
+    if let known = widths[shape]?[density], abs(known - width) > 12 { widths = [:] }
     if widths[shape] == nil, widths.count >= 64 { widths = [:] }
     widths[shape, default: [:]][density] = width
+    if density == .gauge { lastGauge = width }
   }
 
   /// The least width the bar claims when it is offered `width` and takes `needed` as it is drawn:
@@ -85,6 +89,6 @@ public struct StatusBarFit: Equatable, Sendable {
     -> Double
   {
     guard density != .gauge else { return needed }
-    return min(needed, max(width, widths[shape]?[.gauge] ?? 0))
+    return min(needed, max(width, widths[shape]?[.gauge] ?? lastGauge))
   }
 }

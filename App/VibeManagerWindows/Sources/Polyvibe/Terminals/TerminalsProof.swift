@@ -254,8 +254,8 @@
       }
     }
 
-    /// The window as it opens, nothing having sized it since: the bar under the session ends where
-    /// the window does (#857).
+    /// The window as it opens — at the scene's size, then in the second launch at the place kept —,
+    /// nobody having resized it: the bar under the session ends where the window does (#857).
     private static func fits(_ screen: TerminalsScreen) -> Step {
       var polls = 0
       return Step(name: "fits", act: {}) {
@@ -337,6 +337,7 @@
       let drawer = screen.snapshot.value?.drawer
       let front = drawer?.activeID.map(ShownTerminal.side)
       let bar = screen.barEdges?()
+      let drawn = screen.barDrawn?()
       return [
         "step": step, "done": isDone, "drawer": drawer?.isShown ?? false,
         "tabs": drawer?.tabs.map(\.title) ?? [],
@@ -346,6 +347,9 @@
         "reserved": screen.drawerRoom.reserved,
         "barHeight": bar?.height ?? -1,
         "barUnder": bar?.under ?? -1,
+        "barStep": drawn?.step ?? -1,
+        "barNeeds": drawn?.needed ?? -1,
+        "barOffered": drawn?.offered ?? -1,
         "text": front.map { screen.text(of: $0) } ?? "",
         "buffer": front.map { screen.buffer(of: $0) } ?? "",
         "grid": front.map { screen.grid(of: $0) } ?? [],

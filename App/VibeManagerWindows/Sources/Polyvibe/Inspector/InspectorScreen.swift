@@ -138,6 +138,7 @@
     let inspector: SessionInspector
     let notes: NotesPane
     let bar: ModelMirror<InspectorStatusBar?>
+    let barFitting = BarFitting()
     let notesButton: ModelMirror<NotesPane.Button>
     /// The widgets the popovers point at, given by SwiftCrossUI as it makes them.
     var usageAnchor: NativeElement?
@@ -303,12 +304,13 @@
   /// line whatever its width: its buttons give up words together (#857).
   struct InspectorBar: View {
     @State var bar: ModelMirror<InspectorStatusBar?>
-    @State var fitting = BarFitting()
+    @State var fitting: BarFitting
     let screen: InspectorScreen
 
     init(screen: InspectorScreen) {
       self.screen = screen
       _bar = State(wrappedValue: screen.bar)
+      _fitting = State(wrappedValue: screen.barFitting)
     }
 
     var body: some View {

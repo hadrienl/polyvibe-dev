@@ -44,6 +44,7 @@ function Test-Step($Report, [string] $Step) {
   if ($Report.step -ne $Step -or -not $Report.done) { return $false }
   # On one line, and wholly in the window (#857).
   if ($Report.barHeight -le 0 -or $Report.barHeight -ge 55 -or [math]::Abs($Report.barUnder) -ge 1) { return $false }
+  if ($Report.barNeeds -le 0 -or $Report.barNeeds -gt $Report.barOffered) { return $false }
   if ($Step -eq 'fits') { return $true }
   if ($Report.agentTerminal -ne ($Step -eq 'terminal')) { return $false }
   if (($Report.block -eq '/model') -ne ($Step -eq 'block')) { return $false }
@@ -137,7 +138,7 @@ function Invoke-Phase([string] $Phase, [string[]] $Steps) {
     "OK: $step"
     if ($step -in @('fits', 'web', 'dropped', 'narrow', 'wide', 'restored')) {
       # What the drawer was fitted to, for a height under the one asked (#820).
-      "  window $($report.windowHeight), session and drawer $($report.room), kept for the session $($report.reserved) + its least height, bar under it $($report.barHeight) and $($report.barUnder) above the bottom, drawer $($report.height)"
+      "  window $($report.windowHeight), session and drawer $($report.room), kept for the session $($report.reserved) + its least height, bar under it $($report.barHeight) and $($report.barUnder) above the bottom, at step $($report.barStep) needing $($report.barNeeds) of $($report.barOffered), drawer $($report.height)"
     }
   }
   if (-not $script:process.WaitForExit(30000)) { throw 'Still running after its quit' }

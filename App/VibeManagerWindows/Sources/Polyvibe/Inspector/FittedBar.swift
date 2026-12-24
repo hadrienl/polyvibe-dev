@@ -9,6 +9,8 @@
     @SwiftCrossUI.Published private var drawings = 0
     private var fit = StatusBarFit()
     private var isDrawingAgain = false
+    /// How the bar was last drawn: read by the proof.
+    private(set) var drawn = (step: -1, needed: 0.0, offered: 0.0)
 
     func density(of shape: String) -> StatusBarFit.Density {
       _ = drawings
@@ -22,6 +24,7 @@
     }
 
     func drew(_ shape: String, at density: StatusBarFit.Density, width: Double, available: Double) {
+      drawn = (density.rawValue, width, available)
       fit.note(width: width, of: shape, at: density, available: available)
       guard fit.density(of: shape) != density, !isDrawingAgain else { return }
       isDrawingAgain = true

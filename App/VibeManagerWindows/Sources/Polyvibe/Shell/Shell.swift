@@ -173,7 +173,9 @@
     /// beside a sidebar that does not fold (#506), as far as the screen has room for the window and
     /// its frame.
     var initialSize: (width: Int, height: Int) {
-      if let kept = WindowPlacement.defaultSize(restoring: restoredFrame) { return kept }
+      if let kept = WindowPlacement.defaultSize(restoring: restoredFrame) {
+        return Self.sizeOnScreen(width: kept.width, height: kept.height)
+      }
       return Self.sizeOnScreen(width: 1_300, height: 760)
     }
 
