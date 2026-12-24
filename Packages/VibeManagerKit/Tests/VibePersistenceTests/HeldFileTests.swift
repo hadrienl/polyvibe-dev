@@ -122,9 +122,10 @@
       try await Self.withFolder { folder in
         let store = FirstMessageStore(directory: folder)
         let id = SessionID()
+        let session = folder.appendingPathComponent(id.rawValue.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
         try await store.saveAgain("one", for: id)
-        let file = folder.appendingPathComponent(id.rawValue.uuidString, isDirectory: true)
-          .appendingPathComponent("first-message.txt")
+        let file = session.appendingPathComponent("first-message.txt")
         let handle = try Self.hold(file)
         do {
           try store.save("two", for: id)
