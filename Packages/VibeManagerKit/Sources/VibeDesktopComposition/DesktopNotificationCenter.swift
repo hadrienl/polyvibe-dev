@@ -34,6 +34,8 @@ public struct DesktopNotification: Equatable, Sendable {
   public var playsSystemSound = false
   /// Only takes the place of one still shown, without a banner: a session renamed (#183).
   public var onlyReplaces = false
+  /// A request still waits behind it: worth showing late, should the system not take it now (#839).
+  public var isRequest = false
 }
 
 /// Whether the system keeps the notifications quiet now: Do Not Disturb, under its several names.
@@ -52,7 +54,9 @@ public protocol DesktopNotificationCenter: AnyObject {
   var answered: (@MainActor (String, DesktopNotification.Action) -> Void)? { get set }
   /// Whether the system plays its default sound with a notification that asks for it.
   var playsSystemSound: Bool { get }
-  func show(_ notification: DesktopNotification)
+  /// False when the system did not take it now: its sound, left to the system, is not heard, and
+  /// is not played either should the notification be shown later.
+  func show(_ notification: DesktopNotification) -> Bool
   func withdraw(_ tokens: [String])
   /// The number on the application's icon; `nil` shows none.
   func setBadge(_ count: Int?)
