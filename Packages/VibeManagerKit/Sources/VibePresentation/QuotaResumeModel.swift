@@ -33,6 +33,9 @@ public final class QuotaResumeModel {
   @ObservationIgnored package var firstTries: [SessionID: Date] = [:]
   /// When a session that could not be resumed is tried again.
   @ObservationIgnored package var retries: [SessionID: Date] = [:]
+  /// How many times the menu Claude Code leaves over its prompt at the limit was closed, for the
+  /// session's wait.
+  @ObservationIgnored package var menuDismissals: [SessionID: Int] = [:]
   @ObservationIgnored package var ticker: Task<Void, Never>?
   /// Called once the user turned it off: what waits is given up.
   @ObservationIgnored package var disabled: (() -> Void)?
@@ -66,6 +69,7 @@ public final class QuotaResumeModel {
     waits[id] = wait
     retries[id] = nil
     firstTries[id] = nil
+    menuDismissals[id] = nil
     since[id] = wait == nil ? nil : since[id] ?? .now
     guard let store else { return }
     let previous = writes

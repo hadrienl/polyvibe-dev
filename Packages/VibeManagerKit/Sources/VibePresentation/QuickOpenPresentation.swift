@@ -84,6 +84,22 @@ public enum QuickOpenPresentation {
     return parts.joined(separator: ", ")
   }
 
+  /// A tab's row, for VoiceOver: "Pull request #62, github.com, tab in Quick open, 6 of 7".
+  package static func spokenTab(
+    title: String, site: String, excerpt: String? = nil, session: String, position: Int, count: Int
+  ) -> String {
+    [
+      title, site, excerpt,
+      String(
+        localized: "Tab in \(session)", bundle: .module,
+        comment: "Said by VoiceOver for a web view's tab found by Open Quickly: its session's name."
+      ),
+      String(
+        localized: "\(position) of \(count)", bundle: .module,
+        comment: "A result's position in Open Quickly, then how many there are."),
+    ].compactMap { $0 }.joined(separator: ", ")
+  }
+
   package static var archivedLabel: String {
     String(
       localized: "Archived", bundle: .module,
@@ -97,14 +113,21 @@ public enum QuickOpenPresentation {
         comment: "Said by VoiceOver when Open Quickly finds nothing.")
       : String(
         localized: "\(count) results", bundle: .module,
-        comment: "Said by VoiceOver: how many sessions Open Quickly found.")
+        comment: "Said by VoiceOver: how many sessions and tabs Open Quickly found.")
   }
 
   /// The empty state: what was typed matched nothing.
   package static func noMatch(_ text: String) -> String {
     String(
-      localized: "No session matches “\(text)”.", bundle: .module,
+      localized: "No session or tab matches “\(text)”.", bundle: .module,
       comment: "Open Quickly found nothing for what was typed.")
+  }
+
+  /// The same where Open Quickly lists the sessions alone: Windows and Linux.
+  package static func noSessionMatch(_ text: String) -> String {
+    String(
+      localized: "No session matches “\(text)”.", bundle: .module,
+      comment: "Open Quickly found nothing for what was typed, among the sessions.")
   }
 
   /// A ticket or request understood, and used by no session.

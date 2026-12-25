@@ -88,6 +88,93 @@ public final class AccessibleTerminalView: TerminalView {
     super.removeFromSuperview()
   }
 
+  // MARK: - Editing keys
+
+  public override init(frame: NSRect) {
+    super.init(frame: frame)
+    // Option writes the layout's characters, as in Terminal and iTerm2: see `TerminalEditingKeys`.
+    optionAsMetaKey = false
+  }
+
+  public convenience init() {
+    self.init(frame: .zero)
+  }
+
+  public required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    optionAsMetaKey = false
+  }
+
+  // Removed in `deinit`, which is not on the main actor; only ever touched there and on it.
+  nonisolated(unsafe) private var editingKeyMonitor: Any?
+
+  deinit {
+    if let editingKeyMonitor { NSEvent.removeMonitor(editingKeyMonitor) }
+  }
+
+  /// The keys whose press was sent here, until they are released: a program that asked for the
+  /// releases would be told by SwiftTerm of one whose press it never saw.
+  private var editingKeysDown: Set<UInt16> = []
+
+  /// Sees the keys before SwiftTerm, whose handling of them cannot be overridden, while the view
+  /// is in a window.
+  private func installEditingKeyMonitor() {
+    if window == nil {
+      editingKeyMonitor.map(NSEvent.removeMonitor)
+      editingKeyMonitor = nil
+      editingKeysDown = []
+    } else if editingKeyMonitor == nil {
+      editingKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) {
+        [weak self] event in
+        let window = event.window.map(ObjectIdentifier.init)
+        let taken = MainActor.assumeIsolated {
+          guard let self, window == self.window.map(ObjectIdentifier.init),
+            self.window?.firstResponder === self
+          else { return false }
+          return self.takesKey(event)
+        }
+        return taken ? nil : event
+      }
+    }
+  }
+
+  /// Whether a key event stops here, seen before anything else in the application.
+  private func takesKey(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown else { return releaseEditingKey(event) }
+    if TerminalEditingKeys.togglesOptionAsMeta(event) { return true }
+    guard !hasMarkedText(),
+      TerminalEditingKeys.bytes(keyCode: event.keyCode, modifiers: event.modifierFlags) != nil
+    else { return false }
+    // A shortcut of the window or of the menu keeps the key, as it did when SwiftTerm had it:
+    // they are asked first, which a monitor would otherwise skip.
+    if window?.performKeyEquivalent(with: event) == true
+      || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+    {
+      return true
+    }
+    return sendEditingKey(event)
+  }
+
+  /// Sends what an editing key of the Mac means to the program, and says whether it did: a key
+  /// that is not one of them is left to SwiftTerm, and so is every key while a dead key waits for
+  /// its letter.
+  func sendEditingKey(_ event: NSEvent) -> Bool {
+    guard !hasMarkedText(),
+      let bytes = TerminalEditingKeys.bytes(
+        keyCode: event.keyCode, modifiers: event.modifierFlags)
+    else { return false }
+    // As every key does in SwiftTerm.
+    selectNone()
+    send(bytes)
+    editingKeysDown.insert(event.keyCode)
+    return true
+  }
+
+  /// Whether a key released is one whose press was sent here: its release is not SwiftTerm's.
+  func releaseEditingKey(_ event: NSEvent) -> Bool {
+    editingKeysDown.remove(event.keyCode) != nil
+  }
+
   /// Told when the view joins a window, or leaves one: what follows the keyboard is installed on
   /// the window, and SwiftUI may update the view before it has one.
   var onWindowChange: (() -> Void)?
@@ -169,6 +256,7 @@ public final class AccessibleTerminalView: TerminalView {
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     installLinkPointer()
+    installEditingKeyMonitor()
     onWindowChange?()
   }
 
@@ -207,8 +295,32 @@ public final class AccessibleTerminalView: TerminalView {
     if event.modifierFlags.contains(.command), programFollowsMouse, link(at: event) != nil {
       return
     }
+    pressedCell = cell(at: convert(event.locationInWindow, from: nil))
     super.mouseDown(with: event)
   }
+
+  /// SwiftTerm opens the links it finds itself; the address of a session written as text is one
+  /// only we know.
+  public override func mouseUp(with event: NSEvent) {
+    let cell = cell(at: convert(event.locationInWindow, from: nil))
+    let command = event.modifierFlags.contains(.command)
+    let withheld = programFollowsMouse && command
+    defer { pressedCell = nil }
+    guard let cell, withheld || (!programFollowsMouse && pressedCell == cell),
+      let address = writtenSessionLink(atScreen: cell)
+    else {
+      super.mouseUp(with: event)
+      return
+    }
+    // The program was not told of the press either.
+    if !withheld { super.mouseUp(with: event) }
+    linkClicks.linkClicked(clickCount: event.clickCount, command: command) { [weak self] in
+      self?.openLinkFromMenu?(address, .click(alternate: false))
+    }
+  }
+
+  /// The cell of the last press, to tell a click from a drag that selects.
+  private var pressedCell: Position?
 
   public override func menu(for event: NSEvent) -> NSMenu? {
     guard let link = link(at: event), let url = TerminalPaneModel.url(fromLink: link) else {
@@ -261,7 +373,27 @@ public final class AccessibleTerminalView: TerminalView {
 
   /// The link at a cell of the screen: an OSC 8 address, or text that reads as one.
   func link(atScreen cell: Position) -> String? {
-    getTerminal().link(at: .screen(cell), mode: .explicitAndImplicit)
+    writtenSessionLink(atScreen: cell)
+      ?? getTerminal().link(at: .screen(cell), mode: .explicitAndImplicit)
+  }
+
+  /// The address of a session written as text at a cell, on two rows if it wraps; `nil` when the
+  /// cell carries an OSC 8 link, which SwiftTerm opens.
+  private func writtenSessionLink(atScreen cell: Position) -> String? {
+    let terminal = getTerminal()
+    guard terminal.link(at: .screen(cell), mode: .explicitOnly) == nil else { return nil }
+    let rows = max(0, cell.row - 1)...min(terminal.rows - 1, cell.row + 1)
+    // One ASCII character a cell, so that an offset in the text is a cell.
+    var text = ""
+    for row in rows {
+      for column in 0..<terminal.cols {
+        let character = terminal.getCharacter(col: column, row: row) ?? " "
+        text.append(
+          character.isASCII && !character.isNewline && character != "\0" ? character : " ")
+      }
+    }
+    return SessionLink.address(
+      in: text, at: (cell.row - rows.lowerBound) * terminal.cols + cell.col)
   }
 
   func link(at event: NSEvent) -> String? {

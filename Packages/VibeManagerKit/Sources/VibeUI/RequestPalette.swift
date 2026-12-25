@@ -644,6 +644,28 @@ struct RequestCard: View {
           }
           .buttonStyle(.borderedProminent)
         }
+        if answers.contains(.allowImports) {
+          Button {
+            send(.allowImports)
+          } label: {
+            Text(
+              "Allow Imports", bundle: .module,
+              comment:
+                "Lets an agent's CLI read the files its instructions import from outside the folder, as it asks before anything else."
+            )
+          }
+        }
+        if answers.contains(.disableImports) {
+          Button {
+            send(.disableImports)
+          } label: {
+            Text(
+              "Disable Imports", bundle: .module,
+              comment:
+                "Starts an agent's CLI without the files its instructions import from outside the folder."
+            )
+          }
+        }
       case .questions:
         EmptyView()
       }

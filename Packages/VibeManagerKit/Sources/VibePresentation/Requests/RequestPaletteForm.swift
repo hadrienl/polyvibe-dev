@@ -266,6 +266,13 @@ public final class RequestPalettePresentation {
       if kinds.contains(.trustFolder) {
         answers.append(Answer(title: RequestWording.trustFolder, help: nil, answer: .trustFolder))
       }
+      if kinds.contains(.allowImports) {
+        answers.append(Answer(title: RequestWording.allowImports, help: nil, answer: .allowImports))
+      }
+      if kinds.contains(.disableImports) {
+        answers.append(
+          Answer(title: RequestWording.disableImports, help: nil, answer: .disableImports))
+      }
     case .questions:
       break
     }

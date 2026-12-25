@@ -153,20 +153,23 @@ struct AsyncQuestionWatchTests {
     var pending: Set<String> = []
     let asked = CodexQuestionWatch.signals(in: Data(Self.call.utf8), pending: &pending)
     let notice = try #require(notice(of: asked.first))
-    #expect(notice.key == "codex:call_a")
+    #expect(notice.key == "codex:call_a:0")
     #expect(
-      notice.reference == AgentToolReference(tool: "request_user_input_async", subject: "call_a"))
+      notice.reference == AgentToolReference(tool: "request_user_input_async", subject: "call_a:0"))
     #expect(
       notice.content
         == .questions([
           AgentQuestion(
-            header: nil, text: "Which port?", options: [.init(label: "8080"), .init(label: "3000")]),
-          AgentQuestion(header: nil, text: "Any name?", options: []),
+            header: nil, text: "Which port?", options: [.init(label: "8080"), .init(label: "3000")])
         ]))
+    #expect(asked.count == 2)
     #expect(CodexQuestionWatch.signals(in: Data(Self.accepted.utf8), pending: &pending).isEmpty)
     #expect(
       CodexQuestionWatch.signals(in: Data(Self.turnComplete.utf8), pending: &pending)
-        == [.toolFinished("request_user_input_async", subject: "call_a")])
+        == [
+          .toolFinished("request_user_input_async", subject: "call_a:0"),
+          .toolFinished("request_user_input_async", subject: "call_a:1"),
+        ])
     #expect(pending.isEmpty)
   }
 
@@ -184,15 +187,18 @@ struct AsyncQuestionWatchTests {
     _ = CodexQuestionWatch.signals(in: Data(Self.accepted.utf8), pending: &pending)
     #expect(
       CodexQuestionWatch.signals(in: Data(Self.reply("call_a").utf8), pending: &pending)
-        == [.toolFinished("request_user_input_async", subject: "call_a")])
-    // Said once: the second question's answer, or the event Codex writes after it, add nothing.
+        == [.toolFinished("request_user_input_async", subject: "call_a:0")])
+    // The second question remains pending until its own answer arrives.
     #expect(
       CodexQuestionWatch.signals(in: Data(Self.reply("call_a", index: 1).utf8), pending: &pending)
-        .isEmpty)
-    #expect(pending == ["async:call_b"])
+        == [.toolFinished("request_user_input_async", subject: "call_a:1")])
+    #expect(pending == ["async:call_b:0", "async:call_b:1"])
     #expect(
       CodexQuestionWatch.signals(in: Data(Self.turnComplete.utf8), pending: &pending)
-        == [.toolFinished("request_user_input_async", subject: "call_b")])
+        == [
+          .toolFinished("request_user_input_async", subject: "call_b:0"),
+          .toolFinished("request_user_input_async", subject: "call_b:1"),
+        ])
   }
 
   @Test("A message that only quotes the words answers nothing")
@@ -206,7 +212,7 @@ struct AsyncQuestionWatchTests {
     for line in [quoted, assistant] {
       #expect(CodexQuestionWatch.signals(in: Data(line.utf8), pending: &pending).isEmpty)
     }
-    #expect(pending == ["async:call_a"])
+    #expect(pending == ["async:call_a:0", "async:call_a:1"])
   }
 
   @Test("A question answered before the watch starts is not said again")
@@ -215,7 +221,9 @@ struct AsyncQuestionWatchTests {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     let rollout = folder.appendingPathComponent("rollout.jsonl")
-    try ([Self.call, Self.accepted, Self.reply("call_a")].joined(separator: "\n") + "\n")
+    try
+      ([Self.call, Self.accepted, Self.reply("call_a"), Self.reply("call_a", index: 1)].joined(
+        separator: "\n") + "\n")
       .write(to: rollout, atomically: true, encoding: .utf8)
     let (pending, waiting, _) = CodexQuestionWatch.unanswered(in: rollout)
     #expect(pending.isEmpty)
@@ -243,7 +251,10 @@ struct AsyncQuestionWatchTests {
     _ = CodexQuestionWatch.signals(in: Data(Self.call.utf8), pending: &pending)
     #expect(
       CodexQuestionWatch.signals(in: Data(Self.failedTurn.utf8), pending: &pending)
-        == [.toolFinished("request_user_input_async", subject: "call_a"), .turnEnded])
+        == [
+          .toolFinished("request_user_input_async", subject: "call_a:0"),
+          .toolFinished("request_user_input_async", subject: "call_a:1"), .turnEnded,
+        ])
   }
 
   @Test("A turn's end leaves a waiting request_user_input alone")
@@ -265,8 +276,8 @@ struct AsyncQuestionWatchTests {
     )
     .write(to: rollout)
     let (pending, waiting, _) = CodexQuestionWatch.unanswered(in: rollout)
-    #expect(pending == ["async:call_b"])
-    #expect(waiting.compactMap { notice(of: $0)?.key } == ["codex:call_b"])
+    #expect(pending == ["async:call_b:0", "async:call_b:1"])
+    #expect(waiting.compactMap { notice(of: $0)?.key } == ["codex:call_b:0", "codex:call_b:1"])
   }
 }
 

@@ -1,7 +1,7 @@
 /// The file a link of the conversation names, as the file manager is handed it (#495): resolved
 /// as the Mac's `ConversationLinks.localFile` resolves it — the line and column an agent writes
-/// after a path (`Sources/App.swift:42:7`) left out, a relative path taken in the session's folder
-/// — and refused when it could not be passed on safely.
+/// after a path (`Sources/App.swift:42:7`) left out, `~` the user's folder, a relative path taken in
+/// the session's folder — and refused when it could not be passed on safely.
 ///
 /// An agent writes these links: a path holding a double quote would end the argument Explorer is
 /// given (`/select,"…"`) and add one of its own, so it is no file to show.
@@ -16,9 +16,11 @@ public enum ConversationFileLink {
   /// `nil` when it names none, or one that is not safe to hand on. `drivePaths`: Windows' paths
   /// (`C:\…`, `/` and `\` alike), POSIX paths otherwise.
   public static func path(
-    _ linked: String, in workingDirectory: String?, drivePaths: Bool = usesDrivePaths
+    _ linked: String, in workingDirectory: String?, drivePaths: Bool = usesDrivePaths,
+    home: String = NSHomeDirectory()
   ) -> String? {
     var path = withoutLineSuffix(linked)
+    if path.hasPrefix("~/") { path = home + path.dropFirst() }
     guard !path.isEmpty, !path.contains("\""), !path.unicodeScalars.contains(where: isControl)
     else { return nil }
     if drivePaths {
@@ -37,9 +39,9 @@ public enum ConversationFileLink {
     return standardized(path, drivePaths: drivePaths)
   }
 
-  /// `path` without the `:line` or `:line:column` written after it.
+  /// `path` without the `:line`, `:line:column` or `:line-line` written after it.
   static func withoutLineSuffix(_ path: String) -> String {
-    path.replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+    path.replacingOccurrences(of: #":\d+(?:[:-]\d+)?$"#, with: "", options: .regularExpression)
   }
 
   private static func isControl(_ scalar: Unicode.Scalar) -> Bool {

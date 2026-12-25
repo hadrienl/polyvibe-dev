@@ -31,6 +31,21 @@ struct SessionCoordinationStoreTests {
     #expect(decoded.sessions.map(\.coordination) == [.coordinator, .child(of: parent), nil])
   }
 
+  @Test("A child kept without artifacts stays so, and nothing is written for the others (#725)")
+  func withoutArtifacts() throws {
+    let codec = SessionStoreCodec()
+    let parent = SessionID()
+    let lean = WorkSession(
+      name: "#351", createdAt: Date(timeIntervalSince1970: 0),
+      updatedAt: Date(timeIntervalSince1970: 100), coordination: .child(of: parent),
+      withoutArtifacts: true)
+    let data = try codec.encode(sessions: [lean, session("Alone")])
+    let decoded = try codec.decode(data)
+    #expect(decoded.sessions.map(\.withoutArtifacts) == [true, false])
+    let text = String(decoding: data, as: UTF8.self)
+    #expect(text.components(separatedBy: "withoutArtifacts").count - 1 == 1)
+  }
+
   @Test("A v9 store has ordinary sessions only, and is rewritten in v10")
   func v9IsMigrated() throws {
     let codec = SessionStoreCodec()
@@ -106,6 +121,37 @@ struct FileCoordinationStoreTests {
     #expect(await FileCoordinationStore(directory: folder).wakes() == [first: wake])
   }
 
+  @Test("Validated transfers survive restart and stay pending until integration is confirmed")
+  func obligations() async throws {
+    let folder = directory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let coordinator = SessionID()
+    let source = SessionID()
+    let destination = SessionID()
+    let obligation = CoordinationObligation(
+      destination: destination, source: source, commit: "6c7ae1d5", action: "Integrate in PR #233")
+    let store = FileCoordinationStore(directory: folder)
+    try await store.record(obligation, for: coordinator)
+    let validation = CoordinationBuildValidation(
+      buildSHA: "6c7ae1d5", confirmation: "iPhone fix validated")
+    try await store.updateObligation(
+      obligation.id, for: coordinator, validation: validation, evidence: nil)
+    let reopened = FileCoordinationStore(directory: folder)
+    let pending = try #require(try await reopened.obligations(for: coordinator).first)
+    #expect(pending.validation == validation)
+    #expect(pending.concerns(destination))
+    #expect(pending.concerns(source))
+    #expect(try await reopened.obligations(for: SessionID()).isEmpty)
+    try await reopened.updateObligation(
+      obligation.id, for: coordinator, validation: nil,
+      evidence: "Verified PR #233 contains fix and regression test at different SHA")
+    let completed = try #require(
+      try await FileCoordinationStore(directory: folder).obligations(for: coordinator).first)
+    #expect(completed.validation == validation)
+    #expect(!completed.concerns(destination))
+    #expect(completed.evidence != nil)
+  }
+
   @Test("An unreadable document is an empty one")
   func unreadable() async throws {
     let folder = directory()
@@ -119,6 +165,16 @@ struct FileCoordinationStoreTests {
 @MainActor
 @Suite("Settings › Coordination, kept on this Mac")
 struct UserDefaultsCoordinationPreferencesTests {
+  @Test("A child publishes artifacts only when asked, until the user lets every one (#725)")
+  func childrenPublishArtifacts() {
+    let suite = "vibe.manager.tests.\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let preferences = UserDefaultsCoordinationPreferences(suiteName: suite)
+    #expect(!preferences.childrenPublishArtifacts)
+    preferences.childrenPublishArtifacts = true
+    #expect(UserDefaultsCoordinationPreferences(suiteName: suite).childrenPublishArtifacts)
+  }
+
   @Test("A coordinator is compacted at rest until the user turns it off (#690)")
   func compactsCoordinators() {
     let suite = "vibe.manager.tests.\(UUID().uuidString)"

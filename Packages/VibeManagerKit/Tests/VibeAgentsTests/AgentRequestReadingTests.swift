@@ -442,11 +442,13 @@ struct AnswerKeymapTests {
   func claudeQuestions() {
     // The dialog of the first question, as Claude Code draws it (#273): its options, then
     // "Type something." when an answer of one's own is offered.
-    func keys(_ answer: AgentAnswer, _ questions: [AgentQuestion]) -> [[UInt8]]? {
+    func keys(_ answer: AgentAnswer, _ questions: [AgentQuestion], tabs: [Bool]? = nil)
+      -> [[UInt8]]?
+    {
       let first = questions[0]
       let labels = first.options.map(\.label) + (first.allowsFreeText ? ["Type something."] : [])
       let screen = AgentDialogScreen(
-        options: labels.enumerated().map { .init(number: $0 + 1, label: $1) })
+        options: labels.enumerated().map { .init(number: $0 + 1, label: $1) }, questionTabs: tabs)
       return claude.keystrokes(for: answer, to: .questions(questions), screen: screen)
     }
     let tea = AgentQuestion(
@@ -464,14 +466,18 @@ struct AnswerKeymapTests {
     #expect(keys(.answers([.option(5)]), [tea]) == nil)
     #expect(keys(.answers([.text("  ")]), [tea]) == nil)
     // Boxes, as drawn by 2.1.283: each digit ticks one, the right arrow moves on, and the review
-    // that follows is submitted with 1.
+    // that follows is submitted with 1 — its one tab drawn above it, where 2.1.351 draws none
+    // and no review.
     let toppings = AgentQuestion(
       header: nil, text: "Toppings?", options: [.init(label: "Ham"), .init(label: "Olives")],
       allowsMultipleChoices: true)
     #expect(claude.answers(for: .questions([toppings])).contains(.chooseOptions))
     #expect(
-      keys(.answers([.options([1, 0])]), [toppings])
+      keys(.answers([.options([1, 0])]), [toppings], tabs: [false])
         == [[0x31], [0x32], TerminalKeys.rightArrow, [0x31]])
+    #expect(
+      keys(.answers([.options([1, 0])]), [toppings])
+        == [[0x31], [0x32], TerminalKeys.rightArrow, TerminalKeys.enter])
     #expect(
       keys(.answers([.option(1), .options([0])]), [tea, toppings])
         == [[0x32], [0x31], TerminalKeys.rightArrow, [0x31]])

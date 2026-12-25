@@ -2,7 +2,8 @@ import SwiftUI
 import VibeApplication
 
 /// Settings › Coordination (#352): how many children of one coordinator may run at once, and
-/// whether a coordinator at rest is compacted (#690).
+/// whether a coordinator at rest is compacted (#690), and whether every child may publish
+/// artifacts (#725).
 struct CoordinationSettingsView: View {
   @Bindable var coordination: CoordinationModel
 
@@ -30,6 +31,15 @@ struct CoordinationSettingsView: View {
             bundle: .module)
         }
         .accessibilityIdentifier("settings-coordination-compaction")
+        Toggle(isOn: $coordination.childrenPublishArtifacts) {
+          Text(
+            "Let every child publish artifacts", bundle: .module,
+            comment: "Settings › Coordination: children are started with the Artifact tool.")
+          Text(
+            "Off, a child can publish an artifact only when its coordinator asks for it: the tool takes a quarter of what an agent reads at each call. Claude Code only.",
+            bundle: .module)
+        }
+        .accessibilityIdentifier("settings-coordination-artifacts")
       } header: {
         Text(
           "Coordinator Sessions", bundle: .module, comment: "A section of Settings › Coordination.")

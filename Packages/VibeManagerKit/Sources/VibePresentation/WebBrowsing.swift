@@ -13,8 +13,18 @@ public protocol WebBrowsing: TicketPageReading {
   var selectedSessionID: (@MainActor () -> SessionID?)? { get set }
   var agentDidOpenPage: (@MainActor (SessionID) -> Void)? { get set }
   var visibilityDidChange: (@MainActor (SessionID) -> Void)? { get set }
+  /// Told what the pages say, and when to forget it (#811). Without it, no page is read.
+  var pageTextDidChange: (@MainActor (BrowserPageTextChange) -> Void)? { get set }
+  /// Whether the page taken off screen last held the keyboard, for the next one to take it (#165).
+  var pageLeftWithKeyboard: Bool { get set }
 
   func sessionBrowser(for id: SessionID) -> any SessionWebBrowsing
+  /// The same, once the tabs it had have been read.
+  func restoredSessionBrowser(for id: SessionID) async -> any SessionWebBrowsing
+  /// The tabs of these sessions, for Open Quickly (#810).
+  func openTabs(of ids: [SessionID]) async -> [SessionID: [BrowserTab]]
+  /// Reads again the page in front of a session, for Open Quickly (#811).
+  func refreshPageText(of id: SessionID) async
   func isVisible(_ id: SessionID) -> Bool
   func setVisible(_ isVisible: Bool, for id: SessionID)
   func sessionDidAppear(_ id: SessionID)
@@ -42,6 +52,8 @@ public protocol SessionWebBrowsing: AnyObject {
   var activeTabDriving: (any WebTabDriving)? { get }
   var hasUnseenAgentPage: Bool { get }
   func activateNeighbour(offset: Int)
+  /// Puts a tab in front; `false` when it is gone.
+  func bringForward(_ tabID: BrowserTabID) -> Bool
 }
 
 /// A tab of a session's web view (#492).

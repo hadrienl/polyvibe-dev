@@ -11,8 +11,9 @@ public enum CoordinationDigest {
   static let entryLimit = 1_500
   public static let readLimit = 12_000
   public static let defaultEntryCount = 20
-  /// The longest a child's last message is told with the event of its turn's end (#690).
-  public static let lastMessageLimit = 600
+  /// The longest a child's last message is told with the event of its turn's end (#690). Long
+  /// enough for a report: one cut short is read again, a call that costs far more than its end.
+  public static let lastMessageLimit = 2_000
   public static let maximumEntryCount = 100
 
   /// What a child waits for, in a line.
@@ -60,14 +61,25 @@ public enum CoordinationDigest {
   /// turn's end, so that its coordinator need not read the child to know what it concluded. `nil`
   /// when the turn said nothing — a prompt met first, going back —, rather than an older turn's
   /// words passed for this one's.
+  ///
+  /// A child often goes on at once: the message kept for it is typed as soon as it rests, before
+  /// its coordinator is told. What it was asked after `endedAt` is then left out, so that the turn
+  /// read is the one that ended, not the one under way. Words older than `since` — when this run
+  /// of the application started the child's agent — are those of no turn it saw end.
   public static func lastAgentMessage(
-    _ entries: [ConversationEntry], limit: Int = lastMessageLimit
+    _ entries: [ConversationEntry], endedAt: Date? = nil, since: Date? = nil,
+    limit: Int = lastMessageLimit
   ) -> String? {
-    for entry in entries.reversed() {
+    var turn = entries[...]
+    if let endedAt, let next = promptOfTheNextTurn(in: entries, endedAt: endedAt) {
+      turn = entries[..<next]
+    }
+    for entry in turn.reversed() {
       switch entry.content {
       case .agentText(let text):
         let line = oneLine(text).trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty else { continue }
+        if let since, let date = entry.date, date < since { return nil }
         return cut(DisplaySafeText.visible(line), to: limit)
       case .userPrompt:
         return nil
@@ -76,6 +88,27 @@ public enum CoordinationDigest {
       }
     }
     return nil
+  }
+
+  /// How long before a turn's end, as the application dates it, a prompt may be dated and still
+  /// open the next turn: the CLI submits a prompt kept during a turn within milliseconds of its
+  /// end, before the application has heard of it.
+  static let promptTolerance: TimeInterval = 5
+
+  /// The prompt that opened the turn after the one that ended at `endedAt`: the first dated
+  /// around that end or after it that the agent had not answered by then. A prompt answered
+  /// before the end, however short the turn, is the ended turn's own.
+  private static func promptOfTheNextTurn(in entries: [ConversationEntry], endedAt: Date) -> Int? {
+    entries.indices.first { index in
+      guard case .userPrompt = entries[index].content, let date = entries[index].date,
+        date > endedAt.addingTimeInterval(-promptTolerance)
+      else { return false }
+      let answer = entries[(index + 1)...].prefix {
+        if case .userPrompt = $0.content { return false }
+        return true
+      }
+      return !answer.contains { ($0.date ?? .distantFuture) <= endedAt }
+    }
   }
 
   static func line(for entry: ConversationEntry) -> String? {

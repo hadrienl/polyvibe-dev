@@ -40,6 +40,8 @@ public enum CoordinationToolCatalog {
         git worktree of its own (`git worktree add`) — since no two running sessions may share \
         one. The mission is the child's first prompt; it is marked as coming from you. With \
         start false the child waits in To Do, and is started with session_set_status doing. \
+        A child cannot publish artifacts unless you pass artifacts true: ask for it only when \
+        its mission is to publish a page, since the tool costs it tokens at every call. \
         Returns the child's id.
         """,
       inputSchema: schema(
@@ -64,11 +66,17 @@ public enum CoordinationToolCatalog {
           "start": [
             "type": "boolean", "description": "Start its agent now (default) or leave it in To Do.",
           ],
+          "artifacts": [
+            "type": "boolean",
+            "description":
+              "Start it with Claude Code's Artifact tool (default false). Fixed once created; other agents are started as they are.",
+          ],
         ], required: ["name", "folder", "mission"])),
     .init(
       name: "sessions_list",
       description: """
-        Lists your children: id, name, folder, agent, whether its agent is running, working, \
+        Lists your children: id, name, link to write when you point the user at one, folder, \
+        agent, whether its agent is running, working, \
         idle or waiting for the user, its task status, the request it waits on, its ticket, and \
         the branch and pull request it mentioned.
         """,
@@ -100,22 +108,61 @@ public enum CoordinationToolCatalog {
       inputSchema: schema(
         ["id": idProperty, "text": ["type": "string"]], required: ["id", "text"])),
     .init(
+      name: "obligation_record",
+      description:
+        "Persist a pending commitment before handing work off. For a commit transfer, specify the source child, commit SHA, destination child and target PR in action. Send the destination child the transfer instructions with session_send. Returns the obligation ID.",
+      inputSchema: schema(
+        [
+          "destination": idProperty,
+          "source": idProperty,
+          "commit": ["type": "string", "description": "Source commit SHA, for a code transfer."],
+          "action": [
+            "type": "string",
+            "description": "What must happen, including the target PR when known.",
+          ],
+        ], required: ["destination", "action"])),
+    .init(
+      name: "obligations_list",
+      description:
+        "Read persistent commitments, validations and integration evidence. Call when resuming or before finishing coordination.",
+      inputSchema: schema([:])),
+    .init(
+      name: "obligation_update",
+      description:
+        "Record a user validation with the installed build SHA and what the user confirmed, or resolve an obligation with verified completion evidence. For transfers, check the target PR contains the fix and tests, including after cherry-pick or squash. Give the resulting commit or PR and verification in evidence.",
+      inputSchema: schema(
+        [
+          "id": ["type": "string", "description": "Obligation ID."],
+          "validation": [
+            "type": "string", "description": "What the user confirmed.",
+          ],
+          "build_sha": [
+            "type": "string",
+            "description": "Installed build commit SHA, required with validation.",
+          ],
+          "evidence": ["type": "string", "description": "Verified completion evidence."],
+        ], required: ["id"])),
+    .init(
       name: "session_set_status",
       description: """
         Moves a child between the task columns: todo, doing, waiting, done. Moving a stopped \
-        child to doing starts its agent, within the limit of running children.
+        child to doing starts its agent, within the limit of running children. Done is refused \
+        while an obligation concerning the child is open; acknowledge_pending passes only when \
+        the obligations cannot be read.
         """,
       inputSchema: schema(
         [
           "id": idProperty,
           "status": ["type": "string", "enum": ["todo", "doing", "waiting", "done"]],
+          "acknowledge_pending": ["type": "boolean"],
         ], required: ["id", "status"])),
     .init(
       name: "session_close",
       description: """
-        Stops a child's agent. The session stays in its column, and can be started again.
+        Stops a child's agent. The session stays in its column, and can be started again. Pending obligations are reported before stopping; acknowledge_pending allows pausing with obligations still open.
         """,
-      inputSchema: schema(["id": idProperty], required: ["id"])),
+      inputSchema: schema(
+        ["id": idProperty, "acknowledge_pending": ["type": "boolean"]], required: ["id"])),
     .init(
       name: "wake_after",
       description: """
@@ -154,10 +201,12 @@ extension AgentToolServerDefinition {
       a child finishes a turn, waits for the user, or stops: you do not need to poll.
       """,
     tools: CoordinationToolCatalog.tools,
+    // On this server until #777: an agent started then still calls it here.
+    formerTools: ["speak"],
     closedMessage:
       "Polyvibe is not open: child sessions can only be driven while the application is. "
       + "Ask the user to open Polyvibe, then try again.",
     refusal:
-      "This process cannot coordinate sessions: it does not run in the terminal of a "
-      + "Polyvibe session, or runs in a child session.")
+      "This process cannot coordinate sessions: it does not run in the terminal of a Polyvibe "
+      + "session, or runs in a child session.")
 }

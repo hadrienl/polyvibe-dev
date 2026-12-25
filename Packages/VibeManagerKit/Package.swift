@@ -136,11 +136,14 @@ let package = Package(
     .target(name: "VibeDevices", dependencies: ["VibeProcess"]),
     // The conversation view of #38: Markdown, code and diffs drawn from a transcript. Its own
     // module, so that the Markdown parser stays out of everything else, as SwiftTerm does.
+    // CompanionCore for the rule of following the end, which the companion's conversation shares
+    // (#699).
     .target(
       name: "VibeConversationUI",
       dependencies: [
         // VibePresentation for the wording of permissions, shared with the palette (#492).
         "VibeApplication", "VibeDomain", "VibePresentation", "VibeMarkdown",
+        .product(name: "CompanionCore", package: "CompanionKit"),
       ],
       resources: [.process("Localizable.xcstrings")]
     ),
@@ -370,7 +373,7 @@ let package = Package(
       name: "VibeUITests",
       dependencies: [
         "VibeUI", "VibeApplication", "VibeDomain", "VibePresentation", "VibeTerminalUI",
-        "VibeLocalizationTesting",
+        "VibeLocalizationTesting", "VibePersistence",
       ]
     ),
     .testTarget(
@@ -386,6 +389,13 @@ let package = Package(
 // package never fetches a dependency that is Apple's alone. Everything above stays as it is for the
 // Mac. A ticket that ports a module adds it to this list, and its tests once they build there:
 // `swift test` builds every test target declared.
+#if os(macOS)
+  // The rule of following the end of a conversation (#699), which the companion shares. Windows and
+  // Linux, which do not resolve CompanionKit, have a copy (ConversationScrollState.swift).
+  for target in package.targets where target.name == "VibePresentation" {
+    target.dependencies.append(.product(name: "CompanionCore", package: "CompanionKit"))
+  }
+#endif
 #if !os(macOS)
   let portedOutsideMac: Set<String> = [
     "VibeDomain", "VibeApplication", "VibeProcess", "VibePersistence", "VibeGit", "VibeAgents",
@@ -555,7 +565,7 @@ let package = Package(
       "BrowserDownloads.swift", "BrowserLinkGestures.swift",
       "BrowserWebConfiguration.swift", "BrowserWorkspace+WebKit.swift", "JSONValue+WebKit.swift",
       "PageRenderingWatch.swift",
-      "WebKitPage.swift",
+      "WebKitPage.swift", "BrowserPageFind.swift",
     ]
   }
   // Its tests that drive a page do so over WebKit; the interface proof drives them over the
@@ -564,6 +574,7 @@ let package = Package(
     target.exclude += [
       "BrowserAgentEffectsTests.swift", "BrowserAsideTests.swift",
       "BrowserLinkGestureTests.swift", "BrowserMediaCaptureTests.swift",
+      "BrowserPageFindTests.swift", "BrowserPageTextTests.swift",
       "BrowserToolsTests.swift", "GPUProcessRecoveryTests.swift", "ParkingWindowTests.swift",
       "TestPageServer.swift", "TicketPageReadingTests.swift",
     ]

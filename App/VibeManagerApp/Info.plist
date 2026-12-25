@@ -4,6 +4,9 @@
   What the generated Info.plist cannot hold: Sparkle's keys (#92, ADR 0033). Xcode merges this
   file with the keys it generates. The feed and the public key are build settings, so that
   Scripts/update-check.sh can build a pair of versions against a feed and a key of its own.
+
+  And the App Transport Security exception for the subdomains of localhost (ADR 0023): it lets
+  `localhost` itself through, not `app.localhost`, and NSAllowsLocalNetworking does not cover them.
 -->
 <plist version="1.0">
 <dict>
@@ -21,5 +24,18 @@
 	<true/>
 	<key>SUEnableSystemProfiling</key>
 	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>localhost</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 </dict>
 </plist>

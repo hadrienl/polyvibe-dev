@@ -69,6 +69,14 @@ Escape, read off no screen: it does not wait.
 An answer not typed opens its session, as before; not after a wait during which the user went to
 another session, or stayed in another application: they are told, and keep the keyboard.
 
+Claude Code 2.1.351 draws those tabs with no box — `Ask  Color ✔   Pets   Size   Submit`, a tick
+after the header of each question answered, wrapped whole onto more lines by a narrow terminal —
+and both readings are kept. Read as boxes only, a second question was never seen drawn: the first
+was answered, the rest left asked. One question of several choices has no tab and no review
+there: the right arrow points at the `Submit` under its boxes, and Return sends them, once the
+screen shows `Submit` pointed at and the boxes ticked to be the answer's. Its "Chat about this" is
+gone, and "Type something." reads "Type something else".
+
 ### A queue per session
 
 Claude Code reports every pending permission as it is created — two sub-agents asking together
@@ -145,7 +153,26 @@ Claude Code asks whether to trust the folder it starts in, before any hook speak
 a digit does nothing there. Read off the screen, it becomes the folder's trust, answered from the
 conversation: the down arrow, then Return, once the screen shows the same folder; already pointed
 at, Return alone. Return takes whatever is pointed at: it is typed only once the screen, read
-again, shows the arrow moved — otherwise it would exit. Exiting is left to the terminal.
+again, shows the arrow moved — otherwise it would exit. Exiting is left to the terminal. 2.1.355
+titles it `Trust this folder?`, words its warning anew and draws a long folder behind a `│`: both
+titles are read, the warning is not.
+
+A dialog of a start worded as none known, but with an option pointed at and ending on the hint of
+its keys, `enter to confirm · esc to …`, is still one: the card of the guess is shown, to be answered in the terminal, rather than an empty
+conversation.
+
+It asks the same way about the files a `CLAUDE.md` or a rule imports from outside the folder:
+`External imports:`, the files, then `❯ No, disable external imports` and `Yes, allow external
+imports`, no digit, `esc to disable` under them. Until it was read, the guess of a start saw no
+dialog there and showed nothing, the session left empty. Read off the screen, it becomes a request
+that lists the files, answered from the conversation: the down arrow, then Return — typed once the
+screen, read again, shows the arrow moved — allows them; Escape disables them. Both only while the
+screen shows the same files, however the terminal wraps them.
+
+One dialog of a start may follow another: in a folder not trusted yet, the imports are asked about
+once the trust is given. A dialog read off the screen and answered, the hooks still silent, the
+guess of a start is made again after the same ten seconds, and the screen read again. A guess no
+screen confirmed is not made twice: hooks that never speak would be guessed at for ever.
 
 ### What would be allowed is what is shown
 

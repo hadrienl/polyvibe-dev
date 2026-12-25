@@ -299,6 +299,9 @@ private struct StoredSessionV9: Codable {
   let conversationTheme: String?
   /// Absent before v10, and for an ordinary session.
   let coordination: StoredCoordinationV10?
+  /// Written for a session started without the tool that publishes artifacts (#725) alone: absent
+  /// for every other, and in a store written before it existed.
+  let withoutArtifacts: Bool?
   /// Absent before v11, where it is rebuilt from the lifecycle.
   let statusHistory: [StoredStatusChangeV11]?
 
@@ -318,6 +321,7 @@ private struct StoredSessionV9: Codable {
     rank = session.rank
     conversationTheme = session.conversationTheme
     coordination = session.coordination.map(StoredCoordinationV10.init)
+    withoutArtifacts = session.withoutArtifacts ? true : nil
     statusHistory = session.statusHistory.entries.map(StoredStatusChangeV11.init)
   }
 
@@ -348,6 +352,7 @@ private struct StoredSessionV9: Codable {
       // An empty one, which no build writes, follows the settings rather than failing the store.
       conversationTheme: conversationTheme.flatMap { $0.isEmpty ? nil : $0 },
       coordination: coordination?.domainValue(for: id),
+      withoutArtifacts: withoutArtifacts ?? false,
       statusHistory: storedStatusHistory,
       infersStartedAt: !recordsStart
     )

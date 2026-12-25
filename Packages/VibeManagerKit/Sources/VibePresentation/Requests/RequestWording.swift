@@ -99,6 +99,22 @@ public enum RequestWording {
       comment: "Trusts the folder an agent's CLI starts in, as it asks before anything else.")
   }
 
+  static var allowImports: String {
+    String(
+      localized: "Allow Imports", bundle: .module,
+      comment:
+        "Lets an agent's CLI read the files its instructions import from outside the folder, as it asks before anything else."
+    )
+  }
+
+  static var disableImports: String {
+    String(
+      localized: "Disable Imports", bundle: .module,
+      comment:
+        "Refuses the files an agent's instructions import from outside the folder: the agent starts without them."
+    )
+  }
+
   static var stopsTheTurn: String {
     String(
       localized: "Also interrupts the agent's turn: it waits for your next message.",

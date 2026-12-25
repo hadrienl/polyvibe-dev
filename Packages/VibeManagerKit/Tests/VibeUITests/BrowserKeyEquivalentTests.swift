@@ -3,7 +3,7 @@ import Testing
 
 @testable import VibeUI
 
-@Suite("⌘W and ⌘T in the web view")
+@Suite("⌘W, ⌘T, ⌘F and ⌘G in the web view")
 @MainActor
 struct BrowserKeyEquivalentTests {
   private func commandW(_ modifiers: NSEvent.ModifierFlags = .command) -> NSEvent {
@@ -40,7 +40,7 @@ struct BrowserKeyEquivalentTests {
     let (window, container, page, other) = setUp()
     var closed = 0
     container.closeTab = { closed += 1 }
-    container.isAddressBarFocused = { false }
+    container.isBarFocused = { false }
 
     window.makeFirstResponder(page)
     #expect(container.performKeyEquivalent(with: commandW()))
@@ -53,7 +53,7 @@ struct BrowserKeyEquivalentTests {
     #expect(closed == 1)
 
     // The address bar is the web view's too.
-    container.isAddressBarFocused = { true }
+    container.isBarFocused = { true }
     #expect(container.performKeyEquivalent(with: commandW()))
     #expect(closed == 2)
   }
@@ -63,7 +63,7 @@ struct BrowserKeyEquivalentTests {
     let (window, container, page, other) = setUp()
     var opened = 0
     container.newTab = { opened += 1 }
-    container.isAddressBarFocused = { false }
+    container.isBarFocused = { false }
 
     window.makeFirstResponder(page)
     #expect(container.performKeyEquivalent(with: key("t", keyCode: 17)))
@@ -74,9 +74,33 @@ struct BrowserKeyEquivalentTests {
     #expect(!container.performKeyEquivalent(with: key("t", keyCode: 17)))
     #expect(opened == 1)
 
-    container.isAddressBarFocused = { true }
+    container.isBarFocused = { true }
     #expect(container.performKeyEquivalent(with: key("t", keyCode: 17)))
     #expect(opened == 2)
+  }
+
+  @Test("⌘F, ⌘G and ⇧⌘G search the page when the web view holds the keyboard, and nothing else")
+  func searchesPage() {
+    let (window, container, page, other) = setUp()
+    var asked: [String] = []
+    container.find = { asked.append("find") }
+    container.findAgain = { asked.append($0 ? "previous" : "next") }
+    container.isBarFocused = { false }
+
+    window.makeFirstResponder(page)
+    #expect(container.performKeyEquivalent(with: key("f", keyCode: 3)))
+    #expect(container.performKeyEquivalent(with: key("g", keyCode: 5)))
+    #expect(container.performKeyEquivalent(with: key("g", keyCode: 5, [.command, .shift])))
+    #expect(asked == ["find", "next", "previous"])
+
+    // Notes and other text keep their own ⌘F.
+    window.makeFirstResponder(other)
+    #expect(!container.performKeyEquivalent(with: key("f", keyCode: 3)))
+    #expect(asked.count == 3)
+
+    container.isBarFocused = { true }
+    #expect(container.performKeyEquivalent(with: key("f", keyCode: 3)))
+    #expect(asked.count == 4)
   }
 }
 

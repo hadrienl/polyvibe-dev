@@ -173,6 +173,7 @@ struct ConversationReaderTests {
 
     reader.perform(.open(URL(string: "https://example.com")!))
     reader.perform(.open(URL(string: "file:///etc/passwd")!))
+    reader.perform(.open(URL(string: SessionLink.address(of: SessionID()))!))
     reader.perform(.reveal("Sources/App.swift:42"))
     reader.perform(.reveal("x\" C:/evil.exe"))
 

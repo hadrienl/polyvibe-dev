@@ -5,7 +5,7 @@ import VibeAgentTools
 // itself is in VibeAgentTools, without the web view.
 extension AgentToolServerDefinition {
   /// Every server the bridge can stand for.
-  public static let all: [AgentToolServerDefinition] = [.browser, .coordination]
+  public static let all: [AgentToolServerDefinition] = [.browser, .coordination, .voice]
 
   /// The server a bridge names; a bridge that names none is the web view's, as every bridge was
   /// before #352 — an agent left running in the terminal host since then still says nothing.

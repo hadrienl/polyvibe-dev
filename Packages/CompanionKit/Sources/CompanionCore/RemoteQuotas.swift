@@ -13,6 +13,7 @@ public enum RemoteQuotaWatch: String, Codable, Hashable, Sendable {
 /// Why an account shows no quota, as the Mac says it.
 public enum RemoteQuotaUnavailability: String, Codable, Hashable, Sendable {
   case notReportedByAgent, notInstalled, signedOut, unrecognized, failed, trackingOff
+  case temporarilyUnavailable
 
   /// A reason a later Mac adds reads as a failure, rather than losing the whole message.
   public init(from decoder: any Decoder) throws {
