@@ -928,7 +928,11 @@ A second merge, 34 pull requests of `main` against models that had since moved t
 - **Following the end of a conversation (#699):** the rule went to CompanionCore, which Windows and
   Linux do not resolve. They have a copy; `ConversationScrollRuleTests` holds both to the same rule.
 - **Paths written in a message (#786):** `WrittenPaths` follows the Markdown to `VibeMarkdown`. The
-  folders it knows are the Mac's: on Windows a path from the root is left as text.
+  folders it knows are the Mac's: on Windows a path from the root is left as text, and on Linux one
+  under `/home` too, until the feature is ported.
+- **Not offered yet:** the voice an agent speaks with (#778), whose server Windows and Linux neither
+  give nor answer, and the switch that lets every child publish artifacts (#727), read at each launch
+  but shown by no page of their settings.
 - **A session's address (#833):** shown by the application from a terminal, the notes and the
   activity; in the conversation of Windows and Linux it does nothing yet, and is never handed to
   the system.

@@ -1,3 +1,5 @@
+import Foundation
+
 /// The file a link of the conversation names, as the file manager is handed it (#495): resolved
 /// as the Mac's `ConversationLinks.localFile` resolves it — the line and column an agent writes
 /// after a path (`Sources/App.swift:42:7`) left out, `~` the user's folder, a relative path taken in

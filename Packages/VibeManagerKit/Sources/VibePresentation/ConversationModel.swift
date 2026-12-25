@@ -107,7 +107,7 @@ public struct ConversationRequest: Equatable, Sendable {
 
   /// A single question of one choice that takes a free answer: the composer writes it, as its
   /// "Other".
-  var takesComposerText: Bool {
+  package var takesComposerText: Bool {
     // A question asked without stopping the agent has its own field: the composer keeps the
     // message being written.
     guard !request.isAsynchronous, let questions, questions.count == 1 else { return false }
