@@ -29,6 +29,26 @@ struct WorkspaceRefreshTests {
     #expect(model.state == .loaded([existing]))
   }
 
+  @Test("A session chosen while the store is read stays chosen")
+  func selectionMadeDuringARefreshStays() async {
+    let first = WorkSession(name: "First")
+    let second = WorkSession(name: "Second")
+    let repository = GatedRepository(sessions: [first, second])
+    let model = AppModel(repository: repository)
+    await repository.open()
+    await model.reload()
+    model.select(first.id)
+
+    await repository.close()
+    let refresh = Task { await model.reload() }
+    await repository.waitForReader()
+    model.select(second.id)
+    await repository.open()
+    await refresh.value
+
+    #expect(model.selectedSessionID == second.id)
+  }
+
   @Test("A created session is listed before its terminal is started")
   func createdSessionIsListedImmediately() async {
     let existing = WorkSession(name: "Already there")
@@ -128,6 +148,11 @@ private actor GatedRepository: SessionRepository {
 
   func close() {
     isOpen = false
+  }
+
+  /// Returns once a reader is held at the door.
+  func waitForReader() async {
+    while waiters.isEmpty { await Task.yield() }
   }
 
   func sessions() async -> [WorkSession] {
