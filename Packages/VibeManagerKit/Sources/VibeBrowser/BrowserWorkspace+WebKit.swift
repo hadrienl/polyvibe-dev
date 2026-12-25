@@ -59,6 +59,7 @@ extension BrowserWorkspace {
   public func hide(_ webView: WKWebView) {
     webView.removeFromSuperview()
     configuration.park(webView)
+    pageDidLeaveScreen { $0.webView === webView }
   }
 
   /// Gives a new web view to the pages that no longer draw, WebKit having lost its GPU process:

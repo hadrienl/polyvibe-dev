@@ -23,7 +23,7 @@ site/
   and the root `index.html` sends a visitor to their browser's language or to the one they chose
   in the menu last time.
 - **Releases, rendered at build time.** The download buttons point at the `.dmg` of the latest
-  release, pre-releases included, and the changelog shows every published release with its notes.
+  release that has one, pre-releases included, and the changelog shows every published release with its notes.
   A release triggers the workflow, so the page follows without a commit. The notes are written in
   French, and the other languages say so.
 - **It refuses a language that lacks a text,** instead of silently showing French.

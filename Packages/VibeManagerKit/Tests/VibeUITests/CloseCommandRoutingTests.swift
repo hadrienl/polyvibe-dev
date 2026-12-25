@@ -256,6 +256,42 @@ struct CloseCommandRoutingTests {
     #expect(workspace.tabs.count == 4, "\(workspace.state)")
   }
 
+  @Test("⌘F in the page opens its search, which hands the keyboard back to the page")
+  func commandFSearchesThePage() async throws {
+    let workspace = try await workspace()
+    defer { workspace.close() }
+    let model = workspace.model
+    let page = try #require(workspace.page)
+    let find = try #require(model.activeWebTab).find
+    #expect(workspace.window.makeFirstResponder(page), "\(workspace.state)")
+    try await waitUntil("the page holding the keyboard", in: workspace) { model.isWebPageFocused }
+
+    let commandF = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+      context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false,
+      keyCode: 3)!
+    #expect(workspace.window.performKeyEquivalent(with: commandF), "\(workspace.state)")
+    try await waitUntil("the search holding the keyboard", in: workspace) {
+      find.isShown && model.isFindFieldFocused && !model.isWebPageFocused
+    }
+    // The search is the web view's: ⌘W there still closes the tab.
+    #expect(model.innerCloseTarget == .webTab, "\(workspace.state)")
+
+    model.closeFindInPage()
+    try await waitUntil("the page holding the keyboard again", in: workspace) {
+      !find.isShown && !model.isFindFieldFocused && workspace.window.firstResponder === page
+    }
+
+    // Another tab brought forward while the search has the keyboard: its page takes it.
+    model.findInPage()
+    try await waitUntil("the search open again", in: workspace) { model.isFindFieldFocused }
+    #expect(workspace.window.performKeyEquivalent(with: commandW()), "\(workspace.state)")
+    try await waitUntil("the next page holding the keyboard", in: workspace) {
+      workspace.tabs.count == 2 && workspace.page.map { $0 !== page } == true
+        && workspace.window.firstResponder === workspace.page
+    }
+  }
+
   @Test("⌘T in the page opens an empty tab whose address bar, not its page, takes the keyboard")
   func commandTInPageOpensEmptyTab() async throws {
     let workspace = try await workspace()

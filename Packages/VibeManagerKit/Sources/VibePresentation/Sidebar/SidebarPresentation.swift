@@ -143,7 +143,7 @@ public final class SidebarPresentation {
     return SidebarGroupRow(
       key: group.foldKey,
       title: group.id == nil ? SidebarWording.noFolder : group.title,
-      count: group.sessions.count,
+      count: model.count(of: group),
       isExpanded: isExpanded,
       canFold: model.canFold,
       isMissing: group.isMissing,
@@ -153,7 +153,7 @@ public final class SidebarPresentation {
         ? nil
         : group.sessions.lazy.compactMap { self.model.displayedAppearance(of: $0).iconID }.first,
       accessibilityLabel: SessionGroupStatus.accessibilityLabel(
-        for: group, summary: summary, isExpanded: isExpanded,
+        for: group, count: model.count(of: group), summary: summary, isExpanded: isExpanded,
         containsSelection: containsSelection))
   }
 

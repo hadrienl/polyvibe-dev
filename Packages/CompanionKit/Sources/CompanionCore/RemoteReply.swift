@@ -22,10 +22,10 @@ public struct RemoteReply: Codable, Hashable, Sendable {
 /// An unsent phone draft belongs to its conversation, including across a reconnection.
 public struct RemoteConversationDraft: Equatable, Sendable {
   public var text: String
-  public var files: [RemoteFile]
+  public var files: [RemoteOutgoingFile]
   public var reply: RemoteReply?
 
-  public init(text: String = "", files: [RemoteFile] = [], reply: RemoteReply? = nil) {
+  public init(text: String = "", files: [RemoteOutgoingFile] = [], reply: RemoteReply? = nil) {
     self.text = text
     self.files = files
     self.reply = reply

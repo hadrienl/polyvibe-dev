@@ -1448,7 +1448,7 @@ private struct WebViewSettings: View {
       isPresented: $isConfirmingClear
     ) {
       Button(role: .destructive) {
-        Task { await browser.configuration.clearBrowsingData() }
+        Task { await browser.clearBrowsingData() }
       } label: {
         Text("Clear", bundle: .module)
       }

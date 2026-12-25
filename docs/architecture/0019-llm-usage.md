@@ -270,7 +270,9 @@ Decided on 2026-11-22, with a mock-up validated by the user.
   1.5.14: none calls a model or spends a turn. Each is asked through the agent's own launch plan,
   so an extra account of #478 is asked with its folder. The formats are not contracts: an answer
   that does not read says so, never a zero; a failure keeps the last figures with their age. What
-  is read is never written to disk.
+  is read is never written to disk. A Claude subscription whose usage the API refuses to the CLI —
+  429, asked too often — comes back without limits, as an API key does: `claude auth status` tells
+  them apart, the last figures stay, and the account is asked again after ten minutes (#798).
 - **The Quotas button**, always in the toolbar: a dial, no badge. Its needle points at the window
   nearest its limit, every account together; its colour is green under 80 % used, orange up to the
   limit, red at it, grey without a figure. These colours belong to the dial alone: elsewhere,

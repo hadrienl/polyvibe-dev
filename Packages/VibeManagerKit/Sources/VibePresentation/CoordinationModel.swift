@@ -33,6 +33,12 @@ public final class CoordinationModel {
     didSet { preferences.compactsCoordinators = compactsCoordinators }
   }
 
+  /// Whether every child is given the tool that publishes artifacts (#725): Settings ›
+  /// Coordination. Off, a child gets it when its coordinator asks for it.
+  public var childrenPublishArtifacts: Bool {
+    didSet { preferences.childrenPublishArtifacts = childrenPublishArtifacts }
+  }
+
   /// The coordinators that called the user, with what they said, until the user opens them.
   public package(set) var calls: [SessionID: String] = [:]
   /// The agents that can coordinate: those handed tools and instructions at launch. Read once the
@@ -104,12 +110,31 @@ public final class CoordinationModel {
     self.now = now
     maximumRunningChildren = preferences.maximumRunningChildren
     compactsCoordinators = preferences.compactsCoordinators
+    childrenPublishArtifacts = preferences.childrenPublishArtifacts
   }
 
   /// Reads the wake-ups kept from the previous run: one past due is told at once.
   package func load() async {
     guard let store else { return }
     wakes = await store.wakes()
+  }
+
+  func obligations(for coordinator: SessionID) async throws -> [CoordinationObligation] {
+    try await store?.obligations(for: coordinator) ?? []
+  }
+
+  func record(_ obligation: CoordinationObligation, for coordinator: SessionID) async throws {
+    guard let store else { throw CoordinationRefusal.failed("Obligation storage is unavailable.") }
+    try await store.record(obligation, for: coordinator)
+  }
+
+  func updateObligation(
+    _ id: UUID, for coordinator: SessionID, validation: CoordinationBuildValidation?,
+    evidence: String?
+  ) async throws {
+    guard let store else { throw CoordinationRefusal.failed("Obligation storage is unavailable.") }
+    try await store.updateObligation(
+      id, for: coordinator, validation: validation, evidence: evidence)
   }
 
   package func setWake(_ wake: CoordinationWake?, for coordinator: SessionID) {
@@ -152,13 +177,15 @@ package struct CoordinationServing: Equatable {
 public final class InMemoryCoordinationPreferences: CoordinationPreferences {
   public var maximumRunningChildren: Int
   public var compactsCoordinators: Bool
+  public var childrenPublishArtifacts: Bool
 
   public init(
     maximumRunningChildren: Int = CoordinationLimits.defaultRunningChildren,
-    compactsCoordinators: Bool = true
+    compactsCoordinators: Bool = true, childrenPublishArtifacts: Bool = false
   ) {
     self.maximumRunningChildren = maximumRunningChildren
     self.compactsCoordinators = compactsCoordinators
+    self.childrenPublishArtifacts = childrenPublishArtifacts
   }
 }
 

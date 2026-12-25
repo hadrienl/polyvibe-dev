@@ -65,6 +65,7 @@ final class CompanionComposition {
       appModel: appModel, macName: Host.current().localizedName ?? "Mac",
       attachmentsFolder: dataFolder.appendingPathComponent(
         "Companion/Attachments", isDirectory: true),
+      incomingFolder: dataFolder.appendingPathComponent("Companion/Incoming", isDirectory: true),
       send: { peer, message in Task { await link.sendRemote(message, to: peer) } })
     composition.remote = remote
     composition.model = model
@@ -117,6 +118,7 @@ final class CompanionComposition {
   /// The user turned it off: the agent writes the Mac offline and quits, the phones are let go.
   private func halt() {
     connected = [:]
+    remote?.linkLost()
     Task { await link.stop() }
   }
 
@@ -137,10 +139,12 @@ final class CompanionComposition {
         })
     case .phoneConnected(let peer, let endpointID):
       connected[peer] = endpointID
+      remote?.identify(peer, endpointID: endpointID)
     case .phoneLeft(let peer):
       connected[peer] = nil
     case .agentGone:
       model.update(state: .failed)
+      remote?.linkLost()
     case .answer(let answer):
       Task { await remote?.answer(answer) }
     }

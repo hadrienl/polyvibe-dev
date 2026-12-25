@@ -74,7 +74,7 @@ public struct QuickOpenForm: Equatable {
     if results.isEmpty, let answer = palette.answer, !answer.query.isEmpty {
       notice =
         answer.unmatchedResource.flatMap(QuickOpenPresentation.unused)
-        ?? QuickOpenPresentation.noMatch(answer.query.text)
+        ?? QuickOpenPresentation.noSessionMatch(answer.query.text)
     } else {
       notice = nil
     }
@@ -133,7 +133,7 @@ extension AppModel {
   }
 
   public func openQuickOpen(_ id: SessionID) {
-    quickOpen.select(id)
+    quickOpen.select(.session(id))
     openQuickOpenSelection()
   }
 

@@ -67,17 +67,22 @@ public enum AccountFallbackRules {
   /// Whether the conversation ends on the provider's refusal at a limit: the error notice of #599
   /// is the last thing written, whatever the agent did of the turn before it.
   public static func endsOnLimitError(_ entries: [ConversationEntry]) -> Bool {
+    limitError(endingOn: entries) != nil
+  }
+
+  /// That refusal, when the conversation ends on one.
+  public static func limitError(endingOn entries: [ConversationEntry]) -> ConversationEntry? {
     for entry in entries.reversed() {
       switch entry.content {
       case .notice(.error(let text)):
         let lowered = text.lowercased()
-        return limitWords.contains { lowered.contains($0) }
+        return limitWords.contains { lowered.contains($0) } ? entry : nil
       // Written by the CLI beside the conversation: what the error was said after.
       case .notice(.information): continue
-      default: return false
+      default: return nil
       }
     }
-    return false
+    return nil
   }
 
   /// The accounts to go on with, in the order to try them: the chain is an order of priority, so

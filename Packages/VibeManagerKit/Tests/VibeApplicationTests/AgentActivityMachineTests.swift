@@ -65,6 +65,27 @@ struct AgentActivityStructuredTests {
     #expect(resumed.unreadSince == at(1))
   }
 
+  @Test("A turn a notice starts at rest is told apart until the agent says anything (#779)")
+  func unpromptedTurn() {
+    var state = reduce(structured(), .signal(.promptSubmitted(byUser: false)))
+    #expect(state.isTurnUnprompted)
+    #expect(!state.isAtWorkPastNotices && !state.isPromptAtWorkPastNotices)
+    // Another notice behind it changes nothing, nor do its sub-agents stopping.
+    state = reduce(state, .signal(.promptSubmitted(byUser: false)))
+    state = reduce(state, .signal(.subagentEnded("a1")))
+    state = reduce(state, .signal(.toolFinished("Bash", agentID: "a2")))
+    #expect(state.isTurnUnprompted)
+    // Told apart, it is published.
+    #expect(!state.showsTheSame(as: reduce(state, .signal(.toolFinished("Bash")))))
+    // The agent at work: a turn as any other.
+    let working = reduce(state, .signal(.toolFinished("Bash")))
+    #expect(!working.isTurnUnprompted && working.isAtWorkPastNotices)
+    // A notice handed to a turn under way, or a prompt, starts none.
+    #expect(!reduce(working, .signal(.promptSubmitted(byUser: false))).isTurnUnprompted)
+    #expect(!reduce(state, .signal(.promptSubmitted(byUser: true))).isTurnUnprompted)
+    #expect(!reduce(state, .processEnded).isTurnUnprompted)
+  }
+
   @Test("A question holds even while the session is in front of the user")
   func questionHoldsWhileVisible() {
     for kind in [AgentQuestionKind.approval, .question] {

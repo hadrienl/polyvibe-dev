@@ -161,6 +161,10 @@ enum MarkdownProse {
       }
       if let link = run.link {
         attributes[.link] = link
+        // A session's link reads as a button: it goes somewhere in the application.
+        if SessionLink.session(at: link) != nil {
+          attributes[.backgroundColor] = theme.codeBackground.nsColor
+        }
       }
       return NSAttributedString(string: run.text, attributes: attributes)
     }
@@ -281,6 +285,9 @@ extension MarkdownProse {
             .font: font, .paragraphStyle: style,
             .foregroundColor: CodeBlockView.color(for: segment.kind, theme: theme).nsColor,
           ]))
+    }
+    for (range, link) in WrittenPaths.lines(of: code) {
+      result.addAttribute(.link, value: link, range: range)
     }
     return result
   }

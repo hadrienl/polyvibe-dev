@@ -24,6 +24,19 @@ struct ConversationFileLinkTests {
     #expect(ConversationFileLink.path("/../../etc", in: nil, drivePaths: false) == "/etc")
   }
 
+  @Test("What an agent writes without a link: the user's folder, a range of lines")
+  func written() {
+    #expect(
+      ConversationFileLink.path("~/a/b.log", in: "/work", drivePaths: false, home: "/home/me")
+        == "/home/me/a/b.log")
+    #expect(
+      ConversationFileLink.path("~/a/b.log", in: nil, drivePaths: true, home: #"C:\Users\me"#)
+        == #"C:\Users\me\a\b.log"#)
+    #expect(
+      ConversationFileLink.path("Sources/App.swift:12-20", in: "/work", drivePaths: false)
+        == "/work/Sources/App.swift")
+  }
+
   @Test("Windows' paths: a drive, either separator, a file URL's leading slash")
   func drives() {
     #expect(

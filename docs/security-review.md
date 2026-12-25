@@ -191,6 +191,7 @@ is agy's own: it writes to agy's `settings.json`, as in the terminal; Polyvibe w
 | A19 | The CI workflow used actions by movable tag (`actions/checkout@v4`, `actions/upload-artifact@v4`) (#245) | A tag moved by whoever controls the action runs other code in the job. The runner is hosted by GitHub and ephemeral, and the release runs in its own protected environment, so the job holds no signing secret | **Fixed**: every `uses:` of every workflow is pinned to a commit, its tag in a comment; Dependabot (`.github/dependabot.yml`) proposes the updates. |
 | A20 | The iPhone companion reads the Mac's files beside a `file:` page a tab shows (#467), the Mac's own pages (`localhost`, its network) through the Mac, and creates folders on the Mac (#473) | Any device of the user's iCloud account is admitted (no pairing is confirmed on the Mac yet, #455): it could read `~/Library` beside a page opened there — browsers' profiles and cookies, iCloud Drive — or a key through a hard link in the page's folder, create a folder in `~/Library/LaunchAgents` or `~/.config`, or ask for a reply too large for the link to the companion's agent, which then quit and cut every phone | **Fixed** (v1.1.1): a file is read only in the folder of a page a tab shows, never at the top of the disk, in a temporary folder, in the home folder or right under it, nor anywhere in `~/Library`; never a hidden file or folder, a link out of the folder, nor a file with another hard link — checked on the opened file (`F_GETPATH`, `fstat`). A file or a page is sent up to 12 MB, read no further, `413` beyond, and a message of the phone carries 12 MB of files at most: in base64, with JSON escaping each `/`, that is what a frame holds at worst, wrapped for the link too; a frame longer than the link takes is dropped rather than written. A folder is created by its name alone, never in a hidden folder or in `~/Library`, links resolved; creating and listing run off the main actor. `CompanionWebMirrorTests` and `CompanionRemoteFolderTests` prove each case. |
 | A21 | An aside (#677) runs the session's agent outside its terminal, where no one answers what it asks | An agent misled by what it reads changing the project, or acting with the user's permanent permissions | **Held by the CLI, ADR 0051**: Claude Code has no shell, loads no user setting, hook or tool server, writes in the aside's folder alone and is refused the rest; Codex writes there alone, without the network. `vibe-sessions` is never given. In the web view it is asked the agent's questions under its own name, and loses its access the moment it ends or is erased. **Accepted**: a grant the user gave a site holds for the aside too, and Codex can read, not write, outside the project. `AsideCommandTests`, `BrowserAsideTests` and `AsidePromptTests` prove the command lines, the attribution and the revocation. |
+| A22 | The iPhone companion writes files of its choosing to the Mac's disk ahead of the message that names them (#698) | A phone naming a path out of the companion's folder, filling the disk with large or countless small files, opening connection after connection to multiply its allowance, or leaving files nobody claims; a message naming another phone's file | **Held** (ADR 0040, amendment #698): a transfer is written in a folder the Mac names, under `Companion/Incoming`; the phone's identifier is only a key, its file name is reduced to one name of that folder — no `/`, `.`, `..`, hidden file, control or invisible formatting character, nor more than 255 bytes. Whole and partial files counted together, each transfer as at least a 4 KB block: 500 MB and 32 transfers per phone, counted by its iroh endpoint across its connections; 1 GB for every phone together; and never less than 2 GB left free on the disk. A chunk out of order or of the wrong size ends its transfer, and a phone more than twice its window ahead of its acknowledgements has its chunks refused. Files are deleted when the phone cancels, leaves or says hello again, when the companion's agent goes, after 10 minutes without a word of their connection (swept every minute), when their message is not sent, and at launch. A message only claims its own connection's transfers, whole, and is refused otherwise. `RemoteTransferTests` and `CompanionTransferTests` prove each case. |
 
 ## Residual risks
 
@@ -236,6 +237,22 @@ is agy's own: it writes to agy's `settings.json`, as in the terminal; Polyvibe w
 - **The web view's trace and tabs.** `Browser/*.json` are `0600` in a `0700` folder; a process of
   the same user can read or rewrite them. A typed value is kept cut short, and never for a password,
   card or one-time-code field.
+
+## Dictation in the iPhone companion (#701)
+
+The companion's composer has a microphone. The microphone is opened only between the user's tap and
+the second tap, the conversation being left, the application going to the background, or the
+microphone being taken away — a call, a headset disconnected, the audio reconfigured — and iOS asks
+for it the first time (`NSMicrophoneUsageDescription`). It records from the phone's microphone or a
+Bluetooth headset's. The audio session's previous category is restored once it closes.
+`NSSpeechRecognitionUsageDescription` is declared too, in case iOS asks for speech recognition
+before `DictationTranscriber` runs; the application itself only asks for the microphone. What it hears
+goes to iOS's own speech recognition, `SpeechAnalyzer` with `DictationTranscriber`, which runs on the
+phone: the application records nothing to disk and sends no audio, to the Mac or anywhere else. The
+language's model is installed by iOS (`AssetInventory`), not by the application, and cancelling the
+dictation cancels its download; the locales the application reserved for earlier dictations are
+released. Only the text recognized reaches the draft, where the user reads it and sends it, or not,
+with the send button: a dictation never sends anything by itself.
 
 ## Conversation handover snapshots (#539)
 

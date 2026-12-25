@@ -3,72 +3,9 @@ import Observation
 import VibeApplication
 import VibeDomain
 
-/// Whether the view follows the end of the conversation, and how much arrived while it did not.
-///
-/// Pure, so that the rule is tested without a scroll view: following stops as soon as the reader
-/// scrolls up, resumes when they come back down, and what arrived meanwhile is counted.
-///
-/// Read from the scroll geometry rather than from a marker at the end appearing and disappearing:
-/// a block arriving pushed such a marker out before the view followed it, which stopped the
-/// following while the reader sat at the end, and counted as unseen what they had in front of them.
-public struct ConversationScrollState: Hashable, Sendable {
-  public private(set) var isFollowing = true
-  public private(set) var unseenCount = 0
-
-  /// How far from the end still counts as being there.
-  static let bottomTolerance = 24.0
-
-  public init() {}
-
-  /// The view scrolled, or its content changed size.
-  ///
-  /// - Parameters:
-  ///   - distanceToBottom: how much content lies below the visible part.
-  ///   - contentMovedDown: how far the content's top moved down since the last reading — positive
-  ///     only when the reader scrolled up, since what grows at the end leaves the top in place.
-  public mutating func scrolled(distanceToBottom: Double, contentMovedDown: Double) {
-    if distanceToBottom <= Self.bottomTolerance {
-      isFollowing = true
-      unseenCount = 0
-    } else if contentMovedDown > 0.5 {
-      isFollowing = false
-    }
-  }
-
-  /// Blocks were added at the end. Returns whether the view should scroll to them.
-  public mutating func blocksAppended(_ count: Int) -> Bool {
-    guard count > 0 else { return false }
-    if isFollowing { return true }
-    unseenCount += count
-    return false
-  }
-
-  /// The reader asked to go to the end.
-  public mutating func jumpedToBottom() {
-    isFollowing = true
-    unseenCount = 0
-  }
-
-  /// The reader asked to see something above: the end is no longer followed.
-  public mutating func jumpedAway() {
-    isFollowing = false
-  }
-
-  /// What the button back to the end shows (#619).
-  public enum JumpToBottom: Hashable, Sendable {
-    /// The end is followed: nothing to go back to.
-    case hidden
-    /// The reader went up and nothing arrived since: an arrow alone, small over the text read.
-    case arrow
-    /// Messages arrived while the reader was above: the same button, with their count.
-    case newMessages(Int)
-  }
-
-  public var jumpToBottom: JumpToBottom {
-    if isFollowing { return .hidden }
-    return unseenCount > 0 ? .newMessages(unseenCount) : .arrow
-  }
-}
+#if canImport(CompanionCore)
+  import CompanionCore
+#endif
 
 /// A sub-agent in the bar over the composer (#180).
 public struct SubagentTrayItem: Hashable, Sendable, Identifiable {
@@ -170,8 +107,10 @@ public struct ConversationRequest: Equatable, Sendable {
 
   /// A single question of one choice that takes a free answer: the composer writes it, as its
   /// "Other".
-  var takesComposerText: Bool {
-    guard let questions, questions.count == 1 else { return false }
+  package var takesComposerText: Bool {
+    // A question asked without stopping the agent has its own field: the composer keeps the
+    // message being written.
+    guard !request.isAsynchronous, let questions, questions.count == 1 else { return false }
     return questions[0].allowsFreeText && !questions[0].allowsMultipleChoices
       && answers.contains(.writeText)
   }
@@ -403,7 +342,7 @@ public final class ConversationModel {
       if activity == .working, oldValue == .idle || oldValue == nil { turn += 1 }
       if activity == .working {
         initialCommand = nil
-        if terminalPanel != nil {
+        if terminalPanel != nil, terminalPanel?.questionID == nil {
           terminalPanel = nil
           requestComposerFocus()
         }
@@ -2255,10 +2194,13 @@ public final class ConversationModel {
     /// `/mcp`, without what follows it; `nil` for a dialog found on screen as a prompt was about to
     /// be typed into it (#319).
     public let command: String?
+    /// Codex's questions the block was opened over, asked without stopping its turn.
+    public var questionID: AgentRequestID?
 
-    package init(echoID: UUID?, command: String?) {
+    package init(echoID: UUID?, command: String?, questionID: AgentRequestID? = nil) {
       self.echoID = echoID
       self.command = command
+      self.questionID = questionID
     }
   }
 
@@ -2338,12 +2280,12 @@ public final class ConversationModel {
     else { return }
     let screen = await readScreen?()
     guard request?.request.id == id, terminalPanel == nil, isProcessRunning else { return }
-    openTerminalPanel(TerminalPanel(echoID: nil, command: nil))
+    openTerminalPanel(TerminalPanel(echoID: nil, command: nil, questionID: id))
     if let screen, AgentPanelRecognition.showsPanel(screen: screen) {
       terminalScreenChanged(screen)
     } else {
       // Codex keeps asynchronous questions behind Shift+Left while its turn continues.
-      await write([0x1B, 0x5B, 0x31, 0x3B, 0x32, 0x44])
+      await write(TerminalKeys.shiftLeft)
     }
   }
 
@@ -2411,7 +2353,13 @@ public final class ConversationModel {
     guard let panel = terminalPanel else { return }
     terminalPanel = nil
     if let echo = panel.echoID { dismissEcho(echo) }
-    await write?(promptFormat.interruptKey)
+    // Escape would interrupt Codex's turn: its questions are left for the prompt, still pending —
+    // whichever way the block was opened over them.
+    var leavesQuestions = panel.questionID != nil
+    if !leavesQuestions, let screen = await readScreen?() {
+      leavesQuestions = AgentPanelRecognition.showsCodexQuestions(screen: screen)
+    }
+    await write?(leavesQuestions ? TerminalKeys.shiftRight : promptFormat.interruptKey)
     requestComposerFocus()
   }
 

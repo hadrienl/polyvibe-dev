@@ -147,8 +147,8 @@ public enum BrowserToolCatalog {
     Tool(
       name: "page_click", actionClass: .act,
       description: """
-        Clicks an element. Free on \(thisComputer) (localhost, local files); anywhere else Vibe \
-        Manager asks the user first, since the click is made as them.
+        Clicks an element. Free on \(thisComputer) (localhost, local files); anywhere else \
+        Polyvibe asks the user first, since the click is made as them.
         """,
       inputSchema: schema(targetProperties)),
     Tool(

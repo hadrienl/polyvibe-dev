@@ -78,14 +78,39 @@ struct CoordinatorLaunchTests {
       workingDirectoryPath: "/tmp", promptDelivery: .argument)
   }
 
-  private func provide(_ session: WorkSession, provider: AgentProviderID) async -> AgentLaunchPlan {
+  private let voiceServer = AgentToolServer(
+    name: "vibe-voice", executablePath: "/Applications/Polyvibe.app/Contents/MacOS/Vibe",
+    arguments: ["--browser-bridge", "/tmp/s.sock", "--server", "vibe-voice"])
+
+  private func provide(
+    _ session: WorkSession, provider: AgentProviderID, voice: Bool = false
+  ) async -> AgentLaunchPlan {
     let registry = AgentProviderRegistry(providers: [
       ClaudeCodeAgentProvider.make(environment: [:]), CodexAgentProvider.make(environment: [:]),
     ])
     let tools = ProvideAgentTools(
-      agents: registry, setup: { nil }, coordination: { [coordinationServer] in coordinationServer }
-    )
+      agents: registry, setup: { nil }, coordination: { [coordinationServer] in coordinationServer },
+      voice: { [voiceServer] in voice ? voiceServer : nil })
     return await tools(plan(provider), for: session)
+  }
+
+  @Test("A child gets the voice, and no coordination tool (#777)")
+  func childVoice() async {
+    let result = await provide(
+      WorkSession(name: "#351", coordination: .child(of: SessionID())),
+      provider: ClaudeCodeAgentProvider.id, voice: true)
+    #expect(result.arguments.contains("mcp__vibe-voice"))
+    #expect(!result.arguments.contains("mcp__vibe-sessions"))
+    #expect(result.arguments.filter { $0 == "--mcp-config" }.count == 1)
+  }
+
+  @Test("An ordinary session gets the voice beside the coordination tools (#777)")
+  func ordinaryVoice() async {
+    let result = await provide(
+      WorkSession(name: "Alone"), provider: ClaudeCodeAgentProvider.id, voice: true)
+    #expect(result.arguments.contains("mcp__vibe-voice"))
+    #expect(result.arguments.contains("mcp__vibe-sessions"))
+    #expect(result.arguments.filter { $0 == "--mcp-config" }.count == 1)
   }
 
   @Test("Claude Code's coordinator gets the server, its tools allowed, and the instructions")
@@ -97,6 +122,49 @@ struct CoordinatorLaunchTests {
     let index = try #require(arguments.firstIndex(of: "--append-system-prompt"))
     #expect(arguments[index + 1] == CoordinatorInstructions.text)
     #expect(Array(arguments.suffix(2)) == ["--", "Handle the V2 tickets."])
+  }
+
+  @Test("A coordinator is given its open commitments back at each launch (#796)")
+  func obligations() async throws {
+    let registry = AgentProviderRegistry(providers: [ClaudeCodeAgentProvider.make(environment: [:])]
+    )
+    let destination = SessionID()
+    let source = SessionID()
+    var open = CoordinationObligation(
+      destination: destination, source: source, commit: "6c7ae1d5",
+      action: "Integrate in PR #233")
+    open.validation = CoordinationBuildValidation(
+      buildSHA: "6c7ae1d5", confirmation: "Validated on iPhone")
+    var resolved = CoordinationObligation(
+      destination: destination, source: nil, commit: nil, action: "Rebase PR #240")
+    resolved.evidence = "Merged"
+    let coordinator = WorkSession(name: "V2", coordination: .coordinator)
+    let tools = ProvideAgentTools(
+      agents: registry, setup: { nil },
+      coordination: { [coordinationServer] in coordinationServer },
+      obligations: { [open, resolved] in $0 == coordinator.id ? [open, resolved] : [] })
+    let arguments = await tools(plan(ClaudeCodeAgentProvider.id), for: coordinator).arguments
+    let index = try #require(arguments.firstIndex(of: "--append-system-prompt"))
+    let instructions = arguments[index + 1]
+    #expect(instructions.hasPrefix(CoordinatorInstructions.text))
+    #expect(instructions.contains(open.id.uuidString))
+    #expect(instructions.contains("6c7ae1d5"))
+    #expect(instructions.contains("Validated on iPhone"))
+    #expect(!instructions.contains("Rebase PR #240"))
+    // A register that cannot be read is said, not taken for an empty one.
+    struct Unreadable: Error {}
+    let failing = ProvideAgentTools(
+      agents: registry, setup: { nil },
+      coordination: { [coordinationServer] in coordinationServer },
+      obligations: { _ in throw Unreadable() })
+    let told = await failing(plan(ClaudeCodeAgentProvider.id), for: coordinator).arguments
+    let toldIndex = try #require(told.firstIndex(of: "--append-system-prompt"))
+    #expect(told[toldIndex + 1].contains(CoordinatorInstructions.unreadableObligations))
+    // A child is given none.
+    let child = await tools(
+      plan(ClaudeCodeAgentProvider.id),
+      for: WorkSession(name: "#351", coordination: .child(of: coordinator.id)))
+    #expect(!child.arguments.contains("--append-system-prompt"))
   }
 
   @Test("Codex's coordinator gets the server and developer instructions, as TOML")
@@ -123,6 +191,27 @@ struct CoordinatorLaunchTests {
       WorkSession(name: "#351", coordination: .child(of: SessionID())),
       provider: ClaudeCodeAgentProvider.id)
     #expect(result.arguments == plan(ClaudeCodeAgentProvider.id).arguments)
+  }
+
+  @Test("A session kept without artifacts is started without the tool that publishes them")
+  func withoutArtifacts() async throws {
+    let child = WorkSession(
+      name: "#351", coordination: .child(of: SessionID()), withoutArtifacts: true)
+    let claude = await provide(child, provider: ClaudeCodeAgentProvider.id).arguments
+    let index = try #require(claude.firstIndex(of: "--disallowedTools"))
+    #expect(claude[index + 1] == "Artifact")
+    // Before the prompt's `--`: the option takes values up to the next one.
+    #expect(Array(claude.suffix(2)) == ["--", "Handle the V2 tickets."])
+    // An agent without such a tool is started as it was.
+    let codex = await provide(child, provider: CodexAgentProvider.id).arguments
+    #expect(codex == plan(CodexAgentProvider.id).arguments)
+    // Settings › Coordination: every child publishes them, from its next start.
+    let registry = AgentProviderRegistry(providers: [ClaudeCodeAgentProvider.make(environment: [:])]
+    )
+    let every = ProvideAgentTools(
+      agents: registry, setup: { nil }, everyChildPublishesArtifacts: { true })
+    let given = await every(plan(ClaudeCodeAgentProvider.id), for: child).arguments
+    #expect(!given.contains("--disallowedTools"))
   }
 
   @Test("A child is told where to create its worktrees, the coordinator too, in one instruction")

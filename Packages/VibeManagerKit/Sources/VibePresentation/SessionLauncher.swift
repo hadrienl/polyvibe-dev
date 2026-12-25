@@ -128,9 +128,6 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   public var firstMessageStore: FirstMessageStore?
   /// The files written for the launches (#826); `nil` where no launch needs any.
   public var launchFiles: AgentLaunchFiles?
-  /// Sessions being started, by how many calls: their files may be written before their pane says
-  /// that anything runs.
-  private var starts: [SessionID: Int] = [:]
   private var firstMessages: [SessionID: (terminal: any TerminalSession, task: Task<Void, Never>)] =
     [:]
 
@@ -220,8 +217,15 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     return result
   }
 
+  /// The sessions a launch is under way for, from its first check to its outcome: the hooks'
+  /// consent, the tools and the gateway come before any pane, and can take as long as the user.
+  public private(set) var launchesInFlight: Set<SessionID> = []
+
+  /// Whether the session's agent runs, or a launch for it is under way: a second start then would
+  /// ask for consent again and race the first to the terminal (#697).
   public func isRunning(_ id: SessionID) -> Bool {
-    panes[id]?.status == .running || panes[id]?.status == .starting
+    launchesInFlight.contains(id) || panes[id]?.status == .running
+      || panes[id]?.status == .starting
   }
 
   /// Starts one launch. Returns `true` once the process is running.
@@ -253,11 +257,10 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       return .failed(reason: Self.archivedReason)
     }
     guard !isRunning(session.id) else { return .alreadyRunning }
-    starts[session.id, default: 0] += 1
-    defer {
-      let left = (starts[session.id] ?? 1) - 1
-      starts[session.id] = left > 0 ? left : nil
-    }
+    // Claimed before the first await, on the main actor: any start that comes while this one
+    // waits — a Start from the phone on the session still stored closed — finds it running.
+    launchesInFlight.insert(session.id)
+    defer { launchesInFlight.remove(session.id) }
     // Asked of the store rather than of the value the caller holds. Between the moment a restart
     // read its session and the moment it gets here there is a detection and a launch plan, and a
     // session archived in that window would otherwise be handed a brand new process.
@@ -1318,7 +1321,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       }
     }
     // Brought back and started meanwhile. Nothing is waited for from here to the deletion.
-    guard starts[id] == nil, !isRunning(id) else { return }
+    // `isRunning` counts a launch under way, whose files may be written before its pane says so.
+    guard !isRunning(id) else { return }
     launchFiles.remove(for: id)
   }
 

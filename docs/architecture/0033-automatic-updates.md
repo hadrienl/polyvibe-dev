@@ -51,7 +51,8 @@ and a release unpublished is gone from the feed at the next run.
 - **Release notes** are the release's own, up to the marker `<!-- release-checklist -->`: the
   filled-in checklist below it stays on GitHub and never reaches the update window. They are
   rendered to HTML by swift-markdown, the parser the application already pins. A release without
-  the marker links to its page instead.
+  the marker links to its page instead, so `release.sh` ends the draft's generated notes with it:
+  a release published without written notes shows its list of changes.
 - **The host's protocol** is in each entry, `<vibe:hostProtocol>` (below).
 
 `releases/latest/download/…` was rejected: it ignores pre-releases, and cannot carry two channels.
