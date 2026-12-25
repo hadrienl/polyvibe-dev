@@ -92,11 +92,12 @@
             showArchived(true)
           }
         }
-        HStack(spacing: Look.small) {
-          SymbolView(.sort, tone: .secondary)
-          footerMenu(shown)
+        // Its icon and its title under those of the button above: the menu's title has a margin.
+        HStack(spacing: Look.small - Look.buttonInset) {
+          SymbolView(.sort)
+          footerMenu(shown).subtleButton()
         }
-        .padding(.leading, Look.medium)
+        .padding(.leading, Look.buttonInset)
       }
       .padding(Look.medium)
       .frame(minWidth: Look.sidebarWidth)

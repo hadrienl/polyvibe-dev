@@ -71,7 +71,7 @@
           }
           if showsCommands {
             Text(request.commands.joined(separator: "\n\n"))
-              .font(.ui(.system(.caption, design: .monospaced)))
+              .font(.ui(.scaled(.caption, design: .monospaced)))
           }
           Text(CreationWording.hooksLater).font(.ui(.caption)).foregroundColor(.secondaryText)
           HStack(spacing: 8) {

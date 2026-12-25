@@ -247,6 +247,53 @@
       }
       gtk_paned_set_resize_start_child(OpaquePointer(paned), 0)
       splitViewPreparation = "GtkPaned resize-start-child set to false"
+      forgetStaleFocus(around: paned)
+    }
+
+    /// When what has the keyboard goes away, GTK keeps the way to it in the widgets that held it:
+    /// Tab, coming back from the header bar, goes on after it and skips the sidebar (#881). It moves
+    /// the keyboard only after the next drawing: the way is forgotten then, not when the view goes.
+    private static func forgetStaleFocus(around paned: UnsafeMutablePointer<GtkWidget>) {
+      let moved:
+        @convention(c) (
+          UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?
+        ) -> Void = { window, _, paned in
+          guard let window, let paned,
+            let focused = gtk_window_get_focus(window.assumingMemoryBound(to: GtkWindow.self))
+          else { return }
+          let split = paned.assumingMemoryBound(to: GtkWidget.self)
+          // The window's content first, then each side of the split.
+          var outermost = split
+          while let parent = gtk_widget_get_parent(outermost), gtk_widget_get_parent(parent) != nil
+          {
+            outermost = parent
+          }
+          let sides = [
+            outermost, gtk_paned_get_start_child(OpaquePointer(paned)),
+            gtk_paned_get_end_child(OpaquePointer(paned)),
+          ]
+          for case let side? in sides
+          where focused != side && gtk_widget_is_ancestor(focused, side) == 0 {
+            var held: UnsafeMutablePointer<GtkWidget>? = side
+            while let current = held {
+              held = gtk_widget_get_focus_child(current)
+              if held != nil { gtk_widget_set_focus_child(current, nil) }
+            }
+          }
+        }
+      let realized: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void =
+        { paned, moved in
+          guard let paned, let moved,
+            let window = gtk_widget_get_root(paned.assumingMemoryBound(to: GtkWidget.self))
+          else { return }
+          // Goes with the split view.
+          g_signal_connect_object(
+            UnsafeMutableRawPointer(window), "notify::focus-widget",
+            unsafeBitCast(moved, to: GCallback.self), paned, GConnectFlags(0))
+        }
+      g_signal_connect_data(
+        UnsafeMutableRawPointer(paned), "realize", unsafeBitCast(realized, to: GCallback.self),
+        unsafeBitCast(moved, to: UnsafeMutableRawPointer.self), nil, GConnectFlags(0))
     }
 
     private(set) static var splitViewPreparation = "not tried"

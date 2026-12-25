@@ -411,12 +411,18 @@
       if let shown = snapshot.value {
         HStack(spacing: 8) {
           if shown.canTogglePresentation {
-            Button(TerminalWords.presentation(showsTerminal: shown.agentTerminal != nil)) {
+            SymbolButton(
+              TerminalWords.presentation(showsTerminal: shown.agentTerminal != nil), look: .subtle
+            ) {
               screen.model.togglePresentation()
             }
             .fixedSize()
           }
-          Button(title(of: shown.drawer), spoken: TerminalWords.spoken(shown.drawer)) {
+          let words = title(of: shown.drawer)
+          SymbolButton(
+            words, symbol: .terminal, look: .subtle, showsTitle: !words.isEmpty,
+            isOn: shown.drawer?.isShown == true, spoken: TerminalWords.spoken(shown.drawer)
+          ) {
             screen.toggleDrawer()
           }
           .help(
@@ -430,8 +436,8 @@
     }
 
     private func title(of drawer: DrawerSnapshot?) -> String {
-      guard let drawer else { return ">_" }
-      return ">_" + (drawer.count > 0 ? " \(drawer.count)" : "") + TerminalMark.of(drawer.attention)
+      guard let drawer else { return "" }
+      return (drawer.count > 0 ? "\(drawer.count)" : "") + TerminalMark.of(drawer.attention)
     }
   }
 #endif

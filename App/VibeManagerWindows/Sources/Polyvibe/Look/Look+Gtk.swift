@@ -38,6 +38,23 @@
       }
     }
 
+    static func makeSubtle(firstButtonIn widget: Gtk.Widget) {
+      if let button = button(in: widget.widgetPointer) { add("polyvibe-subtle", to: button) }
+    }
+
+    private static func button(in widget: WidgetPointer) -> WidgetPointer? {
+      let isButton = widget.withMemoryRebound(to: GTypeInstance.self, capacity: 1) {
+        g_type_check_instance_is_a($0, gtk_button_get_type()) != 0
+      }
+      if isButton { return widget }
+      var child = gtk_widget_get_first_child(widget)
+      while let current = child {
+        if let found = button(in: current) { return found }
+        child = gtk_widget_get_next_sibling(current)
+      }
+      return nil
+    }
+
     /// A button of the header bar: its icon, its name as a tooltip and for a screen reader.
     static func toolButton(
       _ symbol: Symbol, title: String, action: @escaping @MainActor () -> Void
@@ -67,6 +84,7 @@
 
     func updateGtkWidget(_ image: Gtk.Widget, context: Context) {
       let wanted = latest.value
+      gtk_widget_set_opacity(image.widgetPointer, context.environment.isEnabled ? 1 : 0.4)
       guard context.coordinator.shown != wanted else { return }
       context.coordinator.shown = wanted
       let widget = image.widgetPointer

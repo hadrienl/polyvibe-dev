@@ -73,6 +73,34 @@
       }
     }
 
+    static func makeSubtle(firstButtonIn element: WinUI.FrameworkElement) {
+      if let button = button(in: element) { makeSubtle(button) }
+    }
+
+    private static func button(in element: WinUI.UIElement?) -> WinUI.Button? {
+      if let button = element as? WinUI.Button { return button }
+      guard let children = (element as? WinUI.Panel)?.children else { return nil }
+      for index in 0..<children.count {
+        if let found = button(in: children[index]) { return found }
+      }
+      return nil
+    }
+
+    /// The composer's field, in the card it shares with its buttons: no box of its own, but the line
+    /// that says it has the keyboard.
+    static func makeFrameless(_ box: WinUI.TextBox) {
+      let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+      for state in ["", "PointerOver", "Focused", "Disabled"] {
+        _ = box.resources.insert("TextControlBackground" + state, clear)
+        if state != "Focused" {
+          _ = box.resources.insert("TextControlBorderBrush" + state, clear)
+        }
+      }
+      box.background = clear
+      box.borderBrush = clear
+      box.padding = WinUI.Thickness(left: 10, top: 8, right: 10, bottom: 4)
+    }
+
     /// Bare at rest; the pointer brings WinUI's own shades back, without their border.
     static func makeSubtle(_ button: WinUI.Button) {
       let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))

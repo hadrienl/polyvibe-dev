@@ -8,6 +8,7 @@
     case add, remove, search, settings, back, archive, sort, notes, warning, sessions
     case todo, doing, waiting, done
     case general, conversation, badges, notifications, agent, endpoint, web, people, swap, branch
+    case attach, send, stop, sound, muted, terminal
     case phone, template, microphone, ticket, privacy, updates
 
     #if os(Windows)
@@ -38,6 +39,12 @@
         case .people: "\u{E716}"
         case .swap: "\u{E8AB}"
         case .branch: "\u{E9D5}"
+        case .attach: "\u{E723}"
+        case .send: "\u{E74A}"
+        case .stop: "\u{E71A}"
+        case .sound: "\u{E767}"
+        case .muted: "\u{E74F}"
+        case .terminal: "\u{E756}"
         case .phone: "\u{E8EA}"
         case .template: "\u{E8A5}"
         case .microphone: "\u{E720}"
@@ -76,6 +83,12 @@
           case .people: ["system-users", "avatar-default"]
           case .swap: ["object-flip-horizontal", "view-refresh"]
           case .branch: ["view-list-tree", "network-workgroup", "view-list"]
+          case .attach: ["mail-attachment", "document-open"]
+          case .send: ["go-up"]
+          case .stop: ["media-playback-stop"]
+          case .sound: ["audio-volume-high"]
+          case .muted: ["audio-volume-muted"]
+          case .terminal: ["utilities-terminal"]
           case .phone: ["phone"]
           case .template: ["text-x-generic", "document-new"]
           case .microphone: ["audio-input-microphone"]

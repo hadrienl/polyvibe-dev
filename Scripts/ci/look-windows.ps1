@@ -3,7 +3,7 @@
 # they show; it fails when a window does not come.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace PolyvibeLook -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Rect { public int Left, Top, Right, Bottom; }
@@ -103,12 +103,28 @@ try {
         Save-Window "main-empty-$mode"
       } else {
         Save-Window "main-sessions-$mode"
+        # The screens #881 has not redrawn yet: they must read on its surfaces.
+        Ask 'sample 8'
+        Save-Window "other-conversation-$mode"
+        [System.Windows.Forms.SendKeys]::SendWait('^+n')
+        Expect 'the draft' { param($r) $r.stage -eq 'draft' }
+        Save-Window "other-draft-$mode"
+        [System.Windows.Forms.SendKeys]::SendWait('^+p')
+        Expect 'Open Quickly' { param($r) $r.stage -eq 'quickOpen' }
+        Save-Window "other-quick-open-$mode"
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
         Ask 'page conversation'
         Expect 'the conversation page' { param($r) $r.settings -eq 'conversation' }
         Save-Window "settings-conversation-$mode" 'Settings'
         Ask 'settings 0'
         Expect 'the general page' { param($r) $r.settings -eq '' }
         Save-Window "settings-general-$mode" 'Settings'
+        $pages = (Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).settingsPages
+        for ($page = 2; $page -lt $pages; $page++) {
+          Ask "settings $page"
+          Start-Sleep -Milliseconds 500
+          Save-Window ("other-settings-{0:00}-$mode" -f $page) 'Settings'
+        }
       }
       Stop-Process -Id $process.Id -Force
       $process.WaitForExit()

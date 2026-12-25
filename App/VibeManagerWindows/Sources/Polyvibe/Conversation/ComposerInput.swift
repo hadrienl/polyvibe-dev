@@ -111,6 +111,7 @@
 
     #if os(Linux)
       private static func connect(_ widget: Gtk.Widget, screen: ConversationScreen) {
+        NativeLook.add("polyvibe-frameless", to: widget.widgetPointer)
         polyvibe_composer_connect(
           widget.widgetPointer,
           { symbol in
@@ -171,6 +172,7 @@
       private static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
         guard let box = widget as? WinUI.TextBox else { return }
         screen.composer.attach(box)
+        NativeLook.makeFrameless(box)
         var composing = false
         box.textCompositionStarted.addHandler { _, _ in composing = true }
         box.textCompositionEnded.addHandler { _, _ in composing = false }

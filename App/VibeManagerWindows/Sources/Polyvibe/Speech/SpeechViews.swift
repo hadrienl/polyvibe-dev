@@ -47,18 +47,20 @@
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-      HStack {
+      HStack(spacing: 4) {
         if let microphone = panel.value?.microphone {
-          Button(
-            (microphone.isRecording ? "■ " : "🎙 ") + microphone.title, spoken: microphone.title
+          SymbolButton(
+            microphone.title, symbol: microphone.isRecording ? .stop : .microphone, look: .subtle,
+            showsTitle: false, isOn: microphone.isRecording
           ) {
             SpeechScreen.shared.toggleDictation()
           }
           .disabled(!microphone.isEnabled)
         }
         if let audioMode = panel.value?.audioMode {
-          Button(
-            (audioMode ? "🔊 " : "🔇 ") + String(localized: SpeechPresentation.audioModeTitle),
+          SymbolButton(
+            String(localized: SpeechPresentation.audioModeTitle),
+            symbol: audioMode ? .sound : .muted, look: .subtle, showsTitle: false, isOn: audioMode,
             spoken: SpokenState.selected(
               String(localized: SpeechPresentation.audioModeTitle), audioMode)
           ) {

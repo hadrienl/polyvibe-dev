@@ -75,7 +75,13 @@ enum GnomeStyle {
         min-width: 32px; min-height: 32px; border-radius: 8px;
         color: #FFFFFF; font-weight: bold;
       }
-      label.polyvibe-name { font-weight: normal; }
+      textview.polyvibe-composer {
+        border: 1px solid \(stroke); border-radius: 9px; padding: 2px;
+      }
+      textview.polyvibe-composer.polyvibe-closed { border-style: solid; }
+      textview.polyvibe-frameless { border-color: transparent; background: none; }
+      textview.polyvibe-frameless > text { background: none; }
+      textview.polyvibe-frameless:focus-within { border-color: alpha(currentColor, 0.5); }
       label.polyvibe-small, label.caption { font-size: 82%; }
       listview.navigation-sidebar, list.navigation-sidebar {
         background: none; padding: 0; color: \(text);
@@ -127,17 +133,21 @@ enum GnomeStyle {
       }
       button:active, button:checked, button.customButton:active, dropdown > button:active,
       dropdown > button:checked { background: \(ink(30)); }
-      button:disabled, button.customButton:disabled { opacity: 0.5; }
-      button.flat, button.customButton.flat, button.customButton.polyvibe-subtle {
+      button:disabled { opacity: 0.5; }
+      button.customButton:disabled { opacity: 1; background: \(ink(7)); }
+      button.customButton.polyvibe-subtle:disabled { background: none; }
+      button.flat, button.customButton.flat, button.polyvibe-subtle,
+      button.customButton.polyvibe-subtle {
         background: none;
       }
-      button.flat:hover { background: \(ink(7)); }
-      button.flat:active, button.flat:checked { background: \(ink(16)); }
+      button.flat:hover, button.polyvibe-subtle:hover { background: \(ink(7)); }
+      button.flat:active, button.flat:checked, button.polyvibe-subtle:active { background: \(ink(16)); }
       button.customButton.polyvibe-subtle:hover { background: \(ink(7)); }
       button.customButton.polyvibe-subtle:active { background: \(ink(16)); }
       button.customButton.polyvibe-accent { background: \(accentFill); color: white; }
       button.customButton.polyvibe-accent:hover { background: #2569BD; }
       button.customButton.polyvibe-accent:active { background: #1B5FB4; }
+      button.customButton.polyvibe-accent:disabled { background: \(ink(7)); }
       button:focus-visible, button.customButton:focus-visible {
         outline: 2px solid alpha(\(accent), 0.7); outline-offset: 0;
       }

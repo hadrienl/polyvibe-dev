@@ -1990,6 +1990,31 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   `terminals-linux.sh` read at every step the bar's height, its distance to the window's bottom, and
   the width it needs against the one it has.
 
+## Native look (#881)
+
+The main window and the settings follow the system's own rules, Fluent on Windows and GNOME's on
+Linux, over one foundation in `Look/`. The other screens keep their layout and take the colours,
+the type and the buttons that come with it.
+
+- **The foundation.** `Look` holds the spacings and widths, `TextRole` the type: Segoe UI Variable's
+  steps on Windows, libadwaita's scale on Linux. `Symbol` names an icon once, and each system draws
+  its own: a glyph of Segoe Fluent Icons, a symbolic icon of the theme. No emoji is an icon.
+- **Surfaces.** Sidebar, content and cards are steps of one neutral, in
+  `VibeDesktopComposition/DesktopSurface.swift`, where a test checks the contrast of the texts on
+  them. On Linux they are a style sheet above the theme's and under the user's: libadwaita is not a
+  dependency, and the theme GTK falls back to without it is not GNOME's.
+- **The settings' navigation** is a native list: `ListView`, `GtkListBox`. GTK selects the row the
+  keyboard comes to: only an activation, or a selection by an arrow key, changes the page.
+- **Around the sessions.** New session, search and settings are in GNOME's header bar, and beside
+  the menu bar on Windows. The composer's text and its buttons share one card, as on the Mac.
+- **Tab after a view goes away.** GTK moves the keyboard after the next drawing, and keeps the way
+  to the widget that had it: Tab then skipped the sidebar. That way is forgotten each time the
+  keyboard moves (`NativeHooks.prepareSplitView`).
+- **Not done.** Mica: SwiftCrossUI paints the window over it. A sidebar that folds or is resized on
+  Windows: its split view has no divider. `AdwNavigationSplitView`: it needs libadwaita.
+- **Checked in CI.** `look-linux.sh` and `look-windows.ps1` take the screens in light and in dark,
+  and leave them as artifacts to be looked at; they judge no picture.
+
 ## Sidebar (#494)
 
 The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothing of it.

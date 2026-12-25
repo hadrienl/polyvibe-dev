@@ -341,7 +341,7 @@
             ForEach(trace.lines) { line in
               HStack(alignment: .top, spacing: 8) {
                 Text("\(line.time)  \(line.tool)")
-                  .font(.ui(.system(size: 12, design: .monospaced)))
+                  .font(.ui(.fixed(size: 12, design: .monospaced)))
                 Text(line.decision).foregroundColor(Self.color(line.tone))
                 Text(line.target)
                 Spacer()
@@ -454,7 +454,7 @@
         Text(notice.title).font(.ui(.title2))
         Text(notice.message).foregroundColor(.secondaryText)
         if let command = notice.command {
-          Text(command).font(.ui(.system(size: 13, design: .monospaced)))
+          Text(command).font(.ui(.fixed(size: 13, design: .monospaced)))
         }
         HStack(spacing: 8) {
           ForEach(Array(notice.actions.enumerated()), id: \.offset) { entry in

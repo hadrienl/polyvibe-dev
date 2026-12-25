@@ -20,6 +20,8 @@
       /// One card per setting, a hair apart.
       static let rowSpacing = 4
       static let rowPadding = (horizontal: 16, vertical: 13)
+      /// From a button's edge to its icon.
+      static let buttonInset = 12
       static let sidebarWidth = 300
       static let settingsSidebarWidth = 260
       static let pageWidth = 1_000.0
@@ -28,6 +30,7 @@
       /// The settings of a group share a card, a hairline between them.
       static let rowSpacing = 0
       static let rowPadding = (horizontal: 14, vertical: 11)
+      static let buttonInset = 16
       static let sidebarWidth = 300
       static let settingsSidebarWidth = 240
       static let pageWidth = 720.0
@@ -54,11 +57,11 @@
       static let title = TextRole(font: .system(size: 26).weight(.heavy))
     #endif
 
-    static func system(_ style: Font.TextStyle, design: Font.Design) -> TextRole {
+    static func scaled(_ style: Font.TextStyle, design: Font.Design) -> TextRole {
       TextRole(font: .system(style, design: design))
     }
 
-    static func system(size: Double, design: Font.Design) -> TextRole {
+    static func fixed(size: Double, design: Font.Design) -> TextRole {
       TextRole(font: .system(size: size, design: design))
     }
   }
@@ -146,10 +149,13 @@
     let spoken: String?
     let native: (@MainActor @Sendable (NativeInput.Element) -> Void)?
     let action: @MainActor @Sendable () -> Void
+    /// What it turns on is on: its icon takes the accent.
+    let isOn: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     init(
       _ title: String, symbol: Symbol? = nil, look: ButtonLook = .standard,
-      showsTitle: Bool = true, spoken: String? = nil,
+      showsTitle: Bool = true, isOn: Bool = false, spoken: String? = nil,
       native: (@MainActor @Sendable (NativeInput.Element) -> Void)? = nil,
       action: @escaping @MainActor @Sendable () -> Void
     ) {
@@ -157,25 +163,28 @@
       self.symbol = symbol
       self.look = look
       self.showsTitle = showsTitle
+      self.isOn = isOn
       self.spoken = spoken
       self.native = native
       self.action = action
     }
 
     var body: some View {
-      if showsTitle { button } else { button.help(title) }
+      // An empty title leaves the tooltip to whoever shows the button.
+      if showsTitle || title.isEmpty { button } else { button.help(title) }
     }
 
     private var button: some View {
       let (title, symbol, look, showsTitle) = (title, symbol, look, showsTitle)
       let (name, native) = (spoken ?? title, native)
+      let isAccent = look == .accent && isEnabled
       return SwiftCrossUI.Button(action: action) {
         HStack(spacing: 8) {
           if let symbol {
-            SymbolView(symbol, tone: look == .accent ? .onAccent : .primary)
+            SymbolView(symbol, tone: isAccent ? .onAccent : isOn ? .accent : .primary)
           }
           if showsTitle {
-            if look == .accent {
+            if isAccent {
               Text(title).foregroundColor(.onAccent)
             } else {
               Text(title)
@@ -189,6 +198,13 @@
         NativeAccessibility.setLabel(name, of: button)
         native?(button)
       }
+    }
+  }
+
+  extension View {
+    /// The first button in this view made bare: a menu's, which SwiftCrossUI makes itself.
+    func subtleButton() -> some View {
+      inspect([.onCreate, .afterUpdate]) { NativeLook.makeSubtle(firstButtonIn: $0) }
     }
   }
 

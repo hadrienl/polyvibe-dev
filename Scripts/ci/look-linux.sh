@@ -86,12 +86,32 @@ for mode in light dark; do
     else
       sleep 2
       import -window root "$output/linux-main-sessions-$mode.png"
+      # The screens #881 has not redrawn yet: they must read on its surfaces.
+      ask "sample 8"
+      sleep 2
+      import -window root "$output/linux-other-conversation-$mode.png"
+      xdotool key ctrl+shift+n
+      expect "r['stage'] == 'draft'"
+      sleep 1
+      import -window root "$output/linux-other-draft-$mode.png"
+      xdotool key ctrl+shift+p
+      expect "r['stage'] == 'quickOpen'"
+      sleep 1
+      import -window root "$output/linux-other-quick-open-$mode.png"
+      xdotool key Escape
       ask "page conversation"
       expect "r['settings'] == 'conversation'"
       shot "settings-conversation-$mode" '^Settings$'
       ask "settings 0"
       expect "r['settings'] == ''"
       shot "settings-general-$mode" '^Settings$'
+      pages=$(/usr/bin/python3 -c 'import json, sys
+print(json.load(open(sys.argv[1]))["settingsPages"])' "$POLYVIBE_CREATION_REPORT")
+      for ((page = 2; page < pages; page++)); do
+        ask "settings $page"
+        sleep 1
+        shot "other-settings-$(printf %02d "$page")-$mode" '^Settings$'
+      done
     fi
     kill "$app" && wait "$app" 2>/dev/null || true
     app=

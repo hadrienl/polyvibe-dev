@@ -77,65 +77,86 @@
             model.insertCommand(match.command)
           }
         }
-        ForEach(snapshot.attachments, id: \.self) { file in
-          Button(file.lastPathComponent + " ×", spoken: ComposerWords.remove(file)) {
-            model.removeAttachment(file)
+        // The text and its buttons in one card, as on the Mac.
+        VStack(alignment: .leading, spacing: 4) {
+          ForEach(snapshot.attachments, id: \.self) { file in
+            Button(file.lastPathComponent + " ×", spoken: ComposerWords.remove(file)) {
+              model.removeAttachment(file)
+            }
+          }
+          field
+          buttons
+        }
+        .padding(6)
+        .card()
+      }
+      .padding(8)
+    }
+
+    private var field: some View {
+      TextEditor(text: screen.draft(of: model))
+        // One inspection for both: a second one is handed the first one's container, not the
+        // field.
+        .inspect([.onCreate, .afterUpdate]) {
+          if ComposerInput.connectOnce($0, screen: screen) {
+            screen.composerFocus.connect($0)
+            SpeechScreen.shared.field.connect($0)
+          }
+          ComposerInput.show(
+            $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
+          NativeAccessibility.setLabel(snapshot.name, of: $0)
+        }
+        .frame(height: 72)
+        .disabled(!snapshot.editable)
+    }
+
+    private var buttons: some View {
+      HStack(spacing: 4) {
+        let attach = String(localized: "Attach Files…", bundle: .target("VibeUI"))
+        SymbolButton(attach, symbol: .attach, look: .subtle, showsTitle: false) {
+          Task { @MainActor in
+            if let file = await chooseFile(title: attach, defaultButtonLabel: attach) {
+              model.attach([file])
+            }
           }
         }
-        TextEditor(text: screen.draft(of: model))
-          // One inspection for both: a second one is handed the first one's container, not the
-          // field.
-          .inspect([.onCreate, .afterUpdate]) {
-            if ComposerInput.connectOnce($0, screen: screen) {
-              screen.composerFocus.connect($0)
-              SpeechScreen.shared.field.connect($0)
-            }
-            ComposerInput.show(
-              $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
-            NativeAccessibility.setLabel(snapshot.name, of: $0)
-          }
-          .frame(height: 96)
-          .disabled(!snapshot.editable)
-        HStack {
-          let attach = String(localized: "Attach Files…", bundle: .target("VibeUI"))
-          Button(attach) {
-            Task { @MainActor in
-              if let file = await chooseFile(title: attach, defaultButtonLabel: attach) {
-                model.attach([file])
-              }
-            }
-          }.disabled(!snapshot.editable)
-          SpeechButtons()
-          if let effort = snapshot.effort {
-            let title = String(localized: "Reasoning effort", bundle: .target("VibeUI"))
-            Text(title)
-            let levels = (effort.offersDefault ? [""] : []) + effort.levels
-            Picker(
-              of: levels.map(Self.levelName),
-              selection: Binding(
-                get: { Self.levelName(effort.current ?? "") },
-                set: { name in
-                  guard let level = levels.first(where: { Self.levelName($0) == name }) else {
-                    return
-                  }
-                  Shell.shared.environment.appModel.setEffort(
-                    level.isEmpty ? nil : level, for: model.sessionID)
-                })
-            )
-            .spoken(title)
-            .disabled(!snapshot.canChangeEffort)
-          }
-          Spacer()
-          if snapshot.working {
-            Button(String(localized: "Interrupt", bundle: .target("VibeConversationUI"))) {
-              Task { await model.interrupt() }
-            }
-          }
-          Button(String(localized: "Send", bundle: .target("VibeUI"))) {
-            Task { await model.send() }
-          }.disabled(!snapshot.canSend)
+        .disabled(!snapshot.editable)
+        SpeechButtons()
+        if let effort = snapshot.effort {
+          let title = String(localized: "Reasoning effort", bundle: .target("VibeUI"))
+          Text(title).font(.ui(.caption)).foregroundColor(.secondaryText)
+          let levels = (effort.offersDefault ? [""] : []) + effort.levels
+          Picker(
+            of: levels.map(Self.levelName),
+            selection: Binding(
+              get: { Self.levelName(effort.current ?? "") },
+              set: { name in
+                guard let level = levels.first(where: { Self.levelName($0) == name }) else {
+                  return
+                }
+                Shell.shared.environment.appModel.setEffort(
+                  level.isEmpty ? nil : level, for: model.sessionID)
+              })
+          )
+          .spoken(title)
+          .disabled(!snapshot.canChangeEffort)
         }
-      }.padding(8)
+        Spacer()
+        if snapshot.working {
+          SymbolButton(
+            String(localized: "Interrupt", bundle: .target("VibeConversationUI")), symbol: .stop
+          ) {
+            Task { await model.interrupt() }
+          }
+        }
+        SymbolButton(
+          String(localized: "Send", bundle: .target("VibeUI")), symbol: .send, look: .accent,
+          showsTitle: false
+        ) {
+          Task { await model.send() }
+        }
+        .disabled(!snapshot.canSend)
+      }
     }
 
     private static func levelName(_ level: String) -> String {
