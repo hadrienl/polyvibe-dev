@@ -214,21 +214,39 @@
 
     // MARK: - Bands
 
-    /// A highlighter per band, over the characters of the paragraphs on it, counted as the text
-    /// block counts them: UTF-16 code units, a line break each.
+    private struct Band: Hashable {
+      var background: ConversationParagraphStyle.Background
+      var text: ConversationTextRole
+    }
+
+    /// A highlighter per band and colour of text, over the characters of the paragraphs on it,
+    /// counted as the text block counts them: UTF-16 code units, a line break each. A highlighter
+    /// draws its text in its own colour, black unless told, and never in the run's.
     private func updateHighlighters() {
-      var ranges: [ConversationParagraphStyle.Background: [WinUI.TextRange]] = [:]
+      var ranges: [Band: [WinUI.TextRange]] = [:]
       var position = 0
       for written in blocks {
         for paragraph in written.paragraphs {
-          let length =
-            (Self.indent(paragraph.style.indent)?.utf16.count ?? 0)
-            + paragraph.spans.reduce(0) { $0 + $1.text.utf16.count }
-          if let background = paragraph.style.background, length > 0 {
-            ranges[background, default: []].append(
-              WinUI.TextRange(startIndex: Int32(position), length: Int32(length)))
+          // The indent goes with the first span; neighbours of one colour make one range.
+          var length = Self.indent(paragraph.style.indent)?.utf16.count ?? 0
+          var role = paragraph.spans.first?.style.color ?? .text
+          func close() {
+            if let background = paragraph.style.background, length > 0 {
+              ranges[Band(background: background, text: role), default: []].append(
+                WinUI.TextRange(startIndex: Int32(position), length: Int32(length)))
+            }
+            position += length
+            length = 0
           }
-          position += length + 1
+          for span in paragraph.spans {
+            if span.style.color != role {
+              close()
+              role = span.style.color
+            }
+            length += span.text.utf16.count
+          }
+          close()
+          position += 1
         }
       }
       guard let highlighters = block.textHighlighters else { return }
@@ -236,9 +254,10 @@
       // In high contrast Windows gives a highlighted text its own colour, which could not be read on
       // the band's: there is no band then.
       guard !DesktopDisplay.shared.increasedContrast else { return }
-      for (background, list) in ranges {
+      for (band, list) in ranges {
         let highlighter = WinUI.TextHighlighter()
-        highlighter.background = brush(theme.color(background))
+        highlighter.background = brush(theme.color(band.background))
+        highlighter.foreground = brush(theme.color(band.text))
         guard let target = highlighter.ranges else { continue }
         for range in list { target.append(range) }
         highlighters.append(highlighter)

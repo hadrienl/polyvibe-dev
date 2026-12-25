@@ -106,8 +106,8 @@
       let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
       button.background = clear
       button.borderBrush = clear
-      guard let resources = button.resources, !resources.hasKey("ButtonBorderBrushPointerOver")
-      else { return }
+      // At each update: `hasKey` answers for WinUI's own resources too, not for the button's alone.
+      guard let resources = button.resources else { return }
       for state in ["PointerOver", "Pressed", "Disabled"] {
         _ = resources.insert("ButtonBorderBrush\(state)", clear)
       }

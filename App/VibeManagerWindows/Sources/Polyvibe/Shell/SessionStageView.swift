@@ -22,8 +22,11 @@
         }
         .padding(16)
         #if os(Linux)
-          // GTK measures a menu too narrow before it has drawn it once: laid out again after.
-          .onAppear { NativeHooks.afterIdle { drawings += 1 } }
+          // GTK fills a menu once it is in the window, and measures it empty before: laid out again
+          // after, for each content, one taking the place of another without the view leaving.
+          .onChange(of: sections.value, initial: true) {
+            NativeHooks.afterIdle { drawings += 1 }
+          }
         #endif
       }
     }
