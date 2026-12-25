@@ -59,7 +59,7 @@
         // Read once the popovers have opened or closed.
         NativeHooks.afterDelay(seconds: 1.5) {
           let shown = screen.shown
-          write(
+          ProofReport.write(
             [
               "step": current.name, "usage": shown.usage, "folder": shown.folder,
               "notes": shown.notes, "text": shown.notesText ?? "",
@@ -71,12 +71,6 @@
         }
         return true
       }
-    }
-
-    private static func write(_ content: [String: Any], to path: String) {
-      guard let data = try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])
-      else { return }
-      try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
   }
 #endif
