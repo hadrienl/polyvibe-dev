@@ -81,6 +81,7 @@ public actor PTYTerminalSession: VibeApplication.TerminalSession {
     historyBuffer = TerminalHistory(limits: spec.scrollback)
     currentState = .starting
     lastSize = spec.initialSize
+    historyBuffer.note(spec.initialSize)
     hangsUpOnStop = spec.role == .auxiliary
     ChildProcessGroupGuard.register(terminal.processGroupIdentifier)
   }
@@ -140,6 +141,7 @@ public actor PTYTerminalSession: VibeApplication.TerminalSession {
   public func resize(to size: TerminalSize) {
     guard size.isUsable, size != lastSize, !isFinalized else { return }
     lastSize = size
+    historyBuffer.note(size)
     // A redraw under way has nothing to give back: the terminal has its new size.
     redrawGeneration += 1
     terminal.resize(to: size)

@@ -32,12 +32,14 @@ public actor HostedTerminalSession: HostedTerminal {
     supervisor: HostedTerminalSupervisor,
     state: TerminalProcessState,
     scrollback: TerminalScrollbackLimits,
+    size: TerminalSize? = nil,
     needsRedraw: Bool
   ) {
     self.id = id
     self.supervisor = supervisor
     currentState = state
     historyBuffer = TerminalHistory(limits: scrollback)
+    if let size { historyBuffer.note(size) }
     self.needsRedraw = needsRedraw
   }
 
@@ -79,6 +81,7 @@ public actor HostedTerminalSession: HostedTerminal {
 
   public func resize(to size: TerminalSize) async {
     guard size.isUsable, !hasEnded else { return }
+    historyBuffer.note(size)
     await supervisor.send(.resize(session: id, size: size))
     guard needsRedraw else { return }
     needsRedraw = false
@@ -140,8 +143,12 @@ public actor HostedTerminalSession: HostedTerminal {
   /// The history the host already held has arrived, and this is the state it goes on from. What
   /// the host had trimmed before was delivered all the same, if not to this copy: the stream here
   /// goes on from where the host's history starts, as the host's does (#367).
-  func receiveAttached(state: TerminalProcessState, droppedByteCount: Int) {
+  func receiveAttached(
+    state: TerminalProcessState, droppedByteCount: Int, sizes: [TerminalHistorySize]?
+  ) {
     historyBuffer.noteSkipped(droppedByteCount)
+    // Noted here alone when the host is of a version before #853.
+    if let sizes { historyBuffer.adopt(sizes) }
     apply(state)
   }
 

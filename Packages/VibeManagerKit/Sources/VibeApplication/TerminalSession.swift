@@ -193,11 +193,17 @@ public struct TerminalHistorySnapshot: Equatable, Sendable {
   /// Where `bytes` starts in the stream of output this session delivered (#248): how many bytes it
   /// had delivered before them. A view that remembers how far it fed can take only what follows.
   public let startOffset: Int
+  /// The sizes `bytes` were written for, in the order of the stream (#853). The first may come
+  /// before them; none when nobody noted them, as a host of an earlier version does not.
+  public let sizes: [TerminalHistorySize]
 
-  public init(bytes: [UInt8], droppedByteCount: Int, startOffset: Int = 0) {
+  public init(
+    bytes: [UInt8], droppedByteCount: Int, startOffset: Int = 0, sizes: [TerminalHistorySize] = []
+  ) {
     self.bytes = bytes
     self.droppedByteCount = droppedByteCount
     self.startOffset = startOffset
+    self.sizes = sizes
   }
 
   /// Where the stream goes on after `bytes`: the first byte a live event will bring.

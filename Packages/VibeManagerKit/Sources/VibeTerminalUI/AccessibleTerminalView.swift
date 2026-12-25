@@ -149,6 +149,13 @@ public final class AccessibleTerminalView: TerminalView {
     snapshot = nil
   }
 
+  /// Gives the emulator the size of the view as it is, whatever it was fed at meanwhile (#853). A
+  /// size held back stays held back: `setFrameSize` would take this one for its replacement.
+  func measureAgain() {
+    super.setFrameSize(frame.size)
+    snapshot = nil
+  }
+
   public override func viewDidEndLiveResize() {
     super.viewDidEndLiveResize()
     applyDeferredSize()

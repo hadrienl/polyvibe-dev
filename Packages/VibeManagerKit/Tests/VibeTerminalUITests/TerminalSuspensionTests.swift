@@ -1,12 +1,13 @@
 import AppKit
 import Foundation
 import SwiftTerm
+import SwiftUI
 import Testing
 import VibeApplication
 import VibeDomain
+import VibePresentation
 
 @testable import VibeTerminalUI
-import VibePresentation
 
 /// A process that writes what the test says, keeps it all in its history, and records what the
 /// terminal answers.
@@ -15,6 +16,7 @@ private actor ScriptedSession: TerminalSession {
   private var printed: [UInt8] = []
   /// How many bytes of `printed` the history has let go of.
   private var trimmed = 0
+  private var historySizes: [TerminalHistorySize] = []
   private var subscribers: [UUID: AsyncStream<TerminalEvent>.Continuation] = [:]
   /// The pane's watch of the state, which reads no bytes and is told nothing here.
   private var stateReaders: [AsyncStream<TerminalEvent>.Continuation] = []
@@ -80,7 +82,12 @@ private actor ScriptedSession: TerminalSession {
   func state() -> TerminalProcessState { .running(processIdentifier: 7) }
   func history() -> TerminalHistorySnapshot {
     TerminalHistorySnapshot(
-      bytes: Array(printed[trimmed...]), droppedByteCount: trimmed, startOffset: trimmed)
+      bytes: Array(printed[trimmed...]), droppedByteCount: trimmed, startOffset: trimmed,
+      sizes: historySizes)
+  }
+  func keep(_ history: TerminalHistorySnapshot) {
+    printed = history.bytes
+    historySizes = history.sizes
   }
   func write(_ bytes: [UInt8]) { written.append(bytes) }
   func resize(to size: TerminalSize) {}
@@ -105,12 +112,14 @@ private struct Harness {
   let view: TerminalView
 
   static func make(
-    view: TerminalView = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+    view: TerminalView = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400)),
+    prelude: [UInt8] = []
   ) async -> Harness {
     let id = TerminalID()
     let session = ScriptedSession(id: id)
     let pane = TerminalPaneModel(
       terminalID: id, supervisor: NoSupervisor(), spec: nil, viewportTimeout: .zero)
+    if !prelude.isEmpty { pane.post(prelude: prelude) }
     // The pane sends the view's answers to the process, as it does to a real one.
     await pane.adopt(session)
     let coordinator = TerminalSurfaceCoordinator(pane: pane, suspensionDelay: .zero)
@@ -130,12 +139,20 @@ private struct Harness {
   /// The rows of the screen and of its scrollback, top to bottom.
   var allLines: [String] {
     let terminal = view.getTerminal()
-    let top = -terminal.getTopVisibleRow()
-    return (top..<terminal.rows).compactMap { terminal.getLine(row: $0)?.translateToString() }
+    let top = terminal.buffer.totalLinesTrimmed
+    var lines: [String] = []
+    while let line = terminal.getScrollInvariantLine(row: top + lines.count) {
+      // Without the cells nothing was written in, which are not spaces.
+      lines.append(line.translateToString(trimRight: true))
+    }
+    return lines
   }
 
   func waitForScreen(containing text: String) async {
-    while !screen.contains(text) { try? await Task.sleep(for: .milliseconds(5)) }
+    // Ends with the test, whose time limit cancels it: the run would never end otherwise.
+    while !screen.contains(text), !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(5))
+    }
   }
 
   func putAway() async {
@@ -186,6 +203,187 @@ struct TerminalSuspensionTests {
     // Drawn again, and the pane no longer says it is catching up.
     #expect(harness.view.alphaValue == 1)
     #expect(!harness.pane.isCatchingUp)
+  }
+
+  /// What bash wrote as its terminal went from 97 columns to 70 and back: up to its last prompt at
+  /// 97, and all of it.
+  private static var narrowedShell: (atFirst: String, history: TerminalHistorySnapshot) {
+    let prompt = "user@machine:~/Documents/a-long-folder-name/another-long-folder-name-xy $ "
+    let atFirst = "\(prompt)echo $((42))\r\nPOLYVIBE-42\r\n\(prompt)"
+    let narrowed = "\r\u{1B}[K\(prompt.dropLast(3))\ry $ "
+    let start = atFirst.utf8.count
+    let sizes = [(0, 97), (start, 70), (start + narrowed.utf8.count, 97)]
+    let history = TerminalHistorySnapshot(
+      bytes: Array((atFirst + narrowed + "\r\u{1B}[K\u{1B}[A\(prompt)").utf8), droppedByteCount: 0,
+      sizes: sizes.map {
+        TerminalHistorySize(offset: $0.0, size: TerminalSize(columns: $0.1, rows: 24))
+      })
+    return (atFirst, history)
+  }
+
+  @Test("Put away while its window was narrowed, a shell keeps its last output (#853)")
+  func narrowedThenCaughtUp() async {
+    let (atFirst, history) = Self.narrowedShell
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let harness = await Harness.make(view: view)
+    await harness.session.print(atFirst)
+    await harness.waitForScreen(containing: "POLYVIBE-42")
+    await harness.putAway()
+    await harness.session.keep(history)
+    harness.coordinator.followActivation(true, in: view)
+    await harness.session.print("\r\nready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(harness.screen.contains("POLYVIBE-42"))
+    #expect(view.getTerminal().cols == columns)
+    #expect(view.getTerminal().rows == rows)
+  }
+
+  @Test("A history of many sizes is fed in slices, and the view has its own size after it (#853)")
+  func manySizes() async {
+    let count = 4 * TerminalSurfaceCoordinator.partsAtOnce
+    let lines = (0..<count).map { "line \($0)\r\n" }
+    var offset = 0
+    let history = TerminalHistorySnapshot(
+      bytes: Array(lines.joined().utf8), droppedByteCount: 0,
+      sizes: lines.enumerated().map { index, line in
+        defer { offset += line.utf8.count }
+        return TerminalHistorySize(
+          offset: offset, size: TerminalSize(columns: 60 + index, rows: 24))
+      })
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    await harness.session.print("ready")
+    await harness.waitForScreen(containing: "ready")
+    let shown = harness.allLines
+    for index in 0..<count {
+      #expect(shown.count { $0 == "line \(index)" } == 1)
+    }
+    #expect(view.getTerminal().cols == columns)
+    #expect(view.getTerminal().rows == rows)
+    #expect(view.alphaValue == 1)
+  }
+
+  @Test("Brought back after its window was narrowed, a shell's last output is still there (#853)")
+  func narrowedThenRestored() async {
+    let (_, history) = Self.narrowedShell
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    await harness.session.print("\r\nready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(harness.screen.contains("POLYVIBE-42"))
+    #expect(view.getTerminal().cols == columns)
+    #expect(view.getTerminal().rows == rows)
+  }
+
+  @Test("Fed before its view is laid out, a history keeps its last line whole (#853)")
+  func fedBeforeLayout() async {
+    // Longer than the 80 columns SwiftTerm has until the view is laid out, and the cursor on it.
+    let line = (0..<11).map { "column-\(100 + $0)" }.joined()
+    let history = TerminalHistorySnapshot(
+      bytes: Array(line.utf8), droppedByteCount: 0,
+      sizes: [TerminalHistorySize(offset: 0, size: TerminalSize(columns: 120, rows: 30))])
+    let view = TerminalView(frame: .zero)
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    await harness.waitForScreen(containing: "column-100")
+    view.setFrameSize(NSSize(width: 1_200, height: 400))
+    #expect(view.getTerminal().cols > line.count)
+    #expect(harness.allLines.joined().contains(line))
+  }
+
+  @Test("A history of a size no terminal can have leaves the view its own (#853)")
+  func tooNarrow() async {
+    let history = TerminalHistorySnapshot(
+      bytes: Array("ab".utf8), droppedByteCount: 0,
+      sizes: [TerminalHistorySize(offset: 0, size: TerminalSize(columns: 1, rows: 24))])
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    await harness.session.print("\r\nready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(view.getTerminal().cols == columns)
+    #expect(view.getTerminal().rows == rows)
+  }
+
+  @Test("Fed while hidden, a view still takes the size it was waiting for (#853)")
+  func fedWhileASizeIsHeldBack() async {
+    let view = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    view.settleDelay = .seconds(3_600)
+    view.isHidden = true
+    let next = NSSize(width: 600, height: 400)
+    view.setFrameSize(next)
+    let harness = await Harness.make(
+      view: view, prelude: TerminalHistorySizes.marked(Self.narrowedShell.history))
+    await harness.session.print("\r\nready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(view.deferredSize == next)
+    let columns = view.getTerminal().cols
+    view.isHidden = false
+    #expect(view.frame.size == next)
+    #expect(view.getTerminal().cols < columns)
+  }
+
+  @Test("Laid out during a long history at the size it is fed at, a view keeps that size (#853)")
+  func laidOutWhileFed() async {
+    let next = NSSize(width: 600, height: 400)
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let reference = TerminalView(frame: NSRect(origin: .zero, size: next)).getTerminal()
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let fed = TerminalSize(columns: reference.cols, rows: reference.rows)
+    // More parts than are fed at once: the test has its turn between two.
+    let count = 2 * TerminalSurfaceCoordinator.partsAtOnce
+    let part = String(repeating: "a line of a long history\r\n", count: 100)
+    let end = count * part.utf8.count
+    let own = TerminalSize(columns: columns, rows: rows)
+    let history = TerminalHistorySnapshot(
+      bytes: Array((String(repeating: part, count: count) + "end\r\n").utf8),
+      droppedByteCount: 0,
+      sizes: (0..<count).map { TerminalHistorySize(offset: $0 * part.utf8.count, size: fed) }
+        + [TerminalHistorySize(offset: end, size: own)])
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    while view.getTerminal().cols != fed.columns, !Task.isCancelled { await Task.yield() }
+    #expect(harness.view.alphaValue == 0, "Laid out once the history was fed, not during it.")
+    view.setFrameSize(next)
+    await harness.session.print("ready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(view.getTerminal().cols == fed.columns)
+    #expect(view.getTerminal().rows == fed.rows)
+  }
+
+  @Test("Shown by SwiftUI, a terminal has its size before its history is fed (#853)")
+  func hostedSurface() async throws {
+    let (_, history) = Self.narrowedShell
+    let id = TerminalID()
+    let session = ScriptedSession(id: id)
+    await session.keep(history)
+    let pane = TerminalPaneModel(
+      terminalID: id, supervisor: NoSupervisor(), spec: nil, viewportTimeout: .zero)
+    await pane.adopt(session)
+    let host = NSHostingView(rootView: TerminalSurface(pane: pane, session: session))
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let view = try #require(Self.terminalView(in: host))
+    var screen: String {
+      let terminal = view.getTerminal()
+      return (0..<terminal.rows).compactMap { terminal.getLine(row: $0)?.translateToString() }
+        .joined(separator: "\n")
+    }
+    await session.print("\r\nready")
+    while !screen.contains("ready") { try? await Task.sleep(for: .milliseconds(5)) }
+    // Erased if the view had no size when it was fed: its history's sizes are not followed then.
+    #expect(screen.contains("POLYVIBE-42"))
+  }
+
+  private static func terminalView(in view: NSView) -> TerminalView? {
+    if let view = view as? TerminalView { return view }
+    return view.subviews.lazy.compactMap { terminalView(in: $0) }.first
   }
 
   @Test("A question asked of a suspended terminal is answered without showing it")

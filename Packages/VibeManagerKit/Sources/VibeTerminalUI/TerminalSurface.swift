@@ -169,6 +169,9 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
   /// Output is caught up with in slices this size — about ten milliseconds of parsing each — so the
   /// keyboard and the other views are served between two.
   static let catchUpSliceSize = 64 * 1_024
+
+  /// Each part of a history has the whole screen laid out at its size: more are fed in slices.
+  static let partsAtOnce = 8
   /// Past this, the pane says the terminal is catching up rather than show it fast-forwarding.
   static let catchUpNoticeDelay = Duration.milliseconds(150)
 
@@ -345,8 +348,7 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
     if isActive {
       // Another view of the same terminal may have sized the process meanwhile (#219).
       if wasShown == false {
-        let terminal = view.getTerminal()
-        commands.yield(.reclaim(TerminalSize(columns: terminal.cols, rows: terminal.rows)))
+        commands.yield(.reclaim(measuredSize(of: view.getTerminal())))
       }
       wasShown = true
       resumeIfSuspended()
@@ -438,6 +440,8 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
     fedThrough = nil
     unfinished = nil
     needsRepaint = false
+    keptSize = nil
+    replaySize = nil
     stopSuspension()
     focusObservation = nil
     observedWindow = nil
@@ -497,9 +501,8 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
   /// Shows the end of a process the view had not been fed all of, above the process replacing it.
   /// Nothing it asked is answered: the process that would read the answer is gone.
   private func finishShowing(_ history: TerminalHistorySnapshot, after offset: Int) async {
-    if offset < history.startOffset { restartScreen(above: nil) }
-    let skipped = min(max(0, offset - history.startOffset), history.bytes.count)
-    await feedInSlices(history.bytes[skipped...], replaying: true)
+    if offset < history.startOffset { restartScreen() }
+    await feedInSlices(TerminalHistorySizes.parts(of: history, after: offset), replaying: true)
   }
 
   /// Feeds what the view has not seen of `history`: all of it, above its prelude, the first time;
@@ -519,10 +522,19 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
       }
       replay.isOn = true
       feed(pane.takePendingNotice())
-      feed(prelude)
       replay.isOn = false
-      feed(history.bytes)
-      self.fedThrough = history.endOffset
+      let above = TerminalHistorySizes.parts(ofMarked: prelude[...])
+      let own = TerminalHistorySizes.parts(of: history, after: history.startOffset)
+      guard above.count + own.count > Self.partsAtOnce else {
+        feedAtOnce(above, replaying: true)
+        self.fedThrough = history.startOffset
+        feedAtOnce(own, replaying: false)
+        return
+      }
+      await feedInSlices(above, replaying: true)
+      guard !Task.isCancelled else { return }
+      self.fedThrough = history.startOffset
+      await feedInSlices(own, replaying: false)
       return
     }
     // The history let go of output the view never saw: going on from the stale screen would show
@@ -541,7 +553,7 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
   private func catchUp(on history: TerminalHistorySnapshot, after offset: Int) async {
     let skipped = min(max(0, offset - history.startOffset), history.bytes.count)
     fedThrough = history.startOffset + skipped
-    await feedInSlices(history.bytes[skipped...], replaying: false)
+    await feedInSlices(TerminalHistorySizes.parts(of: history, after: offset), replaying: false)
   }
 
   /// Draws the screen again from what the history holds (#248).
@@ -552,37 +564,102 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
   private func repaint(
     _ session: any TerminalSession, from history: TerminalHistorySnapshot, knownThrough offset: Int
   ) async {
-    restartScreen(above: session)
-    let known = min(max(0, offset - history.startOffset), history.bytes.count)
-    await feedInSlices(history.bytes[..<known], replaying: true)
+    restartScreen()
+    await feedInSlices(
+      TerminalHistorySizes.parts(ofMarked: pane.prelude(above: session)[...]), replaying: true)
     guard !Task.isCancelled else { return }
-    fedThrough = history.startOffset + known
-    await feedInSlices(history.bytes[known...], replaying: false)
+    let known = min(max(offset, history.startOffset), history.endOffset)
+    await feedInSlices(
+      TerminalHistorySizes.parts(of: history, after: history.startOffset, through: known),
+      replaying: true)
+    guard !Task.isCancelled else { return }
+    fedThrough = known
+    await feedInSlices(TerminalHistorySizes.parts(of: history, after: known), replaying: false)
     guard !Task.isCancelled else { return }
     needsRepaint = false
   }
 
-  /// An empty screen, under the prelude `session` is shown with, if any.
-  private func restartScreen(above session: (any TerminalSession)?) {
+  private func restartScreen() {
     view?.getTerminal().resetToInitialState()
     view?.getTerminal().clearScrollback()
-    guard let session else { return }
-    replay.isOn = true
-    feed(pane.prelude(above: session))
-    replay.isOn = false
   }
 
-  /// Feeds `bytes` in slices, so the keyboard and the other views are served between two.
+  /// The size the view measured, while its emulator has another: a history is fed to it at the
+  /// sizes it was written for (#853). The emulator alone is resized, so nothing tells the process.
+  private var keptSize: TerminalSize?
+  private var replaySize: TerminalSize?
+
+  private func size(of terminal: Terminal) -> TerminalSize {
+    TerminalSize(columns: terminal.cols, rows: terminal.rows)
+  }
+
+  /// The size of the view, whatever its emulator is being fed at. Laid out between two slices, the
+  /// view gave the emulator its new size.
+  private func measuredSize(of terminal: Terminal) -> TerminalSize {
+    let current = size(of: terminal)
+    guard let keptSize, current == replaySize else { return current }
+    return keptSize
+  }
+
+  /// Gives the emulator the size what it is fed next was written for; the view's when that is `nil`.
+  ///
+  /// A view not laid out yet has no size to come back to, only SwiftTerm's 80 columns: narrowed to
+  /// them, the emulator would cut the line the cursor is on, which it never folds. It keeps them.
+  private func takeReplaySize(_ size: TerminalSize?) {
+    guard let view else { return }
+    let terminal = view.getTerminal()
+    let own = measuredSize(of: terminal)
+    let next = view.frame.isEmpty ? own : size ?? own
+    if self.size(of: terminal) != next { terminal.resize(cols: next.columns, rows: next.rows) }
+    keptSize = own
+    // Read back: SwiftTerm has a least size.
+    replaySize = self.size(of: terminal)
+  }
+
+  private func restoreOwnSize() {
+    defer {
+      keptSize = nil
+      replaySize = nil
+    }
+    guard keptSize != nil, let view else { return }
+    let terminal = view.getTerminal()
+    let own = measuredSize(of: terminal)
+    if size(of: terminal) != own {
+      terminal.resize(cols: own.columns, rows: own.rows)
+      view.needsDisplay = true
+    }
+    // Laid out meanwhile at the very size it was fed at, the view had nothing to change: it
+    // measures itself again.
+    if let view = view as? AccessibleTerminalView {
+      view.measureAgain()
+    } else {
+      view.setFrameSize(view.frame.size)
+    }
+  }
+
+  /// Feeds a history all at once: the view is laid out between two turns of the main loop, never in
+  /// the middle.
+  private func feedAtOnce(_ parts: [TerminalHistorySizes.Part], replaying: Bool) {
+    for part in parts where !part.bytes.isEmpty {
+      takeReplaySize(part.size)
+      feed(part.bytes, replaying: replaying)
+    }
+    restoreOwnSize()
+  }
+
+  /// Feeds a history in slices, so the keyboard and the other views are served between two.
   ///
   /// A long feed is not shown fast-forwarding: the view is drawn once it is done, and the pane
   /// says what is happening if it takes more than a glance — when it is on screen. Replayed bytes
   /// answer nothing and do not move the view's place in the stream.
-  private func feedInSlices(_ bytes: ArraySlice<UInt8>, replaying: Bool) async {
-    guard !bytes.isEmpty else { return }
+  private func feedInSlices(_ parts: [TerminalHistorySizes.Part], replaying: Bool) async {
+    let parts = parts.filter { !$0.bytes.isEmpty }
+    var left = parts.reduce(0) { $0 + $1.bytes.count }
+    guard left > 0 else { return }
     let interval = Signposts.begin("terminal.catchUp")
     defer { Signposts.end("terminal.catchUp", interval) }
-    guard bytes.count > Self.catchUpSliceSize else {
-      feed(bytes, replaying: replaying)
+    guard left > Self.catchUpSliceSize || parts.count > Self.partsAtOnce else {
+      feedAtOnce(parts, replaying: replaying)
       return
     }
     view?.alphaValue = 0
@@ -592,18 +669,23 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
       self.pane.isCatchingUp = true
     }
     defer {
+      restoreOwnSize()
       notice.cancel()
       pane.isCatchingUp = false
       view?.alphaValue = 1
     }
-    var remaining = bytes
-    while !remaining.isEmpty {
-      let slice = remaining.prefix(Self.catchUpSliceSize)
-      feed(slice, replaying: replaying)
-      remaining = remaining.dropFirst(slice.count)
-      guard !remaining.isEmpty else { break }
-      await Task.yield()
-      guard !Task.isCancelled else { return }
+    for part in parts {
+      var remaining = part.bytes
+      while !remaining.isEmpty {
+        let slice = remaining.prefix(Self.catchUpSliceSize)
+        takeReplaySize(part.size)
+        feed(slice, replaying: replaying)
+        remaining = remaining.dropFirst(slice.count)
+        left -= slice.count
+        guard left > 0 else { return }
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+      }
     }
   }
 

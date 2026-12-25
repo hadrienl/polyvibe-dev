@@ -141,7 +141,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
 
   /// Nothing is drawn while the screen catches up on what it missed: it would show it
   /// fast-forwarding.
-  private var isCatchingUp = false
+  package private(set) var isCatchingUp = false
   /// Says so on the pane, once it has lasted (#820).
   private var catchUpNotice: Task<Void, Never>?
   /// On while what is fed has nobody to answer: its questions are not for the process running now,
@@ -167,8 +167,12 @@ public final class TerminalPaneFeed: TerminalViewSource {
     /// What is shown above it and is not its own: a prelude, a notice, the end of the process
     /// before. Nothing it asks is answered.
     case above(ArraySlice<UInt8>)
+    /// What follows was written for this size (#853), or for nobody knows which: the screen's own.
+    case size(TerminalSize?)
     /// The end of the process before, from this place in its own stream.
     case end(ArraySlice<UInt8>, from: Int)
+    /// All of it was fed.
+    case ended
     /// The line the application writes above the process: a restart's separator.
     case notice
     /// What is on screen goes into the scrollback: the console that follows begins by erasing it.
@@ -334,8 +338,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
     let previous = self.place
     if previous != place {
       if place == .mirror {
-        sizeBeforeMirror = TerminalSize(
-          columns: screen.terminal.cols, rows: screen.terminal.rows)
+        sizeBeforeMirror = ownSize
       }
       self.place = place
       if previous == .own { pane.setKeyboardFocus(false) }
@@ -363,18 +366,52 @@ public final class TerminalPaneFeed: TerminalViewSource {
   /// being fed.
   private func restoreOwnSize() {
     guard let size = pane.viewportSize ?? sizeBeforeMirror else { return }
-    screen.resize(columns: size.columns, rows: size.rows)
+    setOwnSize(size)
     guard pane.noteViewportSize(size, isMirror: true), let session = pane.session else { return }
     commands.yield(.resize(size, session))
   }
 
   public func resize(columns: Int, rows: Int) {
     guard columns > 0, rows > 0, !isClosed else { return }
-    let changes = columns != screen.terminal.cols || rows != screen.terminal.rows
-    if changes { screen.resize(columns: columns, rows: rows) }
+    let size = TerminalSize(columns: columns, rows: rows)
+    let changes = size != ownSize
+    if changes { setOwnSize(size) }
     hasMeasured = true
     sendSize()
-    if changes { requestDraw?() }
+    // Catching up, it is drawn once it has: the screen may have another size meanwhile.
+    if changes, !isCatchingUp { requestDraw?() }
+  }
+
+  /// The size its view measured, or its process has. The screen has others while a history is fed
+  /// to it at the sizes it was written for (#853), and this one again once it has caught up.
+  private var ownSize: TerminalSize {
+    keptSize ?? TerminalSize(columns: screen.terminal.cols, rows: screen.terminal.rows)
+  }
+  /// `ownSize`, while the screen has another.
+  private var keptSize: TerminalSize?
+
+  private func setOwnSize(_ size: TerminalSize) {
+    if keptSize != nil {
+      keptSize = size
+    } else {
+      screen.resize(columns: size.columns, rows: size.rows)
+    }
+  }
+
+  /// Gives the screen the size what it is fed next was written for; its own when that is `nil`.
+  ///
+  /// Until a view measures it or its process has a size, it has none of its own, only the default:
+  /// it keeps the last one, for narrowed it would cut the line the cursor is on, which is never
+  /// folded.
+  private func setReplaySize(_ size: TerminalSize?) {
+    guard size != nil || hasMeasured || pane.processSize != nil else {
+      keptSize = nil
+      return
+    }
+    let own = ownSize
+    keptSize = size == nil ? nil : own
+    let next = size ?? own
+    screen.resize(columns: next.columns, rows: next.rows)
   }
 
   /// Whether a view measured the terminal: until then its size is nobody's.
@@ -382,7 +419,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
 
   private func sendSize() {
     guard hasMeasured, place != .hidden else { return }
-    let size = TerminalSize(columns: screen.terminal.cols, rows: screen.terminal.rows)
+    let size = ownSize
     guard pane.noteViewportSize(size, isMirror: place == .mirror), let session = pane.session
     else { return }
     // The session ignores a size it already has.
@@ -442,6 +479,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
     backlog = Backlog()
     queue.removeAll()
     queueStart = 0
+    // Left halfway through a history: what is read next says its own sizes.
+    setReplaySize(nil)
   }
 
   /// Reads the process from where the screen stopped, then live.
@@ -485,8 +524,14 @@ public final class TerminalPaneFeed: TerminalViewSource {
   private func finish(_ history: TerminalHistorySnapshot, after offset: Int, reading: Int) {
     guard reading == self.reading else { return }
     if offset < history.startOffset { queue.append(.startOver) }
-    queue.append(
-      .end(Self.part(of: history, after: offset), from: max(offset, history.startOffset)))
+    var place = max(offset, history.startOffset)
+    // Nothing to feed, the screen is left as it is: made smaller and larger again, it would lose the
+    // rows under the cursor.
+    for part in TerminalHistorySizes.parts(of: history, after: offset) where !part.bytes.isEmpty {
+      queue += [.size(part.size), .end(part.bytes, from: place)]
+      place += part.bytes.count
+    }
+    queue.append(.ended)
     drainSoon()
   }
 
@@ -494,9 +539,11 @@ public final class TerminalPaneFeed: TerminalViewSource {
   /// has not been fed afterwards.
   private func began(with history: TerminalHistorySnapshot, reading: Int) {
     guard reading == self.reading, let session else { return }
-    let output: ArraySlice<UInt8>
+    let start: Int
+    let sizeAtStart = TerminalHistorySizes.parts(of: history, after: history.startOffset).first?
+      .size
     if let fedThrough, !needsRepaint, fedThrough >= history.startOffset {
-      output = Self.part(of: history, after: fedThrough)
+      start = fedThrough
     } else {
       let prelude = pane.prelude(above: session)
       if fedThrough != nil {
@@ -511,20 +558,36 @@ public final class TerminalPaneFeed: TerminalViewSource {
         notice += pane.takePendingNotice()
         queue.append(.notice)
       }
-      queue.append(contentsOf: above(prelude))
+      queue.append(contentsOf: above(prelude, size: sizeAtStart))
       queue.append(.place(history.startOffset))
-      output = history.bytes[...]
+      start = history.startOffset
     }
-    backlog.add(output.count)
-    queue.append(.output(output))
+    for part in TerminalHistorySizes.parts(of: history, after: start) where !part.bytes.isEmpty {
+      backlog.add(part.bytes.count)
+      queue += [.size(part.size), .output(part.bytes)]
+    }
     queue.append(.caughtUp)
     drainSoon()
   }
 
   /// What is shown above a process. A Windows console erases the screen as it starts (#504): before
   /// each one — those the prelude holds, found after the reset that ends a history, then the one
-  /// about to run — what is on screen goes into the scrollback.
-  private func above(_ prelude: [UInt8]) -> [Item] {
+  /// about to run, whose first `size` is — what is on screen goes into the scrollback. It goes at
+  /// the size of the console that erases: made wider afterwards, the screen would take lines back.
+  private func above(_ prelude: [UInt8], size: TerminalSize?) -> [Item] {
+    let runs = self.runs(of: prelude)
+    return runs.enumerated().flatMap { index, item -> [Item] in
+      guard case .above(let bytes) = item else {
+        return index == runs.count - 1 ? [.size(size), item] : [item]
+      }
+      return TerminalHistorySizes.parts(ofMarked: bytes).flatMap { part -> [Item] in
+        // A run after the first goes on at the size of the one before it.
+        (part.size.map { [.size($0)] } ?? []) + [.above(part.bytes)]
+      }
+    } + [.size(size)]
+  }
+
+  private func runs(of prelude: [UInt8]) -> [Item] {
     guard consoleErasesScreen else { return [.above(prelude[...])] }
     var items: [Item] = []
     var rest = prelude[...]
@@ -591,16 +654,20 @@ public final class TerminalPaneFeed: TerminalViewSource {
           queue[queueStart] = .above(bytes.dropFirst(slice.count))
           continue
         }
+      case .size(let size):
+        setReplaySize(size)
       case .end(let bytes, let place):
         let slice = bytes.prefix(Self.sliceSize)
         feed(slice, replayed: true)
+        let next = place + slice.count
+        unfinished?.fedThrough = next
         if slice.count < bytes.count {
-          let next = place + slice.count
-          unfinished?.fedThrough = next
           queue[queueStart] = .end(bytes.dropFirst(slice.count), from: next)
           continue
         }
+      case .ended:
         unfinished = nil
+        setReplaySize(nil)
       case .notice:
         feed(notice[...], replayed: true)
         notice = []
@@ -619,6 +686,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
         return
       case .caughtUp:
         // Only now: put away halfway through, the screen is drawn again from its start.
+        setReplaySize(nil)
         needsRepaint = false
         isCatchingUp = false
         endCatchUpNotice()
