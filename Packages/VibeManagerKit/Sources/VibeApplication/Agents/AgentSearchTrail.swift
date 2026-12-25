@@ -118,9 +118,14 @@ extension AgentSearchAttempt.Reason {
 
 extension AgentDiagnostic {
   /// Why an agent that cannot run was not found, or did not answer, in sentences for this computer's
-  /// screen: they name paths.
+  /// screen: they name paths. An agent that did answer, too old or signed out, has its own remedy:
+  /// the copies passed over on the way to it are not what the user has to mend.
   public var explanations: [String] {
-    guard !state.isUsable, let search else { return [] }
+    switch state {
+    case .notFound, .notExecutable, .probeFailed: break
+    case .available, .outdated, .unauthenticated: return []
+    }
+    guard let search else { return [] }
     return search.attempts.map(\.sentence)
       + search.hints.map { $0.sentence(agent: providerName) }
   }

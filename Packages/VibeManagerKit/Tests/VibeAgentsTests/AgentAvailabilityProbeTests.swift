@@ -42,6 +42,51 @@ struct AgentAvailabilityProbeTests {
     #expect(availability.isUsable)
   }
 
+  /// The first copy left that the search does not exclude, as the file system's locator answers.
+  private final class CopiesLocator: ExecutableLocator, @unchecked Sendable {
+    private let lock = NSLock()
+    private var copies: [String]
+
+    init(copies: [String]) { self.copies = copies }
+
+    func remove(_ path: String) { lock.withLock { copies.removeAll { $0 == path } } }
+    func isStillThere(_ path: String) -> Bool { lock.withLock { copies.contains(path) } }
+    func locate(_ plan: ExecutableSearchPlan) async -> ExecutableLocation {
+      lock.withLock { copies.first { !plan.excludedPaths.contains($0) } }
+        .map { .found(path: $0, source: .candidateDirectory) } ?? .notFound
+    }
+  }
+
+  @Test("An agent found ready is looked for again once its file is gone")
+  func updatedAway() async {
+    let locator = CopiesLocator(copies: [Self.first, Self.second])
+    let subject = AgentAvailabilityProbe(
+      descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
+      locator: locator, probe: StubProcessProbe(defaultResponse: Self.answer),
+      environment: ["PATH": "/usr/bin"], triesOtherCopies: true)
+    #expect(
+      await subject.availability(forceRefresh: false).installation?.executablePath == Self.first)
+    locator.remove(Self.first)
+    #expect(
+      await subject.availability(forceRefresh: false).installation?.executablePath == Self.second)
+  }
+
+  @Test("A Store alias is not run, even chosen")
+  func chosenStoreAlias() async {
+    let alias = "/store/stub-agent"
+    let probe = StubProcessProbe(defaultResponse: Self.answer)
+    let availability = await AgentAvailabilityProbe(
+      descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
+      locator: FileSystemExecutableLocator(
+        fileSystem: StubFileSystem(executables: [alias], storeAliases: [alias]),
+        environment: ["PATH": "/usr/bin"], refreshed: { $0 }),
+      probe: probe, environment: ["PATH": "/usr/bin"], chosenPath: { alias }
+    ).availability(forceRefresh: false)
+    #expect(availability.state == .notFound)
+    #expect(availability.diagnostic.search?.attempts.map(\.reason) == [.storeAlias])
+    #expect(probe.invocations.isEmpty)
+  }
+
   private static let first = "/first/stub-agent"
   private static let second = "/second/stub-agent"
 
@@ -53,10 +98,7 @@ struct AgentAvailabilityProbeTests {
   ) async -> AgentAvailability {
     await AgentAvailabilityProbe(
       descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
-      locator: ScriptedLocator(responses: [
-        (.found(path: Self.first, source: .processPath), .zero),
-        (.found(path: Self.second, source: .candidateDirectory), .zero),
-      ]),
+      locator: CopiesLocator(copies: [Self.first, Self.second]),
       probe: StubProcessProbe(responses: [Self.first: first, Self.second: second]),
       environment: ["PATH": "/usr/bin", "HOME": "/Users/test"], diagnostics: diagnostics,
       shellEnvironment: shell, triesOtherCopies: triesOtherCopies

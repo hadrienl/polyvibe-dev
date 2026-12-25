@@ -78,6 +78,13 @@ public actor AgentAvailabilityProbe {
       // agent could overwrite the fresh result that found it.
       invalidate()
     }
+    // Codex's desktop application keeps its copy in a folder named after the build: its update
+    // leaves an agent found ready at a path that is gone (#880).
+    if triesOtherCopies, let path = cached?.installation?.executablePath,
+      !locator.isStillThere(path)
+    {
+      invalidate()
+    }
 
     while true {
       if let cached, let cachedAt, !isExpired(cachedAt, for: cached.state) {

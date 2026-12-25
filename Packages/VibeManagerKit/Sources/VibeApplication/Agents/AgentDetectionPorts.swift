@@ -66,9 +66,13 @@ public struct ExecutableSearch: Hashable, Sendable {
 public protocol ExecutableLocator: Sendable {
   func locate(_ plan: ExecutableSearchPlan) async -> ExecutableLocation
   func search(_ plan: ExecutableSearchPlan) async -> ExecutableSearch
+  /// Whether a file found earlier is still there.
+  func isStillThere(_ path: String) -> Bool
 }
 
 extension ExecutableLocator {
+  public func isStillThere(_ path: String) -> Bool { true }
+
   public func search(_ plan: ExecutableSearchPlan) async -> ExecutableSearch {
     ExecutableSearch(location: await locate(plan))
   }

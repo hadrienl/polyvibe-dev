@@ -178,8 +178,8 @@ public struct AgentDiagnostic: Hashable, Sendable {
       let directory = URL(fileURLWithPath: installation.executablePath)
         .deletingLastPathComponent().path
       lines.append("Executable directory: \(RedactedPath(directory).rawValue)")
-      lines.append(
-        "Executable name: \(URL(fileURLWithPath: installation.executablePath).lastPathComponent)")
+      let name = URL(fileURLWithPath: installation.executablePath).lastPathComponent
+      lines.append("Executable name: \(RedactedPath.programName(name))")
       lines.append("Detection source: \(installation.source.rawValue)")
       lines.append("Version: \(installation.version.map(String.init(describing:)) ?? "unknown")")
     }

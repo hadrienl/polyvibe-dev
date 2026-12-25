@@ -285,6 +285,30 @@ struct CodexAgentProviderTests {
     #expect(plan.environment["CODEX_API_KEY"] == nil)
   }
 
+  @Test("The program the user chose is the one launched")
+  func chosenProgramIsLaunched() async throws {
+    let chosen = "/chosen/my-codex"
+    let environment = ["PATH": "/usr/bin", "HOME": "/Users/test"]
+    let base = CommandLineAgentProvider(
+      descriptor: CodexAgentProvider.descriptor,
+      specification: CodexAgentProvider.specification, models: [],
+      argumentBuilder: CodexArgumentBuilder(),
+      availabilityProbe: AgentAvailabilityProbe(
+        descriptor: CodexAgentProvider.descriptor,
+        specification: CodexAgentProvider.specification,
+        locator: FileSystemExecutableLocator(
+          fileSystem: StubFileSystem(executables: [chosen, Self.path]),
+          environment: environment, refreshed: { $0 }),
+        probe: StubProcessProbe(
+          defaultResponse: .success(
+            ProbeResult(exitCode: 0, standardOutput: "codex-cli 0.155.1"))),
+        environment: environment, chosenPath: { chosen }),
+      environment: environment)
+    let plan = try await base.launchPlan(
+      for: AgentLaunchRequest(workingDirectoryPath: "/Users/test/app"))
+    #expect(plan.executablePath == chosen)
+  }
+
   @Test("A diagnostic export names no full path and no secret")
   func diagnosticExport() async {
     let probe = StubProcessProbe(

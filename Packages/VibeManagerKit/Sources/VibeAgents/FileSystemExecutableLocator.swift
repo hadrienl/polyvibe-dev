@@ -40,8 +40,16 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
     await search(plan).location
   }
 
+  public func isStillThere(_ path: String) -> Bool { fileSystem.fileExists(atPath: path) }
+
   public func search(_ plan: ExecutableSearchPlan) async -> ExecutableSearch {
     if let userDefinedPath = plan.userDefinedPath, !userDefinedPath.isEmpty {
+      // Chosen or not, it would open a window instead of answering.
+      guard !fileSystem.isStoreAlias(atPath: userDefinedPath) else {
+        return ExecutableSearch(
+          location: .notFound,
+          skipped: [AgentSearchAttempt(path: userDefinedPath, reason: .storeAlias)])
+      }
       let location = inspect(path: userDefinedPath, source: .userDefined)
       return ExecutableSearch(
         location: location,

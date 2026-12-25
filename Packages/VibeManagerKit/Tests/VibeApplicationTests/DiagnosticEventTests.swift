@@ -53,9 +53,14 @@ struct DiagnosticEventTests {
       RedactedPath.windows("/C:/Program Files/nodejs", home: "C:/Users/alice")
         == #"C:\Program Files\nodejs"#)
     let project = RedactedPath.windows(#"C:\Users\alice\secret-client\bin"#, home: home)
-    #expect(project.hasPrefix(#"~\…"#) && project.hasSuffix(#"\bin"#))
+    #expect(project.hasPrefix(#"~\…"#) && !project.hasSuffix(#"\bin"#))
     let other = RedactedPath.windows(#"C:\Users\bob\AppData"#, home: home)
     #expect(!other.contains("bob"))
+    #expect(!RedactedPath.windows(#"D:\Work\codex"#, home: home).contains("codex"))
+    #expect(!RedactedPath.windows(#"C:\Users\Default\x"#, home: home).contains("Default"))
+    #expect(
+      RedactedPath.windows(#"D:\Work\codex.exe"#, home: home).hasSuffix(#"\codex.exe"#))
+    #expect(!RedactedPath.programName("codex-acme-client.cmd").contains("acme"))
   }
 
   @Test("A version is kept only if it looks like one")

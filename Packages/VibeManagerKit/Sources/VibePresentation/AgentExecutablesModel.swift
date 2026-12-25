@@ -76,10 +76,14 @@ extension AppModel {
   }
 
   /// `nil` goes back to the search.
-  func setAgentExecutable(_ path: String?, for provider: AgentProviderID) async {
+  package func setAgentExecutable(_ path: String?, for provider: AgentProviderID) async {
     agentExecutables?.setPath(path, for: provider)
-    // A detection under way read the previous choice.
-    while isRefreshingAgents { try? await Task.sleep(for: .milliseconds(50)) }
-    await refreshAgents(forceRefresh: true)
+    // This agent alone, at once: a detection of all of them may be waiting for another one. The one
+    // it supersedes had read the previous choice.
+    _ = await agents?.provider(id: provider)?.availability(forceRefresh: true)
+    while isRefreshingAgents {
+      do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+    }
+    await refreshAgents()
   }
 }

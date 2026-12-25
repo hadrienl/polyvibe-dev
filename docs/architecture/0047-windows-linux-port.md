@@ -244,7 +244,9 @@ behaviour does not change.
   | WSL | a Linux program | not supported, and said |
 
   The desktop application's original, under `Program Files\WindowsApps`, is never looked for, and an
-  execution alias of the Store is left aside: it may open a window instead of answering. Outside the
+  execution alias of the Store is left aside: it may open a window instead of answering. An
+  agent found ready is looked for again once its file is gone: the application may drop the folder of
+  its previous build. Outside the
   Mac, a copy that fails lets the search go on to the next one, five at most, and a script that found
   no node is asked again with the login shell's `PATH`: Codex under nvm on Linux was found, then
   refused for want of a version. The version probe waits 10 s, then 30 s, on Windows.

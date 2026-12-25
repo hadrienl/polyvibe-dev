@@ -228,12 +228,22 @@ public struct RedactedPath: Hashable, Sendable {
     "packages", "openai", "codex", "bin", "npm", "nodejs", "nvm", "nvm4w", "fnm", ".fnm",
     "aliases", "default", "volta", ".volta", "pnpm", "yarn", "mise", "scoop", "shims",
     "chocolatey", ".bun", ".deno", ".cargo", ".local", ".codex", ".claude", "standalone",
-    "current", "codex.exe", "codex.cmd", "claude.exe", "claude.cmd", "agy.exe", "agy.cmd",
-    "codex-x86_64-pc-windows-msvc.exe", "codex-aarch64-pc-windows-msvc.exe",
+    "current",
   ]
 
+  /// The agents' programs, in lower case: a file the user chose may have any other name.
+  static let programNames: Set<String> = [
+    "codex", "claude", "agy", "codex.exe", "codex.cmd", "claude.exe", "claude.cmd", "agy.exe",
+    "agy.cmd", "codex-x86_64-pc-windows-msvc.exe", "codex-aarch64-pc-windows-msvc.exe",
+  ]
+
+  static func programName(_ name: String) -> String {
+    programNames.contains(name.lowercased()) ? name : hashed(name)
+  }
+
   /// A path of Windows, whichever way its separators lean: the home folder is `~`, the drive and
-  /// the folders above keep their names, every other component is hashed.
+  /// the folders above keep their names, up to the first that is somebody's: from there on, every
+  /// component is hashed but an agent's program.
   static func windows(_ path: String, home: String) -> String {
     func components(_ path: String) -> [String] {
       path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).map(String.init)
@@ -250,15 +260,20 @@ public struct RedactedPath: Hashable, Sendable {
       rest.removeFirst()
       shown = [drive]
     }
-    return
-      (shown
-      + rest.map { component in
-        let lowered = component.lowercased()
-        let isClear =
-          clearWindowsComponents.contains(lowered) || lowered.hasPrefix("openai.codex_")
-          || lowered.hasPrefix("anthropic.claudecode_")
-        return isClear ? component : hashed(component)
-      }).joined(separator: "\\")
+    var isInstallers = true
+    for (index, component) in rest.enumerated() {
+      let lowered = component.lowercased()
+      let isPackage =
+        lowered.hasPrefix("openai.codex_") || lowered.hasPrefix("anthropic.claudecode_")
+      // An account may be called `Default` or `Local`.
+      let isAccount = index > 0 && rest[index - 1].lowercased() == "users"
+      isInstallers =
+        isInstallers && !isAccount && (isPackage || clearWindowsComponents.contains(lowered))
+      let isProgram = index == rest.count - 1 && lowered.contains(".")
+      shown.append(
+        isInstallers ? component : isProgram ? programName(component) : hashed(component))
+    }
+    return shown.joined(separator: "\\")
   }
 
   private static func posix(_ path: String, home: String) -> String {

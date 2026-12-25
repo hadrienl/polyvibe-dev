@@ -27,8 +27,10 @@ function Test-Agent([string]$Name, [string]$Binary, [string]$Fragment, [string]$
   "::group::$Name"
   # The compiler's own folders are on the `Path` this script was started with.
   $env:Path = $stale
-  swift test --skip-build --force-resolved-versions --build-system native --filter RealInstallationTests | Out-Host
-  $script:results[$Name] = if ($LASTEXITCODE -eq 0) { 'found' } else { 'NOT FOUND' }
+  swift test --skip-build --force-resolved-versions --build-system native --filter RealInstallationTests |
+    Tee-Object -Variable output | Out-Host
+  # A filter that matches no test succeeds too.
+  $script:results[$Name] = if ($LASTEXITCODE -eq 0 -and $output -match "DETECTED $Binary") { 'found' } else { 'NOT FOUND' }
   '::endgroup::'
   Update-Path
 }

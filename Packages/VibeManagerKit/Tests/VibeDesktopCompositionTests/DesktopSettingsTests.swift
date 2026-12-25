@@ -290,6 +290,39 @@ struct DesktopSettingsTests {
     await second.shutdown(keepingAgentsRunning: false)
   }
 
+  @Test("The program chosen for an agent is kept at the next launch, until the search is asked for")
+  func chosenExecutable() async throws {
+    let data = try Self.temporaryData()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let suite = "polyvibe-settings-tests-\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let configuration = DesktopEnvironment.Configuration(
+      environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],
+      hostLaunch: .none, providers: { _ in [SettingsAgent()] }, defaultsSuite: suite)
+    let codex = AgentProviderID("codex")
+    let file = data.appendingPathComponent("codex.exe")
+    #if os(Windows)
+      let written = file.path.replacingOccurrences(of: "/", with: "\\")
+      let expected = written.hasPrefix("\\") ? String(written.dropFirst()) : written
+    #else
+      let expected = file.path
+    #endif
+
+    let first = DesktopEnvironment(configuration: configuration)
+    await first.appModel.load()
+    await first.appModel.chooseAgentExecutable(for: codex) { _ in nil }
+    #expect(first.appModel.agentExecutables?.path(for: codex) == nil)
+    await first.appModel.chooseAgentExecutable(for: codex) { _ in file }
+    #expect(first.appModel.agentExecutables?.path(for: codex) == expected)
+    await first.shutdown(keepingAgentsRunning: false)
+
+    let second = DesktopEnvironment(configuration: configuration)
+    #expect(second.appModel.agentExecutables?.path(for: codex) == expected)
+    await second.appModel.setAgentExecutable(nil, for: codex)
+    #expect(second.appModel.agentExecutables?.path(for: codex) == nil)
+    await second.shutdown(keepingAgentsRunning: false)
+  }
+
   @Test("Repository overrides use the same normalized keys as their lookup")
   func normalizedRepository() throws {
     let data = try Self.temporaryData()
