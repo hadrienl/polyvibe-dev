@@ -84,8 +84,9 @@ struct AgentPathTests {
       #expect(
         AgentHomeDirectory.home(in: ["USERPROFILE": #"C:\Users\me"#, "HOME": "/home/me"])
           == #"C:\Users\me"#)
-      #expect(ClaudeCodeHome.directory(environment: ["USERPROFILE": #"C:\Users\me"#]).path
-        .hasSuffix(".claude"))
+      #expect(
+        ClaudeCodeHome.directory(environment: ["USERPROFILE": #"C:\Users\me"#]).path
+          .hasSuffix(".claude"))
       #expect(
         AgentHomeDirectory.resolvedOverride(#"~\.codex-work"#, home: #"C:\Users\me"#)
           == #"C:\Users\me\.codex-work"#)
@@ -142,7 +143,8 @@ struct AgentPathTests {
         fileSystem, directories: CommandLineAgentSpecification.defaultCandidateDirectories)
       #expect(
         location
-          == .found(path: #"C:\Users\me\AppData\Roaming\npm\claude.cmd"#, source: .candidateDirectory))
+          == .found(
+            path: #"C:\Users\me\AppData\Roaming\npm\claude.cmd"#, source: .candidateDirectory))
     }
 
     @Test("The native installer's claude.exe is found in ~\\.local\\bin")
@@ -151,18 +153,24 @@ struct AgentPathTests {
       let location = await locate(
         fileSystem, directories: CommandLineAgentSpecification.defaultCandidateDirectories)
       #expect(
-        location == .found(path: #"C:\Users\me\.local\bin\claude.exe"#, source: .candidateDirectory))
+        location == .found(path: #"C:\Users\me\.local\bin\claude.exe"#, source: .candidateDirectory)
+      )
     }
 
     @Test("Within a folder, PATHEXT's order wins: .exe before .cmd")
     func pathextOrder() async {
-      let fileSystem = StubFileSystem(executables: [#"C:\tools\claude.cmd"#, #"C:\tools\claude.exe"#])
-      #expect(await locate(fileSystem) == .found(path: #"C:\tools\claude.exe"#, source: .processPath))
+      let fileSystem = StubFileSystem(executables: [
+        #"C:\tools\claude.cmd"#, #"C:\tools\claude.exe"#,
+      ])
+      #expect(
+        await locate(fileSystem) == .found(path: #"C:\tools\claude.exe"#, source: .processPath))
     }
 
     @Test("The shell and PowerShell shims npm writes beside the .cmd are never run")
     func otherShimsIgnored() async {
-      let fileSystem = StubFileSystem(nonExecutableFiles: [#"C:\tools\claude"#, #"C:\tools\claude.ps1"#])
+      let fileSystem = StubFileSystem(nonExecutableFiles: [
+        #"C:\tools\claude"#, #"C:\tools\claude.ps1"#,
+      ])
       #expect(await locate(fileSystem) == .notFound)
       #expect(
         FileSystemExecutableLocator.fileNames(of: "claude", environment: environment)
@@ -177,6 +185,89 @@ struct AgentPathTests {
       #expect(
         await locate(fileSystem, directories: [#"%APPDATA%\npm"#], environment: environment)
           == .notFound)
+    }
+
+    /// Codex looked for as the application does, on a computer whose registry adds nothing.
+    private func codex(
+      _ fileSystem: StubFileSystem, environment added: [String: String] = [:],
+      excluding excluded: Set<String> = []
+    ) async -> ExecutableSearch {
+      let specification = CodexAgentProvider.specification
+      var environment = self.environment.merging(added) { $1 }
+      environment["LOCALAPPDATA"] = #"C:\Users\me\AppData\Local"#
+      return await FileSystemExecutableLocator(
+        fileSystem: fileSystem, environment: environment, refreshed: { $0 }
+      ).search(
+        ExecutableSearchPlan(
+          binaryName: specification.binaryName,
+          candidateDirectories: specification.candidateDirectories,
+          fallbackDirectories: specification.fallbackDirectories,
+          alternateBinaryNames: specification.alternateBinaryNames, excludedPaths: excluded))
+    }
+
+    @Test(
+      "Codex is found where each of its installers leaves it",
+      arguments: [
+        #"C:\Users\me\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe"#,
+        #"C:\Users\me\AppData\Local\Volta\bin\codex.cmd"#,
+        #"C:\Users\me\AppData\Local\pnpm\bin\codex.cmd"#,
+        #"C:\Users\me\AppData\Local\pnpm\codex.cmd"#,
+        #"C:\Users\me\AppData\Roaming\fnm\aliases\default\codex.cmd"#,
+        #"C:\Users\me\.codex\packages\standalone\current\bin\codex.exe"#,
+      ])
+    func codexInstallers(path: String) async {
+      let search = await codex(StubFileSystem(executables: [path]))
+      #expect(search.location == .found(path: path, source: .candidateDirectory))
+    }
+
+    @Test("WinGet without a link: the package's folder, and the name of the archive's file")
+    func winGetPackage() async {
+      let packages = #"C:\Users\me\AppData\Local\Microsoft\WinGet\Packages"#
+      let path = packages + #"\OpenAI.Codex_Source\codex-x86_64-pc-windows-msvc.exe"#
+      let search = await codex(
+        StubFileSystem(
+          executables: [path], folders: [packages: ["Other_Source", "OpenAI.Codex_Source"]]))
+      #expect(search.location == .found(path: path, source: .candidateDirectory))
+    }
+
+    @Test("The desktop application's copy: the newest, after the user's Path, past one that failed")
+    func desktopCopies() async {
+      let bin = #"C:\Users\me\AppData\Local\OpenAI\Codex\bin"#
+      let new = bin + #"\b2\codex.exe"#
+      let old = bin + #"\a1\codex.exe"#
+      let folders = [bin: [".staging-c3", "b2", "a1"]]
+      let copies = StubFileSystem(
+        executables: [new, old, bin + #"\.staging-c3\codex.exe"#], folders: folders)
+      #expect(await codex(copies).location == .found(path: new, source: .candidateDirectory))
+      #expect(
+        await codex(copies, excluding: [new]).location
+          == .found(path: old, source: .candidateDirectory))
+      let both = StubFileSystem(
+        executables: [new, #"C:\tools\codex-x86_64-pc-windows-msvc.exe"#], folders: folders)
+      #expect(
+        await codex(both).location
+          == .found(path: #"C:\tools\codex-x86_64-pc-windows-msvc.exe"#, source: .processPath))
+    }
+
+    @Test("A Store alias is left aside, and said; the folders searched are listed")
+    func storeAlias() async {
+      let alias = #"C:\tools\codex.exe"#
+      let search = await codex(StubFileSystem(executables: [alias], storeAliases: [alias]))
+      #expect(search.location == .notFound)
+      #expect(search.skipped == [AgentSearchAttempt(path: alias, reason: .storeAlias)])
+      #expect(search.folders.contains(#"C:\tools"#))
+      #expect(search.folders.contains(#"C:\Users\me\AppData\Local\OpenAI\Codex\bin\*"#))
+      #expect(!search.folders.contains { $0.contains("%") })
+    }
+
+    @Test("This computer's registry gives a Path with Windows in it")
+    func registry() {
+      let path = WindowsRegistry.environment().machine.first { $0.key.lowercased() == "path" }
+      #expect(path?.value.lowercased().contains("system32") == true)
+      let refreshed = AgentSearchEnvironment.refreshed(["Path": #"C:\only"#])["Path"]
+      #expect(refreshed?.hasPrefix(#"C:\only;"#) == true)
+      #expect(refreshed?.lowercased().contains(#":\windows\system32"#) == true)
+      #expect(!WindowsRegistry.isStoreAlias(#"C:\Windows\System32\cmd.exe"#))
     }
 
     @Test("No login shell is asked: Explorer hands over the user's Path")

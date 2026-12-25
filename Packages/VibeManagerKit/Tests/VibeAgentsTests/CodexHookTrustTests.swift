@@ -176,7 +176,10 @@ struct CodexHookTrustIntegrationTests {
     #endif
   }
 
-  @Test(.enabled(if: codex != nil), .timeLimit(.minutes(1)))
+  /// The real one, on a CI computer that may be busy: what it answers is tested, not how fast.
+  private static let answerTimeout = Duration.seconds(60)
+
+  @Test(.enabled(if: codex != nil), .timeLimit(.minutes(5)))
   func approvesThroughTheServer() async throws {
     let home = FileManager.default.temporaryDirectory
       .appendingPathComponent("vibe-codex-\(UUID().uuidString)", isDirectory: true)
@@ -190,7 +193,7 @@ struct CodexHookTrustIntegrationTests {
       arguments: CodexActivityHooks.options() + ["-C", home.path],
       environment: Self.environment(home: home),
       workingDirectoryPath: home.path, promptDelivery: .none)
-    let trust = CodexHookTrust(connection: CodexAppServerProcess(timeout: .seconds(20)))
+    let trust = CodexHookTrust(connection: CodexAppServerProcess(timeout: Self.answerTimeout))
 
     guard case .needsApproval(let commands) = await trust.hookTrust(for: plan) else {
       Issue.record("fresh hooks should need approval")
@@ -208,7 +211,7 @@ struct CodexHookTrustIntegrationTests {
 
   /// #273: the hooks of `Interrupt` and `SessionEnd` asked for five seconds, which Codex cut to
   /// three. Asking for three now must leave them approved: Codex keeps the approval by the cut one.
-  @Test(.enabled(if: codex != nil), .timeLimit(.minutes(1)))
+  @Test(.enabled(if: codex != nil), .timeLimit(.minutes(5)))
   func stoppingTimeoutKeepsApproval() async throws {
     let home = FileManager.default.temporaryDirectory
       .appendingPathComponent("vibe-codex-\(UUID().uuidString)", isDirectory: true)
@@ -226,7 +229,7 @@ struct CodexHookTrustIntegrationTests {
         of: "timeout=\(CodexActivityHooks.stoppingTimeoutSeconds),", with: "timeout=5,")
     }
     #expect(before != CodexActivityHooks.options())
-    let trust = CodexHookTrust(connection: CodexAppServerProcess(timeout: .seconds(20)))
+    let trust = CodexHookTrust(connection: CodexAppServerProcess(timeout: Self.answerTimeout))
     try await trust.trustHooks(of: try plan(before))
     #expect(await trust.hookTrust(for: try plan(CodexActivityHooks.options())) == .trusted)
   }

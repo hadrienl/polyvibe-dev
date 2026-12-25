@@ -112,6 +112,10 @@
         environment.alertSounds.chooseFile = { [chooseFile] title in
           await chooseFile(title: title, allowSelectingDirectories: false)
         }
+        environment.appModel.agentExecutables?.chooseFile = { [chooseFile] title in
+          await chooseFile(title: title, allowSelectingDirectories: false)
+        }
+        environment.appModel.agentExecutables?.copy = { SystemActions.hooks.copy($0) }
         Task {
           switch page {
           case .archiveRules: await environment.archiveRules.opened()

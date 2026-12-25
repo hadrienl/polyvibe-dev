@@ -216,16 +216,45 @@ behaviour does not change.
   extensionless and PowerShell shims beside `claude.cmd` are never run. The candidate folders are
   npm's global folder `%APPDATA%\npm`, the native installer's `~\.local\bin`, nvm-windows'
   `%NVM_SYMLINK%`, node's folder, Scoop, Volta and WinGet; a folder naming a missing variable is
-  skipped rather than read as relative. Windows has no login shell to ask: Explorer gives every
-  application the user's environment. Linux takes the Mac's folders, Homebrew's prefix there, and
+  skipped rather than read as relative. Windows has no login shell to ask: the registry has the
+  user's environment. Linux takes the Mac's folders, Homebrew's prefix there, and
   the Mac's login shell; without `SHELL`, which a session started by a display manager may not
   set, the account's shell from the user database. As on the Mac, the CLI is looked for with
   `-l -c`, and the agent's environment taken with `-l -i`: an nvm loaded from `~/.bashrc` only,
   which a non-interactive bash leaves at its first line, is not found — no more than, on the Mac,
   one loaded from `~/.zshrc` only. Searching with `-i` would change the Mac; it is left to a ticket
-  of its own. Likewise, a `codex` found there is a node script whose version
-  cannot be read from an environment without nvm's node; the launch, given the login shell's
-  `PATH`, runs it.
+  of its own.
+- **Finding the CLI, as its installers leave it (#880):** the first beta missed Codex on a real PC.
+  Windows gives a program its environment once: an application open before an installer ran, or
+  opened by one, keeps the old `Path`. `AgentSearchEnvironment` joins the registry's to it (the
+  machine's, then the user's, their `%VARIABLE%` replaced) at each detection and at each launch, so
+  that `codex.cmd` also finds its node. It takes the installers' own variables there too
+  (`PNPM_HOME`, `VOLTA_HOME`…), nothing else. After the candidate folders and the `Path`, which
+  keep their priority, come the folders of `fallbackDirectories`:
+
+  | Installer | What it leaves | Found through |
+  |---|---|---|
+  | npm | `%APPDATA%\npm\codex.cmd`, run by node | candidate folder |
+  | OpenAI's `install.ps1` | `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe`, a junction | fallback |
+  | Anthropic's `install.ps1` | `~\.local\bin\claude.exe`, in no `Path` | candidate folder |
+  | WinGet | a link in `WinGet\Links` | candidate folder |
+  | WinGet, where links are refused | the package's folder in the `Path`; Codex is only `codex-x86_64-pc-windows-msvc.exe` there | `alternateBinaryNames`, `WinGet\Packages\…_*` |
+  | Codex's desktop application (Store) | its own copy, `%LOCALAPPDATA%\OpenAI\Codex\bin\<build>\codex.exe`, in no `Path` | fallback, the newest first |
+  | Bun, Scoop, Volta, pnpm, fnm, nvm-windows, Yarn, mise, Chocolatey | a shim in a folder of theirs | candidate folder or fallback |
+  | WSL | a Linux program | not supported, and said |
+
+  The desktop application's original, under `Program Files\WindowsApps`, is never looked for, and an
+  execution alias of the Store is left aside: it may open a window instead of answering. An
+  agent found ready is looked for again once its file is gone: the application may drop the folder of
+  its previous build. Outside the
+  Mac, a copy that fails lets the search go on to the next one, five at most, and a script that found
+  no node is asked again with the login shell's `PATH`: Codex under nvm on Linux was found, then
+  refused for want of a version. The version probe waits 10 s, then 30 s, on Windows.
+- **An agent not found (#880):** the new session's form says why (the first copy that failed and what
+  it answered, WSL, the desktop application alone) and offers to choose the program, kept in the
+  preferences and never second-guessed. The agent's page of the settings lists the folders searched
+  and copies a report, paths redacted. `app.jsonl` notes each file left aside and its error code;
+  `RedactedPath` reads Windows' paths, which it used to hash whole. The Mac's windows are unchanged.
 - **Batch files:** `CreateProcessW` runs a `.cmd` through `cmd.exe` with the C runtime's quoting,
   which `cmd.exe` does not read (CVE-2024-24576). `BoundedProcess` never hands it one: it starts
   the system's `cmd.exe` (`GetSystemDirectoryW`) with `/e:ON /v:OFF /d /c "…"`, the script quoted,
@@ -287,7 +316,8 @@ behaviour does not change.
   tests that set a file's birth time, which neither lets a program set. `InstalledAgentDiscoveryTests` finds the
   `claude` and `codex` the CI installed — in nvm's node on Linux, from the environment a desktop's
   menu hands an application; by `npm install -g` on Windows, `%APPDATA%\npm` taken out of `Path` —
-  and reads their version through their `.cmd`. `BatchFileCommandLineTests` sends hostile arguments
+  and reads their version through their `.cmd`. `RealInstallationTests` does it after each real
+  installer in turn (`Scripts/ci/agent-installations-windows.ps1`). `BatchFileCommandLineTests` sends hostile arguments
   through a shim npm itself wrote, to node.
 
 ## Endpoints gateway (#489)

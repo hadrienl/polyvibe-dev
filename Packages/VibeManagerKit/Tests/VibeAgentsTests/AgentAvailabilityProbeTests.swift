@@ -42,6 +42,153 @@ struct AgentAvailabilityProbeTests {
     #expect(availability.isUsable)
   }
 
+  /// The first copy left that the search does not exclude, as the file system's locator answers.
+  private final class CopiesLocator: ExecutableLocator, @unchecked Sendable {
+    private let lock = NSLock()
+    private var copies: [String]
+
+    init(copies: [String]) { self.copies = copies }
+
+    func remove(_ path: String) { lock.withLock { copies.removeAll { $0 == path } } }
+    func isStillThere(_ path: String) -> Bool { lock.withLock { copies.contains(path) } }
+    func locate(_ plan: ExecutableSearchPlan) async -> ExecutableLocation {
+      lock.withLock { copies.first { !plan.excludedPaths.contains($0) } }
+        .map { .found(path: $0, source: .candidateDirectory) } ?? .notFound
+    }
+  }
+
+  @Test("An agent found ready is looked for again once its file is gone")
+  func updatedAway() async {
+    let locator = CopiesLocator(copies: [Self.first, Self.second])
+    let subject = AgentAvailabilityProbe(
+      descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
+      locator: locator, probe: StubProcessProbe(defaultResponse: Self.answer),
+      environment: ["PATH": "/usr/bin"], triesOtherCopies: true)
+    #expect(
+      await subject.availability(forceRefresh: false).installation?.executablePath == Self.first)
+    locator.remove(Self.first)
+    #expect(
+      await subject.availability(forceRefresh: false).installation?.executablePath == Self.second)
+  }
+
+  @Test("A Store alias is not run, even chosen")
+  func chosenStoreAlias() async {
+    let alias = "/store/stub-agent"
+    let probe = StubProcessProbe(defaultResponse: Self.answer)
+    let availability = await AgentAvailabilityProbe(
+      descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
+      locator: FileSystemExecutableLocator(
+        fileSystem: StubFileSystem(executables: [alias], storeAliases: [alias]),
+        environment: ["PATH": "/usr/bin"], refreshed: { $0 }),
+      probe: probe, environment: ["PATH": "/usr/bin"], chosenPath: { alias }
+    ).availability(forceRefresh: false)
+    #expect(availability.state == .notFound)
+    #expect(availability.diagnostic.search?.attempts.map(\.reason) == [.storeAlias])
+    #expect(probe.invocations.isEmpty)
+  }
+
+  private static let first = "/first/stub-agent"
+  private static let second = "/second/stub-agent"
+
+  /// Two copies of one agent: what each answers, and what detecting it says (#880).
+  private func detectTwoCopies(
+    first: Result<ProbeResult, ProbeError>, second: Result<ProbeResult, ProbeError>,
+    triesOtherCopies: Bool = true, shell: (any ShellEnvironmentSource)? = nil,
+    diagnostics: any DiagnosticLog = NullDiagnosticLog()
+  ) async -> AgentAvailability {
+    await AgentAvailabilityProbe(
+      descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
+      locator: CopiesLocator(copies: [Self.first, Self.second]),
+      probe: StubProcessProbe(responses: [Self.first: first, Self.second: second]),
+      environment: ["PATH": "/usr/bin", "HOME": "/Users/test"], diagnostics: diagnostics,
+      shellEnvironment: shell, triesOtherCopies: triesOtherCopies
+    ).availability(forceRefresh: false)
+  }
+
+  private static let answer = Result<ProbeResult, ProbeError>.success(
+    ProbeResult(exitCode: 0, standardOutput: "stub-agent 2.4.1"))
+  private static let failure = Result<ProbeResult, ProbeError>.success(
+    ProbeResult(exitCode: 1, standardError: "\n'node' is not recognized\nmore"))
+
+  @Test("A copy that fails lets the next one answer, and is remembered")
+  func nextCopy() async {
+    let availability = await detectTwoCopies(first: Self.failure, second: Self.answer)
+    #expect(availability.state == .available)
+    #expect(availability.installation?.executablePath == Self.second)
+    #expect(
+      availability.diagnostic.search?.attempts == [
+        AgentSearchAttempt(
+          path: Self.first, reason: .exited(code: 1, message: "'node' is not recognized"))
+      ])
+    #expect(availability.diagnostic.explanations.isEmpty)
+  }
+
+  @Test("When every copy fails, the first is the one reported, and each says why")
+  func everyCopyFails() async {
+    let availability = await detectTwoCopies(
+      first: Self.failure, second: .failure(.launchRefused(code: 5)))
+    #expect(availability.state == .probeFailed(reason: .failed(exitCode: 1)))
+    #expect(availability.installation?.executablePath == Self.first)
+    #expect(
+      availability.diagnostic.search?.attempts.map(\.reason) == [
+        .exited(code: 1, message: "'node' is not recognized"), .refused(code: 5),
+      ])
+    #expect(availability.diagnostic.explanations.count == 2)
+    // What a program wrote is for this screen only.
+    #expect(!availability.diagnostic.exportText().contains("recognized"))
+    #expect(availability.diagnostic.exportText().contains("(refused 5)"))
+  }
+
+  @Test("On the Mac the search keeps to the first copy; a silent one is waited for, not passed")
+  func otherCopiesNotTried() async {
+    let kept = await detectTwoCopies(
+      first: Self.failure, second: Self.answer, triesOtherCopies: false)
+    #expect(kept.installation?.executablePath == Self.first)
+    #expect(!kept.isUsable)
+    let silent = await detectTwoCopies(
+      first: .success(ProbeResult(exitCode: -1, didTimeOut: true)), second: Self.answer)
+    #expect(silent.state == .probeFailed(reason: .timedOut))
+  }
+
+  @Test("A node script that found no node is asked again with the shell's PATH")
+  func shellPath() async {
+    struct Shell: ShellEnvironmentSource {
+      func environment() async -> [String: String]? { ["PATH": "/nvm/bin"] }
+    }
+    struct NodeScript: ProcessProbe {
+      func run(
+        executablePath: String, arguments: [String], environment: [String: String],
+        workingDirectoryPath: String?, timeout: Duration
+      ) async throws -> ProbeResult {
+        environment["PATH"] == "/nvm/bin"
+          ? ProbeResult(exitCode: 0, standardOutput: "stub-agent 2.4.1")
+          : ProbeResult(exitCode: 127, standardError: "env: node: No such file")
+      }
+    }
+    let availability = await AgentAvailabilityProbe(
+      descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
+      locator: StubLocator(location: .found(path: Self.first, source: .loginShell)),
+      probe: NodeScript(), environment: ["PATH": "/usr/bin"], shellEnvironment: Shell()
+    ).availability(forceRefresh: false)
+    #expect(availability.state == .available)
+  }
+
+  @Test("The program the user chose is asked for alone, and never replaced")
+  func chosenPath() async {
+    let locator = FileSystemExecutableLocator(
+      fileSystem: StubFileSystem(executables: ["/opt/homebrew/bin/stub-agent"]),
+      environment: ["PATH": "/usr/bin"], refreshed: { $0 })
+    let availability = await AgentAvailabilityProbe(
+      descriptor: TestFixtures.descriptor, specification: TestFixtures.specification,
+      locator: locator, probe: StubProcessProbe(defaultResponse: Self.answer),
+      environment: ["PATH": "/usr/bin"], chosenPath: { "/gone/stub-agent" }
+    ).availability(forceRefresh: false)
+    #expect(availability.state == .notFound)
+    #expect(
+      availability.diagnostic.search?.attempts
+        == [AgentSearchAttempt(path: "/gone/stub-agent", reason: .missing)])
+  }
+
   @Test("A version below the minimum is outdated, not missing")
   func reportsOutdatedVersion() async {
     let availability = await probe(

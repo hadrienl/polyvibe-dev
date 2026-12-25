@@ -189,6 +189,9 @@ public final class AppModel {
   /// The library of avatars: the one in use, and those being made (#41, #154). Of the
   /// platform's images: `VibeUI` reads it as its `AvatarLibraryModel` (`avatars`).
   package var avatarLibrary: AnyObject?
+  /// The programs the user chose for the agents (#880). Set by the composition: a workspace
+  /// assembled without it offers no choice.
+  public var agentExecutables: AgentExecutablesModel?
   /// The alert sound, and the sounds it is chosen from (#393). Set by the composition: a
   /// workspace assembled without it plays no sound of its own.
   public var alertSounds: AlertSoundLibraryModel?

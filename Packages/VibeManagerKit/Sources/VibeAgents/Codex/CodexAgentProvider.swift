@@ -38,7 +38,6 @@ public struct CodexAgentProvider: AgentProvider {
     candidateDirectories: CommandLineAgentSpecification.defaultCandidateDirectories
       + ["~/.codex/bin"],
     versionArguments: ["--version"],
-    versionTimeout: .seconds(5),
     // The exit code of `codex login status` is the only sign in signal used. No token,
     // `auth.json` or keychain item is ever read.
     authenticationArguments: ["login", "status"],
@@ -51,8 +50,27 @@ public struct CodexAgentProvider: AgentProvider {
     ],
     shellIgnoredEnvironmentKeys: ["CODEX_HOME"],
     documentationURL: URL(string: "https://developers.openai.com/codex/cli"),
-    authenticationCommandLine: "codex login"
+    authenticationCommandLine: "codex login",
+    fallbackDirectories: HostPlatform.isWindows
+      ? windowsDirectories + CommandLineAgentSpecification.windowsFallbackDirectories
+        + CommandLineAgentSpecification.winGetPackages("OpenAI.Codex") + [
+          // The copy the desktop application unpacks for itself, one folder per version, the newest
+          // first. Its original, under `Program Files\WindowsApps`, refuses to be run from outside.
+          "%LOCALAPPDATA%\\OpenAI\\Codex\\bin\\*"
+        ] : [],
+    alternateBinaryNames: HostPlatform.isWindows
+      ? ["codex-x86_64-pc-windows-msvc", "codex-aarch64-pc-windows-msvc"] : [],
+    desktopPackageFamilies: ["OpenAI.Codex_2p2nqsd0c76g0"]
   )
+
+  /// Where OpenAI's own installer for Windows puts `codex.exe` (#880), then the release it points
+  /// at.
+  private static let windowsDirectories = [
+    "%CODEX_INSTALL_DIR%",
+    "%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin",
+    "%CODEX_HOME%\\packages\\standalone\\current\\bin",
+    "~\\.codex\\packages\\standalone\\current\\bin",
+  ]
 
   private let approvalPreferences: (any AgentApprovalPreferences)?
   private let base: CommandLineAgentProvider
@@ -100,7 +118,8 @@ public struct CodexAgentProvider: AgentProvider {
     transcriptLocations: TranscriptLocationCache = TranscriptLocationCache(),
     account: AgentDescriptor? = nil,
     accountFolders: @escaping @Sendable () -> Set<String> = { [] },
-    approvalPreferences: (any AgentApprovalPreferences)? = nil
+    approvalPreferences: (any AgentApprovalPreferences)? = nil,
+    executablePaths: (any AgentExecutablePaths)? = nil
   ) -> CodexAgentProvider {
     // A `CODEX_HOME` this application cannot resolve is dropped rather than forwarded: the
     // CLI would then write its sessions where nothing watches for them.
@@ -120,7 +139,9 @@ public struct CodexAgentProvider: AgentProvider {
       locator: locator,
       probe: probe,
       environment: environment,
-      diagnostics: diagnostics
+      diagnostics: diagnostics,
+      shellEnvironment: HostPlatform.isMac ? nil : shellEnvironment,
+      chosenPath: { executablePaths?.path(for: Self.id) }
     )
 
     var provider = CodexAgentProvider(

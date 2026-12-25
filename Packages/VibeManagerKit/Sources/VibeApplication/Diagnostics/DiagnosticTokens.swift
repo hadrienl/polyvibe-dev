@@ -160,3 +160,17 @@ extension DiagnosticValue {
 }
 extension QuitBehavior: DiagnosticTokenConvertible {}
 extension TypingBlock: DiagnosticTokenConvertible {}
+extension AgentSearchHint: DiagnosticTokenConvertible {}
+
+extension AgentSearchAttempt.Reason: DiagnosticTokenConvertible {
+  public var diagnosticToken: DiagnosticToken {
+    switch self {
+    case .missing: return DiagnosticToken("missing")
+    case .storeAlias: return DiagnosticToken("storeAlias")
+    case .notExecutable: return DiagnosticToken("notExecutable")
+    case .timedOut: return DiagnosticToken("timedOut")
+    case .refused: return DiagnosticToken("refused")
+    case .exited: return DiagnosticToken("exited")
+    }
+  }
+}

@@ -4,7 +4,7 @@ import VibeApplication
 
 @Suite("Agent diagnostic export")
 struct AgentDiagnosticTests {
-  private func diagnostic(detail: String? = nil) -> AgentDiagnostic {
+  private func diagnostic(detail: String? = nil, program: String = "claude") -> AgentDiagnostic {
     AgentDiagnostic(
       providerID: AgentProviderID("stub"),
       providerName: "Stub Agent",
@@ -12,7 +12,7 @@ struct AgentDiagnosticTests {
       summary: "Stub Agent is ready.",
       detail: detail,
       installation: AgentInstallation(
-        executablePath: NSHomeDirectory() + "/.local/bin/stub-agent",
+        executablePath: NSHomeDirectory() + "/.local/bin/\(program)",
         version: AgentVersion(major: 2, minor: 4, patch: 1),
         rawVersionOutput: "stub-agent 2.4.1",
         source: .candidateDirectory,
@@ -29,14 +29,23 @@ struct AgentDiagnosticTests {
 
     #expect(text.contains("candidateDirectory"))
     #expect(text.contains("2.4.1"))
-    #expect(text.contains("stub-agent"))
+    #expect(text.contains("Executable name: claude"))
+  }
+
+  @Test("A program the user chose is not named: its name may be a project's (#880)")
+  func hidesAnUnknownProgram() {
+    #expect(!diagnostic(program: "codex-acme").exportText().contains("acme"))
   }
 
   @Test("The export never leaks the home directory of the user")
   func redactsHomeDirectory() {
     let text = diagnostic().exportText()
 
-    #expect(text.contains("~/.local/bin"))
+    #if os(Windows)
+      #expect(text.contains(#"~\.local\bin"#))
+    #else
+      #expect(text.contains("~/.local/bin"))
+    #endif
     #expect(!text.contains(NSHomeDirectory()))
   }
 

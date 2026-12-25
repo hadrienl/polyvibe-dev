@@ -38,6 +38,8 @@ public struct SystemProcessProbe: ProcessProbe {
       )
     } catch BoundedProcessError.cancelled {
       throw ProbeError.cancelled
+    } catch BoundedProcessError.launchFailed(let code) {
+      throw ProbeError.launchRefused(code: code)
     } catch {
       throw ProbeError.launchFailed
     }

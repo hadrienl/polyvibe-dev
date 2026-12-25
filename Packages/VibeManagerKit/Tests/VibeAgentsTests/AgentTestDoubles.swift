@@ -9,6 +9,12 @@ struct StubFileSystem: ExecutableFileSystem {
   var symlinks: [String: String] = [:]
   /// Executables this Mac could only run through Rosetta.
   var translatedExecutables: Set<String> = []
+  /// Execution aliases of the Microsoft Store.
+  var storeAliases: Set<String> = []
+  var folders: [String: [String]] = [:]
+
+  func isStoreAlias(atPath path: String) -> Bool { storeAliases.contains(path) }
+  func folders(in directory: String) -> [String] { folders[directory] ?? [] }
 
   func fileExists(atPath path: String) -> Bool {
     let resolved = resolvedPath(for: path)

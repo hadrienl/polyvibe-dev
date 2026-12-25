@@ -42,6 +42,27 @@ struct DiagnosticEventTests {
     #expect(path.rawValue.hasPrefix("/…"))
   }
 
+  @Test("On Windows, an installer's folders keep their names, the user's do not (#880)")
+  func windowsPaths() {
+    let home = #"C:\Users\alice"#
+    #expect(
+      RedactedPath.windows(
+        #"C:\Users\Alice\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe"#, home: home)
+        == #"~\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe"#)
+    #expect(
+      RedactedPath.windows("/C:/Program Files/nodejs", home: "C:/Users/alice")
+        == #"C:\Program Files\nodejs"#)
+    let project = RedactedPath.windows(#"C:\Users\alice\secret-client\bin"#, home: home)
+    #expect(project.hasPrefix(#"~\…"#) && !project.hasSuffix(#"\bin"#))
+    let other = RedactedPath.windows(#"C:\Users\bob\AppData"#, home: home)
+    #expect(!other.contains("bob"))
+    #expect(!RedactedPath.windows(#"D:\Work\codex"#, home: home).contains("codex"))
+    #expect(!RedactedPath.windows(#"C:\Users\Default\x"#, home: home).contains("Default"))
+    #expect(
+      RedactedPath.windows(#"D:\Work\codex.exe"#, home: home).hasSuffix(#"\codex.exe"#))
+    #expect(!RedactedPath.programName("codex-acme-client.cmd").contains("acme"))
+  }
+
   @Test("A version is kept only if it looks like one")
   func versions() {
     #expect(DiagnosticVersion("2.1.0-beta+3")?.rawValue == "2.1.0-beta+3")

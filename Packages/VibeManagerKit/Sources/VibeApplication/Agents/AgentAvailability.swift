@@ -139,6 +139,8 @@ public struct AgentDiagnostic: Hashable, Sendable {
   public let installation: AgentInstallation?
   public let probedAt: Date
   public let remediations: [AgentRemediation]
+  /// Where it was looked for; `nil` for an agent that is not a command of this computer.
+  public var search: AgentSearchTrail?
 
   public init(
     providerID: AgentProviderID,
@@ -148,8 +150,10 @@ public struct AgentDiagnostic: Hashable, Sendable {
     detail: String? = nil,
     installation: AgentInstallation? = nil,
     probedAt: Date,
-    remediations: [AgentRemediation]
+    remediations: [AgentRemediation],
+    search: AgentSearchTrail? = nil
   ) {
+    self.search = search
     self.providerID = providerID
     self.providerName = providerName
     self.state = state
@@ -174,14 +178,15 @@ public struct AgentDiagnostic: Hashable, Sendable {
       let directory = URL(fileURLWithPath: installation.executablePath)
         .deletingLastPathComponent().path
       lines.append("Executable directory: \(RedactedPath(directory).rawValue)")
-      lines.append(
-        "Executable name: \(URL(fileURLWithPath: installation.executablePath).lastPathComponent)")
+      let name = URL(fileURLWithPath: installation.executablePath).lastPathComponent
+      lines.append("Executable name: \(RedactedPath.programName(name))")
       lines.append("Detection source: \(installation.source.rawValue)")
       lines.append("Version: \(installation.version.map(String.init(describing:)) ?? "unknown")")
     }
     if let detail {
       lines.append("Detail: \(detail)")
     }
+    if let search { lines += search.reportLines }
     lines.append("Probed at: \(ISO8601DateFormatter().string(from: probedAt))")
     return lines.joined(separator: "\n")
   }
@@ -201,7 +206,7 @@ public struct AgentDiagnostic: Hashable, Sendable {
 public struct AgentAvailability: Hashable, Sendable {
   public let state: AgentAvailabilityState
   public let installation: AgentInstallation?
-  public let diagnostic: AgentDiagnostic
+  public var diagnostic: AgentDiagnostic
 
   public init(
     state: AgentAvailabilityState,

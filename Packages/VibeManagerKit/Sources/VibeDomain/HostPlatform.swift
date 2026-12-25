@@ -8,4 +8,12 @@ package enum HostPlatform {
       false
     #endif
   }
+
+  package static var isWindows: Bool {
+    #if os(Windows)
+      true
+    #else
+      false
+    #endif
+  }
 }

@@ -863,8 +863,12 @@ public enum SettingsForm {
             title: text(LocalizedStringResource("Detect Again", bundle: .module)),
             isEnabled: !model.isRefreshingAgents,
             perform: { Task { await model.refreshAgents(forceRefresh: true) } })
-        ])
+        ] + executableButtons(of: id, diagnostic: diagnostic, model: model))
     ]
+    identity += (diagnostic?.explanations ?? []).enumerated().map { index, explanation in
+      SettingsRow(
+        id: "explanation-\(index)", title: .verbatim(explanation), tone: .warning, control: .text)
+    }
     if let installation = diagnostic?.installation {
       identity.append(
         SettingsRow(
@@ -881,6 +885,9 @@ public enum SettingsForm {
       }
     }
     var sections = [SettingsFormSection(id: "identity", title: nil, rows: identity)]
+    if let diagnostic, let search = diagnostic.search, !diagnostic.state.isUsable {
+      sections.append(searched(search, diagnostic: diagnostic, model: model))
+    }
     let isCodex =
       id.rawValue == "codex"
       || model.agentAccounts?.accounts.contains(where: {
@@ -963,6 +970,48 @@ public enum SettingsForm {
           ]))
     }
     return sections
+  }
+
+  /// The program picked by the user, and the way back to the search (#880).
+  private static func executableButtons(
+    of id: AgentProviderID, diagnostic: AgentDiagnostic?, model: AppModel
+  ) -> [SettingsButton] {
+    guard let executables = model.agentExecutables, diagnostic?.search != nil else { return [] }
+    var buttons = [
+      SettingsButton(
+        id: "choose-program", title: .verbatim(AgentSearchWording.chooseProgram),
+        isEnabled: !model.isRefreshingAgents,
+        perform: { Task { await model.chooseAgentExecutable(for: id) } })
+    ]
+    if executables.path(for: id) != nil {
+      buttons.append(
+        SettingsButton(
+          id: "search-automatically", title: .verbatim(AgentSearchWording.searchAutomatically),
+          isEnabled: !model.isRefreshingAgents,
+          perform: { Task { await model.setAgentExecutable(nil, for: id) } }))
+    }
+    return buttons
+  }
+
+  /// The folders searched, whole on this screen; the report to send has them redacted.
+  private static func searched(
+    _ search: AgentSearchTrail, diagnostic: AgentDiagnostic, model: AppModel
+  ) -> SettingsFormSection {
+    SettingsFormSection(
+      id: "searched", title: nil,
+      rows: [
+        SettingsRow(
+          id: "folders", title: .verbatim(AgentSearchWording.whereItLooked),
+          detail: search.folders.isEmpty
+            ? nil : .verbatim(search.folders.joined(separator: "\n")),
+          control: .text,
+          buttons: [
+            SettingsButton(
+              id: "copy-report", title: .verbatim(AgentSearchWording.copyReport),
+              isEnabled: model.agentExecutables?.copy != nil,
+              perform: { model.agentExecutables?.copy?(diagnostic.exportText()) })
+          ])
+      ])
   }
 
   private static func approvalMode(of id: AgentProviderID, model: AppModel) -> SettingsRow {

@@ -14,6 +14,14 @@ public actor AgentAvailabilityProbe {
   private let timeToLive: Duration
   private let now: @Sendable () -> Date
   private let diagnostics: any DiagnosticLog
+  /// Asked for its `PATH` when the binary did not answer with the inherited one: outside the Mac,
+  /// `codex` is a node script that a version manager's node runs (#880).
+  private let shellEnvironment: (any ShellEnvironmentSource)?
+  /// The program the user chose, read at each detection.
+  private let chosenPath: @Sendable () -> String?
+  /// Whether a binary that fails lets the search go on to the next one of its name: by default
+  /// everywhere but on the Mac, which keeps to the first.
+  private let triesOtherCopies: Bool
 
   private var cached: AgentAvailability?
   private var cachedAt: Date?
@@ -30,8 +38,14 @@ public actor AgentAvailabilityProbe {
     environment: [String: String] = ProcessInfo.processInfo.environment,
     timeToLive: Duration = .seconds(20),
     now: @escaping @Sendable () -> Date = Date.init,
-    diagnostics: any DiagnosticLog = NullDiagnosticLog()
+    diagnostics: any DiagnosticLog = NullDiagnosticLog(),
+    shellEnvironment: (any ShellEnvironmentSource)? = nil,
+    chosenPath: @escaping @Sendable () -> String? = { nil },
+    triesOtherCopies: Bool? = nil
   ) {
+    self.shellEnvironment = shellEnvironment
+    self.chosenPath = chosenPath
+    self.triesOtherCopies = triesOtherCopies ?? !HostPlatform.isMac
     self.diagnostics = diagnostics
     self.descriptor = descriptor
     self.specification = specification
@@ -64,6 +78,13 @@ public actor AgentAvailabilityProbe {
       // agent could overwrite the fresh result that found it.
       invalidate()
     }
+    // Codex's desktop application keeps its copy in a folder named after the build: its update
+    // leaves an agent found ready at a path that is gone (#880).
+    if triesOtherCopies, let path = cached?.installation?.executablePath,
+      !locator.isStillThere(path)
+    {
+      invalidate()
+    }
 
     while true {
       if let cached, let cachedAt, !isExpired(cachedAt, for: cached.state) {
@@ -79,8 +100,12 @@ public actor AgentAvailabilityProbe {
         return availability
       }
 
-      let path = userDefinedPath
-      let task = Task { [specification, locator, probe, environment, descriptor, now] in
+      let path = userDefinedPath ?? chosenPath()
+      let task = Task {
+        [
+          specification, locator, probe, environment, descriptor, now, shellEnvironment,
+          triesOtherCopies
+        ] in
         await Self.detect(
           descriptor: descriptor,
           specification: specification,
@@ -88,6 +113,8 @@ public actor AgentAvailabilityProbe {
           probe: probe,
           environment: environment,
           userDefinedPath: path,
+          shellEnvironment: shellEnvironment,
+          triesOtherCopies: triesOtherCopies,
           now: now
         )
       }
@@ -123,6 +150,28 @@ public actor AgentAvailabilityProbe {
     }
     let level: DiagnosticLevel = availability.state.isUsable ? .info : .notice
     diagnostics.record(DiagnosticEvent(.agentProbe, level, "agentProbe.detected", fields: fields))
+    guard let search = availability.diagnostic.search else { return }
+    for attempt in search.attempts {
+      var fields: [(name: StaticString, value: DiagnosticValue)] = [
+        ("provider", .token(descriptor.id.diagnosticToken)),
+        ("reason", .token(attempt.reason.diagnosticToken)),
+        ("path", .path(RedactedPath(attempt.path))),
+      ]
+      switch attempt.reason {
+      case .refused(let code?), .exited(let code, _): fields.append(("code", .code(code)))
+      case .missing, .storeAlias, .notExecutable, .timedOut, .refused(nil): break
+      }
+      diagnostics.record(
+        DiagnosticEvent(.agentProbe, .notice, "agentProbe.notUsed", fields: fields))
+    }
+    guard !availability.isUsable else { return }
+    diagnostics.record(
+      DiagnosticEvent(
+        .agentProbe, .notice, "agentProbe.searched",
+        fields: [
+          ("provider", .token(descriptor.id.diagnosticToken)),
+          ("folders", .count(search.folders.count)),
+        ] + search.hints.map { ("hint", .token($0.diagnosticToken)) }))
   }
 
   /// An agent found ready stays ready for the whole session; anything else is re-detected.
@@ -138,25 +187,93 @@ public actor AgentAvailabilityProbe {
     return now().timeIntervalSince(date) >= timeToLive.seconds
   }
 
+  /// The copies of one binary tried before giving up: each may take a process to fail.
+  private static let maximumCopies = 5
+
   private static func detect(
     descriptor: AgentDescriptor,
     specification: CommandLineAgentSpecification,
     locator: any ExecutableLocator,
     probe: any ProcessProbe,
-    environment: [String: String],
+    environment inherited: [String: String],
     userDefinedPath: String?,
+    shellEnvironment: (any ShellEnvironmentSource)?,
+    triesOtherCopies: Bool,
     now: @Sendable () -> Date
   ) async -> AgentAvailability {
-    let hints = AgentRemediationHints(specification: specification)
-    let searchPlan = ExecutableSearchPlan(
+    let environment = AgentSearchEnvironment.refreshed(inherited)
+    var searchPlan = ExecutableSearchPlan(
       binaryName: specification.binaryName,
       candidateDirectories: specification.candidateDirectories,
       userDefinedPath: userDefinedPath,
-      allowsLoginShellFallback: true
+      allowsLoginShellFallback: true,
+      fallbackDirectories: specification.fallbackDirectories,
+      alternateBinaryNames: specification.alternateBinaryNames
     )
+    var trail = AgentSearchTrail()
+    var failed: AgentAvailability?
 
-    switch await locator.locate(searchPlan) {
-    case .notFound:
+    func concluded(_ availability: AgentAvailability) -> AgentAvailability {
+      var availability = availability
+      if availability.state == .notFound {
+        trail.hints = AgentSearchHints.hints(for: specification, environment: environment)
+      }
+      availability.diagnostic.search = trail
+      return availability
+    }
+
+    while true {
+      let search = await locator.search(searchPlan)
+      trail.folders += search.folders.filter { !trail.folders.contains($0) }
+      trail.attempts += search.skipped.filter { !trail.attempts.contains($0) }
+
+      guard case .found(let path, let source) = search.location else {
+        // A copy that failed says more than the absence of another one.
+        if let failed { return concluded(failed) }
+        if case .notExecutable(let path, _) = search.location {
+          trail.attempts.append(AgentSearchAttempt(path: path, reason: .notExecutable))
+        }
+        return concluded(
+          unlocated(
+            search.location, descriptor: descriptor, specification: specification, now: now))
+      }
+      if searchPlan.excludedPaths.contains(path), let failed { return concluded(failed) }
+
+      var (availability, failure) = await versionState(
+        descriptor: descriptor, specification: specification, probe: probe,
+        environment: environment, path: path, source: source, now: now)
+      if failure?.isAnswer == true, let shellEnvironment,
+        let shellPath = await shellEnvironment.environment()?["PATH"],
+        shellPath != environment["PATH"]
+      {
+        // The launch gets the shell's `PATH`: the question is asked the way the agent will run.
+        (availability, failure) = await versionState(
+          descriptor: descriptor, specification: specification, probe: probe,
+          environment: environment.merging(["PATH": shellPath]) { $1 }, path: path,
+          source: source, now: now)
+      }
+      guard let failure else { return concluded(availability) }
+      trail.attempts.append(AgentSearchAttempt(path: path, reason: failure))
+      failed = failed ?? availability
+      searchPlan.excludedPaths.insert(path)
+      // A silence is not a failure, and has already taken both budgets; the user's own choice is
+      // never second-guessed.
+      guard triesOtherCopies, failure.isAnswer, userDefinedPath == nil,
+        searchPlan.excludedPaths.count < maximumCopies
+      else { return concluded(failed ?? availability) }
+    }
+  }
+
+  /// What is said of a search that found no file to run.
+  private static func unlocated(
+    _ location: ExecutableLocation,
+    descriptor: AgentDescriptor,
+    specification: CommandLineAgentSpecification,
+    now: @Sendable () -> Date
+  ) -> AgentAvailability {
+    let hints = AgentRemediationHints(specification: specification)
+    switch location {
+    case .found, .notFound:
       return AgentDiagnosticFactory.availability(
         descriptor: descriptor,
         state: .notFound,
@@ -177,33 +294,18 @@ public actor AgentAvailabilityProbe {
         hints: hints
       )
     case .notExecutable(let path, let source):
-      let installation = AgentInstallation(
-        executablePath: path,
-        version: nil,
-        source: source,
-        detectedAt: now()
-      )
       return AgentDiagnosticFactory.availability(
         descriptor: descriptor,
         state: .notExecutable,
-        installation: installation,
+        installation: located(path: path, source: source, now: now),
         detail: "The file exists but is not executable.",
         at: now(),
         hints: hints
       )
-    case .found(let path, let source):
-      return await versionState(
-        descriptor: descriptor,
-        specification: specification,
-        probe: probe,
-        environment: environment,
-        path: path,
-        source: source,
-        now: now
-      )
     }
   }
 
+  /// The state of a binary found, and why it cannot be used when it did not answer.
   private static func versionState(
     descriptor: AgentDescriptor,
     specification: CommandLineAgentSpecification,
@@ -212,7 +314,7 @@ public actor AgentAvailabilityProbe {
     path: String,
     source: AgentDetectionSource,
     now: @Sendable () -> Date
-  ) async -> AgentAvailability {
+  ) async -> (AgentAvailability, AgentSearchAttempt.Reason?) {
     let hints = AgentRemediationHints(specification: specification)
     var outcome = await versionProbeOutcome(
       specification: specification,
@@ -239,14 +341,16 @@ public actor AgentAvailabilityProbe {
     case .answered(let answer):
       result = answer
     case .timedOut:
-      return AgentDiagnosticFactory.availability(
-        descriptor: descriptor,
-        state: .probeFailed(reason: .timedOut),
-        // The path is kept: an export of a failing probe is useless without it.
-        installation: located(path: path, source: source, now: now),
-        detail: "\(specification.binaryName) did not answer --version in time, twice.",
-        at: now(),
-        hints: hints
+      return (
+        AgentDiagnosticFactory.availability(
+          descriptor: descriptor,
+          state: .probeFailed(reason: .timedOut),
+          // The path is kept: an export of a failing probe is useless without it.
+          installation: located(path: path, source: source, now: now),
+          detail: "\(specification.binaryName) did not answer --version in time, twice.",
+          at: now(),
+          hints: hints
+        ), .timedOut
       )
     case .cancelled:
       // Never displayed in practice, and deliberately so: the only thing that cancels a
@@ -254,33 +358,39 @@ public actor AgentAvailabilityProbe {
       // checks before publishing, so this value is discarded and the caller is probed again.
       // It stays a state of its own because the alternative is dressing a cancellation up as a
       // failure the user would be asked to act on.
-      return AgentDiagnosticFactory.availability(
-        descriptor: descriptor,
-        state: .probeFailed(reason: .cancelled),
-        installation: located(path: path, source: source, now: now),
-        detail: nil,
-        at: now(),
-        hints: hints
+      return (
+        AgentDiagnosticFactory.availability(
+          descriptor: descriptor,
+          state: .probeFailed(reason: .cancelled),
+          installation: located(path: path, source: source, now: now),
+          detail: nil,
+          at: now(),
+          hints: hints
+        ), nil
       )
-    case .notStarted:
-      return AgentDiagnosticFactory.availability(
-        descriptor: descriptor,
-        state: .probeFailed(reason: .failed(exitCode: -1)),
-        installation: located(path: path, source: source, now: now),
-        detail: "The executable could not be started.",
-        at: now(),
-        hints: hints
+    case .notStarted(let code):
+      return (
+        AgentDiagnosticFactory.availability(
+          descriptor: descriptor,
+          state: .probeFailed(reason: .failed(exitCode: -1)),
+          installation: located(path: path, source: source, now: now),
+          detail: "The executable could not be started.",
+          at: now(),
+          hints: hints
+        ), .refused(code: code)
       )
     }
 
     guard result.exitCode == 0 else {
-      return AgentDiagnosticFactory.availability(
-        descriptor: descriptor,
-        state: .probeFailed(reason: .failed(exitCode: result.exitCode)),
-        installation: located(path: path, source: source, now: now),
-        detail: "Version probe exited with code \(result.exitCode).",
-        at: now(),
-        hints: hints
+      return (
+        AgentDiagnosticFactory.availability(
+          descriptor: descriptor,
+          state: .probeFailed(reason: .failed(exitCode: result.exitCode)),
+          installation: located(path: path, source: source, now: now),
+          detail: "Version probe exited with code \(result.exitCode).",
+          at: now(),
+          hints: hints
+        ), .exited(code: result.exitCode, message: firstLine(of: result))
       )
     }
 
@@ -297,13 +407,15 @@ public actor AgentAvailabilityProbe {
     )
 
     if let minimum = descriptor.minimumVersion, let version, version < minimum {
-      return AgentDiagnosticFactory.availability(
-        descriptor: descriptor,
-        state: .outdated(found: version, required: minimum),
-        installation: installation,
-        detail: nil,
-        at: now(),
-        hints: hints
+      return (
+        AgentDiagnosticFactory.availability(
+          descriptor: descriptor,
+          state: .outdated(found: version, required: minimum),
+          installation: installation,
+          detail: nil,
+          at: now(),
+          hints: hints
+        ), nil
       )
     }
 
@@ -315,13 +427,15 @@ public actor AgentAvailabilityProbe {
       path: path
     )
     if case .answered(false) = authentication {
-      return AgentDiagnosticFactory.availability(
-        descriptor: descriptor,
-        state: .unauthenticated,
-        installation: installation,
-        detail: detail,
-        at: now(),
-        hints: hints
+      return (
+        AgentDiagnosticFactory.availability(
+          descriptor: descriptor,
+          state: .unauthenticated,
+          installation: installation,
+          detail: detail,
+          at: now(),
+          hints: hints
+        ), nil
       )
     }
 
@@ -333,13 +447,15 @@ public actor AgentAvailabilityProbe {
         .joined(separator: "\n")
     }
 
-    return AgentDiagnosticFactory.availability(
-      descriptor: descriptor,
-      state: .available,
-      installation: installation,
-      detail: detail,
-      at: now(),
-      hints: hints
+    return (
+      AgentDiagnosticFactory.availability(
+        descriptor: descriptor,
+        state: .available,
+        installation: installation,
+        detail: detail,
+        at: now(),
+        hints: hints
+      ), nil
     )
   }
 
@@ -351,7 +467,16 @@ public actor AgentAvailabilityProbe {
     case answered(ProbeResult)
     case timedOut
     case cancelled
-    case notStarted
+    case notStarted(code: Int32?)
+  }
+
+  /// What a program that failed said first, short enough for one line of the window.
+  private static func firstLine(of result: ProbeResult) -> String? {
+    let output = result.standardError.isEmpty ? result.standardOutput : result.standardError
+    return output.split(whereSeparator: \.isNewline).lazy
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .first { !$0.isEmpty }
+      .map { String($0.prefix(200)) }
   }
 
   private static func versionProbeOutcome(
@@ -375,8 +500,10 @@ public actor AgentAvailabilityProbe {
       return result.didTimeOut ? .timedOut : .answered(result)
     } catch is CancellationError, ProbeError.cancelled {
       return .cancelled
+    } catch ProbeError.launchRefused(let code) {
+      return .notStarted(code: code)
     } catch {
-      return .notStarted
+      return .notStarted(code: nil)
     }
   }
 
@@ -459,6 +586,16 @@ public actor AgentAvailabilityProbe {
       workingDirectoryPath: nil,
       timeout: timeout
     )
+  }
+}
+
+extension AgentSearchAttempt.Reason {
+  /// Whether the binary did answer, by a failure: another copy may do better.
+  fileprivate var isAnswer: Bool {
+    switch self {
+    case .refused, .exited: true
+    case .missing, .storeAlias, .notExecutable, .timedOut: false
+    }
   }
 }
 
