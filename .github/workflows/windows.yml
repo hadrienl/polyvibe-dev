@@ -308,7 +308,7 @@ jobs:
   agents-tests:
     name: VibeAgentsTests
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       VIBE_AGENT_DISCOVERY: "1"
     steps:
@@ -340,6 +340,12 @@ jobs:
             Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
             ForEach-Object { '--skip'; [regex]::Escape($_.Trim()) + '\(' }
           swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests @skips --event-stream-output-path "$env:RUNNER_TEMP\agents-events.jsonl" --event-stream-version 0
+      # The two agents by each of their real installers, found by the same tests' build (#880).
+      - name: Real installations
+        working-directory: Packages/VibeManagerKit
+        shell: pwsh
+        timeout-minutes: 20
+        run: ../../Scripts/ci/agent-installations-windows.ps1
       - name: Tests not ended, and issues
         if: ${{ !cancelled() && failure() }}
         shell: pwsh

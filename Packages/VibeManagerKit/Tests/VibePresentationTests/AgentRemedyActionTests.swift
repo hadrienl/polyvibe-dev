@@ -59,4 +59,22 @@ struct AgentRemedyActionTests {
     #expect(agent.installationPage == nil)
     #expect(agent.signInCommand == nil)
   }
+
+  @Test("An agent not found says why and how far the search went, and offers to choose it (#880)")
+  func notFoundExplains() {
+    var agent = option(
+      .notFound, remediations: [.install(documentationURL: Self.page), .retryDetection])
+    #expect(NewSessionForm.agent(agent, selected: nil).chooseTitle == nil)
+
+    var diagnostic = agent.availability.diagnostic
+    diagnostic.search = AgentSearchTrail(folders: ["/a", "/b"], hints: [.wsl])
+    agent = AgentOption(
+      descriptor: agent.descriptor,
+      availability: AgentAvailability(
+        state: .notFound, installation: nil, diagnostic: diagnostic))
+    let shown = NewSessionForm.agent(agent, selected: nil)
+    #expect(shown.chooseTitle == AgentSearchWording.chooseProgram)
+    #expect(shown.detail.contains("WSL"))
+    #expect(shown.detail.contains(AgentSearchWording.folders(2, agent: "Claude Code")))
+  }
 }

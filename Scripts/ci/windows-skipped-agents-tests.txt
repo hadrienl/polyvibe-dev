@@ -96,7 +96,9 @@ AgentLaunchPlanTests/shellEnvironmentWins
 AgentLaunchPlanTests/silentShellKeepsTheInheritedPath
 LoginShellEnvironmentTests/asksTheUsersShell
 LoginShellEnvironmentTests/cachesAnAnswer
+LoginShellEnvironmentTests/failuresGiveNothing
 LoginShellEnvironmentTests/realShellAnswers
+LoginShellEnvironmentTests/refusesTruncatedOutput
 LoginShellEnvironmentTests/retriesAfterSilenceOnceTheDelayHasPassed
 
 # No file watcher on Windows yet: these wait for a source to be armed, for ever.
