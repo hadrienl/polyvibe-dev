@@ -314,6 +314,11 @@ public final class AppEnvironment {
     let socketPath = hostLocation.browserSocketPath
     // Where the agents create their worktrees (#432), read at each launch.
     let worktreeLocations = UserDefaultsWorktreeLocationPreferences(suiteName: data.defaultsSuite)
+    let coordinationPreferences = UserDefaultsCoordinationPreferences(
+      suiteName: data.defaultsSuite)
+    // Coordinators' traces, wake-ups and commitments (#352, #796), beside the store.
+    let coordinationStore = FileCoordinationStore(
+      directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true))
     let provideTools = ProvideAgentTools(
       agents: registry,
       setup: { [browserSettings] in
@@ -339,7 +344,17 @@ public final class AppEnvironment {
             arguments: BrowserBridge.arguments(socketPath: socketPath, server: .coordination))
         }
       },
-      worktrees: { worktreeLocations.worktreeLocations })
+      // The voice (#777), for every session.
+      voice: {
+        bridge.map {
+          AgentToolServer(
+            name: VoiceToolCatalog.serverName, executablePath: $0,
+            arguments: BrowserBridge.arguments(socketPath: socketPath, server: .voice))
+        }
+      },
+      worktrees: { worktreeLocations.worktreeLocations },
+      everyChildPublishesArtifacts: { coordinationPreferences.childrenPublishArtifacts },
+      obligations: { try await coordinationStore.obligations(for: $0) })
     let launcher = SessionLauncher(
       supervisor: supervisor,
       repository: repository,
@@ -533,9 +548,7 @@ public final class AppEnvironment {
       appearancePalette: UserDefaultsSessionAppearancePaletteStore(suiteName: data.defaultsSuite),
       // Coordinators and their children (#352): traces and wake-ups beside the store.
       coordination: CoordinationModel(
-        store: FileCoordinationStore(
-          directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true)),
-        preferences: UserDefaultsCoordinationPreferences(suiteName: data.defaultsSuite)),
+        store: coordinationStore, preferences: coordinationPreferences),
       worktrees: WorktreesModel(preferences: worktreeLocations),
       conversationHandover: ConversationHandoverExporter(
         directory: data.store.deletingLastPathComponent().appendingPathComponent("Handovers"),
@@ -572,6 +585,16 @@ public final class AppEnvironment {
           let admitted = coordinationTools.admittedSessions()
           return await launcher.runningProcessIdentifiers().compactMap { id, pid in
             admitted.contains(id) ? agentProcesses.process(id, pid) : nil
+          }
+        }))
+    // The voice is answered on the same channel (#777), for the processes of every session.
+    browserChannel.serve(
+      BrowserChannelListener.Server(
+        definition: .voice, runner: VoiceToolRunner(model: appModel),
+        sessions: { [weak launcher] in
+          guard let launcher else { return [] }
+          return await launcher.runningProcessIdentifiers().compactMap { id, pid in
+            agentProcesses.process(id, pid)
           }
         }))
     // The backup chain of #600, beside the other preferences.

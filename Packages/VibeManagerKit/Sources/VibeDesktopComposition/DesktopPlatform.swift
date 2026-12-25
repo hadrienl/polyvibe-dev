@@ -78,6 +78,7 @@ extension AppModelPlatform {
       describeSymbol: { $0.replacingOccurrences(of: ".", with: " ") },
       makeIcons: { SessionIconLibrary<Data>(store: $0, decode: { $0 }) },
       keyboardFocus: .none,
+      quickOpenShowsTabs: false,
       isSymbolDrawable: { _ in true },
       makeNotes: { store, fileLocation in
         NotesModel(

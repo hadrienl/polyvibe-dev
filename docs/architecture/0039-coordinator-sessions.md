@@ -2,7 +2,8 @@
 
 - Status: accepted; amended by [#523](https://github.com/hadrienl/vibe-manager/issues/523): a child
   runs its coordinator's agent unless the user asks for another; and by
-  [#690](https://github.com/hadrienl/polyvibe-dev/issues/690): what a wake-up costs
+  [#690](https://github.com/hadrienl/polyvibe-dev/issues/690): what a wake-up costs; and by
+  [#725](https://github.com/hadrienl/polyvibe-dev/issues/725): a child without artifacts
 - Date: 2026-10-10
 - Issue: [#352](https://github.com/hadrienl/vibe-manager/issues/352)
 
@@ -67,8 +68,11 @@ server's tools and says why a call fails.
 | `sessions_list` | The caller's children: state, task status, request waited on, ticket, branch, pull requests |
 | `session_read` | A child's state, its activity summary, and the last entries of its conversation, at most 12 000 characters |
 | `session_send` | A message typed into a child as its composer would |
-| `session_set_status` | todo, doing, waiting, done; moving a stopped child to doing starts it |
-| `session_close` | Stops a child's agent |
+| `session_set_status` | todo, doing, waiting, done; moving a stopped child to doing starts it; done is refused while an obligation concerning the child is open (#796) |
+| `session_close` | Stops a child's agent; refused while an obligation concerning the child is open, unless `acknowledge_pending` (#796) |
+| `obligation_record` | Keeps a commitment of the coordinator, a commit to carry from one child to another among them (#796) |
+| `obligations_list` | The coordinator's commitments, the validations and the evidence of integration (#796) |
+| `obligation_update` | Ties a user's validation to the SHA of the installed build, or closes a commitment with its evidence (#796) |
 | `wake_after` | Asks to be written to after 1 to 240 minutes; one wake-up at a time |
 | `notify_user` | Marks the coordinator as calling the user, with a notification when the application is in the background |
 
@@ -176,10 +180,18 @@ after the provider had let go of its cache. Three things change; none of the rul
 
 **The end of a turn is told with what the child said.** `CoordinationInbox.message` follows the
 line of a `.turnEnded` event with the child's last message (`CoordinationDigest.lastAgentMessage`:
-one line, 600 characters, control characters named) and the pull requests it mentioned, read when
+one line, 2 000 characters, control characters named) and the pull requests it mentioned, read when
 the message is written (`CoordinationEventDetail`). The event itself stays without data, so the
-same news told twice is still told once. At most 3 000 characters of last messages go in one
-message; past that an event is told on its line alone. The coordinator no longer needs a
+same news told twice is still told once. At most 8 000 characters of last messages go in one
+message; past that an event is told on its line alone. The message is that of the turn that
+ended: what the child was asked since is left out. A report cut at 600 characters was read again
+four times in ten, a call that costs far more than the rest of the report. The end of a turn that
+said nothing, of a child that works again, is not told (`CoordinationInbox.told`): an agent just
+started is seen at rest before its first turn. Only a turn known to have said nothing is left
+out — its conversation was read —, never one that could not be read. The next turn's prompt is
+the first dated around the end, five seconds before it at most, that the agent had not answered
+by then: the CLI submits a prompt it kept within milliseconds of a turn's end, before the
+application hears of it. Words older than the agent's start in this run are told for no turn. The coordinator no longer needs a
 `session_read` — a call of its own, and up to 12 000 characters kept in its context — to learn
 what an event is about. What a child wrote stays data, as the instructions already say.
 
@@ -190,9 +202,10 @@ dialog nor while the agent works. Two moments:
 
 - *before it is told anything*, when its context is 150 000 tokens or more: the events wait for
   the compaction, which pays for itself in two or three wake-ups;
-- *at rest*, 45 minutes after its last answer, when its context is 60 000 tokens or more and a
+- *at rest*, 45 minutes after its last answer, when its context is 120 000 tokens or more and a
   child still runs or a wake-up is due: what is compacted is read from the cache, and the wake-up
-  that comes after the hour writes a short context.
+  that comes after the hour writes a short context. Not below: some 60 000 tokens are left after
+  a compaction, which then costs more than it spares — measured on contexts of 83 000 and 88 000.
 
 A compaction is done once the CLI wrote it in its transcript (`ContextWindowUsage.lastCompaction`),
 and waited for five minutes at most; the next events then say the context was compacted, and that
@@ -215,6 +228,77 @@ Each message told is logged with the coordinator's context (`coordination.delive
 compaction (`coordination.compactionAsked`, `coordination.compacted`), so that the cost of a
 wake-up can be followed. The coordinator's own share of what its family costs is what its Usage
 popover already shows (#606).
+
+## Amendment — a child without artifacts (#725)
+
+A session starts with some 50 000 tokens of context, read again at every call, against 35 000
+for a subagent. Measured on sixty sessions: Polyvibe's own tool servers weigh nothing there —
+they are deferred, only their names are sent —, a quarter is the definition of one built-in tool
+of Claude Code, `Artifact` (13 000 tokens), and a fifth is the list of the user's skills. Taking
+tool servers away from children, the idea #690 left open, would spare nothing.
+
+**A child is started without `Artifact` unless its coordinator asks for it.** `session_create`
+takes `artifacts`, false by default: a coordinator passes true when publishing a page is the
+child's mission, and publishes itself what a child reports otherwise — its instructions say so.
+The choice is kept with the session (`WorkSession.withoutArtifacts`), so that a restart or a
+resume starts the agent the same way, and `sessions_list` tells it. Claude Code leaves the tool
+out with `--disallowedTools` (`AgentArtifactLimiting`); an agent without such a tool is started
+as it was. Settings › Coordination › Let every child publish artifacts gives the tool to every
+child, whatever its coordinator asked: it is read at each launch, not kept with the session, so
+that it reaches a child already created at its next start. The tool is what is taken away, not
+a right: a child may still publish through a tool server the user gave it.
+
+Not done: starting children without their skills (`--disable-slash-commands` spares as much,
+but takes away the project's own skills, and the CLI filters none at launch), and leaving out
+the other built-in tools a child seldom uses, some 5 000 tokens.
+
+## Amendment — commitments outlive the conversation (#796)
+
+A fix validated on a phone from one child's build was never carried into the pull request of the
+child that owned it: the transfer lived only in the coordinator's conversation, and was lost
+across quota stops, restarts and a change of agent. The pull request merged green, its
+regression test having stayed behind with the fix.
+
+**A coordinator's commitments are kept by the application, not by its conversation.**
+`obligation_record` keeps one per coordinator in `obligations.json`, beside `wakes.json`: what
+must happen, the child it falls to and, for a transfer, the source child and its commit.
+`obligation_update` ties a user's validation to the SHA of the build they installed, and closes
+the commitment only with evidence of its integration, written by the coordinator — a SHA alone
+would not do, since a cherry-pick or a squash changes it.
+
+**The open commitments are given back at each launch**, after the coordinator's instructions
+(`ProvideAgentTools`): a start, a restart after a quota, a resume, a switch of agent. The
+coordinator is not trusted to remember to ask for them; a register that cannot be read is said,
+not taken for an empty one. A compaction keeps them in what it summarizes, and the first message
+after it points to `obligations_list`.
+
+**A child is not moved to Done while a commitment concerning it is open**, as source or
+destination; `session_close` refuses too, unless `acknowledge_pending` says the coordinator
+pauses the child knowingly. A register that cannot be read must not lock the coordinator out of
+its children: both tools then say so, and `acknowledge_pending` lets them through.
+
+Not done: the application does not read the forge to check an integration itself (it knows no
+forge, see Consequences), and commitments are not yet shown in the sidebar.
+
+## Note — a coordinator links to a session
+
+Told « go and see such a session », the user had to find it in the sidebar. A coordinator now
+writes `[its name](polyvibe://session/<id>)`; its instructions say so, and `session_create` and
+`sessions_list` give the address.
+
+The address is a `SessionLink`, one more route of `LinkRouting`: a click in the conversation, or
+in the terminal, shows the session as Open Quickly does, an archived one included, and beeps when
+it is gone. The conversation gives it a background, as a button's. The iPhone companion pushes
+the session's conversation.
+
+**The scheme is not registered with macOS.** No page and no other application can use the address,
+and it is never handed outside. Any agent may write one: all it does, on the user's click, is
+change the session on screen.
+
+SwiftTerm finds no such address in plain text, so `AccessibleTerminalView` looks for it itself. A
+CLI that does not know the terminal draws OSC 8 links prints the address in full beside the name.
+`FORCE_HYPERLINK` would change that, but the commands the agent runs would inherit it and write
+escape sequences in output the agent reads.
 
 ## Note — an aside is not a child (#677)
 

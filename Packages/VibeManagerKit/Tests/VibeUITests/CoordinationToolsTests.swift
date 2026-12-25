@@ -3,10 +3,32 @@ import Foundation
 import Testing
 import VibeApplication
 import VibeBrowser
+import VibeConversationUI
 import VibeDomain
+import VibePersistence
 
 @testable import VibePresentation
 @testable import VibeUI
+
+/// A voice that says nothing and keeps what it was asked to say.
+final class SilentVoice: SpeechSynthesizing, @unchecked Sendable {
+  private let lock = NSLock()
+  private let installed: Bool
+  private var said: [String] = []
+
+  init(installed: Bool) { self.installed = installed }
+
+  var spoken: [String] { lock.withLock { said } }
+  func installedSize() -> Int64? { installed ? 900 : nil }
+  var downloadSize: Int64 { 1_000 }
+  func download(progress: @escaping @Sendable (Double) -> Void) async throws {}
+  func prepare() async throws {}
+  func prepare(voice _: SpeechVoice, language _: SpeechLanguage) async throws {}
+  func speak(_ text: String, voice _: SpeechVoice, language _: SpeechLanguage) async throws {
+    lock.withLock { said.append(text) }
+  }
+  func remove() async throws {}
+}
 
 actor CoordinationRepository: SessionRepository {
   private var stored: [WorkSession]
@@ -112,7 +134,8 @@ struct CoordinationToolsTests {
   }
 
   private func makeModel(
-    _ extra: [WorkSession] = [], agents: any AgentProviderResolving = OneAgentRegistry()
+    _ extra: [WorkSession] = [], agents: any AgentProviderResolving = OneAgentRegistry(),
+    coordination: CoordinationModel = CoordinationModel()
   ) async -> AppModel {
     let model = AppModel(
       repository: CoordinationRepository([parent, other, alone] + extra),
@@ -120,7 +143,8 @@ struct CoordinationToolsTests {
       layout: WorkspaceLayoutController(
         store: RecordingLayoutStore(
           layout: WorkspaceLayout(sessionFilter: SessionFilter(column: .doing, sort: .manual))),
-        saveDelay: .zero))
+        saveDelay: .zero),
+      coordination: coordination)
     await model.load()
     return model
   }
@@ -227,6 +251,7 @@ struct CoordinationToolsTests {
 
     let list = text(await call(model, "sessions_list", as: parent.id))
     #expect(list.contains(mine.id.rawValue.uuidString))
+    #expect(list.contains("\"link\""))
     #expect(!list.contains(theirs.id.rawValue.uuidString))
 
     let foreign = await call(
@@ -239,6 +264,19 @@ struct CoordinationToolsTests {
       model, "session_send",
       ["id": .string(theirs.id.rawValue.uuidString), "text": "hello"], as: parent.id)
     #expect(send.isError)
+  }
+
+  @Test("A coordinator's link to a child shows it; to a session gone, it stays put")
+  func sessionLink() async throws {
+    let mine = child("#351", of: parent, rank: 1)
+    let model = await makeModel([mine])
+    model.select(parent.id)
+    let gone = try #require(URL(string: SessionLink.address(of: SessionID())))
+    model.openLink(gone, from: parent.id, gesture: .click(alternate: false))
+    #expect(model.selectedSessionID == parent.id)
+    let link = try #require(URL(string: SessionLink.address(of: mine.id)))
+    model.openLink(link, from: parent.id, gesture: .click(alternate: false))
+    #expect(model.selectedSessionID == mine.id)
   }
 
   @Test("A child is created under its coordinator, marked, in To Do, and traced")
@@ -261,6 +299,8 @@ struct CoordinationToolsTests {
     #expect(created.coordination == .child(of: parent.id))
     #expect(created.taskStatus == .todo)
     #expect(created.initialPrompt == "[Coordinator “V2”] Implement #351.")
+    // Not asked for: its agent will be started without the tool that publishes artifacts (#725).
+    #expect(created.withoutArtifacts)
     // Listed under its coordinator, in the coordinator's column, not selected.
     #expect(model.visibleSessions.map(\.name).prefix(2) == ["V2", "#351 Dictation"])
     #expect(model.selectedSessionID != created.id)
@@ -314,6 +354,48 @@ struct CoordinationToolsTests {
     #expect(try await childAgent(of: mother, in: model, named: .string(" \(account) ")) == account)
   }
 
+  @Test("A child publishes artifacts when its coordinator asks, or when the user lets every one")
+  func artifacts() async throws {
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("coordination-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func create(_ name: String, in model: AppModel, artifacts: Bool?) async throws -> WorkSession {
+      let own = folder.appendingPathComponent(name, isDirectory: true)
+      try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+      var arguments: [String: JSONValue] = [
+        "name": .string(name), "folder": .string(own.path), "agent": "claude-code",
+        "mission": "Write the report.", "start": false,
+      ]
+      if let artifacts { arguments["artifacts"] = .bool(artifacts) }
+      let result = await call(model, "session_create", .object(arguments), as: parent.id)
+      #expect(!result.isError, "\(text(result))")
+      return try #require(model.sessions.first { $0.name == name })
+    }
+    let model = await makeModel()
+    #expect(try await create("asked", in: model, artifacts: true).withoutArtifacts == false)
+    #expect(try await create("refused", in: model, artifacts: false).withoutArtifacts)
+    let listed = text(await call(model, "sessions_list", [:], as: parent.id))
+    #expect(listed.contains(#""artifacts":true"#) || listed.contains(#""artifacts" : true"#))
+    #expect(listed.contains(#""artifacts":false"#) || listed.contains(#""artifacts" : false"#))
+    // Not a boolean: refused, since the choice cannot be changed afterwards.
+    let own = folder.appendingPathComponent("text", isDirectory: true)
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    let refused = await call(
+      model, "session_create",
+      [
+        "name": "text", "folder": .string(own.path), "agent": "claude-code",
+        "mission": "Write the report.", "start": false, "artifacts": "true",
+      ], as: parent.id)
+    #expect(refused.isError)
+    #expect(text(refused).contains("artifacts is true or false."))
+    // Settings › Coordination: every child, whatever its coordinator asked. Read at each launch,
+    // so what the coordinator asked is kept as it was.
+    model.coordination.childrenPublishArtifacts = true
+    #expect(try await create("every", in: model, artifacts: nil).withoutArtifacts)
+    let all = text(await call(model, "sessions_list", [:], as: parent.id))
+    #expect(!all.contains(#""artifacts":false"#) && !all.contains(#""artifacts" : false"#))
+  }
+
   @Test("session_create tells a coordinator it can leave the agent out")
   func agentIsOptional() {
     let tool = CoordinationToolCatalog.tools.first { $0.name == "session_create" }
@@ -360,6 +442,141 @@ struct CoordinationToolsTests {
       model, "session_set_status",
       ["id": .string(mine.id.rawValue.uuidString), "status": "archived"], as: parent.id)
     #expect(archived.isError)
+  }
+
+  @Test("An unreadable obligations register does not lock the coordinator out of its children")
+  func unreadableObligations() async throws {
+    let target = child("#212", of: parent, rank: 1)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("{".utf8).write(to: folder.appendingPathComponent("obligations.json"))
+    let model = await makeModel(
+      [target], coordination: CoordinationModel(store: FileCoordinationStore(directory: folder)))
+    let id = JSONValue.string(target.id.description)
+    let close = await call(model, "session_close", ["id": id], as: parent.id)
+    #expect(close.isError)
+    #expect(text(close).contains("cannot be read"))
+    let acknowledged = await call(
+      model, "session_close", ["id": id, "acknowledge_pending": true], as: parent.id)
+    #expect(!acknowledged.isError)
+    let done = await call(model, "session_set_status", ["id": id, "status": "done"], as: parent.id)
+    #expect(done.isError)
+    let forced = await call(
+      model, "session_set_status", ["id": id, "status": "done", "acknowledge_pending": true],
+      as: parent.id)
+    #expect(!forced.isError)
+    #expect(model.sessions.first { $0.id == target.id }?.taskStatus == .done)
+  }
+
+  @Test("A validated transfer prevents completion after restarting the coordinator")
+  func pendingTransfer() async throws {
+    let source = child("#229", of: parent, rank: 1)
+    let destination = child("#212", of: parent, rank: 2)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = FileCoordinationStore(directory: folder)
+    let model = await makeModel(
+      [source, destination], coordination: CoordinationModel(store: store))
+    let record = await call(
+      model, "obligation_record",
+      [
+        "source": .string(source.id.description),
+        "destination": .string(destination.id.description),
+        "commit": "6c7ae1d5", "action": "Integrate in PR #233",
+      ], as: parent.id)
+    #expect(!record.isError)
+    let obligations = try await store.obligations(for: parent.id)
+    let obligation = try #require(obligations.first)
+    let validation = await call(
+      model, "obligation_update",
+      [
+        "id": .string(obligation.id.uuidString), "build_sha": "6c7ae1d5",
+        "validation": "Validated on iPhone",
+      ], as: parent.id)
+    #expect(!validation.isError)
+    let reopened = await makeModel(
+      [source, destination],
+      coordination: CoordinationModel(store: FileCoordinationStore(directory: folder)))
+    let close = await call(
+      reopened, "session_close", ["id": .string(destination.id.description)], as: parent.id)
+    #expect(close.isError)
+    #expect(text(close).contains("PR #233"))
+    #expect(text(close).contains("Validated on iPhone"))
+    let arguments: JSONValue = ["id": .string(destination.id.description), "status": "done"]
+    let done = await call(reopened, "session_set_status", arguments, as: parent.id)
+    #expect(done.isError)
+    let resolved = await call(
+      reopened, "obligation_update",
+      [
+        "id": .string(obligation.id.uuidString),
+        "evidence": "Verified fix and test in PR #233 after squash",
+      ], as: parent.id)
+    #expect(!resolved.isError)
+    #expect(!(await call(reopened, "session_set_status", arguments, as: parent.id)).isError)
+    #expect(reopened.sessions.first { $0.id == destination.id }?.taskStatus == .done)
+  }
+
+  @Test(
+    "speak says a short text with the user's voice, for any session, and answers once it is heard")
+  func speak() async {
+    let model = await makeModel()
+    let voice = SilentVoice(installed: true)
+    model.readAloud = ReadAloudController(
+      synthesizer: voice,
+      store: InMemorySpeechSettingsStore(
+        settings: SpeechSettings(voice: .ryan, language: .french)))
+
+    let result = await model.runVoiceTool(
+      "speak", arguments: ["text": "Je voudrais utiliser votre Mac."])
+    #expect(!result.isError, "\(text(result))")
+    // Answered once the text is heard to its end.
+    #expect(text(result) == "Read aloud in French, to its end.")
+    #expect(voice.spoken == ["Je voudrais utiliser votre Mac."])
+    model.readAloud?.stop()
+  }
+
+  @Test("speak refuses a text too long, an empty one, and a voice that is not installed (#771)")
+  func speakRefuses() async {
+    let model = await makeModel()
+    let none = await model.runVoiceTool("speak", arguments: ["text": "Hello."])
+    #expect(none.isError)
+    #expect(text(none).contains("macOS 15"))
+
+    let voice = SilentVoice(installed: false)
+    model.readAloud = ReadAloudController(
+      synthesizer: voice, store: InMemorySpeechSettingsStore())
+    let missing = await model.runVoiceTool("speak", arguments: ["text": "Hello."])
+    #expect(missing.isError)
+    #expect(text(missing).contains("not installed"))
+
+    model.readAloud = ReadAloudController(
+      synthesizer: SilentVoice(installed: true), store: InMemorySpeechSettingsStore())
+    let long = String(repeating: "a", count: VoiceToolCatalog.speakLimit + 1)
+    let tooLong = await model.runVoiceTool("speak", arguments: ["text": .string(long)])
+    #expect(tooLong.isError)
+    let empty = await model.runVoiceTool("speak", arguments: ["text": "  "])
+    #expect(empty.isError)
+    let code = await model.runVoiceTool("speak", arguments: ["text": "```\nnpm test\n```"])
+    #expect(code.isError)
+    #expect(text(code).contains("nothing a voice can say"))
+    #expect(voice.spoken.isEmpty)
+  }
+
+  @Test("The voice has a server of its own, and vibe-sessions no speak (#777)")
+  func voiceServer() async {
+    #expect(AgentToolServerDefinition.voice.tools.map(\.name) == ["speak"])
+    // No longer listed there, still answered: an agent started before it moved calls it there.
+    #expect(!AgentToolServerDefinition.coordination.tools.contains { $0.name == "speak" })
+    #expect(AgentToolServerDefinition.coordination.knows(tool: "speak"))
+    #expect(AgentToolServerDefinition.named("vibe-voice")?.name == "vibe-voice")
+    let model = await makeModel()
+    let other = await model.runVoiceTool("session_create", arguments: [:])
+    #expect(other.isError)
+    model.readAloud = ReadAloudController(
+      synthesizer: SilentVoice(installed: true), store: InMemorySpeechSettingsStore())
+    let viaSessions = await call(model, "speak", ["text": "Hello."], as: alone.id)
+    #expect(!viaSessions.isError, "\(text(viaSessions))")
   }
 
   @Test("Calling the user marks the coordinator until it is shown")
@@ -424,8 +641,25 @@ struct CoordinationToolsTests {
     #expect(model.displayedSessions.map(\.name) == ["V2", "Other", "Alone"])
     // Still listed: a child on screen keeps the selection when its coordinator folds.
     #expect(model.visibleSessions.map(\.name) == ["V2", "#351", "Other", "Alone"])
-    #expect(model.summary(of: .doing).count == 4)
+    // #351 is to do: neither counted with the sessions in progress, nor listed in To Do.
+    #expect(model.summary(of: .doing).count == 3)
     #expect(model.summary(of: .todo).count == 0)
+  }
+
+  @Test("A tab counts the children at its own status, and a search every child it finds")
+  func columnCountsOwnStatus() async {
+    let model = await makeModel([
+      child("#351", of: parent, rank: 1, status: .doing),
+      child("#350", of: parent, rank: 2, status: .done),
+    ])
+    // V2, #351, Other and Alone; #350 is listed under V2, not in the Done column.
+    #expect(model.summary(of: .doing).count == 4)
+    #expect(model.summary(of: .done).count == 0)
+    // Its folder's header says the same number.
+    model.toggleGrouping()
+    #expect(model.groups.map { model.count(of: $0) } == [4])
+    model.setSearchText("#350")
+    #expect(model.summary(of: .doing).count == 1)
   }
 
   @Test("A coordinator's done children wait behind a row that counts them, until it shows them")

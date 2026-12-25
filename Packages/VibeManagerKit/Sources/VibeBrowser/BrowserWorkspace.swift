@@ -60,6 +60,11 @@ public final class BrowserWorkspace {
   @ObservationIgnored public var agentDidOpenPage: (@MainActor (SessionID) -> Void)?
   /// Told when a session's web view is shown or hidden, so the layout can follow.
   @ObservationIgnored public var visibilityDidChange: (@MainActor (SessionID) -> Void)?
+  /// Told what the pages say, and when to forget it (#811). Without it, no page is read.
+  @ObservationIgnored public var pageTextDidChange: (@MainActor (BrowserPageTextChange) -> Void)?
+  @ObservationIgnored var pageTextTasks: [BrowserTabID: Task<Void, Never>] = [:]
+  /// How many times the browsing data was cleared: a page read before is not handed over after.
+  @ObservationIgnored var pageTextClearings = 0
   /// Whether the page taken off screen last held the keyboard, for the page put on screen next to
   /// take it (#165). Kept here rather than by the view that showed the page: the view changes
   /// when the web view moves from beside the terminal to taking turns with it, and the page with
@@ -68,6 +73,8 @@ public final class BrowserWorkspace {
 
   @ObservationIgnored private var browsers: [SessionID: SessionBrowser] = [:]
   @ObservationIgnored private var restoreTasks: [SessionID: Task<Void, Never>] = [:]
+  /// The tabs of sessions whose web view was not asked for since the launch, read once (#810).
+  @ObservationIgnored private var storedTabs: [SessionID: [BrowserTab]] = [:]
   @ObservationIgnored private var saveTasks: [SessionID: Task<Void, Never>] = [:]
   @ObservationIgnored private var logSaveTasks: [SessionID: Task<Void, Never>] = [:]
   @ObservationIgnored private var answers: [UUID: CheckedContinuation<AnswerOutcome, Never>] = [:]
@@ -155,6 +162,25 @@ public final class BrowserWorkspace {
     return browser
   }
 
+  /// The tabs of these sessions, for Open Quickly (#810). A session whose web view was not asked for
+  /// yet has them read from its document, once: no web view is made and no page is loaded.
+  public func openTabs(of ids: [SessionID]) async -> [SessionID: [BrowserTab]] {
+    var tabs: [SessionID: [BrowserTab]] = [:]
+    for id in ids {
+      if let browser = browsers[id], browser.isRestored {
+        storedTabs[id] = nil
+        tabs[id] = browser.allTabs.map(\.persisted)
+      } else if let stored = storedTabs[id] {
+        tabs[id] = stored
+      } else {
+        let stored = await stateStore.load(id).tabs
+        storedTabs[id] = stored
+        tabs[id] = stored
+      }
+    }
+    return tabs
+  }
+
   /// A tab of any session.
   func tabAnywhere(_ id: BrowserTabID) -> BrowserTabModel? {
     for browser in browsers.values {
@@ -198,6 +224,7 @@ public final class BrowserWorkspace {
   public func release(_ id: SessionID) {
     browsers[id]?.discardAll()
     browsers[id]?.forgetReadableSites()
+    pageTextDidChange?(.released(session: id))
     cancelRequests(of: id)
   }
 
@@ -205,6 +232,7 @@ public final class BrowserWorkspace {
   public func forget(_ id: SessionID) async {
     release(id)
     browsers[id] = nil
+    storedTabs[id] = nil
     saveTasks[id]?.cancel()
     logSaveTasks[id]?.cancel()
     await stateStore.remove(id)
@@ -302,6 +330,7 @@ public final class BrowserWorkspace {
     tab.isClosed = true
     browser.remove(tabID)
     lastUse[tabID] = nil
+    forgetPageText(of: tabID)
   }
 
   /// The tab is on screen: it is loaded if it was not.
@@ -316,6 +345,16 @@ public final class BrowserWorkspace {
   public func remakePages(where isStale: (any BrowserPage) -> Bool) {
     for tab in everyTab {
       if let page = tab.page, isStale(page) { tab.discard() }
+    }
+  }
+
+  /// A page left the screen: what it says now is kept for Open Quickly (#811).
+  func pageDidLeaveScreen(where isPage: (BrowserTabModel) -> Bool) {
+    guard pageTextDidChange != nil else { return }
+    for (id, browser) in browsers {
+      guard let tab = browser.allTabs.first(where: isPage) else { continue }
+      Task { await readPageText(of: tab, in: id) }
+      return
     }
   }
 
@@ -346,7 +385,12 @@ public final class BrowserWorkspace {
     tab.project = { [weak self] in self?.project?(id) ?? .none }
     // Opens outside: passed on to the tab, which asks the user before it uses it.
     if let openApplicationAddress { tab.openApplicationAddress = openApplicationAddress }
-    tab.didChange = { [weak self] in
+    tab.didFinishLoading = { [weak self, weak tab] in
+      if let tab { self?.schedulePageText(of: tab, in: id) }
+    }
+    tab.didChange = { [weak self, weak tab] in
+      // A single-page application moves on without loading anything.
+      if let tab, tab.isLoaded { self?.schedulePageText(of: tab, in: id) }
       guard !isPinnedTicket else { return }
       self?.scheduleSave(id)
     }
@@ -406,7 +450,14 @@ public final class BrowserWorkspace {
     let limit = Date().addingTimeInterval(-Self.idleDiscardInterval)
     for (id, browser) in browsers where id != visible {
       for tab in browser.allTabs where tab.isLoaded && !tab.isAgentActing {
-        if (lastUse[tab.id] ?? .distantPast) < limit { tab.discard() }
+        guard (lastUse[tab.id] ?? .distantPast) < limit else { continue }
+        Task {
+          // What it says last is kept for Open Quickly (#811); shown or used meanwhile, it stays.
+          await readPageText(of: tab, in: id)
+          guard (lastUse[tab.id] ?? .distantPast) < limit, !tab.isAgentActing, !tab.isOnScreen
+          else { return }
+          tab.discard()
+        }
       }
     }
   }

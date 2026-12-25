@@ -15,6 +15,8 @@ public actor SessionSearchIndex {
   public static let recentLimit = 8
   /// A word shorter than this does not search the summary or the notes: it would match anything.
   static let longTextMinimum = 2
+  /// How many tabs a search gives at most: they come after the sessions, and never bury them.
+  public static let tabLimit = 8
 
   private var sessions: [SessionID: WorkSession] = [:]
   private var journals: [SessionID: JournalPart] = [:]
@@ -23,6 +25,12 @@ public actor SessionSearchIndex {
   private var liveJournals: Set<SessionID> = []
   private var notes: [SessionID: FoldedText] = [:]
   private var rows: [SessionID: IndexedSession] = [:]
+  /// The tabs of each session's web view (#810), as they were last given and as they are searched.
+  private var tabs: [SessionID: (source: [BrowserTab], indexed: [IndexedTab])] = [:]
+  /// The sessions with tabs in the order they are searched, until a session or its tabs change.
+  private var tabOrder: [SessionID]?
+  /// What the pages of those tabs say (#811).
+  private var pageTexts = PageTexts()
   /// Resolving a folder asks the disk: done once per spelling.
   private var canonicalPaths: [String: String] = [:]
 
@@ -39,6 +47,8 @@ public actor SessionSearchIndex {
       liveJournals.remove(id)
       notes[id] = nil
       rows[id] = nil
+      tabs[id] = nil
+      tabOrder = nil
     }
     for session in list where sessions[session.id] != session {
       sessions[session.id] = session
@@ -69,6 +79,26 @@ public actor SessionSearchIndex {
     }
   }
 
+  /// Every session's open tabs, by session. Only those that changed are prepared again.
+  public func update(tabs all: [SessionID: [BrowserTab]]) {
+    tabOrder = nil
+    for id in tabs.keys where all[id] == nil { tabs[id] = nil }
+    for (id, list) in all where tabs[id]?.source != list {
+      tabs[id] = (list, list.compactMap(IndexedTab.init))
+    }
+    // A tab gone without a word — a ticket replaced by another — takes its text with it.
+    let open = Set(all.values.joined().map(\.id))
+    for id in pageTexts.pages.keys where !open.contains(id) { pageTexts.remove(id) }
+  }
+
+  /// A page's text was read, or is to be forgotten.
+  public func update(page change: BrowserPageTextChange) {
+    pageTexts.apply(change)
+  }
+
+  /// What the pages take in memory, in bytes.
+  var pageTextCost: Int { pageTexts.cost }
+
   /// Reads the journal of each session, one after the other, and says how far it has got.
   public func loadJournals(
     for ids: [SessionID],
@@ -88,6 +118,7 @@ public actor SessionSearchIndex {
   var indexedCount: Int { rows.count }
 
   private func rebuild(_ id: SessionID) {
+    tabOrder = nil
     guard let session = sessions[id] else {
       rows[id] = nil
       return
@@ -138,14 +169,66 @@ public actor SessionSearchIndex {
       if left != right { return left > right }
       return IndexedSession.byActivity(lhs.row, rhs.row)
     }
+    let tabs = searchTabs(query)
     let results = found.prefix(limit).map { match, row in
       QuickOpenResult(
         sessionID: row.id, rank: match.rank, reason: match.reason(in: row),
         isArchived: row.isArchived, highlights: matcher.highlights)
     }
     return QuickOpenAnswer(
-      query: query, results: results,
+      query: query, results: results, tabs: tabs, pages: searchPages(query, besides: tabs),
       unmatchedResource: results.isEmpty ? Self.namedResource(query) : nil)
+  }
+
+  /// The tabs that answer, those whose title does first, then those of the session last worked in,
+  /// in the order of the web view. An archived session's are left out: its pages were let go.
+  private func searchTabs(_ query: QuickOpenQuery) -> [QuickOpenTab] {
+    guard !tabs.isEmpty, let matcher = TabMatcher(query) else { return [] }
+    let order = tabOrder ?? sessionsWithTabs()
+    tabOrder = order
+    // Walked in the order they are listed, and no further than what is shown: a word every tab
+    // has costs no more than a rare one.
+    var inTitle: [QuickOpenTab] = []
+    var inAddress: [QuickOpenTab] = []
+    for id in order {
+      for tab in tabs[id]?.indexed ?? [] where matcher.matches(tab) {
+        let isInTitle = matcher.isInTitle(of: tab)
+        guard isInTitle || inAddress.count < Self.tabLimit else { continue }
+        let result = QuickOpenTab(
+          sessionID: id, id: tab.id, title: tab.title, site: tab.site, highlights: matcher.words)
+        if isInTitle { inTitle.append(result) } else { inAddress.append(result) }
+        if inTitle.count == Self.tabLimit { return inTitle }
+      }
+    }
+    return Array((inTitle + inAddress).prefix(Self.tabLimit))
+  }
+
+  /// The tabs whose page says every word, in the same order, those already listed left out.
+  private func searchPages(_ query: QuickOpenQuery, besides listed: [QuickOpenTab])
+    -> [QuickOpenTab]
+  {
+    guard !pageTexts.pages.isEmpty, let matcher = PageMatcher(query) else { return [] }
+    let order = tabOrder ?? sessionsWithTabs()
+    tabOrder = order
+    let listed = Set(listed.map(\.id))
+    var found: [QuickOpenTab] = []
+    for id in order {
+      for tab in tabs[id]?.indexed ?? [] where !listed.contains(tab.id) {
+        guard let page = pageTexts.pages[tab.id], matcher.matches(page) else { continue }
+        found.append(
+          QuickOpenTab(
+            sessionID: id, id: tab.id, title: tab.title, site: tab.site,
+            excerpt: matcher.excerpt(of: page), highlights: matcher.words))
+        if found.count == Self.tabLimit { return found }
+      }
+    }
+    return found
+  }
+
+  /// The current sessions that have tabs, last worked in first.
+  private func sessionsWithTabs() -> [SessionID] {
+    tabs.keys.compactMap { rows[$0] }.filter { !$0.isArchived }
+      .sorted(by: IndexedSession.byActivity).map(\.id)
   }
 
   /// The ticket or request a query names without ambiguity, to say it was understood.
@@ -211,21 +294,25 @@ struct FoldedText: Sendable {
   /// `memmem`, which Windows' C library does not have (#484): `memchr` goes from one first byte of
   /// the needle to the next, so that a keystroke does not walk every text byte by byte (#497).
   static func find(_ needle: [UInt8], in bytes: [UInt8]) -> Bool {
-    guard let first = needle.first else { return true }
+    offset(of: needle, in: bytes) != nil
+  }
+
+  /// Where the needle first is, in bytes; `nil` when it is nowhere.
+  static func offset(of needle: [UInt8], in bytes: [UInt8]) -> Int? {
+    guard let first = needle.first else { return 0 }
     return bytes.withUnsafeBytes { haystack in
       needle.withUnsafeBytes { needle in
-        guard let start = haystack.baseAddress, let wanted = needle.baseAddress else {
-          return false
-        }
+        guard let start = haystack.baseAddress, let wanted = needle.baseAddress else { return nil }
         var offset = 0
         while haystack.count - offset >= needle.count {
           // Only where the whole needle still fits.
           let places = haystack.count - offset - needle.count + 1
-          guard let found = memchr(start + offset, Int32(first), places) else { return false }
-          if memcmp(found, wanted, needle.count) == 0 { return true }
-          offset = UnsafeRawPointer(found) - start + 1
+          guard let found = memchr(start + offset, Int32(first), places) else { return nil }
+          offset = UnsafeRawPointer(found) - start
+          if memcmp(found, wanted, needle.count) == 0 { return offset }
+          offset += 1
         }
-        return false
+        return nil
       }
     }
   }

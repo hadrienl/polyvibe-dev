@@ -420,6 +420,10 @@ public struct WorkSession: Identifiable, Hashable, Codable, Sendable {
   public var conversationTheme: String?
   /// Whether it coordinates other sessions, or is one of them (#352). `nil` for most sessions.
   public var coordination: SessionCoordination?
+  /// Its agent is started without the tool that publishes artifacts (#725): a child whose
+  /// coordinator did not ask for it. The tool's definition is a quarter of what an agent reads
+  /// at each call. Kept, so that a restart or a resume starts it the same way.
+  public var withoutArtifacts: Bool
   /// Every status it went through, and why (#406). Written by `setTaskStatus`, `archive` and
   /// `restore`, the only ways its status changes.
   public private(set) var statusHistory: SessionStatusHistory
@@ -476,6 +480,7 @@ public struct WorkSession: Identifiable, Hashable, Codable, Sendable {
     rank: Int = 0,
     conversationTheme: String? = nil,
     coordination: SessionCoordination? = nil,
+    withoutArtifacts: Bool = false,
     /// `nil`, or a history that does not lead to the session's status, is rebuilt from the
     /// lifecycle: a history that does not hold never keeps a session from being read.
     statusHistory: SessionStatusHistory? = nil,
@@ -507,6 +512,7 @@ public struct WorkSession: Identifiable, Hashable, Codable, Sendable {
     self.rank = rank
     self.conversationTheme = conversationTheme
     self.coordination = coordination
+    self.withoutArtifacts = withoutArtifacts
     if let statusHistory, statusHistory.isConsistent(with: self.taskStatus) {
       self.statusHistory = statusHistory
     } else {

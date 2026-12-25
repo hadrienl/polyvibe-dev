@@ -202,6 +202,10 @@ public struct AgentTerminalPrompt: Hashable, Codable, Sendable {
     /// The CLI asks whether the folder it starts in is to be trusted — Claude Code's `Accessing
     /// workspace` — read off the screen of a start whose hooks have not spoken.
     case trust
+    /// The CLI asks whether the files its instructions import from outside the folder may be
+    /// read — Claude Code's `Allow external CLAUDE.md file imports?` — read off the screen of a
+    /// start whose hooks have not spoken.
+    case imports
     /// Anything else the agent stopped for.
     case other
   }
@@ -488,6 +492,10 @@ public enum AgentAnswer: Hashable, Sendable {
   case chatAboutThis
   /// The folder the CLI starts in is trusted.
   case trustFolder
+  /// The files the CLI's instructions import from outside the folder are read.
+  case allowImports
+  /// They are not: the CLI starts without them.
+  case disableImports
 }
 
 extension AgentAnswer {
@@ -503,6 +511,8 @@ extension AgentAnswer {
     case .skipUpdate: return [.skipUpdate]
     case .chatAboutThis: return [.chatAboutThis]
     case .trustFolder: return [.trustFolder]
+    case .allowImports: return [.allowImports]
+    case .disableImports: return [.disableImports]
     case .answers(let answers):
       return Set(
         answers.map { answer -> AgentAnswerKind in
@@ -568,6 +578,7 @@ public enum AgentAnswerKind: Hashable, Sendable {
   case skipUpdate
   case chatAboutThis
   case trustFolder
+  case allowImports, disableImports
 }
 
 /// Types an answer into the terminal of one CLI, keystroke by keystroke, as the user would (#40).
@@ -593,7 +604,7 @@ public protocol AgentAnswerKeymap: Sendable {
   /// screen alone then makes a request of it. Its dialog, read, names it.
   func unreportedRequest(onScreen text: String) -> AgentRequestNotice?
   /// What a dialog of the CLI's start says, read off the screen, when it is one this keymap
-  /// answers: an update offered.
+  /// answers: an update offered, a folder to trust, external imports to allow.
   func startupDialog(onScreen text: String) -> AgentTerminalPrompt?
   /// Whether the screen shows the CLI's prompt waiting for words, no dialog over it: hooks silent
   /// past a start then wait on nothing — a resumed Codex says nothing until its first turn.
@@ -675,6 +686,11 @@ extension AgentActivityState {
   ) -> AgentRequestAnswering {
     guard let keymap else { return .inTerminalOnly(.notSupported) }
     guard requests.first?.id == request.id else { return .inTerminalOnly(.queued) }
+    if request.isAsynchronous, request.reference.tool == "request_user_input_async",
+      case .questions(let questions) = request.content, questions.count == 1
+    {
+      return .fromPalette([.chooseOption, .writeText])
+    }
     // A dialog drawn that may be this one's: the screen will tell, before anything is typed
     // (#283).
     let mayBeOnScreen =
@@ -708,6 +724,11 @@ public enum TerminalKeys {
   public static let enter: [UInt8] = [0x0D]
   public static let rightArrow: [UInt8] = [0x1B, 0x5B, 0x43]
   public static let downArrow: [UInt8] = [0x1B, 0x5B, 0x42]
+  public static let upArrow: [UInt8] = [0x1B, 0x5B, 0x41]
+  /// Opens Codex's asynchronous questions from its prompt.
+  public static let shiftLeft: [UInt8] = Array("\u{1B}[1;2D".utf8)
+  /// Goes back from Codex's asynchronous questions to its prompt, leaving them pending.
+  public static let shiftRight: [UInt8] = Array("\u{1B}[1;2C".utf8)
 
   /// The digit that picks the option at `index`, when one digit can.
   public static func digit(forOption index: Int) -> [UInt8]? {

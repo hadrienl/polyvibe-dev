@@ -1,3 +1,4 @@
+import CompanionCore
 import SwiftUI
 import VibePresentation
 

@@ -22,6 +22,9 @@ public struct AppModelPlatform: Sendable {
   package let makeIcons: @MainActor ((any SessionIconStore)?) -> any SessionIconInserting
   /// Where the keyboard is, given back when Open Quickly closes unanswered.
   package let keyboardFocus: KeyboardFocus
+  /// Whether Open Quickly's list draws the web view's tabs (#810). Where it does not, none is
+  /// searched and no page is read for it.
+  package let quickOpenShowsTabs: Bool
   /// Whether the system draws a symbol of the catalogue: the pickers offer only those.
   package let isSymbolDrawable: @MainActor @Sendable (String) -> Bool
   /// The sessions' notes, kept in the store, with the platform's text and its file manager.
@@ -39,6 +42,7 @@ public struct AppModelPlatform: Sendable {
     describeSymbol: @escaping @MainActor (String) -> String,
     makeIcons: @escaping @MainActor ((any SessionIconStore)?) -> any SessionIconInserting,
     keyboardFocus: KeyboardFocus,
+    quickOpenShowsTabs: Bool,
     isSymbolDrawable: @escaping @MainActor @Sendable (String) -> Bool,
     makeNotes:
       @escaping @MainActor (any SessionNotesStore, (@Sendable (SessionID) -> URL)?) -> NotesModel,
@@ -52,6 +56,7 @@ public struct AppModelPlatform: Sendable {
     self.describeSymbol = describeSymbol
     self.makeIcons = makeIcons
     self.keyboardFocus = keyboardFocus
+    self.quickOpenShowsTabs = quickOpenShowsTabs
     self.isSymbolDrawable = isSymbolDrawable
     self.makeNotes = makeNotes
     self.lastAgentMessage = lastAgentMessage

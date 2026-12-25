@@ -21,7 +21,7 @@ public enum ExternalOpening: Equatable, Sendable {
     switch LinkRouting.externalRoute(for: url) {
     case .browser: .inBrowser(url)
     case .system: .withMailApplication(url)
-    case .webView, .newTab, .refused: nil
+    case .webView, .newTab, .session, .refused: nil
     }
   }
 

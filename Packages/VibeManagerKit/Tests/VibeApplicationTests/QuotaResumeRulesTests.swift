@@ -43,6 +43,54 @@ struct QuotaResumeRulesTests {
     #expect(wait?.windowIDs == ["fable"])
   }
 
+  @Test("The refusal's own words say what is waited for, when they say a reset")
+  func saidByTheRefusal() throws {
+    func date(_ text: String) throws -> Date {
+      try #require(ISO8601DateFormatter().date(from: text))
+    }
+    func wait(_ text: String, at refusedAt: Date) -> QuotaWait? {
+      QuotaResumeRules.wait(
+        saidBy: ConversationEntry(id: "e", date: refusedAt, content: .notice(.error(text))),
+        of: "claude-code", at: refusedAt.addingTimeInterval(2))
+    }
+    let refusedAt = try date("2026-12-22T18:04:18Z")
+    let session = try #require(
+      wait("You've hit your 5-hour limit · resets 8:40pm (Europe/Paris)", at: refusedAt))
+    #expect(session.resetsAt == (try date("2026-12-22T19:40:00Z")))
+    #expect(session.resumesAt == session.resetsAt.addingTimeInterval(QuotaResumeRules.margin))
+    #expect(session.windowIDs.isEmpty)
+    let week = wait(
+      "You've hit your weekly limit · resets Dec 26 at 4am (Europe/Paris)", at: refusedAt)
+    #expect(week?.resetsAt == (try date("2026-12-26T03:00:00Z")))
+    // Past midnight, and refused as the limit lifts.
+    let night = wait("You've hit your 5-hour limit · resets 1:40am (Europe/Paris)", at: refusedAt)
+    #expect(night?.resetsAt == (try date("2026-12-23T00:40:00Z")))
+    let late = wait(
+      "You've hit your 5-hour limit · resets 8:40pm (Europe/Paris)",
+      at: try date("2026-12-22T19:40:20Z"))
+    #expect(late?.resetsAt == (try date("2026-12-22T19:40:00Z")))
+    // Not at once: three tries in a row would be spent before the limit lifts.
+    #expect(late?.resumesAt == (try date("2026-12-22T19:43:20Z")))
+    // Refused past midnight, and past the new year, for a reset just before.
+    let midnight = wait(
+      "You've hit your 5-hour limit · resets 11:59pm (Europe/Paris)",
+      at: try date("2026-12-22T23:01:00Z"))
+    #expect(midnight?.resetsAt == (try date("2026-12-22T22:59:00Z")))
+    let year = wait(
+      "You've hit your weekly limit · resets Dec 31 at 11:59pm (Europe/Paris)",
+      at: try date("2026-12-31T23:01:00Z"))
+    #expect(year?.resetsAt == (try date("2026-12-31T22:59:00Z")))
+    // Yesterday's refusal is not what ended today's turn.
+    let old = ConversationEntry(
+      id: "e", date: refusedAt,
+      content: .notice(.error("You've hit your 5-hour limit · resets 8:40pm (Europe/Paris)")))
+    #expect(
+      QuotaResumeRules.wait(
+        saidBy: old, of: "claude-code", at: refusedAt.addingTimeInterval(86_400)) == nil)
+    #expect(wait("You've hit your limit", at: refusedAt) == nil)
+    #expect(QuotaResumeRules.wait(saidBy: nil, of: "claude-code", at: refusedAt) == nil)
+  }
+
   @Test("Nothing is waited for without a spent window, or without knowing when it is back")
   func nothing() {
     #expect(wait(nil) == nil)

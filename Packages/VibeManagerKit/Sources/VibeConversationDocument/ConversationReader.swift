@@ -89,7 +89,9 @@ public final class ConversationReader {
   public func perform(_ action: ConversationTextAction) {
     switch action {
     case .open(let url):
-      guard MarkdownDocument.safeLink(url.absoluteString) != nil else { return }
+      // A session's own address (#833) is the application's: never handed to the system.
+      guard MarkdownDocument.safeLink(url.absoluteString) != nil, SessionLink.session(at: url) == nil
+      else { return }
       // Opens outside: only web and mail addresses, checked just above by
       // `MarkdownDocument.safeLink`, the same rule as `LinkRouting` on the Mac (#245).
       openURL(url)

@@ -393,7 +393,15 @@ if (( in_ci )); then
 fi
 
 step "Drafting the release"
-release_options=(--draft --title "Polyvibe $version" --generate-notes --target "$commit")
+# The update window shows the notes above the marker, and the release's GitHub page when there is
+# none (ADR 0033): the draft is created with it, under the generated list of changes. `gh release
+# create --generate-notes` would put any text of ours above that list, hence the separate call.
+readonly notes="$work/notes.md"
+gh api "repos/{owner}/{repo}/releases/generate-notes" -f tag_name="v$version" \
+  -f target_commitish="$commit" --jq .body > "$notes"
+[[ -s "$notes" ]] || fail "GitHub generated no release notes"
+print '\n\n<!-- release-checklist -->' >> "$notes"
+release_options=(--draft --title "Polyvibe $version" --notes-file "$notes" --target "$commit")
 # A version with a suffix — 1.0.0-rc.1 — is a release candidate.
 if [[ "$version" == *-* ]]; then release_options+=(--prerelease); fi
 gh release create "v$version" "$dmg" "$dmg.sha256" "$update_archive" "$appcast_item" \

@@ -25,8 +25,12 @@ public struct ConversationLinks: Sendable {
   @MainActor
   public func click(_ url: URL) {
     if MarkdownDocument.localLink(url.absoluteString) != nil {
-      if let file = localFile(for: url) {
-        NSWorkspace.shared.activateFileViewerSelecting([file])
+      switch localFile(for: url).flatMap(LocalReveal.init) {
+      case .file(let file): NSWorkspace.shared.activateFileViewerSelecting([file])
+      // In Finder by name: opening the folder would launch it, were it an application.
+      case .folder(let folder):
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path)
+      case nil: NSSound.beep()
       }
       return
     }
@@ -38,7 +42,10 @@ public struct ConversationLinks: Sendable {
   func localFile(for url: URL) -> URL? {
     guard let local = MarkdownDocument.localLink(url.absoluteString) else { return nil }
     let path = local.path.replacingOccurrences(
-      of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+      of: #":\d+(?:[:-]\d+)?$"#, with: "", options: .regularExpression)
+    if path.hasPrefix("~/") {
+      return URL(fileURLWithPath: NSString(string: path).expandingTildeInPath).standardizedFileURL
+    }
     if path.hasPrefix("/") {
       return URL(fileURLWithPath: path).standardizedFileURL
     }
@@ -62,6 +69,28 @@ public struct ConversationLinks: Sendable {
   }
 }
 
+/// What Finder shows for a local link.
+enum LocalReveal: Equatable {
+  case file(URL)
+  /// The file is gone — a temporary one, often —, its folder is still there.
+  case folder(URL)
+
+  init?(_ file: URL) {
+    let manager = FileManager.default
+    var isDirectory: ObjCBool = false
+    let folder = file.deletingLastPathComponent()
+    if manager.fileExists(atPath: file.path) {
+      self = .file(file)
+    } else if manager.fileExists(atPath: folder.path, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    {
+      self = .folder(folder)
+    } else {
+      return nil
+    }
+  }
+}
+
 private struct ConversationLinksKey: EnvironmentKey {
   static let defaultValue: ConversationLinks? = nil
 }
@@ -77,7 +106,12 @@ enum LinkPasteboard {
   @MainActor
   static func copy(_ url: URL) {
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+    NSPasteboard.general.setString(text(of: url), forType: .string)
+  }
+
+  /// A local path is copied as it is written, not percent-encoded.
+  static func text(of url: URL) -> String {
+    MarkdownDocument.localLink(url.absoluteString)?.path ?? url.absoluteString
   }
 }
 

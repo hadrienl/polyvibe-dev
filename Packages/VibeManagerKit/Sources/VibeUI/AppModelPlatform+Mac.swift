@@ -22,6 +22,7 @@ extension AppModelPlatform {
     describeSymbol: { SymbolCatalog.systemDescription(of: $0) },
     makeIcons: { SessionIconLibrary(store: $0) },
     keyboardFocus: .appKit,
+    quickOpenShowsTabs: true,
     isSymbolDrawable: { SymbolCatalog.isDrawable($0) },
     makeNotes: { store, fileLocation in
       NotesModel(store: store, fileLocation: fileLocation, opener: WorkspaceFileOpener())

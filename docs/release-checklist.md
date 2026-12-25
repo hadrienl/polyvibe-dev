@@ -4,7 +4,8 @@ Reproducible, in two parts: what the scripts check, and what a person has to. A 
 draft on GitHub Releases until every box of both is ticked; the draft's notes get the filled-in
 copy of this list, figures included.
 
-Copy this into the draft, **below** the line `<!-- release-checklist -->`, then tick as you go.
+Copy this into the draft, **below** the line `<!-- release-checklist -->` that `release.sh` put at
+its end, then tick as you go.
 What is above that line is what the update window shows (ADR 0033); what is below stays on
 GitHub.
 

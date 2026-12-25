@@ -51,6 +51,10 @@ public struct AgentActivityState: Hashable, Sendable {
   var isTurnOverBesideSubagents = false
   /// The turn that ended beside them finished an answer, said once the session rests.
   var isAnswerHeldBySubagents = false
+  /// The turn under way was started by a background task's notice, not by a prompt, and nothing
+  /// of it was heard since (#779). Claude Code takes the notices of sub-agents stopped at the
+  /// account's limit as a turn it never runs: no request goes out, no `Stop` follows.
+  public internal(set) var isTurnUnprompted = false
 
   public init(
     activity: AgentActivity = .idle,
@@ -134,6 +138,7 @@ public enum AgentActivityMachine {
       // A new process has no question pending and has said nothing yet. What was left unread
       // by the previous one still is: the user never saw it.
       next.activity = .idle
+      next.isTurnUnprompted = false
       next.source = structured ? .unconfirmed(since: context.now) : .inferred
       next.lastOutputAt = nil
       next.lastUserInputAt = nil
@@ -143,6 +148,7 @@ public enum AgentActivityMachine {
 
     case .processEnded:
       next.activity = .idle
+      next.isTurnUnprompted = false
       next.lastOutputAt = nil
       next.clearRequests()
       next.resultsOwed = 0
@@ -167,11 +173,12 @@ public enum AgentActivityMachine {
       // and no hook will say so — or, for an update offered, the digit of one of its options.
       if !next.isStructured {
         if case .inTerminal(let prompt) = next.requests.first?.content,
-          [.startup, .update, .trust].contains(prompt.kind),
+          [.startup, .update, .trust, .imports].contains(prompt.kind),
           bytes == [0x0D] || interruptKeys.contains(bytes)
             || (prompt.kind == .update && Self.updateOptionKeys.contains(bytes))
         {
           next.settleFirstRequest(isKnownAnswered: true)
+          next.awaitNextStartupDialog(after: prompt, context: context)
         }
         break
       }
@@ -186,7 +193,8 @@ public enum AgentActivityMachine {
       // whose letters answer nothing: only Return or Escape ends it.
       if case .inTerminal(let prompt) = next.requests.first?.content {
         let ends =
-          [.form, .question, .plan, .account, .startup, .update, .trust].contains(prompt.kind)
+          [.form, .question, .plan, .account, .startup, .update, .trust, .imports].contains(
+            prompt.kind)
           ? bytes == [0x0D] : context.approvalAnswerKeys.contains(bytes)
         if ends || interruptKeys.contains(bytes) {
           next.settleFirstRequest(isKnownAnswered: true)
@@ -213,6 +221,9 @@ public enum AgentActivityMachine {
       next.drawnBeforeReport = nil
       next.settleFirstRequest(isKnownAnswered: true)
       if case .elicitation = first.content { next.resultsOwed += 1 }
+      if case .inTerminal(let prompt) = first.content {
+        next.awaitNextStartupDialog(after: prompt, context: context)
+      }
 
     case .tick:
       if case .unconfirmed(let since) = next.source,
@@ -246,10 +257,13 @@ public enum AgentActivityMachine {
     context: AgentActivityContext
   ) -> AgentActivityState {
     var next = state
+    // What the main agent says of its turn shows it at work; a sub-agent's, a dialog announced or
+    // the hooks confirmed say nothing of it.
+    if signal.showsMainTurn { next.isTurnUnprompted = false }
     // Anything the hooks say proves they are wired, even when their `SessionStart` came late —
     // after the fallback already took over. Whatever start held them back is behind the agent.
     next.source = .structured
-    next.dropAnnouncedRequests { [.startup, .update, .trust].contains($0.kind) }
+    next.dropAnnouncedRequests { [.startup, .update, .trust, .imports].contains($0.kind) }
     next.lastOutputAt = nil
     // A tool that ran, a new turn, its end: the dialog drawn before its report, if any, is gone.
     switch signal {
@@ -268,6 +282,9 @@ public enum AgentActivityMachine {
       if !state.isStructured { next.activity = .idle }
     case .promptSubmitted(let byUser):
       if byUser { next.resultsOwed = 0 }
+      // A notice taken at rest, or behind another one.
+      next.isTurnUnprompted =
+        !byUser && (state.promptActivity != .working || state.isTurnUnprompted)
       // A dialog only announced was the main agent's: a new turn means it is behind it.
       if byUser { next.dropAnnouncedRequests() }
       // A background task finishing starts a turn of the main agent while a sub-agent's dialog
@@ -283,6 +300,17 @@ public enum AgentActivityMachine {
       // nothing of it.
       if notice?.reference.agentID == nil { next.dropAnnouncedRequests() }
       next.pendingTool = tool
+      // A call of several asynchronous questions was one request before #792, saved as such: its
+      // questions, asked again one by one, take its place.
+      if let notice, notice.isAsynchronous, let subject = notice.reference.subject,
+        let index = subject.lastIndex(of: ":")
+      {
+        let call = String(subject[..<index])
+        next.requests.removeAll {
+          $0.isAsynchronous && $0.reference.tool == notice.reference.tool
+            && $0.reference.agentID == notice.reference.agentID && $0.reference.subject == call
+        }
+      }
       let known = Set(next.requests.map(\.id))
       next.enqueue(notice, kind: kind, tool: tool, context: context)
       // Not always the last: an asynchronous question waits behind it.
@@ -296,6 +324,7 @@ public enum AgentActivityMachine {
     case .questionResolved:
       // Nothing says which request was answered. Alone, it was; behind others, the first is taken
       // as the one, and the dialog on screen is no longer known for sure.
+      if next.heldRequestCount == 0, !next.requests.isEmpty { break }
       if next.heldRequestCount > 1 {
         next.settleFirstRequest(isKnownAnswered: false)
       } else if next.requests.count > 1 {
@@ -456,6 +485,7 @@ extension AgentActivityState {
       && requests == other.requests && isFirstRequestUncertain == other.isFirstRequestUncertain
       && drawnCandidates == other.drawnCandidates
       && isTurnOverBesideSubagents == other.isTurnOverBesideSubagents
+      && isTurnUnprompted == other.isTurnUnprompted
   }
 
   /// What the main agent's prompt does (#532): at rest once its turn is over, while sub-agents
@@ -463,6 +493,17 @@ extension AgentActivityState {
   /// goes by it; what shows the session goes by `activity`, which works on.
   public var promptActivity: AgentActivity {
     isTurnOverBesideSubagents && activity == .working ? .idle : activity
+  }
+
+  /// Whether the session works, a turn only a background task's notice started aside (#779):
+  /// at the account's limit, Claude Code takes such a notice as a turn it never runs.
+  public var isAtWorkPastNotices: Bool {
+    activity == .working && !isTurnUnprompted
+  }
+
+  /// The same, of the main agent's prompt.
+  public var isPromptAtWorkPastNotices: Bool {
+    promptActivity == .working && !isTurnUnprompted
   }
 
   // MARK: - Sub-agents (#532)
@@ -627,6 +668,18 @@ extension AgentActivityState {
     }
   }
 
+  /// A dialog of the start read off the screen was answered, the hooks still silent: another may
+  /// follow it — Claude Code asks about the external imports once the folder is trusted — and
+  /// nothing will say so. The guess of a start is made again, should they stay silent. Not after
+  /// a guess no screen confirmed: hooks that never speak would be guessed at for ever.
+  mutating func awaitNextStartupDialog(
+    after prompt: AgentTerminalPrompt, context: AgentActivityContext
+  ) {
+    guard !isStructured, requests.isEmpty, [.update, .trust, .imports].contains(prompt.kind)
+    else { return }
+    source = .unconfirmed(since: context.now)
+  }
+
   /// The requests that hold the agent: an asynchronous question waits behind them, and says
   /// nothing of which dialog is on screen (#273).
   var heldRequestCount: Int {
@@ -670,6 +723,25 @@ extension AgentActivityState {
       }
     } else if let first = requests.first, first.reference.match(reference) == .likely {
       settleFirstRequest(isKnownAnswered: false)
+    }
+  }
+}
+
+extension AgentSignal {
+  /// Whether the signal is the main agent's turn going on, or ending (#779): a turn a notice
+  /// opened at the account's limit never sends one.
+  var showsMainTurn: Bool {
+    switch self {
+    case .promptSubmitted(let byUser): byUser
+    case .questionAsked(_, _, let notice): notice?.reference.agentID == nil
+    case .toolFinished(_, let agentID, _): agentID == nil
+    case .batchResolved(let agentID): agentID == nil
+    case .turnEnded, .turnEndedBesideSubagents, .turnFailed, .interrupted, .waitingForInput,
+      .agentEnded:
+      true
+    case .channelConfirmed, .questionResolved, .dialogAnnounced, .dialogDrawn, .subagentStarted,
+      .subagentEnded:
+      false
     }
   }
 }

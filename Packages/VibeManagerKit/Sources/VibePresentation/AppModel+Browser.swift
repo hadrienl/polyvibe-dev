@@ -18,6 +18,9 @@ extension AppModel {
   /// summary lands in it.
   func connectBrowser() {
     guard let browser = webBrowsing else { return }
+    if platform.quickOpenShowsTabs {
+      browser.pageTextDidChange = { [quickOpen] change in quickOpen.pageTextChanged(change) }
+    }
     browser.selectedSessionID = { [weak self] in self?.selectedSessionID }
     browser.visibilityDidChange = { [weak self] id in
       guard let self, id == self.selectedSessionID else { return }
@@ -90,6 +93,21 @@ extension AppModel {
     guard let browser = webBrowsing, let id = selectedSessionID, isWebViewAvailable else { return }
     browser.setVisible(true, for: id)
     layout.setShowsBrowserWhenAlternating(true)
+  }
+
+  /// A tab chosen in Open Quickly (#810): its session comes on screen, its web view with it, the tab
+  /// in front and the keyboard in its page — the only one that loads.
+  func goToTab(_ tabID: BrowserTabID, in id: SessionID) {
+    guard let workspace = webBrowsing, showSession(id) else { return }
+    Task {
+      let browser = await workspace.restoredSessionBrowser(for: id)
+      // Another session chosen meanwhile stays, and a tab closed meanwhile opens nothing.
+      guard selectedSessionID == id, browser.bringForward(tabID) else { return }
+      // A page put on screen by a view just made takes the keyboard from here, one already there
+      // from the request.
+      workspace.pageLeftWithKeyboard = true
+      focusWebView()
+    }
   }
 
   /// Focus Web View, ⌥⌘4: the page takes the keyboard.
@@ -179,10 +197,11 @@ extension AppModel {
     selectedSessionBrowser?.activateNeighbour(offset: -1)
   }
 
-  /// Whether ⌘W would close a web tab: the view — its page or its address bar — holds the keyboard.
+  /// Whether ⌘W would close a web tab: the view — its page, its address bar or its search — holds
+  /// the keyboard.
   /// On the ticket's pinned tab it closes nothing, and beeps.
   public var closesWebTab: Bool {
-    isAddressBarFocused || isWebPageFocused
+    isAddressBarFocused || isFindFieldFocused || isWebPageFocused
   }
 
   /// Set by the window when the keyboard enters or leaves a page.
@@ -253,7 +272,9 @@ extension AppModel {
       return URL(string: text)
     }
     if !text.contains(" "), text.contains(".") || text.contains(":") || text == "localhost" {
-      let isLocal = text.hasPrefix("localhost") || text.hasPrefix("127.")
+      let host = text.prefix { !":/?#".contains($0) }.lowercased()
+      let isLocal =
+        host.hasPrefix("localhost") || host.hasSuffix(".localhost") || host.hasPrefix("127.")
       return URL(string: (isLocal ? "http://" : "https://") + text)
     }
     var components = URLComponents(string: "https://duckduckgo.com/")
@@ -274,6 +295,9 @@ extension AppModel {
       openInNewTab(url, from: id)
     case .browser, .system:
       openOutsideHandler(url)
+    case .session(let target):
+      // Gone, it is said: nothing would answer the click.
+      if sessions.contains(where: { $0.id == target }) { goToSession(target) } else { beep() }
     case .refused:
       beep()
     }
@@ -285,7 +309,7 @@ extension AppModel {
   public func openOutside(_ url: URL) {
     switch LinkRouting.externalRoute(for: url) {
     case .browser, .system: openOutsideHandler(url)
-    case .refused, .webView, .newTab: beep()
+    case .refused, .webView, .newTab, .session: beep()
     }
   }
 

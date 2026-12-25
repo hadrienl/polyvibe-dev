@@ -11,6 +11,9 @@ import VibeProcess
 /// calls a model, spends a turn or writes a conversation.
 enum AccountQuotaProbe {
   static let timeout: Duration = .seconds(20)
+  /// Claude Code 2.1.356 goes through its transcripts before it answers `/usage`: 7 to 15 s for
+  /// 4 GB of them on a busy Mac, which is what a Mac is when many sessions reach the limit.
+  static let claudeTimeout: Duration = .seconds(60)
   static let outputLimit = 1 << 20
 
   /// An empty folder of its own, for the CLIs to start in: none reads a project's configuration.
@@ -57,10 +60,14 @@ enum AccountQuotaProbe {
         let report = decoded.usageReport
       else { continue }
       // A subscription whose session is spent can leave the structured limits out and say them
-      // only in its text; an account on an API key says them nowhere: it has no quota.
+      // only in its text; an account on an API key says them nowhere.
       guard let limits = report.rateLimits?.limits, !limits.isEmpty else {
         let windows = claudeTextWindows(output, now: now)
-        guard !windows.isEmpty else { return .unavailable(.notReportedByAgent) }
+        guard !windows.isEmpty else {
+          // Null when the usage API refused, or for a key: `auth status` tells which (#798).
+          return .unavailable(
+            report.rateLimits == nil ? .temporarilyUnavailable : .notReportedByAgent)
+        }
         return .measured(AccountQuota(windows: windows, measuredAt: now))
       }
       let windows = limits.compactMap { limit -> QuotaWindow? in
@@ -87,21 +94,36 @@ enum AccountQuotaProbe {
     return .unavailable(.unrecognized)
   }
 
-  /// An answer not read, told apart by `auth status`: signed out, claude 2.1.334 ends `/usage` as
-  /// if all was well, its costs at zero, without a report and without a word of it (#678).
+  /// An answer without a figure, told apart by `auth status`. Signed out, claude 2.1.334 ends
+  /// `/usage` as if all was well, its costs at zero, without a report and without a word of it
+  /// (#678). Refused by the usage API, as when it is asked too often, claude 2.1.354 ends it the
+  /// same way, its `rate_limits` null like an API key's: only a subscription has figures that will
+  /// come back (#798). A status that cannot be read changes nothing.
   static func claude(
     _ reading: AccountQuotaReading, authenticationStatus: String?
   ) -> AccountQuotaReading {
-    guard case .unavailable(.unrecognized) = reading, let authenticationStatus,
-      ClaudeCodeAuthenticationStatus.saysSignedOut(in: authenticationStatus)
-    else { return reading }
-    return .unavailable(.signedOut)
+    guard let authenticationStatus else { return reading }
+    switch reading {
+    case .unavailable(.unrecognized), .unavailable(.temporarilyUnavailable):
+      if ClaudeCodeAuthenticationStatus.saysSignedOut(in: authenticationStatus) {
+        return .unavailable(.signedOut)
+      }
+      if reading == .unavailable(.temporarilyUnavailable),
+        ClaudeCodeAuthenticationStatus.saysSubscription(in: authenticationStatus) == false
+      {
+        return .unavailable(.notReportedByAgent)
+      }
+      return reading
+    default:
+      return reading
+    }
   }
 
   /// The windows `/usage` writes as text — `Current session: 100% used · resets Nov 22 at
   /// 11:09pm (Europe/Paris)`, `Current week (all models): 41% used · resets …` — when its report
-  /// leaves them out. Only these lines are read: the rest of the text, which describes the
-  /// sessions, is skipped.
+  /// leaves them out. Since claude 2.1.354 at the latest, how far the window is comes in between:
+  /// `17% used · 3h 34m of 5h · resets …`, `27% used · day 3 of 7 · resets …` (#798). Only these
+  /// lines are read: the rest of the text, which describes the sessions, is skipped.
   static func claudeTextWindows(_ output: Data, now: Date) -> [QuotaWindow] {
     var windows: [QuotaWindow] = []
     for line in output.split(separator: 0x0A) where line.contains(0x22) {
@@ -119,7 +141,7 @@ enum AccountQuotaProbe {
 
   static func claudeTextWindow(_ line: String, now: Date) -> QuotaWindow? {
     let pattern =
-      #"^Current (session|week \((.{1,64})\)): (\d{1,3}(?:\.\d+)?)% used(?: · resets (.{1,80}))?$"#
+      #"^Current (session|week \((.{1,64})\)): (\d{1,3}(?:\.\d+)?)% used(?: · (?!resets )[^·]{1,40})?(?: · resets (.{1,80}))?$"#
     guard let regex = try? NSRegularExpression(pattern: pattern),
       let match = regex.firstMatch(
         in: line, range: NSRange(line.startIndex..., in: line)),
@@ -143,47 +165,8 @@ enum AccountQuotaProbe {
     }
   }
 
-  /// `Nov 22 at 11:09pm (Europe/Paris)`, or `11:09pm (Europe/Paris)` for today: the next such
-  /// moment from `now`, in the zone named.
   static func textDate(_ text: String, now: Date) -> Date? {
-    var text = text.trimmingCharacters(in: .whitespaces)
-    var zone = TimeZone.current
-    if text.hasSuffix(")"), let open = text.lastIndex(of: "(") {
-      let name = String(text[text.index(after: open)..<text.index(before: text.endIndex)])
-      if let named = TimeZone(identifier: name) { zone = named }
-      text = text[..<open].trimmingCharacters(in: .whitespaces)
-    }
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = zone
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = zone
-    formatter.defaultDate = now
-    for format in ["MMM d 'at' h:mma", "MMM d 'at' ha", "MMM d", "h:mma", "ha"] {
-      formatter.dateFormat = format
-      guard let parsed = formatter.date(from: text) else { continue }
-      let hasDay = format.hasPrefix("MMM")
-      var date = parsed
-      if hasDay {
-        // Without a year: this year's, or next year's once this year's is long past.
-        var parts = calendar.dateComponents([.month, .day, .hour, .minute], from: parsed)
-        parts.year = calendar.component(.year, from: now)
-        date = calendar.date(from: parts) ?? parsed
-        if date < now.addingTimeInterval(-86_400),
-          let next = calendar.date(byAdding: .year, value: 1, to: date)
-        {
-          date = next
-        }
-      } else {
-        let time = calendar.dateComponents([.hour, .minute], from: parsed)
-        date =
-          calendar.date(
-            bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: now) ?? parsed
-        if date < now, let next = calendar.date(byAdding: .day, value: 1, to: date) { date = next }
-      }
-      return date
-    }
-    return nil
+    QuotaResetText.date(text, now: now)
   }
 
   // MARK: - Codex
@@ -251,7 +234,9 @@ enum AccountQuotaProbe {
   }
 
   /// Runs a CLI that answers on its output and ends.
-  static func run(_ plan: AgentLaunchPlan, arguments: [String]) async -> BoundedProcessResult? {
+  static func run(
+    _ plan: AgentLaunchPlan, arguments: [String], timeout: Duration = AccountQuotaProbe.timeout
+  ) async -> BoundedProcessResult? {
     try? await BoundedProcess.run(
       BoundedProcessRequest(
         executablePath: plan.executablePath, arguments: arguments, environment: plan.environment,
@@ -271,11 +256,19 @@ extension ClaudeCodeAgentProvider: AgentQuotaReporting {
         for: AgentLaunchRequest(workingDirectoryPath: AccountQuotaProbe.workingDirectory()))
     else { return .unavailable(.notInstalled) }
     guard
-      let result = await AccountQuotaProbe.run(plan, arguments: AccountQuotaProbe.claudeArguments)
+      let result = await AccountQuotaProbe.run(
+        plan, arguments: AccountQuotaProbe.claudeArguments,
+        timeout: AccountQuotaProbe.claudeTimeout)
     else { return .unavailable(.failed) }
     let reading = AccountQuotaProbe.claude(result.standardOutput, now: Date())
-    guard case .unavailable(.unrecognized) = reading else { return reading }
-    if result.didTimeOut { return .unavailable(.failed) }
+    switch reading {
+    case .unavailable(.unrecognized):
+      if result.didTimeOut { return .unavailable(.failed) }
+    case .unavailable(.temporarilyUnavailable):
+      break
+    case .measured, .unavailable:
+      return reading
+    }
     return AccountQuotaProbe.claude(reading, authenticationStatus: await authenticationStatus())
   }
 }
