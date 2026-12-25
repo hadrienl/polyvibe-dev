@@ -29,7 +29,10 @@
             FormField(title: AgentSwitchWording.switchTo) {
               VStack(alignment: .leading, spacing: 6) {
                 if let notice = form.agentsNotice { Text(notice).foregroundColor(.secondaryText) }
-                AgentChoices(agents: form.agents) { id in
+                AgentChoices(
+                  agents: form.agents, model: screen.model,
+                  detected: { await pending?.refreshAgents(forceRefresh: false) }
+                ) { id in
                   if let pending { Task { await pending.select(agent: id) } }
                 }
                 Button(CreationWording.detectAgain) {

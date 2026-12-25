@@ -32,6 +32,8 @@ public struct NewSessionForm: Equatable {
     public let installationPage: URL?
     public let signInTitle: String?
     public let signInCommand: String?
+    /// Offered for a command that cannot run: the user picks its program (#880).
+    public let chooseTitle: String?
   }
 
   public struct TemplateField: Equatable, Identifiable {
@@ -234,7 +236,7 @@ public struct NewSessionForm: Equatable {
   static func agent(_ agent: AgentOption, selected: String?) -> Agent {
     let detail =
       !agent.isUsable
-      ? [agent.status, agent.remedy].filter { !$0.isEmpty }.joined(separator: " ")
+      ? unusable(agent)
       : agent.warnsBeforeLaunch ? CreationWording.signsInItself : agent.status
     return Agent(
       id: agent.id.rawValue, name: agent.name, detail: detail, isUsable: agent.isUsable,
@@ -244,7 +246,22 @@ public struct NewSessionForm: Equatable {
       },
       installationPage: agent.installationPage,
       signInTitle: agent.signInCommand.map(CreationWording.copy),
-      signInCommand: agent.signInCommand)
+      signInCommand: agent.signInCommand,
+      chooseTitle: agent.isUsable || agent.availability.diagnostic.search == nil
+        ? nil : AgentSearchWording.chooseProgram)
+  }
+
+  /// What is wrong, why, what to do, and how far the search went (#880). Of several copies that
+  /// failed, the first: the page of the settings lists them all.
+  private static func unusable(_ agent: AgentOption) -> String {
+    let diagnostic = agent.availability.diagnostic
+    let folders = diagnostic.search?.folders.count ?? 0
+    let looked =
+      diagnostic.state == .notFound && folders > 0
+      ? AgentSearchWording.folders(folders, agent: agent.name) : ""
+    let reasons = Array(diagnostic.explanations.prefix(1))
+    return ([agent.status] + reasons + [agent.remedy, looked]).filter { !$0.isEmpty }
+      .joined(separator: " ")
   }
 }
 

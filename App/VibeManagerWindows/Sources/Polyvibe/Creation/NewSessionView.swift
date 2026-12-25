@@ -342,7 +342,10 @@
           if let notice = form.agentsNotice {
             Text(notice).foregroundColor(.secondaryText)
           }
-          AgentChoices(agents: form.agents) { id in
+          AgentChoices(
+            agents: form.agents, model: screen.model,
+            detected: { await screen.draft?.refreshAgents(forceRefresh: false) }
+          ) { id in
             if let draft = screen.draft { Task { await draft.select(agent: id) } }
           }
           Button(CreationWording.detectAgain) {
@@ -504,7 +507,11 @@
   /// The agents a session can run, one of them selected: here, and in the switch of agent.
   struct AgentChoices: View {
     let agents: [NewSessionForm.Agent]
+    let model: AppModel
+    /// Reads the agents again once a program was chosen.
+    let detected: @MainActor () async -> Void
     let select: @MainActor (String) -> Void
+    @Environment(\.chooseFile) private var chooseFile
 
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
@@ -523,7 +530,9 @@
               // Without it, GTK cuts the names short: the row is laid out at its own ideal width.
               Spacer()
             }
-            if agent.installationPage != nil || agent.signInCommand != nil {
+            if agent.installationPage != nil || agent.signInCommand != nil
+              || agent.chooseTitle != nil
+            {
               HStack(spacing: 8) {
                 if let title = agent.installTitle, let page = agent.installationPage {
                   // Opens outside: the agent's own installation page, checked by `ExternalOpening`.
@@ -532,11 +541,23 @@
                 if let title = agent.signInTitle, let command = agent.signInCommand {
                   Button(title) { SystemActions.hooks.copy(command) }
                 }
+                if let title = agent.chooseTitle {
+                  Button(title) { choose(for: agent.id) }
+                }
                 Spacer()
               }
             }
           }
         }
+      }
+    }
+
+    private func choose(for agent: String) {
+      Task { @MainActor in
+        await model.chooseAgentExecutable(for: AgentProviderID(agent)) { [chooseFile] title in
+          await chooseFile(title: title, allowSelectingDirectories: false)
+        }
+        await detected()
       }
     }
   }
