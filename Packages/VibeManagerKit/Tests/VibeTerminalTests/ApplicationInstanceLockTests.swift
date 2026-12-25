@@ -58,7 +58,8 @@ import Testing
       child.standardInput = FileHandle(
         fileDescriptor: try #require(descriptor), closeOnDealloc: false)
       try child.run()
-      defer { if child.isRunning { child.terminate() } }
+      // Not `terminate()`: on Linux the child inherits a mask that holds SIGTERM back.
+      defer { if child.isRunning { kill(child.processIdentifier, SIGKILL) } }
 
       first = nil
       guard case .acquired(let second) = ApplicationInstanceLock.acquire(at: location) else {
@@ -66,7 +67,7 @@ import Testing
         return
       }
 
-      child.terminate()
+      kill(child.processIdentifier, SIGKILL)
       child.waitUntilExit()
       guard case .held = ApplicationInstanceLock.acquire(at: location) else {
         Issue.record("The end of that child should not take the lock from its new holder.")
