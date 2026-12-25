@@ -51,6 +51,19 @@ public actor LoginShellEnvironment: ShellEnvironmentSource {
   }
 
   public func environment() async -> [String: String]? {
+    #if os(Windows)
+      // No login shell to ask there (#487), and nothing to keep: the registry says at once what a
+      // new terminal's `PATH` would be (#880). Under the name it was inherited by, `Path`, which it
+      // replaces.
+      return AgentSearchEnvironment.refreshed(inherited).filter {
+        $0.key.caseInsensitiveCompare("PATH") == .orderedSame
+      }
+    #else
+      return await askedEnvironment()
+    #endif
+  }
+
+  private func askedEnvironment() async -> [String: String]? {
     if let resolution { return await resolution.value }
     // A shell that did not answer may answer later, but every launch meanwhile would wait for it
     // until the timeout: the silence is kept too, for a while, and the launch goes on without it.
@@ -75,13 +88,7 @@ public actor LoginShellEnvironment: ShellEnvironmentSource {
     probe: any ProcessProbe,
     timeout: Duration
   ) async -> [String: String]? {
-    #if os(Windows)
-      // Explorer hands every application the user's environment, `Path` included: there is no
-      // login shell to ask (#487).
-      return nil
-    #else
-      return await askLoginShell(inherited: inherited, probe: probe, timeout: timeout)
-    #endif
+    await askLoginShell(inherited: inherited, probe: probe, timeout: timeout)
   }
 
   private static func askLoginShell(

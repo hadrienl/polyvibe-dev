@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// Inspects the file system, the inherited `PATH` and, as a last resort, a login shell.
 ///
@@ -12,14 +13,20 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
   private let probe: (any ProcessProbe)?
   private let loginShellTimeout: Duration
   private let loginShellRetryTimeout: Duration
+  /// The environment as it is now, from the one the application was started with.
+  private let refreshed: @Sendable ([String: String]) -> [String: String]
 
   public init(
     fileSystem: any ExecutableFileSystem = DefaultExecutableFileSystem(),
     environment: [String: String] = ProcessInfo.processInfo.environment,
     probe: (any ProcessProbe)? = nil,
     loginShellTimeout: Duration = .seconds(3),
-    loginShellRetryTimeout: Duration = .seconds(10)
+    loginShellRetryTimeout: Duration = .seconds(10),
+    refreshed: @escaping @Sendable ([String: String]) -> [String: String] = {
+      AgentSearchEnvironment.refreshed($0)
+    }
   ) {
+    self.refreshed = refreshed
     self.fileSystem = fileSystem
     self.environment = environment
     self.probe = probe
@@ -30,10 +37,21 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
   }
 
   public func locate(_ plan: ExecutableSearchPlan) async -> ExecutableLocation {
+    await search(plan).location
+  }
+
+  public func search(_ plan: ExecutableSearchPlan) async -> ExecutableSearch {
     if let userDefinedPath = plan.userDefinedPath, !userDefinedPath.isEmpty {
-      return inspect(path: userDefinedPath, source: .userDefined)
+      let location = inspect(path: userDefinedPath, source: .userDefined)
+      return ExecutableSearch(
+        location: location,
+        skipped: location == .notFound
+          ? [AgentSearchAttempt(path: userDefinedPath, reason: .missing)] : [])
     }
 
+    // Read again at each search: an agent installed while the application runs is found without
+    // restarting it (#880).
+    let environment = refreshed(environment)
     // A file that exists but cannot be run must not shadow a working installation further down
     // the search order: a leftover from a failed install would otherwise mask the real binary.
     // It is only reported when nothing else matches.
@@ -44,8 +62,16 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
     // the search order is what the user's own terminal would have run anyway on a clean `PATH`,
     // so it wins; the translated one is only kept for when nothing else runs.
     var translated: ExecutableLocation?
+    var folders: [String] = []
+    var skipped: [AgentSearchAttempt] = []
 
     func consider(path: String, source: AgentDetectionSource) -> ExecutableLocation? {
+      guard !plan.excludedPaths.contains(path) else { return nil }
+      guard !fileSystem.isStoreAlias(atPath: path) else {
+        let attempt = AgentSearchAttempt(path: path, reason: .storeAlias)
+        if !skipped.contains(attempt) { skipped.append(attempt) }
+        return nil
+      }
       let location = inspect(path: path, source: source)
       switch location {
       case .found(let resolved, _) where fileSystem.needsTranslation(atPath: resolved):
@@ -61,37 +87,64 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
       }
     }
 
+    func look(
+      in directories: [String], for names: [String], source: AgentDetectionSource
+    ) -> ExecutableLocation? {
+      for directory in directories {
+        if !folders.contains(directory) { folders.append(directory) }
+        for name in names {
+          let path = AgentPath.joined(directory, name)
+          guard fileSystem.fileExists(atPath: path) || fileSystem.isStoreAlias(atPath: path)
+          else { continue }
+          if let location = consider(path: path, source: source) { return location }
+        }
+      }
+      return nil
+    }
+
+    func result(_ location: ExecutableLocation) -> ExecutableSearch {
+      ExecutableSearch(location: location, folders: folders, skipped: skipped)
+    }
+
     let names = Self.fileNames(of: plan.binaryName, environment: environment)
-    for directory in plan.candidateDirectories {
-      guard let directory = expand(directory) else { continue }
-      for name in names {
-        let path = AgentPath.joined(directory, name)
-        guard fileSystem.fileExists(atPath: path) else { continue }
-        if let location = consider(path: path, source: .candidateDirectory) { return location }
+    let alternates = plan.alternateBinaryNames.flatMap {
+      Self.fileNames(of: $0, environment: environment)
+    }
+    let candidates = plan.candidateDirectories.flatMap { expand($0, in: environment) }
+    let searchPath = (Self.value(of: "PATH", in: environment) ?? "")
+      .split(separator: AgentPath.searchPathSeparator)
+      .flatMap { entry -> [String] in
+        let folders = expand(String(entry), in: environment)
+        // A `%` that is part of the folder's name, not a variable's.
+        return folders.isEmpty && AgentPath.isAbsolute(String(entry)) ? [String(entry)] : folders
+      }
+
+    // What the user put in their `PATH`, under whatever name, comes before a copy they did not.
+    for names in [names, alternates] where !names.isEmpty {
+      if let location = look(in: candidates, for: names, source: .candidateDirectory)
+        ?? look(in: searchPath, for: names, source: .processPath)
+      {
+        return result(location)
       }
     }
-
-    for directory in (Self.value(of: "PATH", in: environment) ?? "").split(
-      separator: AgentPath.searchPathSeparator)
-    {
-      guard let directory = expand(String(directory)) else { continue }
-      for name in names {
-        let path = AgentPath.joined(directory, name)
-        guard fileSystem.fileExists(atPath: path) else { continue }
-        if let location = consider(path: path, source: .processPath) { return location }
-      }
+    let fallbacks = plan.fallbackDirectories.flatMap { expand($0, in: environment) }
+    if let location = look(in: fallbacks, for: names + alternates, source: .candidateDirectory) {
+      return result(location)
     }
 
-    guard plan.allowsLoginShellFallback else { return translated ?? shadowed ?? .notFound }
+    guard plan.allowsLoginShellFallback else {
+      return result(translated ?? shadowed ?? .notFound)
+    }
 
     switch await loginShellPath(for: plan.binaryName) {
     case .path(let path):
-      return consider(path: path, source: .loginShell) ?? translated ?? shadowed ?? .notFound
+      return result(
+        consider(path: path, source: .loginShell) ?? translated ?? shadowed ?? .notFound)
     case .noAnswer:
       // A file found earlier, even a non executable one, says more than a silent shell.
-      return translated ?? shadowed ?? .timedOut
+      return result(translated ?? shadowed ?? .timedOut)
     case .unavailable:
-      return translated ?? shadowed ?? .notFound
+      return result(translated ?? shadowed ?? .notFound)
     }
   }
 
@@ -123,8 +176,8 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
 
   private func loginShellPath(for binaryName: String) async -> LoginShellOutcome {
     #if os(Windows)
-      // No login shell there: an application started from the Start menu inherits the user's
-      // `PATH` from Explorer, which the search above has already been through (#487).
+      // No login shell there: the user's `PATH` is in the registry, and the search above has
+      // already been through it (#487, #880).
       return .unavailable
     #else
       return await askLoginShell(for: binaryName)
@@ -168,24 +221,27 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
     )
   }
 
-  /// The folder a candidate names, its `~` and, on Windows, its `%VARIABLE%` replaced; `nil` when
+  /// The folders a candidate names, its `~` and, on Windows, its `%VARIABLE%` replaced; none when
   /// it names a variable the environment does not have, which would otherwise read as a relative
-  /// folder.
-  private func expand(_ directory: String) -> String? {
+  /// folder. A last component that ends with `*` stands for every folder whose name starts so, the
+  /// newest first; the pattern itself when there is none, for the user to read where it looked.
+  private func expand(_ directory: String, in environment: [String: String]) -> [String] {
+    guard let folder = expandVariables(of: directory, in: environment) else { return [] }
+    guard folder.hasSuffix("*") else { return [folder] }
+    let separator: Character = HostPlatform.isWindows ? "\\" : "/"
+    guard let end = folder.lastIndex(of: separator) else { return [] }
+    let parent = String(folder[..<end])
+    let prefix = folder[folder.index(after: end)...].dropLast().lowercased()
+    let matches = fileSystem.folders(in: parent)
+      // A folder being unpacked is hidden: `.staging-…`.
+      .filter { !$0.hasPrefix(".") && $0.lowercased().hasPrefix(prefix) }
+    return matches.isEmpty ? [folder] : matches.map { AgentPath.joined(parent, $0) }
+  }
+
+  private func expandVariables(of directory: String, in environment: [String: String]) -> String? {
     #if os(Windows)
-      var expanded = ""
-      var rest = Substring(directory)
-      while let start = rest.firstIndex(of: "%") {
-        expanded += rest[..<start]
-        let afterStart = rest.index(after: start)
-        guard let end = rest[afterStart...].firstIndex(of: "%") else { return nil }
-        guard let value = Self.value(of: String(rest[afterStart..<end]), in: environment),
-          !value.isEmpty
-        else { return nil }
-        expanded += value
-        rest = rest[rest.index(after: end)...]
-      }
-      expanded += rest
+      guard var expanded = AgentSearchEnvironment.expanded(directory, in: environment)
+      else { return nil }
       if expanded.hasPrefix("~") {
         expanded = AgentHomeDirectory.home(in: environment) + expanded.dropFirst()
       }
@@ -202,8 +258,7 @@ public struct FileSystemExecutableLocator: ExecutableLocator {
   /// A variable of the environment. Windows ignores the case of their names: `Path` is `PATH`.
   static func value(of name: String, in environment: [String: String]) -> String? {
     #if os(Windows)
-      if let value = environment[name] { return value }
-      return environment.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+      AgentSearchEnvironment.value(of: name, in: environment)
     #else
       environment[name]
     #endif
@@ -243,6 +298,16 @@ public protocol ExecutableFileSystem: Sendable {
   /// Whether this Mac can only run the file through Rosetta. `false` whenever that is not
   /// established — a script, an unreadable file, a format this does not recognise.
   func needsTranslation(atPath path: String) -> Bool
+  /// Whether the file is an execution alias of the Microsoft Store: an empty file of
+  /// `WindowsApps` that starts an application, its window in place of a command's answer (#880).
+  func isStoreAlias(atPath path: String) -> Bool
+  /// The names of the folders in `directory`, the last modified first.
+  func folders(in directory: String) -> [String]
+}
+
+extension ExecutableFileSystem {
+  public func isStoreAlias(atPath path: String) -> Bool { false }
+  public func folders(in directory: String) -> [String] { [] }
 }
 
 public struct DefaultExecutableFileSystem: ExecutableFileSystem {
@@ -263,6 +328,30 @@ public struct DefaultExecutableFileSystem: ExecutableFileSystem {
     #else
       FileManager.default.isExecutableFile(atPath: path)
     #endif
+  }
+
+  public func isStoreAlias(atPath path: String) -> Bool {
+    #if os(Windows)
+      WindowsRegistry.isStoreAlias(path)
+    #else
+      false
+    #endif
+  }
+
+  public func folders(in directory: String) -> [String] {
+    let entries =
+      (try? FileManager.default.contentsOfDirectory(
+        at: URL(fileURLWithPath: directory, isDirectory: true),
+        includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey])) ?? []
+    return entries.compactMap { entry -> (name: String, modified: Date)? in
+      let values = try? entry.resourceValues(forKeys: [
+        .isDirectoryKey, .contentModificationDateKey,
+      ])
+      guard values?.isDirectory == true else { return nil }
+      return (entry.lastPathComponent, values?.contentModificationDate ?? .distantPast)
+    }
+    .sorted { ($0.modified, $0.name) > ($1.modified, $1.name) }
+    .map(\.name)
   }
 
   public func needsTranslation(atPath path: String) -> Bool {

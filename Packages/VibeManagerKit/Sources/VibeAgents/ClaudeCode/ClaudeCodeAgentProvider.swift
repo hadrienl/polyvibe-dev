@@ -29,7 +29,6 @@ public struct ClaudeCodeAgentProvider: AgentProvider {
     candidateDirectories: CommandLineAgentSpecification.defaultCandidateDirectories
       + ["~/.claude/local", "~/.claude/bin"],
     versionArguments: ["--version"],
-    versionTimeout: .seconds(5),
     authenticationArguments: ["auth", "status", "--json"],
     additionalEnvironmentKeys: [
       "CLAUDE_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
@@ -39,7 +38,10 @@ public struct ClaudeCodeAgentProvider: AgentProvider {
     shellIgnoredEnvironmentKeys: ["CLAUDE_CONFIG_DIR"],
     documentationURL: URL(string: "https://docs.claude.com/en/docs/claude-code/setup"),
     authenticationCommandLine: "claude auth login",
-    authenticationOutcome: ClaudeCodeAuthenticationStatus.isSignedIn
+    authenticationOutcome: ClaudeCodeAuthenticationStatus.isSignedIn,
+    fallbackDirectories: HostPlatform.isWindows
+      ? CommandLineAgentSpecification.windowsFallbackDirectories
+        + CommandLineAgentSpecification.winGetPackages("Anthropic.ClaudeCode") : []
   )
 
   private let base: CommandLineAgentProvider
@@ -74,7 +76,8 @@ public struct ClaudeCodeAgentProvider: AgentProvider {
     shellEnvironment: (any ShellEnvironmentSource)? = nil,
     transcriptLocations: TranscriptLocationCache = TranscriptLocationCache(),
     account: AgentDescriptor? = nil,
-    accountFolders: @escaping @Sendable () -> Set<String> = { [] }
+    accountFolders: @escaping @Sendable () -> Set<String> = { [] },
+    executablePaths: (any AgentExecutablePaths)? = nil
   ) -> ClaudeCodeAgentProvider {
     // The CLI and the catalog reader must agree on where the configuration lives, so a value
     // that cannot be resolved into an absolute path is dropped rather than forwarded.
@@ -94,7 +97,9 @@ public struct ClaudeCodeAgentProvider: AgentProvider {
       locator: locator,
       probe: probe,
       environment: environment,
-      diagnostics: diagnostics
+      diagnostics: diagnostics,
+      shellEnvironment: HostPlatform.isMac ? nil : shellEnvironment,
+      chosenPath: { executablePaths?.path(for: Self.id) }
     )
 
     return ClaudeCodeAgentProvider(

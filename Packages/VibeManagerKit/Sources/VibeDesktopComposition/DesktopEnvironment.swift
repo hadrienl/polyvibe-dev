@@ -138,12 +138,13 @@ public final class DesktopEnvironment {
     let loginShell = LoginShellEnvironment(
       inherited: configuration.environment, probe: SystemProcessProbe())
     let approvals = UserDefaultsAgentApprovalPreferences(suiteName: data.defaultsSuite)
+    let executablePaths = UserDefaultsAgentExecutablePaths(suiteName: data.defaultsSuite)
     let providers =
       configuration.providers?(diagnostics.log)
       ?? Self.providers(
         environment: configuration.environment, diagnostics: diagnostics.log,
         transcriptLocations: transcriptLocations, shell: loginShell, approvals: approvals,
-        accountFolders: { agentHomes.accountFolders })
+        executablePaths: executablePaths, accountFolders: { agentHomes.accountFolders })
     let registry = AgentProviderRegistry(providers: providers)
     // One host per data directory, started from this executable (#502).
     let hostLocation = TerminalHostLocation(dataDirectory: Self.canonicalFolder(dataFolder))
@@ -432,6 +433,7 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    appModel.agentExecutables = AgentExecutablesModel(paths: executablePaths)
     // The automatic archive (#405), as on the Mac: its rules in the data folder, translated by the
     // agents that answer to a schema. Its reports (#408) have no window here: none is kept. The
     // system does not say when it wakes: a rule due meanwhile runs at the next tick.
@@ -692,7 +694,7 @@ public final class DesktopEnvironment {
   private static func providers(
     environment: [String: String], diagnostics: any DiagnosticLog,
     transcriptLocations: TranscriptLocationCache, shell: LoginShellEnvironment,
-    approvals: any AgentApprovalPreferences,
+    approvals: any AgentApprovalPreferences, executablePaths: any AgentExecutablePaths,
     accountFolders: @escaping @Sendable () -> Set<String>
   ) -> [any AgentProvider] {
     if environment["VIBE_ENABLE_MOCK_AGENT"] == "only" {
@@ -706,14 +708,15 @@ public final class DesktopEnvironment {
     var providers: [any AgentProvider] = [
       ClaudeCodeAgentProvider.make(
         environment: environment, diagnostics: diagnostics, shellEnvironment: shell,
-        transcriptLocations: transcriptLocations, accountFolders: accountFolders),
+        transcriptLocations: transcriptLocations, accountFolders: accountFolders,
+        executablePaths: executablePaths),
       CodexAgentProvider.make(
         environment: environment, diagnostics: diagnostics, shellEnvironment: shell,
         transcriptLocations: transcriptLocations, accountFolders: accountFolders,
-        approvalPreferences: approvals),
+        approvalPreferences: approvals, executablePaths: executablePaths),
       AntigravityAgentProvider.make(
         environment: environment, diagnostics: diagnostics, shellEnvironment: shell,
-        approvalPreferences: approvals),
+        approvalPreferences: approvals, executablePaths: executablePaths),
     ]
     if MockAgentProvider.isEnabled(environment: environment) {
       providers.append(

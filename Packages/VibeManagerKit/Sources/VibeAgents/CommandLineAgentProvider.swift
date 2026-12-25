@@ -38,20 +38,51 @@ public struct CommandLineAgentSpecification: Sendable {
   /// or not anybody is signed in has to say so in its own terms, and it is the provider — not
   /// the probe — that knows how to read that answer, and which parts of it to refuse to read.
   public let authenticationOutcome: (@Sendable (ProbeResult) -> Bool?)?
+  /// Looked in after the `PATH`: a copy an application keeps for itself (#880).
+  public let fallbackDirectories: [String]
+  /// Other names the binary is installed under: WinGet leaves Codex the name of its archive's file
+  /// where it may not make a link.
+  public let alternateBinaryNames: [String]
+  /// The package families of the agent's desktop application, which brings no command: said to the
+  /// user who installed that one only.
+  public let desktopPackageFamilies: [String]
+
+  /// The first budget of a version probe, and its second. Wider on Windows (#880): a program of
+  /// 400 MB is read whole by the antivirus the first time it runs.
+  public static let defaultVersionTimeout: Duration = {
+    #if os(Windows)
+      .seconds(10)
+    #else
+      .seconds(5)
+    #endif
+  }()
+  public static let defaultVersionRetryTimeout: Duration = {
+    #if os(Windows)
+      .seconds(30)
+    #else
+      .seconds(10)
+    #endif
+  }()
 
   public init(
     binaryName: String,
     candidateDirectories: [String] = CommandLineAgentSpecification.defaultCandidateDirectories,
     versionArguments: [String] = ["--version"],
-    versionTimeout: Duration = .seconds(5),
-    versionRetryTimeout: Duration = .seconds(10),
+    versionTimeout: Duration = CommandLineAgentSpecification.defaultVersionTimeout,
+    versionRetryTimeout: Duration = CommandLineAgentSpecification.defaultVersionRetryTimeout,
     authenticationArguments: [String]? = nil,
     additionalEnvironmentKeys: Set<String> = [],
     shellIgnoredEnvironmentKeys: Set<String> = [],
     documentationURL: URL? = nil,
     authenticationCommandLine: String? = nil,
-    authenticationOutcome: (@Sendable (ProbeResult) -> Bool?)? = nil
+    authenticationOutcome: (@Sendable (ProbeResult) -> Bool?)? = nil,
+    fallbackDirectories: [String] = CommandLineAgentSpecification.defaultFallbackDirectories,
+    alternateBinaryNames: [String] = [],
+    desktopPackageFamilies: [String] = []
   ) {
+    self.fallbackDirectories = fallbackDirectories
+    self.alternateBinaryNames = alternateBinaryNames
+    self.desktopPackageFamilies = desktopPackageFamilies
     self.shellIgnoredEnvironmentKeys = shellIgnoredEnvironmentKeys
     self.authenticationOutcome = authenticationOutcome
     self.binaryName = binaryName
@@ -85,7 +116,11 @@ public struct CommandLineAgentSpecification: Sendable {
       shellIgnoredEnvironmentKeys: shellIgnoredEnvironmentKeys,
       documentationURL: documentationURL,
       authenticationCommandLine: authenticationCommandLine,
-      authenticationOutcome: authenticationOutcome
+      authenticationOutcome: authenticationOutcome,
+      // Restricted to the given folders: no copy of the machine's answers in their place.
+      fallbackDirectories: [],
+      alternateBinaryNames: alternateBinaryNames,
+      desktopPackageFamilies: desktopPackageFamilies
     )
   }
 
@@ -146,6 +181,45 @@ public struct CommandLineAgentSpecification: Sendable {
     "%ProgramFiles%\\nodejs",
     "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
   ]
+
+  /// Where the other installers of Windows put one (#880), looked in after the `PATH`, which they
+  /// all change: this finds what it misses. Each installer's variable comes before the folder it
+  /// takes by default. pnpm's gained a `bin` in its version 11; fnm keeps the default node behind
+  /// an alias, and its `PATH` in the shells alone.
+  static let windowsFallbackDirectories = [
+    "%BUN_INSTALL%\\bin",
+    "%VOLTA_HOME%\\bin",
+    "%LOCALAPPDATA%\\Volta\\bin",
+    "%SCOOP%\\shims",
+    "%ProgramData%\\scoop\\shims",
+    "%PNPM_HOME%\\bin",
+    "%PNPM_HOME%",
+    "%LOCALAPPDATA%\\pnpm\\bin",
+    "%LOCALAPPDATA%\\pnpm",
+    "%SystemDrive%\\nvm4w\\nodejs",
+    "%FNM_DIR%\\aliases\\default",
+    "%APPDATA%\\fnm\\aliases\\default",
+    "~\\.fnm\\aliases\\default",
+    "%LOCALAPPDATA%\\Yarn\\bin",
+    "%LOCALAPPDATA%\\mise\\shims",
+    "%ProgramFiles%\\WinGet\\Links",
+    "%ProgramData%\\chocolatey\\bin",
+  ]
+
+  public static let defaultFallbackDirectories =
+    HostPlatform.isWindows ? windowsFallbackDirectories : []
+}
+
+extension CommandLineAgentSpecification {
+  /// The folders WinGet unpacks a package in, for the user and for the machine (#880). It adds one
+  /// of them to the `PATH` in place of a link where it may make none — neither an administrator nor
+  /// Developer Mode — and the package's folder ends with its source's name.
+  static func winGetPackages(_ identifier: String) -> [String] {
+    [
+      "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\\(identifier)_*",
+      "%ProgramFiles%\\WinGet\\Packages\\\(identifier)_*",
+    ]
+  }
 }
 
 /// Turns a launch request into the arguments of one specific CLI.

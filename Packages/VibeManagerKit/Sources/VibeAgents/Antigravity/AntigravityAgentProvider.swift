@@ -40,13 +40,16 @@ public struct AntigravityAgentProvider: AgentProvider {
     environment: [String: String] = ProcessInfo.processInfo.environment,
     diagnostics: any DiagnosticLog = NullDiagnosticLog(),
     shellEnvironment: (any ShellEnvironmentSource)? = nil,
-    approvalPreferences: (any AgentApprovalPreferences)? = nil
+    approvalPreferences: (any AgentApprovalPreferences)? = nil,
+    executablePaths: (any AgentExecutablePaths)? = nil
   ) -> Self {
     let probe = SystemProcessProbe()
     let locator = FileSystemExecutableLocator(environment: environment, probe: probe)
     let availability = AgentAvailabilityProbe(
       descriptor: descriptor, specification: specification, locator: locator, probe: probe,
-      environment: environment, diagnostics: diagnostics)
+      environment: environment, diagnostics: diagnostics,
+      shellEnvironment: HostPlatform.isMac ? nil : shellEnvironment,
+      chosenPath: { executablePaths?.path(for: Self.id) })
     let base = CommandLineAgentProvider(
       descriptor: descriptor, specification: specification, models: [],
       argumentBuilder: AntigravityArgumentBuilder(), availabilityProbe: availability,

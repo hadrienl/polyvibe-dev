@@ -8,13 +8,25 @@ public struct ExecutableSearchPlan: Hashable, Sendable {
   public let userDefinedPath: String?
   /// Whether a login shell may be asked for the binary location as a last resort.
   public let allowsLoginShellFallback: Bool
+  /// Looked in once the `PATH` has been: copies the user did not put there themselves (#880).
+  public let fallbackDirectories: [String]
+  /// Other names the binary is installed under, looked for once its own is found nowhere.
+  public let alternateBinaryNames: [String]
+  /// Files already tried, which did not answer: the search goes on past them.
+  public var excludedPaths: Set<String>
 
   public init(
     binaryName: String,
     candidateDirectories: [String] = [],
     userDefinedPath: String? = nil,
-    allowsLoginShellFallback: Bool = true
+    allowsLoginShellFallback: Bool = true,
+    fallbackDirectories: [String] = [],
+    alternateBinaryNames: [String] = [],
+    excludedPaths: Set<String> = []
   ) {
+    self.fallbackDirectories = fallbackDirectories
+    self.alternateBinaryNames = alternateBinaryNames
+    self.excludedPaths = excludedPaths
     self.binaryName = binaryName
     self.candidateDirectories = candidateDirectories
     self.userDefinedPath = userDefinedPath
@@ -34,8 +46,32 @@ public enum ExecutableLocation: Hashable, Sendable {
   case notFound
 }
 
+/// What a search found, and where it looked: what the user is told when it found nothing (#880).
+public struct ExecutableSearch: Hashable, Sendable {
+  public let location: ExecutableLocation
+  /// The folders looked in, in order, as this computer names them.
+  public let folders: [String]
+  /// The files that bear the binary's name and were left aside.
+  public let skipped: [AgentSearchAttempt]
+
+  public init(
+    location: ExecutableLocation, folders: [String] = [], skipped: [AgentSearchAttempt] = []
+  ) {
+    self.location = location
+    self.folders = folders
+    self.skipped = skipped
+  }
+}
+
 public protocol ExecutableLocator: Sendable {
   func locate(_ plan: ExecutableSearchPlan) async -> ExecutableLocation
+  func search(_ plan: ExecutableSearchPlan) async -> ExecutableSearch
+}
+
+extension ExecutableLocator {
+  public func search(_ plan: ExecutableSearchPlan) async -> ExecutableSearch {
+    ExecutableSearch(location: await locate(plan))
+  }
 }
 
 public struct ProbeResult: Hashable, Sendable {
@@ -69,6 +105,8 @@ public struct ProbeResult: Hashable, Sendable {
 
 public enum ProbeError: Error, Equatable, Sendable {
   case launchFailed
+  /// The system refused to start it, and said why: `errno`, or Windows' `GetLastError()`.
+  case launchRefused(code: Int32)
   case cancelled
 }
 
