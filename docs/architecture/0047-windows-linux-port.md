@@ -2847,8 +2847,10 @@ artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#5
 - **Proof in the CI:** `installer-windows.ps1` installs as a user who is no administrator, installs over
   a version whose program still runs, opens each, and uninstalls. `appimage-linux.sh` does the same
   with the real AppImage, mounted, and `shell-linux.sh` runs on it. `distribution-linux.sh` opens the
-  package on Ubuntu 24.04 and 26.04, Fedora 43 and 44, with the declared libraries only. That a new
-  version takes its host back is `WindowsReplacedHostTests`.
+  package on Ubuntu 24.04 and 26.04, Fedora 43 and 44, with the declared libraries only;
+  `distributions-linux.sh` runs the four at once, shows their output as it comes, and fails the one
+  that passes its limit, saying at which step. That a new version takes its host back is
+  `WindowsReplacedHostTests`.
 - **To verify on a real machine (#518):** the installer's windows, SmartScreen, a Windows 10 1809
   without WebView2 nor the Windows App Runtime, the icon in the taskbar, GNOME's and KDE's menus, and
   FUSE on Fedora.

@@ -3,7 +3,8 @@
 # packages Polyvibe declares are installed (Scripts/linux/system-libraries.txt), every library is found
 # (`ldd`), and the window opens under Xvfb on the sessions a Mac wrote and stays while it fetches the
 # models' prices, its first request, through the distribution's own curl. No desktop runs here: that
-# the menu shows the entry and its icon is left to a real machine (#518).
+# the menu shows the entry and its icon is left to a real machine (#518). Each step is said before it
+# starts, so that the last one tells where a run stopped; distributions-linux.sh limits the whole.
 #
 # Usage: distribution-linux.sh <repository> <package folder>
 set -euo pipefail
@@ -24,11 +25,13 @@ install() {
   fi
 }
 for attempt in 1 2 3; do
-  install >"$log" 2>&1 && break
-  if [[ "$attempt" == 3 ]]; then tail -n 30 "$log"; exit 1; fi
+  echo "-- installing the packages, attempt $attempt of 3"
+  install 2>&1 && break
+  if [[ "$attempt" == 3 ]]; then echo "FAILED: the packages are not installed"; exit 1; fi
   sleep $((attempt * 10))
 done
 
+echo "-- checking the libraries"
 "$repository/Scripts/linux/check-libraries.sh" "$package/Polyvibe"
 
 Xvfb :99 -screen 0 1400x900x24 >/dev/null 2>&1 &
@@ -38,6 +41,7 @@ sleep 2
 # fetched and the request's session ended, and the application is still there.
 launch() {
   local data report app step=open
+  echo "-- opening Polyvibe, launch $1 of 3"
   data=$(mktemp -d)
   report="$data/report.json"
   cp "$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
@@ -60,7 +64,14 @@ launch() {
     echo "FAILED: Polyvibe ended by itself (at: $step)"
     return 1
   fi
+  echo "-- stopping Polyvibe, launch $1 of 3"
   kill "$app"
+  for _ in $(seq 1 100); do kill -0 "$app" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$app" 2>/dev/null; then
+    tail -n 40 "$log"
+    echo "FAILED: still running 10 s after it was asked to stop"
+    return 1
+  fi
   wait "$app" 2>/dev/null || true
   [[ "$step" == stay ]] && return
   tail -n 40 "$log"
@@ -69,5 +80,5 @@ launch() {
 }
 
 # Three times: what Fedora's curl does to a session let go of does not happen at every launch.
-for _ in 1 2 3; do launch; done
+for number in 1 2 3; do launch "$number"; done
 echo "OK: the window opens, shows the sessions and fetches the prices, three times"
