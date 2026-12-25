@@ -43,37 +43,22 @@
     var body: some View {
       VStack(spacing: 0) {
         NavigationSplitView {
-          ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-              ForEach(snapshot.value.groups) { group in
-                VStack(alignment: .leading, spacing: 4) {
-                  if let title = group.title {
-                    Text(String(localized: title)).font(.ui(.caption))
-                      .foregroundColor(.secondaryText)
-                  }
-                  ForEach(group.pages, id: \.self) { page in
-                    Button(
-                      snapshot.value.names[page] ?? "",
-                      spoken: SpokenState.selected(
-                        snapshot.value.names[page] ?? "",
-                        (snapshot.value.page.parent ?? snapshot.value.page) == page)
-                    ) {
-                      shell.environment.appModel.settingsPage = page
-                    }
-                    .disabled((snapshot.value.page.parent ?? snapshot.value.page) == page)
-                  }
-                }
-              }
-              Spacer()
-            }
-            .padding(12)
+          NavigationList(
+            navigationLines, selected: Self.lineID(shownInList),
+            name: SettingsForm.windowTitle.string
+          ) { [shell] id in
+            let pages = shell.settings.value.groups.flatMap(\.pages)
+            guard let page = pages.first(where: { Self.lineID($0) == id }) else { return }
+            shell.environment.appModel.settingsPage = page
           }
-          .frame(minWidth: 220)
+          .padding(.top, 8)
+          .frame(minWidth: Look.settingsSidebarWidth)
+          .surface(.sidebar)
         } detail: {
           SettingsPageFrame {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Look.large) {
               if let parent = snapshot.value.page.parent {
-                Button("‹ " + AvatarPageWording.back, spoken: AvatarPageWording.back) {
+                SymbolButton(AvatarPageWording.back, symbol: .back, look: .subtle) {
                   shell.environment.appModel.settingsPage = parent
                 }
               }
@@ -89,13 +74,24 @@
               }
               Spacer()
             }
-            .padding(24)
+            .padding(Look.pageMargin)
+            .frame(maxWidth: Look.pageWidth)
           }
+          .surface(.content)
         }
       }
-      .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
-      .inspectWindow {
+      .surface(.window)
+      .inspect(.onCreate) {
+        NativeHooks.prepareSplitView($0, sidebarWidth: Look.settingsSidebarWidth)
+      }
+      .inspectWindow { [isDark = colorScheme == .dark] in
         NativeHooks.decorate(window: $0)
+        #if os(Windows)
+          WindowPlacement.showIcon(on: $0)
+          NativeLook.colorTitleBar(of: $0, isDark: isDark)
+        #else
+          _ = isDark
+        #endif
         NativeHooks.fitContent(of: $0)
         SettingsQuestion.attach($0)
         shell.avatars?.window = $0
@@ -128,6 +124,24 @@
       .onDisappear { [shell] in
         SettingsQuestion.closed()
         shell.environment.archiveRules.closed()
+      }
+    }
+
+    /// The page of the list the one shown was opened from.
+    private var shownInList: SettingsPage { snapshot.value.page.parent ?? snapshot.value.page }
+
+    private static func lineID(_ page: SettingsPage) -> String { String(describing: page) }
+
+    private var navigationLines: [NavigationLine] {
+      snapshot.value.groups.flatMap { group in
+        let title = group.title.map {
+          NavigationLine(id: "group " + group.id, title: String(localized: $0), symbol: nil)
+        }
+        return [title].compactMap { $0 }
+          + group.pages.map { page in
+            NavigationLine(
+              id: Self.lineID(page), title: snapshot.value.names[page] ?? "", symbol: Symbol(page))
+          }
       }
     }
 
@@ -178,17 +192,31 @@
     }
   }
 
+  /// A group of settings (#881): on Windows a card per setting, on GNOME one card for them all.
   struct SettingsSectionView: View {
     let section: SettingsFormSection
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: Look.small) {
         if let title = section.title { Text(title.string).font(.ui(.headline)) }
-        ForEach(section.rows) { row in SettingsRowView(row: row) }
+        if !section.rows.isEmpty {
+          #if os(Windows)
+            VStack(alignment: .leading, spacing: Look.rowSpacing) {
+              ForEach(section.rows) { row in SettingsRowView(row: row).card() }
+            }
+          #else
+            VStack(alignment: .leading, spacing: Look.rowSpacing) {
+              ForEach(section.rows) { row in
+                if row.id != section.rows.first?.id { Hairline() }
+                SettingsRowView(row: row)
+              }
+            }
+            .card()
+          #endif
+        }
         if let footer = section.footer {
           Text(footer.string).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
-        Divider()
       }
     }
   }
@@ -203,29 +231,93 @@
     let row: SettingsRow
     @State private var entered = ""
 
+    /// A free name, a theme's or a model's, can be longer than the page is wide: its menu is under
+    /// the title then, which would be left a letter a line beside it.
+    private var isWideChoice: Bool {
+      guard case .choice(_, let options, _) = row.control else { return false }
+      return options.contains {
+        guard case .verbatim = $0.title else { return false }
+        return $0.menuTitle.count > 32
+      }
+    }
+
     var body: some View {
-      VStack(alignment: .leading, spacing: 6) {
-        control
-        if let detail = row.detail {
-          Text(detail.string).font(.ui(.caption)).foregroundColor(.secondaryText)
-        }
-        ForEach(row.buttonLines) { line in
-          HStack {
-            // One after the other, not in equal shares of the row's own width, where SwiftCrossUI cut
-            // the shorter title of two. The last ones first: a template's own name gives way.
-            ForEach(Array(line.buttons.enumerated()), id: \.element.id) { index, button in
-              Button(button.title.string, spoken: spokenTitle(of: button)) {
-                SettingsQuestion.press(button)
+      VStack(alignment: .leading, spacing: Look.small) {
+        if !hasOnlyButtons {
+          HStack(spacing: Look.medium) {
+            if case .swatch(let hex) = row.control { swatch(hex) }
+            VStack(alignment: .leading, spacing: 2) {
+              title
+              if case .value(let value) = row.control, !value.string.isEmpty {
+                Text(value.string).font(.ui(.caption)).foregroundColor(.secondaryText)
               }
-              .disabled(!button.isEnabled)
-              .layoutPriority(Double(index))
+              if let detail = row.detail {
+                Text(detail.string).font(.ui(.caption)).foregroundColor(.secondaryText)
+              }
             }
-            // The row is as wide as the page: a title of one letter, narrower than "…", stays whole.
-            Spacer()
+            Spacer(minLength: 0)
+            // At its own size first: the words take what is left, on as many lines as they need.
+            HStack(spacing: Look.small) {
+              if !isWideChoice { trailingControl }
+              if let button = trailingButton { view(of: button) }
+            }
+            .layoutPriority(1)
+          }
+        }
+        if isWideChoice { trailingControl }
+        wideControl
+        if trailingButton == nil {
+          ForEach(row.buttonLines) { line in
+            HStack(spacing: Look.small) {
+              // One after the other, not in equal shares of the row's own width, where SwiftCrossUI
+              // cut the shorter title of two. The last ones first: a template's own name gives way.
+              ForEach(Array(line.buttons.enumerated()), id: \.element.id) { index, button in
+                view(of: button).layoutPriority(Double(index))
+              }
+              // The row is as wide as the page: a title of one letter, narrower than "…", stays
+              // whole.
+              Spacer(minLength: 0)
+            }
           }
         }
       }
+      .padding(.horizontal, Look.rowPadding.horizontal)
+      .padding(.vertical, Look.rowPadding.vertical)
+      .frame(maxWidth: .infinity, alignment: .leading)
       .disabled(!row.isEnabled)
+    }
+
+    /// Nothing over its buttons: no empty line there.
+    private var hasOnlyButtons: Bool {
+      guard case .text = row.control else { return false }
+      return row.title.string.isEmpty && row.detail == nil
+    }
+
+    /// The one button of a row that says something, at its end as a control would be.
+    private var trailingButton: SettingsButton? {
+      let buttons = row.buttonLines.flatMap(\.buttons)
+      guard buttons.count == 1, !row.title.string.isEmpty else { return nil }
+      return switch row.control {
+      case .text, .value, .swatch: buttons[0]
+      default: nil
+      }
+    }
+
+    private func view(of button: SettingsButton) -> some View {
+      Button(button.title.string, spoken: spokenTitle(of: button)) {
+        SettingsQuestion.press(button)
+      }
+      .disabled(!button.isEnabled)
+    }
+
+    @ViewBuilder private var title: some View {
+      if !row.title.string.isEmpty {
+        if row.tone == .warning {
+          Text(row.title.string).foregroundColor(.warningText)
+        } else {
+          Text(row.title.string)
+        }
+      }
     }
 
     /// A button of a row that names something says what it acts on: a list has one "Remove" a row.
@@ -234,24 +326,21 @@
       return subject.isEmpty || title.contains(subject) ? title : "\(title), \(subject)"
     }
 
-    @ViewBuilder private var control: some View {
+    /// What fits at the end of the row.
+    @ViewBuilder private var trailingControl: some View {
       switch row.control {
       case .toggle(let isOn, let set):
         Toggle(row.title.string, isOn: Binding(get: { isOn }, set: set))
-          .toggleStyle(.checkbox)
+          .toggleStyle(.switch).labelsHidden()
       case .choice(let selection, let options, let set):
-        VStack(alignment: .leading, spacing: 4) {
-          Text(row.title.string)
-          Picker(
-            of: options.map { SettingsChoice(option: $0) },
-            selection: Binding(
-              get: { options.first { $0.id == selection }.map { SettingsChoice(option: $0) } },
-              set: { if let choice = $0 { set(choice.option.id) } })
-          ).pickerStyle(.menu).spoken(row.title.string)
-        }
+        Picker(
+          of: options.map { SettingsChoice(option: $0) },
+          selection: Binding(
+            get: { options.first { $0.id == selection }.map { SettingsChoice(option: $0) } },
+            set: { if let choice = $0 { set(choice.option.id) } })
+        ).pickerStyle(.menu).spoken(row.title.string)
       case .stepper(let value, let range, let set):
-        HStack {
-          Text(row.title.string)
+        HStack(spacing: Look.small) {
           Button("−", spoken: SpokenState.decrease("\(row.title.string), \(value)")) {
             set(value - 1)
           }
@@ -262,57 +351,42 @@
           }
           .disabled(value >= range.upperBound)
         }
+      default:
+        EmptyView()
+      }
+    }
+
+    /// What takes the row's width, under its title.
+    @ViewBuilder private var wideControl: some View {
+      switch row.control {
       case .editor(let text, let set):
-        VStack(alignment: .leading, spacing: 4) {
-          Text(row.title.string)
-          TextEditor(text: Binding(get: { text }, set: set))
-            .inspect(.afterUpdate) {
-              ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
-              NativeAccessibility.setLabel(row.title.string, of: $0)
-            }
-            .frame(minHeight: 160)
-        }
+        TextEditor(text: Binding(get: { text }, set: set))
+          .inspect(.afterUpdate) {
+            ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
+            NativeAccessibility.setLabel(row.title.string, of: $0)
+          }
+          .frame(minHeight: 160)
       case .field(let text, let set):
-        VStack(alignment: .leading, spacing: 4) {
-          Text(row.title.string)
-          TextField(text: Binding(get: { text }, set: set)).spoken(row.title.string)
-        }
+        TextField(text: Binding(get: { text }, set: set)).spoken(row.title.string)
       case .entry(let placeholder, let submit, let perform):
-        VStack(alignment: .leading, spacing: 4) {
-          Text(row.title.string)
-          HStack {
-            TextField(placeholder.string, text: $entered).spoken(row.title.string)
-            Button(submit.string) { if perform(entered) { entered = "" } }
-              .disabled(entered.isEmpty)
-          }
+        HStack(spacing: Look.small) {
+          TextField(placeholder.string, text: $entered).spoken(row.title.string)
+          Button(submit.string) { if perform(entered) { entered = "" } }
+            .disabled(entered.isEmpty)
         }
-      case .value(let value):
-        VStack(alignment: .leading, spacing: 4) {
-          Text(row.title.string)
-          Text(value.string).foregroundColor(.secondaryText)
-        }
-      case .swatch(let hex):
-        HStack {
-          if let value = UInt32(
-            hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16)
-          {
-            Color(
-              red: Double((value >> 16) & 255) / 255,
-              green: Double((value >> 8) & 255) / 255,
-              blue: Double(value & 255) / 255
-            ).frame(width: 24, height: 24)
-          }
-          Text(row.title.string)
-        }
-      case .text:
-        if row.title.string.isEmpty {
-          // Its buttons alone.
-          EmptyView()
-        } else if row.tone == .warning {
-          Text(row.title.string).foregroundColor(.warningText)
-        } else {
-          Text(row.title.string)
-        }
+      default:
+        EmptyView()
+      }
+    }
+
+    @ViewBuilder private func swatch(_ hex: String) -> some View {
+      if let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16)
+      {
+        Color(
+          red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
+          blue: Double(value & 255) / 255
+        )
+        .frame(width: 24, height: 24).cornerRadius(6)
       }
     }
   }

@@ -1,0 +1,291 @@
+#if os(Linux)
+  import CGtk
+  import Gtk
+  import GtkBackend
+  import SwiftCrossUI
+  import VibeDesktopComposition
+
+  /// What the look asks of GTK 4 directly (#881). The colours and the shapes are classes of
+  /// `GnomeStyle`'s sheet, which follows the desktop's theme by itself.
+  @MainActor
+  enum NativeLook {
+    static func add(_ name: String, to widget: WidgetPointer) {
+      if gtk_widget_has_css_class(widget, name) == 0 { gtk_widget_add_css_class(widget, name) }
+    }
+
+    /// The name of the icon the theme has for it.
+    static func name(of symbol: Symbol) -> String {
+      guard let display = gdk_display_get_default(),
+        let theme = gtk_icon_theme_get_for_display(display)
+      else { return symbol.names[0] }
+      return symbol.names.first { gtk_icon_theme_has_icon(theme, $0) != 0 }
+        ?? symbol.names[symbol.names.count - 1]
+    }
+
+    /// An icon, left out of what a screen reader is told: what it stands for is said beside it.
+    static func image(_ symbol: Symbol, size: Int = 16) -> WidgetPointer {
+      let image: WidgetPointer = gtk_image_new_from_icon_name(name(of: symbol))
+      gtk_image_set_pixel_size(OpaquePointer(image), gint(size))
+      add("polyvibe-symbol", to: image)
+      return image
+    }
+
+    static func apply(_ look: ButtonLook, to button: Gtk.Widget) {
+      switch look {
+      case .standard: break
+      case .accent: add("polyvibe-accent", to: button.widgetPointer)
+      case .subtle: add("polyvibe-subtle", to: button.widgetPointer)
+      }
+    }
+
+    static func makeSubtle(firstButtonIn widget: Gtk.Widget) {
+      if let button = button(in: widget.widgetPointer) { add("polyvibe-subtle", to: button) }
+    }
+
+    private static func button(in widget: WidgetPointer) -> WidgetPointer? {
+      let isButton = widget.withMemoryRebound(to: GTypeInstance.self, capacity: 1) {
+        g_type_check_instance_is_a($0, gtk_button_get_type()) != 0
+      }
+      if isButton { return widget }
+      var child = gtk_widget_get_first_child(widget)
+      while let current = child {
+        if let found = button(in: current) { return found }
+        child = gtk_widget_get_next_sibling(current)
+      }
+      return nil
+    }
+
+    /// A button of the header bar: its icon, its name as a tooltip and for a screen reader.
+    static func toolButton(
+      _ symbol: Symbol, title: String, action: @escaping @MainActor () -> Void
+    ) -> WidgetPointer {
+      let button: WidgetPointer = gtk_button_new()
+      gtk_button_set_child(button.cast(GtkButton.self), image(symbol))
+      gtk_widget_set_tooltip_text(button, title)
+      NativeAccessibility.setLabel(title, of: button)
+      GtkSignals.onVoid(UnsafeMutableRawPointer(button), "clicked", action)
+      return button
+    }
+  }
+
+  struct NativeSymbol: GtkWidgetRepresentable {
+    @MainActor
+    final class Coordinator {
+      var shown: SymbolAppearance?
+    }
+
+    let latest: Latest<SymbolAppearance>
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeGtkWidget(context _: Context) -> Gtk.Widget {
+      Gtk.Widget(NativeLook.image(latest.value.symbol, size: Int(latest.value.size)))
+    }
+
+    func updateGtkWidget(_ image: Gtk.Widget, context: Context) {
+      let wanted = latest.value
+      gtk_widget_set_opacity(image.widgetPointer, context.environment.isEnabled ? 1 : 0.4)
+      guard context.coordinator.shown != wanted else { return }
+      context.coordinator.shown = wanted
+      let widget = image.widgetPointer
+      gtk_image_set_from_icon_name(OpaquePointer(widget), NativeLook.name(of: wanted.symbol))
+      gtk_image_set_pixel_size(OpaquePointer(widget), gint(wanted.size))
+      for tone in [
+        "polyvibe-secondary", "polyvibe-accent", "polyvibe-warning", "polyvibe-on-accent",
+      ] {
+        gtk_widget_remove_css_class(widget, tone)
+      }
+      switch wanted.tone {
+      case .primary: break
+      case .secondary: NativeLook.add("polyvibe-secondary", to: widget)
+      case .accent: NativeLook.add("polyvibe-accent", to: widget)
+      case .warning: NativeLook.add("polyvibe-warning", to: widget)
+      case .onAccent: NativeLook.add("polyvibe-on-accent", to: widget)
+      }
+    }
+
+    func sizeThatFits(
+      _: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
+    ) -> ViewSize {
+      ViewSize(latest.value.size, latest.value.size)
+    }
+  }
+
+  struct NativeSurface: GtkWidgetRepresentable {
+    let kind: Latest<SurfaceKind>
+
+    func makeGtkWidget(context _: Context) -> Gtk.Widget {
+      let box: WidgetPointer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)
+      let name =
+        switch kind.value {
+        case .fill(.window): "polyvibe-window"
+        case .fill(.sidebar): "polyvibe-sidebar"
+        case .fill(.content): "polyvibe-content"
+        case .fill(.card), .card: "polyvibe-card"
+        case .stroke: "polyvibe-stroke"
+        }
+      NativeLook.add(name, to: box)
+      return Gtk.Widget(box)
+    }
+
+    func updateGtkWidget(_: Gtk.Widget, context _: Context) {}
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 0, proposal.height ?? 0)
+    }
+  }
+
+  /// A `GtkListBox` in the `navigation-sidebar` style, as GNOME's Settings has.
+  struct NativeNavigationList: GtkWidgetRepresentable {
+    @MainActor
+    final class Coordinator {
+      var list: WidgetPointer?
+      var shown: [NavigationLine] = []
+      var rows: [WidgetPointer] = []
+      /// The list is being changed from the model: what it says of it is not the user's.
+      var applying = false
+      /// When an arrow went down last: the page then follows the selection.
+      var lastArrow: gint64 = 0
+
+      /// Selects the row of the page shown.
+      func select(_ page: String?) {
+        guard let list,
+          let index = shown.firstIndex(where: { $0.id == page && $0.symbol != nil })
+        else { return }
+        let row = rows[index].cast(GtkListBoxRow.self)
+        guard gtk_list_box_get_selected_row(OpaquePointer(list)) != row else { return }
+        applying = true
+        gtk_list_box_select_row(OpaquePointer(list), row)
+        applying = false
+      }
+
+      func line(of row: UnsafeMutablePointer<GtkListBoxRow>) -> NavigationLine? {
+        let index = Int(gtk_list_box_row_get_index(row))
+        return shown.indices.contains(index) ? shown[index] : nil
+      }
+    }
+
+    /// What `row-activated` is given.
+    @MainActor
+    private final class Activation {
+      let latest: Latest<NavigationContent>
+      let coordinator: Coordinator
+
+      init(latest: Latest<NavigationContent>, coordinator: Coordinator) {
+        self.latest = latest
+        self.coordinator = coordinator
+      }
+
+      func activated(_ row: UnsafeMutablePointer<GtkListBoxRow>) {
+        guard let line = coordinator.line(of: row), line.symbol != nil else { return }
+        latest.value.select(line.id)
+      }
+    }
+
+    let latest: Latest<NavigationContent>
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeGtkWidget(context: Context) -> Gtk.Widget {
+      let coordinator = context.coordinator
+      let list: WidgetPointer = gtk_list_box_new()
+      coordinator.list = list
+      NativeLook.add("navigation-sidebar", to: list)
+      gtk_list_box_set_selection_mode(OpaquePointer(list), GTK_SELECTION_BROWSE)
+      NativeAccessibility.setText(
+        latest.value.name, GTK_ACCESSIBLE_PROPERTY_LABEL, of: list)
+      GtkSignals.onVoid(UnsafeMutableRawPointer(list), "selected-rows-changed") {
+        [latest, coordinator] in
+        guard !coordinator.applying, let list = coordinator.list,
+          let row = gtk_list_box_get_selected_row(OpaquePointer(list)),
+          let line = coordinator.line(of: row), line.id != latest.value.selected
+        else { return }
+        if g_get_monotonic_time() - coordinator.lastArrow < 500_000 {
+          latest.value.select(line.id)
+        } else {
+          // GTK also selects the row the focus comes to: at the window's opening, with Tab. The
+          // page stays, unless this is a click, which activates the row once it has selected it.
+          NativeHooks.afterDelay(seconds: 0.2) { coordinator.select(latest.value.selected) }
+        }
+      }
+      // A click, Return or the space bar.
+      gtk_list_box_set_activate_on_single_click(OpaquePointer(list), 1)
+      let activated:
+        @convention(c) (
+          UnsafeMutableRawPointer?, UnsafeMutablePointer<GtkListBoxRow>?, UnsafeMutableRawPointer?
+        ) -> Void = { _, row, data in
+          guard let row, let data else { return }
+          MainActor.assumeIsolated {
+            Unmanaged<Activation>.fromOpaque(data).takeUnretainedValue().activated(row)
+          }
+        }
+      g_signal_connect_data(
+        UnsafeMutableRawPointer(list), "row-activated",
+        unsafeBitCast(activated, to: GCallback.self),
+        Unmanaged.passRetained(Activation(latest: latest, coordinator: coordinator)).toOpaque(),
+        { data, _ in
+          if let data { Unmanaged<AnyObject>.fromOpaque(data).release() }
+        }, GConnectFlags(rawValue: 0))
+      let keys: OpaquePointer = gtk_event_controller_key_new()
+      gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE)
+      GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-pressed") {
+        [coordinator] key, _, _ in
+        // Home, the arrows, the pages, End: 0xFF50 to 0xFF57, and the keypad's, 0xFF95 to 0xFF9C.
+        if (0xFF50...0xFF57).contains(key) || (0xFF95...0xFF9C).contains(key) {
+          coordinator.lastArrow = g_get_monotonic_time()
+        }
+        return false
+      }
+      gtk_widget_add_controller(list, keys)
+      let scrolled: WidgetPointer = gtk_scrolled_window_new()
+      gtk_scrolled_window_set_policy(
+        OpaquePointer(scrolled), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
+      gtk_scrolled_window_set_child(OpaquePointer(scrolled), list)
+      return Gtk.Widget(scrolled)
+    }
+
+    func updateGtkWidget(_: Gtk.Widget, context: Context) {
+      let coordinator = context.coordinator
+      let content = latest.value
+      guard let list = coordinator.list else { return }
+      if coordinator.shown != content.lines {
+        coordinator.applying = true
+        defer { coordinator.applying = false }
+        for row in coordinator.rows { gtk_list_box_remove(OpaquePointer(list), row) }
+        coordinator.shown = content.lines
+        coordinator.rows = content.lines.map(Self.row)
+        for row in coordinator.rows { gtk_list_box_append(OpaquePointer(list), row) }
+      }
+      coordinator.select(content.selected)
+    }
+
+    private static func row(_ line: NavigationLine) -> WidgetPointer {
+      let row: WidgetPointer = gtk_list_box_row_new()
+      let box: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12)
+      let title: WidgetPointer = gtk_label_new(line.title)
+      gtk_label_set_xalign(OpaquePointer(title), 0)
+      gtk_label_set_ellipsize(OpaquePointer(title), PANGO_ELLIPSIZE_END)
+      if let symbol = line.symbol {
+        gtk_box_append(box.cast(GtkBox.self), NativeLook.image(symbol))
+      } else {
+        NativeLook.add("polyvibe-header", to: row)
+        for name in ["caption", "dim-label", "heading"] { NativeLook.add(name, to: title) }
+        gtk_list_box_row_set_selectable(row.cast(GtkListBoxRow.self), 0)
+        gtk_list_box_row_set_activatable(row.cast(GtkListBoxRow.self), 0)
+        gtk_widget_set_focusable(row, 0)
+      }
+      gtk_box_append(box.cast(GtkBox.self), title)
+      gtk_list_box_row_set_child(row.cast(GtkListBoxRow.self), box)
+      NativeAccessibility.setLabel(line.title, of: row)
+      return row
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? Double(Look.settingsSidebarWidth), proposal.height ?? 400)
+    }
+  }
+#endif

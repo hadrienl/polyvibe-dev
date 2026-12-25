@@ -185,13 +185,17 @@
     /// sets that width to the sidebar's least width, 280, while it commits, and lays out again only
     /// at the next resize: the first image showed the sidebar shifted out of its pane and the
     /// detail out of the window. `element` is the split view, or a panel holding it.
-    static func prepareSplitView(_ element: WinUI.FrameworkElement) {
+    static func prepareSplitView(
+      _ element: WinUI.FrameworkElement, sidebarWidth: Int = ProofLayout.sidebarWidth
+    ) {
       guard let splitView = findSplitView(in: element, depth: 4) else {
         splitViewPreparation = "split view not found under \(type(of: element))"
         return
       }
-      splitView.openPaneLength = Double(ProofLayout.sidebarWidth)
-      splitViewPreparation = "pane width set to \(ProofLayout.sidebarWidth) before the first layout"
+      splitView.openPaneLength = Double(sidebarWidth)
+      // The window's own surface shows through (#881).
+      splitView.paneBackground = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+      splitViewPreparation = "pane width set to \(sidebarWidth) before the first layout"
     }
 
     /// What `prepareSplitView` did, for the measures.

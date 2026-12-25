@@ -330,15 +330,16 @@
             // What it takes when it is measured: without it, the bar would claim less than it needs.
             Spacer(minLength: 8)
             if let usage = shown.usage, let title = titles.usage {
-              Button(
-                title, spoken: usage.spoken, native: { [screen] in screen.usageAnchor = $0 }
+              SymbolButton(
+                title, look: .subtle, spoken: usage.spoken,
+                native: { [screen] in screen.usageAnchor = $0 }
               ) {
                 screen.toggleUsage()
               }
               .help(usage.help)
               .fixedSize()
             }
-            Button(titles.process) {
+            SymbolButton(titles.process, look: .subtle) {
               screen.inspector.run(shown.process.command, for: shown.sessionID)
             }
             .disabled(!shown.process.isEnabled)
@@ -366,7 +367,7 @@
                 get: { isOn }, set: { _ in inspector.setEffort(level, for: bar.sessionID) })))
         }
       }
-      return native.disabled(!menu.isEnabled).help(menu.help)
+      return native.subtleButton().disabled(!menu.isEnabled).help(menu.help)
     }
   }
 
@@ -382,8 +383,9 @@
 
     var body: some View {
       let shown = button.value
-      Button(
-        shown.title + (shown.hasNotes ? " •" : ""), spoken: shown.spoken,
+      SymbolButton(
+        shown.title + (shown.hasNotes ? " •" : ""), symbol: .notes, look: .subtle,
+        spoken: shown.spoken,
         native: { [screen] in screen.notesAnchor = $0 }
       ) {
         screen.notes.toggle()

@@ -286,6 +286,7 @@
       proof?.run(on: conversation)
       #if os(Linux)
         ShellMenusGtk.install(on: window, menus: menus)
+        ShellMenusGtk.installTools(on: window, shell: self)
       #endif
     }
 

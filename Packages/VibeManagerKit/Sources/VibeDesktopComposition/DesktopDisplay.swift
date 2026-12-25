@@ -83,19 +83,30 @@ public enum DesktopPalette {
     }
   }
 
-  /// GTK's rules for the labels the application makes itself: the default theme's dimmed labels
-  /// and its warning colour do not reach 4.5:1 either.
+  /// GTK's rules: GNOME's look (`GnomeStyle`), then the labels the application makes itself — the
+  /// default theme's dimmed labels and its warning colour do not reach 4.5:1 either.
   public static func styleSheet(isDark: Bool, increasedContrast: Bool) -> String {
     func hex(_ role: Role) -> String {
       color(role, isDark: isDark, increasedContrast: increasedContrast).hex
     }
-    return """
+    let words = """
       label.dim-label { color: \(hex(.secondary)); opacity: 1; }
       label.warning, label.polyvibe-warning { color: \(hex(.warning)); }
       label.error, label.polyvibe-critical { color: \(hex(.error)); }
       label.accent { color: \(hex(.accent)); }
-      row:selected label.dim-label, row:selected label.warning, row:selected label.error,
-      row:selected label.accent { color: inherit; }
+      image.polyvibe-secondary { color: \(hex(.secondary)); }
+      image.polyvibe-warning { color: \(hex(.warning)); }
+      image.polyvibe-accent { color: \(hex(.accent)); }
+
       """
+    // The theme's selection has a colour of its own in high contrast; the usual one is a shade of
+    // grey on which every tone still reads.
+    let selection = """
+      row:selected label.dim-label, row:selected label.warning, row:selected label.error,
+      row:selected label.accent, row:selected image { color: inherit; }
+
+      """
+    return GnomeStyle.sheet(isDark: isDark, increasedContrast: increasedContrast) + words
+      + (increasedContrast ? selection : "")
   }
 }

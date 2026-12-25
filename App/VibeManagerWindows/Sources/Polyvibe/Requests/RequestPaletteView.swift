@@ -126,7 +126,7 @@
         Text(card.title).foregroundColor(.warningText)
         if let subject = card.subject {
           if card.isSubjectCode {
-            Text(subject).font(.ui(.system(.callout, design: .monospaced)))
+            Text(subject).font(.ui(.scaled(.callout, design: .monospaced)))
           } else {
             Text(subject)
           }
@@ -140,7 +140,7 @@
             showsDetails.toggle()
           }
           if showsDetails {
-            Text(details).font(.ui(.system(.caption, design: .monospaced)))
+            Text(details).font(.ui(.scaled(.caption, design: .monospaced)))
           }
         }
         ForEach(card.questions) { question($0) }
@@ -185,7 +185,7 @@
           if let detail = option.detail { caption(detail) }
         }
         if let preview = question.preview {
-          Text(preview).font(.ui(.system(.caption, design: .monospaced)))
+          Text(preview).font(.ui(.scaled(.caption, design: .monospaced)))
         }
         if let written = question.writtenAnswer { Text("● " + written) }
         if question.offersText {
