@@ -21,8 +21,9 @@ struct RealInstallationTests {
     let process = ProcessInfo.processInfo.environment
     let binary = try #require(process["VIBE_AGENT_INSTALLATION"])
     let expected = try #require(process["VIBE_AGENT_INSTALLATION_PATH"])
+    let stale = try #require(process["VIBE_AGENT_INSTALLATION_STALE_PATH"])
     var environment = process.filter { $0.key.caseInsensitiveCompare("PATH") != .orderedSame }
-    environment["Path"] = try #require(process["VIBE_AGENT_INSTALLATION_STALE_PATH"])
+    environment["Path"] = stale
 
     let shell = LoginShellEnvironment(inherited: environment, probe: SystemProcessProbe())
     let availability =
