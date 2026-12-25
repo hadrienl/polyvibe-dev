@@ -43,10 +43,6 @@
       // As the application keeps it: what GTK shows of a window is less than the size it is given.
       var usual: WindowFrame?
       var room: Double?
-      var isNarrowed = false
-      func showsTypedPath() -> Bool {
-        text().filter { !$0.isWhitespace }.contains(typedPath.filter { !$0.isWhitespace })
-      }
       func text() -> String { front().map { screen.text(of: $0) } ?? "" }
       func agent() -> ShownTerminal? { model.selectedSessionID.map(ShownTerminal.agent) }
       func agentText() -> String { agent().map { screen.text(of: $0) } ?? "" }
@@ -184,29 +180,22 @@
             try? Data().write(to: dropped)
             _ = screen.dropFiles([dropped], on: screen.terminal(in: .drawer))
           }
-        ) { showsTypedPath() },
+        ) { text().filter { !$0.isWhitespace }.contains(typedPath.filter { !$0.isWhitespace }) },
         // Narrow and low, the web view in turn with the session, the drawer as high as it goes: what
-        // stands under it stays in the window. Only once the shell took back the path: resized while
-        // it still holds two lines, it draws its prompt anew one line too high, over what it printed.
+        // stands under it stays in the window.
         Step(
           name: "narrow",
           act: {
             front().map { screen.type(Self.clearLine, in: $0) }
-            polls = 0
-          }
-        ) {
-          polls += 1
-          if !isNarrowed {
-            guard !showsTypedPath() || polls > 20 else { return false }
-            isNarrowed = true
             room = front().flatMap(screen.roomUnder)
             usual = SystemActions.window.flatMap { WindowPlacement.current(of: $0) }
             SystemActions.window.map { NativeHooks.resize($0, width: 1000, height: 600) }
             model.showWebView()
             drawer?.setHeight(2_000)
             polls = 0
-            return false
           }
+        ) {
+          polls += 1
           guard polls > 12, model.layout.columns.browser == .alternating, let room,
             let now = front().flatMap(screen.roomUnder),
             // As low as asked: a window grown for its content would hide what goes past it.
