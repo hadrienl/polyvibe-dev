@@ -1,0 +1,93 @@
+name: Agent layouts (temporary, #880)
+on:
+  push:
+    branches: [fix/windows-agent-detection]
+permissions:
+  contents: read
+jobs:
+  layout:
+    name: ${{ matrix.method }}
+    runs-on: ${{ matrix.os || 'windows-latest' }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [npm, winget, native, scoop, volta, fnm, nvm, pnpm, bun, store]
+        include:
+          - { method: winget-11, os: windows-11-arm }
+          - { method: store-11, os: windows-11-arm }
+          - { method: native-11, os: windows-11-arm }
+    steps:
+      - name: Install and look
+        shell: pwsh
+        env:
+          METHOD: ${{ matrix.method }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $m = $env:METHOD -replace '-11$', ''
+          function Paths { @{ User = [Environment]::GetEnvironmentVariable('Path','User'); Machine = [Environment]::GetEnvironmentVariable('Path','Machine') } }
+          function Refresh { $p = Paths; $env:Path = $p.Machine + ';' + $p.User + ';' + $env:Path }
+          $before = Paths
+          "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption)"
+          "Developer mode: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense)"
+          "npm prefix: $(npm prefix -g)"
+          switch ($m) {
+            'npm' { npm install -g --prefix "$env:APPDATA\npm" @openai/codex @anthropic-ai/claude-code }
+            'winget' {
+              if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Install-PSResource Microsoft.WinGet.Client -TrustRepository; Repair-WinGetPackageManager -Latest; Refresh }
+              winget --version
+              winget show --id OpenAI.Codex -e --accept-source-agreements
+              winget install --id OpenAI.Codex -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+              winget install --id Anthropic.ClaudeCode -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+            }
+            'native' {
+              powershell -ExecutionPolicy Bypass -c "irm https://chatgpt.com/codex/install.ps1 | iex"
+              powershell -ExecutionPolicy Bypass -c "irm https://claude.ai/install.ps1 | iex"
+            }
+            'scoop' {
+              Invoke-RestMethod get.scoop.sh -OutFile scoop.ps1; ./scoop.ps1 -RunAsAdmin; Refresh
+              scoop bucket add extras; scoop install codex; scoop install claude-code
+            }
+            'volta' { choco install volta -y --no-progress; Refresh; volta install node@22; volta install @openai/codex; volta install @anthropic-ai/claude-code }
+            'fnm' {
+              choco install fnm -y --no-progress; Refresh
+              fnm env --shell powershell | Out-String | Invoke-Expression
+              fnm install 22; fnm use 22; fnm default 22; npm install -g @openai/codex @anthropic-ai/claude-code
+              Get-ChildItem env: | Where-Object Name -like 'FNM*' | Format-Table -AutoSize -Wrap
+            }
+            'nvm' {
+              choco install nvm -y --no-progress; Refresh
+              $env:NVM_HOME = [Environment]::GetEnvironmentVariable('NVM_HOME','Machine') ?? [Environment]::GetEnvironmentVariable('NVM_HOME','User')
+              $env:NVM_SYMLINK = [Environment]::GetEnvironmentVariable('NVM_SYMLINK','Machine') ?? [Environment]::GetEnvironmentVariable('NVM_SYMLINK','User')
+              "NVM_HOME=$env:NVM_HOME NVM_SYMLINK=$env:NVM_SYMLINK"
+              nvm install 22; nvm use 22; & "$env:NVM_SYMLINK\npm.cmd" config get prefix; Get-Item $env:NVM_SYMLINK | Format-List FullName, LinkType, Target
+            }
+            'pnpm' { npm install -g pnpm; pnpm --version; pnpm setup; Refresh; $env:PNPM_HOME = [Environment]::GetEnvironmentVariable('PNPM_HOME','User'); "PNPM_HOME=$env:PNPM_HOME"; pnpm add -g @openai/codex @anthropic-ai/claude-code }
+            'bun' { powershell -c "irm bun.sh/install.ps1 | iex"; Refresh; bun add -g @openai/codex @anthropic-ai/claude-code }
+            'store' {
+              if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Install-PSResource Microsoft.WinGet.Client -TrustRepository; Repair-WinGetPackageManager -Latest; Refresh }
+              winget search codex --accept-source-agreements
+              winget install --id 9PLM9XGG6VKS -s msstore --accept-source-agreements --accept-package-agreements --disable-interactivity
+              Get-AppxPackage | Where-Object { $_.Name -match 'codex|openai|claude' } | Format-List Name, PackageFamilyName, Version, InstallLocation
+              Get-AppxPackage | Where-Object { $_.Name -match 'codex|openai|claude' } | ForEach-Object { Get-Content "$($_.InstallLocation)\AppxManifest.xml"; Get-ChildItem $_.InstallLocation -Recurse -Filter '*codex*' | ForEach-Object FullName }
+            }
+          }
+          Refresh
+          "=== PATH"
+          $after = Paths
+          foreach ($s in 'User','Machine') {
+            $kind = if ($s -eq 'User') { (Get-Item 'HKCU:\Environment').GetValueKind('Path') } else { (Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').GetValueKind('Path') }
+            "$s ($kind) added:"; Compare-Object ($before[$s] -split ';') ($after[$s] -split ';') | ForEach-Object { "  $($_.SideIndicator) $($_.InputObject)" }
+          }
+          "=== FILES"
+          $roots = "$env:USERPROFILE", "$env:LOCALAPPDATA", "$env:APPDATA", "$env:ProgramFiles\nodejs", "$env:ProgramFiles\WinGet", "$env:ProgramData\chocolatey\bin", "$env:NVM_HOME", 'C:\npm' | Where-Object { $_ -and (Test-Path $_) }
+          Get-ChildItem $roots -Recurse -Force -ErrorAction SilentlyContinue -Include 'codex','codex.*','codex-*.exe','claude','claude.*' |
+            Sort-Object FullName -Unique | ForEach-Object { "{0} | {1} | {2} | {3}" -f $_.FullName, $_.Length, $_.Attributes, ($_.Target -join ',') }
+          "=== WHERE"
+          where.exe codex; where.exe claude
+          "=== VERSION"
+          foreach ($c in 'codex','claude') {
+            1..2 | ForEach-Object { $t = Measure-Command { $script:o = cmd /c "$c --version" 2>&1 }; "$c : $script:o exit $LASTEXITCODE in $([int]$t.TotalMilliseconds) ms" }
+          }
+          exit 0
