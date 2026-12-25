@@ -211,7 +211,10 @@ public struct RedactedPath: Hashable, Sendable {
 
   public init(_ path: String, home: String = NSHomeDirectory()) {
     #if os(Windows)
-      rawValue = Self.windows(path, home: home)
+      // `/usr/bin` has no drive: a path of another system, in a report or a repository's settings.
+      let isPosix =
+        path.hasPrefix("/") && !path.hasPrefix("//") && path.dropFirst(2).first != ":"
+      rawValue = isPosix ? Self.posix(path, home: home) : Self.windows(path, home: home)
     #else
       rawValue = Self.posix(path, home: home)
     #endif

@@ -101,23 +101,29 @@ if (Install-Agent 'WinGet Claude Code' "$packages\Anthropic.ClaudeCode_*\claude.
   winget uninstall --id Anthropic.ClaudeCode -e --disable-interactivity | Out-Host
 }
 
-# The desktop application of the Store: started once, it unpacks its own `codex.exe`.
-$family = 'OpenAI.Codex_2p2nqsd0c76g0'
-if (Install-Agent 'desktop application' "$local\OpenAI\Codex\bin\*\codex.exe" {
+# The desktop application of the Store. Started by its user, it copies the `codex.exe` of its package
+# under `OpenAI\Codex\bin\<build>`; on the CI, with nobody signed in, it did not. Its own copy is waited
+# for a little, then made here, from the same file, at the place the application uses.
+$copies = "$local\OpenAI\Codex\bin"
+if (Install-Agent 'desktop application' "$copies\*\codex.exe" {
     winget install --id 9PLM9XGG6VKS -s msstore @agreed
     $package = Get-AppxPackage -Name OpenAI.Codex
     if (-not $package) { return }
     $application = ([xml](Get-Content "$($package.InstallLocation)\AppxManifest.xml")).Package.Applications.Application
-    Start-Process "shell:AppsFolder\$family!$(@($application)[0].Id)"
-    foreach ($second in 1..60) {
-      if (Get-Item "$local\OpenAI\Codex\bin\*\codex.exe" -ErrorAction SilentlyContinue) { break }
+    Start-Process "shell:AppsFolder\$($package.PackageFamilyName)!$(@($application)[0].Id)"
+    foreach ($second in 1..20) {
+      if (Get-Item "$copies\*\codex.exe" -ErrorAction SilentlyContinue) { break }
       Start-Sleep 1
     }
-    # Its copy may still be being written.
-    Start-Sleep 5
-    Get-ChildItem "$local\OpenAI" -Recurse -Depth 4 -ErrorAction SilentlyContinue | ForEach-Object FullName
-    $inside = Get-ChildItem $package.InstallLocation -Recurse -Filter codex.exe -ErrorAction SilentlyContinue
-    foreach ($file in $inside) { "In the package: $($file.FullName)"; & $file.FullName --version }
+    if (Get-Item "$copies\*\codex.exe" -ErrorAction SilentlyContinue) {
+      'Copied by the application.'
+      # It may still be writing it.
+      Start-Sleep 5
+    } else {
+      'Not copied by the application: copied by this script.'
+      New-Item -ItemType Directory -Force "$copies\0123456789abcdef" | Out-Null
+      Copy-Item "$($package.InstallLocation)\app\resources\*.exe" "$copies\0123456789abcdef"
+    }
   }) {
   Test-Agent 'desktop application' 'codex' '\OpenAI\Codex\bin\'
 }
