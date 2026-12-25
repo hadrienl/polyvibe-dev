@@ -10,7 +10,7 @@ import VibeDomain
 struct ConversationScrollRuleTests {
   @Test("Following stops as the reader goes up, counts what arrives, and resumes at the end")
   func rule() {
-    var state = ConversationModel(sessionID: SessionID()).scroll
+    var state = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] }).scroll
     #expect(state.isFollowing)
     #expect(state.jumpToBottom == .hidden)
     #expect(state.blocksAppended(2))
