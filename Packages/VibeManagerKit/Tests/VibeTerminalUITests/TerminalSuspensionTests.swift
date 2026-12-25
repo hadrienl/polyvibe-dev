@@ -332,19 +332,19 @@ struct TerminalSuspensionTests {
     let reference = TerminalView(frame: NSRect(origin: .zero, size: next)).getTerminal()
     let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
     let fed = TerminalSize(columns: reference.cols, rows: reference.rows)
-    // Enough slices for the test to have its turn between two.
-    let line = "a line of a long history\r\n"
-    let long = String(
-      repeating: line, count: 16 * TerminalSurfaceCoordinator.catchUpSliceSize / line.utf8.count)
+    // More parts than are fed at once: the test has its turn between two.
+    let count = 2 * TerminalSurfaceCoordinator.partsAtOnce
+    let part = String(repeating: "a line of a long history\r\n", count: 100)
+    let end = count * part.utf8.count
+    let own = TerminalSize(columns: columns, rows: rows)
     let history = TerminalHistorySnapshot(
-      bytes: Array((long + "end\r\n").utf8), droppedByteCount: 0,
-      sizes: [
-        TerminalHistorySize(offset: 0, size: fed),
-        TerminalHistorySize(
-          offset: long.utf8.count, size: TerminalSize(columns: columns, rows: rows)),
-      ])
+      bytes: Array((String(repeating: part, count: count) + "end\r\n").utf8),
+      droppedByteCount: 0,
+      sizes: (0..<count).map { TerminalHistorySize(offset: $0 * part.utf8.count, size: fed) }
+        + [TerminalHistorySize(offset: end, size: own)])
     let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
     while view.getTerminal().cols != fed.columns, !Task.isCancelled { await Task.yield() }
+    #expect(harness.view.alphaValue == 0, "Laid out once the history was fed, not during it.")
     view.setFrameSize(next)
     await harness.session.print("ready")
     await harness.waitForScreen(containing: "ready")
