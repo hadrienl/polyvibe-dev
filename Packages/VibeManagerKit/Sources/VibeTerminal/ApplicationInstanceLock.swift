@@ -13,13 +13,17 @@ public final class ApplicationInstanceLock: Sendable {
     case held(by: Int32?)
   }
 
-  private let lock: RuntimeFileLock
+  /// Seen by the tests, which hand a copy of its descriptor to a child.
+  let lock: RuntimeFileLock
 
   private init(lock: RuntimeFileLock) {
     self.lock = lock
   }
 
+  /// Let go of before it is closed: a `flock` lasts as long as any copy of its descriptor, and a
+  /// child being started at this instant has one until its `exec`, `O_CLOEXEC` or not (#869).
   deinit {
+    lock.unlock()
     lock.close()
   }
 
