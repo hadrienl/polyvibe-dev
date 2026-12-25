@@ -99,9 +99,9 @@ public struct AgentDialogScreen: Hashable, Sendable {
     }
   }
 
-  /// Whether to trust the folder the CLI starts in, as Claude Code asks it (2.1.300): `Accessing
-  /// workspace:`, the folder, then `No, exit` and `Yes, I trust this folder`, no option numbered,
-  /// one pointed at.
+  /// Whether to trust the folder the CLI starts in, as Claude Code asks it: `Trust this folder?`
+  /// (2.1.355) or `Accessing workspace:` (2.1.300), the folder, then `No, exit` and `Yes, I trust
+  /// this folder`, no option numbered, one pointed at.
   public struct FolderTrust: Hashable, Sendable {
     /// The folder, its wrapped lines joined.
     public let folder: String
@@ -114,26 +114,67 @@ public struct AgentDialogScreen: Hashable, Sendable {
     }
   }
 
+  /// Whether the files a `CLAUDE.md` imports from outside the folder may be read, as Claude Code
+  /// asks it as it starts (2.1.300): `External imports:`, the files, then `No, disable external
+  /// imports` and `Yes, allow external imports`, no option numbered, one pointed at.
+  public struct ExternalImports: Hashable, Sendable {
+    /// The files: a line that starts no path is the rest of the one above, wrapped by a narrow
+    /// terminal.
+    public let files: [String]
+    /// Whether `Yes, allow external imports` is pointed at: Return takes the option pointed at.
+    public let isAllowPointed: Bool
+
+    public init(files: [String], isAllowPointed: Bool) {
+      self.files = files
+      self.isAllowPointed = isAllowPointed
+    }
+
+    /// The files as a request's message holds them.
+    public var message: String { files.joined(separator: "\n") }
+
+    /// Whether these are the files of `message`, however the terminal wraps them now: a path cut
+    /// right before a `/` reads as two.
+    public func lists(_ message: String?) -> Bool {
+      guard let message else { return false }
+      return files.joined().filter { !$0.isWhitespace } == message.filter { !$0.isWhitespace }
+    }
+
+    /// Whether `line` starts a path: `/…`, `~/…`, `C:\…`.
+    static func startsPath(_ line: String) -> Bool {
+      line.hasPrefix("/") || line.hasPrefix("~")
+        || line.wholeMatch(of: #/[A-Za-z]:[\\\/].*/#) != nil
+    }
+  }
+
   public let options: [Option]
   /// The option Return would take, when read from a live screen.
   public let pointedOption: Int?
-  /// The tabs Claude Code draws above several questions, each one's box ticked once it has an
-  /// answer: `←  ☒ Color  ☐ Pets  ✔ Submit  →` reads `[true, false]`.
+  /// The tabs Claude Code draws above several questions, each one ticked once it has an answer:
+  /// `←  ☒ Color  ☐ Pets  ✔ Submit  →` reads `[true, false]`, and so does `Ask  Color ✔   Pets
+  /// Submit`, as 2.1.351 draws them.
   public let questionTabs: [Bool]?
+  /// Whether the `Submit` under the boxes of one question of several choices is pointed at, no
+  /// option being: Return then sends the boxes ticked, with no review (2.1.351).
+  public let isSubmitPointed: Bool
   /// The confirmation the screen ends on, when it ends on one rather than on numbered options.
   public let confirmation: Confirmation?
   /// The folder's trust the screen ends on, asked before anything else.
   public let folderTrust: FolderTrust?
+  /// The external imports the screen ends on, asked before anything else.
+  public let externalImports: ExternalImports?
 
   public init(
     options: [Option], questionTabs: [Bool]? = nil, confirmation: Confirmation? = nil,
-    folderTrust: FolderTrust? = nil, pointedOption: Int? = nil
+    folderTrust: FolderTrust? = nil, externalImports: ExternalImports? = nil,
+    pointedOption: Int? = nil, isSubmitPointed: Bool = false
   ) {
     self.options = options
     self.pointedOption = pointedOption
     self.questionTabs = questionTabs
+    self.isSubmitPointed = isSubmitPointed
     self.confirmation = confirmation
     self.folderTrust = folderTrust
+    self.externalImports = externalImports
   }
 
   /// How far from the bottom of what is drawn the dialog must end: Codex draws a form's footer
@@ -211,16 +252,23 @@ public struct AgentDialogScreen: Hashable, Sendable {
       } ?? false
     guard let last = run.last,
       lastContent - last.line <= Self.bottomDistance || hasPreview,
-      run.filter(\.isPointed).count == 1
+      case let isSubmitPointed = Self.isSubmitPointed(
+        under: last.line + continuation(of: last).count, in: lines, pointers: pointers),
+      run.filter(\.isPointed).count == (isSubmitPointed ? 0 : 1)
     else {
       let confirmation = Self.confirmation(in: lines, lastContent: lastContent)
       let folderTrust = Self.folderTrust(in: lines, lastContent: lastContent)
-      guard confirmation != nil || folderTrust != nil else { return nil }
+      let externalImports = Self.externalImports(in: lines, lastContent: lastContent)
+      guard confirmation != nil || folderTrust != nil || externalImports != nil else {
+        return nil
+      }
       self.options = []
       self.pointedOption = nil
       self.questionTabs = nil
+      self.isSubmitPointed = false
       self.confirmation = confirmation
       self.folderTrust = folderTrust
+      self.externalImports = externalImports
       return
     }
     var options: [Option] = []
@@ -232,18 +280,26 @@ public struct AgentDialogScreen: Hashable, Sendable {
     self.options = options
     self.pointedOption = run.first(where: \.isPointed)?.number
     self.questionTabs = run.first.flatMap { Self.questionTabs(above: $0.line, in: lines) }
+    self.isSubmitPointed = isSubmitPointed
     self.confirmation = nil
     self.folderTrust = nil
+    self.externalImports = nil
   }
 
   /// The line of tabs above the options, up to the rule the dialog starts under: boxes, then
   /// `✔ Submit  →` — after `←`, or after `⏺` as 2.1.288 drew it. A narrow terminal shortens the
   /// headers and the spaces between, never the boxes: `←  ☒ P… ☐ Hotfixbr… ✔ Submit →` (2.1.300,
   /// 40 columns).
+  ///
+  /// 2.1.351 draws no box: `Ask  Color ✔   Pets   Size   Submit` right under the rule, a tick
+  /// after the header of each question answered. A narrow terminal wraps the tabs onto the next
+  /// lines, whole, and shortens none.
   static func questionTabs(above line: Int, in lines: [String]) -> [Bool]? {
+    var under: [String] = []
     for text in lines[..<line].reversed() {
-      if PromptInputRecognition.isRule(text) { return nil }
+      if PromptInputRecognition.isRule(text) { return namedQuestionTabs(under.reversed()) }
       let trimmed = text.trimmingCharacters(in: .whitespaces)
+      under.append(trimmed)
       guard trimmed.hasSuffix("→"), trimmed.contains("✔ Submit") else { continue }
       let boxes = trimmed.compactMap { $0 == "☒" ? true : $0 == "☐" ? false : nil }
       if !boxes.isEmpty { return boxes }
@@ -251,9 +307,40 @@ public struct AgentDialogScreen: Hashable, Sendable {
     return nil
   }
 
-  /// `Accessing workspace:`, the folder, `Quick safety check: …`, then `❯ No, exit` and `Yes, I
-  /// trust this folder` right under it, one pointed at, near the bottom — and nothing else
-  /// pointed at between.
+  /// How many lines the tabs of four questions, the most asked at once, may wrap onto.
+  static let tabLines = 4
+
+  /// `Ask`, each question's header — `✔` after it once answered — then `Submit`, two spaces
+  /// apart at least: the first lines under the rule a dialog starts under.
+  static func namedQuestionTabs(_ lines: [String]) -> [Bool]? {
+    let drawn = lines.drop { $0.isEmpty }
+    guard let end = drawn.prefix(tabLines).firstIndex(where: { $0.hasSuffix("Submit") }) else {
+      return nil
+    }
+    let strip = drawn[...end]
+    guard !strip.contains(where: \.isEmpty) else { return nil }
+    let tabs = strip.joined(separator: "  ").split(separator: #/ {2,}/#).map(String.init)
+    guard tabs.count >= 3, tabs.first == "Ask", tabs.last == "Submit" else { return nil }
+    return tabs.dropFirst().dropLast().map { $0.hasSuffix("✔") }
+  }
+
+  /// `❯    Submit` right under the options, as one question of several choices ends (2.1.351).
+  static func isSubmitPointed(under line: Int, in lines: [String], pointers: Set<Character>)
+    -> Bool
+  {
+    guard lines.indices.contains(line + 1) else { return false }
+    let text = lines[line + 1].trimmingCharacters(in: .whitespaces)
+    guard let first = text.first, pointers.contains(first) else { return false }
+    return text.dropFirst().trimmingCharacters(in: .whitespaces) == "Submit"
+  }
+
+  /// The titles Claude Code has drawn over the folder to trust: 2.1.355's, then 2.1.300's.
+  static let folderTrustTitles: Set<String> = ["Trust this folder?", "Accessing workspace:"]
+
+  /// The title, the folder up to a blank line, some words of warning, then `❯ No, exit` and `Yes,
+  /// I trust this folder` right under it, one pointed at, near the bottom. The warning is not
+  /// read: its words change from one version to the next. A folder too long for one line is drawn
+  /// behind a `│` on each (2.1.355).
   static func folderTrust(in lines: [String], lastContent: Int) -> FolderTrust? {
     let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
     func label(_ line: String) -> String {
@@ -264,12 +351,42 @@ public struct AgentDialogScreen: Hashable, Sendable {
       let exit = trimmed[..<trust].lastIndex(where: { !$0.isEmpty }),
       label(trimmed[exit]) == "No, exit",
       [exit, trust].filter({ trimmed[$0].hasPrefix("❯") }).count == 1,
-      let title = trimmed[..<exit].lastIndex(of: "Accessing workspace:"),
-      let check = trimmed[title..<exit].firstIndex(where: { $0.hasPrefix("Quick safety check") })
+      let title = trimmed[..<exit].lastIndex(where: folderTrustTitles.contains)
     else { return nil }
-    let folder = trimmed[(title + 1)..<check].joined()
-    guard !folder.isEmpty else { return nil }
+    let folder = trimmed[(title + 1)..<exit].drop(while: \.isEmpty).prefix(while: { !$0.isEmpty })
+      .map { $0.hasPrefix("│") ? $0.dropFirst().trimmingCharacters(in: .whitespaces) : $0 }
+      .joined()
+    // Words that are no path are never shown as the folder to trust.
+    guard ExternalImports.startsPath(folder) else { return nil }
     return FolderTrust(folder: folder, isTrustPointed: trimmed[trust].hasPrefix("❯"))
+  }
+
+  /// `External imports:`, the files under it — a blank line before them or not — up to a blank
+  /// line, then `❯ No, disable external
+  /// imports` and `Yes, allow external imports` right under it, one pointed at, near the bottom.
+  static func externalImports(in lines: [String], lastContent: Int) -> ExternalImports? {
+    let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+    func label(_ line: String) -> String {
+      line.hasPrefix("❯") ? line.dropFirst().trimmingCharacters(in: .whitespaces) : line
+    }
+    guard let allow = trimmed.lastIndex(where: { label($0) == "Yes, allow external imports" }),
+      lastContent - allow <= bottomDistance,
+      let disable = trimmed[..<allow].lastIndex(where: { !$0.isEmpty }),
+      label(trimmed[disable]) == "No, disable external imports",
+      [disable, allow].filter({ trimmed[$0].hasPrefix("❯") }).count == 1,
+      let title = trimmed[..<disable].lastIndex(of: "External imports:")
+    else { return nil }
+    var files: [String] = []
+    let listed = trimmed[(title + 1)..<disable].drop(while: \.isEmpty)
+    for line in listed.prefix(while: { !$0.isEmpty }) {
+      if files.isEmpty || ExternalImports.startsPath(line) {
+        files.append(line)
+      } else {
+        files[files.count - 1] += line
+      }
+    }
+    guard !files.isEmpty else { return nil }
+    return ExternalImports(files: files, isAllowPointed: trimmed[allow].hasPrefix("❯"))
   }
 
   /// `MCP server “github” requests your input`, its words under it, then its two choices, one

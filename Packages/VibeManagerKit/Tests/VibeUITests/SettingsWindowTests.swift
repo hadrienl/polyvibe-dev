@@ -157,6 +157,39 @@ struct SettingsWindowTests {
     #expect(presets.last?.id == EndpointsSettingsModel.otherPresetID)
   }
 
+  @Test("Large endpoint catalogues mount a bounded page of models, including after deletion")
+  func endpointModelPages() {
+    let size = EndpointsSettingsView.modelPageSize
+    let count = 30 * size + 1
+    let ranges = (0...30).map { EndpointsSettingsView.modelPageRange(page: $0, count: count) }
+    #expect(ranges.allSatisfy { $0.count <= size })
+    #expect(ranges.flatMap { $0 } == Array(0..<count))
+    #expect(
+      EndpointsSettingsView.modelPageRange(page: 30, count: count - 1) == 29 * size..<30 * size)
+    #expect(EndpointsSettingsView.modelPageRange(page: 30, count: 0).isEmpty)
+  }
+
+  @Test("An editable model keeps its identity as rows disappear")
+  func endpointModelBinding() {
+    let first = EndpointModel(id: "first")
+    let second = EndpointModel(id: "second")
+    let third = EndpointModel(id: "third")
+    var models = [first, second, third]
+    let catalogue = Binding(get: { models }, set: { models = $0 })
+    let row = EndpointsSettingsView.modelBinding(catalogue, item: second)
+
+    models.removeFirst()
+    row.supportsVision.wrappedValue = true
+    #expect(models.map(\.id) == ["second", "third"])
+    #expect(models[0].supportsVision)
+    #expect(!models[1].supportsVision)
+
+    models.removeFirst()
+    #expect(row.wrappedValue.id == "second")
+    row.supportsReasoning.wrappedValue = true
+    #expect(models == [third])
+  }
+
   private static func workspace() -> AppModel {
     _ = NSApplication.shared
     return AppModel(

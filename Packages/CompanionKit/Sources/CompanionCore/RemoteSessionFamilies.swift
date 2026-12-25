@@ -76,9 +76,10 @@ public struct RemoteSessionFamilies: Sendable {
     (parent(of: session)?.status ?? session.status) == column
   }
 
-  /// How many sessions a column lists, its done children included.
+  /// How many of the sessions a column lists are at its own status, as the Mac's tabs count them
+  /// (#843): the done children of a coordinator in progress are not.
   public func count(in column: RemoteTaskStatus) -> Int {
-    listed.filter { isListed($0, in: column) }.count
+    listed.filter { $0.status == column && isListed($0, in: column) }.count
   }
 
   /// The column by folder, `showingDone` naming the coordinators whose done children show, and

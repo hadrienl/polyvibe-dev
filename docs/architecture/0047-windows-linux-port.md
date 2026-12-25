@@ -944,6 +944,33 @@ Codex processes running outside Polyvibe asked the Mac's kernel (`proc_listallpi
   not read (`Scripts/ci/windows-skipped-agents-tests.txt`, 90 tests from now on). The other tests
   `main` brought run on both platforms.
 
+### After the first beta (December 2026)
+
+A second merge, 34 pull requests of `main` against models that had since moved to
+`VibePresentation`. What was decided there:
+
+- **Open Quickly's tabs (#810, #811):** the search is shared, the rows are drawn by the Mac alone.
+  `AppModelPlatform.quickOpenShowsTabs` says so: where it is false no tab is given to the palette,
+  or the arrows would walk rows nobody sees, and no page is read for it. What the model asks of the
+  tabs goes through `WebBrowsing` and `SessionWebBrowsing`.
+- **The search in the page (#806):** WebKit's (`BrowserPageFind`, left out of the build elsewhere).
+  Its commands are an extension of `AppModel` in `VibeUI`; the model keeps only who has the keyboard.
+- **Following the end of a conversation (#699):** the rule went to CompanionCore, which Windows and
+  Linux do not resolve. They have a copy; `ConversationScrollRuleTests` holds both to the same rule.
+- **Paths written in a message (#786):** `WrittenPaths` follows the Markdown to `VibeMarkdown`. The
+  folders it knows are the Mac's: on Windows a path from the root is left as text, and on Linux one
+  under `/home` too, until the feature is ported.
+- **Not offered yet:** the voice an agent speaks with (#778), whose server Windows and Linux neither
+  give nor answer, and the switch that lets every child publish artifacts (#727), read at each launch
+  but shown by no page of their settings.
+- **A session's address (#833):** shown by the application from a terminal, the notes and the
+  activity; in the conversation of Windows and Linux it does nothing yet, and is never handed to
+  the system.
+- **A coordinator's commitments (#796)** are given back at each launch on the three platforms: the
+  tools that record them are shared.
+- **A launch under way (#697, #826):** `launchesInFlight`, which `isRunning` counts, replaces the
+  counter the launch files had; both said the same thing.
+
 ## Presentation (#492)
 
 The models of the interface leave `VibeUI` for `VibePresentation`, which depends on
@@ -2455,6 +2482,12 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   loop, output lost drawn again from the history, the process's size, the keyboard, the links. Put
   away for five seconds, it reads nothing but the program's questions (`TerminalQuerySentinel`),
   and catches up when it is shown. Its tests run on the three platforms.
+- **Its size changes after what it was written (#879):** before the screen takes a new size, it reads
+  the output already received, written for the one before, at most a turn's worth. GTK lays a window
+  out in several steps, 60 to 240 ms apart on a runner, and may be too busy between them to feed the
+  screen: a shell's prompt drawn for 64 columns reached a screen of 74, and the next one erased the
+  output above it. What is past that turn, or reaches the application after the size has changed, can
+  still land wrong.
 - **Every agent has its feed from its launch,** shown or not: a program that asks its terminal
   where the cursor is waits for the answer, and nobody answered it before on Windows and Linux. The
   drawer's feeds last while its session is selected, as the Mac mounts one drawer.

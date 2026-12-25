@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 #if canImport(UniformTypeIdentifiers)
   import UniformTypeIdentifiers
@@ -30,6 +31,8 @@ public enum LinkRoute: Equatable, Sendable {
   case browser
   /// Handed to macOS: a `mailto:` address.
   case system
+  /// A session, shown in the application itself: a `SessionLink`.
+  case session(SessionID)
   /// Not opened: the user hears a beep.
   case refused
 }
@@ -124,6 +127,7 @@ public enum LinkRouting {
     _ url: URL, gesture: LinkGesture, preference: LinkDestination, hasWebView: Bool
   ) -> LinkRoute {
     if isMail(url) { return .system }
+    if let session = SessionLink.session(at: url) { return .session(session) }
     guard isPage(url) else { return .refused }
     let wanted: LinkRoute
     switch gesture {
@@ -141,7 +145,9 @@ public enum LinkRouting {
   /// the default browser for a page, the mail application for an address, and nowhere otherwise, so
   /// that a tab showing `file:///…/x.command` never runs it.
   public static func externalRoute(for url: URL) -> LinkRoute {
-    route(url, gesture: .browser, preference: .defaultBrowser, hasWebView: false)
+    // A session is inside the application: nothing outside shows it.
+    if SessionLink.session(at: url) != nil { return .refused }
+    return route(url, gesture: .browser, preference: .defaultBrowser, hasWebView: false)
   }
 
   /// Whether `externalRoute(for:)` opens the address somewhere: a button that would not is greyed.
@@ -154,6 +160,7 @@ public enum LinkRouting {
 /// activity, the notes, a page of the web view (#186). Described once so that every menu reads the
 /// same.
 public enum LinkMenuAction: Equatable, Sendable {
+  case showSession
   case openInWebView
   case openInNewTab
   case openInExternalBrowser
@@ -162,6 +169,7 @@ public enum LinkMenuAction: Equatable, Sendable {
   /// The actions for a link, in order: those of the web view only when the session has one; none
   /// that opens when the address is not a page.
   public static func actions(for url: URL, hasWebView: Bool) -> [LinkMenuAction] {
+    if SessionLink.session(at: url) != nil { return [.showSession, .copy] }
     guard LinkRouting.isPage(url) else { return [.copy] }
     return hasWebView
       ? [.openInWebView, .openInNewTab, .openInExternalBrowser, .copy]
@@ -171,6 +179,7 @@ public enum LinkMenuAction: Equatable, Sendable {
   /// How the link is opened; `nil` for Copy Link.
   public var gesture: LinkGesture? {
     switch self {
+    case .showSession: .click(alternate: false)
     case .openInWebView: .webView
     case .openInNewTab: .newTab
     case .openInExternalBrowser: .browser
@@ -180,6 +189,8 @@ public enum LinkMenuAction: Equatable, Sendable {
 
   public var title: String {
     switch self {
+    case .showSession:
+      String(localized: "Show Session", bundle: .module, comment: "A link's menu.")
     case .openInWebView:
       String(localized: "Open in the Web View", bundle: .module, comment: "A link's menu.")
     case .openInNewTab:

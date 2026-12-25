@@ -75,7 +75,7 @@ extension AppModel {
   /// the queue reaches them.
   private func showsStartupDialog(_ request: AgentRequest) -> Bool {
     guard case .inTerminal(let prompt) = request.content,
-      [.startup, .update, .trust].contains(prompt.kind)
+      [.startup, .update, .trust, .imports].contains(prompt.kind)
     else { return true }
     guard restoration == nil else { return false }
     return prompt.kind != .startup || readStartupGuesses.contains(request.id)
@@ -184,12 +184,17 @@ extension AppModel {
   public func answer(_ answer: AgentAnswer, to id: AgentRequestID) async -> Bool {
     guard let answerRequest, !answeringRequestIDs.contains(id) else { return false }
     let name = sessions.first { $0.id == id.sessionID }?.name ?? ""
+    // Read before: the request may be gone once the answer returns.
+    let isAsynchronous =
+      activity(for: id.sessionID)?.requests.first(where: { $0.id == id })?.isAsynchronous == true
     answeringRequestIDs.insert(id)
     let selection = selectedSessionID
     let start = ContinuousClock.now
     let outcome = await answerRequest(answer, to: id)
     answeringRequestIDs.remove(id)
-    if [.notOnScreen, .otherDialog, .interrupted].contains(outcome) {
+    // A question asked without stopping the agent is no reason to leave the conversation: its
+    // card and its "Questions" stay there.
+    if [.notOnScreen, .otherDialog, .interrupted].contains(outcome), !isAsynchronous {
       setPresentation(.terminal, of: id.sessionID)
       // The dialog may have been waited for (#830): a user gone elsewhere meanwhile, to another
       // session or another application, keeps the keyboard there, and is only told.
@@ -252,7 +257,7 @@ extension AppModel {
       return LocalizedStringResource(
         "Refused · \(sessionName)", bundle: .module,
         comment: "Said once an agent's request was refused from the palette.")
-    case .answers, .skipUpdate, .chatAboutThis, .trustFolder:
+    case .answers, .skipUpdate, .chatAboutThis, .trustFolder, .allowImports, .disableImports:
       return LocalizedStringResource(
         "Answered · \(sessionName)", bundle: .module,
         comment: "Said once an agent's question was answered from the palette.")

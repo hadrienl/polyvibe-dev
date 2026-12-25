@@ -131,7 +131,12 @@ public struct CodexQuestionWatch: Sendable {
       let payload = object["payload"] as? [String: Any]
     else { return [] }
     if object["type"] as? String == "event_msg" {
-      // The turn is over: Codex takes its asynchronous questions away.
+      // Only the session’s own turn can take its asynchronous questions away.
+      if let root = payload["root_turn_id"] as? String,
+        let turn = payload["turn_id"] as? String, root != turn
+      {
+        return []
+      }
       guard ["task_complete", "turn_aborted"].contains(payload["type"] as? String) else {
         return []
       }
@@ -145,8 +150,11 @@ public struct CodexQuestionWatch: Sendable {
     guard object["type"] as? String == "response_item" else { return [] }
     if payload["type"] as? String == "message" {
       // The user answered asynchronous questions: the turn goes on, the questions are gone (#625).
-      let answered = answeredCalls(in: payload).filter {
-        pending.remove(asyncMark + $0) != nil
+      let answered = answeredCalls(in: payload).compactMap { call, index -> String? in
+        let subject = "\(call):\(index)"
+        if pending.remove(asyncMark + subject) != nil { return subject }
+        if index == 0, pending.remove(asyncMark + call) != nil { return call }
+        return nil
       }
       return answered.map { .toolFinished(asyncTool, subject: $0) }
     }
@@ -155,7 +163,6 @@ public struct CodexQuestionWatch: Sendable {
     case "function_call" where [tool, asyncTool].contains(payload["name"] as? String):
       let name = payload["name"] as? String ?? tool
       let isAsync = name == asyncTool
-      guard pending.insert(isAsync ? asyncMark + callID : callID).inserted else { return [] }
       let arguments = (payload["arguments"] as? String).flatMap {
         (text: String) -> [String: Any]? in
         (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
@@ -164,14 +171,20 @@ public struct CodexQuestionWatch: Sendable {
         isAsync
         ? asyncQuestions(in: arguments ?? [:])
         : AgentRequestReading.questions(in: arguments ?? [:])
-      let notice = AgentRequestNotice(
-        content: questions.isEmpty ? .unreadable(tool: name) : .questions(questions),
-        reference: AgentToolReference(tool: name, subject: callID),
-        isShown: false,
-        key: "codex:\(callID)",
-        isAsynchronous: isAsync
-      )
-      return [.questionAsked(.question, tool: name, notice: notice)]
+      // Codex displays and submits each asynchronous question separately, including when
+      // several were sent in one tool call. Keep stable IDs for the individual questions.
+      let items =
+        isAsync && questions.count > 1
+        ? questions.enumerated().map { ("\(callID):\($0.offset)", [$0.element]) }
+        : [(callID, questions)]
+      return items.compactMap { subject, questions in
+        guard pending.insert(isAsync ? asyncMark + subject : subject).inserted else { return nil }
+        let notice = AgentRequestNotice(
+          content: questions.isEmpty ? .unreadable(tool: name) : .questions(questions),
+          reference: AgentToolReference(tool: name, subject: subject),
+          isShown: false, key: "codex:\(subject)", isAsynchronous: isAsync)
+        return .questionAsked(.question, tool: name, notice: notice)
+      }
     case "function_call_output":
       // An asynchronous question's output only says it was taken.
       guard pending.remove(callID) != nil else { return [] }
@@ -185,24 +198,25 @@ public struct CodexQuestionWatch: Sendable {
   /// Codex 0.171 writes the answers as the user's own message, apart from the call's output:
   /// `<send_user_message_question_reply>` around a list whose `questionItemId` is itself JSON,
   /// `["request_user_input_async","call_…",0]` — the tool, its call, the question's index.
-  static func answeredCalls(in message: [String: Any]) -> [String] {
+  static func answeredCalls(in message: [String: Any]) -> [(String, Int)] {
     guard message["role"] as? String == "user" else { return [] }
     let opening = "<send_user_message_question_reply>"
     let closing = "</send_user_message_question_reply>"
-    var calls: [String] = []
+    var calls: [(String, Int)] = []
     for item in message["content"] as? [[String: Any]] ?? [] {
       guard let text = item["text"] as? String, let start = text.range(of: opening),
         let end = text.range(of: closing, range: start.upperBound..<text.endIndex),
-        let replies = (try? JSONSerialization.jsonObject(
-          with: Data(text[start.upperBound..<end.lowerBound].utf8))) as? [[String: Any]]
+        let replies =
+          (try? JSONSerialization.jsonObject(
+            with: Data(text[start.upperBound..<end.lowerBound].utf8))) as? [[String: Any]]
       else { continue }
       for reply in replies {
         guard let itemID = reply["questionItemId"] as? String,
           let parts = (try? JSONSerialization.jsonObject(with: Data(itemID.utf8))) as? [Any],
-          parts.count >= 2, parts[0] as? String == asyncTool, let call = parts[1] as? String,
-          !calls.contains(call)
+          parts.count == 3, parts[0] as? String == asyncTool, let call = parts[1] as? String,
+          let index = parts[2] as? Int, !calls.contains(where: { $0 == call && $1 == index })
         else { continue }
-        calls.append(call)
+        calls.append((call, index))
       }
     }
     return calls

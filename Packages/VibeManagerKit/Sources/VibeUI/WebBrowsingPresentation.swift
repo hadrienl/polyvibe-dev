@@ -10,6 +10,10 @@ extension BrowserWorkspace: WebBrowsing {
     browser(for: id)
   }
 
+  public func restoredSessionBrowser(for id: SessionID) async -> any SessionWebBrowsing {
+    await restoredBrowser(for: id)
+  }
+
   public func openTab(_ url: URL, in id: SessionID, openedBy: BrowserTab.Opener) {
     _ = open(url, in: id, openedBy: openedBy)
   }
@@ -21,14 +25,16 @@ extension BrowserWorkspace: WebBrowsing {
   public func hasPermissionRequests(for id: SessionID) -> Bool {
     !requests(for: id).isEmpty
   }
-
-  public func clearBrowsingData() async {
-    await configuration.clearBrowsingData()
-  }
 }
 
 extension SessionBrowser: SessionWebBrowsing {
   public var activeTabDriving: (any WebTabDriving)? { activeTab }
+
+  public func bringForward(_ tabID: BrowserTabID) -> Bool {
+    guard tab(tabID) != nil else { return false }
+    activate(tabID)
+    return true
+  }
 }
 
 extension BrowserTabModel: WebTabDriving {

@@ -73,7 +73,7 @@ struct SessionGroupStatusTests {
     let summary = SessionGroupStatus.aggregate([question, working, closed])
 
     let label = SessionGroupStatus.accessibilityLabel(
-      for: group, summary: summary, isExpanded: false, containsSelection: false)
+      for: group, count: 3, summary: summary, isExpanded: false, containsSelection: false)
 
     #expect(label == "vibe-manager, 3 sessions, 1 needs attention, 1 working, Collapsed")
     #expect(

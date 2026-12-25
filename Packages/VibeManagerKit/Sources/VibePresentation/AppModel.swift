@@ -383,7 +383,7 @@ public final class AppModel {
   /// Where a drop writes what has no file of its own (#42).
   let dropStore: (any SessionDropStore)?
   /// Says that a gesture did nothing: the system alert sound in the application.
-  let beep: @MainActor () -> Void
+  package let beep: @MainActor () -> Void
   /// What the last drop on a session has to say: a file left out, a folder the agent may not
   /// read, a fallback to the terminal (#42).
   public internal(set) var dropNotice: SessionDropNotice?
@@ -729,13 +729,17 @@ public final class AppModel {
   /// The branch and forge each session's ticket was last deduced from.
   var ticketContexts: [SessionID: TicketContext] = [:]
   /// Asks the web view's panel to take the keyboard, or its address bar.
-  public internal(set) var webViewFocusRequest = 0
-  public internal(set) var addressBarFocusRequest = 0
+  public package(set) var webViewFocusRequest = 0
+  public package(set) var addressBarFocusRequest = 0
   /// The web view's sidebar of tabs is open over the page (#648). Closed when the session changes.
   public internal(set) var isTabSidebarShown = false
   /// Whether the web view's address bar holds the keyboard: ⌘W then closes its tab.
   public var isAddressBarFocused = false
   var webPageFocus = false
+  /// Whether the field of the search in the page holds the keyboard (#806).
+  package var isFindFieldFocused = false
+  /// ⌘F asked for the keyboard; the find bar takes it once it is on screen.
+  package var isFindFocusPending = false
   /// Absent in a workspace assembled without the system around it — tests and previews. The
   /// application always has one.
   public let permissions: PermissionsModel?
@@ -1040,6 +1044,7 @@ public final class AppModel {
       })
 
     quickOpen.opened = { [weak self] result in self?.goToSession(result.sessionID) }
+    quickOpen.openedTab = { [weak self] tab in self?.goToTab(tab.id, in: tab.sessionID) }
     journal?.journalDidChange = { [quickOpen] id, journal in
       quickOpen.journalChanged(journal, for: id)
     }
@@ -1134,9 +1139,9 @@ public final class AppModel {
       .sorted { ($0.archivedAt ?? $0.updatedAt) > ($1.archivedAt ?? $1.updatedAt) }
   }
 
-  /// What a column's tab says: how many sessions clicking it will show, and whether one of them
-  /// waits for the user. The search and the facets count, so the number never promises a row
-  /// the column will not draw.
+  /// What a column's tab says: how many of the sessions it lists are at its status, and whether
+  /// one of those it lists waits for the user. The search and the facets count, so the number
+  /// never promises a row the column will not draw.
   public struct ColumnSummary: Equatable {
     public let count: Int
     public let needsAttention: Bool
@@ -1145,17 +1150,25 @@ public final class AppModel {
   public func summary(of column: SessionTaskStatus) -> ColumnSummary {
     let filter = filter
     let notes = filter.trimmedSearchText.isEmpty ? [:] : notes.searchIndex
-    // A child counts in its coordinator's column, where it is listed (#352).
+    // A child is listed in its coordinator's column (#352), and waits for the user there.
     let byID = SessionHierarchy.index(sessions)
     let listed = sessions.filter {
       SessionHierarchy.column(of: $0, in: byID) == column
         && filter.matchesNarrowing($0, notes: notes[$0.id])
     }
     return ColumnSummary(
-      count: listed.count,
+      count: count(listed, in: column),
       needsAttention: listed.contains {
         statusPresentation(for: $0).needsAttention || isCallingUser($0.id)
       })
+  }
+
+  /// How many of the sessions listed in a column its tab and its folders count: those at its own
+  /// status, or the closed children of a long-lived coordinator would swell the number (#843). A
+  /// search shows them all, so it counts them all.
+  func count(_ listed: [WorkSession], in column: SessionTaskStatus) -> Int {
+    guard filter.trimmedSearchText.isEmpty else { return listed.count }
+    return listed.count { $0.taskStatus == column }
   }
 
   /// How the sidebar draws a session's state: the stored status corrected by its terminal and
@@ -1283,7 +1296,16 @@ public final class AppModel {
 
   /// ⌘P: opens the palette, or selects its text when it is already open.
   public func presentQuickOpen() {
-    quickOpen.present(excluding: selectedSessionID, notes: notes.searchIndex)
+    quickOpen.present(
+      excluding: selectedSessionID, notes: notes.searchIndex,
+      tabs: { [weak self] in
+        guard let self, self.platform.quickOpenShowsTabs, let browser = self.webBrowsing
+        else { return [:] }
+        // What the page on screen says now, handed over once it has answered (#811).
+        if let id = self.selectedSessionID { Task { await browser.refreshPageText(of: id) } }
+        return await browser.openTabs(
+          of: self.sessions.filter { $0.taskStatus != .archived }.map(\.id))
+      })
   }
 
   /// Return in the palette: the session chosen is brought on screen.
@@ -1296,18 +1318,25 @@ public final class AppModel {
   /// reload would take the selection away from it. The keyboard then goes to the session — its
   /// terminal or its composer (#105) — when its agent runs, and to its row otherwise.
   public func goToSession(_ id: SessionID) {
-    guard let session = sessions.first(where: { $0.id == id }) else { return }
+    guard showSession(id) else { return }
+    // One request or the other, never both: a stopped agent's row takes the keyboard.
+    if launcher?.isRunning(id) != true || !focusSession() { focusSidebar() }
+  }
+
+  /// Brings a session on screen without giving it the keyboard. `false` when it is gone, or
+  /// archived: nothing of it takes the keyboard then.
+  func showSession(_ id: SessionID) -> Bool {
+    guard let session = sessions.first(where: { $0.id == id }) else { return false }
     if !filter.matchesNarrowing(session, notes: notes.searchIndex[id]) { clearNarrowing() }
     if session.taskStatus == .archived {
       // In no list of the sidebar: the keyboard stays where the palette left it.
       showArchived(id)
-      return
+      return false
     }
     // Chosen in Open Quickly: the user goes there, away from a new session's draft (#177).
     leaveNewSessionDraft()
     follow(id)
-    // One request or the other, never both: a stopped agent's row takes the keyboard.
-    if launcher?.isRunning(id) != true || !focusSession() { focusSidebar() }
+    return true
   }
 
   func reconcileSelection() {
@@ -3376,6 +3405,18 @@ public final class AppModel {
   func publish(
     _ creation: SessionCreation, launching: Bool, tracked: Bool, follows: Bool = true
   ) async {
+    let isFollowed = showCreated(creation, launching: launching, tracked: tracked, follows: follows)
+    await launchCreated(creation, launching: launching, tracked: tracked, isFollowed: isFollowed)
+  }
+
+  /// The first half of `publish`, which never waits: the session in the list, selected if it is
+  /// followed. What a caller that cannot wait for the agent to start — the phone, which gives up
+  /// after a while (#697) — answers on, before `launchCreated`.
+  ///
+  /// - Returns: whether the session is still followed, asked again once launched.
+  func showCreated(
+    _ creation: SessionCreation, launching: Bool, tracked: Bool, follows: Bool
+  ) -> @MainActor () -> Bool {
     let id = creation.session.id
     // Before the insertion, which the tour then sees the session in To Do with (#338).
     onboarding.send(.created(id, launched: launching))
@@ -3387,7 +3428,7 @@ public final class AppModel {
       sessionInCreation?.phase = .starting
     }
     // Unless the user went elsewhere meanwhile.
-    let isFollowed = { [weak self] in
+    let isFollowed = { @MainActor [weak self] in
       tracked ? self?.sessionInCreation?.isFollowed != false : follows
     }
     // Under a draft begun meanwhile, if there is one: that one is the user's now.
@@ -3402,6 +3443,15 @@ public final class AppModel {
         "session": diagnostics.pseudonym(id),
         "provider": .token(AgentProviderID(creation.plan.providerID.rawValue).diagnosticToken),
       ])
+    return isFollowed
+  }
+
+  /// The second half of `publish`: the agent started, unless the session waits in To Do.
+  func launchCreated(
+    _ creation: SessionCreation, launching: Bool, tracked: Bool,
+    isFollowed: @MainActor () -> Bool
+  ) async {
+    let id = creation.session.id
     if launching, let launcher {
       await launcher.launch(session: creation.session, plan: creation.plan)
       await reload()

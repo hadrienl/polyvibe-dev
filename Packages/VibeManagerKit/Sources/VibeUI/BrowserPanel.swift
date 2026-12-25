@@ -19,6 +19,10 @@ struct BrowserPanel: View {
       BrowserAddressBar(
         model: model, workspace: workspace, browser: browser, tab: browser.activeTab)
       Divider()
+      if let tab = browser.activeTab, tab.find.isShown, tab.deviceUDID == nil, !tab.isBlank {
+        BrowserFindBar(model: model, sessionID: browser.sessionID, find: tab.find)
+        Divider()
+      }
       ZStack(alignment: .top) {
         content
         // Over the page (#648); approvals join the workspace toast stack.
@@ -66,9 +70,11 @@ struct BrowserPanel: View {
         BrowserWebViewHost(
           workspace: workspace, tab: tab, focusRequest: model.webViewFocusRequest,
           isPageFocused: { model.isWebPageFocused = $0 },
-          isAddressBarFocused: { model.isAddressBarFocused },
+          isBarFocused: { model.isAddressBarFocused || model.isFindFieldFocused },
           closeTab: { model.closeWebTab() },
-          newTab: { model.newWebTab() })
+          newTab: { model.newWebTab() },
+          find: { model.findInPage() },
+          findAgain: { model.findAgainInPage(backwards: $0) })
         if let failure = tab.failure {
           BrowserFailureView(model: model, tab: tab, failure: failure)
         } else if tab.hasCrashed {
@@ -385,9 +391,11 @@ private struct BrowserWebViewHost: NSViewRepresentable {
   let tab: BrowserTabModel
   let focusRequest: Int
   let isPageFocused: (Bool) -> Void
-  let isAddressBarFocused: () -> Bool
+  let isBarFocused: () -> Bool
   let closeTab: () -> Void
   let newTab: () -> Void
+  let find: () -> Void
+  let findAgain: (_ backwards: Bool) -> Void
 
   func makeCoordinator() -> Coordinator {
     Coordinator(workspace: workspace)
@@ -397,18 +405,22 @@ private struct BrowserWebViewHost: NSViewRepresentable {
     let container = BrowserWebViewContainer()
     container.workspace = workspace
     container.focusChanged = isPageFocused
-    container.isAddressBarFocused = isAddressBarFocused
+    container.isBarFocused = isBarFocused
     container.closeTab = closeTab
     container.newTab = newTab
+    container.find = find
+    container.findAgain = findAgain
     return container
   }
 
   func updateNSView(_ container: BrowserWebViewContainer, context: Context) {
     container.workspace = workspace
     container.focusChanged = isPageFocused
-    container.isAddressBarFocused = isAddressBarFocused
+    container.isBarFocused = isBarFocused
     container.closeTab = closeTab
     container.newTab = newTab
+    container.find = find
+    container.findAgain = findAgain
     // The web view moved between beside the terminal and taking turns with it: SwiftUI makes the
     // new view, which takes the page, and then updates the old one a last time before letting
     // it go. Taking the page back then left the new view empty — the page parked with the old
@@ -464,29 +476,35 @@ private struct BrowserWebViewHost: NSViewRepresentable {
 /// so that ⌘W closes the tab while a page has it, and ⌘T opens another (#247).
 final class BrowserWebViewContainer: NSView {
   var focusChanged: ((Bool) -> Void)?
-  var isAddressBarFocused: (() -> Bool)?
+  /// The address bar or the search in the page holds the keyboard.
+  var isBarFocused: (() -> Bool)?
   var closeTab: (() -> Void)?
   var newTab: (() -> Void)?
+  var find: (() -> Void)?
+  var findAgain: ((_ backwards: Bool) -> Void)?
 
-  /// ⌘W and ⌘T with the keyboard in the page or its address bar close the tab and open another,
-  /// here rather than through the menu. A `WKWebView` keeps ⌘ keys for its page and hands back the
+  /// ⌘W and ⌘T with the keyboard in the page or its bars close the tab and open another, ⌘F, ⌘G and
+  /// ⇧⌘G search the page (#806), here rather than through the menu. A `WKWebView` keeps ⌘ keys for its page and hands back the
   /// ones the page ignores later, when the menu no longer takes them; AppKit asks the views of the
   /// key window before the menu, and this view holds the page, so it is asked first.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
       .subtracting([.capsLock, .numericPad, .function])
     let action: (() -> Void)? =
-      switch event.charactersIgnoringModifiers?.lowercased() {
-      case "w": closeTab
-      case "t": newTab
+      switch (event.charactersIgnoringModifiers?.lowercased(), modifiers) {
+      case ("w", .command): closeTab
+      case ("t", .command): newTab
+      case ("f", .command): find
+      case ("g", .command): findAgain.map { again in { again(false) } }
+      case ("g", [.command, .shift]): findAgain.map { again in { again(true) } }
       default: nil
       }
-    guard modifiers == .command, let action else {
+    guard let action else {
       return super.performKeyEquivalent(with: event)
     }
     let responder = window?.firstResponder as? NSView
     let inPage = responder.map { $0.isDescendant(of: self) } ?? false
-    guard inPage || isAddressBarFocused?() == true else {
+    guard inPage || isBarFocused?() == true else {
       return super.performKeyEquivalent(with: event)
     }
     action()

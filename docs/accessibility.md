@@ -14,7 +14,7 @@ Keyboard Access on (see [release checklist](release-checklist.md)).
 
 | Shortcut | Command | Menu |
 |---|---|---|
-| ⌘P | Open Quickly: find a session by ticket, request URL, branch, folder or title; arrows, ⌃N / ⌃P and Page Up / Down move, Return opens, Escape closes | File |
+| ⌘P | Open Quickly: find a session by ticket, request URL, branch, folder or title, or an open tab of the web view by title or address; arrows, ⌃N / ⌃P and Page Up / Down move, Return opens, Escape closes | File |
 | ⌥⌘1 | Focus Sidebar: the session list takes the keyboard | View |
 | ⌥⌘2 | Focus Session: the selected session's terminal, or its composer in the conversation view | View |
 | ⌥⌘3 | Focus Context: the Git list, the context column shown if it was hidden | View |
@@ -75,15 +75,21 @@ component as the agent's, and VoiceOver reads it the same way ("Side terminal �
 | Action | Shortcut | Menu |
 |---|---|---|
 | Open Location…: the address bar takes the keyboard | ⌘L | Web |
+| Find in Page…, with the keyboard in the web view | ⌘F | Web |
+| Find Next / Previous, with the keyboard in the web view | ⌘G / ⇧⌘G, or Return / ⇧Return in the search | Web |
+| Close the search in the page | Escape | — |
 | Reload Page | ⌘R | Web |
 | Back / Forward | ⌘[ / ⌘] | Web |
 | Show Next / Previous Tab | ⌃⇥ / ⌃⇧⇥ | Web |
 | Close Tab, with the keyboard in the web view | ⌘W | File ("Close Tab") |
 | Deny an agent's request, in its banner | Escape | — |
 
-⌘W closes a tab only while the keyboard is in the web view — the page or its address bar — and the
+⌘W closes a tab only while the keyboard is in the web view — the page, its address bar or its search — and the
 File menu's item then reads "Close Tab". The page shown next takes the keyboard, so that ⌘W again
 closes the next tab. On the ticket's pinned tab it beeps.
+
+The search in the page says "Not found" to VoiceOver when nothing matches, and gives the keyboard
+back to the page when it closes.
 
 ## The palette of requests
 

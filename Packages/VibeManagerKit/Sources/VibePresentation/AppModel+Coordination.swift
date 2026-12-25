@@ -400,7 +400,14 @@ extension AppModel {
   }
 
   func typingState(of id: SessionID, overQuotaNotice: Bool = false) -> TypingState {
-    switch activity(for: id)?.promptActivity {
+    let state = activity(for: id)
+    // A notice the CLI took at the limit, as a turn it does not run (#779).
+    if overQuotaNotice, state?.isPromptAtWorkPastNotices == false,
+      state?.promptActivity == .working
+    {
+      return .atRest
+    }
+    return switch state?.promptActivity {
     case .working: .working
     case .awaitingUser: overQuotaNotice && waitsOnQuotaNoticeOnly(id) ? .atRest : .awaitingUser
     case .idle, nil: .atRest
@@ -501,25 +508,40 @@ extension AppModel {
       }
       // Nothing is read for a coordinator that cannot be told now: it is looked at every second.
       guard await canTypeCoordinationMessage(into: id) else { continue }
-      // A large context is compacted first, and told once that is done.
+      let details = await coordinationEventDetails(for: events)
+      // A child seen at rest before its first turn did not end one: nothing is told of it.
+      let working = Set(
+        events.compactMap(\.childID).filter {
+          if case .working = activity(for: $0)?.activity { return true }
+          return false
+        })
+      let told = CoordinationInbox.told(events, details: details, working: working)
+      if told.count < events.count {
+        diagnostics.record(
+          .session, .info, "coordination.silentTurnsLeftOut",
+          ["session": diagnostics.pseudonym(id), "events": .count(events.count - told.count)])
+      }
+      guard !told.isEmpty else {
+        coordination.inbox.remove(events, for: id)
+        continue
+      }
+      // A large context is compacted first, and told once that is done: only for what is told.
       let context = await coordinationContext(of: coordinator)
       if await compactIfDue(coordinator, context: context, eventsDue: true, now: now) { continue }
-      let details = await coordinationEventDetails(for: events)
       let compacted = coordination.compacted.contains(id)
-      guard
-        await typeCoordinationMessage(
-          CoordinationInbox.message(for: events, details: details, compacted: compacted), into: id)
-      else { continue }
+      let message = CoordinationInbox.composed(for: told, details: details, compacted: compacted)
+      guard await typeCoordinationMessage(message.text, into: id) else { continue }
       coordination.compacted.remove(id)
       coordination.inbox.remove(events, for: id)
       // What a wake-up costs follows the context it is read with: kept, to be measured (#690).
+      let tokens = CoordinationCompaction.knownTokens(of: context)
       diagnostics.record(
         .session, .info, "coordination.delivered",
         [
-          "session": diagnostics.pseudonym(id), "events": .count(events.count),
-          "lastMessages": .count(details.values.count { $0.lastMessage != nil }),
-          "afterCompaction": .flag(compacted), "contextKnown": .flag(context != nil),
-          "contextTokens": .count(context?.usedTokens ?? 0),
+          "session": diagnostics.pseudonym(id), "events": .count(told.count),
+          "lastMessages": .count(message.lastMessages),
+          "afterCompaction": .flag(compacted), "contextKnown": .flag(tokens != nil),
+          "contextTokens": .count(tokens ?? 0),
         ])
     }
     for (id, messages) in coordination.outbox {
@@ -561,20 +583,29 @@ extension AppModel {
 
   /// What is told with the end of each child's turn (#690): its last message, read as
   /// `session_read` reads a conversation, and the pull requests it mentioned. A child whose
-  /// conversation cannot be read is told on its line alone.
+  /// conversation cannot be read is told on its line alone. Only the events one message shows are
+  /// read for: the others are told as they stand.
   func coordinationEventDetails(for events: [CoordinationEvent]) async
     -> [SessionID: CoordinationEventDetail]
   {
     var details: [SessionID: CoordinationEventDetail] = [:]
+    // One detail a child: of the last of its turns that ended, when several are told at once.
+    var ends: [SessionID: Date] = [:]
     for event in events.prefix(CoordinationInbox.shownLimit) where event.kind == .turnEnded {
-      guard let id = event.childID, details[id] == nil,
-        let child = sessions.first(where: { $0.id == id })
-      else { continue }
+      guard let id = event.childID else { continue }
+      ends[id] = max(ends[id] ?? event.date, event.date)
+    }
+    for (id, endedAt) in ends {
+      guard let child = sessions.first(where: { $0.id == id }) else { continue }
       let read = await conversations.entries(of: child)
       let entries = read ?? conversations.lastEntries(of: id)
+      let lastMessage = entries.flatMap {
+        CoordinationDigest.lastAgentMessage(
+          $0, endedAt: endedAt, since: launcher?.launchDate(of: id))
+      }
       let detail = CoordinationEventDetail(
-        lastMessage: entries.flatMap { CoordinationDigest.lastAgentMessage($0) },
-        pullRequests: pullRequests(of: id))
+        lastMessage: lastMessage, pullRequests: pullRequests(of: id),
+        saidNothing: entries != nil && lastMessage == nil)
       if detail != CoordinationEventDetail() { details[id] = detail }
     }
     return details
@@ -749,12 +780,22 @@ extension AppModel {
   private func coordinationToolResult(_ tool: String, arguments: JSONValue, caller: SessionID)
     async -> BrowserToolResult
   {
+    // On this server until #777: an agent started then still calls it here, coordination on or
+    // off.
+    if tool == "speak" { return await runVoiceTool(tool, arguments: arguments) }
     do {
       let coordinator = try CoordinationPolicy.coordinator(caller, among: sessions)
       switch tool {
       case "agents_list": return .text(await listAgents(for: coordinator))
       case "session_create": return .text(try await createChild(of: coordinator, arguments))
       case "sessions_list": return .text(listChildren(of: coordinator))
+      case "obligations_list":
+        let obligations = try await obligationText(for: coordinator.id)
+        return .text(obligations.isEmpty ? "No recorded obligations." : obligations)
+      case "obligation_record":
+        return .text(try await recordObligation(for: coordinator, arguments))
+      case "obligation_update":
+        return .text(try await updateObligation(for: coordinator, arguments))
       case "session_read": return .text(try await readChild(of: coordinator, arguments))
       case "session_send": return .text(try await sendToChild(of: coordinator, arguments))
       case "session_set_status": return .text(try await moveChild(of: coordinator, arguments))
@@ -768,6 +809,79 @@ extension AppModel {
     } catch {
       return .error(Self.message(for: error))
     }
+  }
+
+  private func obligationText(for coordinator: SessionID, concerning child: SessionID? = nil)
+    async throws -> String
+  {
+    let obligations = try await coordination.obligations(for: coordinator)
+    let relevant = child.map { id in obligations.filter { $0.concerns(id) } } ?? obligations
+    guard !relevant.isEmpty else { return "" }
+    return String(decoding: try JSONEncoder().encode(relevant), as: UTF8.self)
+  }
+
+  /// What keeps a child from being stopped or moved to Done (#796): its open obligations, or a
+  /// register that cannot be read — which must not lock the coordinator out of its children.
+  private enum ObligationHold {
+    case none
+    case pending(String)
+    case unreadable(String)
+  }
+
+  private func obligationsHolding(_ child: SessionID, for coordinator: SessionID) async
+    -> ObligationHold
+  {
+    do {
+      let pending = try await obligationText(for: coordinator, concerning: child)
+      return pending.isEmpty ? .none : .pending(pending)
+    } catch {
+      return .unreadable(
+        "The coordination obligations cannot be read (\(error.localizedDescription)).")
+    }
+  }
+
+  private func recordObligation(for coordinator: WorkSession, _ arguments: JSONValue) async throws
+    -> String
+  {
+    let destination = try CoordinationPolicy.child(
+      arguments["destination"]?.stringValue, of: coordinator.id, among: sessions)
+    let source = try Self.optionalString("source", in: arguments).map {
+      try CoordinationPolicy.child($0, of: coordinator.id, among: sessions).id
+    }
+    let commit = Self.optionalString("commit", in: arguments)
+    guard (source == nil) == (commit == nil), source != destination.id else {
+      throw CoordinationRefusal.invalidArgument(
+        "A transfer needs a source child distinct from its destination and a commit SHA.")
+    }
+    let obligation = CoordinationObligation(
+      destination: destination.id, source: source, commit: commit,
+      action: try Self.string("action", in: arguments))
+    try await coordination.record(obligation, for: coordinator.id)
+    return "Recorded obligation \(obligation.id.uuidString)."
+  }
+
+  private func updateObligation(for coordinator: WorkSession, _ arguments: JSONValue) async throws
+    -> String
+  {
+    guard let id = UUID(uuidString: try Self.string("id", in: arguments)) else {
+      throw CoordinationRefusal.invalidArgument("Invalid obligation ID.")
+    }
+    let confirmation = Self.optionalString("validation", in: arguments)
+    let buildSHA = Self.optionalString("build_sha", in: arguments)
+    guard (confirmation == nil) == (buildSHA == nil) else {
+      throw CoordinationRefusal.invalidArgument(
+        "A validation requires both the installed build SHA and the user's confirmation.")
+    }
+    let validation = confirmation.flatMap { confirmation in
+      buildSHA.map { CoordinationBuildValidation(buildSHA: $0, confirmation: confirmation) }
+    }
+    let evidence = Self.optionalString("evidence", in: arguments)
+    guard validation != nil || evidence != nil else {
+      throw CoordinationRefusal.invalidArgument("Provide validation or completion evidence.")
+    }
+    try await coordination.updateObligation(
+      id, for: coordinator.id, validation: validation, evidence: evidence)
+    return "Updated obligation \(id.uuidString)."
   }
 
   private func listAgents(for coordinator: WorkSession) async -> String {
@@ -803,6 +917,10 @@ extension AppModel {
     let agent = Self.optionalString("agent", in: arguments) ?? coordinator.agent?.providerID
     let mission = try Self.string("mission", in: arguments)
     let start = arguments["start"]?.boolValue ?? true
+    // Refused rather than read as false: the child would fail a mission of publishing a page.
+    if let artifacts = arguments["artifacts"], artifacts.boolValue == nil {
+      throw CoordinationRefusal.invalidArgument("artifacts is true or false.")
+    }
     var isDirectory: ObjCBool = false
     guard LocalPath.isAbsolute(folder),
       FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
@@ -833,7 +951,9 @@ extension AppModel {
       workingDirectoryPath: folder,
       ticketText: arguments["ticket"]?.stringValue ?? "",
       palette: appearancePalette.offered,
-      coordination: .child(of: coordinator.id))
+      coordination: .child(of: coordinator.id),
+      // Unless asked for (#725). The user's setting is read at each launch, not kept here.
+      withoutArtifacts: !(arguments["artifacts"]?.boolValue ?? false))
     let create = CreateSession(
       repository: repository, agents: agents, ticketContext: readTicketContext,
       icons: iconStore, diagnostics: diagnostics)
@@ -854,7 +974,8 @@ extension AppModel {
       start
       ? (launcher?.isRunning(id) == true ? "Its agent is starting." : "Its agent could not start.")
       : "It waits in To Do."
-    return "Created “\(creation.session.name)”, id \(id.rawValue.uuidString). \(state)"
+    return "Created “\(creation.session.name)”, id \(id.rawValue.uuidString), "
+      + "link \(SessionLink.address(of: id)). \(state)"
   }
 
   private func listChildren(of coordinator: WorkSession) -> String {
@@ -864,9 +985,11 @@ extension AppModel {
       var item: [String: JSONValue] = [
         "id": .string(child.id.rawValue.uuidString),
         "name": .string(child.name),
+        "link": .string(SessionLink.address(of: child.id)),
         "status": .string(child.taskStatus.rawValue),
         "agent": .string(child.agent?.providerID ?? ""),
         "running": .bool(launcher?.isRunning(child.id) == true),
+        "artifacts": .bool(!child.withoutArtifacts || coordination.childrenPublishArtifacts),
       ]
       if let model = child.agent?.modelID { item["model"] = .string(model) }
       if let folder = child.repositories.first?.path { item["folder"] = .string(folder) }
@@ -974,6 +1097,20 @@ extension AppModel {
     else {
       throw CoordinationRefusal.invalidArgument("status is one of todo, doing, waiting, done.")
     }
+    if status == .done {
+      switch await obligationsHolding(child.id, for: coordinator.id) {
+      case .none: break
+      case .pending(let pending):
+        throw CoordinationRefusal.failed(
+          "Pending coordination obligations must be verified before Done: " + pending)
+      case .unreadable(let reason):
+        guard arguments["acknowledge_pending"]?.boolValue == true else {
+          throw CoordinationRefusal.failed(
+            reason + " Check the child's commitments yourself, then call again with "
+              + "acknowledge_pending true.")
+        }
+      }
+    }
     let starts = Self.restartsWhenMoved(child, to: status) && canRestart(child)
     if starts {
       try CoordinationPolicy.checkLimit(
@@ -1017,12 +1154,23 @@ extension AppModel {
   {
     let child = try CoordinationPolicy.child(
       arguments["id"]?.stringValue, of: coordinator.id, among: sessions)
+    let warning: String
+    switch await obligationsHolding(child.id, for: coordinator.id) {
+    case .none: warning = ""
+    case .pending(let pending): warning = " Pending obligations remain: " + pending
+    case .unreadable(let reason): warning = " " + reason
+    }
+    guard warning.isEmpty || arguments["acknowledge_pending"]?.boolValue == true else {
+      throw CoordinationRefusal.failed(
+        "Review pending obligations before stopping. To pause while retaining them, call again with acknowledge_pending true."
+          + warning)
+    }
     guard launcher?.isRunning(child.id) == true else {
-      return "The agent of “\(child.name)” is not running."
+      return "The agent of “\(child.name)” is not running." + warning
     }
     _ = await closeInBatch(child.id)
     await reload()
-    return "The agent of “\(child.name)” is stopped. The session stays in its column."
+    return "The agent of “\(child.name)” is stopped. The session stays in its column." + warning
   }
 
   private func wake(_ coordinator: WorkSession, _ arguments: JSONValue) throws -> String {
@@ -1315,6 +1463,82 @@ extension AppModel {
 }
 
 // MARK: - The runner
+
+// MARK: - The voice
+
+extension AppModel {
+  /// Runs the voice's tool (#777), for any session: it touches none.
+  func runVoiceTool(_ tool: String, arguments: JSONValue) async -> BrowserToolResult {
+    guard tool == "speak" else { return .error("Unknown tool: \(tool)") }
+    do {
+      return .text(try await speak(arguments))
+    } catch let refusal as CoordinationRefusal {
+      return .error(refusal.message)
+    } catch {
+      return .error(Self.message(for: error))
+    }
+  }
+
+  /// Says a short text with the user's voice (#771), and answers once it is heard to its end:
+  /// the agent is not told it was said before it is.
+  fileprivate func speak(_ arguments: JSONValue) async throws -> String {
+    let text = try Self.string("text", in: arguments)
+    let limit = VoiceToolCatalog.speakLimit
+    guard text.count <= limit else {
+      throw CoordinationRefusal.invalidArgument(
+        "text is \(text.count) characters long: \(limit) at most, one or two sentences.")
+    }
+    guard let readAloud else {
+      throw CoordinationRefusal.failed(
+        "Polyvibe reads nothing aloud on this Mac: its voice needs macOS 15. Tell the user in "
+          + "writing.")
+    }
+    let language = readAloud.settings.language.rawValue.capitalized
+    switch await readAloud.say(text) {
+    case .said:
+      return "Read aloud in \(language), to its end."
+    case .stopped:
+      throw CoordinationRefusal.failed(
+        "The voice was stopped before the end of the text: the user stopped it, or asked for "
+          + "something else to be read. Tell them in writing.")
+    case .failed:
+      throw CoordinationRefusal.failed(
+        "The voice could not say the text. Tell the user in writing.")
+    case .notInstalled:
+      throw CoordinationRefusal.failed(
+        "The voice model is not installed. The user installs it in Polyvibe's Settings; until "
+          + "then, tell them in writing.")
+    case .installing:
+      throw CoordinationRefusal.failed(
+        "The voice model is being installed. Try again later, or tell the user in writing.")
+    case .dictating:
+      throw CoordinationRefusal.failed(
+        "The user is dictating: the microphone would hear the voice. Try again in a moment, or "
+          + "tell them in writing.")
+    case .nothingToSay:
+      throw CoordinationRefusal.invalidArgument(
+        "There is nothing a voice can say in text: give plain sentences, without code or "
+          + "Markdown.")
+    }
+  }
+}
+
+/// Runs the voice's tool for the channel (#777), on the workspace it was given.
+@MainActor
+public final class VoiceToolRunner: BrowserToolRunning {
+  private weak var model: AppModel?
+
+  public init(model: AppModel) {
+    self.model = model
+  }
+
+  public func run(tool: String, arguments: JSONValue, session _: SessionID) async
+    -> BrowserToolResult
+  {
+    guard let model else { return .error(AgentToolServerDefinition.voice.closedMessage) }
+    return await model.runVoiceTool(tool, arguments: arguments)
+  }
+}
 
 /// Runs a coordinator's tools for the channel (#352), on the workspace it was given.
 @MainActor

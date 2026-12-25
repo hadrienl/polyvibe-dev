@@ -24,8 +24,10 @@ public enum CoordinationCompaction {
   }
 
   public struct Limits: Hashable, Sendable {
-    /// The context from which a coordinator at rest is compacted, in tokens.
-    public var idleThreshold = 60_000
+    /// The context from which a coordinator at rest is compacted, in tokens. Some 60 000 are left
+    /// after a compaction — the instructions, the tools, the summary —, and it costs what a
+    /// hundred thousand read tokens do: below this, it takes more than it spares.
+    public var idleThreshold = 120_000
     /// The context from which a coordinator is compacted before it is told anything.
     public var deliveryThreshold = 150_000
     /// How long after its last answer a coordinator at rest is compacted.
@@ -52,6 +54,14 @@ public enum CoordinationCompaction {
       self.trigger = trigger
       self.tokensBefore = tokensBefore
     }
+  }
+
+  /// The context a coordinator holds now, `nil` when nothing tells it: unread, or compacted since
+  /// its last answer — the figure is then the context before, until it answers again.
+  public static func knownTokens(of context: ContextWindowUsage?) -> Int? {
+    guard let context else { return nil }
+    if let compaction = context.lastCompaction?.date, compaction >= context.measuredAt { return nil }
+    return context.usedTokens
   }
 
   /// Whether to compact a coordinator now, and why. Never without its context — the tracking of

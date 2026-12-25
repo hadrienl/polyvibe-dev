@@ -283,6 +283,66 @@ struct TerminalPaneFeedTests {
     #expect(harness.feed.screen.terminal.cols == 97)
   }
 
+  @Test(
+    "Narrowed then widened while the window is busy, a shell keeps its last output (#879)",
+    arguments: [ShellResizeHistory.bash, .zsh])
+  func resizedWhileBusy(_ shell: ShellResizeHistory) async {
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(
+      pane: await Harness.pane(session), suspensionDelay: .seconds(60)
+    ) { main.run($0) }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    feed.resize(columns: 97, rows: 24)
+    await session.print(shell.atFirst)
+    await harness.waitUntil { harness.text.contains(ShellResizeHistory.output) }
+
+    // The shell answers the first size before the second, and the main loop takes neither answer
+    // until both sizes are the screen's.
+    main.hold()
+    feed.resize(columns: 70, rows: 24)
+    await session.print(shell.narrowed)
+    await harness.waitUntil { main.count == 1 }
+    feed.resize(columns: 97, rows: 24)
+    await session.print(shell.widened + "\r\nready")
+    main.release()
+    await harness.waitUntil { harness.text.contains("ready") }
+    #expect(harness.text.contains(ShellResizeHistory.output))
+    #expect(feed.screen.terminal.cols == 97)
+  }
+
+  @Test("Resized again and again under a flood, it feeds one turn at a time (#879)")
+  func resizedUnderFlood() async {
+    let flood = (0..<200_000).map { "line \($0)\r\n" }.joined()
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(
+      pane: await Harness.pane(session), suspensionDelay: .seconds(60)
+    ) { main.run($0) }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    feed.resize(columns: 97, rows: 24)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+
+    main.hold()
+    await session.print(flood)
+    await harness.waitUntil { main.count == 1 }
+    for columns in 80..<84 { feed.resize(columns: columns, rows: 24) }
+    #expect(feed.isBehind)
+    // The flood handed over, and one turn to feed it: not one more for each size.
+    #expect(main.count == 2)
+    main.runHeld()
+    #expect(main.count == 1)
+
+    main.release()
+    await harness.waitUntil { !feed.isBehind }
+    // Every byte once, in order.
+    #expect(feed.fedBytes == "first\r\n".utf8.count + flood.utf8.count)
+    #expect(harness.text.hasSuffix("line 199998\nline 199999"))
+  }
+
   @Test("Fed before a view measures it, a terminal keeps its last line whole (#853)")
   func fedBeforeItsView() async {
     // Longer than the default width, and the cursor on it.

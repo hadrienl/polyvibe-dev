@@ -4,7 +4,7 @@ import VibeDomain
 /// A session stopped at its account's limit, that goes on once the quota is back (#681).
 public struct QuotaWait: Hashable, Codable, Sendable {
   public let providerID: String
-  /// The windows waited for, by their identifiers.
+  /// The windows waited for, by their identifiers: none when the refusal alone said the reset.
   public let windowIDs: [String]
   /// When the windows waited for come back, by what the CLI said.
   public let resetsAt: Date
@@ -37,12 +37,19 @@ public enum QuotaResumeRules {
   public static let unknownResetDelay: TimeInterval = 30 * 60
   /// A session that could not be written to — a draft, a panel, a question — is tried again.
   public static let busyDelay: TimeInterval = 60
+  /// From the menu of the limit closed to the session told to go on: the CLI's own time to.
+  public static let menuDelay: TimeInterval = 30
   /// How long a session is tried, from the first try.
   public static let patience: TimeInterval = 24 * 60 * 60
   /// A session resumed this many times in a row, each refused again at once, is left as it is.
   public static let maximumAttempts = 3
+  /// The menu Claude Code leaves over its prompt at the limit is closed this many times for one
+  /// wait: one that Escape does not close is the user's to answer.
+  public static let maximumMenuDismissals = 3
   /// A turn refused later than this after a resume did work: the resume is no refused one.
   public static let refusalDelay: TimeInterval = 10 * 60
+  /// A refusal written longer than this before a turn ended is not what ended it.
+  public static let refusalAge: TimeInterval = 2 * 60
   /// A reading older than this says too little of an account now.
   public static let readingAge: TimeInterval = 2 * 60
 
@@ -70,6 +77,24 @@ public enum QuotaResumeRules {
     return QuotaWait(
       providerID: providerID, windowIDs: awaited.map(\.id), resetsAt: resetsAt,
       resumesAt: resetsAt.addingTimeInterval(margin))
+  }
+
+  /// What a session refused waits for, by the refusal's own words: said at once, when the
+  /// account's usage may not be — its CLI busy, or its provider asked too often by all the
+  /// sessions stopped together. `nil` when they say no reset, or were written well before the
+  /// turn that ended at `endedAt`: that one was not refused by them.
+  public static func wait(
+    saidBy refusal: ConversationEntry?, of providerID: String, at endedAt: Date
+  ) -> QuotaWait? {
+    guard let refusal, case .notice(.error(let text)) = refusal.content,
+      case let refusedAt = refusal.date ?? endedAt,
+      endedAt.timeIntervalSince(refusedAt) < refusalAge,
+      let resetsAt = QuotaResetText.reset(inRefusal: text, at: refusedAt)
+    else { return nil }
+    // Refused though the reset is past: the limit lifts later than said, and is left the time to.
+    return QuotaWait(
+      providerID: providerID, windowIDs: [], resetsAt: resetsAt,
+      resumesAt: max(resetsAt, refusedAt).addingTimeInterval(margin))
   }
 
   /// Whether what `wait` waits for is back: none of its windows is spent, nor any of the account's.

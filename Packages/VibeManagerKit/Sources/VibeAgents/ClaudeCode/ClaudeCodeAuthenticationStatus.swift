@@ -16,6 +16,13 @@ public enum ClaudeCodeAuthenticationStatus {
     decodeStatus(in: output)?.loggedIn == false
   }
 
+  /// Whether `auth status --json` answered that a Claude subscription is signed in: an account
+  /// that has a quota, whether or not `/usage` could tell it (#798). `nil` when it cannot be read.
+  public static func saysSubscription(in output: String) -> Bool? {
+    guard let status = decodeStatus(in: output) else { return nil }
+    return status.loggedIn && status.authMethod == "claude.ai" && status.subscriptionType != nil
+  }
+
   /// How the account `auth status --json` describes is signed in again (#419). `auth login`
   /// without an option signs a Claude subscription in; a Console account — a key the CLI's
   /// `/login` manages — is signed in from the terminal, where `/login` asks which. A key, a

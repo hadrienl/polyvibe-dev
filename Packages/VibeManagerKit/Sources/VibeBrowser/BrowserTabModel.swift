@@ -78,12 +78,21 @@ public final class BrowserTabModel: Identifiable {
   /// An agent is acting on this tab right now: the tab strip marks it.
   public internal(set) var isAgentActing = false
   public private(set) var console = BrowserConsole()
+  #if canImport(WebKit)
+    /// The search in the page (#806). It outlives the page: a reload keeps the bar and its text.
+    /// WebKit's own search: Windows and Linux have none yet.
+    @ObservationIgnored public private(set) lazy var find = BrowserPageFind { [weak self] in
+      self?.webView
+    }
+  #endif
 
   /// Set once the tab was shown or reached for: the engine's page.
   public private(set) var page: (any BrowserPage)?
 
   /// Told when the address or the title changed, so the session can be kept.
   @ObservationIgnored var didChange: (@MainActor () -> Void)?
+  /// Told when a page has loaded.
+  @ObservationIgnored var didFinishLoading: (@MainActor () -> Void)?
   /// Asked when a page wants a new window, or the user a new tab (#186): it becomes a tab of the
   /// same session, after this one, in front or behind.
   @ObservationIgnored var openInNewTab:
@@ -335,13 +344,38 @@ public final class BrowserTabModel: Identifiable {
   /// none. Given up on at `deadline`, for a page too busy to answer.
   private func readTitle(before deadline: ContinuousClock.Instant) async {
     guard let page, !isLoading, !page.isLoadingPage, failure == nil, !hasCrashed else { return }
-    let reading = TitleReading()
-    let title = await withCheckedContinuation { continuation in
+    let title = await Self.string("document.title", from: page, before: deadline)
+    guard let title, !title.isEmpty, title != self.title else { return }
+    self.title = title
+    didChange?()
+  }
+
+  /// What the page shows, as text (#811). `nil` when there is no page to read, or when it does not
+  /// answer within `timeout`.
+  func readText(limit: Int, timeout: Duration = .seconds(2)) async -> String? {
+    guard let page, deviceUDID == nil, !isBlank, !isLoading, failure == nil, !hasCrashed,
+      !isClosed
+    else { return nil }
+    let address = committedURL
+    let text = await Self.string(
+      "(document.body ? document.body.innerText : '').slice(0, \(limit))", from: page,
+      before: .now + timeout)
+    // The page closed, let go or left meanwhile has nothing to say any more.
+    guard !isClosed, self.page === page, committedURL == address else { return nil }
+    return text
+  }
+
+  /// A string a page is asked for, given up on at `deadline`: a busy page may never answer.
+  private static func string(
+    _ script: String, from page: any BrowserPage, before deadline: ContinuousClock.Instant
+  ) async -> String? {
+    let reading = PageReading()
+    return await withCheckedContinuation { continuation in
       reading.continuation = continuation
       reading.tasks = [
         Task {
-          let title = try? await page.evaluate("document.title", in: .application)
-          reading.finish(title as? String)
+          let value = try? await page.evaluate(script, in: .application)
+          reading.finish(value as? String)
         },
         Task {
           try? await Task.sleep(until: deadline)
@@ -349,9 +383,6 @@ public final class BrowserTabModel: Identifiable {
         },
       ]
     }
-    guard let title, !title.isEmpty, title != self.title else { return }
-    self.title = title
-    didChange?()
   }
 
   /// Where the document is now — which a single-page application changes without a navigation —
@@ -427,12 +458,12 @@ public final class BrowserTabModel: Identifiable {
 
 /// Whichever answers first of the page and the deadline.
 @MainActor
-private final class TitleReading {
+private final class PageReading {
   var continuation: CheckedContinuation<String?, Never>?
   var tasks: [Task<Void, Never>] = []
 
-  func finish(_ title: String?) {
-    continuation?.resume(returning: title)
+  func finish(_ answer: String?) {
+    continuation?.resume(returning: answer)
     continuation = nil
     for task in tasks { task.cancel() }
   }
@@ -511,12 +542,16 @@ extension BrowserTabModel: BrowserPageDelegate {
       willLeaveThisMac?(self)
     }
     console.reset()
+    #if canImport(WebKit)
+      find.pageDidChange()
+    #endif
     stopRetrying()
   }
 
   public func pageFinishedNavigation() {
     isLoading = false
     failure = nil
+    didFinishLoading?()
   }
 
   public func pageFailed(_ failure: BrowserPageFailure) {

@@ -136,6 +136,7 @@ public final class CompanionQuotaFeed {
     case .signedOut: .signedOut
     case .unrecognized: .unrecognized
     case .failed: .failed
+    case .temporarilyUnavailable: .temporarilyUnavailable
     case .trackingOff: .trackingOff
     }
   }

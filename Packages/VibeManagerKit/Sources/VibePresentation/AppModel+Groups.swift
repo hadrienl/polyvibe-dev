@@ -183,6 +183,11 @@ extension AppModel {
 
   // MARK: - Status
 
+  /// The number on a group's header, counted as its column's tab is.
+  public func count(of group: SessionGroup) -> Int {
+    count(group.sessions, in: filter.column)
+  }
+
   /// What a group's header folds together: its rows' states, a restoration included.
   public func summary(of group: SessionGroup) -> SessionGroupSummary {
     SessionGroupStatus.aggregate(

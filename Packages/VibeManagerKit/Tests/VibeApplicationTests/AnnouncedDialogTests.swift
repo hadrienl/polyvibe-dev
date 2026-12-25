@@ -461,6 +461,30 @@ struct SettledRequestsTests {
     #expect(reduce(.userInput([0x0D]), trust).requests.isEmpty)
     #expect(reduce(.userInput([0x1B, 0x5B, 0x42]), trust).requests.count == 1)
     #expect(feed(.channelConfirmed, to: trust).requests.isEmpty)
+    // External imports to allow: Return or Escape answers them, and the hooks' first word.
+    var imports = drawn
+    imports.requests[0].content = .inTerminal(AgentTerminalPrompt(kind: .imports, message: "/f"))
+    #expect(reduce(.userInput([0x0D]), imports).requests.isEmpty)
+    #expect(reduce(.userInput([0x1B]), imports).requests.isEmpty)
+    #expect(reduce(.userInput([0x1B, 0x5B, 0x42]), imports).requests.count == 1)
+    #expect(feed(.channelConfirmed, to: imports).requests.isEmpty)
+    // A dialog read off the screen, once answered, may be followed by another — the imports
+    // after the folder's trust: the hooks still silent, the guess is made again.
+    for answered in [
+      reduce(.userInput([0x0D]), trust), reduce(.answerSent(trust.requests[0].id), trust),
+    ] {
+      #expect(answered.requests.isEmpty)
+      #expect(answered.source == .unconfirmed(since: start.addingTimeInterval(20)))
+      let again = AgentActivityMachine.reduce(
+        answered, .tick,
+        context: AgentActivityContext(
+          now: start.addingTimeInterval(40), isVisible: false,
+          requestID: AgentRequestID(sessionID: session, key: "key")))
+      #expect(again.requests.first?.content == late.requests.first?.content)
+      #expect(feed(.channelConfirmed, to: answered).source == .structured)
+    }
+    // Not after a guess no screen confirmed: hooks that never speak are not guessed at for ever.
+    #expect(reduce(.userInput([0x0D]), drawn).source == .inferred)
     // Without hooks, nothing is waited for.
     let bare = AgentActivityMachine.reduce(
       AgentActivityState(activity: .idle, source: .inferred), .tick,
@@ -556,5 +580,25 @@ struct AsynchronousQuestionTests {
       AgentTerminalPrompt(kind: .form, message: "Approval requested by github"))
     #expect(play((0, asked), (60, question)).requests.count == 1)
     #expect(play((0, asked), (60, form)).requests.map(\.content.isAnnouncedOnly) == [true, false])
+  }
+
+  @Test("A call saved whole before #792 gives way to its questions, asked again one by one")
+  func savedWhole() {
+    let one = { (index: Int) in
+      AgentSignal.questionAsked(
+        .question, tool: "request_user_input_async",
+        notice: AgentRequestNotice(
+          content: .questions([AgentQuestion(header: nil, text: "Q\(index)", options: [])]),
+          reference: AgentToolReference(
+            tool: "request_user_input_async", subject: "call_a:\(index)"),
+          isShown: false, key: "codex:call_a:\(index)", isAsynchronous: true))
+    }
+    let state = play((0, asked), (60, one(0)), (60, one(1)))
+    #expect(state.requests.map(\.reference.subject) == ["call_a:0", "call_a:1"])
+  }
+
+  @Test("A hook's word of a question answered takes no asynchronous question away")
+  func resolvedLeavesThem() {
+    #expect(play((0, asked), (60, .questionResolved)).requests.count == 1)
   }
 }

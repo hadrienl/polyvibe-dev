@@ -77,6 +77,7 @@ public enum SessionGroupStatus {
   /// collapsed".
   public static func accessibilityLabel(
     for group: SessionGroup,
+    count: Int,
     summary: SessionGroupSummary,
     isExpanded: Bool,
     containsSelection: Bool
@@ -91,7 +92,7 @@ public enum SessionGroupStatus {
     if group.isRenamed { parts.append(group.folderName) }
     parts.append(
       String(
-        localized: "\(group.sessions.count) sessions", bundle: .module,
+        localized: "\(count) sessions", bundle: .module,
         comment: "How many sessions a group of the sidebar holds."))
     if summary.needsAttentionCount > 0 {
       parts.append(

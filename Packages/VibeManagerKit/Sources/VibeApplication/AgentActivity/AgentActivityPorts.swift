@@ -114,6 +114,8 @@ public struct PersistedAgentActivity: Hashable, Codable, Sendable {
   /// a relaunch would not say it again.
   public var requests: [AgentRequest]
   public var isFirstRequestUncertain: Bool
+  /// The turn under way was opened by a notice the CLI may never run (#779).
+  public var isTurnUnprompted: Bool
 
   public init(
     activity: AgentActivity = .idle,
@@ -122,7 +124,8 @@ public struct PersistedAgentActivity: Hashable, Codable, Sendable {
     isConfirmed: Bool = false,
     sourceEvent: PersistedAgentActivityEvent? = nil,
     requests: [AgentRequest] = [],
-    isFirstRequestUncertain: Bool = false
+    isFirstRequestUncertain: Bool = false,
+    isTurnUnprompted: Bool = false
   ) {
     self.activity = activity
     self.unreadSince = unreadSince
@@ -131,10 +134,12 @@ public struct PersistedAgentActivity: Hashable, Codable, Sendable {
     self.sourceEvent = sourceEvent
     self.requests = requests
     self.isFirstRequestUncertain = isFirstRequestUncertain
+    self.isTurnUnprompted = isTurnUnprompted
   }
 
   private enum CodingKeys: String, CodingKey {
     case activity, unreadSince, log, isConfirmed, sourceEvent, requests, isFirstRequestUncertain
+    case isTurnUnprompted
   }
 
   public init(from decoder: any Decoder) throws {
@@ -150,7 +155,9 @@ public struct PersistedAgentActivity: Hashable, Codable, Sendable {
       // are asked again in the terminal.
       requests: (try? container.decodeIfPresent([AgentRequest].self, forKey: .requests)) ?? [],
       isFirstRequestUncertain: try container.decodeIfPresent(
-        Bool.self, forKey: .isFirstRequestUncertain) ?? false)
+        Bool.self, forKey: .isFirstRequestUncertain) ?? false,
+      isTurnUnprompted: try container.decodeIfPresent(Bool.self, forKey: .isTurnUnprompted)
+        ?? false)
   }
 }
 

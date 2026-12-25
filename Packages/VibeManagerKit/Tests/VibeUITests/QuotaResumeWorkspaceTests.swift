@@ -130,6 +130,70 @@ struct QuotaResumeWorkspaceTests {
     #expect(await typed(in: workspace) == text)
   }
 
+  /// The menu Claude Code 2.1.340 leaves over its prompt on a turn refused at the limit.
+  private static let limitMenu =
+    "What do you want to do?\r\n\r\n❯ 1. Stop and wait for limit to reset\r\n"
+    + "  2. Wait here, then continue automatically shortly\r\n"
+    + "  3. Your organization is out of usage credits. Contact your admin to add more.\r\n\r\n"
+    + "Enter to confirm · Esc to cancel\r\n"
+
+  private func terminal(of workspace: Workspace) async throws -> WorkspaceTerminal {
+    try #require(
+      await workspace.supervisor.session(for: workspace.session.id.agentTerminal)
+        as? WorkspaceTerminal)
+  }
+
+  @Test("Claude Code's menu of the limit is closed once the quota is back, then the session told")
+  func limitMenu() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    await terminal.print(Self.limitMenu)
+    workspace.reporter.reading = quota(spent: false)
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await terminal.written == [TerminalKeys.escape])
+    #expect(model.quotaResume.waits[id] != nil)
+    // The menu closed, the prompt is back.
+    await terminal.print("\u{1B}[2J\u{1B}[H")
+    model.quotaResume.retries[id] = nil
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).contains("The account's usage limit has lifted."))
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
+  @Test("The menu of the limit is left as it is while the quota is spent")
+  func limitMenuWhileSpent() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    try await terminal(of: workspace).print(Self.limitMenu)
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(try #require(model.quotaResume.waits[id]).resumesAt > Date())
+  }
+
+  @Test("A menu Escape does not close is left to the user, as is any other panel")
+  func limitMenuLeft() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    workspace.reporter.reading = quota(spent: false)
+    await terminal.print("Manage MCP servers\r\n❯ figma\r\nEnter to confirm · Esc to cancel\r\n")
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    await terminal.print("\u{1B}[2J\u{1B}[H" + Self.limitMenu)
+    for _ in 0...QuotaResumeRules.maximumMenuDismissals {
+      model.quotaResume.retries[id] = nil
+      await model.resumeDueSessions()
+    }
+    #expect(
+      await terminal.written
+        == Array(repeating: TerminalKeys.escape, count: QuotaResumeRules.maximumMenuDismissals))
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
   @Test("A turn taken unseen — the application closed — leaves nothing to go on with")
   func goneOnUnseen() async throws {
     let workspace = try await makeWorkspace()
@@ -245,6 +309,65 @@ struct QuotaResumeWorkspaceTests {
     model.quotaResume.ticker?.cancel()
   }
 
+  @Test("A sub-agent's notice taken at the limit as a turn never run holds nothing back (#779)")
+  func noticeAfterRefusal() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    await terminal.print(Self.limitMenu)
+    // Claude Code's turn ends on the refusal at rest…
+    let working = AgentActivityMachine.reduce(
+      AgentActivityState(source: .structured), .signal(.promptSubmitted(byUser: true)),
+      context: AgentActivityContext(now: Date(), isVisible: false))
+    let idle = AgentActivityMachine.reduce(
+      working, .signal(.turnEnded), context: AgentActivityContext(now: Date(), isVisible: false))
+    model.activityCells.set(idle, for: id)
+    model.activityDidChange(id, from: working, to: idle)
+    // …then takes a sub-agent's notice as a turn it never runs: no request, no end.
+    let notice = AgentActivityMachine.reduce(
+      idle, .signal(.promptSubmitted(byUser: false)),
+      context: AgentActivityContext(now: Date(), isVisible: false))
+    #expect(notice.promptActivity == .working)
+    model.activityCells.set(notice, for: id)
+    model.activityDidChange(id, from: idle, to: notice)
+    let deadline = ContinuousClock.now + .seconds(30)
+    while model.quotaResume.waits[id] == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.quotaResume.waits[id]?.windowIDs == ["session"])
+    model.quotaResume.ticker?.cancel()
+
+    // The quota back: the menu is closed, then the session told to go on.
+    workspace.reporter.reading = quota(spent: false)
+    await model.usage?.quotas.signedIn("stub")
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await terminal.written == [TerminalKeys.escape])
+    await terminal.print("\u{1B}[2J\u{1B}[H")
+    model.quotaResume.retries[id] = nil
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).contains("The account's usage limit has lifted."))
+    #expect(model.quotaResume.waits.isEmpty)
+  }
+
+  @Test("A notice's turn the CLI runs after all is not typed over (#779)")
+  func noticeTurnRuns() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    await terminal.print("● Working…\r\n\r\n❯ \r\n  esc to interrupt\r\n")
+    let notice = AgentActivityMachine.reduce(
+      AgentActivityState(source: .structured), .signal(.promptSubmitted(byUser: false)),
+      context: AgentActivityContext(now: Date(), isVisible: false))
+    model.activityCells.set(notice, for: id)
+    workspace.reporter.reading = quota(spent: false)
+    await model.usage?.quotas.signedIn("stub")
+    model.setQuotaWait(dueWait(), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(try #require(model.quotaResume.dueDate(of: id)) > Date())
+  }
+
   @Test("Two turns refused in a row: the session waits, for the second")
   func refusedTwice() async throws {
     let workspace = try await makeWorkspace()
@@ -262,6 +385,69 @@ struct QuotaResumeWorkspaceTests {
     }
     #expect(model.quotaResume.waits[id] != nil)
     model.quotaResume.ticker?.cancel()
+  }
+
+  @Test(
+    "Its usage never read, a session refused waits for the reset the refusal says, then goes on",
+    arguments: [QuotaUnavailability.failed, .temporarilyUnavailable])
+  func saidByTheRefusal(_ reason: QuotaUnavailability) async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    let terminal = try await terminal(of: workspace)
+    workspace.reporter.reading = .unavailable(reason)
+    await terminal.print(Self.limitMenu)
+    converse(
+      in: workspace,
+      endingOn: .notice(.error("You've hit your 5-hour limit · resets 8:40pm (Europe/Paris)")))
+    var working = AgentActivityState(source: .structured)
+    working.activity = .working
+    let idle = AgentActivityState(source: .structured)
+    model.activityCells.set(idle, for: id)
+    model.activityDidChange(id, from: working, to: idle)
+    let deadline = ContinuousClock.now + .seconds(30)
+    while model.quotaResume.waits[id] == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let wait = try #require(model.quotaResume.waits[id])
+    #expect(wait.windowIDs.isEmpty)
+    model.quotaResume.ticker?.cancel()
+
+    // The reset past, the account still not answering: the menu is closed, the session told.
+    model.setQuotaWait(
+      QuotaWait(
+        providerID: "stub", windowIDs: [], resetsAt: Date().addingTimeInterval(-300),
+        resumesAt: Date().addingTimeInterval(-120)), for: id)
+    await model.resumeDueSessions()
+    #expect(await terminal.written == [TerminalKeys.escape])
+    await terminal.print("\u{1B}[2J\u{1B}[H")
+    model.quotaResume.retries[id] = nil
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).contains("The account's usage limit has lifted."))
+  }
+
+  @Test("Signed out at the reset the refusal said, the session is not typed into")
+  func signedOutAtTheReset() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    workspace.reporter.reading = .unavailable(.signedOut)
+    model.setQuotaWait(
+      QuotaWait(
+        providerID: "stub", windowIDs: [], resetsAt: Date().addingTimeInterval(-300),
+        resumesAt: Date().addingTimeInterval(-120)), for: id)
+    await model.resumeDueSessions()
+    #expect(await typed(in: workspace).isEmpty)
+    #expect(try #require(model.quotaResume.dueDate(of: id)) > Date())
+  }
+
+  @Test("Nothing is waited for while usage tracking is off")
+  func trackingOff() async throws {
+    let workspace = try await makeWorkspace()
+    let (model, id) = (workspace.model, workspace.session.id)
+    model.usage?.quotas.isTrackingEnabled = { false }
+    let refusal = ConversationEntry(
+      id: "e", content: .notice(.error("You've hit your limit · resets 8:40pm (Europe/Paris)")))
+    await model.waitForQuota(id, of: "stub", since: Date(), refusal: refusal)
+    #expect(model.quotaResume.waits.isEmpty)
   }
 
   @Test("The quota is asked again when it could not be read at the refusal")

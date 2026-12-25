@@ -53,7 +53,11 @@ never sent anywhere. Transcripts are never modified.
 It holds what a repository, a web page or an MCP server made the agent write. Only `http`,
 `https` and `mailto` links open their URL. Local Markdown links are clickable too, but only reveal
 the target in Finder, never launch it; relative paths use the session working directory and line
-references are removed before revealing the file. No remote image is loaded (an image is a link to itself); no
+references are removed before revealing the file. A path written as it is — in the text, in inline
+code, alone on a line of a code block — is such a link too (`WrittenPaths`), never a Run button. It
+is recognised by its form, without reading the disk: from a known root folder or `~/` anywhere, and
+relative only as a whole inline code with a folder and an extension. When the file is gone, its
+folder is shown instead; with no folder either, the click beeps. No remote image is loaded (an image is a link to itself); no
 HTML is interpreted. The file a diff names is shown in the Finder, never opened: opening an
 application or a `.command` an agent was made to write would run it. A command's output is kept to 32 KiB (its start and its end), a diff to 2,000
 lines per file and 500 drawn; `originalFile` and base64 images are never decoded into the model.

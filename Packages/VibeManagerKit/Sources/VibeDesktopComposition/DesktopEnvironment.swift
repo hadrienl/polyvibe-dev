@@ -225,6 +225,11 @@ public final class DesktopEnvironment {
       : toolBridge.flatMap { [diagnostics] in
         AgentCommands.install(at: hostLocation, executable: $0, diagnostics: diagnostics)
       }
+    let coordinationPreferences = UserDefaultsCoordinationPreferences(
+      suiteName: data.defaultsSuite)
+    // Coordinators' traces, wake-ups and commitments (#352, #796), beside the store.
+    let coordinationStore = FileCoordinationStore(
+      directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true))
     let provideTools = ProvideAgentTools(
       agents: registry,
       setup: {
@@ -241,7 +246,9 @@ public final class DesktopEnvironment {
           name: CoordinationToolCatalog.serverName, executablePath: toolBridge,
           arguments: BrowserBridge.arguments(socketPath: toolAddress, server: .coordination))
       },
-      worktrees: { worktreeLocations.worktreeLocations })
+      worktrees: { worktreeLocations.worktreeLocations },
+      everyChildPublishesArtifacts: { coordinationPreferences.childrenPublishArtifacts },
+      obligations: { try await coordinationStore.obligations(for: $0) })
     let launchFiles = dataFolder.appendingPathComponent("AgentLaunches", isDirectory: true)
     let launcher = SessionLauncher(
       supervisor: supervisor,
@@ -416,9 +423,7 @@ public final class DesktopEnvironment {
       dropStore: FileSessionDropStore(directory: data.drops),
       appearancePalette: UserDefaultsSessionAppearancePaletteStore(suiteName: data.defaultsSuite),
       coordination: CoordinationModel(
-        store: FileCoordinationStore(
-          directory: dataFolder.appendingPathComponent("Coordination", isDirectory: true)),
-        preferences: UserDefaultsCoordinationPreferences(suiteName: data.defaultsSuite)),
+        store: coordinationStore, preferences: coordinationPreferences),
       worktrees: WorktreesModel(preferences: worktreeLocations),
       conversationHandover: ConversationHandoverExporter(
         directory: dataFolder.appendingPathComponent("Handovers"),

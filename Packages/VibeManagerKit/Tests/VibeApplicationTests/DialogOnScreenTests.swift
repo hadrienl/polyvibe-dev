@@ -305,6 +305,29 @@ struct DialogOnScreenTests {
     #expect(await fixture.tracker.state(for: fixture.id)?.requests.isEmpty == true)
   }
 
+  @Test("A dialog of a start worded as no version known waits on the user all the same")
+  func unknownStartupDialog() async throws {
+    let clock = TestClock(t1)
+    let fixture = Fixture(clock: clock)
+    await fixture.tracker.processStarted(fixture.id, decoder: CodexLikeDecoder())
+    clock.advance(11)
+    await fixture.tracker.tick()
+    let guessed = try #require(await fixture.tracker.state(for: fixture.id)?.requests.first)
+    for hint in [
+      "enter to confirm · esc to cancel", "Enter to confirm · Esc to go back",
+      "↑/↓ to navigate · Enter to confirm · Esc to cancel", "enter to confirm ·\n esc to cancel",
+    ] {
+      await fixture.screen.show(" Some new question?\n\n ❯ No\n   Yes\n\n \(hint)\n\n")
+      #expect(await fixture.answer.readStartupDialog(guessed.id), "\(hint)")
+    }
+    #expect(await fixture.tracker.waitsOnStartupDialog(guessed.id))
+    // The words of a conversation being restored, no prompt under them yet.
+    await fixture.screen.show("⏺ Press enter to confirm · esc to cancel, then go on.")
+    #expect(await !fixture.answer.readStartupDialog(guessed.id))
+    await fixture.screen.show("⏺ The hint reads:\n  enter to confirm · esc to cancel")
+    #expect(await !fixture.answer.readStartupDialog(guessed.id))
+  }
+
   @Test("A wrapped command is the command, however the terminal broke its lines")
   func wrappedCommand() {
     let dialog = AgentDrawnDialog(.shownCommand("printf a-b-c-\nd > /dev/null"))

@@ -89,6 +89,12 @@ enum QuotaWords {
       String(
         localized: "Its command-line tool did not answer",
         comment: "An account's quota cannot be read: its CLI failed or took too long.")
+    case .temporarilyUnavailable:
+      String(
+        localized: "Its usage cannot be read for now",
+        comment:
+          "An account's quota cannot be read: its provider refuses for now, as when asked too often."
+      )
     case .trackingOff:
       trackingOff
     }
