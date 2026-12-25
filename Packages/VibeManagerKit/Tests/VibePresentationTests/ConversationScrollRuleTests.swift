@@ -13,8 +13,10 @@ struct ConversationScrollRuleTests {
     var state = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] }).scroll
     #expect(state.isFollowing)
     #expect(state.jumpToBottom == .hidden)
-    #expect(state.blocksAppended(2))
-    #expect(!state.blocksAppended(0))
+    let followsNewBlocks = state.blocksAppended(2)
+    #expect(followsNewBlocks)
+    let followsNothing = state.blocksAppended(0)
+    #expect(!followsNothing)
 
     // Content growing below does not stop it; the reader scrolling up does.
     state.scrolled(distanceToBottom: 300, contentMovedDown: 0)
@@ -22,7 +24,8 @@ struct ConversationScrollRuleTests {
     state.scrolled(distanceToBottom: 300, contentMovedDown: 40)
     #expect(!state.isFollowing)
     #expect(state.jumpToBottom == .arrow)
-    #expect(!state.blocksAppended(3))
+    let followsWhileReading = state.blocksAppended(3)
+    #expect(!followsWhileReading)
     #expect(state.jumpToBottom == .newMessages(3))
 
     // Near the end is the end.
