@@ -258,9 +258,10 @@
         @convention(c) (
           UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?
         ) -> Void = { window, _, paned in
-          guard let window, let paned,
-            let focused = gtk_window_get_focus(window.assumingMemoryBound(to: GtkWindow.self))
-          else { return }
+          guard let window, let paned else { return }
+          // None while Tab goes around the window: the split view can only forget then, since it
+          // refuses when the keyboard is out of it (`gtk_paned_set_focus_child`).
+          let focused = gtk_window_get_focus(window.assumingMemoryBound(to: GtkWindow.self))
           let split = paned.assumingMemoryBound(to: GtkWidget.self)
           // The window's content first, then each side of the split.
           var outermost = split
@@ -272,8 +273,10 @@
             outermost, gtk_paned_get_start_child(OpaquePointer(paned)),
             gtk_paned_get_end_child(OpaquePointer(paned)),
           ]
-          for case let side? in sides
-          where focused != side && gtk_widget_is_ancestor(focused, side) == 0 {
+          for case let side? in sides {
+            if let focused, focused == side || gtk_widget_is_ancestor(focused, side) != 0 {
+              continue
+            }
             var held: UnsafeMutablePointer<GtkWidget>? = side
             while let current = held {
               held = gtk_widget_get_focus_child(current)

@@ -175,7 +175,14 @@
     }
 
     private var button: some View {
-      let (title, symbol, look, showsTitle) = (title, symbol, look, showsTitle)
+      let (title, symbol, showsTitle) = (title, symbol, showsTitle)
+      #if os(Windows)
+        // A contrast theme has its own colours for each button: the accent is left to it.
+        let isPlain = self.look == .accent && DesktopDisplay.shared.increasedContrast
+        let look: ButtonLook = isPlain ? .standard : self.look
+      #else
+        let look = self.look
+      #endif
       let (name, native) = (spoken ?? title, native)
       let isAccent = look == .accent && isEnabled
       return SwiftCrossUI.Button(action: action) {

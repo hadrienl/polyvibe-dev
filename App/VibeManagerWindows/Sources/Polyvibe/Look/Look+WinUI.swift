@@ -92,10 +92,10 @@
       let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
       for state in ["", "PointerOver", "Focused", "Disabled"] {
         _ = box.resources.insert("TextControlBackground" + state, clear)
-        if state != "Focused" {
-          _ = box.resources.insert("TextControlBorderBrush" + state, clear)
-        }
+        _ = box.resources.insert("TextControlBorderBrush" + state, clear)
       }
+      // SwiftCrossUI clears it too: WinUI's own comes back.
+      box.resources.remove("TextControlBorderBrushFocused")
       box.background = clear
       box.borderBrush = clear
       box.padding = WinUI.Thickness(left: 10, top: 8, right: 10, bottom: 4)

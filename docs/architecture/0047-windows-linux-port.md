@@ -2005,6 +2005,8 @@ the type and the buttons that come with it.
   dependency, and the theme GTK falls back to without it is not GNOME's.
 - **The settings' navigation** is a native list: `ListView`, `GtkListBox`. GTK selects the row the
   keyboard comes to: only an activation, or a selection by an arrow key, changes the page.
+- **A long free name** — a theme's, a model's — has its menu under the title of its setting: beside
+  it, a narrow window left the title a letter a line.
 - **Around the sessions.** New session, search and settings are in GNOME's header bar, and beside
   the menu bar on Windows. The composer's text and its buttons share one card, as on the Mac.
 - **Tab after a view goes away.** GTK moves the keyboard after the next drawing, and keeps the way

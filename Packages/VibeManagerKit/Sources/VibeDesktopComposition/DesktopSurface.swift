@@ -78,6 +78,7 @@ enum GnomeStyle {
       textview.polyvibe-composer {
         border: 1px solid \(stroke); border-radius: 9px; padding: 2px;
       }
+      textview.polyvibe-composer:focus-within { border-color: alpha(currentColor, 0.7); }
       textview.polyvibe-composer.polyvibe-closed { border-style: solid; }
       textview.polyvibe-frameless { border-color: transparent; background: none; }
       textview.polyvibe-frameless > text { background: none; }
@@ -95,7 +96,12 @@ enum GnomeStyle {
 
       """
     guard !increasedContrast else {
-      return surfaces
+      // The accent alone is not left to the theme: its words and its icon are white.
+      return surfaces + """
+        button.customButton.polyvibe-accent { background: \(accentFill); color: white; }
+        button.customButton.polyvibe-accent:disabled { background: none; }
+
+        """
     }
     let accent = "#3584E4"
     func ink(_ percent: Int) -> String {
@@ -144,6 +150,9 @@ enum GnomeStyle {
       button.flat:active, button.flat:checked, button.polyvibe-subtle:active { background: \(ink(16)); }
       button.customButton.polyvibe-subtle:hover { background: \(ink(7)); }
       button.customButton.polyvibe-subtle:active { background: \(ink(16)); }
+      button.suggested-action { background: \(accentFill); color: white; }
+      button.suggested-action:hover { background: #2569BD; }
+      button.suggested-action:active { background: #1B5FB4; }
       button.customButton.polyvibe-accent { background: \(accentFill); color: white; }
       button.customButton.polyvibe-accent:hover { background: #2569BD; }
       button.customButton.polyvibe-accent:active { background: #1B5FB4; }

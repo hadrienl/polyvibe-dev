@@ -232,8 +232,10 @@
       gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE)
       GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-pressed") {
         [coordinator] key, _, _ in
-        // Home, the arrows, the pages, End: 0xFF50 to 0xFF57.
-        if (0xFF50...0xFF57).contains(key) { coordinator.lastArrow = g_get_monotonic_time() }
+        // Home, the arrows, the pages, End: 0xFF50 to 0xFF57, and the keypad's, 0xFF95 to 0xFF9C.
+        if (0xFF50...0xFF57).contains(key) || (0xFF95...0xFF9C).contains(key) {
+          coordinator.lastArrow = g_get_monotonic_time()
+        }
         return false
       }
       gtk_widget_add_controller(list, keys)

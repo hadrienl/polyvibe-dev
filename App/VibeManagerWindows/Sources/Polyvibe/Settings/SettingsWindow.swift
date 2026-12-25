@@ -227,6 +227,16 @@
     let row: SettingsRow
     @State private var entered = ""
 
+    /// A free name, a theme's or a model's, can be longer than the page is wide: its menu is under
+    /// the title then, which would be left a letter a line beside it.
+    private var isWideChoice: Bool {
+      guard case .choice(_, let options, _) = row.control else { return false }
+      return options.contains {
+        guard case .verbatim = $0.title else { return false }
+        return $0.menuTitle.count > 32
+      }
+    }
+
     var body: some View {
       VStack(alignment: .leading, spacing: Look.small) {
         HStack(spacing: Look.medium) {
@@ -243,11 +253,12 @@
           Spacer(minLength: 0)
           // At its own size first: the words take what is left, on as many lines as they need.
           HStack(spacing: Look.small) {
-            trailingControl
+            if !isWideChoice { trailingControl }
             if let button = trailingButton { view(of: button) }
           }
           .layoutPriority(1)
         }
+        if isWideChoice { trailingControl }
         wideControl
         if trailingButton == nil {
           ForEach(row.buttonLines) { line in
