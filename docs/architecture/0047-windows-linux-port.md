@@ -2933,6 +2933,11 @@ GitHub Releases, published by hand (ADR 0021).
 - **Dry run:** a pull request that touches the packaging runs the same Windows and Linux jobs, without
   the environment, then every check of the draft, on the real files and on wrong ones
   (`Scripts/ci/release-dry-run.sh`).
+- **A beta's packages:** the same run, by hand, on a branch and under a version given
+  (`gh workflow run release.yml --ref <branch> -f version=2.0.0-beta.1`): unsigned, without an update
+  key, and nothing drafted. A version without a suffix is refused. The build number is the branch's
+  number of commits: the final version, on `main` once the branch is merged there with all its
+  commits, has a higher one.
 - **Local builds:** `Scripts/windows/local-build.ps1` and `Scripts/linux/local-build.sh`, named after
   the branch's ticket in the window's title (`CFBundleDisplayName` in `Info.plist`).
 - **WinGet:** `Scripts/windows/winget-manifest.py` writes the manifest of each version, an artifact of

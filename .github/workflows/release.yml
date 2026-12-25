@@ -11,9 +11,19 @@ name: Release
 # A pull request that touches the packaging runs the same Windows and Linux jobs dry: without the
 # `release` environment, whose secrets only a `v*` tag reaches, without a key nor a signature, and
 # without the Mac's jobs. Its last job makes every check of the draft and creates nothing.
+#
+# Run by hand on a branch, it does the same under the version given: the packages of a beta, unsigned,
+# which look for no update. They are the artifacts `release-windows` and `release-linux` of the run.
+#   gh workflow run release.yml --ref <branch> -f version=2.0.0-beta.1
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version of the packages, with a suffix: 2.0.0-beta.1. Nothing is released."
+        required: true
+        type: string
   pull_request:
     paths:
       - ".github/workflows/release.yml"
@@ -126,7 +136,7 @@ jobs:
         run: Scripts/testflight.sh "${GITHUB_REF_NAME#v}"
 
   # The version and the build number, the Mac's (Scripts/release.sh). Dry, a candidate no one will ever
-  # release. SignPath wants every job before a signature on GitHub's own runners (docs/code-signing.md):
+  # release, or the version given by hand. SignPath wants every job before a signature on GitHub's own runners (docs/code-signing.md):
   # the Windows jobs come after this one alone, never after a Mac's.
   plan:
     name: Version
@@ -143,9 +153,15 @@ jobs:
           fetch-depth: 0
       - id: plan
         shell: bash
+        env:
+          ASKED: ${{ inputs.version }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             Scripts/release-plan.sh "${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # A final version comes from its tag alone.
+            [[ "$ASKED" == *-* ]] || { echo "::error::No suffix, as in 2.0.0-beta.1: $ASKED"; exit 1; }
+            Scripts/release-plan.sh "$ASKED" --dry-run | tee -a "$GITHUB_OUTPUT"
           else
             Scripts/release-plan.sh "99.0.0-rc.$GITHUB_RUN_NUMBER" --dry-run | tee -a "$GITHUB_OUTPUT"
           fi
@@ -356,7 +372,7 @@ jobs:
   # update key as built, then with a pair made here and thrown away; then on files that are wrong.
   dry-run:
     name: Dry run of the draft
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     needs: [plan, desktop-tests, windows, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
