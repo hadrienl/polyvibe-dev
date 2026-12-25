@@ -27,9 +27,6 @@ struct ProcessLaunchInventoryTests {
     // The same binary, started by `PseudoTerminal` for a side terminal (#43): it takes the terminal
     // as its controlling one and `exec`s the shell, in the process the launcher already made.
     "Packages/VibeManagerKit/Sources/VibeTerminal/ControllingTerminal.swift",
-    // The Windows interface proof (#491): the Windows App Runtime's installer, shipped beside the
-    // executable, run once and waited for when the runtime is missing. Not the application's.
-    "App/VibeManagerWindows/Sources/Polyvibe/NativeHooks+WinUI.swift",
   ]
 
   /// Each a whole identifier followed by its call: `reapProcess()` is not `Process()`.

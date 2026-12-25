@@ -90,7 +90,7 @@ final class ProofRun {
   private var writeScheduled = false
   private var driverReport: [String: Any]?
 
-  /// What was done about the Windows App Runtime at the launch.
+  /// What was found of the Windows App Runtime at the launch.
   var runtime: [String: Any]?
 
   /// Set by the window: chooses a session as a click in the sidebar does, for the automatic run.

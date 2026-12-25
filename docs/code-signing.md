@@ -58,8 +58,7 @@ these steps, with the token once there is one.
 
 ## What the Windows files carry
 
-Read from the package of 23 December 2026 (28 components, 37 programs and libraries), the packaging
-scripts, and each licence at its source. `THIRD-PARTY-NOTICES.txt`, written while packaging, is the
+Read from the package of 24 December 2026, the packaging scripts, and each licence at its source. `THIRD-PARTY-NOTICES.txt`, written while packaging, is the
 complete list. SignPath's rule: an OSI-approved licence "for all components", no "proprietary, non
 open-source component", but "you may include System Libraries", as section 1 of the GPLv3 defines them.
 
@@ -71,24 +70,36 @@ open-source component", but "you may include System Libraries", as section 1 of 
 | Swift runtime, Foundation, with ICU, curl, libxml2, zlib, Brotli | Apache 2.0, Unicode, curl, MIT, zlib; from swift.org | Yes | No: "unsigned binaries of upstream OSS projects" are allowed |
 | WinSparkle (#515), with wxWidgets, Expat, OpenSSL, ed25519 | MIT, and theirs; the project's own build | Yes | No, as above |
 | Inno Setup's code, in the installer | Inno Setup's licence, public sources | Yes, but the licence is not on OSI's list as far as we know | Little; to be declared |
-| `WindowsAppRuntimeInstaller.exe` (64 MB) | Microsoft Windows App SDK terms | **No** | **Likely.** Neither part of Windows nor of the compiler: not a System Library by the text |
-| `MicrosoftEdgeWebview2Setup.exe`, in the installer | Microsoft's terms | **No** | **Likely**, for the same reason |
-| `Microsoft.WindowsAppRuntime.Bootstrap.dll` (0.4 MB), in `swift-winui_CWinAppSDK.resources` | Binary under the same terms; its source is public, in microsoft/WindowsAppSDK (MIT) | The binary, no | Uncertain |
+| `Microsoft.WindowsAppRuntime.Bootstrap.dll` (0.4 MB), in `swift-winui_CWinAppSDK.resources` | Binary under Microsoft's Windows App SDK terms; its source is public, in microsoft/WindowsAppSDK (MIT) | The binary, no | Uncertain |
 | Visual C++ runtime (`msvcp140*`, `vcruntime140*`, `concrt140`, `vccorlib140`) | Visual Studio's redistributable files | **No** | Uncertain: it comes with "a compiler used to produce the work", but the FSF's [FAQ](https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL) says that a DLL distributed with the program is no longer a System Library |
 
 Downloaded on demand, in no package: Whisper's models. Piper (GPL-3.0) and its voices are for Linux
 alone.
 
-Nothing has been taken out. What could be done:
+**Microsoft's two installers are no longer carried**, by decision of the maintainer on 2026-12-24:
+that of the Windows App Runtime 1.5 (64 MB) and WebView2's bootstrapper, neither of them open source
+nor a System Library. `installer.iss` downloads each from Microsoft, over HTTPS, only when the
+component is missing, and before any file of Polyvibe is written:
 
-1. **Have the installer download Microsoft's two installers**, from Microsoft and pinned, when they
-   are missing. WebView2's loses nothing: it needs the network already. Without a network, a machine
-   lacking the Windows App Runtime could no longer be installed; the portable archive would have to
-   send its user to Microsoft's page.
-2. **Declare the Visual C++ runtime and the bootstrap DLL**, and ask. Microsoft's redistributable
-   installer needs administrator rights, which ours does not ask for; the bootstrap DLL could be
-   built from its source.
-3. **Keep everything and declare it all:** the simplest, with more risk of a refusal.
+- **The Windows App Runtime**, one version (1.5.9) at one address: its SHA-256 is checked.
+- **WebView2's bootstrapper**, at Microsoft's permanent address, where the file changes with its
+  versions: a hash would one day refuse the right file. Its Authenticode signature is checked instead:
+  valid for Windows, and Microsoft Corporation's.
+- **A file that is not verified is deleted, never run.** A download, a check or an installation that
+  fails stops ours: a message gives Microsoft's address, no file of Polyvibe is written, and a silent
+  installation (WinGet, an update) ends with the code 7. Polyvibe says at its next launch that an
+  update stopped.
+- **An update goes on without WebView2** when it cannot be had: the web view then says what is missing,
+  with Microsoft's address. The file that is not verified is not run then either.
+- **The portable archive** has neither. Without the Windows App Runtime, Polyvibe says so when it
+  opens and offers Microsoft's page; without WebView2, its web view does.
+- **What it costs:** a computer that lacks one of them needs the Internet to install Polyvibe, or its
+  user to bring Microsoft's installer first.
+
+Microsoft's files that remain are the last two lines of the table. Nothing has been decided on them.
+They can be declared to SignPath as they are; Microsoft's redistributable installer of the Visual C++
+runtime needs administrator rights, which ours does not ask for; the bootstrap DLL could be built from
+its source.
 
 ## The other conditions
 

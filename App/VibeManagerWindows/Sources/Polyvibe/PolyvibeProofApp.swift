@@ -16,7 +16,7 @@ struct PolyvibeProofApp: App {
   init() {
     ProofRun.shared.recordEntry()
     // Before WinUI starts, which needs it.
-    ProofRun.shared.runtime = NativeHooks.ensureWindowsAppRuntime()
+    ProofRun.shared.runtime = NativeHooks.requireWindowsAppRuntime()
   }
 
   static let minimal = ProcessInfo.processInfo.environment["POLYVIBE_PROOF_MINIMAL"] == "1"

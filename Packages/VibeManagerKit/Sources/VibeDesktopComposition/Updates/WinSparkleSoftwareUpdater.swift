@@ -102,6 +102,9 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
 
   /// The version whose installer Windows did not start, to be said at the next launch.
   private static let notStarted = "updates.installerNotStarted"
+  /// The version whose installer was started: another one running at the next launch, it is said that
+  /// it stopped. It is silent then, and may lack a component of Microsoft's (#514).
+  private static let started = "updates.installerStarted"
   /// Whether the installer had changed when its turn came, to be said at the next launch.
   private static let changed = "updates.installerChanged"
 
@@ -151,6 +154,12 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
     if let version = defaults.string(forKey: Self.notStarted) {
       defaults.removeObject(forKey: Self.notStarted)
       Task { _ = await ask(UpdateWording.installerNotStarted(version)) }
+    }
+    if let version = defaults.string(forKey: Self.started) {
+      defaults.removeObject(forKey: Self.started)
+      if version != package.version, engine.isInstalled {
+        Task { _ = await ask(UpdateWording.installerStopped(version)) }
+      }
     }
     if defaults.bool(forKey: Self.changed) {
       defaults.removeObject(forKey: Self.changed)
@@ -268,14 +277,14 @@ public final class WinSparkleSoftwareUpdater: RelaunchingUpdater {
     // Silent: the user has answered already. The installer waits for this process to end, and opens
     // Polyvibe again if asked, this program when it fails (installer.iss).
     let arguments = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG", "/UPDATE"]
-    if !engine.run(
+    let isStarted = engine.run(
       installer: ready.path,
       arguments: arguments + (relaunching ? ["/RELAUNCH=\(engine.program)"] : []))
-    {
-      failed("install")
-      defaults.set(ready.candidate.version, forKey: Self.notStarted)
-      // The process ends at once: nothing else would write it.
-      defaults.synchronize()
-    }
+    if !isStarted { failed("install") }
+    // One or the other, never what an earlier try left.
+    defaults.set(isStarted ? ready.candidate.version : nil, forKey: Self.started)
+    defaults.set(isStarted ? nil : ready.candidate.version, forKey: Self.notStarted)
+    // The process ends at once: nothing else would write it.
+    defaults.synchronize()
   }
 }

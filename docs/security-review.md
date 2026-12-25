@@ -354,3 +354,16 @@ the Mac's: it may ask for a signature, never approve one, which a person does on
 key is on a runner: SignPath signs what it takes from GitHub's artifacts. Only the `sign-windows`
 action and SignPath's own, pinned to a commit, receive the token; pull requests run the same steps
 without it. [Code signing](code-signing.md) has the order of the steps.
+
+## What the Windows installer downloads and runs (#514)
+
+`installer.iss` starts three programs that are not Polyvibe's, as the user and never elevated:
+Microsoft's installers of the Windows App Runtime and of WebView2, only when the component is missing,
+and Windows' own PowerShell, which reads a signature.
+
+| # | Point | Decision |
+|---|---|---|
+| I1 | A file replaced on its way or at its source | HTTPS, then the runtime's SHA-256, written in the installer, or for WebView2 a signature Windows finds valid whose subject is Microsoft Corporation. A file that fails, or cannot be read, is deleted and never run. |
+| I2 | WebView2's check accepts any program Microsoft signed, not this one alone | **Accepted**: the address is Microsoft's, over HTTPS, and its file changes with its versions, so no hash can name it. |
+| I3 | The file could be changed between its check and its run | **Accepted**: it is in a folder of the user's own, made for this installation; what could write there already runs as the user. |
+| I4 | A Microsoft installer that never ends holds ours: Inno Setup's `Exec` has no time limit | **Accepted**, as before #514. No file of Polyvibe has been touched by then. |

@@ -1,13 +1,15 @@
 # Makes what a person downloads from the folder package.ps1 gathered (#513): the installer
 # (installer.iss, Inno Setup) and the portable archive.
 #
-# Usage: installer.ps1 -Package <folder> -Output <folder> [-Compression <lzma2/max>] [-InstallerOnly]
+# Usage: installer.ps1 -Package <folder> -Output <folder> [-Compression <lzma2/max>] [-InstallerOnly] [-Define <name=value>…]
 param(
   [Parameter(Mandatory)] [string] $Package,
   [Parameter(Mandatory)] [string] $Output,
   # `none`, for a test that only needs an installer.
   [string] $Compression = 'lzma2/max',
-  [switch] $InstallerOnly
+  [switch] $InstallerOnly,
+  # Other values for installer.iss, for a test of what it refuses (components-windows.ps1).
+  [string[]] $Define = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,14 +31,6 @@ if (-not (Test-Path $compiler)) {
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/NOICONS', "/DIR=`"$(Split-Path $compiler)`""
   if ($installed.ExitCode -ne 0 -or -not (Test-Path $compiler)) { throw "Inno Setup did not install: $($installed.ExitCode)" }
 }
-# WebView2's bootstrapper, which Microsoft lets applications carry: the one its permanent address
-# (https://go.microsoft.com/fwlink/p/?LinkId=2124703) led to on 2026-12-23, at its own address.
-$webView2 = Join-Path $tools 'MicrosoftEdgeWebview2Setup.exe'
-if (-not (Test-Path $webView2)) {
-  Get-PinnedFile -Path $webView2 `
-    -Uri 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/63f5c9e2-3ccf-47c3-88cc-36a62477a1c5/MicrosoftEdgeWebview2Setup.exe' `
-    -Hash '63E5BF691A7EF836950A28AB98DCA63A0572BDADABE15A69588E61CF7F1812A1'
-}
 
 # The version is the package's: one place says it.
 $information = (Get-Item (Join-Path $Package 'Polyvibe.exe')).VersionInfo
@@ -49,9 +43,9 @@ $build = $Matches[1]
 $wire = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Sources\VibeTerminal\TerminalHostWire.swift'
 if ((Get-Content -Raw $wire) -notmatch '(?m)^ *static let protocolVersion = (\d+)\r?$') { throw "The terminal host's protocol version was not found" }
 $hostProtocol = $Matches[1]
-& $compiler /Qp "/DSource=$Package" "/DWebView2Setup=$webView2" "/DVersion=$($information.ProductVersion)" `
+& $compiler /Qp "/DSource=$Package" "/DVersion=$($information.ProductVersion)" `
   "/DFileVersion=$($information.FileVersion)" "/DBuild=$build" "/DHostProtocol=$hostProtocol" `
-  "/DCompression=$Compression" "/O$Output" `
+  "/DCompression=$Compression" "/O$Output" @($Define | ForEach-Object { "/D$_" }) `
   (Join-Path $PSScriptRoot 'installer.iss')
 if ($LASTEXITCODE -ne 0) { throw 'The installer did not compile.' }
 

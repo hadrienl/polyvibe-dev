@@ -3,7 +3,8 @@
   import Foundation
   import SwiftCrossUI
   import UWP
-  import VibeProcess
+  import VibeApplication
+  import VibeDesktopComposition
   import WinAppSDK
   import WinSDK
   import WinUI
@@ -232,77 +233,57 @@
       )
     }
 
-    /// The Windows App Runtime 1.5, which WinUI 3 needs: when its package is missing, the
-    /// installer packaged next to the executable is run, silently (`--quiet`, no window), before
-    /// WinUI starts. swift-winui would otherwise run it itself, but in a console window of its
-    /// own. Returns what happened, for the measures.
-    nonisolated static func ensureWindowsAppRuntime() -> [String: Any]? {
-      let family = "Microsoft.WindowsAppRuntime.1.5_8wekyb3d8bbwe"
-      var count: UINT32 = 0
-      var length: UINT32 = 0
-      let status = family.withCString(encodedAs: UTF16.self) { family in
-        GetPackagesByPackageFamily(family, &count, nil, &length, nil)
+    /// The Windows App Runtime 1.5, which WinUI 3 needs. The installer puts it on the computer; when
+    /// it is missing, as it may be for the portable archive, Polyvibe says so, offers Microsoft's page
+    /// and leaves: it carries no program of Microsoft's to install it with (#514). swift-winui would
+    /// otherwise have the bootstrapper say it, in English. Returns what was found, for the measures.
+    nonisolated static func requireWindowsAppRuntime() -> [String: Any]? {
+      guard let packages = packageNames() else { return ["state": "not checked"] }
+      // As installer.iss looks for them. The framework alone, which an application of the Store
+      // brings, is not enough for a program that is not one: Microsoft's bootstrapper also needs the
+      // package that keeps it in use (DDLM), 5001 being 1.5's number.
+      if ["Microsoft.WindowsAppRuntime.1.5_", "Microsoft.WinAppRuntime.DDLM.5001."].allSatisfy({
+        needed in packages.contains { $0.hasPrefix(needed) && $0.contains("_x64_") }
+      }) {
+        return ["state": "present"]
       }
-      if count > 0 { return ["state": "present"] }
-      guard status == ERROR_SUCCESS else {
-        return ["state": "not checked", "status": Int(status)]
-      }
-      guard let folder = Bundle.main.executableURL?.deletingLastPathComponent() else {
-        return ["state": "missing; no executable folder"]
-      }
-      let installer = folder.appendingPathComponent("WindowsAppRuntimeInstaller.exe").path
-      guard FileManager.default.fileExists(atPath: installer) else {
-        return ["state": "missing; no installer next to the executable"]
-      }
-      proofLog("Windows App Runtime 1.5 missing: running its installer, quietly")
-      let started = Date()
-      // Through the application's launcher for every child (`ProcessLaunchInventoryTests`): no
-      // window, in a Job Object, stopped after five minutes rather than waited for forever. Before
-      // the window exists, so the start waits for it.
-      let request = BoundedProcessRequest(
-        executablePath: installer, arguments: ["--quiet"],
-        environment: ProcessInfo.processInfo.environment, timeout: .seconds(300))
-      let outcome = InstallerOutcome()
-      let done = DispatchSemaphore(value: 0)
-      Task.detached {
-        do {
-          outcome.result = .success(try await BoundedProcess.run(request))
-        } catch {
-          outcome.result = .failure(error)
+      proofLog("Windows App Runtime 1.5 missing: Microsoft's page is offered")
+      let text = WindowsAppRuntimeMissing.message + "\n\n" + WindowsAppRuntimeMissing.question
+      let answer = text.withCString(encodedAs: UTF16.self) { text in
+        WindowsAppRuntimeMissing.title.withCString(encodedAs: UTF16.self) { title in
+          MessageBoxW(nil, text, title, UINT(MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND))
         }
-        done.signal()
       }
-      done.wait()
-      let seconds = Date().timeIntervalSince(started)
-      switch outcome.result {
-      case .success(let result) where result.didTimeOut:
-        proofLog("installer stopped after \(seconds) s")
-        return [
-          "state": "missing; the installer outlived five minutes", "installerSeconds": seconds,
-        ]
-      case .success(let result) where result.exitCode != 0:
-        // The installer's exit code is an HRESULT: anything but 0 is a failed install.
-        proofLog("installer failed in \(seconds) s, exit code \(result.exitCode)")
-        return [
-          "state": "missing; the installer failed", "installerExitCode": Int(result.exitCode),
-          "installerSeconds": seconds,
-        ]
-      case .success(let result):
-        proofLog("installer finished in \(seconds) s, exit code \(result.exitCode)")
-        return [
-          "state": "installed at this launch", "installerExitCode": Int(result.exitCode),
-          "installerSeconds": seconds,
-        ]
-      case .failure(let error):
-        return ["state": "missing; the installer did not start", "error": "\(error)"]
-      case nil:
-        return ["state": "missing; the installer gave no outcome"]
+      if answer == IDYES {
+        // The application starts on the main thread, which is the main actor's.
+        MainActor.assumeIsolated {
+          _ = SystemActions.Opener().open(.inBrowser(WindowsAppRuntimeMissing.page))
+        }
       }
+      exit(1)
     }
 
-    /// What the installer's task hands back to the waiting start, once, before it signals.
-    private final class InstallerOutcome: @unchecked Sendable {
-      var result: Result<BoundedProcessResult, Swift.Error>?
+    /// The full names of this user's packages, as Windows keeps them; nil when it does not say.
+    nonisolated private static func packageNames() -> [String]? {
+      let path =
+        #"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"#
+      var key: HKEY?
+      let status = path.withCString(encodedAs: UTF16.self) {
+        RegOpenKeyExW(HKEY_CURRENT_USER, $0, 0, REGSAM(KEY_ENUMERATE_SUB_KEYS), &key)
+      }
+      guard status == ERROR_SUCCESS, let key else { return nil }
+      defer { RegCloseKey(key) }
+      var names: [String] = []
+      while true {
+        // A key's name has 255 characters at most.
+        var buffer = [WCHAR](repeating: 0, count: 256)
+        var length = DWORD(buffer.count)
+        guard
+          RegEnumKeyExW(key, DWORD(names.count), &buffer, &length, nil, nil, nil, nil)
+            == ERROR_SUCCESS
+        else { return names }
+        names.append(String(decoding: buffer.prefix(Int(length)), as: UTF16.self))
+      }
     }
 
     /// The window's client area, in pixels, which are points at 100 %.

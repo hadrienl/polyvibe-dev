@@ -19,10 +19,11 @@ Lancer Polyvibe
      cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
      Avant cela, vérifiez votre téléchargement :
      https://polyvibe.dev/fr/docs/code-signing.html
-   - Au premier lancement, si le Windows App Runtime 1.5 manque, Polyvibe
-     l'installe seul, sans fenêtre : la fenêtre peut mettre jusqu'à une minute
-     à s'ouvrir. Si elle ne s'ouvre pas, double-cliquez une fois sur
-     WindowsAppRuntimeInstaller.exe (même dossier), puis relancez Polyvibe.exe.
+   - Polyvibe a besoin du Windows App Runtime 1.5, de Microsoft, que cette
+     archive ne contient pas. S'il manque, Polyvibe le dit et propose la page
+     de Microsoft. Son installeur x64 est aussi à cette adresse : lancez-le une
+     fois, puis rouvrez Polyvibe.exe.
+     https://aka.ms/windowsappsdk/1.5/1.5.250108004/windowsappruntimeinstall-x64.exe
    - La vue web a besoin de Microsoft Edge WebView2, déjà présent sur
      Windows 11. S'il manque, elle indique où le télécharger.
 

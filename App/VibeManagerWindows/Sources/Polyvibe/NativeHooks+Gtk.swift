@@ -288,8 +288,8 @@
       nil
     }
 
-    /// Nothing to install on Linux: GTK 4 comes with the system.
-    nonisolated static func ensureWindowsAppRuntime() -> [String: Any]? {
+    /// Nothing of the kind on Linux: GTK 4 comes with the system.
+    nonisolated static func requireWindowsAppRuntime() -> [String: Any]? {
       nil
     }
 

@@ -507,6 +507,16 @@ struct UpdatesTests {
     for _ in 0..<20 { await Task.yield() }
     #expect(asked == ["update-installer"])
 
+    // Started, but this version is still the one that opens: said at the next launch, once (#514).
+    engine.isStarted = true
+    updater.applicationWillExit(installing: true, relaunching: true)
+    asked = []
+    updater.start()
+    while asked.isEmpty { await Task.yield() }
+    updater.start()
+    for _ in 0..<20 { await Task.yield() }
+    #expect(asked == ["update-stopped"])
+
     // From the portable archive, the next version could not reach the host.
     engine.isInstalled = false
     engine.installer = WinSparkleInstaller(product: "1.1.0", file: "10.1+host.1")
