@@ -14,6 +14,7 @@ name: Release
 #
 # Run by hand on a branch, it does the same under the version given: the packages of a beta, unsigned,
 # which look for no update. They are the artifacts `release-windows` and `release-linux` of the run.
+# It waits for the tests of the commit, as a tag does: a merge into that branch meanwhile cancels them.
 #   gh workflow run release.yml --ref <branch> -f version=2.0.0-beta.1
 on:
   push:
@@ -136,8 +137,8 @@ jobs:
         run: Scripts/testflight.sh "${GITHUB_REF_NAME#v}"
 
   # The version and the build number, the Mac's (Scripts/release.sh). Dry, a candidate no one will ever
-  # release, or the version given by hand. SignPath wants every job before a signature on GitHub's own runners (docs/code-signing.md):
-  # the Windows jobs come after this one alone, never after a Mac's.
+  # release, or the version given by hand. SignPath wants every job before a signature on GitHub's own
+  # runners (docs/code-signing.md): the Windows jobs come after this one alone, never after a Mac's.
   plan:
     name: Version
     runs-on: ubuntu-24.04
