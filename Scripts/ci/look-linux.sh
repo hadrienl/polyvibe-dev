@@ -52,9 +52,13 @@ sys.exit(0 if eval(sys.argv[2]) else 1)' "$POLYVIBE_CREATION_REPORT" "$1" 2>/dev
 }
 # shot <name> <title>: the window of that title, alone.
 shot() {
+  local window=
+  for _ in $(seq 1 100); do
+    window=$(xdotool search --onlyvisible --name "$2" | tail -1 || true)
+    [[ -z "$window" ]] || break
+    sleep 0.2
+  done
   sleep 2
-  local window
-  window=$(xdotool search --onlyvisible --name "$2" | tail -1 || true)
   [[ -n "$window" ]] || fail "no window called $2"
   import -window "$window" "$output/linux-$1.png"
   echo "OK: $1"
@@ -80,12 +84,13 @@ for mode in light dark; do
     if [[ "$sessions" == 0 ]]; then
       shot "main-empty-$mode" Polyvibe
     else
+      sleep 2
       import -window root "$output/linux-main-sessions-$mode.png"
       ask "page conversation"
       expect "r['settings'] == 'conversation'"
       shot "settings-conversation-$mode" '^Settings$'
       ask "settings 0"
-      expect "r['settings'] == 'general'"
+      expect "r['settings'] == ''"
       shot "settings-general-$mode" '^Settings$'
     fi
     kill "$app" && wait "$app" 2>/dev/null || true

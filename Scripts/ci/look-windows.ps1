@@ -54,9 +54,14 @@ function Ask([string] $Line) {
 }
 # The window of that title, or of the process: as DWM draws it, without the shadow around it.
 function Save-Window([string] $Name, [string] $Title) {
+  $window = [IntPtr]::Zero
+  $deadline = (Get-Date).AddSeconds(20)
+  while ($window -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) {
+    $process.Refresh()
+    $window = if ($Title) { [PolyvibeLook.Native]::FindWindowW([NullString]::Value, $Title) } else { $process.MainWindowHandle }
+    if ($window -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 200 }
+  }
   Start-Sleep -Seconds 2
-  $process.Refresh()
-  $window = if ($Title) { [PolyvibeLook.Native]::FindWindowW([NullString]::Value, $Title) } else { $process.MainWindowHandle }
   if ($window -eq [IntPtr]::Zero) { throw "FAILED: no window for $Name" }
   [PolyvibeLook.Native]::SetForegroundWindow($window) | Out-Null
   Start-Sleep -Milliseconds 700
@@ -72,6 +77,9 @@ function Save-Window([string] $Name, [string] $Title) {
 }
 
 try {
+  # The runner's screen is smaller than the window. Put back at the end.
+  $screen = 'Set-DisplayResolution'
+  if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1920 -Height 1080 -Force }
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   foreach ($mode in 'light', 'dark') {
@@ -99,7 +107,7 @@ try {
         Expect 'the conversation page' { param($r) $r.settings -eq 'conversation' }
         Save-Window "settings-conversation-$mode" 'Settings'
         Ask 'settings 0'
-        Expect 'the general page' { param($r) $r.settings -eq 'general' }
+        Expect 'the general page' { param($r) $r.settings -eq '' }
         Save-Window "settings-general-$mode" 'Settings'
       }
       Stop-Process -Id $process.Id -Force
@@ -108,6 +116,7 @@ try {
   }
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1024 -Height 768 -Force }
   if ($original) { Set-Mode $original.AppsUseLightTheme }
   else { Remove-ItemProperty $registry AppsUseLightTheme -ErrorAction SilentlyContinue }
   foreach ($name in 'VIBE_DATA_DIRECTORY', 'VIBE_TERMINAL_HOST', 'VIBE_ENABLE_MOCK_AGENT', 'POLYVIBE_CREATION_REPORT') {

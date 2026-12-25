@@ -47,9 +47,20 @@
         let glyph: WinUI.TextBlock
         let count = WinUI.TextBlock()
         let title = WinUI.TextBlock()
+        /// The button turned on: a card, not WinUI's accent, which is the main action's. Their
+        /// colours follow the scheme.
+        let fill = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+        let stroke = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
 
         init(_ column: SessionTaskStatus) {
           glyph = NativeLook.glyph(Symbol(column), size: 14)
+          let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+          for state in ["", "PointerOver", "Pressed"] {
+            _ = button.resources.insert("ToggleButtonBackgroundChecked" + state, fill)
+            _ = button.resources.insert("ToggleButtonBorderBrushChecked" + state, stroke)
+            _ = button.resources.insert("ToggleButtonBorderBrush" + state, clear)
+          }
+          _ = button.resources.insert("ToggleButtonBackground", clear)
           let top = WinUI.StackPanel()
           top.orientation = .horizontal
           top.spacing = 5
@@ -109,9 +120,14 @@
           native.title.text = tab.title
           if native.button.isChecked != tab.isSelected { native.button.isChecked = tab.isSelected }
           let tone: SymbolTone =
-            tab.isSelected ? .onAccent : (tab.needsAttention ? .warning : .primary)
+            tab.needsAttention ? .warning : (tab.isSelected ? .accent : .primary)
           let brush = WinUI.SolidColorBrush(NativeLook.color(tone, isDark: isDark))
           for block in [native.glyph, native.count] { block.foreground = brush }
+          native.title.foreground = WinUI.SolidColorBrush(
+            NativeLook.color(tab.isSelected ? .primary : .secondary, isDark: isDark))
+          native.title.fontWeight = UWP.FontWeight(weight: tab.isSelected ? 600 : 400)
+          native.fill.color = NativeLook.color(.card, isDark: isDark)
+          native.stroke.color = NativeLook.strokeColor(isDark: isDark)
           WinUI.AutomationProperties.setName(native.button, tab.accessibilityLabel)
           WinUI.ToolTipService.setToolTip(native.button, tab.title)
         }

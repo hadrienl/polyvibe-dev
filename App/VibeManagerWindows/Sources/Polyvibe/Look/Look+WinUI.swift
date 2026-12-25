@@ -145,6 +145,11 @@
         border.cornerRadius = WinUI.CornerRadius(
           topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4)
         border.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
+      } else if kind.value == .fill(.content) {
+        // A layer over the window, as WinUI's navigation view draws the page beside its list.
+        border.cornerRadius = WinUI.CornerRadius(
+          topLeft: 8, topRight: 0, bottomRight: 0, bottomLeft: 0)
+        border.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 0, bottom: 0)
       }
       return border
     }
@@ -155,6 +160,7 @@
       switch kind.value {
       case .fill(let surface):
         border.background = WinUI.SolidColorBrush(NativeLook.color(surface, isDark: isDark))
+        border.borderBrush = WinUI.SolidColorBrush(stroke)
       case .card:
         border.background = WinUI.SolidColorBrush(NativeLook.color(.card, isDark: isDark))
         border.borderBrush = WinUI.SolidColorBrush(stroke)

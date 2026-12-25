@@ -66,8 +66,11 @@ enum GnomeStyle {
       .polyvibe-content { background-color: \(hex(.content)); }
       .polyvibe-sidebar { background-color: \(hex(.sidebar)); }
       .polyvibe-stroke { background-color: \(stroke); }
-      .polyvibe-card { background-color: \(hex(.card)); border-radius: 12px; }
+      .polyvibe-card {
+        background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 12px;
+      }
       image.polyvibe-symbol { color: \(text); }
+      image.polyvibe-on-accent { color: #FFFFFF; }
       label.polyvibe-badge {
         min-width: 32px; min-height: 32px; border-radius: 8px;
         color: #FFFFFF; font-weight: bold;
@@ -75,8 +78,9 @@ enum GnomeStyle {
       label.polyvibe-name { font-weight: normal; }
       label.polyvibe-small, label.caption { font-size: 82%; }
       listview.navigation-sidebar, list.navigation-sidebar {
-        background: none; padding: 0 6px 6px 6px; color: \(text);
+        background: none; padding: 0; color: \(text);
       }
+      list.navigation-sidebar { padding: 0 6px 6px 6px; }
       listview.navigation-sidebar > row, list.navigation-sidebar > row {
         padding: 6px 8px; margin: 1px 0; border-radius: 9px;
       }
@@ -85,20 +89,13 @@ enum GnomeStyle {
 
       """
     guard !increasedContrast else {
-      return surfaces + """
-        .polyvibe-card { box-shadow: 0 0 0 1px \(stroke); }
-
-        """
+      return surfaces
     }
     let accent = "#3584E4"
     func ink(_ percent: Int) -> String {
       "alpha(currentColor, 0.\(percent < 10 ? "0" : "")\(percent))"
     }
     return surfaces + """
-      .polyvibe-card {
-        box-shadow: 0 0 0 1px alpha(black, 0.03), 0 1px 3px 1px alpha(black, 0.07),
-          0 2px 6px 2px alpha(black, 0.03);
-      }
       headerbar {
         background: \(hex(.sidebar)); color: \(text); border: none; box-shadow: none;
         min-height: 46px; padding: 0 6px;
@@ -113,7 +110,7 @@ enum GnomeStyle {
       headerbar button:active, headerbar menubutton > button:active,
       headerbar menubutton > button:checked { background: \(ink(16)); }
       windowcontrols > button, windowcontrols > button:hover, windowcontrols > button:active {
-        background: none; min-width: 24px; padding: 0 3px; margin: 0;
+        background: none; min-width: 24px; min-height: 24px; padding: 0 3px; margin: 11px 0;
       }
       windowcontrols > button > image {
         background: \(ink(10)); border-radius: 99px; padding: 4px; min-width: 16px;
@@ -122,31 +119,32 @@ enum GnomeStyle {
       windowcontrols > button:hover > image { background: \(ink(15)); }
       windowcontrols > button:active > image { background: \(ink(30)); }
 
-      button.customButton, dropdown > button, button.polyvibe-menu {
+      button, button.customButton, dropdown > button {
         background: \(ink(10)); border: none; box-shadow: none; border-radius: 9px;
       }
-      button.customButton:hover, dropdown > button:hover, button.polyvibe-menu:hover {
+      button:hover, button.customButton:hover, dropdown > button:hover {
         background: \(ink(15));
       }
-      button.customButton:active, dropdown > button:active, dropdown > button:checked,
-      button.polyvibe-menu:active { background: \(ink(30)); }
-      button.customButton:disabled, dropdown > button:disabled { opacity: 0.5; }
-      button.customButton.flat, button.customButton.polyvibe-subtle, button.polyvibe-menu {
+      button:active, button:checked, button.customButton:active, dropdown > button:active,
+      dropdown > button:checked { background: \(ink(30)); }
+      button:disabled, button.customButton:disabled { opacity: 0.5; }
+      button.flat, button.customButton.flat, button.customButton.polyvibe-subtle {
         background: none;
       }
+      button.flat:hover { background: \(ink(7)); }
+      button.flat:active, button.flat:checked { background: \(ink(16)); }
       button.customButton.polyvibe-subtle:hover { background: \(ink(7)); }
       button.customButton.polyvibe-subtle:active { background: \(ink(16)); }
       button.customButton.polyvibe-accent { background: \(accentFill); color: white; }
       button.customButton.polyvibe-accent:hover { background: #2569BD; }
       button.customButton.polyvibe-accent:active { background: #1B5FB4; }
-      button.customButton:focus-visible, dropdown > button:focus-visible,
-      button.polyvibe-menu:focus-visible, .polyvibe-tabs button:focus-visible {
+      button:focus-visible, button.customButton:focus-visible {
         outline: 2px solid alpha(\(accent), 0.7); outline-offset: 0;
       }
 
       .polyvibe-tabs { background: \(ink(10)); border-radius: 9px; padding: 3px; }
       .polyvibe-tabs button {
-        background: none; border: none; box-shadow: none; border-radius: 6px; padding: 4px 5px;
+        background: none; border: none; box-shadow: none; border-radius: 6px; padding: 4px 1px;
         min-height: 0; min-width: 0;
       }
       .polyvibe-tabs button:hover { background: \(ink(7)); }

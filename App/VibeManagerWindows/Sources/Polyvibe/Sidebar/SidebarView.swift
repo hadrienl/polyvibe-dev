@@ -86,15 +86,17 @@
           emptyView(empty)
         }
         SidebarListView(list: shell.nativeSidebarList())
-        HStack(spacing: 8) {
-          footerMenu(shown)
-          Spacer()
-          if !showsArchived {
-            SymbolButton(shown.footer.archivedTitle, symbol: .archive, look: .subtle) {
-              showArchived(true)
-            }
+        // One over the other: side by side, their titles are too long in most languages.
+        if !showsArchived {
+          SymbolButton(shown.footer.archivedTitle, symbol: .archive, look: .subtle) {
+            showArchived(true)
           }
         }
+        HStack(spacing: Look.small) {
+          SymbolView(.sort, tone: .secondary)
+          footerMenu(shown)
+        }
+        .padding(.leading, Look.medium)
       }
       .padding(Look.medium)
       .frame(minWidth: Look.sidebarWidth)

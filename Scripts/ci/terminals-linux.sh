@@ -199,7 +199,7 @@ close_sized() {
 # a row under it: GTK does not ask twice for the size it needs.
 for phase in sized sizedWithoutDrawer; do
   open_sized "$phase"
-  for size in "1100 760" "1060 760" "1040 760" "1000 600" "1300 760" "1100 760"; do
+  for size in "1100 760" "1010 760" "990 760" "950 600" "1300 760" "1100 760"; do
     read -r asked_width asked_height <<<"$size"
     xdotool windowsize "$window" "$asked_width" "$asked_height"
     sleep 3
@@ -212,9 +212,9 @@ for phase in sized sizedWithoutDrawer; do
     [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
       || { echo "The window did not keep its width"; exit 1; }
     # Its content needs more than these: a lower least size would let it be cut unseen. No more than
-    # the bar under the session at its narrowest (#857), 1091, and the dot of 13 points its terminals'
+    # the bar under the session at its narrowest (#857), 1027 since #881, and the dot of 13 points its terminals'
     # button takes when one that is hidden prints.
-    [[ "$asked_width" -gt 1060 || ( "$least" -gt "$asked_width" && "$least" -lt 1120 ) ]] \
+    [[ "$asked_width" -gt 1010 || ( "$least" -gt "$asked_width" && "$least" -lt 1056 ) ]] \
       || { echo "The least size is not the content's"; exit 1; }
     [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
       || { echo "The window did not keep its height"; exit 1; }
@@ -222,7 +222,7 @@ for phase in sized sizedWithoutDrawer; do
     # On one line, and wholly in the window (#857).
     /usr/bin/python3 -c 'import json, sys
 r = json.load(open(sys.argv[1]))
-narrow = int(sys.argv[2]) <= 1060
+narrow = int(sys.argv[2]) <= 1010
 print("  bar", r["barHeight"], "high,", r["barUnder"], "above the bottom, step", r["barStep"],
       "needs", r["barNeeds"], "of", r["barOffered"])
 sys.exit(not (r["step"] == "held" and 0 < r["barHeight"] < 60 and abs(r["barUnder"]) < 1

@@ -128,6 +128,42 @@
       var rows: [WidgetPointer] = []
       /// The list is being changed from the model: what it says of it is not the user's.
       var applying = false
+      /// When an arrow went down last: the page then follows the selection.
+      var lastArrow: gint64 = 0
+
+      /// Selects the row of the page shown.
+      func select(_ page: String?) {
+        guard let list,
+          let index = shown.firstIndex(where: { $0.id == page && $0.symbol != nil })
+        else { return }
+        let row = rows[index].cast(GtkListBoxRow.self)
+        guard gtk_list_box_get_selected_row(OpaquePointer(list)) != row else { return }
+        applying = true
+        gtk_list_box_select_row(OpaquePointer(list), row)
+        applying = false
+      }
+
+      func line(of row: UnsafeMutablePointer<GtkListBoxRow>) -> NavigationLine? {
+        let index = Int(gtk_list_box_row_get_index(row))
+        return shown.indices.contains(index) ? shown[index] : nil
+      }
+    }
+
+    /// What `row-activated` is given.
+    @MainActor
+    private final class Activation {
+      let latest: Latest<NavigationContent>
+      let coordinator: Coordinator
+
+      init(latest: Latest<NavigationContent>, coordinator: Coordinator) {
+        self.latest = latest
+        self.coordinator = coordinator
+      }
+
+      func activated(_ row: UnsafeMutablePointer<GtkListBoxRow>) {
+        guard let line = coordinator.line(of: row), line.symbol != nil else { return }
+        latest.value.select(line.id)
+      }
     }
 
     let latest: Latest<NavigationContent>
@@ -145,12 +181,44 @@
       GtkSignals.onVoid(UnsafeMutableRawPointer(list), "selected-rows-changed") {
         [latest, coordinator] in
         guard !coordinator.applying, let list = coordinator.list,
-          let row = gtk_list_box_get_selected_row(OpaquePointer(list))
+          let row = gtk_list_box_get_selected_row(OpaquePointer(list)),
+          let line = coordinator.line(of: row), line.id != latest.value.selected
         else { return }
-        let index = Int(gtk_list_box_row_get_index(row))
-        guard coordinator.shown.indices.contains(index) else { return }
-        latest.value.select(coordinator.shown[index].id)
+        if g_get_monotonic_time() - coordinator.lastArrow < 500_000 {
+          latest.value.select(line.id)
+        } else {
+          // GTK also selects the row the focus comes to: at the window's opening, with Tab. The
+          // page stays, unless this is a click, which activates the row once it has selected it.
+          NativeHooks.afterDelay(seconds: 0.2) { coordinator.select(latest.value.selected) }
+        }
       }
+      // A click, Return or the space bar.
+      gtk_list_box_set_activate_on_single_click(OpaquePointer(list), 1)
+      let activated:
+        @convention(c) (
+          UnsafeMutableRawPointer?, UnsafeMutablePointer<GtkListBoxRow>?, UnsafeMutableRawPointer?
+        ) -> Void = { _, row, data in
+          guard let row, let data else { return }
+          MainActor.assumeIsolated {
+            Unmanaged<Activation>.fromOpaque(data).takeUnretainedValue().activated(row)
+          }
+        }
+      g_signal_connect_data(
+        UnsafeMutableRawPointer(list), "row-activated",
+        unsafeBitCast(activated, to: GCallback.self),
+        Unmanaged.passRetained(Activation(latest: latest, coordinator: coordinator)).toOpaque(),
+        { data, _ in
+          if let data { Unmanaged<AnyObject>.fromOpaque(data).release() }
+        }, GConnectFlags(rawValue: 0))
+      let keys: OpaquePointer = gtk_event_controller_key_new()
+      gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE)
+      GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-pressed") {
+        [coordinator] key, _, _ in
+        // Home, the arrows, the pages, End: 0xFF50 to 0xFF57.
+        if (0xFF50...0xFF57).contains(key) { coordinator.lastArrow = g_get_monotonic_time() }
+        return false
+      }
+      gtk_widget_add_controller(list, keys)
       let scrolled: WidgetPointer = gtk_scrolled_window_new()
       gtk_scrolled_window_set_policy(
         OpaquePointer(scrolled), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
@@ -162,23 +230,15 @@
       let coordinator = context.coordinator
       let content = latest.value
       guard let list = coordinator.list else { return }
-      coordinator.applying = true
-      defer { coordinator.applying = false }
       if coordinator.shown != content.lines {
+        coordinator.applying = true
+        defer { coordinator.applying = false }
         for row in coordinator.rows { gtk_list_box_remove(OpaquePointer(list), row) }
         coordinator.shown = content.lines
         coordinator.rows = content.lines.map(Self.row)
         for row in coordinator.rows { gtk_list_box_append(OpaquePointer(list), row) }
       }
-      guard
-        let index = content.lines.firstIndex(where: {
-          $0.id == content.selected && $0.symbol != nil
-        })
-      else { return }
-      let row = coordinator.rows[index].cast(GtkListBoxRow.self)
-      if gtk_list_box_get_selected_row(OpaquePointer(list)) != row {
-        gtk_list_box_select_row(OpaquePointer(list), row)
-      }
+      coordinator.select(content.selected)
     }
 
     private static func row(_ line: NavigationLine) -> WidgetPointer {

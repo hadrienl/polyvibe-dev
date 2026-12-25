@@ -126,7 +126,26 @@
       }
 
       static func setShown(_ isShown: Bool, _ element: Element) {
-        gtk_widget_set_visible(element.widgetPointer, isShown ? 1 : 0)
+        let widget = element.widgetPointer
+        let returns = isShown && gtk_widget_get_visible(widget) == 0
+        gtk_widget_set_visible(widget, isShown ? 1 : 0)
+        guard returns else { return }
+        // What was in its place had the keyboard, and GTK keeps the way to it: Tab, coming back from
+        // the header bar, went on after it and skipped the sidebar (#881).
+        NativeHooks.afterIdle { [weak element] in
+          guard let widget = element?.widgetPointer, let root = gtk_widget_get_root(widget) else {
+            return
+          }
+          let focused = gtk_root_get_focus(root)
+          var parent = gtk_widget_get_parent(widget)
+          while let current = parent {
+            if focused.map({ $0 == current || gtk_widget_is_ancestor($0, current) != 0 }) == true {
+              return
+            }
+            gtk_widget_set_focus_child(current, nil)
+            parent = gtk_widget_get_parent(current)
+          }
+        }
       }
     #else
       typealias Element = WinUI.FrameworkElement
