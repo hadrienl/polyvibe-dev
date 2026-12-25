@@ -127,7 +127,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
   /// Which reading is current: what an earlier one still hands over is let go.
   private var reading = 0
   private var reader: Task<Void, Never>?
-  private var backlog = Backlog()
+  private var inbox = Inbox()
   private var queue: [Item] = []
   private var queueStart = 0
   private var isDraining = false
@@ -186,12 +186,37 @@ public final class TerminalPaneFeed: TerminalViewSource {
     case caughtUp
   }
 
-  /// How much the reader handed over that the screen has not read.
-  private final class Backlog: @unchecked Sendable {
+  /// What the reader hands over, in the order of the stream.
+  private enum Delivery: Sendable {
+    /// The history of the process this one replaces, whose end the screen was not fed.
+    case end(TerminalHistorySnapshot, after: Int)
+    case history(TerminalHistorySnapshot)
+    case output([UInt8])
+    case dropped(Int)
+  }
+
+  /// What the reader handed over and the main loop has not taken yet, and how much of the output the
+  /// screen has not read. Read at once when the screen changes size (#879), whatever the main loop
+  /// was busy with.
+  private final class Inbox: @unchecked Sendable {
     private let lock = NSLock()
+    private var deliveries: [Delivery] = []
     private var count = 0
-    var value: Int { lock.withLock { count } }
+    /// Bytes the screen has not read.
+    var backlog: Int { lock.withLock { count } }
     func add(_ bytes: Int) { lock.withLock { count += bytes } }
+    func deliver(_ delivery: Delivery) {
+      lock.withLock {
+        if case .output(let bytes) = delivery { count += bytes.count }
+        deliveries.append(delivery)
+      }
+    }
+    func take() -> [Delivery] {
+      lock.withLock {
+        defer { deliveries = [] }
+        return deliveries
+      }
+    }
   }
 
   public init(
@@ -390,7 +415,17 @@ public final class TerminalPaneFeed: TerminalViewSource {
   /// `ownSize`, while the screen has another.
   private var keptSize: TerminalSize?
 
+  /// What the program wrote for the size before is read at that size: a shell draws its prompt again
+  /// at each width, and goes up as many lines as it took at the one before. Read once the screen is
+  /// wider, that prompt takes fewer lines, and the next one erases the output above it (#879). The
+  /// main loop, busy laying the window out, may not have taken it yet. One turn's worth at most: a
+  /// flood does not hold the window. What is past it, or still on its way from the program, is read
+  /// at the new size.
   private func setOwnSize(_ size: TerminalSize) {
+    if hasMeasured || pane.processSize != nil {
+      receive()
+      if isBehind { drain() }
+    }
     if keptSize != nil {
       keptSize = size
     } else {
@@ -476,7 +511,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
     reading += 1
     reader?.cancel()
     reader = nil
-    backlog = Backlog()
+    inbox = Inbox()
     queue.removeAll()
     queueStart = 0
     // Left halfway through a history: what is read next says its own sizes.
@@ -490,28 +525,29 @@ public final class TerminalPaneFeed: TerminalViewSource {
     isCatchingUp = true
     let current = reading
     let onMain = onMain
-    let backlog = backlog
+    let inbox = inbox
     let earlier = unfinished
     reader = Task.detached { [weak self] in
+      let deliver: @Sendable (Delivery) -> Void = { delivery in
+        inbox.deliver(delivery)
+        onMain { self?.receive(reading: current) }
+      }
       if let earlier {
-        let end = await earlier.session.history()
-        onMain { self?.finish(end, after: earlier.fedThrough, reading: current) }
+        deliver(.end(await earlier.session.history(), after: earlier.fedThrough))
       }
       let attachment = await session.attach()
       guard !Task.isCancelled else { return }
-      let history = attachment.history
-      onMain { self?.began(with: history, reading: current) }
+      deliver(.history(attachment.history))
       for await event in attachment.events {
         guard !Task.isCancelled else { return }
         switch event {
         case .output(let bytes):
-          backlog.add(bytes.count)
-          onMain { self?.enqueue(.output(bytes[...]), reading: current) }
-          while backlog.value > Self.backlogLimit, !Task.isCancelled {
+          deliver(.output(bytes))
+          while inbox.backlog > Self.backlogLimit, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(5))
           }
         case .outputDropped(let count):
-          onMain { self?.enqueue(.dropped(count), reading: current) }
+          deliver(.dropped(count))
           return
         case .stateChanged, .historyTruncated, .outputPulse:
           continue
@@ -520,9 +556,24 @@ public final class TerminalPaneFeed: TerminalViewSource {
     }
   }
 
-  /// The end of the process this one replaces, above it.
-  private func finish(_ history: TerminalHistorySnapshot, after offset: Int, reading: Int) {
+  private func receive(reading: Int) {
     guard reading == self.reading else { return }
+    receive()
+  }
+
+  private func receive() {
+    for delivery in inbox.take() {
+      switch delivery {
+      case .end(let history, let offset): finish(history, after: offset)
+      case .history(let history): began(with: history)
+      case .output(let bytes): enqueue(.output(bytes[...]))
+      case .dropped(let count): enqueue(.dropped(count))
+      }
+    }
+  }
+
+  /// The end of the process this one replaces, above it.
+  private func finish(_ history: TerminalHistorySnapshot, after offset: Int) {
     if offset < history.startOffset { queue.append(.startOver) }
     var place = max(offset, history.startOffset)
     // Nothing to feed, the screen is left as it is: made smaller and larger again, it would lose the
@@ -537,8 +588,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
 
   /// The history of the process: all of it under its prelude the first time, only what the screen
   /// has not been fed afterwards.
-  private func began(with history: TerminalHistorySnapshot, reading: Int) {
-    guard reading == self.reading, let session else { return }
+  private func began(with history: TerminalHistorySnapshot) {
+    guard let session else { return }
     let start: Int
     let sizeAtStart = TerminalHistorySizes.parts(of: history, after: history.startOffset).first?
       .size
@@ -563,7 +614,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
       start = history.startOffset
     }
     for part in TerminalHistorySizes.parts(of: history, after: start) where !part.bytes.isEmpty {
-      backlog.add(part.bytes.count)
+      inbox.add(part.bytes.count)
       queue += [.size(part.size), .output(part.bytes)]
     }
     queue.append(.caughtUp)
@@ -618,8 +669,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
     return history.bytes[skipped...]
   }
 
-  private func enqueue(_ item: Item, reading: Int) {
-    guard reading == self.reading else { return }
+  private func enqueue(_ item: Item) {
     queue.append(item)
     drainSoon()
   }
@@ -629,13 +679,16 @@ public final class TerminalPaneFeed: TerminalViewSource {
   private func drainSoon() {
     guard !isDraining else { return }
     isDraining = true
-    onMain { [weak self] in self?.drain() }
+    onMain { [weak self] in
+      self?.isDraining = false
+      self?.drain()
+    }
   }
 
   /// Feeds the screen for one turn of the main loop, and comes back for the rest once the loop has
-  /// drawn and handled its events.
+  /// drawn and handled its events. Called at once by a change of size, it leaves the turn already
+  /// asked for as it is: another beside it would take the main loop twice as long, each time.
   private func drain() {
-    isDraining = false
     let began = ContinuousClock.now
     let fedBefore = fedBytes
     while queueStart < queue.count, ContinuousClock.now - began < Self.turnBudget {
@@ -718,7 +771,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
     fedThrough = place + count
     if !replayed { answeredThrough = place + count }
     feed(bytes.prefix(count), replayed: replayed)
-    backlog.add(-count)
+    inbox.add(-count)
     return count
   }
 
@@ -787,14 +840,14 @@ public final class TerminalPaneFeed: TerminalViewSource {
     isWaking = true
     let current = reading
     let onMain = onMain
+    let inbox = inbox
     let earlier = unfinished
     Task.detached { [weak self] in
       if let earlier {
-        let end = await earlier.session.history()
-        onMain { self?.finish(end, after: earlier.fedThrough, reading: current) }
+        inbox.deliver(.end(await earlier.session.history(), after: earlier.fedThrough))
       }
-      let history = await session.history()
-      onMain { self?.began(with: history, reading: current) }
+      inbox.deliver(.history(await session.history()))
+      onMain { self?.receive(reading: current) }
     }
   }
 
