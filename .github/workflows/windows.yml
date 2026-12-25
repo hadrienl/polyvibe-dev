@@ -342,6 +342,7 @@ jobs:
           swift test --skip-build --force-resolved-versions --build-system native --filter VibeAgentsTests @skips --event-stream-output-path "$env:RUNNER_TEMP\agents-events.jsonl" --event-stream-version 0
       # The two agents by each of their real installers, found by the same tests' build (#880).
       - name: Real installations
+        if: ${{ !cancelled() }}
         working-directory: Packages/VibeManagerKit
         shell: pwsh
         timeout-minutes: 20

@@ -287,7 +287,7 @@ struct CodexAgentProviderTests {
 
   @Test("The program the user chose is the one launched")
   func chosenProgramIsLaunched() async throws {
-    let chosen = "/chosen/my-codex"
+    let chosen = hostPath("/chosen/my-codex")
     let environment = ["PATH": "/usr/bin", "HOME": "/Users/test"]
     let base = CommandLineAgentProvider(
       descriptor: CodexAgentProvider.descriptor,
@@ -305,7 +305,7 @@ struct CodexAgentProviderTests {
         environment: environment, chosenPath: { chosen }),
       environment: environment)
     let plan = try await base.launchPlan(
-      for: AgentLaunchRequest(workingDirectoryPath: "/Users/test/app"))
+      for: AgentLaunchRequest(workingDirectoryPath: hostPath("/Users/test/app")))
     #expect(plan.executablePath == chosen)
   }
 
