@@ -11,6 +11,7 @@ repository=$1
 package=$2
 output=$3
 shift 3
+: "${1:?no image given}"
 pull_limit=${DISTRIBUTION_PULL_LIMIT:-240}
 run_limit=${DISTRIBUTION_RUN_LIMIT:-480}
 mkdir -p "$output"
@@ -32,6 +33,7 @@ distribution() {
   if ((code == 124)); then echo "BLOCKED: the image is still not there after $pull_limit s"; fi
   if ((code != 0)); then return "$code"; fi
 
+  echo "-- starting the container"
   limited "$run_limit" docker run --name "$container" -v "$repository:/repository:ro" \
     -v "$package:/package:ro" "$image" \
     bash /repository/Scripts/ci/distribution-linux.sh /repository /package || code=$?
