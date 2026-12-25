@@ -2011,7 +2011,8 @@ the type and the buttons that come with it.
   the menu bar on Windows. The composer's text and its buttons share one card, as on the Mac.
 - **Tab after a view goes away.** GTK moves the keyboard after the next drawing, and keeps the way
   to the widget that had it: Tab then skipped the sidebar. That way is forgotten each time the
-  keyboard moves (`NativeHooks.prepareSplitView`).
+  keyboard moves (`NativeHooks.prepareSplitView`). On Windows the sidebar's list takes it:
+  WinUI gave it to a button whose tooltip then opened over the window.
 - **Not done.** Mica: SwiftCrossUI paints the window over it. A sidebar that folds or is resized on
   Windows: its split view has no divider. `AdwNavigationSplitView`: it needs libadwaita.
 - **Checked in CI.** `look-linux.sh` and `look-windows.ps1` take the screens in light and in dark,

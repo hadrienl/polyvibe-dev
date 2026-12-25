@@ -95,7 +95,16 @@
           }
           content
         }
-        .inspect(.afterUpdate) { NativeInput.setShown(!isCovered, $0) }
+        .inspect(.afterUpdate) {
+          #if os(Windows)
+            // The field that had the keyboard goes with what covered the session. WinUI would give it
+            // to a button of the menu's row, whose tooltip then opens (#881).
+            if !isCovered, $0.visibility == .collapsed {
+              NativeInput.focus(Shell.shared.nativeSidebarList().list)
+            }
+          #endif
+          NativeInput.setShown(!isCovered, $0)
+        }
         if isCovered { MainStageView(screen: shell.screen) }
       }
     }
