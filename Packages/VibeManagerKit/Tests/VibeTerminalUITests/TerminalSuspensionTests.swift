@@ -149,7 +149,10 @@ private struct Harness {
   }
 
   func waitForScreen(containing text: String) async {
-    while !screen.contains(text) { try? await Task.sleep(for: .milliseconds(5)) }
+    // Ends with the test, whose time limit cancels it: the run would never end otherwise.
+    while !screen.contains(text), !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(5))
+    }
   }
 
   func putAway() async {
@@ -302,6 +305,51 @@ struct TerminalSuspensionTests {
     await harness.waitForScreen(containing: "ready")
     #expect(view.getTerminal().cols == columns)
     #expect(view.getTerminal().rows == rows)
+  }
+
+  @Test("Fed while hidden, a view still takes the size it was waiting for (#853)")
+  func fedWhileASizeIsHeldBack() async {
+    let view = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    view.settleDelay = .seconds(3_600)
+    view.isHidden = true
+    let next = NSSize(width: 600, height: 400)
+    view.setFrameSize(next)
+    let harness = await Harness.make(
+      view: view, prelude: TerminalHistorySizes.marked(Self.narrowedShell.history))
+    await harness.session.print("\r\nready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(view.deferredSize == next)
+    let columns = view.getTerminal().cols
+    view.isHidden = false
+    #expect(view.frame.size == next)
+    #expect(view.getTerminal().cols < columns)
+  }
+
+  @Test("Laid out during a long history at the size it is fed at, a view keeps that size (#853)")
+  func laidOutWhileFed() async {
+    let next = NSSize(width: 600, height: 400)
+    let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+    let reference = TerminalView(frame: NSRect(origin: .zero, size: next)).getTerminal()
+    let (columns, rows) = (view.getTerminal().cols, view.getTerminal().rows)
+    let fed = TerminalSize(columns: reference.cols, rows: reference.rows)
+    // Enough slices for the test to have its turn between two.
+    let line = "a line of a long history\r\n"
+    let long = String(
+      repeating: line, count: 16 * TerminalSurfaceCoordinator.catchUpSliceSize / line.utf8.count)
+    let history = TerminalHistorySnapshot(
+      bytes: Array((long + "end\r\n").utf8), droppedByteCount: 0,
+      sizes: [
+        TerminalHistorySize(offset: 0, size: fed),
+        TerminalHistorySize(
+          offset: long.utf8.count, size: TerminalSize(columns: columns, rows: rows)),
+      ])
+    let harness = await Harness.make(view: view, prelude: TerminalHistorySizes.marked(history))
+    while view.getTerminal().cols != fed.columns, !Task.isCancelled { await Task.yield() }
+    view.setFrameSize(next)
+    await harness.session.print("ready")
+    await harness.waitForScreen(containing: "ready")
+    #expect(view.getTerminal().cols == fed.columns)
+    #expect(view.getTerminal().rows == fed.rows)
   }
 
   @Test("Shown by SwiftUI, a terminal has its size before its history is fed (#853)")

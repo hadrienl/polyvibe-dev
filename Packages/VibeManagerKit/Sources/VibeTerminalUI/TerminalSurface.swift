@@ -630,7 +630,11 @@ public final class TerminalSurfaceCoordinator: NSObject, TerminalViewDelegate {
     }
     // Laid out meanwhile at the very size it was fed at, the view had nothing to change: it
     // measures itself again.
-    view.setFrameSize(view.frame.size)
+    if let view = view as? AccessibleTerminalView {
+      view.measureAgain()
+    } else {
+      view.setFrameSize(view.frame.size)
+    }
   }
 
   /// Feeds a history all at once: the view is laid out between two turns of the main loop, never in
