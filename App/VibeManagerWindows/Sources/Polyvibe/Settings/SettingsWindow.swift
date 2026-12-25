@@ -239,24 +239,26 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: Look.small) {
-        HStack(spacing: Look.medium) {
-          if case .swatch(let hex) = row.control { swatch(hex) }
-          VStack(alignment: .leading, spacing: 2) {
-            title
-            if case .value(let value) = row.control, !value.string.isEmpty {
-              Text(value.string).font(.ui(.caption)).foregroundColor(.secondaryText)
+        if !hasOnlyButtons {
+          HStack(spacing: Look.medium) {
+            if case .swatch(let hex) = row.control { swatch(hex) }
+            VStack(alignment: .leading, spacing: 2) {
+              title
+              if case .value(let value) = row.control, !value.string.isEmpty {
+                Text(value.string).font(.ui(.caption)).foregroundColor(.secondaryText)
+              }
+              if let detail = row.detail {
+                Text(detail.string).font(.ui(.caption)).foregroundColor(.secondaryText)
+              }
             }
-            if let detail = row.detail {
-              Text(detail.string).font(.ui(.caption)).foregroundColor(.secondaryText)
+            Spacer(minLength: 0)
+            // At its own size first: the words take what is left, on as many lines as they need.
+            HStack(spacing: Look.small) {
+              if !isWideChoice { trailingControl }
+              if let button = trailingButton { view(of: button) }
             }
+            .layoutPriority(1)
           }
-          Spacer(minLength: 0)
-          // At its own size first: the words take what is left, on as many lines as they need.
-          HStack(spacing: Look.small) {
-            if !isWideChoice { trailingControl }
-            if let button = trailingButton { view(of: button) }
-          }
-          .layoutPriority(1)
         }
         if isWideChoice { trailingControl }
         wideControl
@@ -279,6 +281,12 @@
       .padding(.vertical, Look.rowPadding.vertical)
       .frame(maxWidth: .infinity, alignment: .leading)
       .disabled(!row.isEnabled)
+    }
+
+    /// Nothing over its buttons: no empty line there.
+    private var hasOnlyButtons: Bool {
+      guard case .text = row.control else { return false }
+      return row.title.string.isEmpty && row.detail == nil
     }
 
     /// The one button of a row that says something, at its end as a control would be.

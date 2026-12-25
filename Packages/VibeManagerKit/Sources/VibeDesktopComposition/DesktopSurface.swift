@@ -151,12 +151,13 @@ enum GnomeStyle {
       button.customButton.polyvibe-subtle:hover { background: \(ink(7)); }
       button.customButton.polyvibe-subtle:active { background: \(ink(16)); }
       button.suggested-action { background: \(accentFill); color: white; }
+      button.suggested-action label { color: white; }
       button.suggested-action:hover { background: #2569BD; }
       button.suggested-action:active { background: #1B5FB4; }
       button.customButton.polyvibe-accent { background: \(accentFill); color: white; }
       button.customButton.polyvibe-accent:hover { background: #2569BD; }
       button.customButton.polyvibe-accent:active { background: #1B5FB4; }
-      button.customButton.polyvibe-accent:disabled { background: \(ink(7)); }
+      button.customButton.polyvibe-accent:disabled { background: \(ink(7)); color: \(text); }
       button:focus-visible, button.customButton:focus-visible {
         outline: 2px solid alpha(\(accent), 0.7); outline-offset: 0;
       }
