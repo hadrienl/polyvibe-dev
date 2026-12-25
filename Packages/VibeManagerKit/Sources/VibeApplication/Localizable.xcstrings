@@ -37260,7 +37260,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ a échoué avec le code %2$lld : %3$@"
+            "value" : "%1$@ a échoué avec le code %2$lld : %3$@"
           }
         },
         "hi" : {
@@ -37462,7 +37462,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe n’utilise pas un agent installé dans WSL : installez %@ dans Windows même."
+            "value" : "Polyvibe n’utilise pas un agent installé dans WSL : installez %@ dans Windows même."
           }
         },
         "hi" : {

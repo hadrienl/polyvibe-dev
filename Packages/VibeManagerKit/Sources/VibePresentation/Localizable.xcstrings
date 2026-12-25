@@ -129123,7 +129123,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dossiers parcourus : %1$lld. La liste est dans Réglages › %2$@."
+            "value" : "Dossiers parcourus : %1$lld. La liste est dans Réglages › %2$@."
           }
         },
         "hi" : {
