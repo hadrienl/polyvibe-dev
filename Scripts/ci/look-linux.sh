@@ -1,0 +1,94 @@
+#!/bin/bash
+# What the windows look like (#881), in GNOME's light and dark: the main window without a session,
+# then with some, and pages of the settings. Screenshots for a person to judge, not a check of what
+# they show; it fails when a window does not come.
+#
+# Usage: look-linux.sh <Polyvibe executable> <output folder>
+set -euo pipefail
+if [[ -z "${LOOK_IN_SESSION:-}" ]]; then
+  LOOK_IN_SESSION=1 exec dbus-run-session -- "$0" "$@"
+fi
+executable=$(realpath "$1")
+mkdir -p "$2"
+output=$(realpath "$2")
+repository=$(realpath "$(dirname "$0")/../..")
+work=$(mktemp -d)
+app= pids=()
+cleanup() {
+  for pid in "$app" "${pids[@]}"; do [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+export DISPLAY=:94 GDK_BACKEND=x11 VIBE_TERMINAL_HOST=off VIBE_ENABLE_MOCK_AGENT=only
+# GNOME's font, as on its desktop.
+export XDG_CONFIG_HOME="$work/config"
+mkdir -p "$XDG_CONFIG_HOME/gtk-4.0"
+printf '[Settings]\ngtk-font-name=Cantarell 11\ngtk-icon-theme-name=Adwaita\n' \
+  >"$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
+echo light >"$work/mode"
+/usr/bin/python3 "$repository/Scripts/ci/settings-portal.py" "$work/mode" >"$output/portal.log" 2>&1 &
+pids+=($!)
+Xvfb :94 -screen 0 1400x900x24 >"$output/xvfb.log" 2>&1 &
+pids+=($!)
+sleep 2
+metacity --display=:94 >"$output/metacity.log" 2>&1 &
+pids+=($!)
+
+fail() {
+  import -window root "$output/failed.png"
+  tail -40 "$output/app.log"
+  echo "FAILED: $1"
+  exit 1
+}
+expect() {
+  for _ in $(seq 1 300); do
+    if /usr/bin/python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+sys.exit(0 if eval(sys.argv[2]) else 1)' "$POLYVIBE_CREATION_REPORT" "$1" 2>/dev/null; then return; fi
+    kill -0 "$app" 2>/dev/null || fail "the application ended ($1)"
+    sleep 0.2
+  done
+  fail "$1"
+}
+# shot <name> <title>: the window of that title, alone.
+shot() {
+  sleep 2
+  local window
+  window=$(xdotool search --onlyvisible --name "$2" | tail -1 || true)
+  [[ -n "$window" ]] || fail "no window called $2"
+  import -window "$window" "$output/linux-$1.png"
+  echo "OK: $1"
+}
+ask() {
+  printf '%s\n' "$1" >"$POLYVIBE_CREATION_REPORT.part"
+  mv "$POLYVIBE_CREATION_REPORT.part" "$POLYVIBE_CREATION_REPORT.command"
+}
+for mode in light dark; do
+  echo "$mode" >"$work/mode"
+  for sessions in 0 6; do
+    export VIBE_DATA_DIRECTORY="$work/data-$mode-$sessions"
+    export POLYVIBE_CREATION_REPORT="$work/report-$mode-$sessions.json"
+    mkdir "$VIBE_DATA_DIRECTORY"
+    if [[ "$sessions" != 0 ]]; then
+      /usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" "$sessions" \
+        <"$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
+        >"$VIBE_DATA_DIRECTORY/sessions.json"
+    fi
+    "$executable" >"$output/app.log" 2>&1 &
+    app=$!
+    expect "r['sessions'] == $sessions and r['active']"
+    if [[ "$sessions" == 0 ]]; then
+      shot "main-empty-$mode" Polyvibe
+    else
+      import -window root "$output/linux-main-sessions-$mode.png"
+      ask "page conversation"
+      expect "r['settings'] == 'conversation'"
+      shot "settings-conversation-$mode" '^Settings$'
+      ask "settings 0"
+      expect "r['settings'] == 'general'"
+      shot "settings-general-$mode" '^Settings$'
+    fi
+    kill "$app" && wait "$app" 2>/dev/null || true
+    app=
+  done
+done

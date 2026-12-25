@@ -9,6 +9,13 @@ public enum CreationWording {
   public static var newSession: String {
     String(localized: "New Session", bundle: .module, comment: "An unnamed new session.")
   }
+  /// In the place of a conversation, before the first session.
+  public static var noSessionTitle: String {
+    String(localized: "No session yet", bundle: .module)
+  }
+  public static var noSessionMessage: String {
+    String(localized: "Create one to start a terminal and its coding agent.", bundle: .module)
+  }
   public static var nothingStarts: String {
     String(localized: "Nothing starts before you send.", bundle: .module)
   }

@@ -109,7 +109,7 @@
   }
 
   extension UnsafeMutablePointer where Pointee == GtkWidget {
-    fileprivate func cast<T>(_: T.Type) -> UnsafeMutablePointer<T> {
+    func cast<T>(_: T.Type) -> UnsafeMutablePointer<T> {
       UnsafeMutableRawPointer(self).assumingMemoryBound(to: T.self)
     }
   }

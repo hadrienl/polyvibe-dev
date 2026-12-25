@@ -34,20 +34,20 @@
       #if os(Linux)
         content.font(.ui(.body)).environment(\.colorScheme, appearance.scheme)
       #else
-        content
+        content.font(.ui(.body))
       #endif
     }
   }
 
   extension Font {
-    /// A style at the size the system asks for. WinUI enlarges its text by itself; GtkBackend
-    /// writes pixels, which GNOME's larger text does not change.
+    /// A text's role at the size the system asks for. WinUI enlarges its text by itself;
+    /// GtkBackend writes pixels, which GNOME's larger text does not change.
     @MainActor
-    static func ui(_ font: Font) -> Font {
+    static func ui(_ role: TextRole) -> Font {
       #if os(Linux)
-        font.scaled(by: DesktopDisplay.shared.textScale)
+        role.font.scaled(by: DesktopDisplay.shared.textScale)
       #else
-        font
+        role.font
       #endif
     }
   }

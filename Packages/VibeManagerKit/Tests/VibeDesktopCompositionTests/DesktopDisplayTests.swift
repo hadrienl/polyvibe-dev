@@ -17,7 +17,13 @@ struct DesktopDisplayTests {
 
   @Test("Every colour of a word is legible on every background, and more so in high contrast")
   func legible() {
-    for (isDark, backgrounds) in Self.backgrounds {
+    for (isDark, others) in Self.backgrounds {
+      let surfaces = DesktopSurface.System.allCases.flatMap { system in
+        DesktopSurface.allCases.map {
+          $0.color(on: system, isDark: isDark, increasedContrast: false)
+        }
+      }
+      let backgrounds = others + surfaces
       for role in DesktopPalette.Role.allCases {
         for background in backgrounds {
           for (increased, needed) in [(false, 4.5), (true, 7.0)] {

@@ -39,8 +39,6 @@
     /// Why the name typed was refused, for the line it was typed for: another line renamed
     /// starts without it.
     @State var renameIssue: RenameIssue?
-    /// Changed to draw the tabs again when a click turned the selected one off.
-    @State var tabsGeneration = 0
 
     struct Draft: Equatable {
       var target: SidebarRename.Target
@@ -61,14 +59,21 @@
 
     var body: some View {
       let shown = chrome.value
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: Look.small) {
+        #if os(Windows)
+          SymbolButton(CreationWording.newSession, symbol: .add) {
+            sidebar.model.beginNewSession()
+          }
+        #endif
         if showsArchived {
-          HStack(spacing: 8) {
-            Button("‹ " + sidebar.listName, spoken: sidebar.listName) { showArchived(false) }
+          HStack(spacing: Look.small) {
+            SymbolButton(sidebar.listName, symbol: .back, look: .subtle, showsTitle: false) {
+              showArchived(false)
+            }
             Text(shown.footer.archivedTitle).font(.ui(.headline))
           }
         } else {
-          tabs(shown.tabs)
+          ColumnTabs(shown.tabs) { sidebar.choose($0) }
         }
         TextField(sidebar.searchPlaceholder, text: searchBinding(shown.searchText))
           .spoken(sidebar.searchPlaceholder)
@@ -85,45 +90,17 @@
           footerMenu(shown)
           Spacer()
           if !showsArchived {
-            Button(shown.footer.archivedTitle) { showArchived(true) }
+            SymbolButton(shown.footer.archivedTitle, symbol: .archive, look: .subtle) {
+              showArchived(true)
+            }
           }
         }
       }
-      .padding(8)
-      .frame(minWidth: 260)
+      .padding(Look.medium)
+      .frame(minWidth: Look.sidebarWidth)
     }
 
-    // MARK: - The columns
-
-    private func tabs(_ tabs: [SidebarColumnTab]) -> some View {
-      HStack(spacing: 2) {
-        ForEach(tabs) { tab in
-          Toggle(
-            Self.label(of: tab), spoken: tab.accessibilityLabel, isOn: tabBinding(tab)
-          )
-          .toggleStyle(.button)
-        }
-      }
-    }
-
-    /// "In Progress 3", and a dot when one of them waits for the user.
-    private static func label(of tab: SidebarColumnTab) -> String {
-      tab.title + " " + String(tab.count) + (tab.needsAttention ? " •" : "")
-    }
-
-    private func tabBinding(_ tab: SidebarColumnTab) -> Binding<Bool> {
-      let sidebar = sidebar
-      return Binding(
-        get: { tab.isSelected },
-        set: { isOn in
-          if isOn {
-            sidebar.choose(tab.column)
-          } else {
-            // The column on screen stays: the tab is drawn on again.
-            tabsGeneration += 1
-          }
-        })
-    }
+    // MARK: - The search
 
     private func searchBinding(_ text: String) -> Binding<String> {
       let sidebar = sidebar

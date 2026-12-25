@@ -1,0 +1,243 @@
+#if os(Linux) || os(Windows)
+  import Foundation
+  import SwiftCrossUI
+  import VibeDesktopComposition
+
+  #if os(Windows)
+    import WinUIBackend
+  #else
+    import GtkBackend
+  #endif
+
+  /// The measures every screen shares (#881): Windows 11's on Windows, GNOME's on Linux.
+  enum Look {
+    /// Between a control and the words it goes with.
+    static let small = 8
+    static let medium = 12
+    static let large = 24
+    #if os(Windows)
+      static let pageMargin = 32
+      /// One card per setting, a hair apart.
+      static let rowSpacing = 4
+      static let rowPadding = (horizontal: 16, vertical: 13)
+      static let sidebarWidth = 300
+      static let settingsSidebarWidth = 260
+      static let pageWidth = 1_000.0
+    #else
+      static let pageMargin = 24
+      /// The settings of a group share a card, a hairline between them.
+      static let rowSpacing = 0
+      static let rowPadding = (horizontal: 14, vertical: 11)
+      static let sidebarWidth = 300
+      static let settingsSidebarWidth = 240
+      static let pageWidth = 720.0
+    #endif
+  }
+
+  /// The sizes of the text: Windows 11's type ramp, GNOME's typography — SwiftCrossUI's own are the
+  /// Mac's, too small for either.
+  struct TextRole: Sendable {
+    let font: Font
+
+    #if os(Windows)
+      static let body = TextRole(font: .system(size: 14))
+      static let caption = TextRole(font: .system(size: 12))
+      static let headline = TextRole(font: .system(size: 14).weight(.semibold))
+      static let title2 = TextRole(font: .system(size: 20).weight(.semibold))
+      static let title = TextRole(font: .system(size: 28).weight(.semibold))
+    #else
+      // 11 points at 96 dots per inch, and the scale of libadwaita's styles.
+      static let body = TextRole(font: .system(size: 14.67))
+      static let caption = TextRole(font: .system(size: 12))
+      static let headline = TextRole(font: .system(size: 14.67).weight(.bold))
+      static let title2 = TextRole(font: .system(size: 20).weight(.bold))
+      static let title = TextRole(font: .system(size: 26).weight(.heavy))
+    #endif
+
+    static func system(_ style: Font.TextStyle, design: Font.Design) -> TextRole {
+      TextRole(font: .system(style, design: design))
+    }
+
+    static func system(size: Double, design: Font.Design) -> TextRole {
+      TextRole(font: .system(size: size, design: design))
+    }
+  }
+
+  /// What a native view shows now. SwiftCrossUI keeps the first value of a representable: what
+  /// changes in it is read here, at each update.
+  @MainActor
+  final class Latest<Value> {
+    var value: Value
+    init(_ value: Value) { self.value = value }
+  }
+
+  enum SymbolTone: Hashable, Sendable {
+    case primary, secondary, accent, warning
+    /// On the accent colour.
+    case onAccent
+  }
+
+  struct SymbolAppearance: Equatable {
+    var symbol: Symbol
+    var size: Double
+    var tone: SymbolTone
+  }
+
+  /// An icon beside a text that says the same: a screen reader is not told of it.
+  struct SymbolView: View {
+    @State private var latest: Latest<SymbolAppearance>
+    private let appearance: SymbolAppearance
+
+    init(_ symbol: Symbol, size: Double = 16, tone: SymbolTone = .primary) {
+      appearance = SymbolAppearance(symbol: symbol, size: size, tone: tone)
+      _latest = State(
+        wrappedValue: Latest(SymbolAppearance(symbol: symbol, size: size, tone: tone)))
+    }
+
+    var body: some View {
+      let _ = latest.value = appearance
+      NativeSymbol(latest: latest)
+    }
+  }
+
+  /// What is drawn behind a view, as large as it.
+  enum SurfaceKind: Equatable {
+    case fill(DesktopSurface)
+    /// A rounded box with a hairline around it.
+    case card
+    case stroke
+  }
+
+  struct Surface: View {
+    @State private var kind: Latest<SurfaceKind>
+
+    init(_ kind: SurfaceKind) { _kind = State(wrappedValue: Latest(kind)) }
+
+    var body: some View { NativeSurface(kind: kind) }
+  }
+
+  extension View {
+    func surface(_ surface: DesktopSurface) -> some View { background(Surface(.fill(surface))) }
+    func card() -> some View { background(Surface(.card)) }
+  }
+
+  /// A hairline, across what it separates.
+  struct Hairline: View {
+    var body: some View {
+      Surface(.stroke).frame(maxWidth: .infinity).frame(height: 1)
+    }
+  }
+
+  enum ButtonLook: Sendable {
+    case standard
+    /// The one action a screen is there for.
+    case accent
+    /// Bare until the pointer is over it: a toolbar's, a sidebar's.
+    case subtle
+  }
+
+  /// A button with an icon, with or without its title: without, the title is its tooltip and what a
+  /// screen reader says.
+  struct SymbolButton: View {
+    let title: String
+    let symbol: Symbol?
+    let look: ButtonLook
+    let showsTitle: Bool
+    let spoken: String?
+    let native: (@MainActor @Sendable (NativeInput.Element) -> Void)?
+    let action: @MainActor @Sendable () -> Void
+
+    init(
+      _ title: String, symbol: Symbol? = nil, look: ButtonLook = .standard,
+      showsTitle: Bool = true, spoken: String? = nil,
+      native: (@MainActor @Sendable (NativeInput.Element) -> Void)? = nil,
+      action: @escaping @MainActor @Sendable () -> Void
+    ) {
+      self.title = title
+      self.symbol = symbol
+      self.look = look
+      self.showsTitle = showsTitle
+      self.spoken = spoken
+      self.native = native
+      self.action = action
+    }
+
+    var body: some View {
+      if showsTitle { button } else { button.help(title) }
+    }
+
+    private var button: some View {
+      let (title, symbol, look, showsTitle) = (title, symbol, look, showsTitle)
+      let (name, native) = (spoken ?? title, native)
+      return SwiftCrossUI.Button(action: action) {
+        HStack(spacing: 8) {
+          if let symbol {
+            SymbolView(symbol, tone: look == .accent ? .onAccent : .primary)
+          }
+          if showsTitle {
+            if look == .accent {
+              Text(title).foregroundColor(.onAccent)
+            } else {
+              Text(title)
+            }
+          }
+        }
+        .frame(minHeight: 20)
+      }
+      .inspect([.onCreate, .afterUpdate]) { button in
+        NativeLook.apply(look, to: button)
+        NativeAccessibility.setLabel(name, of: button)
+        native?(button)
+      }
+    }
+  }
+
+  extension Color {
+    /// The words of an accent button: WinUI's accent is light in the dark, GNOME's is not.
+    @MainActor static var onAccent: Color {
+      #if os(Windows)
+        .adaptive(light: .white, dark: .black)
+      #else
+        .white
+      #endif
+    }
+  }
+
+  /// A line of a window's navigation: a page, or the title of a group of them.
+  struct NavigationLine: Equatable {
+    var id: String
+    var title: String
+    /// `nil` for the title of a group.
+    var symbol: Symbol?
+  }
+
+  struct NavigationContent {
+    var lines: [NavigationLine]
+    var selected: String?
+    /// What the list is, to a screen reader.
+    var name: String
+    var select: @MainActor (String) -> Void
+  }
+
+  /// A window's navigation, as Windows' Settings and GNOME's have it: the system's own list, whose
+  /// selection is the page shown.
+  struct NavigationList: View {
+    @State private var latest: Latest<NavigationContent>
+    private let content: NavigationContent
+
+    init(
+      _ lines: [NavigationLine], selected: String?, name: String,
+      select: @escaping @MainActor (String) -> Void
+    ) {
+      let content = NavigationContent(
+        lines: lines, selected: selected, name: name, select: select)
+      self.content = content
+      _latest = State(wrappedValue: Latest(content))
+    }
+
+    var body: some View {
+      let _ = latest.value = content
+      NativeNavigationList(latest: latest)
+    }
+  }
+#endif

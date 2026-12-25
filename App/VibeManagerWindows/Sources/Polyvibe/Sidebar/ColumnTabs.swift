@@ -1,0 +1,213 @@
+#if os(Linux) || os(Windows)
+  import SwiftCrossUI
+  import VibeDesktopComposition
+  import VibeDomain
+  import VibePresentation
+
+  #if os(Windows)
+    import UWP
+    import WinUI
+    import WinUIBackend
+    import WindowsFoundation
+  #else
+    import CGtk
+    import Gtk
+    import GtkBackend
+  #endif
+
+  struct ColumnTabsContent {
+    var tabs: [SidebarColumnTab]
+    var choose: @MainActor (SessionTaskStatus) -> Void
+  }
+
+  /// The columns of the sidebar (#881): an icon and a count over a name, in equal shares of its
+  /// width. Native toggle buttons, whose content SwiftCrossUI's can only make a line of text, cut
+  /// in most languages.
+  struct ColumnTabs: SwiftCrossUI.View {
+    @SwiftCrossUI.State private var latest: Latest<ColumnTabsContent>
+    private let content: ColumnTabsContent
+
+    init(_ tabs: [SidebarColumnTab], choose: @escaping @MainActor (SessionTaskStatus) -> Void) {
+      let content = ColumnTabsContent(tabs: tabs, choose: choose)
+      self.content = content
+      _latest = SwiftCrossUI.State(wrappedValue: Latest(content))
+    }
+
+    var body: some SwiftCrossUI.View {
+      let _ = latest.value = content
+      NativeColumnTabs(latest: latest)
+    }
+  }
+
+  #if os(Windows)
+    private struct NativeColumnTabs: WinUIElementRepresentable {
+      @MainActor
+      final class Tab {
+        let button = WinUI.ToggleButton()
+        let glyph: WinUI.TextBlock
+        let count = WinUI.TextBlock()
+        let title = WinUI.TextBlock()
+
+        init(_ column: SessionTaskStatus) {
+          glyph = NativeLook.glyph(Symbol(column), size: 14)
+          let top = WinUI.StackPanel()
+          top.orientation = .horizontal
+          top.spacing = 5
+          top.horizontalAlignment = .center
+          top.children.append(glyph)
+          top.children.append(count)
+          title.fontSize = 11
+          title.textTrimming = .characterEllipsis
+          title.horizontalAlignment = .center
+          let content = WinUI.StackPanel()
+          content.spacing = 1
+          content.children.append(top)
+          content.children.append(title)
+          button.content = content
+          button.horizontalAlignment = .stretch
+          button.padding = WinUI.Thickness(left: 2, top: 5, right: 2, bottom: 5)
+        }
+      }
+
+      @MainActor
+      final class Coordinator {
+        var tabs: [Tab] = []
+      }
+
+      let latest: Latest<ColumnTabsContent>
+
+      func makeCoordinator() -> Coordinator { Coordinator() }
+
+      func makeWinUIElement(context: Context) -> WinUI.Grid {
+        let grid = WinUI.Grid()
+        grid.columnSpacing = 4
+        for (index, tab) in latest.value.tabs.enumerated() {
+          let column = WinUI.ColumnDefinition()
+          column.width = WinUI.GridLength(value: 1, gridUnitType: .star)
+          grid.columnDefinitions.append(column)
+          let made = Tab(tab.column)
+          made.button.click.addHandler { [latest, weak button = made.button] _, _ in
+            MainActor.assumeIsolated {
+              // The column on screen stays: a click turns its button off.
+              button?.isChecked = true
+              guard latest.value.tabs.indices.contains(index) else { return }
+              latest.value.choose(latest.value.tabs[index].column)
+            }
+          }
+          WinUI.Grid.setColumn(made.button, Int32(index))
+          grid.children.append(made.button)
+          context.coordinator.tabs.append(made)
+        }
+        return grid
+      }
+
+      func updateWinUIElement(_: WinUI.Grid, context: Context) {
+        let isDark = context.environment.colorScheme == .dark
+        for (tab, native) in zip(latest.value.tabs, context.coordinator.tabs) {
+          native.count.text = String(tab.count)
+          native.count.fontWeight = UWP.FontWeight(weight: tab.needsAttention ? 700 : 400)
+          native.title.text = tab.title
+          if native.button.isChecked != tab.isSelected { native.button.isChecked = tab.isSelected }
+          let tone: SymbolTone =
+            tab.isSelected ? .onAccent : (tab.needsAttention ? .warning : .primary)
+          let brush = WinUI.SolidColorBrush(NativeLook.color(tone, isDark: isDark))
+          for block in [native.glyph, native.count] { block.foreground = brush }
+          WinUI.AutomationProperties.setName(native.button, tab.accessibilityLabel)
+          WinUI.ToolTipService.setToolTip(native.button, tab.title)
+        }
+      }
+
+      func sizeThatFits(
+        _ proposal: ProposedViewSize, winUIElement grid: WinUI.Grid, context _: Context
+      ) -> ViewSize {
+        let width = proposal.width ?? Double(Look.sidebarWidth)
+        try? grid.measure(WindowsFoundation.Size(width: Float(width), height: .infinity))
+        return ViewSize(width, Double(max(grid.desiredSize.height, 48)))
+      }
+    }
+  #else
+    private struct NativeColumnTabs: GtkWidgetRepresentable {
+      @MainActor
+      final class Tab {
+        let button: WidgetPointer = gtk_toggle_button_new()
+        let image: WidgetPointer
+        let count: WidgetPointer = gtk_label_new("")
+        let title: WidgetPointer = gtk_label_new("")
+
+        init(_ column: SessionTaskStatus) {
+          image = NativeLook.image(Symbol(column))
+          let top: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5)
+          gtk_widget_set_halign(top, GTK_ALIGN_CENTER)
+          gtk_box_append(top.cast(GtkBox.self), image)
+          gtk_box_append(top.cast(GtkBox.self), count)
+          gtk_label_set_ellipsize(OpaquePointer(title), PANGO_ELLIPSIZE_END)
+          NativeLook.add("caption", to: title)
+          let content: WidgetPointer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1)
+          gtk_box_append(content.cast(GtkBox.self), top)
+          gtk_box_append(content.cast(GtkBox.self), title)
+          gtk_button_set_child(button.cast(GtkButton.self), content)
+        }
+      }
+
+      @MainActor
+      final class Coordinator {
+        var tabs: [Tab] = []
+      }
+
+      let latest: Latest<ColumnTabsContent>
+
+      func makeCoordinator() -> Coordinator { Coordinator() }
+
+      func makeGtkWidget(context: Context) -> Gtk.Widget {
+        let box: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2)
+        gtk_box_set_homogeneous(box.cast(GtkBox.self), 1)
+        NativeLook.add("polyvibe-tabs", to: box)
+        for (index, tab) in latest.value.tabs.enumerated() {
+          let made = Tab(tab.column)
+          let button = made.button
+          gtk_widget_set_hexpand(button, 1)
+          GtkSignals.onVoid(UnsafeMutableRawPointer(button), "clicked") { [latest] in
+            // The column on screen stays: a click turns its button off.
+            gtk_toggle_button_set_active(button.cast(GtkToggleButton.self), 1)
+            guard latest.value.tabs.indices.contains(index) else { return }
+            latest.value.choose(latest.value.tabs[index].column)
+          }
+          gtk_box_append(box.cast(GtkBox.self), button)
+          context.coordinator.tabs.append(made)
+        }
+        return Gtk.Widget(box)
+      }
+
+      func updateGtkWidget(_: Gtk.Widget, context: Context) {
+        for (tab, native) in zip(latest.value.tabs, context.coordinator.tabs) {
+          gtk_label_set_text(OpaquePointer(native.count), String(tab.count))
+          gtk_label_set_text(OpaquePointer(native.title), tab.title)
+          for widget in [native.image, native.count] {
+            if tab.needsAttention {
+              NativeLook.add(
+                widget == native.image ? "polyvibe-warning" : "warning", to: widget)
+            } else {
+              gtk_widget_remove_css_class(widget, "polyvibe-warning")
+              gtk_widget_remove_css_class(widget, "warning")
+            }
+          }
+          let button = native.button.cast(GtkToggleButton.self)
+          if (gtk_toggle_button_get_active(button) != 0) != tab.isSelected {
+            gtk_toggle_button_set_active(button, tab.isSelected ? 1 : 0)
+          }
+          gtk_widget_set_tooltip_text(native.button, tab.title)
+          NativeAccessibility.setLabel(tab.accessibilityLabel, of: native.button)
+        }
+      }
+
+      func sizeThatFits(
+        _ proposal: ProposedViewSize, gtkWidget box: Gtk.Widget, context _: Context
+      ) -> ViewSize {
+        var height: gint = 0
+        gtk_widget_measure(
+          box.widgetPointer, GTK_ORIENTATION_VERTICAL, -1, nil, &height, nil, nil)
+        return ViewSize(proposal.width ?? Double(Look.sidebarWidth), Double(max(height, 44)))
+      }
+    }
+  #endif
+#endif

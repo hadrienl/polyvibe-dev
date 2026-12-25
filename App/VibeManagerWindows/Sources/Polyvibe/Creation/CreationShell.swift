@@ -100,14 +100,4 @@
       }
     }
   }
-
-  /// New Session and Open Quickly, in the row above the window's content.
-  struct CreationButtons: SwiftCrossUI.View {
-    let model: AppModel
-
-    var body: some SwiftCrossUI.View {
-      Button(CreationWording.newSession) { model.beginNewSession() }
-      Button(QuickOpenForm.title) { model.presentQuickOpen() }
-    }
-  }
 #endif

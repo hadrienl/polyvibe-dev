@@ -1,0 +1,268 @@
+#if os(Windows)
+  import Foundation
+  import SwiftCrossUI
+  import UWP
+  import VibeApplication
+  import VibeDesktopComposition
+  import WinAppSDK
+  import WinUI
+  import WinUIBackend
+  import WindowsFoundation
+
+  /// What the look asks of WinUI 3 directly (#881).
+  @MainActor
+  enum NativeLook {
+    static let symbolFont = "Segoe Fluent Icons, Segoe MDL2 Assets"
+
+    static func color(_ color: ThemeColor) -> UWP.Color {
+      func byte(_ value: Double) -> UInt8 { UInt8((value * 255).rounded()) }
+      return UWP.Color(a: 255, r: byte(color.red), g: byte(color.green), b: byte(color.blue))
+    }
+
+    static func color(_ surface: DesktopSurface, isDark: Bool) -> UWP.Color {
+      color(
+        surface.color(
+          on: .windows, isDark: isDark,
+          increasedContrast: DesktopDisplay.shared.increasedContrast))
+    }
+
+    static func strokeColor(isDark: Bool) -> UWP.Color {
+      color(
+        DesktopSurface.stroke(
+          on: .windows, isDark: isDark,
+          increasedContrast: DesktopDisplay.shared.increasedContrast))
+    }
+
+    static func textColor(isDark: Bool) -> UWP.Color {
+      isDark ? UWP.Color(a: 255, r: 255, g: 255, b: 255) : UWP.Color(a: 255, r: 26, g: 26, b: 26)
+    }
+
+    static func color(_ tone: SymbolTone, isDark: Bool) -> UWP.Color {
+      switch tone {
+      case .primary: textColor(isDark: isDark)
+      case .secondary: NativePalette.color(.secondary, isDark: isDark)
+      case .accent: NativePalette.color(.accent, isDark: isDark)
+      case .warning: NativePalette.color(.warning, isDark: isDark)
+      case .onAccent:
+        isDark ? UWP.Color(a: 255, r: 0, g: 0, b: 0) : UWP.Color(a: 255, r: 255, g: 255, b: 255)
+      }
+    }
+
+    /// A glyph, left out of the tree of UI Automation: what it stands for is said beside it.
+    static func glyph(_ symbol: Symbol, size: Double = 16) -> WinUI.TextBlock {
+      let block = WinUI.TextBlock()
+      block.fontFamily = WinUI.FontFamily(symbolFont)
+      block.isTextScaleFactorEnabled = false
+      block.horizontalAlignment = .center
+      block.verticalAlignment = .center
+      WinUI.AutomationProperties.setAccessibilityView(block, .raw)
+      show(symbol, size: size, in: block)
+      return block
+    }
+
+    static func show(_ symbol: Symbol, size: Double, in block: WinUI.TextBlock) {
+      if block.text != symbol.glyph { block.text = symbol.glyph }
+      if block.fontSize != size { block.fontSize = size }
+    }
+
+    static func apply(_ look: ButtonLook, to button: WinUI.Button) {
+      switch look {
+      case .standard: break
+      case .accent: NativeHooks.applyAccentStyle(to: button)
+      case .subtle: makeSubtle(button)
+      }
+    }
+
+    /// Bare at rest; the pointer brings WinUI's own shades back, without their border.
+    static func makeSubtle(_ button: WinUI.Button) {
+      let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+      button.background = clear
+      button.borderBrush = clear
+      guard let resources = button.resources, !resources.hasKey("ButtonBorderBrushPointerOver")
+      else { return }
+      for state in ["PointerOver", "Pressed", "Disabled"] {
+        _ = resources.insert("ButtonBorderBrush\(state)", clear)
+      }
+      _ = resources.insert("ButtonBackgroundDisabled", clear)
+    }
+
+    /// The title bar in the window's own colour, as Windows 11's applications have it: WinUI leaves
+    /// it white over a dark window.
+    static func colorTitleBar(of window: NativeWindow, isDark: Bool) {
+      guard WinAppSDK.AppWindowTitleBar.isCustomizationSupported(),
+        let bar = window.appWindow?.titleBar
+      else { return }
+      let back = color(.window, isDark: isDark)
+      let text = textColor(isDark: isDark)
+      let faded = NativePalette.color(.secondary, isDark: isDark)
+      let over =
+        isDark ? UWP.Color(a: 255, r: 45, g: 45, b: 45) : UWP.Color(a: 255, r: 233, g: 233, b: 233)
+      bar.backgroundColor = back
+      bar.foregroundColor = text
+      bar.inactiveBackgroundColor = back
+      bar.inactiveForegroundColor = faded
+      bar.buttonBackgroundColor = back
+      bar.buttonForegroundColor = text
+      bar.buttonInactiveBackgroundColor = back
+      bar.buttonInactiveForegroundColor = faded
+      bar.buttonHoverBackgroundColor = over
+      bar.buttonHoverForegroundColor = text
+      bar.buttonPressedBackgroundColor = over
+      bar.buttonPressedForegroundColor = faded
+    }
+  }
+
+  struct NativeSymbol: WinUIElementRepresentable {
+    let latest: Latest<SymbolAppearance>
+
+    func makeWinUIElement(context _: Context) -> WinUI.Grid {
+      let box = WinUI.Grid()
+      box.children.append(NativeLook.glyph(latest.value.symbol, size: latest.value.size))
+      return box
+    }
+
+    func updateWinUIElement(_ box: WinUI.Grid, context: Context) {
+      guard let block = box.children[0] as? WinUI.TextBlock else { return }
+      NativeLook.show(latest.value.symbol, size: latest.value.size, in: block)
+      block.foreground = WinUI.SolidColorBrush(
+        NativeLook.color(latest.value.tone, isDark: context.environment.colorScheme == .dark))
+      box.opacity = context.environment.isEnabled ? 1 : 0.4
+    }
+
+    func sizeThatFits(
+      _: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
+    ) -> ViewSize {
+      ViewSize(latest.value.size, latest.value.size)
+    }
+  }
+
+  struct NativeSurface: WinUIElementRepresentable {
+    let kind: Latest<SurfaceKind>
+
+    func makeWinUIElement(context _: Context) -> WinUI.Border {
+      let border = WinUI.Border()
+      if kind.value == .card {
+        border.cornerRadius = WinUI.CornerRadius(
+          topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4)
+        border.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
+      }
+      return border
+    }
+
+    func updateWinUIElement(_ border: WinUI.Border, context: Context) {
+      let isDark = context.environment.colorScheme == .dark
+      let stroke = NativeLook.strokeColor(isDark: isDark)
+      switch kind.value {
+      case .fill(let surface):
+        border.background = WinUI.SolidColorBrush(NativeLook.color(surface, isDark: isDark))
+      case .card:
+        border.background = WinUI.SolidColorBrush(NativeLook.color(.card, isDark: isDark))
+        border.borderBrush = WinUI.SolidColorBrush(stroke)
+      case .stroke:
+        border.background = WinUI.SolidColorBrush(stroke)
+      }
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.Border, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 0, proposal.height ?? 0)
+    }
+  }
+
+  /// WinUI's `ListView`, whose rows and selection Windows' own Settings has.
+  struct NativeNavigationList: WinUIElementRepresentable {
+    @MainActor
+    final class Coordinator {
+      var shown: [NavigationLine] = []
+      var glyphs: [WinUI.TextBlock] = []
+      var headers: [WinUI.TextBlock] = []
+      /// The list is being changed from the model: what it says of it is not the user's.
+      var applying = false
+    }
+
+    let latest: Latest<NavigationContent>
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeWinUIElement(context: Context) -> WinUI.ListView {
+      let list = WinUI.ListView()
+      list.selectionMode = .single
+      list.padding = WinUI.Thickness(left: 0, top: 4, right: 0, bottom: 8)
+      let coordinator = context.coordinator
+      list.selectionChanged.addHandler { [latest, coordinator, weak list] _, _ in
+        MainActor.assumeIsolated {
+          guard let list, !coordinator.applying else { return }
+          let index = Int(list.selectedIndex)
+          guard coordinator.shown.indices.contains(index),
+            coordinator.shown[index].symbol != nil
+          else { return }
+          latest.value.select(coordinator.shown[index].id)
+        }
+      }
+      return list
+    }
+
+    func updateWinUIElement(_ list: WinUI.ListView, context: Context) {
+      let coordinator = context.coordinator
+      let content = latest.value
+      let isDark = context.environment.colorScheme == .dark
+      coordinator.applying = true
+      defer { coordinator.applying = false }
+      list.requestedTheme = isDark ? .dark : .light
+      if WinUI.AutomationProperties.getName(list) != content.name {
+        WinUI.AutomationProperties.setName(list, content.name)
+      }
+      if coordinator.shown != content.lines {
+        coordinator.shown = content.lines
+        coordinator.glyphs = []
+        coordinator.headers = []
+        list.items.clear()
+        for line in content.lines { list.items.append(item(line, coordinator)) }
+      }
+      let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
+      let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
+      for glyph in coordinator.glyphs { glyph.foreground = text }
+      for header in coordinator.headers { header.foreground = faded }
+      let index = content.lines.firstIndex { $0.id == content.selected && $0.symbol != nil }
+      let wanted = Int32(index ?? -1)
+      if list.selectedIndex != wanted { list.selectedIndex = wanted }
+    }
+
+    private func item(_ line: NavigationLine, _ coordinator: Coordinator) -> WinUI.ListViewItem {
+      let item = WinUI.ListViewItem()
+      let title = WinUI.TextBlock()
+      title.text = line.title
+      title.textTrimming = .characterEllipsis
+      title.verticalAlignment = .center
+      WinUI.AutomationProperties.setName(item, line.title)
+      guard let symbol = line.symbol else {
+        title.fontSize = 12
+        title.margin = WinUI.Thickness(left: 0, top: 12, right: 0, bottom: 4)
+        coordinator.headers.append(title)
+        item.content = title
+        item.minHeight = 0
+        // Skipped by the arrows, and not faded: it is a title, not a choice.
+        _ = item.resources.insert("ListViewItemDisabledThemeOpacity", 1 as Double)
+        item.isEnabled = false
+        return item
+      }
+      let row = WinUI.StackPanel()
+      row.orientation = .horizontal
+      row.spacing = 14
+      let glyph = NativeLook.glyph(symbol)
+      coordinator.glyphs.append(glyph)
+      row.children.append(glyph)
+      row.children.append(title)
+      item.content = row
+      item.minHeight = 36
+      return item
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.ListView, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? Double(Look.settingsSidebarWidth), proposal.height ?? 400)
+    }
+  }
+#endif

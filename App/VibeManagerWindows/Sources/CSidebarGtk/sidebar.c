@@ -77,12 +77,11 @@ static GtkWidget *new_label(void) {
 static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointer data) {
   (void)factory;
   (void)data;
-  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-  gtk_widget_set_margin_top(row, 3);
-  gtk_widget_set_margin_bottom(row, 3);
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
   GtkWidget *badge = gtk_label_new(NULL);
   gtk_widget_set_valign(badge, GTK_ALIGN_CENTER);
   GtkWidget *texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+  gtk_widget_set_valign(texts, GTK_ALIGN_CENTER);
   gtk_widget_set_hexpand(texts, TRUE);
   GtkWidget *title = new_label();
   GtkWidget *detail = new_label();
@@ -97,7 +96,7 @@ static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointe
   gtk_box_append(GTK_BOX(texts), detail);
   gtk_box_append(GTK_BOX(texts), status);
   GtkWidget *image = gtk_image_new();
-  gtk_image_set_pixel_size(GTK_IMAGE(image), 24);
+  gtk_image_set_pixel_size(GTK_IMAGE(image), 32);
   gtk_box_append(GTK_BOX(row), image);
   g_object_set_data(G_OBJECT(row), "image", image);
   gtk_box_append(GTK_BOX(row), badge);
@@ -120,6 +119,35 @@ static const char *checked_color(const char *color) {
   return color;
 }
 
+/// The class that paints a badge in a session's colour. GTK takes a colour from a sheet only: each
+/// one met gets a rule of its own, for the life of the process — a few dozen at most.
+static const char *badge_class(const char *color) {
+  static GHashTable *classes = NULL;
+  if (classes == NULL) classes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  const char *checked = checked_color(color);
+  const char *known = g_hash_table_lookup(classes, checked);
+  if (known != NULL) return known;
+  char *name = g_strconcat("polyvibe-badge-", checked + 1, NULL);
+  char *sheet = g_strdup_printf("label.%s { background-color: %s; }", name, checked);
+  GtkCssProvider *provider = gtk_css_provider_new();
+  gtk_css_provider_load_from_string(provider, sheet);
+  gtk_style_context_add_provider_for_display(gdk_display_get_default(),
+                                             GTK_STYLE_PROVIDER(provider),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+  g_object_unref(provider);
+  g_free(sheet);
+  g_hash_table_insert(classes, g_strdup(checked), name);
+  return name;
+}
+
+static void clear_badge(GtkWidget *badge) {
+  char **classes = gtk_widget_get_css_classes(badge);
+  for (char **name = classes; *name != NULL; name++) {
+    if (g_str_has_prefix(*name, "polyvibe-badge")) gtk_widget_remove_css_class(badge, *name);
+  }
+  g_strfreev(classes);
+}
+
 static void set_text(GtkWidget *label, const char *text) {
   gboolean shown = text != NULL && text[0] != '\0';
   gtk_label_set_text(GTK_LABEL(label), shown ? text : "");
@@ -132,7 +160,11 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
   gtk_widget_remove_css_class(row, "polyvibe-drop-before");
   gtk_widget_remove_css_class(row, "polyvibe-drop-after");
   gtk_widget_set_visible(image, has_image);
-  if (has_image) gtk_image_set_from_file(GTK_IMAGE(image), line->icon);
+  if (has_image) {
+    // A session's as large as its badge would be, a project's beside its title.
+    gtk_image_set_pixel_size(GTK_IMAGE(image), line->kind == POLYVIBE_SIDEBAR_SESSION ? 32 : 20);
+    gtk_image_set_from_file(GTK_IMAGE(image), line->icon);
+  }
   GtkWidget *badge = child(row, "badge");
   GtkWidget *title = child(row, "title");
   GtkWidget *detail = child(row, "detail");
@@ -153,18 +185,16 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
   gtk_list_item_set_accessible_label(item, line->accessible ? line->accessible : "");
 #endif
   gtk_widget_set_margin_start(row, line->indent * 14);
+  clear_badge(badge);
   gtk_widget_remove_css_class(title, "heading");
   gtk_widget_remove_css_class(title, "dim-label");
   switch (line->kind) {
-    case POLYVIBE_SIDEBAR_SESSION: {
-      char *markup = g_markup_printf_escaped(
-          "<span background=\"%s\" foreground=\"#FFFFFF\" weight=\"bold\"> %s </span>",
-          checked_color(line->color), line->monogram ? line->monogram : "");
-      gtk_label_set_markup(GTK_LABEL(badge), markup);
-      g_free(markup);
+    case POLYVIBE_SIDEBAR_SESSION:
+      gtk_label_set_text(GTK_LABEL(badge), line->monogram ? line->monogram : "");
+      gtk_widget_add_css_class(badge, "polyvibe-badge");
+      gtk_widget_add_css_class(badge, badge_class(line->color));
       gtk_widget_set_visible(badge, !has_image);
       break;
-    }
     case POLYVIBE_SIDEBAR_GROUP:
       // The project's icon, beside the mark that says whether the group is unfolded.
       gtk_label_set_text(GTK_LABEL(badge), line->expanded ? "▾" : "▸");

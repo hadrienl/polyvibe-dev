@@ -240,7 +240,7 @@
     /// GtkBackend's paned takes the sidebar's width before the first layout, but gives it part of
     /// every resize (`resize-start-child` is true by default): the sidebar keeps its width, as on
     /// the Mac and on WinUI, and a resize no longer lays its rows out again (#491).
-    static func prepareSplitView(_ element: Gtk.Widget) {
+    static func prepareSplitView(_ element: Gtk.Widget, sidebarWidth _: Int = 0) {
       guard let paned = firstPaned(in: element.widgetPointer, depth: 4) else {
         splitViewPreparation = "no GtkPaned found"
         return

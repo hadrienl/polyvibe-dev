@@ -83,6 +83,14 @@ jobs:
       # installed from Microsoft's file, for everything below.
       - name: Without the Windows App Runtime
         run: Scripts/ci/app-runtime-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\runtime"
+      # Screenshots of the windows, light and dark, at once in an artifact of their own (#881).
+      - name: Look
+        run: Scripts/ci/look-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\look"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: look-windows
+          path: ${{ runner.temp }}/look
       - name: Launch and measure
         id: proof
         continue-on-error: true
@@ -316,7 +324,7 @@ jobs:
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
-            wtype libwebkitgtk-6.0-dev librsvg2-bin desktop-file-utils xdotool metacity i3-wm x11-utils xterm \
+            wtype libwebkitgtk-6.0-dev librsvg2-bin librsvg2-common desktop-file-utils xdotool metacity i3-wm x11-utils xterm \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good pulseaudio pulseaudio-utils \
             sound-theme-freedesktop gsettings-desktop-schemas libglib2.0-bin
       - name: Resolve
@@ -346,6 +354,14 @@ jobs:
           # The archive and its checksum. One pattern: in a container, only a first line has its path
           # translated.
           path: ${{ runner.temp }}/Polyvibe-linux-x86_64.tar.gz*
+      # Screenshots of the windows, light and dark, at once in an artifact of their own (#881).
+      - name: Look
+        run: Scripts/ci/look-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/look"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: look-linux
+          path: ${{ runner.temp }}/look
       # After Package: the tests are linked without `--static-swift-stdlib`, and the executable
       # packaged must be the one linked with it. The test product alone: `swift test` would also
       # build every target declared, swift-winui's C ones included, which need Windows' headers.

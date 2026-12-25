@@ -180,7 +180,7 @@ public enum SessionGrouping {
   static func folderNames(of folders: [SessionFolderKey]) -> [SessionFolderKey: String] {
     let components = Dictionary(
       uniqueKeysWithValues: folders.map { folder in
-        (folder, folder.path.split(separator: "/").map(String.init))
+        (folder, folder.path.split(whereSeparator: isSeparator).map(String.init))
       })
     let byLast = Dictionary(grouping: folders) { components[$0]?.last ?? "/" }
     var names: [SessionFolderKey: String] = [:]
@@ -210,6 +210,15 @@ public enum SessionGrouping {
       }
     }
     return names
+  }
+
+  /// Windows writes a folder with either; elsewhere a name may hold a backslash.
+  private static func isSeparator(_ character: Character) -> Bool {
+    #if os(Windows)
+      character == "/" || character == "\\"
+    #else
+      character == "/"
+    #endif
   }
 }
 

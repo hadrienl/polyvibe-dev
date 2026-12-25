@@ -16,7 +16,8 @@
     /// A line's row: its item, and what it shows.
     private final class Row {
       let item = WinUI.ListViewItem()
-      let panel = WinUI.StackPanel()
+      /// The badge or the icon, the texts in what is left, the shortcut at the end.
+      let panel = WinUI.Grid()
       let badge = WinUI.Border()
       let badgeText = WinUI.TextBlock()
       /// The project's icon, on a group's header.
@@ -257,14 +258,14 @@
 
     private func makeRow(_ token: String) -> Row {
       let row = Row()
-      row.badge.width = 22
-      row.badge.height = 22
+      row.badge.width = 32
+      row.badge.height = 32
       row.badge.cornerRadius = WinUI.CornerRadius(
         topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
       row.badge.verticalAlignment = .center
       row.badgeText.horizontalAlignment = .center
       row.badgeText.verticalAlignment = .center
-      row.badgeText.fontSize = 12
+      row.badgeText.fontSize = 14
       row.badgeText.fontWeight = UWP.FontWeight(weight: 600)
       row.badgeText.foreground = WinUI.SolidColorBrush(UWP.Color(a: 255, r: 255, g: 255, b: 255))
       row.badge.child = row.badgeText
@@ -279,16 +280,28 @@
       row.texts.children.append(row.title)
       row.texts.children.append(row.detail)
       row.texts.children.append(row.status)
-      row.panel.orientation = .horizontal
-      row.panel.spacing = 8
+      row.panel.columnSpacing = 10
+      for unit in [WinUI.GridUnitType.auto, .star, .auto] {
+        let column = WinUI.ColumnDefinition()
+        column.width = WinUI.GridLength(value: 1, gridUnitType: unit)
+        row.panel.columnDefinitions.append(column)
+      }
+      row.texts.verticalAlignment = .center
       row.panel.margin = WinUI.Thickness(left: 0, top: 4, right: 0, bottom: 4)
       row.groupIcon.width = 18
       row.groupIcon.height = 18
       row.groupIcon.verticalAlignment = .center
-      row.panel.children.append(row.badge)
-      row.panel.children.append(row.groupIcon)
-      row.panel.children.append(row.texts)
-      row.panel.children.append(row.trailing)
+      let mark = WinUI.StackPanel()
+      mark.orientation = .horizontal
+      mark.spacing = 6
+      mark.children.append(row.badge)
+      mark.children.append(row.groupIcon)
+      for (index, part) in [mark, row.texts, row.trailing].enumerated() {
+        WinUI.Grid.setColumn(part, Int32(index))
+        row.panel.children.append(part)
+      }
+      row.item.horizontalContentAlignment = .stretch
+      row.item.padding = WinUI.Thickness(left: 12, top: 0, right: 12, bottom: 0)
       row.item.content = row.panel
       row.item.contextRequested.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
@@ -406,7 +419,7 @@
       row.detail.opacity = dimmed
       row.trailing.opacity = dimmed
       row.panel.margin = WinUI.Thickness(
-        left: Double(line.indent) * 16, top: 4, right: 0, bottom: 4)
+        left: Double(line.indent) * 16, top: 6, right: 0, bottom: 6)
       if line.kind == .group, let icon = line.icon,
         FileManager.default.fileExists(atPath: icon.path)
       {
@@ -418,6 +431,9 @@
       switch line.kind {
       case .session:
         row.badge.visibility = .visible
+        (row.badge.width, row.badge.height) = (32, 32)
+        row.badgeText.fontFamily = WinUI.FontFamily("Segoe UI Variable, Segoe UI")
+        row.badgeText.fontSize = 14
         row.badge.background = WinUI.SolidColorBrush(Self.color(line.colorHex))
         if let icon = line.icon, FileManager.default.fileExists(atPath: icon.path) {
           let image = WinUI.Image()
@@ -435,7 +451,11 @@
         row.badge.visibility = .visible
         row.badge.background = nil
         row.badge.child = row.badgeText
-        row.badgeText.text = line.isExpanded ? "▾" : "▸"
+        // Segoe Fluent Icons' chevrons, down and right.
+        (row.badge.width, row.badge.height) = (12, 20)
+        row.badgeText.fontFamily = WinUI.FontFamily(NativeLook.symbolFont)
+        row.badgeText.fontSize = 10
+        row.badgeText.text = line.isExpanded ? "\u{E70D}" : "\u{E76C}"
         Self.setForeground(row.badgeText, nil)
         row.title.fontWeight = UWP.FontWeight(weight: 600)
         row.title.opacity = 1

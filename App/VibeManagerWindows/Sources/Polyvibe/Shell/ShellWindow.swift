@@ -17,6 +17,7 @@
   struct ShellWindow: View {
     let shell: Shell
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
       // Inspected through a stack around it, as the proof does: WinUIBackend hands the split
@@ -24,33 +25,49 @@
       VStack(spacing: 0) {
         #if os(Windows)
           AnnouncerView()
-          ShellMenuBar(menus: shell.menus)
+          // One row, as Windows 11's own applications have it; on Linux these are in the header bar.
+          HStack(spacing: 4) {
+            ShellMenuBar(menus: shell.menus)
+            SymbolButton(
+              QuickOpenForm.title, symbol: .search, look: .subtle, showsTitle: false
+            ) { shell.environment.appModel.presentQuickOpen() }
+            SymbolButton(
+              SettingsForm.windowTitle.string, symbol: .settings, look: .subtle, showsTitle: false
+            ) { openWindow(id: "settings") }
+          }
+          .padding(.trailing, 8)
         #endif
-        HStack {
-          CreationButtons(model: shell.environment.appModel)
-          Spacer()
-          Button(SettingsForm.windowTitle.string) { openWindow(id: "settings") }
-        }.padding(8)
         NavigationSplitView {
           VStack(spacing: 0) {
             SidebarView(shell: shell)
             RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
           }
+          .surface(.sidebar)
         } detail: {
           VStack(spacing: 0) {
             SessionStageView(sections: shell.stages)
             CreationStage(shell.creation) {
               ShellDetail(
-                session: shell.selectedSession, conversation: shell.conversation,
+                model: shell.environment.appModel, session: shell.selectedSession,
+                conversation: shell.conversation,
                 themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
                 web: shell.web)
             }
           }
+          .surface(.content)
         }
       }
-      .inspect(.onCreate) { NativeHooks.prepareSplitView($0) }
-      .inspectWindow {
+      .surface(.window)
+      .inspect(.onCreate) {
+        NativeHooks.prepareSplitView($0, sidebarWidth: Look.sidebarWidth)
+      }
+      .inspectWindow { [isDark = colorScheme == .dark] in
         shell.attach(window: $0)
+        #if os(Windows)
+          NativeLook.colorTitleBar(of: $0, isDark: isDark)
+        #else
+          _ = isDark
+        #endif
         NativeHooks.fitContent(of: $0)
       }
       .onAppear {
@@ -69,16 +86,20 @@
   private struct ShellDetail: View {
     @State var session: ModelMirror<ShellSessionRow?>
     @State var themes: ModelMirror<DesktopConversationThemes>
+    @State private var welcome: ModelMirror<WelcomeState?>
+    let model: AppModel
     let conversation: ConversationScreen
     let inspector: InspectorScreen
     let terminals: TerminalsScreen
     let web: WebPanel?
 
     init(
-      session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
+      model: AppModel, session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
       themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen,
       terminals: TerminalsScreen, web: WebPanel?
     ) {
+      self.model = model
+      _welcome = State(wrappedValue: ModelMirror { WelcomeState(model) })
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
@@ -88,6 +109,15 @@
     }
 
     var body: some View {
+      let welcome = welcome.value
+      ZStack {
+        // Hidden and not taken away: the conversation's native view is made once.
+        detail.inspect(.afterUpdate) { NativeInput.setShown(welcome == nil, $0) }
+        if let welcome { WelcomeView(state: welcome, model: model) }
+      }
+    }
+
+    private var detail: some View {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
           VStack(alignment: .leading, spacing: 4) {
@@ -134,6 +164,44 @@
           }
         }
       }
+    }
+  }
+
+  /// Why there is no conversation to show.
+  enum WelcomeState: Equatable {
+    /// Not one session yet.
+    case firstSession
+    /// Sessions, none of them selected.
+    case nothingSelected
+
+    /// `nil` when a session is selected, and until the sessions are read.
+    @MainActor
+    init?(_ model: AppModel) {
+      guard model.isLoaded, model.selectedSessionID == nil else { return nil }
+      self = model.sessions.isEmpty ? .firstSession : .nothingSelected
+    }
+  }
+
+  /// In a conversation's place when there is none: the Mac's empty window.
+  private struct WelcomeView: View {
+    let state: WelcomeState
+    let model: AppModel
+
+    var body: some View {
+      VStack(spacing: Look.medium) {
+        SymbolView(.sessions, size: 48, tone: .secondary)
+        if state == .firstSession {
+          Text(CreationWording.noSessionTitle).font(.ui(.title2))
+          Text(CreationWording.noSessionMessage).foregroundColor(.secondaryText)
+            .multilineTextAlignment(.center)
+        }
+        SymbolButton(CreationWording.newSession, symbol: .add, look: .accent) {
+          model.beginNewSession()
+        }
+        .padding(.top, Look.small)
+      }
+      .padding(Look.large)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 #endif

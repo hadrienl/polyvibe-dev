@@ -4,6 +4,7 @@
   import Foundation
   import Gtk
   import VibeDesktopComposition
+  import VibePresentation
 
   /// The menus of the window on Linux (#493), as GNOME's applications have them: a main menu
   /// button at the end of the header bar (F10 opens it), the menus of `DesktopMenus` as its
@@ -27,6 +28,28 @@
       gtk_header_bar_pack_end(OpaquePointer(header), button)
       let state = MenuState(application: application, button: button, menus: menus)
       menus.render("gtk") { items in state.build(items) }
+    }
+
+    /// The window's own buttons, in its header bar as GNOME's applications have them (#881): what
+    /// opens a session at the start, the settings beside the main menu.
+    static func installTools(on window: NativeWindow, shell: Shell) {
+      let gtkWindow = UnsafeMutableRawPointer(window.widgetPointer)
+        .assumingMemoryBound(to: GtkWindow.self)
+      guard let header = gtk_window_get_titlebar(gtkWindow) else { return }
+      let model = shell.environment.appModel
+      gtk_header_bar_pack_start(
+        OpaquePointer(header),
+        NativeLook.toolButton(.add, title: CreationWording.newSession) {
+          model.beginNewSession()
+        })
+      gtk_header_bar_pack_start(
+        OpaquePointer(header),
+        NativeLook.toolButton(.search, title: QuickOpenForm.title) { model.presentQuickOpen() })
+      gtk_header_bar_pack_end(
+        OpaquePointer(header),
+        NativeLook.toolButton(.settings, title: SettingsForm.windowTitle.string) {
+          [weak shell] in shell?.openSettings?()
+        })
     }
   }
 

@@ -17,7 +17,7 @@
       private var portalScheme: UInt32?
       /// The portal's `contrast`; `nil` for one that does not know it.
       private var contrast: UInt32?
-      /// The style of the labels the application makes itself, under SwiftCrossUI's own.
+      /// The look of the windows (`GnomeStyle`) and of the labels the application makes itself.
       private var provider: UnsafeMutablePointer<GtkCssProvider>?
 
       private init() {
@@ -149,7 +149,10 @@
         if provider == nil, let made = gtk_css_provider_new() {
           provider = made
           gtk_style_context_add_provider_for_display(
-            screen, OpaquePointer(made), guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION))
+            screen, OpaquePointer(made),
+            // Over SwiftCrossUI's own rules, one provider per widget at the application's level:
+            // they paint every button a flat grey (#881).
+            guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION) + 1)
         }
         guard let provider else { return }
         gtk_css_provider_load_from_data(
