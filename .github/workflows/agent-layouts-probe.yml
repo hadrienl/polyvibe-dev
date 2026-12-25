@@ -30,4 +30,4 @@ jobs:
       - name: Real installations
         working-directory: Packages/VibeManagerKit
         shell: pwsh
-        run: '& "$env:RUNNER_TEMP/agent-installations-windows.ps1"'
+        run: '& "$env:RUNNER_TEMP/agent-installations-windows.ps1" -Only "desktop application"'
