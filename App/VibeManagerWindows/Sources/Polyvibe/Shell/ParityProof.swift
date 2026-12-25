@@ -73,7 +73,7 @@
         current.act()
         NativeHooks.afterDelay(seconds: 1.5) {
           let composer = shell.selectedSession.value?.composer
-          write(
+          ProofReport.write(
             [
               "step": current.name, "placeholder": composer?.placeholder ?? "",
               "shown": ComposerInput.showsPlaceholderForProof,
@@ -87,12 +87,6 @@
         }
         return true
       }
-    }
-
-    private static func write(_ content: [String: Any], to path: String) {
-      guard let data = try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])
-      else { return }
-      try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
   }
 #endif
