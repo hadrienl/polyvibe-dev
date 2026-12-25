@@ -312,6 +312,37 @@ struct TerminalPaneFeedTests {
     #expect(feed.screen.terminal.cols == 97)
   }
 
+  @Test("Resized again and again under a flood, it feeds one turn at a time (#879)")
+  func resizedUnderFlood() async {
+    let flood = (0..<200_000).map { "line \($0)\r\n" }.joined()
+    let main = HeldMain()
+    let session = ScriptedSession(id: TerminalID())
+    let feed = TerminalPaneFeed(
+      pane: await Harness.pane(session), suspensionDelay: .seconds(60)
+    ) { main.run($0) }
+    let harness = Harness(session: session, pane: feed.pane, feed: feed)
+    feed.show(in: .own)
+    feed.resize(columns: 97, rows: 24)
+    await session.print("first\r\n")
+    await harness.waitUntil { harness.text.contains("first") }
+
+    main.hold()
+    await session.print(flood)
+    await harness.waitUntil { main.count == 1 }
+    for columns in 80..<84 { feed.resize(columns: columns, rows: 24) }
+    #expect(feed.isBehind)
+    // The flood handed over, and one turn to feed it: not one more for each size.
+    #expect(main.count == 2)
+    main.runHeld()
+    #expect(main.count == 1)
+
+    main.release()
+    await harness.waitUntil { !feed.isBehind }
+    // Every byte once, in order.
+    #expect(feed.fedBytes == "first\r\n".utf8.count + flood.utf8.count)
+    #expect(harness.text.hasSuffix("line 199998\nline 199999"))
+  }
+
   @Test("Fed before a view measures it, a terminal keeps its last line whole (#853)")
   func fedBeforeItsView() async {
     // Longer than the default width, and the cursor on it.

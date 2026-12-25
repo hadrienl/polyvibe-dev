@@ -2426,11 +2426,11 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   away for five seconds, it reads nothing but the program's questions (`TerminalQuerySentinel`),
   and catches up when it is shown. Its tests run on the three platforms.
 - **Its size changes after what it was written (#879):** before the screen takes a new size, it reads
-  what the program had already written for the one before, at most a turn's worth. GTK lays a window
-  out in several steps, tens of milliseconds apart, and is too busy between them to feed the screen:
-  a shell's prompt drawn for 64 columns reached a screen of 74, and the next one erased the output
-  above it. What a program writes after the size has changed, for the size before, can still land
-  wrong, as in any terminal.
+  the output already received, written for the one before, at most a turn's worth. GTK lays a window
+  out in several steps, 60 to 240 ms apart on a runner, and may be too busy between them to feed the
+  screen: a shell's prompt drawn for 64 columns reached a screen of 74, and the next one erased the
+  output above it. What is past that turn, or reaches the application after the size has changed, can
+  still land wrong.
 - **Every agent has its feed from its launch,** shown or not: a program that asks its terminal
   where the cursor is waits for the answer, and nobody answered it before on Windows and Linux. The
   drawer's feeds last while its session is selected, as the Mac mounts one drawer.

@@ -419,10 +419,10 @@ public final class TerminalPaneFeed: TerminalViewSource {
   /// at each width, and goes up as many lines as it took at the one before. Read once the screen is
   /// wider, that prompt takes fewer lines, and the next one erases the output above it (#879). The
   /// main loop, busy laying the window out, may not have taken it yet. One turn's worth at most: a
-  /// flood does not hold the window. What the program has still to write is out of reach, as in any
-  /// terminal.
+  /// flood does not hold the window. What is past it, or still on its way from the program, is read
+  /// at the new size.
   private func setOwnSize(_ size: TerminalSize) {
-    if hasMeasured {
+    if hasMeasured || pane.processSize != nil {
       receive()
       if isBehind { drain() }
     }
@@ -679,13 +679,16 @@ public final class TerminalPaneFeed: TerminalViewSource {
   private func drainSoon() {
     guard !isDraining else { return }
     isDraining = true
-    onMain { [weak self] in self?.drain() }
+    onMain { [weak self] in
+      self?.isDraining = false
+      self?.drain()
+    }
   }
 
   /// Feeds the screen for one turn of the main loop, and comes back for the rest once the loop has
-  /// drawn and handled its events.
+  /// drawn and handled its events. Called at once by a change of size, it leaves the turn already
+  /// asked for as it is: another beside it would take the main loop twice as long, each time.
   private func drain() {
-    isDraining = false
     let began = ContinuousClock.now
     let fedBefore = fedBytes
     while queueStart < queue.count, ContinuousClock.now - began < Self.turnBudget {
