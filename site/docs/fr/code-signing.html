@@ -37,7 +37,7 @@
   <li><strong>La vue web</strong> charge les pages que vous ou vos agents ouvrez. Les mots saisis dans sa barre d’adresse sont cherchés sur DuckDuckGo. La page d’un ticket est chargée pour lire son titre. Sous Windows, la vue est Microsoft Edge WebView2, qui peut vérifier des adresses avec Microsoft Defender SmartScreen : voir la <a href="https://privacy.microsoft.com/privacystatement">déclaration de confidentialité de Microsoft</a>.</li>
   <li><strong>La dictée</strong> se fait sur votre ordinateur. Son modèle est téléchargé depuis <code>huggingface.co</code> quand vous le demandez. Sous Linux, les voix de lecture aussi, avec leur programme depuis <code>files.pythonhosted.org</code>.</li>
   <li><strong>Une image de thème</strong> est téléchargée depuis l’adresse que vous donnez.</li>
-  <li><strong>L’installeur Windows</strong> fait télécharger WebView2 par l’installeur de Microsoft quand il manque.</li>
+  <li><strong>L’installeur Windows</strong> télécharge chez Microsoft deux composants de Microsoft quand ils manquent : le Windows App Runtime et WebView2. Il vérifie chaque fichier avant de l’ouvrir.</li>
 </ul>
 
 <h2 id="checksum">Vérifier un téléchargement</h2>

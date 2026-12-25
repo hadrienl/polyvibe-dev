@@ -199,6 +199,18 @@ enum UpdateWording {
           """, bundle: .module))
   }
 
+  /// Said at the next launch: the installer ran in silence, and this version is still here.
+  static func installerStopped(_ version: String) -> WindowQuestion {
+    notice(
+      "update-stopped",
+      String(localized: "Polyvibe \(version) could not be installed.", bundle: .module),
+      String(
+        localized: """
+          Its installer stopped before the end. Nothing was changed. Download it from GitHub and open \
+          it: it will say why.
+          """, bundle: .module))
+  }
+
   private static var tryAgain: String {
     String(localized: "Check your connection, then try again.", bundle: .module)
   }

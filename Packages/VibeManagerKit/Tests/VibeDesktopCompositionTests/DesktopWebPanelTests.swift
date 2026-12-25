@@ -216,6 +216,13 @@ struct DesktopWebPanelTests {
     }
   }
 
+  @Test("Windows App Runtime missing: Microsoft's page of it may be opened outside")
+  func missingWindowsAppRuntime() {
+    let page = WindowsAppRuntimeMissing.page
+    #expect(ExternalOpening.plan(for: page) == .inBrowser(page))
+    #expect(page.host == "learn.microsoft.com")
+  }
+
   @Test("The microphone and the camera are asked over the page, and the answer reaches it")
   func media() async throws {
     try await withPanel(Computer()) { panel, session in

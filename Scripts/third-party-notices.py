@@ -73,10 +73,12 @@ OTHERS = {
         ("OpenSSL, in WinSparkle", "https://www.openssl.org", LICENSES / "openssl.txt"),
         ("ed25519, in WinSparkle", "https://github.com/orlp/ed25519", LICENSES / "ed25519.txt"),
         (
-            "Microsoft Visual C++ runtime, Windows App Runtime installer and bootstrapper, and in the"
-            " installer the Microsoft Edge WebView2 bootstrapper",
-            "Redistributed unmodified, as Microsoft's licence terms for Visual Studio, the Windows App"
-            " SDK and WebView2 allow. They remain Microsoft's, under those terms.",
+            "Microsoft Visual C++ runtime, and the Windows App Runtime's bootstrapper"
+            " (Microsoft.WindowsAppRuntime.Bootstrap.dll)",
+            "Redistributed unmodified, as Microsoft's licence terms for Visual Studio and the Windows App"
+            " SDK allow. They remain Microsoft's, under those terms. The Windows App Runtime and"
+            " Microsoft Edge WebView2 are not in this package: the installer downloads them from"
+            " Microsoft when they are missing.",
             None,
         ),
     ],

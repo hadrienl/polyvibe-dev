@@ -24,7 +24,7 @@ SYSTEM = set(
     """.split()
 )
 
-# Brought by the Windows App Runtime 1.5, whose installer is in the package.
+# Brought by the Windows App Runtime 1.5, which the installer downloads (#514).
 SYSTEM.add("microsoft.windowsappruntime")
 
 
