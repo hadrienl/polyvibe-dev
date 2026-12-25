@@ -90,12 +90,15 @@ struct SystemProcessProbeTests {
 
   @Test("A missing executable surfaces as a typed launch failure")
   func reportsLaunchFailure() async {
-    await #expect(throws: ProbeError.launchFailed) {
+    // ENOENT, and Windows' ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND.
+    await #expect {
       try await SystemProcessProbe().run(
         executablePath: "/nonexistent/binary",
         arguments: [],
         timeout: .seconds(1)
       )
+    } throws: { error in
+      [.launchRefused(code: 2), .launchRefused(code: 3)].contains(error as? ProbeError)
     }
   }
 }
