@@ -44,6 +44,7 @@ public static extern int DwmGetWindowAttribute(System.IntPtr window, int attribu
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
 public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr wparam, string lparam, uint flags, uint timeout, out System.IntPtr result);
 '@
+. (Join-Path $PSScriptRoot 'stack-windows.ps1')
 [PolyvibeLook.Native]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
@@ -93,6 +94,12 @@ function Save-Sizes([string] $Mode) {
   [PolyvibeLook.Native]::DwmGetWindowAttribute($window, 9, [ref]$rect, 16) | Out-Null
   [PolyvibeLook.Native]::MoveWindow($window, 40, 40, 860, 600, $true) | Out-Null
   Save-Window "main-small-$Mode"
+  # A long conversation at the least width: what lays out the most.
+  Ask 'sample 400'
+  Start-Sleep -Seconds 3
+  Ask 'sample 8'
+  Start-Sleep -Seconds 1
+  Assert-Stack $process 'a long conversation in a narrow window'
   [PolyvibeLook.Native]::ShowWindow($window, 3) | Out-Null
   Save-Window "main-maximised-$Mode"
   [PolyvibeLook.Native]::ShowWindow($window, 9) | Out-Null
@@ -215,6 +222,7 @@ try {
           Save-Window ("other-settings-{0:00}-$mode" -f $page) 'Settings'
         }
       }
+      Assert-Stack $process "every window, $sessions sessions, $mode"
       Stop-Process -Id $process.Id -Force
       $process.WaitForExit()
     }

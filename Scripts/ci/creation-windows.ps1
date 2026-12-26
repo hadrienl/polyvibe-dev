@@ -9,6 +9,7 @@ param(
   [int] $LimitMilliseconds = 100
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'stack-windows.ps1')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace PolyvibeCreation -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -216,6 +217,7 @@ try {
   $null = Expect 'a click in the panel answers' { param($r) @($r.cards).Count -eq 0 -and $r.outcome }
   if ([PolyvibeCreation.Native]::GetForegroundWindow() -ne $front) { Stop-Proof 'the click took the keyboard' }
   'OK: the click leaves the keyboard to the other application'
+  Assert-Stack $process 'drafts, sessions launched and requests, over 500 sessions'
 } finally {
   [PolyvibeCreation.Native]::SystemParametersInfoW(0x1043, 0, [IntPtr] $animated, 0) | Out-Null
   foreach ($started in @($other, $process)) {

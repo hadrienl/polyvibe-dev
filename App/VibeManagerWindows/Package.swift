@@ -79,7 +79,12 @@ let package = Package(
       // to the console it was started from, if any, for its output.
       linkerSettings: [
         .unsafeFlags(
-          ["-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup"],
+          [
+            "-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup",
+            // As much stack as on Linux, and not Windows' megabyte: SwiftCrossUI lays a window out
+            // by calls in one another, as deep as its views (#881).
+            "-Xlinker", "/STACK:8388608",
+          ],
           .when(platforms: [.windows]))
       ]
     )

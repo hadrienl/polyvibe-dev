@@ -148,6 +148,8 @@ Copy-Item (Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePers
 $window = Open 'previous'
 Save-Screen 'previous'
 Assert 'it opens from the folder it was installed in' { $window.MainModule.FileName -eq $executable }
+. (Join-Path $PSScriptRoot 'stack-windows.ps1')
+Assert-Stack $window 'the program installed'
 Add-Type -Namespace Polyvibe -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr kind, IntPtr dpi);'
 Assert 'its window has its icon, small and large' {
   # WM_GETICON
