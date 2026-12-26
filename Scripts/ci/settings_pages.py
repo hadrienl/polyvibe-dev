@@ -2,8 +2,8 @@
 each, and stores nothing. Two pages are given different values, visited in turn in the real window,
 then the application quits as a person quits it, and what it stored is read again.
 
-Usage: settings_pages.py <Polyvibe executable>
-The screenshots and the logs go in the working directory. On Linux, within `dbus-run-session`, under an Xvfb of its own.
+Usage: settings_pages.py, with the folder of the application in POLYVIBE_PACKAGE. The screenshots and
+the logs go in the working directory. On Linux, within `dbus-run-session`, under an Xvfb of its own.
 """
 
 import json
@@ -139,6 +139,15 @@ def stored_files(home):
     return [file for place in places for file in place.rglob("com.hadrienl.VibeManager.isolated*.plist")]
 
 
+def packaged_application():
+    """The application of the package the job made, and nothing else."""
+    package = pathlib.Path(os.environ["POLYVIBE_PACKAGE"]).resolve()
+    executable = (package / ("Polyvibe.exe" if WINDOWS else "Polyvibe")).resolve()
+    if not executable.is_relative_to(package) or not executable.is_file():
+        sys.exit("FAILED: no application in the package")
+    return str(executable)
+
+
 def display_of_its_own(work):
     """Xvfb and a window manager; the values stored go in a home of its own."""
     os.environ.update(
@@ -192,7 +201,7 @@ def compare(stored, after):
 
 
 def main():
-    executable, output = os.path.abspath(sys.argv[1]), pathlib.Path.cwd()
+    executable, output = packaged_application(), pathlib.Path.cwd()
     work = pathlib.Path(tempfile.mkdtemp())
     (work / "data").mkdir()
     started, application, kept = [], None, {}
