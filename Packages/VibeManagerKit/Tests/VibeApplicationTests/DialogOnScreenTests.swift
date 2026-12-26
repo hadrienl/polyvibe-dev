@@ -369,10 +369,12 @@ struct DialogOnScreenTests {
     let file = AgentDrawnDialog(.file(#"App\Model.swift"#))
     #expect(file.matches(permission(.patch, "App/Model.swift", in: folder)))
     #expect(!file.matches(permission(.patch, "App/SubModel.swift", in: folder)))
-    // Elsewhere, the character is one of the name's.
-    let name = AgentDrawnDialog(.patch([#"/proj/a\b"#]))
-    #expect(name.matches(permission(.patch, #"a\b"#, in: "/proj")))
-    #expect(!name.matches(permission(.patch, "a/b", in: "/proj")))
+    #if !os(Windows)
+      // Elsewhere, the character is one of the name's.
+      let name = AgentDrawnDialog(.patch([#"/proj/a\b"#]))
+      #expect(name.matches(permission(.patch, #"a\b"#, in: "/proj")))
+      #expect(!name.matches(permission(.patch, "a/b", in: "/proj")))
+    #endif
   }
 
   @Test("Within a line, a command is read blank for blank")
