@@ -2671,8 +2671,11 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   Code and Codex are read each second while they write, and one that ends on a dialog three readings
   in a row (`AgentPanelRecognition.waitsForUser`), with no request known, stands as a request answered
   in the terminal only. The sidebar, the notifications and the card follow it as any other. It goes
-  with the dialog, or as soon as the hooks report a request. Nothing is typed. The Mac does not run
-  this watch.
+  with the dialog, or as soon as the hooks report a request. Nothing is typed. A panel
+  that came while the user looked at the agent's terminal is said in the conversation only. The Mac
+  does not run this watch.
+- **Not covered:** Antigravity's dialogs nobody reports, whose screens this reading does not know,
+  and a dialog that names no key at its foot.
 - **Proof:** `RealAgentRequestTests` has the published Codex and Claude Code draw their own dialogs —
   a command, an edit, a question, the folder's trust — in ConPTY and in a Linux terminal, against a
   stand-in of the model on 127.0.0.1, and answers them from the conversation. What each drew is an

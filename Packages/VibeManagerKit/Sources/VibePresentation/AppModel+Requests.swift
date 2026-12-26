@@ -73,6 +73,12 @@ extension AppModel {
     return allPendingRequests.first { $0.session.id == id && $0.position == 0 }
   }
 
+  /// Whether its card is on screen: not in place of the agent's terminal.
+  package var isConversationRequestOnScreen: Bool {
+    guard conversationRequest != nil, let session = selectedSession else { return false }
+    return presentation(of: session) == .conversation
+  }
+
   /// Every request waiting, the session on screen's included: the Dock counts them all, the user
   /// may be in another application.
   /// A dialog of a start shows once its screen was read and showed a dialog — a guess only, the

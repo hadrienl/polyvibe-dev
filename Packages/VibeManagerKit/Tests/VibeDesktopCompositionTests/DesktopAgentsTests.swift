@@ -364,6 +364,25 @@ struct DesktopAgentsTests {
     }
   }
 
+  @Test("A menu goes with its agent: started again, the session does not wait (#886)")
+  func unknownMenuRestarted() async throws {
+    let workspace = try Workspace()
+    let model = workspace.model
+    await model.load()
+    let id = try await start("claude-code", "Menu", prompt: "remember this\nmenu", in: workspace)
+    #expect(await eventually { isWaiting(id, in: model) })
+    #expect(
+      await eventually { model.sessions.first { $0.id == id }?.agent?.resumeIdentifier != nil })
+    await model.close(id)
+    #expect(await eventually { !isWaiting(id, in: model) })
+    await model.restart(id)
+    #expect(await eventually { workspace.notes("starts", of: "claude-code").count == 2 })
+    // Longer than the menu took to be said.
+    try await Task.sleep(for: .seconds(6))
+    #expect(model.waitingDialogs[id] == nil)
+    await workspace.tearDown()
+  }
+
   private func isWaiting(_ id: SessionID, in model: AppModel) -> Bool {
     guard case .awaitingUser = model.shownActivity(for: id)?.activity else { return false }
     return model.sessions.first { $0.id == id }.map(model.statusPresentation)?.needsAttention

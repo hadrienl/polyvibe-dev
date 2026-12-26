@@ -42,10 +42,16 @@ public enum AgentPanelRecognition {
     let last = screen.split(whereSeparator: \.isNewline).map {
       $0.trimmingCharacters(in: .whitespaces)
     }.filter { !$0.isEmpty }.suffix(hintLines)
-    let keys = #/.*\benter\b.*\besc(ape)?\b.*/#.ignoresCase()
+    // Codex's trust of 0.174, with no key to leave it.
+    if last.last?.lowercased().wholeMatch(of: #/press enter to (continue|confirm)/#) != nil {
+      return true
+    }
+    // Two keys apart, as a hint sets them: words that name both are a sentence.
+    let keys = #/(.*[·|]\s*)?enter\b[^·|]*[·|](.*[·|])?\s*esc(ape)?\b.*/#.ignoresCase()
     return last.indices.contains { start in
       let hint = last[start...]
-      return !hint.contains(where: isPrompt)
+      // A rule closes a prompt's field: what is above it is a draft.
+      return !hint.contains { isPrompt($0) || PromptInputRecognition.isRule($0) }
         && hint.joined(separator: " ").wholeMatch(of: keys) != nil
     }
   }

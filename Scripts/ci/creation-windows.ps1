@@ -191,7 +191,7 @@ try {
   Send '{TAB}'
   Send ' '
   $null = Expect 'Alt+Shift+P, Tab then Space answers it in the conversation' {
-    param($r) -not $r.conversationCard.title -and $r.outcome -and @($r.waiting).Count -eq 0 }
+    param($r) -not $r.conversationCard.title -and $r.outcome -like 'Allowed*' -and @($r.waiting).Count -eq 0 }
   # A menu no hook reports: said all the same, its terminal a button away.
   Ask 'menu Front'
   $null = Expect 'a menu nobody knows is said to wait' {

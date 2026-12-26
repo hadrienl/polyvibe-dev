@@ -45,12 +45,20 @@
       watch = ModelWatch({ model.requestPaletteFocusRequest }) { [weak self] in self?.take($0) }
     }
 
-    private func take(_ request: Int) {
+    /// The cards unfolded by the ask are made just after it. With none by then, it is over: kept,
+    /// it would give a request that comes later the keyboard, and its next key an answer (#886).
+    private func take(_ request: Int, attempts: Int = 5) {
       guard request > answered else { return }
       NativeHooks.afterDelay(seconds: 0.1) { [weak self] in
-        guard let self, let model = self.model,
-          let cards = model.pendingRequests.isEmpty ? self.conversation : self.cards
-        else { return }
+        guard let self, let model = self.model, request > self.answered else { return }
+        guard let cards = model.pendingRequests.isEmpty ? self.conversation : self.cards else {
+          if attempts > 1 {
+            self.take(request, attempts: attempts - 1)
+          } else {
+            self.answered = request
+          }
+          return
+        }
         self.answered = request
         NativeInput.focusFirst(in: cards)
       }
@@ -132,11 +140,12 @@
     }
 
     var body: some View {
-      if let card = card.value {
+      // Made anew for each request: a button that has the keyboard must never answer the next one.
+      ForEach([card.value].compactMap { $0 }) { card in
         VStack(alignment: .leading, spacing: 0) {
           Divider()
           if Self.isLong(card) {
-            ScrollView { content(card) }.frame(height: 280)
+            ScrollView { content(card) }.frame(height: Self.longHeight)
           } else {
             content(card)
           }
@@ -150,19 +159,31 @@
         .padding(.horizontal, 8)
     }
 
+    private static let longHeight = 280
+
+    /// The room it takes over the composer, about: the drawer of terminals leaves it.
+    static func height(of card: RequestCardForm?) -> Double {
+      guard let card else { return 0 }
+      return isLong(card) ? Double(longHeight) : 110 + 22 * Double(lines(of: card))
+    }
+
     /// Whether it would leave no room for the conversation: it scrolls then, whole.
-    private static func isLong(_ card: RequestCardForm) -> Bool {
+    private static func isLong(_ card: RequestCardForm) -> Bool { lines(of: card) > 8 }
+
+    private static func lines(of card: RequestCardForm) -> Int {
       let texts = [card.subject].compactMap { $0 } + card.notes + card.questions.map(\.text)
-      let lines = texts.reduce(0) { count, text in
-        count
-          + text.split(separator: "\n", omittingEmptySubsequences: false)
-          .reduce(0) { $0 + 1 + $1.count / 80 }
-      }
       let options = card.questions.reduce(0) { count, question in
         count + question.options.reduce(0) { $0 + ($1.detail == nil ? 2 : 3) }
           + (question.preview == nil ? 0 : 6)
       }
-      return lines + options > 10
+      return texts.reduce(options) { $0 + $1.drawnLines }
+    }
+  }
+
+  extension String {
+    /// How many lines it takes, about, in the conversation's width.
+    fileprivate var drawnLines: Int {
+      split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + 1 + $1.count / 80 }
     }
   }
 
@@ -203,7 +224,12 @@
             showsDetails.toggle()
           }
           if showsDetails {
-            Text(details).font(.ui(.scaled(.caption, design: .monospaced)))
+            // In the conversation, the answers under it stay in the window.
+            if isInConversation, details.drawnLines > 8 {
+              ScrollView { self.details(details) }.frame(height: 150)
+            } else {
+              self.details(details)
+            }
           }
         }
         ForEach(card.questions) { question($0) }
@@ -238,6 +264,10 @@
       }
       .padding(8)
       .inspect(.onCreate) { NativeAccessibility.setLabel(card.accessibilityLabel, of: $0) }
+    }
+
+    private func details(_ text: String) -> some View {
+      Text(text).font(.ui(.scaled(.caption, design: .monospaced)))
     }
 
     private var answers: some View {

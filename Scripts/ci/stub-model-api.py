@@ -151,6 +151,24 @@ def last_ask(messages):
     return ask
 
 
+def keep_results(request):
+    """Writes the last results of tools of a request beside `STUB_FOLDER`, for a test to read what
+    its user's answer came to; nothing without that folder."""
+    folder = os.environ.get("STUB_FOLDER")
+    results = [
+        item
+        for item in request.get("input") or []
+        if isinstance(item, dict) and (item.get("type") or "").endswith("_output")
+    ]
+    for message in request.get("messages") or []:
+        content = message.get("content")
+        if isinstance(content, list):
+            results += [b for b in content if b.get("type") == "tool_result"]
+    if folder and results:
+        with open(os.path.join(os.path.dirname(folder), "answers.json"), "w", encoding="utf-8") as file:
+            json.dump(results, file)
+
+
 def claude_messages(request):
     for message in request.get("messages") or []:
         content = message.get("content")
@@ -366,6 +384,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/messages/count_tokens"):
             return self.reply(200, json.dumps({"input_tokens": 12}).encode(), "application/json")
         if path.endswith("/messages"):
+            keep_results(request)
             call = claude_call(request)
             if wants_tool(request):
                 call = "Write", {"file_path": WRITE_FILE, "content": WRITTEN}
@@ -377,6 +396,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, anthropic_stream(model), "text/event-stream")
             return self.reply(200, json.dumps(anthropic_message(model)).encode(), "application/json")
         if path.endswith("/responses"):
+            keep_results(request)
             return self.reply(200, responses_stream(model, codex_call(request)), "text/event-stream")
         self.reply(200, b"{}", "application/json")
 

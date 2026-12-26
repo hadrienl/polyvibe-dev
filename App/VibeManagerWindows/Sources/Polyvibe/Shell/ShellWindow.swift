@@ -88,6 +88,7 @@
     @State var session: ModelMirror<ShellSessionRow?>
     @State var themes: ModelMirror<DesktopConversationThemes>
     @State private var welcome: ModelMirror<WelcomeState?>
+    @State private var requestCard: ModelMirror<RequestCardForm?>
     let model: AppModel
     let conversation: ConversationScreen
     let requests: CreationShell
@@ -107,6 +108,7 @@
       _session = State(wrappedValue: session)
       self.conversation = conversation
       self.requests = requests
+      _requestCard = State(wrappedValue: requests.conversationCard)
       self.inspector = inspector
       self.terminals = terminals
       self.web = web
@@ -143,7 +145,8 @@
         }
         .padding(16)
         SessionArea(
-          screen: terminals, conversation: conversation, themes: themes.value, web: web
+          screen: terminals, conversation: conversation, themes: themes.value, web: web,
+          requestHeight: ConversationRequestView.height(of: requestCard.value)
         ) {
           if let selected = session.value, let model = conversation.reader.model,
             model.sessionID == selected.id

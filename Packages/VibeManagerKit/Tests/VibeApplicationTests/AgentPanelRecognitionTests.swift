@@ -277,6 +277,23 @@ struct AgentPanelRecognitionTests {
       """
     #expect(!AgentPanelRecognition.showsPanel(screen: offer))
     #expect(AgentPanelRecognition.waitsForUser(screen: offer))
+    let bare = """
+      › 1. Yes, continue
+        2. No, quit
+
+        Press enter to continue
+      """
+    #expect(AgentPanelRecognition.waitsForUser(screen: bare))
+    // A draft of several lines, in the prompt of an agent at work.
+    let rule = String(repeating: "─", count: 80)
+    let draft = """
+      \(rule)
+      ❯ Click the button
+        then press enter to go on
+      \(rule)
+        ⏸ manual mode on · esc to interrupt
+      """
+    #expect(!AgentPanelRecognition.waitsForUser(screen: draft))
     // At work, and at rest under words that quote a hint.
     let working = """
       • Working (3s • esc to interrupt)

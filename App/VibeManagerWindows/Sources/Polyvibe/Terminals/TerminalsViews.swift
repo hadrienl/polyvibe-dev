@@ -22,11 +22,13 @@
     let conversation: ConversationScreen
     let themes: DesktopConversationThemes
     let web: WebPanel?
+    /// What the request over the composer takes (#886).
+    let requestHeight: Double
     let composer: Composer
 
     init(
       screen: TerminalsScreen, conversation: ConversationScreen,
-      themes: DesktopConversationThemes, web: WebPanel?,
+      themes: DesktopConversationThemes, web: WebPanel?, requestHeight: Double,
       @ViewBuilder composer: () -> Composer
     ) {
       _snapshot = State(wrappedValue: screen.snapshot)
@@ -35,6 +37,7 @@
       self.conversation = conversation
       self.themes = themes
       self.web = web
+      self.requestHeight = requestHeight
       self.composer = composer()
     }
 
@@ -65,7 +68,7 @@
     private func reserved(_ shown: TerminalsSnapshot?) -> Double {
       var points = 24.0 * Double(shown?.dropMessages.count ?? 0)
       if case .inTurn = arrangement?.value { points += 48 }
-      if shown?.agentTerminal == nil { points += Self.composerPastMinimum }
+      if shown?.agentTerminal == nil { points += Self.composerPastMinimum + requestHeight }
       return points * DesktopDisplay.shared.textScale
     }
 

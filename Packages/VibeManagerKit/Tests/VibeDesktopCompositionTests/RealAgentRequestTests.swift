@@ -49,6 +49,7 @@ struct RealAgentRequestTests {
       project = URL(
         fileURLWithPath: try #require(process["VIBE_REAL_AGENT_FOLDER"]), isDirectory: true)
       try? manager.removeItem(at: project)
+      try? manager.removeItem(at: answers)
       try manager.createDirectory(at: project, withIntermediateDirectories: true)
       root = manager.temporaryDirectory
         .appendingPathComponent("Vibe real \(UUID().uuidString.prefix(8))", isDirectory: true)
@@ -157,6 +158,12 @@ struct RealAgentRequestTests {
       guard let id else { return "" }
       return await environment.launcher.screen(of: id) ?? ""
     }
+
+    /// What the model was told of the user's answers.
+    private var answers: URL {
+      project.deletingLastPathComponent().appendingPathComponent("answers.json")
+    }
+    var answered: String { (try? String(contentsOf: answers, encoding: .utf8)) ?? "" }
 
     func has(_ file: String) -> Bool {
       FileManager.default.fileExists(atPath: project.appendingPathComponent(file).path)
@@ -311,7 +318,8 @@ struct RealAgentRequestTests {
         run.conversation?.choose(option: 1, ofQuestion: 0)
       }
       #expect(await eventually { run.conversation?.request == nil }, "\(run.name)")
-      #expect(await eventually { await run.screen().contains("Blue") }, "\(run.name)")
+      #expect(await eventually { run.answered.contains("Blue") }, "\(run.name)")
+      #expect(!run.answered.contains("Red"), "\(run.name): \(run.answered)")
       await run.record("answered")
     }
   }

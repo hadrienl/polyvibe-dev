@@ -134,7 +134,7 @@ xdotool key alt+shift+p
 sleep 1
 xdotool key Tab space
 expect "Alt+Shift+P, Tab then Space answers it in the conversation" \
-  "not r['conversationCard'] and r['outcome'] and not r['waiting']"
+  "not r['conversationCard'] and r['outcome'].startswith('Allowed') and not r['waiting']"
 # A menu no hook reports: said all the same, its terminal a button away.
 ask "menu Front"
 expect "a menu nobody knows is said to wait" \
