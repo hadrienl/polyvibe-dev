@@ -39,6 +39,31 @@ void polyvibe_paragraph_tag_margins(void *tag, int left, int right, int hanging)
   g_object_set(tag, "left-margin", left, "right-margin", right, "indent", -hanging, NULL);
 }
 
+void polyvibe_paragraph_tag_tabs(void *tag, const int *stops, int count) {
+  PangoTabArray *tabs = pango_tab_array_new(count, TRUE);
+  for (int index = 0; index < count; index++) {
+    pango_tab_array_set_tab(tabs, index, PANGO_TAB_LEFT, stops[index]);
+  }
+  g_object_set(tag, "tabs", tabs, NULL);
+  pango_tab_array_free(tabs);
+}
+
+void polyvibe_paragraph_tag_center(void *tag) {
+  g_object_set(tag, "justification", GTK_JUSTIFY_CENTER, NULL);
+}
+
+void polyvibe_paragraph_tag_flatten(void *tag) { g_object_set(tag, "size-points", 1.0, NULL); }
+
+void polyvibe_text_tag_background(void *tag, const char *color) {
+  g_object_set(tag, "background", color, NULL);
+}
+
+void *polyvibe_hidden_tag_new(void *table, const char *name) {
+  GtkTextTag *tag = gtk_text_tag_new(name);
+  g_object_set(tag, "invisible", TRUE, NULL);
+  return add_tag(table, name, tag);
+}
+
 int polyvibe_text_width(void *view, const char *text, const char *family, int bold, double scale) {
   PangoLayout *layout = gtk_widget_create_pango_layout(GTK_WIDGET(view), text);
   PangoAttrList *attributes = pango_attr_list_new();
@@ -54,6 +79,7 @@ int polyvibe_text_width(void *view, const char *text, const char *family, int bo
 }
 
 static const char *BANDS_KEY = "polyvibe-text-bands";
+static const char *ICONS_KEY = "polyvibe-text-icons";
 static void (*snapshot_text_layer)(GtkTextView *, GtkTextViewLayer, GtkSnapshot *) = NULL;
 
 static GdkRGBA rgba(unsigned int color) {
@@ -76,7 +102,7 @@ static void draw_band(GtkTextView *view, GtkSnapshot *snapshot, const PolyvibeTe
   double y = top + band->top;
   graphene_rect_t bounds = GRAPHENE_RECT_INIT(
       (float)band->left, (float)y, (float)MAX(width - band->left - band->right, 0),
-      (float)MAX(bottom - band->bottom - y, 0));
+      (float)(band->height > 0 ? band->height : MAX(bottom - band->bottom - y, 0)));
   GskRoundedRect shape;
   gsk_rounded_rect_init_from_rect(&shape, &bounds, (float)band->radius);
   if (band->fill & 0xff) {
@@ -93,6 +119,31 @@ static void draw_band(GtkTextView *view, GtkSnapshot *snapshot, const PolyvibeTe
   }
 }
 
+static void draw_icon(GtkTextView *view, GtkSnapshot *snapshot, const PolyvibeTextIcon *icon,
+                      const GdkRectangle *visible, int width) {
+  const int size = 16;
+  GtkTextIter at;
+  GdkRectangle line;
+  gtk_text_buffer_get_iter_at_offset(gtk_text_view_get_buffer(view), &at, icon->at);
+  gtk_text_view_get_iter_location(view, &at, &line);
+  if (line.y > visible->y + visible->height || line.y + line.height < visible->y) return;
+  GtkWidget *widget = GTK_WIDGET(view);
+  GtkIconPaintable *paintable = gtk_icon_theme_lookup_icon(
+      gtk_icon_theme_get_for_display(gtk_widget_get_display(widget)), icon->name, NULL, size,
+      gtk_widget_get_scale_factor(widget), gtk_widget_get_direction(widget), 0);
+  if (!paintable) return;
+  double x = icon->x >= 0 ? icon->x : width + icon->x - size;
+  const GdkRGBA color = rgba(icon->color);
+  const GdkRGBA colors[4] = {color, color, color, color};
+  gtk_snapshot_save(snapshot);
+  gtk_snapshot_translate(
+      snapshot, &GRAPHENE_POINT_INIT((float)x, (float)(line.y + (line.height - size) / 2)));
+  gtk_symbolic_paintable_snapshot_symbolic(GTK_SYMBOLIC_PAINTABLE(paintable),
+                                           GDK_SNAPSHOT(snapshot), size, size, colors, 4);
+  gtk_snapshot_restore(snapshot);
+  g_object_unref(paintable);
+}
+
 static void snapshot_layer(GtkTextView *view, GtkTextViewLayer layer, GtkSnapshot *snapshot) {
   GArray *bands = g_object_get_data(G_OBJECT(view), BANDS_KEY);
   if (layer == GTK_TEXT_VIEW_LAYER_BELOW_TEXT && bands) {
@@ -101,6 +152,15 @@ static void snapshot_layer(GtkTextView *view, GtkTextViewLayer layer, GtkSnapsho
     int width = gtk_widget_get_width(GTK_WIDGET(view));
     for (guint index = 0; index < bands->len; index++) {
       draw_band(view, snapshot, &g_array_index(bands, PolyvibeTextBand, index), &visible, width);
+    }
+  }
+  GArray *icons = g_object_get_data(G_OBJECT(view), ICONS_KEY);
+  if (layer == GTK_TEXT_VIEW_LAYER_BELOW_TEXT && icons) {
+    GdkRectangle visible;
+    gtk_text_view_get_visible_rect(view, &visible);
+    int width = gtk_widget_get_width(GTK_WIDGET(view));
+    for (guint index = 0; index < icons->len; index++) {
+      draw_icon(view, snapshot, &g_array_index(icons, PolyvibeTextIcon, index), &visible, width);
     }
   }
   if (snapshot_text_layer) snapshot_text_layer(view, layer, snapshot);
@@ -121,6 +181,18 @@ void polyvibe_text_bands(void *widget, const PolyvibeTextBand *bands, unsigned l
   if (count) g_array_append_vals(kept, bands, (guint)count);
   g_object_set_data_full(G_OBJECT(view), BANDS_KEY, kept, (GDestroyNotify)g_array_unref);
   gtk_widget_queue_draw(GTK_WIDGET(view));
+}
+
+void polyvibe_text_icons(void *widget, const PolyvibeTextIcon *icons, unsigned long count) {
+  GArray *kept = g_array_sized_new(FALSE, FALSE, sizeof(PolyvibeTextIcon), (guint)count);
+  if (count) g_array_append_vals(kept, icons, (guint)count);
+  // The names outlive the call.
+  for (guint index = 0; index < kept->len; index++) {
+    PolyvibeTextIcon *icon = &g_array_index(kept, PolyvibeTextIcon, index);
+    icon->name = g_intern_string(icon->name);
+  }
+  g_object_set_data_full(G_OBJECT(widget), ICONS_KEY, kept, (GDestroyNotify)g_array_unref);
+  gtk_widget_queue_draw(GTK_WIDGET(widget));
 }
 
 char *polyvibe_monospace_family(void) {

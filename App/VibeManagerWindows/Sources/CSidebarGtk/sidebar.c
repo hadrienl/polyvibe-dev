@@ -93,6 +93,7 @@ static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointe
   gtk_widget_add_css_class(status, "caption");
   GtkWidget *trailing = gtk_label_new(NULL);
   gtk_widget_add_css_class(trailing, "dim-label");
+  gtk_widget_add_css_class(trailing, "caption");
   gtk_widget_set_valign(trailing, GTK_ALIGN_CENTER);
   // The state, then the agent, on one line under the name.
   GtkWidget *words = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);

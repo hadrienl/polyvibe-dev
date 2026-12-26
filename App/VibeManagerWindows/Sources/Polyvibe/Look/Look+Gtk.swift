@@ -1,5 +1,6 @@
 #if os(Linux)
   import CGtk
+  import Foundation
   import Gtk
   import GtkBackend
   import SwiftCrossUI
@@ -13,11 +14,32 @@
       if gtk_widget_has_css_class(widget, name) == 0 { gtk_widget_add_css_class(widget, name) }
     }
 
+    /// An arrow up: Adwaita's points up without its shaft, which reads as "unfold".
+    private static let send = """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M8 1.6 2.3 7.3l1.4 1.4L7 5.4V14h2V5.4l3.3 3.3 1.4-1.4z"/></svg>
+      """
+    private static var hasOwnIcons = false
+
+    /// Gives the icon theme those of ours: it reads files alone. Without them, the theme's own.
+    private static func addOwnIcons(to theme: OpaquePointer) {
+      guard !hasOwnIcons else { return }
+      hasOwnIcons = true
+      guard let runtime = g_get_user_runtime_dir() else { return }
+      let folder = URL(fileURLWithPath: String(cString: runtime))
+        .appendingPathComponent("polyvibe-icons", isDirectory: true)
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try? Data(send.utf8).write(
+        to: folder.appendingPathComponent("polyvibe-send-symbolic.svg"), options: .atomic)
+      gtk_icon_theme_add_search_path(theme, folder.path)
+    }
+
     /// The name of the icon the theme has for it.
     static func name(of symbol: Symbol) -> String {
       guard let display = gdk_display_get_default(),
         let theme = gtk_icon_theme_get_for_display(display)
       else { return symbol.names[0] }
+      addOwnIcons(to: theme)
       return symbol.names.first { gtk_icon_theme_has_icon(theme, $0) != 0 }
         ?? symbol.names[symbol.names.count - 1]
     }

@@ -134,6 +134,10 @@ struct ConversationPieceTests {
     #expect(answer.map(\.kind) == [.code, .lines, .lines, .quote])
     #expect(answer.map(\.paragraphs) == [1..<5, 1..<2, 2..<4, 5..<6])
 
+    let table = bands(.agentText("| A | B |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |"))
+    #expect(table.map(\.kind) == [.table, .tableHeader, .tableRow, .tableRow])
+    #expect(table.map(\.paragraphs) == [0..<3, 0..<1, 1..<2, 2..<3])
+
     let tool = bands(
       .tool(
         ToolCall(

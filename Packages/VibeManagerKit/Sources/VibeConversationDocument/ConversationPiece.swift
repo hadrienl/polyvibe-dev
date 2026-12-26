@@ -79,15 +79,8 @@ public struct ConversationPiece: Hashable, Sendable {
         let body = take { $0.style.indent > level }
         content = .section(first, title, Self.pieces(of: body, base: level + 1))
       case .row:
-        // The rule under the header is the table's own.
-        let rows = take {
-          switch $0.kind {
-          case .row(_, let isHeader): return !isHeader || $0 == first
-          case .rule: return $0.spans.first?.style.isMonospaced == true
-          default: return false
-          }
-        }
-        content = .table(rows.filter { $0.kind != .rule })
+        rest = rest.dropFirst()
+        content = .table([first] + take(while: \.isBodyRow))
       case .item:
         rest = rest.dropFirst()
         content = .item(first)
@@ -119,6 +112,13 @@ public struct ConversationPiece: Hashable, Sendable {
 }
 
 extension ConversationParagraph {
+  public var isTitle: Bool { if case .title = kind { true } else { false } }
+
+  /// A row under the header of its table.
+  var isBodyRow: Bool {
+    if case .row(_, isHeader: false) = kind { true } else { false }
+  }
+
   /// A line of code, of a diff or of what a tool printed.
   public var isCode: Bool {
     guard kind == .prose else { return false }
@@ -151,12 +151,14 @@ public struct ConversationBand: Hashable, Sendable {
     case lines
     /// A bar in front of what is quoted.
     case quote
+    /// A table's frame, the ground of its header, the line over each other row.
+    case table, tableHeader, tableRow
   }
 
   public var kind: Kind
   /// The paragraphs over it, by index in the block.
   public var paragraphs: Range<Int>
-  /// `nil` for a quote's bar.
+  /// `nil` for a quote's bar and a table's lines.
   public var background: ConversationParagraphStyle.Background?
   public var indent: Int
 
@@ -191,6 +193,19 @@ public struct ConversationBand: Hashable, Sendable {
           ConversationBand(
             kind: .card(title.state), paragraphs: index..<last, background: style.background,
             indent: style.indent))
+      case .row(_, let isHeader):
+        func add(_ kind: Kind, to end: Int, _ ground: ConversationParagraphStyle.Background? = nil)
+        {
+          bands.append(
+            ConversationBand(
+              kind: kind, paragraphs: index..<end, background: ground, indent: style.indent))
+        }
+        if isHeader {
+          add(.table, to: end(from: index + 1, while: \.isBodyRow))
+          add(.tableHeader, to: index + 1, .surface)
+        } else {
+          add(.tableRow, to: index + 1)
+        }
       default: break
       }
       guard paragraph.isCode else { continue }

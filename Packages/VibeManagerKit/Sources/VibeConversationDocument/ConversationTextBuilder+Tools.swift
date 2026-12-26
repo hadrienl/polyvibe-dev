@@ -57,12 +57,15 @@ extension ConversationTextBuilder {
       let added = edits.reduce(0) { $0 + ($1.facts.addedLines ?? 0) }
       let removed = edits.reduce(0) { $0 + ($1.facts.removedLines ?? 0) }
       if added + removed > 0 {
+        // The spaces are the title's: the code's font has wide ones.
+        spans.append(ConversationSpan("  "))
         spans.append(
           ConversationSpan(
-            "  +\(added)", style: ConversationSpanStyle(isMonospaced: true, color: .added)))
+            "+\(added)", style: ConversationSpanStyle(isMonospaced: true, color: .added)))
+        spans.append(ConversationSpan(" "))
         spans.append(
           ConversationSpan(
-            " −\(removed)", style: ConversationSpanStyle(isMonospaced: true, color: .removed)))
+            "−\(removed)", style: ConversationSpanStyle(isMonospaced: true, color: .removed)))
       }
     }
     var outcomeRole = Self.role(for: state)

@@ -81,6 +81,8 @@
     /// The step of an indent, and the room between a ground and its text, in pixels.
     private static let indentStep = 18
     private static let inset = 12
+    /// Between two cells of a table, half on each side of where a line would be.
+    private static let cellSpacing = 32
 
     // MARK: - Changes
 
@@ -170,13 +172,14 @@
       var iter = GtkTextIter()
       for (paragraph, place) in zip(block.paragraphs, layout.paragraphs) {
         let paragraphStart = position
-        for span in paragraph.spans {
+        for (index, span) in paragraph.spans.enumerated() {
           let written = Self.writable(span.text)
           let length = written.unicodeScalars.count
           guard length > 0 else { continue }
+          let isSign = Self.isSign(index, of: paragraph)
           gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
           gtk_text_buffer_insert(buffer, &iter, written, -1)
-          apply(tag(for: span.style), from: position, to: position + length)
+          apply(isSign ? hiddenTag : tag(for: span.style), from: position, to: position + length)
           position += length
         }
         gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
@@ -185,6 +188,14 @@
         apply(tag(for: place), from: paragraphStart, to: position)
       }
       return position - offset
+    }
+
+    /// The chevron and the check written in a title, which icons are drawn for.
+    private static func isSign(_ index: Int, of paragraph: ConversationParagraph) -> Bool {
+      guard case .title(let title) = paragraph.kind else { return false }
+      let text = paragraph.spans[index].text
+      return index == 0 && !title.prefix.isEmpty && text == title.prefix
+        || index == paragraph.spans.count - 1 && !title.suffix.isEmpty && text == title.suffix
     }
 
     /// The text as GTK takes it: a C string, which a NUL would cut short.
@@ -206,6 +217,7 @@
       let name =
         "span-\(theme.isDark ? "d" : "l")-\(style.isBold)-\(style.isItalic)-\(style.isMonospaced)"
         + "-\(style.isStrikethrough)-\(style.isUnderlined)-\(style.color)-\(style.scale)"
+        + "-\(style.isCode)"
       if let tag = tags[name] { return tag }
       let tag = polyvibe_text_tag_new(
         UnsafeMutableRawPointer(table), name, style.isBold ? 1 : 0, style.isItalic ? 1 : 0,
@@ -213,18 +225,33 @@
         style.isMonospaced ? (theme.codeFontFamily ?? monospace) : theme.messageFontFamily,
         theme.color(style.color).hex
       ).assumingMemoryBound(to: GtkTextTag.self)
+      if style.isCode, !DesktopDisplay.shared.increasedContrast {
+        polyvibe_text_tag_background(UnsafeMutableRawPointer(tag), theme.codeBackground.hex)
+      }
       tags[name] = tag
+      return tag
+    }
+
+    private var hiddenTag: UnsafeMutablePointer<GtkTextTag> {
+      if let tag = tags["hidden"] { return tag }
+      let tag = polyvibe_hidden_tag_new(UnsafeMutableRawPointer(table), "hidden")
+        .assumingMemoryBound(to: GtkTextTag.self)
+      tags["hidden"] = tag
       return tag
     }
 
     private func tag(for layout: ParagraphLayout) -> UnsafeMutablePointer<GtkTextTag> {
       if let tag = paragraphTags[layout] { return tag }
-      let name =
-        "paragraph-\(layout.left)-\(layout.right)-\(layout.above)-\(layout.below)-\(layout.hanging)"
-        + "-\(layout.hugged ?? -1)"
+      let name = "paragraph-\(paragraphTags.count)"
       let tag = polyvibe_paragraph_tag_new(
         UnsafeMutableRawPointer(table), name, Int32(layout.above), Int32(layout.below)
       ).assumingMemoryBound(to: GtkTextTag.self)
+      if !layout.tabs.isEmpty {
+        polyvibe_paragraph_tag_tabs(
+          UnsafeMutableRawPointer(tag), layout.tabs, Int32(layout.tabs.count))
+      }
+      if layout.isCentered { polyvibe_paragraph_tag_center(UnsafeMutableRawPointer(tag)) }
+      if layout.isFlat { polyvibe_paragraph_tag_flatten(UnsafeMutableRawPointer(tag)) }
       paragraphTags[layout] = tag
       setMargins(of: tag, layout)
       return tag
@@ -242,6 +269,20 @@
       var hanging = 0
       /// The width of the bubble it is in, which stands on the right.
       var hugged: Int?
+      /// Where the cells of a table's row start, after the first.
+      var tabs: [Int32] = []
+      var isCentered = false
+      /// The empty line that ends a block: the space under it is its own, whatever the font.
+      var isFlat = false
+    }
+
+    /// An icon beside a title, from an edge of the column.
+    private struct IconLayout {
+      enum Edge { case left(Int), right(Int) }
+      var symbol: Symbol
+      var paragraph: Int
+      var edge: Edge
+      var color: ThemeColor
     }
 
     private struct BandLayout {
@@ -251,11 +292,15 @@
       var top = 0
       var bottom = 0
       var hugged: Int?
+      /// A table is as wide as its words.
+      var width: Int?
+      var height = 0
     }
 
     private struct BlockLayout {
       var paragraphs: [ParagraphLayout]
       var bands: [BandLayout]
+      var icons: [IconLayout] = []
     }
 
     private func layout(of block: ConversationTextBlock) -> BlockLayout {
@@ -270,17 +315,71 @@
         }
         return place
       }
+      let isStatus = block.id == "status"
+      if isStatus {
+        places[0].isCentered = true
+        places[0].above = 72
+      }
+      let isCard = block.paragraphs[0].style.background != nil && block.paragraphs[0].isTitle
+      if let last = block.paragraphs.last, last.spans.isEmpty, last.style.background == nil {
+        // Cards follow one another closely; the rest of the page breathes.
+        places[places.count - 1].isFlat = true
+        places[places.count - 1].above =
+          Int(theme.layout.blockSpacing * (isCard ? 0.45 : 0.6))
+      }
+      var tables: [Int: Int] = [:]
+      for (index, paragraph) in block.paragraphs.enumerated() {
+        guard case .row(_, isHeader: true) = paragraph.kind else { continue }
+        let end =
+          block.paragraphs[(index + 1)...].firstIndex { paragraph in
+            if case .row(_, isHeader: false) = paragraph.kind { false } else { true }
+          } ?? block.paragraphs.count
+        let rows = (index..<end).map { row -> [Int] in
+          guard case .row(let cells, _) = block.paragraphs[row].kind else { return [] }
+          return cells.map { cell in cell.reduce(0) { $0 + measure($1) } }
+        }
+        let widths = (0..<(rows[0].count)).map { column in rows.map { $0[column] }.max() ?? 0 }
+        var stop = 0
+        let tabs = widths.dropLast().map { width -> Int32 in
+          stop += width + Self.cellSpacing
+          return Int32(stop)
+        }
+        tables[index] = stop + (widths.last ?? 0) + 2 * Self.inset + 4
+        for row in index..<end {
+          places[row].tabs = tabs
+          // Its frame gives the first and the last their own.
+          if row > index { places[row].above = 6 }
+          if row < end - 1 { places[row].below = 8 }
+        }
+      }
       var bands: [BandLayout] = []
+      var table: BandLayout?
       // Each ground before those over it: the inner ones are inset by the outer ones.
       for band in ConversationBand.bands(of: block) {
         guard let first = band.paragraphs.first, let last = band.paragraphs.last else { continue }
         var layout = BandLayout(band: band)
+        // In a bubble already, or not.
+        layout.hugged = places[first].hugged
         var (gap, room, side) = (0, 0, 0)
         switch band.kind {
         case .message: (gap, room, side) = (0, 8, Self.inset)
         case .card: (gap, room, side) = (first > 0 ? 6 : 0, 6, Self.inset)
         case .code: (gap, room, side) = (first > 0 ? 6 : 0, 8, Self.inset)
+        case .table: (gap, room, side) = (first > 0 ? 8 : 0, 6, Self.inset)
         case .lines, .quote: break
+        case .tableHeader, .tableRow:
+          // Inside the frame, whose place is known.
+          guard let table else { continue }
+          layout.left = table.left + 1
+          layout.hugged = table.hugged
+          layout.width = table.width.map { $0 - 2 }
+          if band.kind == .tableHeader {
+            layout.top = table.top + 1
+          } else {
+            layout.height = 1
+          }
+          bands.append(layout)
+          continue
         }
         let hanging = places[first].hanging
         let indent = Self.indentStep * (block.paragraphs[first].style.indent - band.indent)
@@ -312,9 +411,58 @@
           places[index].right += side
           if let hugged = layout.hugged { places[index].hugged = hugged }
         }
+        if band.kind == .table {
+          layout.width = tables[first]
+          table = layout
+        }
         bands.append(layout)
       }
-      return BlockLayout(paragraphs: places, bands: bands)
+      if !isCard, !isStatus {
+        let above = Int(theme.layout.blockSpacing * 0.35)
+        places[0].above += above
+        for index in bands.indices where bands[index].band.paragraphs.lowerBound == 0 {
+          bands[index].top += above
+        }
+      }
+      let icons = self.icons(of: block, in: &places)
+      return BlockLayout(paragraphs: places, bands: bands, icons: icons)
+    }
+
+    /// What a title shows beside its words: whether it is open, what the tool is, how it ended.
+    private func icons(of block: ConversationTextBlock, in places: inout [ParagraphLayout])
+      -> [IconLayout]
+    {
+      var icons: [IconLayout] = []
+      for (index, paragraph) in block.paragraphs.enumerated() {
+        guard case .title(let title) = paragraph.kind else { continue }
+        func add(_ symbol: Symbol, _ edge: IconLayout.Edge, _ color: ThemeColor) {
+          icons.append(
+            IconLayout(symbol: symbol, paragraph: index, edge: edge, color: color))
+        }
+        let left = places[index].left
+        if let isExpanded = title.isExpanded {
+          add(isExpanded ? .open : .closed, .left(left - 4), theme.secondaryText)
+          places[index].left += 18
+        }
+        if let name = title.symbolName, paragraph.style.background != nil {
+          add(Symbol(tool: name), .left(places[index].left), theme.secondaryText)
+          places[index].left += 24
+        }
+        let look: (Symbol, ThemeColor)? =
+          switch title.state {
+          case .succeeded: (.done, theme.success)
+          case .failed: (.failed, theme.failure)
+          case .awaitingPermission: (.privacy, theme.warning)
+          case .refused: (.refused, theme.warning)
+          case .interrupted: (.stop, theme.secondaryText)
+          case .running, nil: nil
+          }
+        if let look {
+          add(look.0, .right(places[index].right), look.1)
+          places[index].right += 26
+        }
+      }
+      return icons
     }
 
     private func measure(_ span: ConversationSpan) -> Int {
@@ -361,10 +509,14 @@
           | byte(color.opacity)
       }
       var shown: [PolyvibeTextBand] = []
+      var icons: [PolyvibeTextIcon] = []
+      /// The names given to C, until it has read them.
+      var names: [UnsafeMutablePointer<CChar>?] = []
+      defer { names.forEach { free($0) } }
       var blockStart = 0
       for (index, layout) in layouts.enumerated() {
         defer { blockStart += lengths[index] }
-        guard !layout.bands.isEmpty else { continue }
+        guard !layout.bands.isEmpty || !layout.icons.isEmpty else { continue }
         var starts = [blockStart]
         for paragraph in blocks[index].paragraphs {
           let length = paragraph.spans.reduce(0) {
@@ -372,12 +524,33 @@
           }
           starts.append(starts[starts.count - 1] + length + 1)
         }
+        for place in layout.icons {
+          let paragraph = blocks[index].paragraphs[place.paragraph]
+          let sign =
+            Self.isSign(0, of: paragraph)
+            ? Self.writable(paragraph.spans[0].text).unicodeScalars.count : 0
+          var icon = PolyvibeTextIcon()
+          // On its first word: the sign before it is hidden, and has no height.
+          icon.at = Int32(starts[place.paragraph] + sign)
+          switch place.edge {
+          case .left(let left): icon.x = Double(side + left)
+          case .right(let right): icon.x = -Double(side + right)
+          }
+          names.append(strdup(NativeLook.name(of: place.symbol)))
+          icon.name = names[names.count - 1].map { UnsafePointer($0) }
+          icon.color = packed(place.color)
+          icons.append(icon)
+        }
         for place in layout.bands {
           var band = PolyvibeTextBand()
           band.start = Int32(starts[place.band.paragraphs.lowerBound])
           band.end = Int32(starts[place.band.paragraphs.upperBound])
           band.left = Double(side + place.left + (place.hugged.map(bubbleLeft) ?? 0))
           band.right = Double(side + place.right)
+          if let wide = place.width {
+            band.right = max(Double(width) - band.left - Double(wide), band.right)
+          }
+          band.height = Double(place.height)
           band.top = Double(place.top)
           band.bottom = Double(place.bottom)
           if let background = place.band.background { band.fill = packed(theme.color(background)) }
@@ -397,6 +570,11 @@
             band.radius = theme.layout.innerRadius
             band.border = packed(theme.border)
           case .lines: break
+          case .table:
+            band.radius = theme.layout.innerRadius
+            band.border = packed(theme.border)
+          case .tableHeader: band.radius = max(theme.layout.innerRadius - 1, 0)
+          case .tableRow: band.fill = packed(theme.border)
           case .quote:
             band.fill = packed(theme.border)
             band.radius = 1.5
@@ -407,6 +585,9 @@
       }
       shown.withUnsafeBufferPointer {
         polyvibe_text_bands(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(shown.count))
+      }
+      icons.withUnsafeBufferPointer {
+        polyvibe_text_icons(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(icons.count))
       }
     }
 
@@ -525,10 +706,12 @@
       gtk_text_view_window_to_buffer_coords(
         view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bufferX, &bufferY)
       var iter = GtkTextIter()
-      guard gtk_text_view_get_iter_at_location(view, &iter, bufferX, bufferY) != 0 else {
-        return nil
-      }
-      return action(at: iter)
+      let isOnText = gtk_text_view_get_iter_at_location(view, &iter, bufferX, bufferY) != 0
+      if isOnText, let action = action(at: iter) { return action }
+      guard x >= Double(side), x <= Double(width - side) else { return nil }
+      return ConversationTextLookup.titleAction(
+        at: Int(gtk_text_iter_get_offset(&iter)), in: blocks, lengths: lengths
+      ) { Self.writable($0).unicodeScalars.count }
     }
 
     /// The action of the span the caret is in, moved there with the arrows.

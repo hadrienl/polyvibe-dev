@@ -105,7 +105,7 @@
           case .swap: ["object-flip-horizontal", "view-refresh"]
           case .branch: ["view-list-tree", "network-workgroup", "view-list"]
           case .attach: ["mail-attachment", "document-open"]
-          case .send: ["go-up"]
+          case .send: ["polyvibe-send", "go-up"]
           case .stop: ["media-playback-stop"]
           case .sound: ["audio-volume-high"]
           case .muted: ["audio-volume-muted"]

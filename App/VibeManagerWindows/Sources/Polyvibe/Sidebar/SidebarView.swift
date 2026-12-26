@@ -164,7 +164,8 @@
 
     private func emptyView(_ empty: SidebarEmptyState) -> some View {
       VStack(alignment: .leading, spacing: 4) {
-        Text(empty.title).font(.ui(.headline))
+        // The tab above says which column it is.
+        if empty.clearFilterTitle != nil { Text(empty.title).font(.ui(.headline)) }
         Text(empty.message).font(.ui(.caption)).foregroundColor(.secondaryText)
         if let clear = empty.clearFilterTitle {
           Button(clear) { sidebar.perform(.clearFilter, on: []) }

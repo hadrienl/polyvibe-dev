@@ -20,8 +20,8 @@
     var choose: @MainActor (SessionTaskStatus) -> Void
   }
 
-  /// The columns of the sidebar (#881): an icon and a count over a name, in equal shares of its
-  /// width. Native toggle buttons, whose content SwiftCrossUI's can only make a line of text, cut
+  /// The columns of the sidebar (#881): an icon and a count over a name, each as wide as its name
+  /// asks: in equal shares, the longest one was cut. Native toggle buttons, whose content SwiftCrossUI's can only make a line of text, cut
   /// in most languages.
   struct ColumnTabs: SwiftCrossUI.View {
     @SwiftCrossUI.State private var latest: Latest<ColumnTabsContent>
@@ -47,6 +47,8 @@
         let glyph: WinUI.TextBlock
         let count = WinUI.TextBlock()
         let title = WinUI.TextBlock()
+        let width = WinUI.ColumnDefinition()
+        var share = 0.0
         /// The button turned on: a card, not WinUI's accent, which is the main action's. Their
         /// colours follow the scheme.
         let fill = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
@@ -97,10 +99,9 @@
         grid.cornerRadius = WinUI.CornerRadius(
           topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
         for (index, tab) in latest.value.tabs.enumerated() {
-          let column = WinUI.ColumnDefinition()
-          column.width = WinUI.GridLength(value: 1, gridUnitType: .star)
-          grid.columnDefinitions.append(column)
           let made = Tab(tab.column)
+          made.width.width = WinUI.GridLength(value: 1, gridUnitType: .star)
+          grid.columnDefinitions.append(made.width)
           made.button.click.addHandler { [latest, weak button = made.button] _, _ in
             MainActor.assumeIsolated {
               // The column on screen stays: a click turns its button off.
@@ -136,6 +137,13 @@
           native.title.fontWeight = UWP.FontWeight(weight: tab.isSelected ? 600 : 400)
           native.fill.color = NativeLook.color(.card, isDark: isDark)
           native.stroke.color = NativeLook.strokeColor(isDark: isDark)
+          let widest = WindowsFoundation.Size(width: .infinity, height: .infinity)
+          try? native.title.measure(widest)
+          let share = Double(max(native.title.desiredSize.width, 24)) + 10
+          if native.share != share {
+            native.share = share
+            native.width.width = WinUI.GridLength(value: share, gridUnitType: .star)
+          }
           WinUI.AutomationProperties.setName(native.button, tab.accessibilityLabel)
           WinUI.ToolTipService.setToolTip(native.button, tab.title)
         }
@@ -184,7 +192,6 @@
 
       func makeGtkWidget(context: Context) -> Gtk.Widget {
         let box: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2)
-        gtk_box_set_homogeneous(box.cast(GtkBox.self), 1)
         NativeLook.add("polyvibe-tabs", to: box)
         for (index, tab) in latest.value.tabs.enumerated() {
           let made = Tab(tab.column)

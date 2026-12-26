@@ -49,7 +49,10 @@
       if !isStatus, !pieces.contains(where: \.isSection) { addMenu(to: message, of: block) }
       drawn[block.id] = message
       let element = stack(pieces, in: message)
-      if isStatus { element.horizontalAlignment = .center }
+      if isStatus || block.id == "status" { element.horizontalAlignment = .center }
+      if block.id == "status" {
+        element.margin = WinUI.Thickness(left: 0, top: 72, right: 0, bottom: 0)
+      }
       return element
     }
 

@@ -41,7 +41,7 @@ public struct ConversationParagraph: Hashable, Sendable {
     case attachment
     /// A title over what is indented under it, which a click may fold.
     case title(ConversationTitle)
-    /// A row of a table, cell by cell: its text has them in columns.
+    /// A row of a table, cell by cell: its text has a tab between them.
     case row([[ConversationSpan]], isHeader: Bool)
     /// An action on what is above.
     case control

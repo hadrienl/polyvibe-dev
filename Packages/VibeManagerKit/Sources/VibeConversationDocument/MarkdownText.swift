@@ -4,8 +4,8 @@ import VibeMarkdown
 /// A message's Markdown written as paragraphs and spans (#495), as the Mac's `MarkdownProse`
 /// writes it for its text views: headings larger and bold, lists with their markers, quotes in
 /// the secondary colour, code a line per paragraph on the code's background, coloured by its words
-/// (`SyntaxHighlighter`), a diff by its lines; a table as aligned columns of monospaced text, which
-/// one text view can hold — the Mac draws a grid.
+/// (`SyntaxHighlighter`), a diff by its lines; a table by its rows, whose
+/// grid the views draw.
 struct MarkdownText {
   /// Where the message starts, in levels: a sub-agent's answer, inside its block.
   var indent = 0
@@ -187,58 +187,23 @@ struct MarkdownText {
     }
   }
 
-  /// A table as monospaced columns, each as wide as its widest cell, the header in bold under a
-  /// rule.
+  /// A table: a paragraph per row, its cells apart by a tab, which copies into a spreadsheet. The
+  /// views draw its grid (`ConversationParagraph.Kind.row`).
   private func table(header: [[InlineRun]], rows: [[[InlineRun]]], indent: Int)
     -> [ConversationParagraph]
   {
-    let cells = ([header] + rows).map { row in
-      row.map { MarkdownDocument.plainText($0).replacingOccurrences(of: "\n", with: " ") }
-    }
-    let columns = cells.map(\.count).max() ?? 0
+    let columns = ([header] + rows).map(\.count).max() ?? 0
     guard columns > 0 else { return [] }
-    let widths = (0..<columns).map { column in
-      cells.map { $0[safe: column]?.count ?? 0 }.max() ?? 0
-    }
-    func line(_ row: [String]) -> String {
-      (0..<columns).map { column in
-        let cell = row[safe: column] ?? ""
-        return cell + String(repeating: " ", count: widths[column] - cell.count)
+    return ([header] + rows).enumerated().map { index, row in
+      let isHeader = index == 0
+      let cells = (0..<columns).map { column in
+        spans(row[safe: column] ?? [], base: ConversationSpanStyle(isBold: isHeader))
       }
-      .joined(separator: " │ ")
+      let tab = ConversationSpan("\t", style: ConversationSpanStyle(color: textColor))
+      return ConversationParagraph(
+        style: style(indent: indent), spans: Array(cells.joined(separator: [tab])),
+        kind: .row(cells, isHeader: isHeader))
     }
-    func row(_ row: [[InlineRun]], isHeader: Bool) -> ConversationParagraph.Kind {
-      .row(
-        (0..<columns).map { column in
-          spans(row[safe: column] ?? [], base: ConversationSpanStyle(isBold: isHeader))
-        }, isHeader: isHeader)
-    }
-    let rule = widths.map { String(repeating: "─", count: $0) }.joined(separator: "─┼─")
-    var result = [
-      ConversationParagraph(
-        style: style(indent: indent),
-        spans: [
-          ConversationSpan(
-            line(cells[0]),
-            style: ConversationSpanStyle(isBold: true, isMonospaced: true, color: textColor))
-        ], kind: row(header, isHeader: true)),
-      ConversationParagraph(
-        style: style(indent: indent),
-        spans: [
-          ConversationSpan(
-            rule, style: ConversationSpanStyle(isMonospaced: true, color: .secondary))
-        ], kind: .rule),
-    ]
-    for (index, texts) in cells.dropFirst().enumerated() {
-      result.append(
-        ConversationParagraph(
-          style: style(indent: indent),
-          spans: [
-            ConversationSpan(
-              line(texts), style: ConversationSpanStyle(isMonospaced: true, color: textColor))
-          ], kind: row(rows[index], isHeader: false)))
-    }
-    return result
   }
 }
 

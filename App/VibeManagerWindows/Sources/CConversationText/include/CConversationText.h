@@ -14,6 +14,15 @@ void *polyvibe_text_tag_new(void *table, const char *name, int bold, int italic,
 void *polyvibe_paragraph_tag_new(void *table, const char *name, int above, int below);
 /// `hanging`: how far the lines after the first start from it.
 void polyvibe_paragraph_tag_margins(void *tag, int left, int right, int hanging);
+/// The columns of a table's row: where each cell after the first starts, from the text's side.
+void polyvibe_paragraph_tag_tabs(void *tag, const int *stops, int count);
+/// A line in the middle of its column; the empty line between two blocks, no higher than a hair.
+void polyvibe_paragraph_tag_center(void *tag);
+void polyvibe_paragraph_tag_flatten(void *tag);
+/// The ground behind the words of a tag, a CSS colour.
+void polyvibe_text_tag_background(void *tag, const char *color);
+/// A tag whose text stays in the page, copied by nobody: an icon is drawn for it.
+void *polyvibe_hidden_tag_new(void *table, const char *name);
 /// How wide a text is on one line, in pixels.
 int polyvibe_text_width(void *view, const char *text, const char *family, int bold, double scale);
 
@@ -23,10 +32,23 @@ int polyvibe_text_width(void *view, const char *text, const char *family, int bo
 typedef struct {
   int start, end;
   double left, right, top, bottom, radius;
+  /// Instead of its lines', when it is not 0.
+  double height;
   unsigned int fill, border;
 } PolyvibeTextBand;
 /// Those drawn under the text of a `GtkTextView`, in order, in place of those before.
 void polyvibe_text_bands(void *view, const PolyvibeTextBand *bands, unsigned long count);
+
+/// An icon on the line of the character `at`, in the middle of its height: `x` from the left of the
+/// view, or from its right to the icon's when it is negative; its name in the desktop's theme.
+typedef struct {
+  int at;
+  double x;
+  const char *name;
+  unsigned int color;
+} PolyvibeTextIcon;
+/// Those drawn beside the text, in place of those before.
+void polyvibe_text_icons(void *view, const PolyvibeTextIcon *icons, unsigned long count);
 
 /// The family of the monospaced font the desktop chose (`org.gnome.desktop.interface
 /// monospace-font-name`, Adwaita Mono on GNOME 47+), or NULL when no desktop says: to free with
