@@ -77,10 +77,12 @@
     static func makeSubtle(firstButtonIn element: WinUI.FrameworkElement) {
       guard let button = button(in: element) else { return }
       makeSubtle(button)
-      // SwiftCrossUI drops the fraction of a point of the width it measures: at 125 and 150 %, the
-      // last word gave way to an ellipsis.
+      // SwiftCrossUI drops the fraction of a point of the width it measures, and the borders are
+      // rounded to whole pixels: at 125 and 150 %, the last word gave way to an ellipsis.
       if let words = button.content as? WinUI.TextBlock {
-        words.margin = WinUI.Thickness(left: 0, top: 0, right: -1, bottom: 0)
+        words.textWrapping = .noWrap
+        words.textTrimming = .none
+        words.margin = WinUI.Thickness(left: 0, top: 0, right: -3, bottom: 0)
       }
     }
 

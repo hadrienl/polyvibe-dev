@@ -129,6 +129,17 @@ function Set-Sidebar([bool] $Shown) {
   $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Expect "$what, with its button" { param($r) $r.sidebarShown -eq $Shown } 8
 }
+# The line the sidebar shows as selected, to a screen reader and to the eye.
+function Assert-Selected([string] $Name) {
+  $selected = New-Object System.Windows.Automation.AndCondition (
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty), $true),
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::ListItem)))
+  $names = @([System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle).FindAll('Descendants', $selected) |
+    ForEach-Object { $_.Current.Name })
+  if ($names.Count -eq 1 -and $names[0] -like "$Name*") { "OK: selected in the sidebar: $names"; return }
+  $script:problems += "FAILED: selected in the sidebar: '$($names -join "', '")', not '$Name'"
+  $script:problems[-1]
+}
 # The window of that title, or of the process: as DWM draws it, without the shadow around it.
 function Save-Window([string] $Name, [string] $Title) {
   $window = [IntPtr]::Zero
@@ -205,6 +216,7 @@ try {
         [System.Windows.Forms.SendKeys]::SendWait('^+n')
         Expect 'the draft' { param($r) $r.stage -eq 'draft' }
         Save-Window "draft-$mode"
+        Assert-Selected 'New Session'
         [System.Windows.Forms.SendKeys]::SendWait('^+p')
         Expect 'Open Quickly' { param($r) $r.stage -eq 'quickOpen' }
         Save-Window "other-quick-open-$mode"

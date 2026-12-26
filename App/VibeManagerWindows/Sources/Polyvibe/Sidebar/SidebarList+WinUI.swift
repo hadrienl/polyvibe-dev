@@ -150,7 +150,10 @@
       let changed = wanted != selection
       selection = wanted
       let positions = tokens.indices.filter { wanted.contains(tokens[$0]) }
-      guard positions != selectedPositions() else { return }
+      guard positions != selectedPositions() else {
+        showSelection(wanted)
+        return
+      }
       applying = true
       defer { applying = false }
       if !tokens.isEmpty {
@@ -168,6 +171,7 @@
         }
         previous = position
       }
+      showSelection(wanted)
       if changed, let first = positions.first, let item = rows[tokens[first]]?.item {
         try? list.scrollIntoView(item)
         // A line just added, a draft, is not selected until the list has laid it out.
@@ -175,6 +179,19 @@
           guard let self, self.selection == wanted else { return }
           self.setSelection(wanted)
         }
+      }
+    }
+
+    /// The rows drawn as the list's ranges have them: around a row just added, they are not always.
+    private func showSelection(_ wanted: Set<String>) {
+      let wasApplying = applying
+      applying = true
+      defer { applying = wasApplying }
+      for token in tokens {
+        guard let item = rows[token]?.item, item.isSelected != wanted.contains(token) else {
+          continue
+        }
+        item.isSelected = wanted.contains(token)
       }
     }
 
