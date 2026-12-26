@@ -95,6 +95,9 @@ int polyvibe_sidebar_row_bounds(void *sidebar, const char *token, double *x, dou
 void polyvibe_sidebar_show_menu(void *sidebar, const PolyvibeMenuEntry *entries, size_t count,
                                 double x, double y, const char *at_row);
 
+/// Paints a label or an image as the badge of a session of that colour, `#RRGGBB`.
+void polyvibe_sidebar_paint_badge(void *widget, const char *color_hex);
+
 /// A question over a window: a title, a message, two or three answers, and a box to keep the
 /// answer when `check` is not NULL. `answered` is called once, unless `polyvibe_question_close`
 /// takes the question away first; `release` frees `context` in both cases.

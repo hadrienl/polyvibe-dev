@@ -13,8 +13,6 @@
     case none
     case hooks(HookConsentRequest)
     case switching(AgentSwitchForm)
-    /// Without what it found, which `QuickOpenList` is given: the views are drawn once.
-    case quickOpen
     case draft(NewSessionForm)
     case creating(name: String, progress: String)
 
@@ -24,8 +22,6 @@
         self = .hooks(request)
       } else if let pending = model.pendingSwitch {
         self = .switching(AgentSwitchForm(pending))
-      } else if model.quickOpen.isPresented {
-        self = .quickOpen
       } else if model.isPresentingNewSession, let draft = model.newSessionModel {
         self = .draft(NewSessionForm(draft, themes: model.conversations.themes))
       } else if let creation = model.shownCreation {
@@ -56,6 +52,8 @@
     let model: AppModel
     let stage: ModelMirror<MainStage>
     let covered: ModelMirror<Bool>
+    /// Open Quickly, over the session or the draft, which stay on screen under it (#881).
+    let showsQuickOpen: ModelMirror<Bool>
     /// The field of the working folder: a folder dropped on it becomes the session's.
     weak var folderZone: NativeInput.Element?
     /// Sent, and its checks not yet heard of: only then does a refusal move the caret, never while
@@ -76,7 +74,7 @@
     private var switchWatch: ModelWatch<Bool>?
     private var quickOpenWatch: ModelWatch<Bool>?
     private var wasQuickOpen = false
-    /// What Open Quickly found, on screen, for the time it is the stage.
+    /// What Open Quickly found, on screen, for the time it is open.
     private(set) var quickOpenList: QuickOpenList?
     private var quickOpenRows: ModelWatch<QuickOpenForm?>?
     private var issuesWatch: ModelWatch<Field?>?
@@ -85,6 +83,7 @@
       self.model = model
       stage = ModelMirror { MainStage(model) }
       covered = ModelMirror { MainStage(model).isShown }
+      showsQuickOpen = ModelMirror { Self.showsQuickOpen(model) }
     }
 
     func start(in window: NativeWindow) {
@@ -106,8 +105,7 @@
         [weak self] isPresented in self?.quickOpenChanged(isPresented)
       }
       quickOpenRows = ModelWatch({ [model] () -> QuickOpenForm? in
-        guard model.quickOpen.isPresented, case .quickOpen = MainStage(model) else { return nil }
-        return QuickOpenForm(model)
+        Self.showsQuickOpen(model) ? QuickOpenForm(model) : nil
       }) { [weak self] form in
         if let form { self?.quickOpenList?.show(form) } else { self?.quickOpenList = nil }
       }
@@ -121,6 +119,11 @@
         self.awaitsChecks = false
         self.focus(field)
       }
+    }
+
+    /// Not over a question a launch waits on.
+    static func showsQuickOpen(_ model: AppModel) -> Bool {
+      model.quickOpen.isPresented && model.hookConsentRequest == nil
     }
 
     var draft: NewSessionModel? { model.newSessionModel }
@@ -226,7 +229,10 @@
     }
 
     func makeQuickOpenList() -> QuickOpenList {
-      let list = QuickOpenList { [model] in model.openQuickOpen($0) }
+      let list = QuickOpenList(
+        choose: { [model] in model.openQuickOpen($0) },
+        // Once the click is over: its view goes with the palette.
+        close: { [model] in NativeHooks.afterIdle { model.closeQuickOpen() } })
       list.show(QuickOpenForm(model))
       quickOpenList = list
       return list

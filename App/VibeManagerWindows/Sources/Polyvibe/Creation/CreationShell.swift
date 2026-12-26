@@ -77,12 +77,14 @@
     private let shell: CreationShell
     private let content: Content
     @SwiftCrossUI.State private var covered: ModelMirror<Bool>
+    @SwiftCrossUI.State private var showsQuickOpen: ModelMirror<Bool>
     @SwiftCrossUI.State private var failure: ModelMirror<FailureNotice?>
 
     init(_ shell: CreationShell, @ViewBuilder content: () -> Content) {
       self.shell = shell
       self.content = content()
       _covered = State(wrappedValue: shell.screen.covered)
+      _showsQuickOpen = State(wrappedValue: shell.screen.showsQuickOpen)
       _failure = State(wrappedValue: shell.failure)
     }
 
@@ -106,6 +108,7 @@
           NativeInput.setShown(!isCovered, $0)
         }
         if isCovered { MainStageView(screen: shell.screen) }
+        if showsQuickOpen.value { QuickOpenView(screen: shell.screen) }
       }
     }
   }

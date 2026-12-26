@@ -161,6 +161,12 @@ static void clear_badge(GtkWidget *badge) {
   g_strfreev(classes);
 }
 
+void polyvibe_sidebar_paint_badge(void *widget, const char *color_hex) {
+  clear_badge(widget);
+  gtk_widget_add_css_class(widget, "polyvibe-badge");
+  gtk_widget_add_css_class(widget, badge_class(color_hex));
+}
+
 static void set_text(GtkWidget *label, const char *text) {
   gboolean shown = text != NULL && text[0] != '\0';
   gtk_label_set_text(GTK_LABEL(label), shown ? text : "");

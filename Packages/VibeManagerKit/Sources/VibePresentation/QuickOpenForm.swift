@@ -16,11 +16,11 @@ public struct QuickOpenForm: Equatable {
     public let reason: String?
     public let isSelected: Bool
     public let accessibilityLabel: String
-
-    /// Its name, marked when it is the one Enter opens: a colour alone would not say it.
-    public var title: String { (isSelected ? "› " : "") + name }
-    /// Its state and why it is there, on one line.
-    public var detail: String { [state, reason].compactMap { $0 }.joined(separator: " · ") }
+    /// Its badge, as the sidebar draws it (#881).
+    public let colorHex: String
+    public let symbolName: String
+    public let iconID: SessionIconID?
+    public let monogram: String
   }
 
   public static let visibleRows = 10
@@ -57,6 +57,7 @@ public struct QuickOpenForm: Equatable {
       let result = results[position]
       guard let session = sessions[result.sessionID] else { return nil }
       let state = Self.state(of: session, in: model)
+      let appearance = model.displayedAppearance(of: session)
       return Row(
         id: position - shown.startIndex, sessionID: session.id, name: session.name,
         state: (result.isArchived ? [QuickOpenPresentation.archivedLabel, state] : [state])
@@ -64,7 +65,9 @@ public struct QuickOpenForm: Equatable {
         reason: QuickOpenPresentation.reason(result.reason), isSelected: position == selected,
         accessibilityLabel: QuickOpenPresentation.spokenRow(
           title: session.name, state: state, reason: result.reason, isArchived: result.isArchived,
-          position: position + 1, count: results.count))
+          position: position + 1, count: results.count),
+        colorHex: appearance.colorHex, symbolName: appearance.symbolName,
+        iconID: appearance.iconID, monogram: SidebarPresentation.monogram(of: session.name))
     }
     position =
       results.count > Self.visibleRows

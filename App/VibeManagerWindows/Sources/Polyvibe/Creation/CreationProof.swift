@@ -93,7 +93,7 @@
         let avatar = panel.avatarPoint
         write(
           [
-            "stage": name(of: screen.stage.value),
+            "stage": screen.showsQuickOpen.value ? "quickOpen" : name(of: screen.stage.value),
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
             "promptFocused": screen.isFocused(.prompt),
@@ -274,7 +274,6 @@
       case .none: "none"
       case .hooks: "hooks"
       case .switching: "switching"
-      case .quickOpen: "quickOpen"
       case .draft: "draft"
       case .creating: "creating"
       }

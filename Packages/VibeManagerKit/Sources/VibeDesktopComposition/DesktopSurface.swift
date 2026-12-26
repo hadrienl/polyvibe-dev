@@ -69,6 +69,15 @@ enum GnomeStyle {
       .polyvibe-card {
         background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 12px;
       }
+      .polyvibe-palette {
+        background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 15px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, \(isDark ? "0.5" : "0.2"));
+      }
+      button.polyvibe-found { padding: 6px 8px; font-weight: normal; }
+      button.polyvibe-found.polyvibe-chosen {
+        background: alpha(currentColor, 0.1);
+        \(increasedContrast ? "outline: 2px solid currentColor; outline-offset: -2px;" : "")
+      }
       image.polyvibe-symbol { color: \(text); }
       image.polyvibe-on-accent { color: #FFFFFF; }
       label.polyvibe-badge, image.polyvibe-badge {

@@ -11,8 +11,7 @@
   #endif
 
   /// The main area while it shows something else than the session selected. It alone follows what
-  /// the stage shows: a letter typed in a draft or in Open Quickly does not lay out the session
-  /// hidden under it.
+  /// the stage shows: a letter typed in a draft does not lay out the session hidden under it.
   struct MainStageView: View {
     let screen: CreationScreen
     @State private var stage: ModelMirror<MainStage>
@@ -30,8 +29,6 @@
         HookConsentView(request: request) { screen.model.answerHookConsent($0) }
       case .switching(let form):
         AgentSwitchView(screen: screen, form: form)
-      case .quickOpen:
-        QuickOpenView(screen: screen)
       case .draft(let form):
         NewSessionView(screen: screen, form: form)
       case .creating(let name, let progress):

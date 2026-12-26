@@ -541,7 +541,7 @@
     }
 
     /// "#RRGGBB", or a grey for anything else.
-    private static func color(_ hex: String) -> UWP.Color {
+    static func color(_ hex: String) -> UWP.Color {
       let digits = hex.hasPrefix("#") ? hex.dropFirst() : Substring(hex)
       guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
         return UWP.Color(a: 255, r: 142, g: 142, b: 147)

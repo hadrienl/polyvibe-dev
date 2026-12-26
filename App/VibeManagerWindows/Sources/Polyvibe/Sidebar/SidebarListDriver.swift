@@ -174,6 +174,9 @@
 
     private let icons: FileSessionIconStore
 
+    /// The file of a session's icon, once it is written.
+    func file(of icon: SessionIconID) -> URL? { SidebarNativeRow.file(icon, in: icons) }
+
     init(presentation: SidebarPresentation, icons: FileSessionIconStore) {
       self.icons = icons
       self.presentation = presentation
