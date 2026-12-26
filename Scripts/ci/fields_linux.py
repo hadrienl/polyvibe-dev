@@ -13,6 +13,8 @@ from gi.repository import Atspi
 
 def run(proof):
     failures = []
+    # In milliseconds: by default an answer later than 0.8 s, on a busy machine, ends the journey.
+    Atspi.set_timeout(10000, 15000)
 
     def focused():
         """The text that has the keyboard."""

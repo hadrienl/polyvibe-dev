@@ -27,6 +27,15 @@ struct DesktopSettingsTests {
   }
 
   /// What a row shows of its value, for comparing two readings.
+  private static func optionIDs(
+    _ id: String, of page: SettingsPage, in model: AppModel
+  ) -> [String] {
+    guard case .choice(_, let options, _)? = row(id, of: page, in: model)?.control else {
+      return []
+    }
+    return options.map(\.id)
+  }
+
   private static func value(of control: SettingsRow.Control) -> String? {
     switch control {
     case .toggle(let isOn, _): "\(isOn)"
@@ -186,7 +195,10 @@ struct DesktopSettingsTests {
           }
           changed.append(key)
         case .field(_, let get, let set):
+          let presets = Self.optionIDs("preset", of: page, in: model)
           set("~/Elsewhere/{project}/{branch}")
+          // A menu given another list says its first line was chosen, over what is typed.
+          #expect(Self.optionIDs("preset", of: page, in: model) == presets)
           // At once, by the row drawn before: the field is not written over (#887).
           #expect(get() == "~/Elsewhere/{project}/{branch}", "\(key) reads a text of before")
           if case .field(let now, _, _)? = Self.row(id, of: page, in: model)?.control {

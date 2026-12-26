@@ -1163,18 +1163,18 @@ public enum SettingsForm {
             comment: "Settings › Worktrees: the menu of the paths ready to use.")),
         control: .choice(
           selection: location.preset?.rawValue ?? custom,
+          // Always the same, as on the Mac: given another list, GTK's menu goes back to its first
+          // line and says it was chosen, which put that preset over the path being typed (#887).
           options: WorktreeLocation.Preset.allCases.map {
             SettingsOption(id: $0.rawValue, title: text(presetName($0)))
-          }
-            + (location.preset == nil
-              ? [
-                SettingsOption(
-                  id: custom,
-                  title: text(
-                    LocalizedStringResource(
-                      "Custom", bundle: .module,
-                      comment: "Settings › Worktrees: a path of the user's own.")))
-              ] : []),
+          } + [
+            SettingsOption(
+              id: custom,
+              title: text(
+                LocalizedStringResource(
+                  "Custom", bundle: .module,
+                  comment: "Settings › Worktrees: a path of the user's own.")))
+          ],
           set: { id in
             guard let preset = WorktreeLocation.Preset(rawValue: id) else { return }
             worktrees.settings.general = preset.location
