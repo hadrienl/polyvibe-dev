@@ -527,7 +527,9 @@ public enum SettingsForm {
       // The themes of the mode first, as the Mac's grid shows them; the one chosen is kept even
       // when it is gone, so that the choice still reads.
       let offered = themes.filter { dark == nil || $0.isDark == dark }
-      var options = offered.map { SettingsOption(id: $0.id, title: themeName($0)) }
+      var options = offered.map {
+        SettingsOption(id: $0.id, title: themeName($0), theme: $0.applying(appearance))
+      }
       if !options.contains(where: { $0.id == selection }) {
         options.append(SettingsOption(id: selection, title: .verbatim(selection)))
       }

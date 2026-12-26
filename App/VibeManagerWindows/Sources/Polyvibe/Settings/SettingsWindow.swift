@@ -433,6 +433,8 @@
     /// What takes the row's width, under its title.
     @ViewBuilder private var wideControl: some View {
       switch row.control {
+      case .choice(let selection, let options, let set) where options.contains { $0.theme != nil }:
+        ThemeStrip(selection: selection, options: options, isEnabled: row.isEnabled, choose: set)
       case .editor(let text, let set):
         TextEditor(text: Binding(get: { text }, set: set))
           .inspect(.afterUpdate) {

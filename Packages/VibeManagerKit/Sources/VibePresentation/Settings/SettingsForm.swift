@@ -21,10 +21,13 @@ public enum SettingsText: Equatable, Sendable {
 public struct SettingsOption: Identifiable, Equatable, Sendable {
   public let id: String
   public let title: SettingsText
+  /// The theme the choice is, drawn small under the menu as the Mac's cards are.
+  public let theme: ConversationTheme?
 
-  public init(id: String, title: SettingsText) {
+  public init(id: String, title: SettingsText, theme: ConversationTheme? = nil) {
     self.id = id
     self.title = title
+    self.theme = theme
   }
 
   /// The longest free name a menu of Windows and Linux shows whole (#828): past an avatar's 60
