@@ -132,6 +132,14 @@ jobs:
       - name: Settings window and live appearance
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/settings-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\settings"
+      # Pages of the settings made alike, visited in turn: each keeps its own values (#887). Its checks
+      # fail the job.
+      - name: Settings pages in turn
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: |
+          $script = (Resolve-Path Scripts/ci/settings_pages.py).Path
+          Set-Location (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\proof\settings-pages")
+          python $script
       # The inspector (#498): the usage popovers, the notes in theirs then in a window, on the real
       # window. Its checks fail the job.
       - name: Inspector
@@ -422,6 +430,15 @@ jobs:
         run: Scripts/ci/web-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/web"
       - name: Settings window and live portal appearance
         run: Scripts/ci/settings-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/settings"
+      # Pages of the settings made alike, visited in turn: each keeps its own values (#887). Its checks
+      # fail the job.
+      - name: Settings pages in turn
+        if: ${{ !cancelled() }}
+        run: |
+          script=$(realpath Scripts/ci/settings_pages.py)
+          mkdir -p "$RUNNER_TEMP/proof/settings-pages"
+          cd "$RUNNER_TEMP/proof/settings-pages"
+          dbus-run-session -- /usr/bin/python3 "$script"
       # The inspector (#498): the usage popovers, the notes in theirs then in a window, on the real
       # window. Its checks fail the job.
       - name: Inspector
