@@ -2,6 +2,7 @@
   import Foundation
   import SwiftCrossUI
   import VibeApplication
+  import VibeDesktopComposition
   import VibePresentation
 
   struct DesktopThemeWorkshop: View {
