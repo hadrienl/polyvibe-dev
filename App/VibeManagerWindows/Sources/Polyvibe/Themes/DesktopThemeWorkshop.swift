@@ -60,42 +60,53 @@
           Button(DesktopThemeLabels.importTheme.string) { Task { await importTheme() } }
         }
         if value.open {
-          Toggle(
-            DesktopThemeLabels.dark.string,
-            isOn: Binding(get: { value.dark }, set: { model.targetDark = $0 })
-          )
-          .disabled(value.busy || value.canSave)
-          description(changes: value.changes, isBusy: value.busy)
-          if value.ready && value.agents.isEmpty {
-            Text(DesktopThemeLabels.noAgent.string)
-            Button(DesktopThemeLabels.retry.string) { Task { await model.refreshOptions() } }
-          }
-          ForEach(value.agents, id: \.self) { name in
-            Button(name) {
-              if let option = model.options.first(where: { $0.descriptor.displayName == name }) {
-                model.generate(with: option)
-              }
-            }.disabled(!value.canGenerate)
-          }
-          if value.busy {
-            Button(DesktopThemeLabels.cancel.string) { model.cancel() }
-          }
-          if value.canSave {
-            TextField(
-              DesktopThemeLabels.name.string,
-              text: Binding(get: { model.name }, set: model.editName)
-            )
-            .spoken(DesktopThemeLabels.name.string)
-            Button(DesktopThemeLabels.save.string) {
-              Task {
-                if let appearance = await model.save(into: workspace.appearance) {
-                  workspace.appearance = appearance
+          VStack(alignment: .leading, spacing: Look.medium) {
+            description(changes: value.changes, isBusy: value.busy)
+            HStack {
+              Text(DesktopThemeLabels.dark.string)
+              Spacer()
+              Toggle(
+                DesktopThemeLabels.dark.string,
+                isOn: Binding(get: { value.dark }, set: { model.targetDark = $0 })
+              )
+              .toggleStyle(.switch).labelsHidden()
+              .disabled(value.busy || value.canSave)
+            }
+            if value.ready && value.agents.isEmpty {
+              Text(DesktopThemeLabels.noAgent.string).foregroundColor(.secondaryText)
+              Button(DesktopThemeLabels.retry.string) { Task { await model.refreshOptions() } }
+            }
+            ForEach(value.agents, id: \.self) { name in
+              SymbolButton(name, symbol: .agent) {
+                if let option = model.options.first(where: { $0.descriptor.displayName == name }) {
+                  model.generate(with: option)
+                }
+              }.disabled(!value.canGenerate)
+            }
+            if value.busy {
+              Button(DesktopThemeLabels.cancel.string) { model.cancel() }
+            }
+            if value.canSave {
+              TextField(
+                DesktopThemeLabels.name.string,
+                text: Binding(get: { model.name }, set: model.editName)
+              )
+              .spoken(DesktopThemeLabels.name.string)
+              SymbolButton(DesktopThemeLabels.save.string, look: .accent) {
+                Task {
+                  if let appearance = await model.save(into: workspace.appearance) {
+                    workspace.appearance = appearance
+                  }
                 }
               }
             }
           }
+          .padding(.horizontal, Look.rowPadding.horizontal)
+          .padding(.vertical, Look.rowPadding.vertical)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .card()
         }
-        if let message = value.problem { Text(message) }
+        if let message = value.problem { Text(message).foregroundColor(.warningText) }
       }
       // Leaving the page, or closing the window, drops the theme on trial, as on the Mac.
       .onDisappear { [workspace] in workspace.themes.close() }

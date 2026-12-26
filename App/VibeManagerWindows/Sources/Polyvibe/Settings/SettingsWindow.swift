@@ -72,11 +72,16 @@
               if snapshot.value.page == .avatars, let avatars = shell.avatars {
                 AvatarsPage(screen: avatars)
               }
-              if snapshot.value.page == .conversation {
-                DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
-              }
               ForEach(snapshot.value.sections) { section in
-                SettingsSectionView(section: section)
+                if snapshot.value.page == .conversation, section.id == "theme" {
+                  // Another theme, under those there are: with them, as on the Mac.
+                  VStack(alignment: .leading, spacing: Look.medium) {
+                    SettingsSectionView(section: section)
+                    DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
+                  }
+                } else {
+                  SettingsSectionView(section: section)
+                }
               }
               Spacer()
             }
