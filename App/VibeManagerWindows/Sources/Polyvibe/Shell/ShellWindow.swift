@@ -164,7 +164,7 @@
             if let snapshot = selected.composer {
               DesktopComposer(
                 model: model, snapshot: snapshot, screen: conversation,
-                width: themes.value.light.layout.contentWidth)
+                themes: themes.value)
             }
           }
         }

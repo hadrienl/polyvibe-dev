@@ -58,8 +58,7 @@
 
     /// What the empty field says, as the Mac's composer does: what it is for, or why it takes
     /// nothing now.
-    static func placeholder(of model: ConversationModel) -> String {
-      let agent = model.agentName
+    static func placeholder(of model: ConversationModel, agent: String) -> String {
       return switch model.composerState {
       case .ready:
         String(localized: "Write to \(agent)…", bundle: .target("VibeConversationUI"))

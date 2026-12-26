@@ -17,8 +17,8 @@ public enum ConversationSample {
 
   /// A model holding `count` entries, read as a transcript is read.
   @MainActor
-  public static func model(count: Int) -> ConversationModel {
-    let model = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
+  public static func model(count: Int, of session: SessionID = SessionID()) -> ConversationModel {
+    let model = ConversationModel(sessionID: session, measureUnits: { _ in [] })
     var snapshot = ConversationSnapshot(entries: entries(count: count), availability: .available)
     snapshot.revision = 1
     model.apply(snapshot)

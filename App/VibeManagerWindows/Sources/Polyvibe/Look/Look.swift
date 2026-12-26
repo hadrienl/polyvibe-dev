@@ -1,6 +1,6 @@
 #if os(Linux) || os(Windows)
   import Foundation
-  import SwiftCrossUI
+  @_spi(Backends) import SwiftCrossUI
   import VibeApplication
   import VibeDesktopComposition
   import VibePresentation
@@ -128,6 +128,29 @@
     func card() -> some View { background(Surface(.card)) }
   }
 
+  /// A button as wide as it is offered. SwiftCrossUI offers an endless width to learn how far a view
+  /// can grow, and its button stops the program on it: it measures itself with none instead.
+  struct FiniteWidth<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: Content { return content }
+
+    func computeLayout<Backend: BaseAppBackend>(
+      _ widget: Backend.Widget, children: any ViewGraphNodeChildren, proposedSize: ProposedViewSize,
+      environment: EnvironmentValues, backend: Backend
+    ) -> ViewLayoutResult {
+      let isEndless = proposedSize.width == .infinity
+      var result = defaultComputeLayout(
+        widget, children: children,
+        proposedSize: isEndless ? ProposedViewSize(nil, proposedSize.height) : proposedSize,
+        environment: environment, backend: backend)
+      if isEndless { result.size.width = .infinity }
+      return result
+    }
+  }
+
   /// A choice in a list of them, across the whole list: its icon, its name, what is said of it, and
   /// a check when it is the one made.
   struct ChoiceRow: View {
@@ -141,23 +164,25 @@
     var body: some View {
       let (title, detail, symbol) = (title, detail, symbol)
       let (isSelected, isFailing) = (isSelected, isFailing)
-      SwiftCrossUI.Button(action: select) {
-        HStack(spacing: Look.medium) {
-          SymbolView(symbol, tone: isSelected ? .accent : .secondary)
-          Text(title).lineLimit(1)
-          Text(detail).font(.ui(.caption)).lineLimit(1)
-            .foregroundColor(isFailing ? .errorText : .secondaryText)
-          Spacer()
-          if isSelected { SymbolView(.done, size: 14, tone: .accent) }
+      FiniteWidth {
+        SwiftCrossUI.Button(action: select) {
+          HStack(spacing: Look.medium) {
+            SymbolView(symbol, tone: isSelected ? .accent : .secondary)
+            Text(title).lineLimit(1)
+            Text(detail).font(.ui(.caption)).lineLimit(1)
+              .foregroundColor(isFailing ? .errorText : .secondaryText)
+            Spacer()
+            if isSelected { SymbolView(.done, size: 14, tone: .accent) }
+          }
+          .frame(maxWidth: .infinity, minHeight: 22)
         }
-        .frame(maxWidth: .infinity, minHeight: 22)
-      }
-      .inspect([.onCreate, .afterUpdate]) { button in
-        NativeLook.apply(.subtle, to: button)
-        NativeAccessibility.setLabel(
-          SpokenState.selected(
-            [title, detail].filter { !$0.isEmpty }.joined(separator: ", "), isSelected),
-          of: button)
+        .inspect([.onCreate, .afterUpdate]) { button in
+          NativeLook.apply(.subtle, to: button)
+          NativeAccessibility.setLabel(
+            SpokenState.selected(
+              [title, detail].filter { !$0.isEmpty }.joined(separator: ", "), isSelected),
+            of: button)
+        }
       }
     }
   }

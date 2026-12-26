@@ -32,8 +32,13 @@
         suggestions.indices.contains(model.selectedCommandIndex)
         ? suggestions[model.selectedCommandIndex].id : nil
       editable = model.acceptsInput
-      placeholder = ComposerInput.placeholder(of: model)
-      name = ComposerWords.name(agent: model.agentName, placeholder: placeholder)
+      // Before the agent has a conversation of its own, the session's.
+      let provider = app.sessions.first { $0.id == model.sessionID }?.agent?.providerID
+      let agent =
+        model.agentName.isEmpty
+        ? provider.map { app.agentNames[$0] ?? $0 } ?? "" : model.agentName
+      placeholder = ComposerInput.placeholder(of: model, agent: agent)
+      name = ComposerWords.name(agent: agent, placeholder: placeholder)
       canSend = model.canSend
       working = model.isAgentWorking
       effort = app.effortMenu(for: model.sessionID)
@@ -109,8 +114,8 @@
     let model: ConversationModel
     let snapshot: ComposerSnapshot
     let screen: ConversationScreen
-    /// The column the conversation is read in: the composer is as wide.
-    let width: Double
+    /// The conversation's: the composer is as wide as its column, on its background.
+    let themes: DesktopConversationThemes
     @Environment(\.chooseFile) private var chooseFile
 
     var body: some View {
@@ -128,11 +133,18 @@
         .padding(6)
         .card()
       }
-      .frame(maxWidth: width)
+      .frame(maxWidth: themes.light.layout.contentWidth)
       .padding(.horizontal, 24)
       .padding(.top, 4)
       .padding(.bottom, 12)
       .frame(maxWidth: .infinity)
+      .background(
+        Color.adaptive(
+          light: Self.color(themes.light.background), dark: Self.color(themes.dark.background)))
+    }
+
+    private static func color(_ color: ThemeColor) -> Color {
+      Color(red: color.red, green: color.green, blue: color.blue)
     }
 
     private var field: some View {

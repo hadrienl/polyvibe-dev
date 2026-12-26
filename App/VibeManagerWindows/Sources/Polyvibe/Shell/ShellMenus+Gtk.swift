@@ -188,8 +188,35 @@
         if shortcut.key == .character("="), shortcut.modifiers == .control {
           accelerators.append(DesktopShortcut(.character("+"), shortcut.modifiers).gtkAccelerator)
         }
+        if let shifted = Self.shifted(shortcut) { accelerators.append(shifted) }
         setAccelerators(accelerators, for: id)
       }
+    }
+
+    /// With Shift, a digit's or a sign's key is another character, which is the one GTK compares:
+    /// `Alt+Shift+0` comes as `Alt+)` from an American keyboard, and only that name is recognised.
+    private static func shifted(_ shortcut: DesktopShortcut) -> String? {
+      guard shortcut.modifiers.contains(.shift), case .character(let character) = shortcut.key,
+        !character.isLetter, let scalar = character.unicodeScalars.first,
+        let display = gdk_display_get_default()
+      else { return nil }
+      var keys: UnsafeMutablePointer<GdkKeymapKey>?
+      var count: gint = 0
+      guard
+        gdk_display_map_keyval(display, gdk_unicode_to_keyval(scalar.value), &keys, &count) != 0,
+        let keys
+      else { return nil }
+      defer { g_free(keys) }
+      var keyval: guint = 0
+      guard count > 0,
+        gdk_display_translate_key(
+          display, keys[0].keycode, GDK_SHIFT_MASK, keys[0].group, &keyval, nil, nil, nil) != 0,
+        let name = gdk_keyval_name(keyval)
+      else { return nil }
+      var accelerator = ""
+      if shortcut.modifiers.contains(.control) { accelerator += "<Control>" }
+      if shortcut.modifiers.contains(.alt) { accelerator += "<Alt>" }
+      return accelerator + "<Shift>" + String(cString: name)
     }
 
     private func setAccelerators(_ accelerators: [String], for id: String) {

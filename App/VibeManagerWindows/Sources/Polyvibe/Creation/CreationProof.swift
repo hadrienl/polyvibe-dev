@@ -196,7 +196,10 @@
         #endif
       case "sample":
         if let count = Int(argument) {
-          Shell.shared.conversation.reader.show(ConversationSample.model(count: count))
+          let session = model.selectedSessionID
+          Shell.shared.conversation.reader.show(
+            session.map { ConversationSample.model(count: count, of: $0) }
+              ?? ConversationSample.model(count: count))
         }
       case "settings":
         let pages = Shell.shared.settings.value.groups.flatMap(\.pages)
