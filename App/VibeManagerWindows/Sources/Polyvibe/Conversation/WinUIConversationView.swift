@@ -38,6 +38,7 @@
       NativeAccessibility.setLabel(ComposerWords.conversation, of: scrollViewer)
       scrollViewer.horizontalScrollBarVisibility = .disabled
       scrollViewer.verticalScrollBarVisibility = .auto
+      stack.horizontalAlignment = .center
       scrollViewer.content = stack
       backdrop = WinUI.Image()
       backdrop.stretch = .uniformToFill
@@ -54,6 +55,9 @@
       // A theme of the user's is the same in high contrast: the grounds are not.
       contrast = ModelWatch({ DesktopDisplay.shared.increasedContrast }) { [weak self] _ in
         self?.drawAgain()
+      }
+      scrollViewer.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.widthChanged() }
       }
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
@@ -100,11 +104,11 @@
       let color = theme.background
       page.requestedTheme = theme.isDark ? .dark : .light
       page.background = elements.brush(color)
-      stack.maxWidth = theme.layout.contentWidth
       stack.spacing = theme.layout.blockSpacing
       stack.margin = WinUI.Thickness(
         left: theme.layout.sideMargin, top: theme.layout.topPadding,
         right: theme.layout.sideMargin, bottom: 20)
+      fitColumn()
       if let image = theme.backdrop.localImage {
         backdrop.source = WinUI.BitmapImage(WindowsFoundation.Uri(image.absoluteString))
         veil.background = elements.brush(
@@ -115,6 +119,28 @@
         backdrop.source = nil
         veil.background = nil
       }
+    }
+
+    /// A page read to its end stays there once its lines have wrapped again.
+    private func widthChanged() {
+      let (wasAtEnd, width) = (isAtEnd, stack.width)
+      fitColumn()
+      guard wasAtEnd, stack.width != width else { return }
+      NativeHooks.afterIdle { [weak self] in
+        guard let self else { return }
+        try? self.scrollViewer.updateLayout()
+        _ = try? self.scrollViewer.changeView(nil, Double(Int32.max), nil, true)
+      }
+    }
+
+    /// The column's width is given, not only bounded: a scroll viewer centres what it holds by the
+    /// width that asks for, its longest line's, and the column went off the page on its right.
+    private func fitColumn() {
+      let layout = elements.theme.layout
+      let room = scrollViewer.actualWidth - 2 * layout.sideMargin
+      guard room > 0 else { return }
+      let width = min(room, layout.contentWidth)
+      if stack.width != width { stack.width = width }
     }
 
     private func drawAgain() {

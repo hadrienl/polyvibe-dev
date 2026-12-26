@@ -3,7 +3,7 @@
 # they show; it fails when a window does not come.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace PolyvibeLook -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Rect { public int Left, Top, Right, Bottom; }
@@ -55,6 +55,7 @@ $fixture = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePers
 $python = (Get-Command python -ErrorAction Stop).Source
 $process = $null
 $reportPath = $null
+$problems = @()
 
 function Set-Mode([int] $Light) {
   New-Item -Path $registry -Force | Out-Null
@@ -90,9 +91,30 @@ function Save-Sizes([string] $Mode) {
   Save-Window "main-maximised-$Mode"
   [PolyvibeLook.Native]::ShowWindow($window, 9) | Out-Null
   [PolyvibeLook.Native]::MoveWindow($window, $rect.Left, $rect.Top, $rect.Right - $rect.Left, $rect.Bottom - $rect.Top, $true) | Out-Null
-  [System.Windows.Forms.SendKeys]::SendWait('%+(0)')
+  Set-Sidebar $false
   Save-Window "main-folded-$Mode"
+  Set-Sidebar $true
+}
+# Folds or unfolds the sidebar with its shortcut. If nothing happens, says what had the keyboard and
+# presses the title bar's button, so that the screenshots are taken; the script then fails at its end.
+function Set-Sidebar([bool] $Shown) {
+  $what = if ($Shown) { 'Show Sidebar' } else { 'Hide Sidebar' }
+  Start-Sleep -Milliseconds 500
+  [PolyvibeLook.Native]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
   [System.Windows.Forms.SendKeys]::SendWait('%+(0)')
+  try { Expect $what { param($r) $r.sidebarShown -eq $Shown } 8; "OK: $what, with its shortcut"; return } catch {
+    if ($process.HasExited) { throw }
+  }
+  $focused = [System.Windows.Automation.AutomationElement]::FocusedElement.Current
+  $script:problems += "FAILED: $what, with its shortcut; the keyboard was in '$($focused.Name)', $($focused.ClassName), process $($focused.ProcessId) and not $($process.Id)"
+  $script:problems[-1]
+  $named = New-Object System.Windows.Automation.AndCondition (
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $what),
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Button)))
+  $button = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle).FindFirst('Descendants', $named)
+  if (-not $button) { throw "FAILED: no button $what" }
+  $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Expect "$what, with its button" { param($r) $r.sidebarShown -eq $Shown } 8
 }
 # The window of that title, or of the process: as DWM draws it, without the shadow around it.
 function Save-Window([string] $Name, [string] $Title) {
@@ -190,6 +212,7 @@ try {
       $process.WaitForExit()
     }
   }
+  if ($problems) { throw ($problems -join "`n") }
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   [PolyvibeLook.Native]::SetScale(0) | Out-Null

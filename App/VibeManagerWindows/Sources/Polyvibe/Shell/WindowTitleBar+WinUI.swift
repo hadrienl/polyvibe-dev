@@ -4,6 +4,7 @@
   import VibeDesktopComposition
   import VibePresentation
   import WinAppSDK
+  import WinSDK
   import WinUI
   import WinUIBackend
   import WindowsFoundation
@@ -52,6 +53,24 @@
       window.appWindow?.titleBar?.preferredHeightOption = .tall
       try? window.setTitleBar(drag)
       fitButtons()
+      // Run on the window's own thread, the main one.
+      nonisolated(unsafe) let target = window
+      _ = try? window.dispatcherQueue.tryEnqueue(.low) {
+        MainActor.assumeIsolated { Self.layOutAgain(target) }
+      }
+    }
+
+    /// The system's title bar leaves its height to the content while SwiftCrossUI lays the window
+    /// out for the first time: it keeps the height from before, and a band stays bare at the bottom
+    /// until the window is resized. A window restored maximised is resized by that.
+    private static func layOutAgain(_ window: NativeWindow) {
+      guard let hwnd = window.getHWND(), !IsZoomed(hwnd), !IsIconic(hwnd) else { return }
+      var frame = RECT()
+      guard GetWindowRect(hwnd, &frame) else { return }
+      let (width, height) = (frame.right - frame.left, frame.bottom - frame.top)
+      let flags = UINT(SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+      SetWindowPos(hwnd, nil, 0, 0, width, height - 1, flags)
+      SetWindowPos(hwnd, nil, 0, 0, width, height, flags)
     }
 
     private func fitButtons() {

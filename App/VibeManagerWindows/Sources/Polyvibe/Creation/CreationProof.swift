@@ -119,6 +119,7 @@
               String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
             },
             "active": panel.isApplicationActive,
+            "sidebarShown": model.layout.columns.isSidebarVisible,
             "settings": model.settingsPage == .alertSounds
               ? "sounds"
               : model.settingsPage == .requests
