@@ -131,6 +131,9 @@
         buffer.withBlockedSignal(named: "changed") { buffer.text = text }
       }
 
+      /// GTK leaves it there itself.
+      static func moveCaretToEnd(of _: Element) {}
+
       static func hasFocus(_ element: Element) -> Bool {
         gtk_widget_get_state_flags(element.widgetPointer).rawValue
           & GTK_STATE_FLAG_FOCUS_WITHIN.rawValue != 0
@@ -233,6 +236,11 @@
 
       static func setEditorText(_ text: String, of element: Element) {
         (element as? WinUI.TextBox)?.text = text
+      }
+
+      static func moveCaretToEnd(of element: Element) {
+        guard let box = element as? WinUI.TextBox else { return }
+        box.selectionStart = Int32(box.text.utf16.count)
       }
 
       static func hasFocus(_ element: Element) -> Bool {

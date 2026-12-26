@@ -224,8 +224,7 @@
           }
         }
       #else
-        TextField(placeholder, text: text)
-          .inspect(.onCreate) { NativeLook.addSearchIcon(to: $0) }
+        TextField(placeholder, text: text) { NativeLook.addSearchIcon(to: $0) }
           .spoken(placeholder)
       #endif
     }

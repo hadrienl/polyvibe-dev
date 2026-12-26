@@ -2644,6 +2644,12 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   reads, and would lay out again the field and every view around it at each key. The model is told lines that end with "\n", never WinUI's "\r". The CI types in the
   fields with real keys and reads the text and the caret back (`fields-windows.ps1`,
   `fields_linux.py`).
+- **A key in the conversation draws its field and nothing else (#890):** the composer read
+  `model.draft` while it was laid out, so that each key laid the whole window out: 85 % of the time
+  of a key on Linux, in a conversation of one message as in one of 300. It follows the rule above;
+  what is around its text (`ComposerSnapshot`) is observed by the composer alone, and a text the
+  model puts there itself — a message sent, a command, a dictation — is written by a `ModelWatch`.
+  The CI times real keys to their pixels (`latency-windows.ps1`, `latency_linux.py`).
 - **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.
 - **The floating panel:** drawn with the platform's own widgets, off by default as on the Mac, and
   shown when no window of Polyvibe has the keyboard. It is hidden, never destroyed; closing it hides
