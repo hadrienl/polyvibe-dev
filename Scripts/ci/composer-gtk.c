@@ -39,6 +39,47 @@ static GtkWidget *label_in(GtkWidget *widget) {
   return NULL;
 }
 
+static void told(void *context, int height) { *(int *)context = height; }
+
+// The field in its scrolled window (#892): as high as it is given whatever its text, the caret in
+// sight, and the height its text needs told, more for more of it.
+static void scrolls_a_long_text(void) {
+  GtkWidget *window = gtk_window_new(), *slot = gtk_scrolled_window_new();
+  GtkWidget *view = gtk_text_view_new();
+  gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+  polyvibe_editor_slot(slot);
+  g_assert_false(gtk_widget_get_focusable(slot));
+  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(slot), view);
+  gtk_widget_set_size_request(slot, 300, 100);
+  gtk_widget_set_valign(slot, GTK_ALIGN_START);
+  gtk_window_set_child(GTK_WINDOW(window), slot);
+  int needed = 0, before = 0;
+  polyvibe_editor_follow(view, told, &needed, NULL);
+  gtk_window_present(GTK_WINDOW(window));
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+  const int lines[3] = {1, 3, 60};
+  for (int i = 0; i < 3; i++) {
+    char *words = g_strnfill(lines[i] * 60, 'x');
+    for (int at = 5; words[at]; at += 6) words[at] = ' ';
+    needed = 0;
+    gtk_text_buffer_set_text(buffer, words, -1);
+    GtkTextIter end;
+    gtk_text_buffer_get_end_iter(buffer, &end);
+    gtk_text_buffer_place_cursor(buffer, &end);
+    while (!needed) g_main_context_iteration(NULL, TRUE);
+    // The scroll asked for is made at the next frame.
+    for (gint64 until = g_get_monotonic_time() + 500000; g_get_monotonic_time() < until;)
+      if (!g_main_context_iteration(NULL, FALSE)) g_usleep(5000);
+    g_assert_cmpint(needed, >, before);
+    before = needed;
+    g_assert_cmpint(gtk_widget_get_height(view), <=, 100);
+    g_assert_true(polyvibe_editor_shows_caret(view));
+    g_free(words);
+  }
+  g_assert_cmpint(needed, >, 100);
+  gtk_window_destroy(GTK_WINDOW(window));
+}
+
 int main(void) {
   gtk_init();
   GtkWidget *view = gtk_text_view_new();
@@ -105,5 +146,6 @@ int main(void) {
   g_bytes_unref(pixel);
   g_free(large);
   g_object_unref(view);
+  scrolls_a_long_text();
   return 0;
 }

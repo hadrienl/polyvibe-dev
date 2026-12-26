@@ -16,6 +16,8 @@
   ///   askfor <session>  the same, for a command that reads as markup
   ///   content detail  shows the command in the notifications, as its setting does
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
+  ///   compose <count> puts a text of that many characters in the composer, none for 0 (#892)
+  ///   size <w>x<h>    gives the window another size
   ///   focus composer  puts the caret in the composer of the session selected
   ///   announce <text> says it to the screen reader (#500)
   ///   settings <number> opens the settings' window on a page (#500)
@@ -90,6 +92,7 @@
         }
         let conversation = Shell.shared.conversation
         let composer = conversation.composer.element
+        let place = composer.flatMap(composerPlace)
         let form = QuickOpenForm(model)
         let point = panel.answerPoint
         let avatar = panel.avatarPoint
@@ -116,6 +119,10 @@
             "composerFocused": composer.map(NativeInput.hasFocus) ?? false,
             "composerText": composer.flatMap(NativeInput.text) ?? "",
             "composerDraft": conversation.reader.model?.draft ?? "",
+            "composerHeight": place?.height ?? 0,
+            "composerRoom": place?.room ?? -1,
+            "composerCaret": composer.map { NativeInput.showsCaret(in: $0) } ?? false,
+            "windowWidth": screen.window.map { NativeHooks.size(of: $0).width } ?? 0,
             "composerReady": conversation.reader.model?.composerState == .ready,
             "echoes": terminal.components(separatedBy: "echo: ").dropFirst().map {
               String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
@@ -149,6 +156,19 @@
       }
     }
 
+    /// The height of the composer's field as it is drawn, and what is left under it for its buttons,
+    /// down to the bar at the bottom of the window.
+    private static func composerPlace(_ field: NativeInput.Element) -> (
+      height: Double, room: Double
+    )? {
+      guard let top = NativeDrawerTab.point(of: field, x: 0, y: 0)?.y,
+        let bottom = NativeDrawerTab.point(of: field, x: 0, y: 1)?.y,
+        let window = NativeDrawerTab.windowHeight(of: field),
+        let bar = Shell.shared.terminals.barEdges?()
+      else { return nil }
+      return (bottom - top, window - bar.under - bar.height - bottom)
+    }
+
     private static func perform(
       _ command: String, _ argument: String, on screen: CreationScreen,
       requests: RequestPalettePresentation, launcher: SessionLauncher
@@ -169,6 +189,17 @@
         }
       case "content":
         model.requestNotificationContent = argument == "detail" ? .detail : .kind
+      case "compose":
+        // Words of every length, as a message has.
+        let words = "The cart is off by a few cents when books and other products are mixed. "
+        let count = Int(argument) ?? 0
+        Shell.shared.conversation.reader.model?.draft = String(
+          String(repeating: words, count: count / words.count + 1).prefix(count))
+      case "size":
+        let size = argument.split(separator: "x").compactMap { Int($0) }
+        if size.count == 2, let window = screen.window {
+          NativeHooks.resize(window, width: size[0], height: size[1])
+        }
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
       case "allow":

@@ -254,6 +254,15 @@ def main():
     expect("the reply is written", lambda r: r["composerDraft"] == "Thank you")
     key("Return")
     expect("the agent has the reply", lambda r: "Thank you" in r["echoes"])
+    # The field grows with the text's size, to its limit, and never over its buttons (#892).
+    ask("compose 5000")
+    expect(
+        "a very long message scrolls in its field",
+        lambda r: len(r["composerText"]) == 5000 and r["composerRoom"] >= 40 and r["composerCaret"]
+        and 170 <= r["composerHeight"] / r["textScale"] <= 181)
+    shot("long-message")
+    ask("compose 0")
+    expect("the field is empty again", lambda r: not r["composerText"])
     # The usage goes from "0 min" to "< 1 min" when it is counted again, every thirty seconds.
     for name, screen in (("Usage, ", "usage"), ("Session Notes, Empty", "notes")):
         reach(name, "push button", starts=screen == "usage")

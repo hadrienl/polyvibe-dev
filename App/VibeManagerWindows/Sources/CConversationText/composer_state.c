@@ -124,3 +124,89 @@ int polyvibe_composer_shows_placeholder(void *widget) {
   ComposerState *state = g_object_get_data(G_OBJECT(widget), STATE_KEY);
   return state && gtk_widget_get_visible(state->label);
 }
+
+typedef struct {
+  GtkTextView *view;
+  PolyvibeEditorHeight told;
+  void *context;
+  void (*release)(void *context);
+  guint idle;
+} EditorHeight;
+
+static gboolean measure_editor(gpointer data) {
+  EditorHeight *state = data;
+  state->idle = 0;
+  if (gtk_widget_get_width(GTK_WIDGET(state->view)) <= 0) return G_SOURCE_REMOVE;
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(state->view);
+  GtkTextIter end;
+  gtk_text_buffer_get_end_iter(buffer, &end);
+  int y = 0, height = 0;
+  gtk_text_view_get_line_yrange(state->view, &end, &y, &height);
+  // Its margins, then its padding and its border, on both sides.
+  state->told(state->context, y + height + gtk_text_view_get_top_margin(state->view) +
+                                  gtk_text_view_get_bottom_margin(state->view) + 6);
+  gtk_text_view_scroll_mark_onscreen(state->view, gtk_text_buffer_get_insert(buffer));
+  return G_SOURCE_REMOVE;
+}
+
+// Behind what draws the text: GTK has then laid all its lines out, and the letter is on screen.
+static void measure_editor_soon(EditorHeight *state) {
+  if (!state->idle) state->idle = g_idle_add_full(G_PRIORITY_LOW, measure_editor, state, NULL);
+}
+
+static void editor_changed(GtkTextBuffer *buffer, GtkTextView *view) {
+  (void)buffer;
+  EditorHeight *state = g_object_get_data(G_OBJECT(view), "polyvibe-editor-height");
+  if (state) measure_editor_soon(state);
+}
+
+static void editor_resized(GtkTextView *view, GParamSpec *property, EditorHeight *state) {
+  (void)view;
+  (void)property;
+  measure_editor_soon(state);
+}
+
+static void editor_mapped(GtkTextView *view, EditorHeight *state) {
+  (void)view;
+  measure_editor_soon(state);
+}
+
+static void editor_gone(gpointer data) {
+  EditorHeight *state = data;
+  if (state->idle) g_source_remove(state->idle);
+  if (state->release) state->release(state->context);
+  g_free(state);
+}
+
+void polyvibe_editor_follow(void *widget, PolyvibeEditorHeight told, void *context,
+                            void (*release)(void *context)) {
+  if (!GTK_IS_TEXT_VIEW(widget)) {
+    if (release) release(context);
+    return;
+  }
+  EditorHeight *state = g_new0(EditorHeight, 1);
+  *state = (EditorHeight){.view = widget, .told = told, .context = context, .release = release};
+  g_object_set_data_full(G_OBJECT(widget), "polyvibe-editor-height", state, editor_gone);
+  g_signal_connect(widget, "notify::width-request", G_CALLBACK(editor_resized), state);
+  g_signal_connect(widget, "map", G_CALLBACK(editor_mapped), state);
+  g_signal_connect_object(gtk_text_view_get_buffer(widget), "changed", G_CALLBACK(editor_changed),
+                          widget, 0);
+}
+
+void polyvibe_editor_slot(void *widget) {
+  if (!GTK_IS_SCROLLED_WINDOW(widget)) return;
+  gtk_scrolled_window_set_policy(widget, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+  gtk_widget_set_focusable(widget, FALSE);
+}
+
+int polyvibe_editor_shows_caret(void *widget) {
+  if (!GTK_IS_TEXT_VIEW(widget)) return 0;
+  GtkTextView *view = widget;
+  GtkTextIter caret;
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
+  gtk_text_buffer_get_iter_at_mark(buffer, &caret, gtk_text_buffer_get_insert(buffer));
+  GdkRectangle place, shown;
+  gtk_text_view_get_iter_location(view, &caret, &place);
+  gtk_text_view_get_visible_rect(view, &shown);
+  return place.y >= shown.y - 1 && place.y + place.height <= shown.y + shown.height + 1;
+}

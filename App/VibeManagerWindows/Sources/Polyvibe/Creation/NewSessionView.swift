@@ -288,18 +288,17 @@
 
     private func multilineField(_ name: String, _ title: String) -> some View {
       let screen = screen
-      return SwiftCrossUI.TextEditor(
+      return GrowingEditor(
         text: screen.text(
           of: .template(name), get: { screen.draft?.value(for: name) ?? "" },
-          set: { text in screen.edit { $0.setValue(text, for: name) } })
-      )
-      .inspect([.onCreate, .afterUpdate]) { element in
-        NativeAccessibility.setLabel(title, of: element)
-        guard screen.register(element, as: .template(name)) else { return }
-        // Enter goes to the line here, as on the Mac.
-        NativeInput.observeKeys(of: element) { screen.fieldKey($0) }
-      }
-      .frame(height: 64)
+          set: { text in screen.edit { $0.setValue(text, for: name) } }),
+        least: 64, most: 160,
+        updated: { element in
+          NativeAccessibility.setLabel(title, of: element)
+          guard screen.register(element, as: .template(name)) else { return }
+          // Enter goes to the line here, as on the Mac.
+          NativeInput.observeKeys(of: element) { screen.fieldKey($0) }
+        })
     }
 
     private var folder: some View {
@@ -514,18 +513,17 @@
 
     private var prompt: some View {
       let screen = screen
-      return SwiftCrossUI.TextEditor(
+      return GrowingEditor(
         text: screen.text(
           of: .prompt, get: { screen.draft?.draft.initialPrompt ?? "" },
-          set: { text in screen.edit { $0.draft.initialPrompt = text } })
-      )
-      .inspect(.onCreate) { element in
-        ComposerInput.frame(element, placeholder: CreationWording.promptPlaceholder)
-        screen.register(element, as: .prompt)
-        NativeAccessibility.setLabel(CreationWording.initialPrompt, of: element)
-        NativeInput.observeKeys(of: element) { screen.promptKey($0) }
-      }
-      .frame(height: 84)
+          set: { text in screen.edit { $0.draft.initialPrompt = text } }),
+        least: 84, most: 180,
+        created: { element in
+          ComposerInput.frame(element, placeholder: CreationWording.promptPlaceholder)
+          screen.register(element, as: .prompt)
+          NativeAccessibility.setLabel(CreationWording.initialPrompt, of: element)
+          NativeInput.observeKeys(of: element) { screen.promptKey($0) }
+        })
     }
 
     @Environment(\.chooseFile) private var chooseFile

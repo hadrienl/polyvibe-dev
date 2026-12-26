@@ -118,14 +118,15 @@
           bundle: .target("VibeConversationUI"))
       return VStack(alignment: .leading, spacing: 4) {
         Text(title)
-        TextEditor(text: Binding(get: { model.prompt }, set: { model.prompt = $0 })) { field in
+        TextEditor(
+          text: Binding(get: { model.prompt }, set: { model.prompt = $0 }), least: 84, most: 180
+        ) { field in
           ComposerInput.show(field, placeholder: example, isEditable: !isBusy)
           NativeAccessibility.setLabel(title, of: field)
           #if os(Windows)
             NativeLook.makeBoxed(field)
           #endif
         }
-        .frame(minHeight: 84 * DesktopDisplay.shared.textScale)
         .disabled(isBusy)
       }
     }

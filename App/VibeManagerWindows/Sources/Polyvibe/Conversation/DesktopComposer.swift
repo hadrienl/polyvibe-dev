@@ -163,10 +163,10 @@
     }
 
     private func field(_ snapshot: ComposerSnapshot) -> some View {
-      SwiftCrossUI.TextEditor(text: screen.draft(of: model))
-        // One inspection for both: a second one is handed the first one's container, not the
-        // field.
-        .inspect([.onCreate, .afterUpdate]) {
+      // Eight lines at most, as on the Mac.
+      GrowingEditor(
+        text: screen.draft(of: model), least: 60, most: 180,
+        updated: {
           if ComposerInput.connectOnce($0, screen: screen) {
             screen.composerFocus.connect($0)
             SpeechScreen.shared.field.connect($0)
@@ -179,8 +179,8 @@
             $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
           NativeAccessibility.setLabel(snapshot.name, of: $0)
         }
-        .frame(height: 60)
-        .disabled(!snapshot.editable)
+      )
+      .disabled(!snapshot.editable)
     }
 
     private func buttons(_ snapshot: ComposerSnapshot) -> some View {

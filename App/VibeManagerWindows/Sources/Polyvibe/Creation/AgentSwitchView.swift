@@ -127,16 +127,15 @@
           Button(AgentSwitchWording.regenerate) { pending?.regenerateSummary() }
             .disabled(!summary.isEdited)
         }
-        SwiftCrossUI.TextEditor(
+        GrowingEditor(
           text: screen.text(
             of: .summary, get: { pending?.summaryText ?? "" },
-            set: { pending?.summaryText = $0 })
-        )
-        .inspect(.onCreate) {
-          screen.register($0, as: .summary)
-          NativeAccessibility.setLabel(summary.title, of: $0)
-        }
-        .frame(height: 220)
+            set: { pending?.summaryText = $0 }),
+          least: 220, most: 220,
+          created: {
+            screen.register($0, as: .summary)
+            NativeAccessibility.setLabel(summary.title, of: $0)
+          })
         ForEach(summary.notes, id: \.self) { note in
           Text(note).font(.ui(.caption))
             .foregroundColor(summary.isTooLong ? .errorText : .secondaryText)

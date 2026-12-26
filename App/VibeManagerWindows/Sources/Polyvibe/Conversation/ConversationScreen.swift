@@ -67,7 +67,7 @@
       NativeInput.moveCaretToEnd(of: field)
     }
 
-    /// The field is as high whatever its text: nothing is laid out for it.
+    /// Nothing is laid out for it here: the field sees to its height itself.
     private func follow(_ model: ConversationModel?) {
       draft = model.map { model in
         ModelWatch({ model.draft }) { [weak self] _ in self?.showDraft() }

@@ -68,6 +68,16 @@ void polyvibe_composer_state(void *widget, const char *placeholder, int editable
 /// Whether those words are on screen now.
 int polyvibe_composer_shows_placeholder(void *widget);
 
+typedef void (*PolyvibeEditorHeight)(void *context, int height);
+/// Tells the height the text of a field needs, once drawn, when the text or the width changes, and
+/// keeps the caret in sight. `release` is called with the field's end.
+void polyvibe_editor_follow(void *widget, PolyvibeEditorHeight told, void *context,
+                            void (*release)(void *context));
+/// The scrolled window a field is in: it goes up and down only, and Tab does not stop at it.
+void polyvibe_editor_slot(void *widget);
+/// Whether the caret is in the part of the field on screen.
+int polyvibe_editor_shows_caret(void *widget);
+
 void polyvibe_text_backdrop(void *view, const char *color, const char *image, const char *veil);
 
 typedef void (*PolyvibeRelease)(void *context);

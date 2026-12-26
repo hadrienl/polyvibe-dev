@@ -166,6 +166,28 @@ try {
   Send '{ENTER}'
   $null = Expect 'Enter goes to the other' { param($r) $r.stage -eq 'none' -and $r.selected -eq 'Front' }
 
+  # A long text makes the field grow to a limit, then scrolls: never over its buttons (#892).
+  foreach ($width in 1000, 760) {
+    Ask "size ${width}x640"
+    $null = Expect "the window is $width wide" { param($r) $r.windowWidth -eq $width }
+    Ask 'compose 0'
+    $null = Expect 'an empty message, two lines high' {
+      param($r) -not $r.composerText -and $r.composerHeight -ge 55 -and $r.composerHeight -le 65 -and
+      $r.composerRoom -ge 40 -and $r.composerCaret }
+    Ask 'compose 260'
+    $null = Expect 'a longer one makes the field grow' {
+      param($r) $r.composerText.Length -eq 260 -and $r.composerHeight -gt 65 -and $r.composerHeight -le 181 -and
+      $r.composerRoom -ge 40 -and $r.composerCaret }
+    Ask 'compose 5000'
+    $null = Expect 'a very long one scrolls in it' {
+      param($r) $r.composerText.Length -eq 5000 -and $r.composerHeight -ge 170 -and $r.composerHeight -le 181 -and
+      $r.composerRoom -ge 40 -and $r.composerCaret }
+    Save-Screen "long-message-$width"
+  }
+  Ask 'compose 0'
+  $null = Expect 'it is low again once empty' {
+    param($r) -not $r.composerText -and $r.composerHeight -le 65 -and $r.composerRoom -ge 40 }
+
   Ask 'ask Background'
   $null = Expect 'a request of the session in the background is in the palette' {
     param($r) (@($r.cards) -join ',') -eq 'Background' }

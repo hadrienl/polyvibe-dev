@@ -53,17 +53,20 @@
   /// SwiftCrossUI's field of several lines, never written over while it is typed in.
   struct TextEditor: SwiftCrossUI.View {
     private let text: SwiftCrossUI.Binding<String>
+    private let least: Double
+    private let most: Double
     private let updated: (@MainActor @Sendable (NativeInput.Element) -> Void)?
     @SwiftCrossUI.State private var typed = FieldText()
-    /// How many times the model's text was put in the field, each asking for a layout at its size.
-    @SwiftCrossUI.State private var writes = 0
 
-    /// `updated`: handed the native field when it is made, then each time it is drawn.
+    /// `least` and `most`: the heights it grows between, see `GrowingEditor`. `updated`: handed the
+    /// native field when it is made, then each time it is drawn.
     init(
-      text: SwiftCrossUI.Binding<String>,
+      text: SwiftCrossUI.Binding<String>, least: Double, most: Double,
       updated: (@MainActor @Sendable (NativeInput.Element) -> Void)? = nil
     ) {
       self.text = text
+      self.least = least
+      self.most = most
       self.updated = updated
     }
 
@@ -71,13 +74,10 @@
       let text = text
       let typed = typed
       let updated = updated
-      let writes = $writes
-      let _ = writes.wrappedValue
-      SwiftCrossUI.TextEditor(
-        text: typed.ownBinding(get: { text.wrappedValue }, set: { text.wrappedValue = $0 })
-      )
-      .inspect([.onCreate, .afterUpdate]) { field in
-        if typed.element !== field {
+      GrowingEditor(
+        text: typed.ownBinding(get: { text.wrappedValue }, set: { text.wrappedValue = $0 }),
+        least: least, most: most,
+        created: { field in
           typed.follow(field)
           #if os(Linux)
             // Tab goes to the next control, as on Windows.
@@ -85,10 +85,11 @@
               UnsafeMutableRawPointer(field.widgetPointer).assumingMemoryBound(
                 to: GtkTextView.self), 0)
           #endif
-        }
-        if typed.showModel() { writes.wrappedValue += 1 }
-        updated?(field)
-      }
+        },
+        updated: { field in
+          _ = typed.showModel()
+          updated?(field)
+        })
     }
   }
 #endif

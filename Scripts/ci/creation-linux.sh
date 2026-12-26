@@ -114,6 +114,23 @@ expect "the other session is found" "r['quickRows'][:1] == ['Front']"
 xdotool key Return
 expect "Enter goes to the other" "r['stage'] == 'none' and r['selected'] == 'Front'"
 
+# A long text makes the field grow to a limit, then scrolls: never over its buttons (#892).
+in_place="r['composerRoom'] >= 40 and r['composerCaret']"
+for size in 1100x760 760x600; do
+  ask "size $size"
+  expect "the window is $size" "abs(r['windowWidth'] - ${size%x*}) <= 60"
+  ask "compose 0"
+  expect "an empty message, two lines high" "not r['composerText'] and 55 <= r['composerHeight'] <= 65 and $in_place"
+  ask "compose 260"
+  expect "a longer one makes the field grow" "len(r['composerText']) == 260 and 65 < r['composerHeight'] <= 181 and $in_place"
+  ask "compose 5000"
+  expect "a very long one scrolls in it" "len(r['composerText']) == 5000 and 170 <= r['composerHeight'] <= 181 and $in_place"
+  shot "long-message-$size"
+done
+ask "compose 0"
+expect "it is low again once empty" "not r['composerText'] and r['composerHeight'] <= 65 and $in_place"
+ask "size 1100x760"
+
 ask "ask Background"
 expect "a request of the session in the background is in the palette" "r['cards'] == ['Background']"
 shot palette
