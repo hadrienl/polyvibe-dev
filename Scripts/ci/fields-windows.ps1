@@ -23,10 +23,11 @@ $start = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start
 $end = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End
 
 function Find-Control([string] $Title, [string] $Name, [string] $Type) {
+  # Read first: as an argument, it would be the text of the expression.
+  $control = [System.Windows.Automation.ControlType]::$Type
   $condition = New-Object System.Windows.Automation.AndCondition @(
     (New-Object System.Windows.Automation.PropertyCondition $automation::NameProperty, $Name),
-    (New-Object System.Windows.Automation.PropertyCondition $automation::ControlTypeProperty,
-      [System.Windows.Automation.ControlType]::$Type))
+    (New-Object System.Windows.Automation.PropertyCondition $automation::ControlTypeProperty, $control))
   $deadline = (Get-Date).AddSeconds(20)
   while ((Get-Date) -lt $deadline) {
     try {
