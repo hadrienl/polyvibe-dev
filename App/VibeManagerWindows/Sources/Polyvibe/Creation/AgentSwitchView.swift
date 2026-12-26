@@ -35,7 +35,7 @@
                 ) { id in
                   if let pending { Task { await pending.select(agent: id) } }
                 }
-                Button(CreationWording.detectAgain) {
+                SymbolButton(CreationWording.detectAgain, symbol: .updates, look: .subtle) {
                   if let pending { Task { await pending.refreshAgents(forceRefresh: true) } }
                 }
                 .disabled(form.isLoadingAgents)
@@ -75,11 +75,11 @@
           .padding(20)
           .frame(maxWidth: 760, alignment: .leading)
         }
-        Divider()
+        Hairline()
         HStack(spacing: 8) {
           Spacer()
           Button(AgentSwitchWording.cancel) { cancel() }
-          Button(form.confirmTitle) {
+          SymbolButton(form.confirmTitle, look: .accent) {
             Task { await screen.model.confirmAgentSwitch() }
           }
           .disabled(!form.canSwitch)

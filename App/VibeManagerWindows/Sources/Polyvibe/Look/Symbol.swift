@@ -10,6 +10,8 @@
     case general, conversation, badges, notifications, agent, endpoint, web, people, swap, branch
     case attach, send, stop, sound, muted, terminal
     case phone, template, microphone, ticket, privacy, updates
+    case sidebar, tools, document, bolt, bug, experiment, network
+    case open, closed, copy, edit, picture, question, list, plugin, failed, refused, folder, dismiss
 
     #if os(Windows)
       /// Segoe Fluent Icons', which Windows 11 has; Segoe MDL2 Assets, Windows 10's, has the same
@@ -51,6 +53,25 @@
         case .ticket: "\u{E8EC}"
         case .privacy: "\u{E72E}"
         case .updates: "\u{E895}"
+        case .sidebar: "\u{E90C}"
+        case .tools: "\u{E90F}"
+        case .document: "\u{E8A5}"
+        case .bolt: "\u{E945}"
+        case .bug: "\u{EBE8}"
+        case .experiment: "\u{E9D9}"
+        case .network: "\u{E968}"
+        case .open: "\u{E70D}"
+        case .closed: "\u{E76C}"
+        case .copy: "\u{E8C8}"
+        case .edit: "\u{E70F}"
+        case .picture: "\u{E8B9}"
+        case .question: "\u{E897}"
+        case .list: "\u{E8FD}"
+        case .plugin: "\u{EA86}"
+        case .failed: "\u{EA39}"
+        case .refused: "\u{E733}"
+        case .folder: "\u{E8B7}"
+        case .dismiss: "\u{E711}"
         }
       }
     #else
@@ -95,6 +116,25 @@
           case .ticket: ["user-bookmarks", "bookmark-new"]
           case .privacy: ["security-high", "changes-prevent"]
           case .updates: ["software-update-available", "emblem-synchronizing", "view-refresh"]
+          case .sidebar: ["sidebar-show", "view-sidebar", "view-list"]
+          case .tools: ["applications-engineering", "applications-utilities", "preferences-system"]
+          case .document: ["text-x-generic"]
+          case .bolt: ["thunderbolt", "weather-storm", "starred"]
+          case .bug: ["bug", "applications-debugging", "dialog-question"]
+          case .experiment: ["applications-science", "applications-other", "starred"]
+          case .network: ["network-workgroup"]
+          case .open: ["pan-down", "go-down"]
+          case .closed: ["pan-end", "go-next"]
+          case .copy: ["edit-copy"]
+          case .edit: ["document-edit", "text-editor"]
+          case .picture: ["image-x-generic"]
+          case .question: ["dialog-question"]
+          case .list: ["view-list", "view-list-bullet"]
+          case .plugin: ["application-x-addon", "applications-engineering"]
+          case .failed: ["dialog-error"]
+          case .refused: ["action-unavailable", "process-stop"]
+          case .folder: ["folder"]
+          case .dismiss: ["window-close"]
           }
         return names.map { $0 + "-symbolic" }
       }
@@ -122,6 +162,40 @@
         case .tickets, .ticketResolvers: .ticket
         case .privacy: .privacy
         case .updates: .updates
+        }
+    }
+
+    /// A session's symbol: those the application ships. One the user took from SF Symbols on a Mac
+    /// has nothing here.
+    init?(session name: String) {
+      switch name {
+      case "terminal": self = .terminal
+      case "wrench.and.screwdriver": self = .tools
+      case "doc.text": self = .document
+      case "bolt": self = .bolt
+      case "ladybug": self = .bug
+      case "flask": self = .experiment
+      case "shippingbox": self = .archive
+      case "point.3.connected.trianglepath.dotted": self = .network
+      default: return nil
+      }
+    }
+
+    /// What a tool did, by the symbol the Mac shows (`ToolCallSummary`).
+    init(tool name: String) {
+      self =
+        switch name {
+        case "checklist", "list.bullet.clipboard", "list.bullet": .list
+        case "doc.badge.plus", "doc.text": .document
+        case "globe": .web
+        case "magnifyingglass": .search
+        case "pencil": .edit
+        case "person.2": .people
+        case "photo": .picture
+        case "puzzlepiece.extension": .plugin
+        case "questionmark.bubble": .question
+        case "terminal": .terminal
+        default: .tools
         }
     }
 

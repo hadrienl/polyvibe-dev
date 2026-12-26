@@ -43,6 +43,7 @@
       case .secondary: NativePalette.color(.secondary, isDark: isDark)
       case .accent: NativePalette.color(.accent, isDark: isDark)
       case .warning: NativePalette.color(.warning, isDark: isDark)
+      case .white: UWP.Color(a: 255, r: 255, g: 255, b: 255)
       case .onAccent:
         isDark ? UWP.Color(a: 255, r: 0, g: 0, b: 0) : UWP.Color(a: 255, r: 255, g: 255, b: 255)
       }
@@ -114,29 +115,53 @@
       _ = resources.insert("ButtonBackgroundDisabled", clear)
     }
 
-    /// The title bar in the window's own colour, as Windows 11's applications have it: WinUI leaves
-    /// it white over a dark window.
-    static func colorTitleBar(of window: NativeWindow, isDark: Bool) {
-      guard WinAppSDK.AppWindowTitleBar.isCustomizationSupported(),
-        let bar = window.appWindow?.titleBar
-      else { return }
-      let back = color(.window, isDark: isDark)
+    /// Mica behind the whole window, its title bar included, as Windows 11's applications have it.
+    /// WinUI puts a plain colour in its place where the system does not draw it: transparency
+    /// turned off, a remote session, Windows 10. A contrast theme keeps the plain colours.
+    ///
+    /// Asked at each update: SwiftCrossUI paints the window's content over it each time.
+    static func dress(_ window: NativeWindow, isDark: Bool) {
+      if window.systemBackdrop == nil { window.systemBackdrop = WinUI.MicaBackdrop() }
+      if let root = window.content as? WinUI.Panel {
+        root.background =
+          DesktopDisplay.shared.increasedContrast
+          ? WinUI.SolidColorBrush(color(.window, isDark: isDark)) : nil
+      }
+      guard let bar = window.appWindow?.titleBar else { return }
+      let clear = UWP.Color(a: 0, r: 0, g: 0, b: 0)
       let text = textColor(isDark: isDark)
       let faded = NativePalette.color(.secondary, isDark: isDark)
-      let over =
-        isDark ? UWP.Color(a: 255, r: 45, g: 45, b: 45) : UWP.Color(a: 255, r: 233, g: 233, b: 233)
-      bar.backgroundColor = back
-      bar.foregroundColor = text
-      bar.inactiveBackgroundColor = back
-      bar.inactiveForegroundColor = faded
-      bar.buttonBackgroundColor = back
+      let over = ink(isDark ? 15 : 10, isDark: isDark)
+      bar.buttonBackgroundColor = clear
       bar.buttonForegroundColor = text
-      bar.buttonInactiveBackgroundColor = back
+      bar.buttonInactiveBackgroundColor = clear
       bar.buttonInactiveForegroundColor = faded
       bar.buttonHoverBackgroundColor = over
       bar.buttonHoverForegroundColor = text
       bar.buttonPressedBackgroundColor = over
       bar.buttonPressedForegroundColor = faded
+    }
+
+    /// The text's colour, faint: a shade over whatever is behind.
+    static func ink(_ alpha: UInt8, isDark: Bool) -> UWP.Color {
+      let value: UInt8 = isDark ? 255 : 0
+      return UWP.Color(a: alpha, r: value, g: value, b: value)
+    }
+
+    /// What a surface is filled with. The window's and the sidebar's are Mica itself; the page over
+    /// them is WinUI's `LayerFillColorDefault`, which lets it through.
+    static func fill(_ surface: DesktopSurface, isDark: Bool) -> WinUI.Brush? {
+      guard !DesktopDisplay.shared.increasedContrast else {
+        return WinUI.SolidColorBrush(color(surface, isDark: isDark))
+      }
+      switch surface {
+      case .window, .sidebar: return nil
+      case .content:
+        return WinUI.SolidColorBrush(
+          isDark
+            ? UWP.Color(a: 76, r: 58, g: 58, b: 58) : UWP.Color(a: 128, r: 255, g: 255, b: 255))
+      case .card: return WinUI.SolidColorBrush(color(.card, isDark: isDark))
+      }
     }
   }
 
@@ -146,6 +171,8 @@
     func makeWinUIElement(context _: Context) -> WinUI.Grid {
       let box = WinUI.Grid()
       box.children.append(NativeLook.glyph(latest.value.symbol, size: latest.value.size))
+      // Over a field, a click goes to the field.
+      box.isHitTestVisible = false
       return box
     }
 
@@ -187,7 +214,7 @@
       let stroke = NativeLook.strokeColor(isDark: isDark)
       switch kind.value {
       case .fill(let surface):
-        border.background = WinUI.SolidColorBrush(NativeLook.color(surface, isDark: isDark))
+        border.background = NativeLook.fill(surface, isDark: isDark)
         border.borderBrush = WinUI.SolidColorBrush(stroke)
       case .card:
         border.background = WinUI.SolidColorBrush(NativeLook.color(.card, isDark: isDark))

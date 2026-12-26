@@ -71,7 +71,7 @@ enum GnomeStyle {
       }
       image.polyvibe-symbol { color: \(text); }
       image.polyvibe-on-accent { color: #FFFFFF; }
-      label.polyvibe-badge {
+      label.polyvibe-badge, image.polyvibe-badge {
         min-width: 32px; min-height: 32px; border-radius: 8px;
         color: #FFFFFF; font-weight: bold;
       }

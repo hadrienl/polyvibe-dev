@@ -109,6 +109,9 @@ public final class SidebarPresentation {
     model.newSessionDrafts.first { SidebarLineID(draft: $0) == line }
   }
 
+  /// What a session's line says, for the head of the session itself.
+  public func row(of session: WorkSession) -> SidebarSessionRow { row(session, position: nil) }
+
   private func row(_ session: WorkSession, position: Int?) -> SidebarSessionRow {
     let status =
       model.isRestoring(session.id) ? .restoring : model.statusPresentation(for: session)
@@ -128,6 +131,7 @@ public final class SidebarPresentation {
       tone: model.isRestoring(session.id) ? .secondary : SidebarTone(status.severity),
       needsAttention: status.needsAttention,
       colorHex: appearance.colorHex,
+      symbolName: appearance.symbolName,
       iconID: appearance.iconID,
       monogram: Self.monogram(of: session.name),
       shortcut: position.flatMap(shortcut),
@@ -175,7 +179,8 @@ public final class SidebarPresentation {
           SidebarSessionRow(
             id: base.id, name: base.name, detail: date ?? base.detail,
             status: String(localized: SessionTaskStatus.archived.label), tone: .secondary,
-            needsAttention: false, colorHex: base.colorHex, iconID: base.iconID,
+            needsAttention: false, colorHex: base.colorHex, symbolName: base.symbolName,
+            iconID: base.iconID,
             monogram: base.monogram,
             shortcut: nil, isChild: false, accessibilityLabel: base.accessibilityLabel)))
     }

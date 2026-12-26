@@ -250,6 +250,11 @@
       forgetStaleFocus(around: paned)
     }
 
+    /// The main window's columns (#881), which stand in for a split view.
+    static func prepareColumns(_ element: Gtk.Widget) {
+      forgetStaleFocus(around: element.widgetPointer)
+    }
+
     /// When what has the keyboard goes away, GTK keeps the way to it in the widgets that held it:
     /// Tab, coming back from the header bar, goes on after it and skips the sidebar (#881). It moves
     /// the keyboard only after the next drawing: the way is forgotten then, not when the view goes.
@@ -269,11 +274,13 @@
           {
             outermost = parent
           }
-          let sides = [
-            outermost, gtk_paned_get_start_child(OpaquePointer(paned)),
-            gtk_paned_get_end_child(OpaquePointer(paned)),
-          ]
-          for case let side? in sides {
+          var sides = [outermost]
+          var child = gtk_widget_get_first_child(split)
+          while let side = child {
+            sides.append(side)
+            child = gtk_widget_get_next_sibling(side)
+          }
+          for side in sides {
             if let focused, focused == side || gtk_widget_is_ancestor(focused, side) != 0 {
               continue
             }

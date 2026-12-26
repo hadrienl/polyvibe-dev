@@ -73,10 +73,12 @@ void *polyvibe_sidebar_new(const char *accessible_name, PolyvibeSidebarCallbacks
 /// The list's widget, a `GtkScrolledWindow *`.
 void *polyvibe_sidebar_widget(void *sidebar);
 
-/// What a line shows. A line drawn on screen is drawn again.
+/// What a line shows. `symbol` is an icon of the theme, drawn in the badge in place of `monogram`.
+/// A line drawn on screen is drawn again.
 void polyvibe_sidebar_set_row(void *sidebar, const char *token, int kind, const char *title,
                               const char *detail, const char *status, int tone, int attention,
-                              const char *color_hex, const char *monogram, const char *icon, const char *trailing,
+                              const char *color_hex, const char *monogram, const char *symbol,
+                              const char *icon, const char *trailing,
                               int indent, int expanded, const char *accessible);
 
 /// The lines, in order: those that stayed in place keep their widgets.

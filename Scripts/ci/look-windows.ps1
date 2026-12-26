@@ -13,6 +13,32 @@ public static extern System.IntPtr FindWindowW(string name, string title);
 public static extern bool SetForegroundWindow(System.IntPtr window);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool ShowWindow(System.IntPtr window, int command);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool MoveWindow(System.IntPtr window, int x, int y, int width, int height, bool repaint);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern int QueryDisplayConfig(uint flags, ref uint paths, byte[] pathInfo, ref uint modes, byte[] modeInfo, System.IntPtr topology);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern int DisplayConfigSetDeviceInfo(byte[] request);
+// What Windows' Settings does for "Scale": undocumented, so its answer is only reported. `steps`
+// from the scale recommended for the screen: 100, 125, 150 percent.
+public static int SetScale(int steps) {
+  uint paths, modes;
+  int error = GetDisplayConfigBufferSizes(2, out paths, out modes);
+  if (error != 0) return error;
+  byte[] path = new byte[72 * paths], mode = new byte[64 * modes];
+  error = QueryDisplayConfig(2, ref paths, path, ref modes, mode, System.IntPtr.Zero);
+  if (error != 0) return error;
+  byte[] request = new byte[24];
+  System.BitConverter.GetBytes(-4).CopyTo(request, 0);
+  System.BitConverter.GetBytes(24).CopyTo(request, 4);
+  System.Array.Copy(path, 0, request, 8, 12);
+  System.BitConverter.GetBytes(steps).CopyTo(request, 20);
+  return DisplayConfigSetDeviceInfo(request);
+}
 [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
 public static extern int DwmGetWindowAttribute(System.IntPtr window, int attribute, out Rect value, int size);
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -52,6 +78,22 @@ function Ask([string] $Line) {
   [System.IO.File]::WriteAllText("$reportPath.part", $Line)
   Move-Item -Force "$reportPath.part" "$reportPath.command"
 }
+# The main window small, then as large as the screen, then with its sidebar folded: put back after.
+function Save-Sizes([string] $Mode) {
+  $process.Refresh()
+  $window = $process.MainWindowHandle
+  $rect = New-Object PolyvibeLook.Native+Rect
+  [PolyvibeLook.Native]::DwmGetWindowAttribute($window, 9, [ref]$rect, 16) | Out-Null
+  [PolyvibeLook.Native]::MoveWindow($window, 40, 40, 860, 600, $true) | Out-Null
+  Save-Window "main-small-$Mode"
+  [PolyvibeLook.Native]::ShowWindow($window, 3) | Out-Null
+  Save-Window "main-maximised-$Mode"
+  [PolyvibeLook.Native]::ShowWindow($window, 9) | Out-Null
+  [PolyvibeLook.Native]::MoveWindow($window, $rect.Left, $rect.Top, $rect.Right - $rect.Left, $rect.Bottom - $rect.Top, $true) | Out-Null
+  [System.Windows.Forms.SendKeys]::SendWait('%+(0)')
+  Save-Window "main-folded-$Mode"
+  [System.Windows.Forms.SendKeys]::SendWait('%+(0)')
+}
 # The window of that title, or of the process: as DWM draws it, without the shadow around it.
 function Save-Window([string] $Name, [string] $Title) {
   $window = [IntPtr]::Zero
@@ -80,6 +122,12 @@ try {
   # The runner's screen is smaller than the window. Put back at the end.
   $screen = 'Set-DisplayResolution'
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1920 -Height 1080 -Force }
+  # What this machine can show of Windows 11: the fonts, and Mica, which needs transparency.
+  $fonts = (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name
+  foreach ($font in 'Segoe UI Variable', 'Segoe Fluent Icons', 'Segoe MDL2 Assets', 'Cascadia Mono') {
+    "$font installed: $([bool] ($fonts -like "$font*"))"
+  }
+  "Windows $([Environment]::OSVersion.Version), transparency: $((Get-ItemProperty $registry -Name EnableTransparency -ErrorAction SilentlyContinue).EnableTransparency)"
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   foreach ($mode in 'light', 'dark') {
@@ -105,10 +153,22 @@ try {
         Save-Window "main-sessions-$mode"
         # The screens #881 has not redrawn yet: they must read on its surfaces.
         Ask 'sample 8'
-        Save-Window "other-conversation-$mode"
+        Save-Window "conversation-$mode"
+        Save-Sizes $mode
+        if ($mode -eq 'light') {
+          foreach ($scale in @(1, 125), @(2, 150)) {
+            $answer = [PolyvibeLook.Native]::SetScale($scale[0])
+            "Scale of $($scale[1]) %: $(if ($answer) { "refused, $answer" } else { 'set' })"
+            if ($answer) { continue }
+            Start-Sleep -Seconds 3
+            Save-Window "conversation-scale-$($scale[1])"
+          }
+          [PolyvibeLook.Native]::SetScale(0) | Out-Null
+          Start-Sleep -Seconds 3
+        }
         [System.Windows.Forms.SendKeys]::SendWait('^+n')
         Expect 'the draft' { param($r) $r.stage -eq 'draft' }
-        Save-Window "other-draft-$mode"
+        Save-Window "draft-$mode"
         [System.Windows.Forms.SendKeys]::SendWait('^+p')
         Expect 'Open Quickly' { param($r) $r.stage -eq 'quickOpen' }
         Save-Window "other-quick-open-$mode"
@@ -132,6 +192,7 @@ try {
   }
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  [PolyvibeLook.Native]::SetScale(0) | Out-Null
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1024 -Height 768 -Force }
   if ($original) { Set-Mode $original.AppsUseLightTheme }
   else { Remove-ItemProperty $registry AppsUseLightTheme -ErrorAction SilentlyContinue }

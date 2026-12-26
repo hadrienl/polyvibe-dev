@@ -8,8 +8,9 @@
 
   /// The conversation on Linux (#495): one `GtkTextView`, read-only, in a scrolled window. One
   /// view for the whole page, so that a selection runs across messages and copies as GTK copies
-  /// any text; its paragraphs styled by tags — weight, slant, monospaced family, colour, the band
-  /// behind code, diffs and the user's messages, the indent of lists, tools and sub-agents.
+  /// any text; its paragraphs styled by tags: weight, slant, monospaced family, colour, the indent
+  /// of lists, tools and sub-agents. The bubbles, the cards of tools and the grounds of code are
+  /// drawn behind them (#881), as wide as the column the text is read in.
   ///
   /// Only what changed is written again (`ConversationTextChange`): the reader at the end stays
   /// there as a message grows, one who scrolled up keeps the line they read when earlier messages
@@ -32,6 +33,11 @@
     private var blocks: [ConversationTextBlock] = []
     private var lengths: [Int] = []
     private var tags: [String: UnsafeMutablePointer<GtkTextTag>] = [:]
+    private var paragraphTags: [ParagraphLayout: UnsafeMutablePointer<GtkTextTag>] = [:]
+    /// The layout of the paragraphs of each block, and what is behind them.
+    private var layouts: [BlockLayout] = []
+    /// The width the margins were computed for.
+    private var width = 0
     private var theme: ConversationTheme = .desktop(isDark: false)
     private let monospace: String
     private var isLoadingEarlier = false
@@ -47,11 +53,9 @@
       gtk_text_view_set_accepts_tab(view, 0)
       NativeAccessibility.setLabel(ComposerWords.conversation, of: text)
       gtk_text_view_set_wrap_mode(view, GTK_WRAP_WORD_CHAR)
-      gtk_text_view_set_left_margin(view, Int32(Self.margin))
-      gtk_text_view_set_right_margin(view, Int32(Self.margin))
-      gtk_text_view_set_top_margin(view, Int32(Self.margin))
-      gtk_text_view_set_bottom_margin(view, Int32(Self.margin))
-      gtk_text_view_set_pixels_below_lines(view, 2)
+      gtk_text_view_set_top_margin(view, 16)
+      gtk_text_view_set_bottom_margin(view, 16)
+      gtk_text_view_set_pixels_inside_wrap(view, 3)
       var end = GtkTextIter()
       gtk_text_buffer_get_end_iter(buffer, &end)
       // Right gravity: text written at the end goes before it, the mark stays last.
@@ -74,9 +78,9 @@
       connectSignals()
     }
 
-    /// The left and right margins of the text, and the step of an indent, in pixels.
-    private static let margin = 16
+    /// The step of an indent, and the room between a ground and its text, in pixels.
     private static let indentStep = 18
+    private static let inset = 12
 
     // MARK: - Changes
 
@@ -89,6 +93,7 @@
       // Another conversation has a caret of its own, at its end.
       let caret = change.kind == .replaced ? nil : caretAnchors()
       replace(change.range, with: change.blocks)
+      showBands()
       if let caret {
         select(
           caret.insert?.moved(by: change, lengths: lengths),
@@ -114,7 +119,9 @@
       // otherwise, and the line at the top would be another.
       let anchor = blocks.isEmpty || isAtEnd ? nil : topAnchor()
       for tag in tags.values { gtk_text_tag_table_remove(table, tag) }
+      for tag in paragraphTags.values { gtk_text_tag_table_remove(table, tag) }
       tags.removeAll()
+      paragraphTags.removeAll()
       let image = theme.backdrop.localImage?.absoluteString
       let color = theme.background
       let veil =
@@ -125,6 +132,7 @@
       guard !shown.isEmpty else { return }
       let caret = caretAnchors()
       replace(0..<shown.count, with: shown)
+      showBands()
       select(caret.insert, caret.bound)
       // The same blocks, of the same lengths: the line at the top is where it was.
       if let anchor { scroll(to: anchor) }
@@ -141,20 +149,26 @@
       gtk_text_buffer_delete(buffer, &from, &to)
       var offset = start
       var written: [Int] = []
+      var laidOut: [BlockLayout] = []
       for block in replacement {
-        let length = insert(block, at: offset)
+        let layout = layout(of: block)
+        laidOut.append(layout)
+        let length = insert(block, layout, at: offset)
         written.append(length)
         offset += length
       }
       lengths.replaceSubrange(range, with: written)
       blocks.replaceSubrange(range, with: replacement)
+      layouts.replaceSubrange(range, with: laidOut)
     }
 
     /// Writes a block at `offset`, each paragraph ended by a line break; its length.
-    private func insert(_ block: ConversationTextBlock, at offset: Int) -> Int {
+    private func insert(_ block: ConversationTextBlock, _ layout: BlockLayout, at offset: Int)
+      -> Int
+    {
       var position = offset
       var iter = GtkTextIter()
-      for paragraph in block.paragraphs {
+      for (paragraph, place) in zip(block.paragraphs, layout.paragraphs) {
         let paragraphStart = position
         for span in paragraph.spans {
           let written = Self.writable(span.text)
@@ -168,7 +182,7 @@
         gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
         gtk_text_buffer_insert(buffer, &iter, "\n", -1)
         position += 1
-        apply(tag(for: paragraph.style), from: paragraphStart, to: position)
+        apply(tag(for: place), from: paragraphStart, to: position)
       }
       return position - offset
     }
@@ -197,33 +211,203 @@
         UnsafeMutableRawPointer(table), name, style.isBold ? 1 : 0, style.isItalic ? 1 : 0,
         style.isStrikethrough ? 1 : 0, style.isUnderlined ? 1 : 0, style.scale,
         style.isMonospaced ? (theme.codeFontFamily ?? monospace) : theme.messageFontFamily,
-        theme.color(style.color).hex, nil, 0, 0
+        theme.color(style.color).hex
       ).assumingMemoryBound(to: GtkTextTag.self)
       tags[name] = tag
       return tag
     }
 
-    private func tag(for style: ConversationParagraphStyle) -> UnsafeMutablePointer<GtkTextTag> {
-      let background = style.background.map { "\($0)" } ?? "none"
+    private func tag(for layout: ParagraphLayout) -> UnsafeMutablePointer<GtkTextTag> {
+      if let tag = paragraphTags[layout] { return tag }
       let name =
-        "paragraph-\(theme.isDark ? "d" : "l")-\(style.indent)-\(background)-\(style.spaceAbove)"
-      if let tag = tags[name] { return tag }
-      let band = style.background.map { Self.opaque(theme.color($0), over: theme.background).hex }
-      let tag = polyvibe_text_tag_new(
-        UnsafeMutableRawPointer(table), name, 0, 0, 0, 0, 1, nil, nil, band,
-        Int32(Self.margin + Self.indentStep * style.indent), Int32(style.spaceAbove.rounded())
+        "paragraph-\(layout.left)-\(layout.right)-\(layout.above)-\(layout.below)-\(layout.hanging)"
+        + "-\(layout.hugged ?? -1)"
+      let tag = polyvibe_paragraph_tag_new(
+        UnsafeMutableRawPointer(table), name, Int32(layout.above), Int32(layout.below)
       ).assumingMemoryBound(to: GtkTextTag.self)
-      tags[name] = tag
+      paragraphTags[layout] = tag
+      setMargins(of: tag, layout)
       return tag
     }
 
-    /// A band's colour laid on the page's: GTK paints a paragraph's background without opacity.
-    static func opaque(_ color: ThemeColor, over base: ThemeColor) -> ThemeColor {
-      let alpha = color.opacity
-      return ThemeColor(
-        red: color.red * alpha + base.red * (1 - alpha),
-        green: color.green * alpha + base.green * (1 - alpha),
-        blue: color.blue * alpha + base.blue * (1 - alpha))
+    // MARK: - Layout
+
+    /// Where a paragraph is written: from the sides of the column, in pixels.
+    private struct ParagraphLayout: Hashable {
+      var left = 0
+      var right = 0
+      var above = 0
+      var below = 0
+      /// How far the lines after the first are from it: a list's, aligned past its marker.
+      var hanging = 0
+      /// The width of the bubble it is in, which stands on the right.
+      var hugged: Int?
+    }
+
+    private struct BandLayout {
+      var band: ConversationBand
+      var left = 0
+      var right = 0
+      var top = 0
+      var bottom = 0
+      var hugged: Int?
+    }
+
+    private struct BlockLayout {
+      var paragraphs: [ParagraphLayout]
+      var bands: [BandLayout]
+    }
+
+    private func layout(of block: ConversationTextBlock) -> BlockLayout {
+      var places = block.paragraphs.map { paragraph in
+        var place = ParagraphLayout()
+        place.left = Self.indentStep * paragraph.style.indent
+        place.above = Int(paragraph.style.spaceAbove.rounded())
+        place.below = 2
+        if paragraph.kind == .item, let marker = paragraph.spans.first {
+          place.hanging = measure(marker)
+          place.left += place.hanging
+        }
+        return place
+      }
+      var bands: [BandLayout] = []
+      // Each ground before those over it: the inner ones are inset by the outer ones.
+      for band in ConversationBand.bands(of: block) {
+        guard let first = band.paragraphs.first, let last = band.paragraphs.last else { continue }
+        var layout = BandLayout(band: band)
+        var (gap, room, side) = (0, 0, 0)
+        switch band.kind {
+        case .message: (gap, room, side) = (0, 8, Self.inset)
+        case .card: (gap, room, side) = (first > 0 ? 6 : 0, 6, Self.inset)
+        case .code: (gap, room, side) = (first > 0 ? 6 : 0, 8, Self.inset)
+        case .lines, .quote: break
+        }
+        let hanging = places[first].hanging
+        let indent = Self.indentStep * (block.paragraphs[first].style.indent - band.indent)
+        layout.left = places[first].left - hanging - indent
+        layout.right = places[first].right
+        if band.kind == .lines {
+          // As wide as the code it is in.
+          layout.left -= Self.inset
+          layout.right -= Self.inset
+        }
+        // The space asked over the first line stays outside its ground.
+        if side > 0 { gap = max(gap, first > 0 ? places[first].above : 0) }
+        if side > 0 {
+          let outside = bands.contains { $0.band.paragraphs.lowerBound == first }
+          if !outside { places[first].above = 0 }
+        }
+        layout.top = places[first].above + gap
+        layout.bottom = max(places[last].below - 2, 0)
+        places[first].above += gap + room
+        places[last].below += room
+        if band.kind == .message, band.background == .bubble {
+          let widest = band.paragraphs.map { index in
+            places[index].left + block.paragraphs[index].spans.reduce(0) { $0 + measure($1) }
+          }.max()
+          layout.hugged = (widest ?? 0) + 2 * Self.inset + 8
+        }
+        for index in band.paragraphs {
+          places[index].left += side
+          places[index].right += side
+          if let hugged = layout.hugged { places[index].hugged = hugged }
+        }
+        bands.append(layout)
+      }
+      return BlockLayout(paragraphs: places, bands: bands)
+    }
+
+    private func measure(_ span: ConversationSpan) -> Int {
+      Int(
+        polyvibe_text_width(
+          UnsafeMutableRawPointer(view), Self.writable(span.text),
+          span.style.isMonospaced ? (theme.codeFontFamily ?? monospace) : theme.messageFontFamily,
+          span.style.isBold ? 1 : 0, span.style.scale))
+    }
+
+    /// From an edge of the view to the column the conversation is read in.
+    private var side: Int {
+      max((width - Int(theme.layout.contentWidth)) / 2, 24)
+    }
+
+    /// From the column's left edge to that of a bubble of this width.
+    private func bubbleLeft(_ hugged: Int) -> Int {
+      max(width - 2 * side - hugged, 80)
+    }
+
+    private func setMargins(of tag: UnsafeMutablePointer<GtkTextTag>, _ layout: ParagraphLayout) {
+      let left = side + layout.left + (layout.hugged.map(bubbleLeft) ?? 0)
+      polyvibe_paragraph_tag_margins(
+        UnsafeMutableRawPointer(tag), Int32(left), Int32(side + layout.right),
+        Int32(layout.hanging))
+    }
+
+    /// The view has another width: the column stays in its middle, the bubbles on its right.
+    private func widthChanged() {
+      let width = Int(gtk_widget_get_width(text.widgetPointer))
+      guard width > 0, width != self.width else { return }
+      let wasAtEnd = self.width == 0 || isAtEnd
+      self.width = width
+      for (layout, tag) in paragraphTags { setMargins(of: tag, layout) }
+      showBands()
+      if wasAtEnd { gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1) }
+    }
+
+    /// Tells the view what to draw behind the text, where the blocks are now.
+    private func showBands() {
+      func packed(_ color: ThemeColor) -> UInt32 {
+        func byte(_ value: Double) -> UInt32 { UInt32((min(max(value, 0), 1) * 255).rounded()) }
+        return byte(color.red) << 24 | byte(color.green) << 16 | byte(color.blue) << 8
+          | byte(color.opacity)
+      }
+      var shown: [PolyvibeTextBand] = []
+      var blockStart = 0
+      for (index, layout) in layouts.enumerated() {
+        defer { blockStart += lengths[index] }
+        guard !layout.bands.isEmpty else { continue }
+        var starts = [blockStart]
+        for paragraph in blocks[index].paragraphs {
+          let length = paragraph.spans.reduce(0) {
+            $0 + Self.writable($1.text).unicodeScalars.count
+          }
+          starts.append(starts[starts.count - 1] + length + 1)
+        }
+        for place in layout.bands {
+          var band = PolyvibeTextBand()
+          band.start = Int32(starts[place.band.paragraphs.lowerBound])
+          band.end = Int32(starts[place.band.paragraphs.upperBound])
+          band.left = Double(side + place.left + (place.hugged.map(bubbleLeft) ?? 0))
+          band.right = Double(side + place.right)
+          band.top = Double(place.top)
+          band.bottom = Double(place.bottom)
+          if let background = place.band.background { band.fill = packed(theme.color(background)) }
+          switch place.band.kind {
+          case .message:
+            band.radius = theme.layout.bubbleRadius
+            if place.hugged == nil { band.radius = theme.layout.blockRadius }
+            if let border = theme.bubbleBorder { band.border = packed(border) }
+          case .card(let state):
+            band.radius = theme.layout.blockRadius
+            switch state {
+            case .failed: band.border = packed(theme.failure)
+            case .awaitingPermission: band.border = packed(theme.warning)
+            default: band.border = packed(theme.border)
+            }
+          case .code:
+            band.radius = theme.layout.innerRadius
+            band.border = packed(theme.border)
+          case .lines: break
+          case .quote:
+            band.fill = packed(theme.border)
+            band.radius = 1.5
+            band.right = Double(max(width, 0)) - band.left - 3
+          }
+          shown.append(band)
+        }
+      }
+      shown.withUnsafeBufferPointer {
+        polyvibe_text_bands(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(shown.count))
+      }
     }
 
     // MARK: - The caret
@@ -317,6 +501,12 @@
         }
         self.perform(action)
         return true
+      }
+      if let across = gtk_scrolled_window_get_hadjustment(scrolled.opaquePointer) {
+        // After the layout under way, which the margins would start again.
+        GtkSignals.onVoid(UnsafeMutableRawPointer(across), "changed") { [weak self] in
+          NativeHooks.afterIdle { self?.widthChanged() }
+        }
       }
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "value-changed") { [unowned self] in
         guard !isLoadingEarlier, gtk_adjustment_get_value(adjustment) <= 0,

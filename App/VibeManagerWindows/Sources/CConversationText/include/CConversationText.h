@@ -5,13 +5,28 @@
 #define C_CONVERSATION_TEXT_H
 
 /// A new `GtkTextTag *` named `name`, added to `table` (a `GtkTextTagTable *`), which owns it.
-/// `family`, `foreground` and `paragraph_background` may be NULL: left as the view's. Colours are
-/// CSS colours (`#rrggbb`); `scale` multiplies the view's font size; `left_margin` and
-/// `pixels_above` are in pixels.
+/// `family` and `foreground` may be NULL: left as the view's. Colours are CSS colours (`#rrggbb`);
+/// `scale` multiplies the view's font size.
 void *polyvibe_text_tag_new(void *table, const char *name, int bold, int italic,
                             int strikethrough, int underline, double scale, const char *family,
-                            const char *foreground, const char *paragraph_background,
-                            int left_margin, int pixels_above);
+                            const char *foreground);
+/// A tag of a paragraph: the space above and below it, in pixels. Its margins come after.
+void *polyvibe_paragraph_tag_new(void *table, const char *name, int above, int below);
+/// `hanging`: how far the lines after the first start from it.
+void polyvibe_paragraph_tag_margins(void *tag, int left, int right, int hanging);
+/// How wide a text is on one line, in pixels.
+int polyvibe_text_width(void *view, const char *text, const char *family, int bold, double scale);
+
+/// A ground behind the lines from the character `start` to `end`: its sides from those of the
+/// view, how far under the top of the first line and over the bottom of the last one it stops, in
+/// pixels, and its colours (0xRRGGBBAA, no alpha for none).
+typedef struct {
+  int start, end;
+  double left, right, top, bottom, radius;
+  unsigned int fill, border;
+} PolyvibeTextBand;
+/// Those drawn under the text of a `GtkTextView`, in order, in place of those before.
+void polyvibe_text_bands(void *view, const PolyvibeTextBand *bands, unsigned long count);
 
 /// The family of the monospaced font the desktop chose (`org.gnome.desktop.interface
 /// monospace-font-name`, Adwaita Mono on GNOME 47+), or NULL when no desktop says: to free with

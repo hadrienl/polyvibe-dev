@@ -1,0 +1,694 @@
+#if os(Windows)
+  import Foundation
+  import UWP
+  import VibeApplication
+  import VibeConversationDocument
+  import VibeDesktopComposition
+  import VibePresentation
+  import WinUI
+
+  /// Draws the blocks of the conversation as WinUI elements (#881), as the Mac's views do: the
+  /// user's messages in a bubble on the right, tools in cards that unfold, code on its own ground,
+  /// tables in cells. Prose stays one selectable `TextBlock` as long as nothing cuts it; the whole
+  /// message is copied from its menu.
+  @MainActor
+  final class ConversationElements {
+    typealias Target = ConversationFold.Target
+
+    var theme: ConversationTheme { didSet { brushes = [:] } }
+    var perform: (ConversationTextAction) -> Void = { _ in }
+    /// What each block on screen is made of, by its identifier.
+    private var drawn: [String: Drawn] = [:]
+    /// The title just clicked, and how it had the keyboard: its block is drawn again, and the new
+    /// title takes the keyboard back.
+    private(set) var clicked: (target: Target, focus: WinUI.FocusState)?
+
+    private var brushes: [String: WinUI.SolidColorBrush] = [:]
+    private static let monospace = "Cascadia Mono, Consolas"
+    private static let fontSize = 14.0
+    private static let indentStep = 20.0
+
+    /// Held as long as the block is shown: the page alone keeps WinUI's elements, not the objects
+    /// that stand for them here.
+    private final class Drawn {
+      var folds: [Target: WinUI.Button] = [:]
+      /// The texts of a message and their menu; a tool's have WinUI's own.
+      var texts: [WinUI.TextBlock] = []
+      var flyout: WinUI.MenuFlyout?
+    }
+
+    init(theme: ConversationTheme) { self.theme = theme }
+
+    // MARK: - Blocks
+
+    func element(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
+      let pieces = ConversationPiece.pieces(of: block)
+      let isStatus = block.id == "earlier"
+      let message = Drawn()
+      // A tool's card has WinUI's own menu, which copies the text selected.
+      if !isStatus, !pieces.contains(where: \.isSection) { addMenu(to: message, of: block) }
+      drawn[block.id] = message
+      let element = stack(pieces, in: message)
+      if isStatus { element.horizontalAlignment = .center }
+      return element
+    }
+
+    /// Forgets blocks taken off the page.
+    func forget(_ blocks: ArraySlice<ConversationTextBlock>) {
+      for block in blocks { drawn[block.id] = nil }
+    }
+
+    func title(of target: Target) -> WinUI.Button? {
+      drawn.values.lazy.compactMap { $0.folds[target] }.first
+    }
+
+    func takeClicked() -> (target: Target, focus: WinUI.FocusState)? {
+      defer { clicked = nil }
+      return clicked
+    }
+
+    private func stack(_ pieces: [ConversationPiece], in message: Drawn, isInside: Bool = false)
+      -> WinUI.StackPanel
+    {
+      let stack = WinUI.StackPanel()
+      for (index, piece) in pieces.enumerated() {
+        guard let element = self.element(of: piece, in: message, isInside: isInside) else {
+          continue
+        }
+        var above = index == 0 ? 0 : theme.layout.paragraphSpacing
+        if index > 0, piece.isItem, pieces[index - 1].isItem { above = 4 }
+        if index > 0, isInside, piece.isSection, pieces[index - 1].isSection { above = 6 }
+        let margin = element.margin
+        element.margin = WinUI.Thickness(
+          left: margin.left + Double(piece.indent) * Self.indentStep, top: above,
+          right: margin.right, bottom: 0)
+        stack.children.append(element)
+      }
+      return stack
+    }
+
+    private func element(of piece: ConversationPiece, in message: Drawn, isInside: Bool)
+      -> WinUI.FrameworkElement?
+    {
+      switch piece.content {
+      case .text(let lines): text(lines, in: message)
+      case .item(let line): item(line, in: message)
+      case .code(let lines): code(lines, in: message, isInside: isInside)
+      case .table(let rows): table(rows, in: message)
+      case .quote(let pieces): quote(pieces, in: message, isInside: isInside)
+      case .rule: rule()
+      case .message(let author, let pieces): self.message(author, pieces, in: message)
+      case .attachment(let line): attachment(line)
+      case .section(let line, let title, let pieces): section(line, title, pieces, in: message)
+      case .control(let line): control(line)
+      }
+    }
+
+    // MARK: - Text
+
+    private func text(
+      _ lines: [ConversationParagraph], in message: Drawn, scale: Double = 1
+    ) -> WinUI.TextBlock {
+      let block = textBlock(scale: scale)
+      var writer = Writer(elements: self, block: block, scale: scale)
+      for (index, line) in lines.enumerated() {
+        if index > 0 {
+          // Two paragraphs have a line between them; the lines of a list do not.
+          let isTight = line.kind == .line && lines[index - 1].kind == .line
+          writer.breakLine(isTight ? 1 : 2)
+        }
+        writer.write(line.spans)
+      }
+      writer.finish()
+      register(block, in: message)
+      return block
+    }
+
+    private func textBlock(scale: Double = 1, isCode: Bool = false) -> WinUI.TextBlock {
+      let block = WinUI.TextBlock()
+      block.isTextSelectionEnabled = true
+      block.textWrapping = .wrap
+      block.fontSize = Self.fontSize * scale
+      block.fontFamily = isCode ? codeFamily : messageFamily
+      // Segoe UI's own line is 1.33 times its size.
+      block.lineHeight = (Self.fontSize * scale * 1.33 * max(theme.layout.lineHeight - 0.13, 1))
+        .rounded()
+      return block
+    }
+
+    private var messageFamily: WinUI.FontFamily {
+      WinUI.FontFamily(
+        theme.messageFontFamily.map(desktopFontSource) ?? "Segoe UI Variable Text, Segoe UI")
+    }
+
+    private var codeFamily: WinUI.FontFamily {
+      WinUI.FontFamily(theme.codeFontFamily.map(desktopFontSource) ?? Self.monospace)
+    }
+
+    private func register(_ block: WinUI.TextBlock, in message: Drawn) {
+      guard let flyout = message.flyout else { return }
+      message.texts.append(block)
+      block.contextFlyout = flyout
+    }
+
+    /// Writes spans into a text block, and remembers where its code is: a highlighter counts as
+    /// the block does, in UTF-16 code units.
+    private struct Writer {
+      let elements: ConversationElements
+      let block: WinUI.TextBlock
+      let scale: Double
+      var position = 0
+      var code: [ConversationTextRole: [WinUI.TextRange]] = [:]
+
+      init(elements: ConversationElements, block: WinUI.TextBlock, scale: Double = 1) {
+        self.elements = elements
+        self.block = block
+        self.scale = scale
+      }
+
+      @MainActor
+      mutating func breakLine(_ count: Int = 1) {
+        let run = WinUI.Run()
+        run.text = String(repeating: "\n", count: count)
+        block.inlines.append(run)
+        position += count
+      }
+
+      @MainActor
+      mutating func write(_ spans: [ConversationSpan], isInCode: Bool = false) {
+        for span in spans where !span.text.isEmpty {
+          let run = WinUI.Run()
+          run.text = span.text
+          elements.style(run, span.style, scale: scale, isInCode: isInCode)
+          let length = span.text.utf16.count
+          if span.style.isCode {
+            code[span.style.color, default: []].append(
+              WinUI.TextRange(startIndex: Int32(position), length: Int32(length)))
+          }
+          position += length
+          guard let action = span.action else {
+            block.inlines.append(run)
+            continue
+          }
+          let link = WinUI.Hyperlink()
+          link.inlines.append(run)
+          link.underlineStyle = span.style.isUnderlined ? .single : .none
+          link.foreground = elements.brush(elements.theme.color(span.style.color))
+          link.click.addHandler { [weak elements] _, _ in
+            MainActor.assumeIsolated { elements?.perform(action) }
+          }
+          block.inlines.append(link)
+        }
+      }
+
+      /// The ground behind the words of code. In high contrast Windows gives a highlighted text a
+      /// colour of its own, which could not be read on it: there is none then.
+      @MainActor
+      func finish() {
+        guard !DesktopDisplay.shared.increasedContrast, !code.isEmpty,
+          let highlighters = block.textHighlighters
+        else { return }
+        for (role, ranges) in code {
+          let highlighter = WinUI.TextHighlighter()
+          highlighter.background = elements.brush(elements.theme.codeBackground)
+          // It draws its text in its own colour, black unless told, never in the run's.
+          highlighter.foreground = elements.brush(elements.theme.color(role))
+          guard let target = highlighter.ranges else { continue }
+          for range in ranges { target.append(range) }
+          highlighters.append(highlighter)
+        }
+      }
+    }
+
+    private func style(
+      _ run: WinUI.Run, _ style: ConversationSpanStyle, scale: Double, isInCode: Bool
+    ) {
+      run.foreground = brush(theme.color(style.color))
+      if style.isBold { run.fontWeight = UWP.FontWeight(weight: 600) }
+      if style.isItalic { run.fontStyle = .italic }
+      if style.isMonospaced, !isInCode {
+        run.fontFamily = codeFamily
+        // Cascadia is wide beside Segoe.
+        run.fontSize = Self.fontSize * scale * style.scale * 0.93
+      } else if style.scale != 1 {
+        run.fontSize = Self.fontSize * scale * style.scale
+      }
+      if style.isStrikethrough { run.textDecorations = .strikethrough }
+    }
+
+    /// An item: its marker, and its text aligned beside it.
+    private func item(_ line: ConversationParagraph, in message: Drawn) -> WinUI.Grid {
+      let marker = line.spans.first?.text.trimmingCharacters(in: .whitespaces) ?? ""
+      let grid = WinUI.Grid()
+      grid.columnSpacing = 6
+      grid.columnDefinitions.append(
+        Self.column(max(Double(marker.count) * 8, 14), .pixel))
+      grid.columnDefinitions.append(Self.column(1, .star))
+      let sign = textBlock()
+      sign.isTextSelectionEnabled = false
+      sign.horizontalAlignment = .right
+      sign.text = marker
+      sign.foreground = brush(theme.color(line.spans.first?.style.color ?? .secondary))
+      grid.children.append(sign)
+      var rest = line
+      rest.spans.removeFirst(min(1, rest.spans.count))
+      let words = text([rest], in: message)
+      WinUI.Grid.setColumn(words, 1)
+      grid.children.append(words)
+      return grid
+    }
+
+    // MARK: - Grounds
+
+    private func quote(_ pieces: [ConversationPiece], in message: Drawn, isInside: Bool)
+      -> WinUI.Border
+    {
+      let border = WinUI.Border()
+      border.borderThickness = WinUI.Thickness(left: 3, top: 0, right: 0, bottom: 0)
+      border.borderBrush = brush(theme.border)
+      border.padding = WinUI.Thickness(left: 12, top: 0, right: 0, bottom: 0)
+      border.child = stack(pieces, in: message, isInside: isInside)
+      return border
+    }
+
+    private func rule() -> WinUI.Border {
+      let line = WinUI.Border()
+      line.height = 1
+      line.background = brush(theme.border)
+      return line
+    }
+
+    /// Lines of code, each group of neighbours on its own ground: a diff's added and removed ones.
+    private func code(_ lines: [ConversationParagraph], in message: Drawn, isInside: Bool)
+      -> WinUI.Border
+    {
+      let groups = WinUI.StackPanel()
+      var rest = lines[...]
+      while let first = rest.first {
+        let ground = first.style.background
+        let group = rest.prefix { $0.style.background == ground }
+        rest = rest.dropFirst(group.count)
+        let block = textBlock(scale: 0.9, isCode: true)
+        block.lineHeight = 18
+        var writer = Writer(elements: self, block: block, scale: 0.9)
+        for (index, line) in group.enumerated() {
+          if index > 0 { writer.breakLine() }
+          writer.write(line.spans, isInCode: true)
+        }
+        register(block, in: message)
+        let band = WinUI.Border()
+        band.padding = WinUI.Thickness(left: 12, top: 0, right: 12, bottom: 0)
+        if let ground, ground != .code { band.background = self.ground(theme.color(ground)) }
+        band.child = block
+        groups.children.append(band)
+      }
+      let box = card(theme.codeBackground, radius: theme.layout.innerRadius)
+      groups.margin = WinUI.Thickness(left: 0, top: 9, right: 0, bottom: 9)
+      guard !isInside else {
+        box.child = groups
+        return box
+      }
+      let grid = WinUI.Grid()
+      grid.columnDefinitions.append(Self.column(1, .star))
+      grid.columnDefinitions.append(Self.column(1, .auto))
+      grid.children.append(groups)
+      let copy = copyButton(lines.map(\.text).joined(separator: "\n"))
+      WinUI.Grid.setColumn(copy, 1)
+      grid.children.append(copy)
+      box.child = grid
+      return box
+    }
+
+    private func copyButton(_ code: String) -> WinUI.Button {
+      let name = String(localized: "Copy the code", bundle: .target("VibeConversationUI"))
+      let button = subtleButton(name: name)
+      let glyph = NativeLook.glyph(.copy, size: 14)
+      glyph.foreground = brush(theme.secondaryText)
+      button.content = glyph
+      button.padding = WinUI.Thickness(left: 8, top: 7, right: 8, bottom: 7)
+      button.margin = WinUI.Thickness(left: 0, top: 3, right: 3, bottom: 0)
+      button.verticalAlignment = .top
+      WinUI.ToolTipService.setToolTip(button, name)
+      button.click.addHandler { [glyph] _, _ in
+        MainActor.assumeIsolated {
+          SystemActions.hooks.copy(code)
+          NativeLook.show(.done, size: 14, in: glyph)
+          Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            NativeLook.show(.copy, size: 14, in: glyph)
+          }
+        }
+      }
+      return button
+    }
+
+    private func table(_ rows: [ConversationParagraph], in message: Drawn) -> WinUI.Border {
+      let grid = WinUI.Grid()
+      let cells = rows.map { row -> (cells: [[ConversationSpan]], isHeader: Bool) in
+        guard case .row(let cells, let isHeader) = row.kind else { return ([], false) }
+        return (cells, isHeader)
+      }
+      let columns = cells.map(\.cells.count).max() ?? 0
+      let lengths = (0..<columns).map { column in
+        cells.map { row in
+          row.cells.indices.contains(column)
+            ? row.cells[column].reduce(0) { $0 + $1.text.count } : 0
+        }.max() ?? 0
+      }
+      // As wide as its words when they fit on a line, else shared by how much each column says.
+      let fits = lengths.reduce(0, +) < 80
+      for length in lengths {
+        grid.columnDefinitions.append(
+          fits ? Self.column(1, .auto) : Self.column(Double(min(max(length, 8), 48)), .star))
+      }
+      for (index, row) in cells.enumerated() {
+        let definition = WinUI.RowDefinition()
+        definition.height = WinUI.GridLength(value: 1, gridUnitType: .auto)
+        grid.rowDefinitions.append(definition)
+        for (column, spans) in row.cells.enumerated() {
+          let cell = WinUI.Border()
+          cell.padding = WinUI.Thickness(left: 12, top: 7, right: 16, bottom: 7)
+          cell.borderBrush = brush(theme.border)
+          cell.borderThickness = WinUI.Thickness(
+            left: 0, top: index > 0 ? 1 : 0, right: 0, bottom: 0)
+          if row.isHeader { cell.background = ground(theme.surface) }
+          cell.child = text([ConversationParagraph(spans: spans)], in: message, scale: 0.95)
+          WinUI.Grid.setRow(cell, Int32(index))
+          WinUI.Grid.setColumn(cell, Int32(column))
+          grid.children.append(cell)
+        }
+      }
+      let box = card(nil, radius: theme.layout.innerRadius)
+      if fits { box.horizontalAlignment = .left }
+      box.child = grid
+      return box
+    }
+
+    private func card(_ color: ThemeColor?, radius: Double) -> WinUI.Border {
+      let border = WinUI.Border()
+      border.background = color.flatMap(ground)
+      border.borderBrush = brush(theme.border)
+      border.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
+      border.cornerRadius = Self.corners(radius)
+      return border
+    }
+
+    // MARK: - Messages
+
+    private func message(
+      _ author: ConversationParagraph, _ pieces: [ConversationPiece], in message: Drawn
+    ) -> WinUI.FrameworkElement? {
+      guard author.style.background == .bubble else {
+        // Polyvibe's or the coordinator's: it says who wrote it.
+        let box = card(theme.surface, radius: theme.layout.blockRadius)
+        box.padding = WinUI.Thickness(left: 14, top: 10, right: 14, bottom: 12)
+        let content = stack(pieces, in: message)
+        let label = text([author], in: message)
+        label.margin = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        content.children.insertAt(0, label)
+        box.child = content
+        return box
+      }
+      guard !pieces.isEmpty else { return nil }
+      let radius = theme.layout.bubbleRadius
+      let bubble = WinUI.Border()
+      bubble.background = ground(theme.bubble)
+      if let color = theme.bubbleBorder ?? (isPlain ? theme.border : nil) {
+        bubble.borderBrush = brush(color)
+        bubble.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
+      }
+      bubble.cornerRadius = WinUI.CornerRadius(
+        topLeft: radius, topRight: radius, bottomRight: min(4, radius), bottomLeft: radius)
+      bubble.padding = WinUI.Thickness(left: 14, top: 9, right: 14, bottom: 10)
+      bubble.margin = WinUI.Thickness(left: 80, top: 0, right: 0, bottom: 0)
+      bubble.horizontalAlignment = .right
+      bubble.child = stack(pieces, in: message)
+      // On the right without a word for the eye: said to a screen reader.
+      if let first = message.texts.first, case .text(let lines)? = pieces.first?.content {
+        let said = lines.map(\.text).joined(separator: "\n")
+        WinUI.AutomationProperties.setName(
+          first, String(localized: "You said: \(said)", bundle: .target("VibeConversationUI")))
+        WinUI.AutomationProperties.setHeadingLevel(first, .level2)
+      }
+      return bubble
+    }
+
+    private func attachment(_ line: ConversationParagraph) -> WinUI.FrameworkElement {
+      let name = line.text.drop { !$0.isLetter && !$0.isNumber && $0 != "." && $0 != "_" }
+      let button = subtleButton(name: String(name))
+      button.content = label(.attach, String(name), theme.text)
+      button.background = ground(theme.surface)
+      button.borderBrush = brush(theme.border)
+      button.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
+      button.horizontalAlignment = .right
+      if let action = line.spans.first?.action {
+        button.click.addHandler { [weak self] _, _ in
+          MainActor.assumeIsolated { self?.perform(action) }
+        }
+      } else {
+        button.isEnabled = false
+      }
+      return button
+    }
+
+    /// What is under an answer: read aloud, or stop.
+    private func control(_ line: ConversationParagraph) -> WinUI.FrameworkElement? {
+      guard let action = line.spans.first?.action else { return nil }
+      let words = line.text.drop { !$0.isLetter }
+      let button = subtleButton(name: String(words))
+      button.content = label(
+        line.text.hasPrefix("■") ? .stop : .sound, String(words), theme.secondaryText)
+      button.margin = WinUI.Thickness(left: -8, top: 0, right: 0, bottom: 0)
+      button.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.perform(action) }
+      }
+      return button
+    }
+
+    private func label(_ symbol: Symbol, _ words: String, _ color: ThemeColor) -> WinUI.StackPanel {
+      let row = WinUI.StackPanel()
+      row.orientation = .horizontal
+      row.spacing = 6
+      let glyph = NativeLook.glyph(symbol, size: 12)
+      glyph.foreground = brush(theme.secondaryText)
+      let text = WinUI.TextBlock()
+      text.text = words
+      text.fontSize = 12
+      text.foreground = brush(color)
+      row.children.append(glyph)
+      row.children.append(text)
+      return row
+    }
+
+    // MARK: - Titles
+
+    private func section(
+      _ line: ConversationParagraph, _ title: ConversationTitle, _ pieces: [ConversationPiece],
+      in block: Drawn
+    ) -> WinUI.FrameworkElement {
+      let isCard = line.style.background != nil
+      let header = self.header(line, title, isCard: isCard, in: block)
+      let body = pieces.isEmpty ? nil : stack(pieces, in: block, isInside: true)
+      let content = WinUI.StackPanel()
+      content.children.append(header)
+      guard isCard else {
+        if let body {
+          body.margin = WinUI.Thickness(left: 20, top: 6, right: 0, bottom: 0)
+          content.children.append(body)
+        }
+        return content
+      }
+      let box = card(line.style.background.map(theme.color), radius: theme.layout.blockRadius)
+      switch title.state {
+      case .failed: box.borderBrush = brush(theme.failure)
+      case .awaitingPermission: box.borderBrush = brush(theme.warning)
+      default: break
+      }
+      if let body {
+        content.children.append(rule())
+        body.margin = WinUI.Thickness(left: 12, top: 12, right: 12, bottom: 12)
+        content.children.append(body)
+      }
+      box.child = content
+      return box
+    }
+
+    private func header(
+      _ line: ConversationParagraph, _ title: ConversationTitle, isCard: Bool, in block: Drawn
+    ) -> WinUI.FrameworkElement {
+      let grid = WinUI.Grid()
+      grid.columnSpacing = 8
+      func add(_ element: WinUI.FrameworkElement, _ width: Double, _ unit: WinUI.GridUnitType) {
+        WinUI.Grid.setColumn(element, Int32(grid.columnDefinitions.count))
+        grid.columnDefinitions.append(Self.column(width, unit))
+        grid.children.append(element)
+      }
+      if let isExpanded = title.isExpanded {
+        let chevron = NativeLook.glyph(isExpanded ? .open : .closed, size: 10)
+        chevron.foreground = brush(theme.secondaryText)
+        add(chevron, 12, .pixel)
+      }
+      if let name = title.symbolName {
+        let icon = NativeLook.glyph(Symbol(tool: name), size: 14)
+        icon.foreground = brush(theme.secondaryText)
+        add(icon, 18, .pixel)
+      }
+      let words = line.words(of: title)
+      let text = textBlock(scale: 0.93)
+      text.isTextSelectionEnabled = false
+      text.textWrapping = .noWrap
+      text.textTrimming = .characterEllipsis
+      text.verticalAlignment = .center
+      // Its actions are the title's own: the whole title is the button.
+      var writer = Writer(elements: self, block: text, scale: 0.93)
+      writer.write(
+        words.map { span in
+          var span = span
+          span.action = nil
+          return span
+        })
+      add(text, 1, .star)
+      if let state = title.state { add(self.state(state), 18, .pixel) }
+
+      let padding =
+        isCard
+        ? WinUI.Thickness(left: 12, top: 8, right: 12, bottom: 8)
+        : WinUI.Thickness(left: 6, top: 3, right: 6, bottom: 3)
+      guard let isExpanded = title.isExpanded,
+        case .fold(let fold)? = line.spans.lazy.compactMap(\.action).first
+      else {
+        grid.padding = padding
+        return grid
+      }
+      var name = words.map { $0.text.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }.joined(separator: " ")
+      if title.state == .succeeded { name += ", " + ConversationTextBuilder.label(for: .succeeded) }
+      WinUI.AutomationProperties.setAccessibilityView(text, .raw)
+      let button = subtleButton(name: SpokenState.expanded(name, isExpanded))
+      button.content = grid
+      button.padding = padding
+      button.horizontalAlignment = isCard ? .stretch : .left
+      button.horizontalContentAlignment = .stretch
+      if isCard {
+        button.cornerRadius = Self.corners(max(theme.layout.blockRadius - 1, 0))
+      } else {
+        button.margin = WinUI.Thickness(left: -6, top: 0, right: 0, bottom: 0)
+      }
+      block.folds[fold.target] = button
+      button.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.clicked = (fold.target, self.title(of: fold.target)?.focusState ?? .programmatic)
+          self.perform(.fold(fold))
+        }
+      }
+      return button
+    }
+
+    private func state(_ state: ToolCallState) -> WinUI.FrameworkElement {
+      let look: (symbol: Symbol, color: ThemeColor)
+      switch state {
+      case .running:
+        let ring = WinUI.ProgressRing()
+        ring.width = 14
+        ring.height = 14
+        ring.minWidth = 14
+        ring.minHeight = 14
+        ring.isActive = true
+        WinUI.AutomationProperties.setAccessibilityView(ring, .raw)
+        return ring
+      case .awaitingPermission: look = (.privacy, theme.warning)
+      case .succeeded: look = (.done, theme.success)
+      case .failed: look = (.failed, theme.failure)
+      case .refused: look = (.refused, theme.warning)
+      case .interrupted: look = (.stop, theme.secondaryText)
+      }
+      let glyph = NativeLook.glyph(look.symbol, size: 14)
+      glyph.foreground = brush(look.color)
+      return glyph
+    }
+
+    // MARK: - Menus and parts
+
+    /// Copies the text selected, or the whole message.
+    private func addMenu(to message: Drawn, of block: ConversationTextBlock) {
+      let flyout = WinUI.MenuFlyout()
+      let copy = WinUI.MenuFlyoutItem()
+      copy.text = String(localized: "Copy", bundle: .target("VibeConversationUI"))
+      let whole = WinUI.MenuFlyoutItem()
+      whole.text = String(localized: "Copy Message", bundle: .target("VibeConversationUI"))
+      let text = block.paragraphs.filter { line in
+        switch line.kind {
+        case .author, .attachment, .control: return false
+        default: return true
+        }
+      }
+      .map(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+      func selected(_ message: Drawn?) -> String {
+        message?.texts.lazy.map { $0.selectedText }.first { !$0.isEmpty } ?? ""
+      }
+      copy.click.addHandler { [weak message] _, _ in
+        MainActor.assumeIsolated {
+          let words = selected(message)
+          if !words.isEmpty { SystemActions.hooks.copy(words) }
+        }
+      }
+      whole.click.addHandler { _, _ in
+        MainActor.assumeIsolated { SystemActions.hooks.copy(text) }
+      }
+      flyout.items.append(copy)
+      flyout.items.append(whole)
+      flyout.opening.addHandler { [weak message, copy] _, _ in
+        MainActor.assumeIsolated { copy.isEnabled = !selected(message).isEmpty }
+      }
+      message.flyout = flyout
+    }
+
+    private func subtleButton(name: String) -> WinUI.Button {
+      let button = WinUI.Button()
+      NativeLook.makeSubtle(button)
+      button.borderThickness = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
+      button.padding = WinUI.Thickness(left: 8, top: 4, right: 8, bottom: 4)
+      button.minHeight = 0
+      button.minWidth = 0
+      WinUI.AutomationProperties.setName(button, name)
+      return button
+    }
+
+    /// A contrast theme has lines around things, not grounds behind them.
+    private var isPlain: Bool { DesktopDisplay.shared.increasedContrast }
+
+    private func ground(_ color: ThemeColor) -> WinUI.SolidColorBrush? {
+      isPlain ? nil : brush(color)
+    }
+
+    func brush(_ color: ThemeColor) -> WinUI.SolidColorBrush {
+      let key = color.hex + String(color.opacity)
+      if let brush = brushes[key] { return brush }
+      func byte(_ value: Double) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
+      let brush = WinUI.SolidColorBrush(
+        UWP.Color(
+          a: byte(color.opacity), r: byte(color.red), g: byte(color.green), b: byte(color.blue)))
+      brushes[key] = brush
+      return brush
+    }
+
+    private static func column(_ value: Double, _ unit: WinUI.GridUnitType)
+      -> WinUI.ColumnDefinition
+    {
+      let column = WinUI.ColumnDefinition()
+      column.width = WinUI.GridLength(value: value, gridUnitType: unit)
+      return column
+    }
+
+    private static func corners(_ radius: Double) -> WinUI.CornerRadius {
+      WinUI.CornerRadius(
+        topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius)
+    }
+  }
+
+  extension ConversationPiece {
+    fileprivate var isItem: Bool { if case .item = content { true } else { false } }
+    fileprivate var isSection: Bool { if case .section = content { true } else { false } }
+  }
+#endif

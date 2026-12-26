@@ -2,6 +2,10 @@
   import SwiftCrossUI
   import VibePresentation
 
+  #if os(Linux)
+    import GtkBackend
+  #endif
+
   /// What the sidebar shows around its list, read from the model as one value: SwiftCrossUI lays
   /// the sidebar out again when it changes, and only then — the list itself is given its lines
   /// by the driver, not by SwiftCrossUI.
@@ -60,11 +64,16 @@
     var body: some View {
       let shown = chrome.value
       VStack(alignment: .leading, spacing: Look.small) {
-        #if os(Windows)
-          SymbolButton(CreationWording.newSession, symbol: .add) {
-            sidebar.model.beginNewSession()
-          }
-        #endif
+        HStack(spacing: 6) {
+          SidebarSearchField(
+            placeholder: sidebar.searchPlaceholder, text: searchBinding(shown.searchText))
+          #if os(Windows)
+            // In the header bar on Linux.
+            SymbolButton(CreationWording.newSession, symbol: .add, showsTitle: false) {
+              sidebar.model.beginNewSession()
+            }
+          #endif
+        }
         if showsArchived {
           HStack(spacing: Look.small) {
             SymbolButton(sidebar.listName, symbol: .back, look: .subtle, showsTitle: false) {
@@ -75,8 +84,6 @@
         } else {
           ColumnTabs(shown.tabs) { sidebar.choose($0) }
         }
-        TextField(sidebar.searchPlaceholder, text: searchBinding(shown.searchText))
-          .spoken(sidebar.searchPlaceholder)
         if let rename = shown.rename {
           renameBar(rename)
         }
@@ -86,21 +93,23 @@
           emptyView(empty)
         }
         SidebarListView(list: shell.nativeSidebarList())
-        // One over the other: side by side, their titles are too long in most languages.
-        if !showsArchived {
-          SymbolButton(shown.footer.archivedTitle, symbol: .archive, look: .subtle) {
-            showArchived(true)
+        Hairline()
+        VStack(alignment: .leading, spacing: 0) {
+          // One over the other: side by side, their titles are too long in most languages.
+          if !showsArchived {
+            SymbolButton(shown.footer.archivedTitle, symbol: .archive, look: .subtle) {
+              showArchived(true)
+            }
           }
+          // Its icon and its title under those of the button above: the menu's title has a margin.
+          HStack(spacing: Look.small - Look.buttonInset) {
+            SymbolView(.sort)
+            footerMenu(shown).subtleButton()
+          }
+          .padding(.leading, Look.buttonInset)
         }
-        // Its icon and its title under those of the button above: the menu's title has a margin.
-        HStack(spacing: Look.small - Look.buttonInset) {
-          SymbolView(.sort)
-          footerMenu(shown).subtleButton()
-        }
-        .padding(.leading, Look.buttonInset)
       }
       .padding(Look.medium)
-      .frame(minWidth: Look.sidebarWidth)
     }
 
     // MARK: - The search
@@ -196,6 +205,28 @@
           return .submenu(submenu)
         }
       }
+    }
+  }
+
+  /// The search, with its magnifier: at the end of the field on Windows, where a text typed has its
+  /// button to clear it, at its start on GNOME.
+  private struct SidebarSearchField: View {
+    let placeholder: String
+    let text: Binding<String>
+
+    var body: some View {
+      #if os(Windows)
+        ZStack(alignment: .trailing) {
+          TextField(placeholder, text: text).spoken(placeholder)
+          if text.wrappedValue.isEmpty {
+            SymbolView(.search, size: 14, tone: .secondary).padding(.trailing, 10)
+          }
+        }
+      #else
+        TextField(placeholder, text: text)
+          .inspect(.onCreate) { NativeLook.addSearchIcon(to: $0) }
+          .spoken(placeholder)
+      #endif
     }
   }
 #endif

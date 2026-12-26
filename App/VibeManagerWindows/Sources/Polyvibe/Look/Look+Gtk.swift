@@ -55,6 +55,12 @@
       return nil
     }
 
+    /// The magnifier of a search field.
+    static func addSearchIcon(to entry: Gtk.Widget) {
+      gtk_entry_set_icon_from_icon_name(
+        entry.widgetPointer.cast(GtkEntry.self), GTK_ENTRY_ICON_PRIMARY, name(of: .search))
+    }
+
     /// A button of the header bar: its icon, its name as a tooltip and for a screen reader.
     static func toolButton(
       _ symbol: Symbol, title: String, action: @escaping @MainActor () -> Void
@@ -100,7 +106,7 @@
       case .secondary: NativeLook.add("polyvibe-secondary", to: widget)
       case .accent: NativeLook.add("polyvibe-accent", to: widget)
       case .warning: NativeLook.add("polyvibe-warning", to: widget)
-      case .onAccent: NativeLook.add("polyvibe-on-accent", to: widget)
+      case .onAccent, .white: NativeLook.add("polyvibe-on-accent", to: widget)
       }
     }
 

@@ -89,11 +89,22 @@ for mode in light dark; do
       # The screens #881 has not redrawn yet: they must read on its surfaces.
       ask "sample 8"
       sleep 2
-      import -window root "$output/linux-other-conversation-$mode.png"
+      import -window root "$output/linux-conversation-$mode.png"
+      window=$(xdotool search --onlyvisible --name Polyvibe | tail -1)
+      read -r width height < <(xdotool getwindowgeometry --shell "$window" |
+        awk -F= '/^WIDTH/ { w = $2 } /^HEIGHT/ { h = $2 } END { print w, h }')
+      xdotool windowsize "$window" 860 600
+      shot "main-small-$mode" Polyvibe
+      xdotool windowsize "$window" "$width" "$height"
+      sleep 1
+      xdotool key alt+shift+0
+      sleep 1
+      import -window root "$output/linux-main-folded-$mode.png"
+      xdotool key alt+shift+0
       xdotool key ctrl+shift+n
       expect "r['stage'] == 'draft'"
       sleep 1
-      import -window root "$output/linux-other-draft-$mode.png"
+      import -window root "$output/linux-draft-$mode.png"
       xdotool key ctrl+shift+p
       expect "r['stage'] == 'quickOpen'"
       sleep 1

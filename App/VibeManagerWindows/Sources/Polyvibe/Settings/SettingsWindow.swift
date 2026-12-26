@@ -34,6 +34,9 @@
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chooseFile) private var chooseFile
     @State var snapshot: ModelMirror<SettingsSnapshot>
+    #if os(Windows)
+      @State private var titleBar = TitleBarParts()
+    #endif
 
     init(shell: Shell) {
       self.shell = shell
@@ -42,6 +45,9 @@
 
     var body: some View {
       VStack(spacing: 0) {
+        #if os(Windows)
+          PlainTitleBar(parts: titleBar, title: SettingsForm.windowTitle.string)
+        #endif
         NavigationSplitView {
           NavigationList(
             navigationLines, selected: Self.lineID(shownInList),
@@ -88,7 +94,8 @@
         NativeHooks.decorate(window: $0)
         #if os(Windows)
           WindowPlacement.showIcon(on: $0)
-          NativeLook.colorTitleBar(of: $0, isDark: isDark)
+          titleBar.attach(to: $0)
+          NativeLook.dress($0, isDark: isDark)
         #else
           _ = isDark
         #endif

@@ -74,6 +74,13 @@ struct WorkspaceLayoutControllerTests {
 
     controller.setSidebarVisible(false)
     #expect(!controller.columns.isSidebarVisible)
+
+    // The room it leaves crosses the threshold that would fold it: it comes back all the same.
+    controller.windowWidthChanged(to: 900)
+    controller.setSidebarVisible(true)
+    controller.windowWidthChanged(to: 620)
+    #expect(controller.columns.isSidebarVisible)
+    #expect(controller.intent.isSidebarVisible)
   }
 
   @Test("Closing the sidebar is recorded, and survives a resize")

@@ -61,6 +61,8 @@
     var colorHex = ""
     var icon: URL?
     var monogram = ""
+    /// In the badge, in place of the letter.
+    var symbol: Symbol?
     /// The shortcut of a session, the count of a group.
     var trailing = ""
     var indent: Int32 = 0
@@ -85,6 +87,7 @@
         colorHex = row.colorHex
         icon = row.iconID.flatMap { Self.file($0, in: icons) }
         monogram = row.monogram
+        symbol = Symbol(session: row.symbolName)
         trailing = row.shortcut ?? ""
         indent = row.isChild ? 1 : 0
         accessibilityLabel = row.accessibilityLabel
@@ -108,6 +111,7 @@
         detail = row.status
         colorHex = row.colorHex
         monogram = "+"
+        symbol = .add
         accessibilityLabel = row.accessibilityLabel
       case .creation(let row):
         kind = .fold

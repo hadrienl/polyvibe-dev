@@ -118,18 +118,20 @@ public struct ConversationTextBuilder {
       case .coordinator(let name):
         author = String(localized: "Coordinator “\(name)”", bundle: .module)
       }
-      return [label(author, indent: indent, background: .surface)]
-        + MarkdownText(indent: indent, background: .surface).paragraphs(markdown(relayed.body))
+      let body = MarkdownText(indent: indent, background: .surface)
+        .paragraphs(markdown(relayed.body))
+      return [
+        label(author, indent: indent, background: .surface, following: body.count)
+      ] + body
     }
     // Without the paths that became attachments, and the passage a reply quotes over it (#565).
     let (quote, shown) = ReplyLinks.shown(text, attachments: attachments)
-    var paragraphs = [
-      label(String(localized: "You", bundle: .module), indent: indent, background: .bubble)
-    ]
+    var paragraphs: [ConversationParagraph] = []
     if let quote {
       paragraphs.append(
         ConversationParagraph(
-          style: ConversationParagraphStyle(indent: indent + 1, background: .bubble),
+          style: ConversationParagraphStyle(
+            indent: indent + 1, background: .bubble, isQuoted: true),
           spans: [
             ConversationSpan(
               quote.excerpt.replacingOccurrences(of: "\n", with: " "),
@@ -139,6 +141,10 @@ public struct ConversationTextBuilder {
     if !shown.isEmpty {
       paragraphs += MarkdownText(indent: indent, background: .bubble).paragraphs(markdown(shown))
     }
+    paragraphs.insert(
+      label(
+        String(localized: "You", bundle: .module), indent: indent, background: .bubble,
+        following: paragraphs.count), at: 0)
     for attachment in attachments {
       let name = attachment.name ?? attachment.file?.lastPathComponent ?? ""
       guard !name.isEmpty else { continue }
@@ -149,7 +155,7 @@ public struct ConversationTextBuilder {
             ConversationSpan(
               "📎 " + name, style: ConversationSpanStyle(color: .accent),
               action: attachment.file.map { .reveal($0.path) })
-          ]))
+          ], kind: .attachment))
     }
     return paragraphs
   }
@@ -168,20 +174,21 @@ public struct ConversationTextBuilder {
           ConversationSpan(
             title, style: ConversationSpanStyle(color: .secondary, scale: 0.9),
             action: .readAloud(id))
-        ])
+        ], kind: .control)
     ]
   }
 
   /// Who wrote a message, over it.
   private func label(
-    _ text: String, indent: Int, background: ConversationParagraphStyle.Background
+    _ text: String, indent: Int, background: ConversationParagraphStyle.Background,
+    following: Int
   ) -> ConversationParagraph {
     ConversationParagraph(
       style: ConversationParagraphStyle(indent: indent, background: background, spaceAbove: 4),
       spans: [
         ConversationSpan(
           text, style: ConversationSpanStyle(isBold: true, color: .secondary, scale: 0.9))
-      ])
+      ], kind: .author(following: following))
   }
 
   private func reasoning(_ text: String?, id: String, indent: Int) -> [ConversationParagraph] {
@@ -205,7 +212,9 @@ public struct ConversationTextBuilder {
             Self.chevron(isExpanded) + String(localized: "Reasoning", bundle: .module),
             style: ConversationSpanStyle(isItalic: true, color: .secondary, scale: 0.9),
             action: .fold(ConversationFold(.toggle(id), expands: !isExpanded)))
-        ])
+        ],
+        kind: .title(
+          ConversationTitle(isExpanded: isExpanded, prefix: Self.chevron(isExpanded))))
     ]
     if isExpanded {
       paragraphs += MarkdownText(indent: indent + 1, isSecondary: true).paragraphs(markdown(text))
@@ -221,7 +230,7 @@ public struct ConversationTextBuilder {
           ConversationSpan(
             "! " + run.command,
             style: ConversationSpanStyle(isBold: true, isMonospaced: true, color: .text))
-        ])
+        ], kind: .title(ConversationTitle(symbolName: "terminal", prefix: "! ")))
     ]
     if let output = run.output, !output.text.isEmpty {
       paragraphs += self.output(output, indent: indent + 1)
@@ -267,6 +276,9 @@ public struct ConversationTextBuilder {
 
   // MARK: - Pieces shared by tools and sub-agents
 
+  /// Written after the title of a call that went well: the others say it in words.
+  static let success = "  ✓"
+
   static func chevron(_ isExpanded: Bool) -> String {
     isExpanded ? "▾ " : "▸ "
   }
@@ -277,7 +289,9 @@ public struct ConversationTextBuilder {
     -> [ConversationParagraph]
   {
     let role: ConversationTextRole = isError || output.isError ? .failure : .codeText
-    var paragraphs = output.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map {
+    var paragraphs = output.text.split(
+      omittingEmptySubsequences: false, whereSeparator: \.isNewline
+    ).map {
       line in
       ConversationParagraph(
         style: ConversationParagraphStyle(indent: indent, background: .code),
@@ -304,7 +318,7 @@ public struct ConversationTextBuilder {
   }
 
   /// The words of a state, as the Mac's views say them.
-  static func label(for state: ToolCallState) -> String {
+  public static func label(for state: ToolCallState) -> String {
     switch state {
     case .running: return String(localized: "running", bundle: .module)
     case .awaitingPermission:

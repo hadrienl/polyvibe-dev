@@ -109,6 +109,19 @@
       }
     #endif
 
+    /// Another field of several lines, in a card with its buttons: without a box of its own, its
+    /// words shown in it while it is empty.
+    static func frame(_ widget: NativeInput.Element, placeholder: String) {
+      #if os(Linux)
+        NativeLook.add("polyvibe-frameless", to: widget.widgetPointer)
+        polyvibe_composer_state(widget.widgetPointer, placeholder, 1)
+      #else
+        guard let box = widget as? WinUI.TextBox else { return }
+        NativeLook.makeFrameless(box)
+        if box.placeholderText != placeholder { box.placeholderText = placeholder }
+      #endif
+    }
+
     #if os(Linux)
       private static func connect(_ widget: Gtk.Widget, screen: ConversationScreen) {
         NativeLook.add("polyvibe-frameless", to: widget.widgetPointer)

@@ -11,17 +11,20 @@
   struct ShellSessionRow: Identifiable, Equatable {
     let id: SessionID
     let name: String
+    /// Its badge, its state and its agent, as its line in the sidebar has them.
+    let line: SidebarSessionRow
     let icon: URL?
     let folder: String
 
     let composer: ComposerSnapshot?
 
     init(
-      _ session: WorkSession, appearance: SessionAppearance, icons: FileSessionIconStore,
+      _ session: WorkSession, line: SidebarSessionRow, icons: FileSessionIconStore,
       composer: ComposerSnapshot?
     ) {
       self.composer = composer
-      icon = appearance.iconID.map { icons.fileURL(for: $0) }
+      self.line = line
+      icon = line.iconID.map { icons.fileURL(for: $0) }
       id = session.id
       name = session.name
       // The last part of its first folder's path, whichever system wrote it.
@@ -48,6 +51,8 @@
     let sidebarChrome: ModelMirror<SidebarChrome>
     let sidebarDriver: SidebarListDriver
     private var sidebarList: NativeSidebarList?
+    /// Its width, and whether it is folded (#881).
+    let sidebarColumn: SidebarColumn
     let settings: ModelMirror<SettingsSnapshot>
     /// The page of the avatars, in the settings (#510).
     let avatars: AvatarsScreen?
@@ -115,10 +120,11 @@
           workspace: model.conversations,
           session: session.flatMap { model.displayedConversationTheme(of: $0) })
       }
-      let sidebar = SidebarPresentation(model: model)
+      let sidebar = SidebarPresentation(model: model, shortcut: { "Ctrl+\($0)" })
       sidebar.revealFolder = { NativeHooks.reveal(path: $0) }
       sidebar.openSettings = { Shell.shared.openSettings?() }
       self.sidebar = sidebar
+      sidebarColumn = SidebarColumn(model: model)
       questions = WindowQuestions(model: model, sidebar: sidebar)
       let sessionStages = SessionStages(model: model)
       self.sessionStages = sessionStages
@@ -143,7 +149,7 @@
             reader.sessionID == selected.id ? ComposerSnapshot(reader, app: model) : nil
           }
           return ShellSessionRow(
-            selected, appearance: model.displayedAppearance(of: selected), icons: icons,
+            selected, line: sidebar.row(of: selected), icons: icons,
             composer: snapshot)
         }
       }
@@ -205,6 +211,7 @@
         let stored = await environment.storedSelection()
         environment.appModel.observeApplicationActivation()
         await environment.appModel.load()
+        sidebarColumn.restore()
         report?.loaded(
           sessions: environment.appModel.sessions,
           shown: sidebar.lines.compactMap(\.id.sessionID),

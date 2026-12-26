@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import VibeApplication
+import VibeDomain
 
 @testable import VibeDesktopComposition
 
@@ -32,6 +33,26 @@ struct DesktopDisplayTests {
             let contrast = color.contrast(with: background)
             #expect(
               contrast >= needed, "\(role) \(color.hex) on \(background.hex): \(contrast)")
+          }
+        }
+      }
+    }
+  }
+
+  @Test("Every colour of a column is legible on every surface")
+  func tints() {
+    for isDark in [false, true] {
+      for increased in [false, true] {
+        for status in SessionTaskStatus.allCases {
+          let color = DesktopPalette.tint(
+            of: status, isDark: isDark, increasedContrast: increased)
+          for system in DesktopSurface.System.allCases {
+            for surface in DesktopSurface.allCases {
+              let behind = surface.color(
+                on: system, isDark: isDark, increasedContrast: increased)
+              #expect(
+                color.contrast(with: behind) >= 4.5, "\(status) \(color.hex) on \(behind.hex)")
+            }
           }
         }
       }

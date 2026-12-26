@@ -50,8 +50,8 @@ public final class WorkspaceLayoutController {
   /// width changes what the fold itself proposes.
   private var sidebarOverride = false
 
-  /// Whether the sidebar stays in a window too narrow for it: on Windows and Linux it does not fold
-  /// (#506), and the width measured there is what it leaves.
+  /// Whether the sidebar stays in a window too narrow for it: on Windows and Linux only the user
+  /// folds it (#506, #881), and the width measured there is what it leaves.
   @ObservationIgnored public var keepsSidebar = false {
     didSet { resolveColumns() }
   }
@@ -128,7 +128,11 @@ public final class WorkspaceLayoutController {
   /// recorded as an override and leaves the stored intent alone, so that hiding it again only
   /// withdraws the exception and widening the window still restores the columns the user had.
   public func setSidebarVisible(_ isVisible: Bool) {
-    if isVisible {
+    if keepsSidebar {
+      // No width folds it: what the user asks is what they want.
+      sidebarOverride = false
+      updateIntent { $0.isSidebarVisible = isVisible }
+    } else if isVisible {
       if allowances.isSidebarVisible {
         sidebarOverride = false
         updateIntent { $0.isSidebarVisible = true }

@@ -73,29 +73,33 @@
       let shown = palette.value
       VStack(alignment: .leading, spacing: 6) {
         if !shown.cards.isEmpty {
-          Divider()
+          Hairline()
           if shown.isCollapsed {
-            Button(
-              "▴ " + RequestWording.waiting(shown.cards.count),
+            SymbolButton(
+              RequestWording.waiting(shown.cards.count), symbol: .closed, look: .subtle,
               spoken: SpokenState.expanded(RequestWording.waiting(shown.cards.count), false)
             ) {
               requests.setCollapsed(false)
             }
           } else {
             HStack(spacing: 8) {
-              Text(RequestWording.pendingRequests + " " + String(shown.cards.count))
-                .font(.ui(.headline)).foregroundColor(.warningText)
+              SymbolView(.warning, size: 14, tone: .warning)
+              Text(RequestWording.pendingRequests).font(.ui(.headline)).lineLimit(1)
+              Text(String(shown.cards.count)).font(.ui(.caption)).foregroundColor(.secondaryText)
               Spacer()
-              Button("▾", spoken: RequestWording.fold) { requests.setCollapsed(true) }
+              SymbolButton(RequestWording.fold, symbol: .open, look: .subtle, showsTitle: false) {
+                requests.setCollapsed(true)
+              }
             }
+            .padding(.leading, 8)
             ScrollView {
-              VStack(alignment: .leading, spacing: 10) {
+              VStack(alignment: .leading, spacing: 8) {
                 ForEach(shown.cards) { card in
                   RequestCardView(requests: requests, card: card)
                 }
               }
             }
-            .frame(height: 300)
+            .frame(height: 250)
             .inspect(.onCreate) { requests.takesKeyboard($0) }
           }
         }
@@ -123,18 +127,21 @@
         }
         caption(card.identity)
         if let subagent = card.subagent { caption(subagent) }
-        Text(card.title).foregroundColor(.warningText)
+        Text(card.title)
         if let subject = card.subject {
           if card.isSubjectCode {
-            Text(subject).font(.ui(.scaled(.callout, design: .monospaced)))
+            Text(subject).font(.ui(.scaled(.caption, design: .monospaced)))
+              .padding(8)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .surface(.window)
           } else {
             Text(subject)
           }
         }
         ForEach(card.notes, id: \.self) { caption($0) }
         if let details = card.details {
-          Button(
-            (showsDetails ? "▾ " : "▸ ") + card.detailsTitle,
+          SymbolButton(
+            card.detailsTitle, symbol: showsDetails ? .open : .closed, look: .subtle,
             spoken: SpokenState.expanded(card.detailsTitle, showsDetails)
           ) {
             showsDetails.toggle()
@@ -145,7 +152,8 @@
         }
         ForEach(card.questions) { question($0) }
         if let title = card.sendTitle {
-          Button(title) { requests.sendChoices(in: card.id) }.disabled(!card.canSend)
+          SymbolButton(title, look: .accent) { requests.sendChoices(in: card.id) }
+            .disabled(!card.canSend)
         }
         if let link = card.link {
           HStack(spacing: 6) {
@@ -155,15 +163,28 @@
           }
         }
         if let reason = card.reason { caption(reason) }
-        ForEach(card.answers) { answer in
-          Button(answer.title) { requests.send(answer.answer, to: card.id) }
-            .help(answer.help ?? answer.title)
-            .disabled(card.isSending)
+        // Two by two: side by side where they are short, and never past the sidebar's edge.
+        let answers = card.answers
+        ForEach(Array(stride(from: 0, to: answers.count, by: 2)), id: \.self) { first in
+          HStack(spacing: 6) {
+            answerButton(answers[first], isFirst: first == 0)
+            if first + 1 < answers.count { answerButton(answers[first + 1], isFirst: false) }
+            Spacer()
+          }
         }
-        Button(card.openTitle) { requests.model.openSession(for: card.id) }
+        SymbolButton(card.openTitle, look: .subtle) { requests.model.openSession(for: card.id) }
       }
-      .padding(8)
+      .padding(10)
+      .card()
       .inspect(.onCreate) { NativeAccessibility.setLabel(card.accessibilityLabel, of: $0) }
+    }
+
+    private func answerButton(_ answer: RequestCardForm.Answer, isFirst: Bool) -> some View {
+      SymbolButton(answer.title, look: isFirst ? .accent : .standard) {
+        requests.send(answer.answer, to: card.id)
+      }
+      .help(answer.help ?? answer.title)
+      .disabled(card.isSending)
     }
 
     private func caption(_ text: String) -> some View {

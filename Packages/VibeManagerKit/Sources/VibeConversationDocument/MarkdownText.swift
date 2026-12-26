@@ -11,12 +11,21 @@ struct MarkdownText {
   var indent = 0
   /// Reasoning and quotes are written in the secondary colour.
   var isSecondary = false
+  /// Between two blocks of a message, in points.
+  static let blockSpacing = 8.0
   /// The band behind every line of it: the user's message has the bubble's.
   var background: ConversationParagraphStyle.Background?
 
   func paragraphs(_ blocks: [MarkdownBlock]) -> [ConversationParagraph] {
     var paragraphs: [ConversationParagraph] = []
-    for block in blocks { append(block, indent: indent, into: &paragraphs) }
+    for block in blocks {
+      let first = paragraphs.count
+      append(block, indent: indent, into: &paragraphs)
+      // Apart from the block above it.
+      guard first > 0, first < paragraphs.count else { continue }
+      paragraphs[first].style.spaceAbove = max(
+        paragraphs[first].style.spaceAbove, Self.blockSpacing)
+    }
     return paragraphs
   }
 
@@ -36,7 +45,7 @@ struct MarkdownText {
       let scale = [1.5, 1.3, 1.15][safe: level - 1] ?? 1.05
       paragraphs.append(
         ConversationParagraph(
-          style: style(indent: indent, spaceAbove: 6),
+          style: style(indent: indent, spaceAbove: 12),
           spans: spans(runs, base: ConversationSpanStyle(isBold: true, scale: scale))))
     case .paragraph(let runs):
       paragraphs.append(
@@ -54,12 +63,21 @@ struct MarkdownText {
         let markerSpan = ConversationSpan(marker, style: ConversationSpanStyle(color: textColor))
         if inner.isEmpty {
           paragraphs.append(
-            ConversationParagraph(style: style(indent: indent), spans: [markerSpan]))
+            ConversationParagraph(
+              style: style(indent: indent), spans: [markerSpan], kind: .item))
           continue
         }
         // The marker goes in front of the item's first line, at the list's own indent.
-        inner[0].spans.insert(markerSpan, at: 0)
-        inner[0].style.indent = indent
+        if inner[0].kind == .prose {
+          inner[0].spans.insert(markerSpan, at: 0)
+          inner[0].style.indent = indent
+          inner[0].style.spaceAbove = 0
+          inner[0].kind = .item
+        } else {
+          inner.insert(
+            ConversationParagraph(
+              style: style(indent: indent), spans: [markerSpan], kind: .item), at: 0)
+        }
         paragraphs += inner
       }
     case .quote(let blocks):
@@ -68,6 +86,7 @@ struct MarkdownText {
       for child in blocks {
         var inner: [ConversationParagraph] = []
         quoted.append(child, indent: indent + 1, into: &inner)
+        for index in inner.indices { inner[index].style.isQuoted = true }
         paragraphs += inner
       }
     case .code(let language, let code):
@@ -81,7 +100,7 @@ struct MarkdownText {
           spans: [
             ConversationSpan(
               String(repeating: "─", count: 24), style: ConversationSpanStyle(color: .secondary))
-          ]))
+          ], kind: .rule))
     }
   }
 
@@ -188,6 +207,12 @@ struct MarkdownText {
       }
       .joined(separator: " │ ")
     }
+    func row(_ row: [[InlineRun]], isHeader: Bool) -> ConversationParagraph.Kind {
+      .row(
+        (0..<columns).map { column in
+          spans(row[safe: column] ?? [], base: ConversationSpanStyle(isBold: isHeader))
+        }, isHeader: isHeader)
+    }
     let rule = widths.map { String(repeating: "─", count: $0) }.joined(separator: "─┼─")
     var result = [
       ConversationParagraph(
@@ -196,22 +221,22 @@ struct MarkdownText {
           ConversationSpan(
             line(cells[0]),
             style: ConversationSpanStyle(isBold: true, isMonospaced: true, color: textColor))
-        ]),
+        ], kind: row(header, isHeader: true)),
       ConversationParagraph(
         style: style(indent: indent),
         spans: [
           ConversationSpan(
             rule, style: ConversationSpanStyle(isMonospaced: true, color: .secondary))
-        ]),
+        ], kind: .rule),
     ]
-    for row in cells.dropFirst() {
+    for (index, texts) in cells.dropFirst().enumerated() {
       result.append(
         ConversationParagraph(
           style: style(indent: indent),
           spans: [
             ConversationSpan(
-              line(row), style: ConversationSpanStyle(isMonospaced: true, color: textColor))
-          ]))
+              line(texts), style: ConversationSpanStyle(isMonospaced: true, color: textColor))
+          ], kind: row(rows[index], isHeader: false)))
     }
     return result
   }

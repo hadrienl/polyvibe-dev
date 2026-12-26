@@ -30,13 +30,26 @@
       menus.render("gtk") { items in state.build(items) }
     }
 
-    /// The window's own buttons, in its header bar as GNOME's applications have them (#881): what
-    /// opens a session at the start, the settings beside the main menu.
+    /// Names the sidebar's button for what it does now.
+    private static var sidebarTitle: ModelWatch<Bool>?
+
+    /// The window's own buttons, in its header bar as GNOME's applications have them (#881): the
+    /// sidebar and what opens a session at the start, the settings beside the main menu.
     static func installTools(on window: NativeWindow, shell: Shell) {
       let gtkWindow = UnsafeMutableRawPointer(window.widgetPointer)
         .assumingMemoryBound(to: GtkWindow.self)
       guard let header = gtk_window_get_titlebar(gtkWindow) else { return }
       let model = shell.environment.appModel
+      let column = shell.sidebarColumn
+      let toggle = NativeLook.toolButton(
+        .sidebar, title: DesktopMenus.sidebarTitle(isShown: column.isShown)
+      ) { column.toggle() }
+      gtk_header_bar_pack_start(OpaquePointer(header), toggle)
+      sidebarTitle = ModelWatch({ column.isShown }) { isShown in
+        let title = DesktopMenus.sidebarTitle(isShown: isShown)
+        gtk_widget_set_tooltip_text(toggle, title)
+        NativeAccessibility.setLabel(title, of: toggle)
+      }
       gtk_header_bar_pack_start(
         OpaquePointer(header),
         NativeLook.toolButton(.add, title: CreationWording.newSession) {

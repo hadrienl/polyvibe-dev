@@ -122,6 +122,17 @@ public final class DesktopMenus {
       comment: "Name of the button that opens the application's menu in the window's header bar.")
   }
 
+  /// The command that folds the sidebar, and the button of the title bar that does the same (#881).
+  public static func sidebarTitle(isShown: Bool) -> String {
+    isShown
+      ? String(
+        localized: "Hide Sidebar", bundle: .module,
+        comment: "Menu item, and button of the title bar, that folds the sidebar.")
+      : String(
+        localized: "Show Sidebar", bundle: .module,
+        comment: "Menu item, and button of the title bar, that unfolds the sidebar.")
+  }
+
   /// Runs the item `id` of the last reading, if it was enabled.
   public func perform(_ id: String) {
     actions[id]?()
@@ -240,6 +251,10 @@ public final class DesktopMenus {
         DesktopShortcut(.character("0"), .control), needs: .session, enabled: !model.isActualSize
       ) { [model] in model.resetZoom() },
       separator,
+      button(
+        "toggle-sidebar", Self.sidebarTitle(isShown: model.layout.columns.isSidebarVisible),
+        .option("0"), needs: .sidebar
+      ) { [model] in model.layout.setSidebarVisible(!model.layout.columns.isSidebarVisible) },
       button(
         "toggle-web-view",
         model.isWebViewOpen

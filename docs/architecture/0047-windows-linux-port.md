@@ -1962,6 +1962,7 @@ The Windows and Linux application composes the real models, as `App/VibeManagerA
   | ⌘O | Attach Files | Ctrl+Shift+O |
   | ⌥⇧⌘C | Copy as Markdown | Alt+Shift+C |
   | ⌘+ ⌘- ⌘0 | Zoom In, Out, Actual Size | Ctrl+= (and Ctrl++), Ctrl+-, Ctrl+0 |
+  | ⌥⌘0 | Show/Hide Sidebar | Alt+Shift+0 |
   | ⌥⌘B | Show/Hide Web View | Alt+Shift+B |
   | ⌥⌘N | Edit Notes | Ctrl+Shift+D (Alt+Shift+N is the template's) |
   | ⌥⌘T | Show Terminal/Conversation | Alt+Shift+T |
@@ -2064,14 +2065,27 @@ the type and the buttons that come with it.
   keyboard comes to: only an activation, or a selection by an arrow key, changes the page.
 - **A long free name** — a theme's, a model's — has its menu under the title of its setting: beside
   it, a narrow window left the title a letter a line.
-- **Around the sessions.** New session, search and settings are in GNOME's header bar, and beside
-  the menu bar on Windows. The composer's text and its buttons share one card, as on the Mac.
+- **The window.** On Windows its content goes up into the title bar (`WindowTitleBar+WinUI.swift`):
+  the sidebar's button, the menus, Open Quickly drawn as a search field and the settings, with an
+  empty area between them that moves the window, so that no region of a control has to be declared.
+  Mica is under all of it: SwiftCrossUI paints the window's content at each update, and
+  `NativeLook.dress` clears it after. Without transparency WinUI puts a plain colour in its place.
+  On Linux the same commands are in GNOME's header bar.
+- **Two columns** (`ShellColumns`), the sidebar folded and resized by its edge on both systems, by the
+  layout the Mac keeps too (`WorkspaceLayoutController`): SwiftCrossUI's split view has no divider on
+  Windows. Folded, the sidebar is hidden and not taken away: its list is made once.
+- **The conversation.** On Windows each block is made of elements of its own
+  (`ConversationElements+WinUI.swift`), from pieces the shared package cuts (`ConversationPiece`): a
+  bubble, a tool's card, code on its ground, a table in cells. What it costs: a selection stays
+  inside one text, as on the Mac inside one message; a message's menu copies all of it. On Linux it
+  stays one `GtkTextView`, whose selection crosses the page: the same grounds
+  (`ConversationBand`) are drawn behind the lines, in the class's `snapshot_layer`.
+- **The composer and the new session's prompt** share one card with their buttons, as on the Mac.
 - **Tab after a view goes away.** GTK moves the keyboard after the next drawing, and keeps the way
   to the widget that had it: Tab then skipped the sidebar. That way is forgotten each time the
-  keyboard moves (`NativeHooks.prepareSplitView`). On Windows the sidebar's list takes it:
+  keyboard moves (`NativeHooks.prepareColumns`). On Windows the sidebar's list takes it:
   WinUI gave it to a button whose tooltip then opened over the window.
-- **Not done.** Mica: SwiftCrossUI paints the window over it. A sidebar that folds or is resized on
-  Windows: its split view has no divider. `AdwNavigationSplitView`: it needs libadwaita.
+- **Not done.** `AdwNavigationSplitView`: it needs libadwaita.
 - **Checked in CI.** `look-linux.sh` and `look-windows.ps1` take the screens in light and in dark,
   and leave them as artifacts to be looked at; they judge no picture.
 
@@ -2168,8 +2182,8 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   `.systemDark` as the system is.
 - **One view per page, not one per message:** SwiftCrossUI lays out every view in Swift, and has
   no lazy stack (#491); a WinUI element costs (#763). The conversation is therefore one native
-  text view — a read-only `GtkTextView` in a `GtkScrolledWindow` on Linux, a selectable
-  `TextBlock` in a `ScrollViewer` on Windows — into which `ConversationReader` writes the last 60
+  text view, a read-only `GtkTextView` in a `GtkScrolledWindow` on Linux and, until #881 drew each
+  block as elements, a selectable `TextBlock` in a `ScrollViewer` on Windows, into which `ConversationReader` writes the last 60
   blocks. That one view is also what makes a selection run across messages and copy with the
   system's shortcut, with nothing of ours. Earlier messages come 60 blocks at a time, when the
   reader scrolls to the top or clicks the line over the page. SwiftCrossUI never lays the
@@ -2193,12 +2207,11 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   GTK paints them opaque. Clicks are read on release, as GTK's hypertext demo reads them, unless the
   press selected text; the pointer becomes a hand over a link or a fold.
 - **Windows:** swift-winui 0.2.2 projects `TextBlock`, `Run`, `Span`, `Hyperlink` and
-  `TextHighlighter`, not `RichTextBlock`, `Paragraph` nor `LineBreak`. A paragraph is its runs and
-  a run holding a line break; an indent, em spaces; a link or a fold, a `Hyperlink`; a band, a
-  `TextHighlighter` over the paragraph's characters — behind the text only, not the whole width.
+  `TextHighlighter`, not `RichTextBlock`, `Paragraph` nor `LineBreak`. A line break is a run that
+  holds one; a link, a `Hyperlink`; the ground of code inside a sentence, a `TextHighlighter`.
   Code takes Cascadia Mono, then Consolas, as the terminal does.
-- **Not ported, as the ticket's view goes:** tables are aligned columns of monospaced text, not a
-  grid; message dates and day separators, the button
+- **Not ported, as the ticket's view goes:** tables are aligned columns of monospaced text on Linux,
+  a grid on Windows only (#881); message dates and day separators, the button
   that runs a command link (shown as its path), the answers to a request under a tool (#496 and
   later), images, the count on the jump to the bottom, bookmarks and the overview band.
 - **The interface proof:** `POLYVIBE_CONVERSATION_REPORT` has the window show a made-up conversation
@@ -2376,8 +2389,8 @@ clears them all.
 - On Windows a frame of another site may not hear the presses and shortcuts typed in it: another
   application's address is refused there rather than asked.
 - In a window too narrow for both, the session and the web view take turns, with the Mac's choice
-  and its rule (`WorkspaceLayoutPolicy`): 900 points for the two. The sidebar does not fold here, so
-  the 900 points are counted beside it. The window first opens 1,300 points wide rather than the
+  and its rule (`WorkspaceLayoutPolicy`): 900 points for the two. The 900 points
+  are counted beside the sidebar, which folds only when asked to (#881). The window first opens 1,300 points wide rather than the
   Mac's 1,180, less on a smaller screen, so that both fit; a size already kept is not changed.
 
 **Checked in CI.** `VibeBrowserEngineTests` run the tabs over an engine made up for them on the

@@ -24,8 +24,8 @@
       let groupIcon = WinUI.Image()
       let texts = WinUI.StackPanel()
       let title = WinUI.TextBlock()
-      let detail = WinUI.TextBlock()
-      let status = WinUI.TextBlock()
+      /// The state, then the agent.
+      let words = WinUI.TextBlock()
       let trailing = WinUI.TextBlock()
       var line: SidebarNativeRow?
     }
@@ -170,6 +170,11 @@
       }
       if changed, let first = positions.first, let item = rows[tokens[first]]?.item {
         try? list.scrollIntoView(item)
+        // A line just added, a draft, is not selected until the list has laid it out.
+        NativeHooks.afterIdle { [weak self] in
+          guard let self, self.selection == wanted else { return }
+          self.setSelection(wanted)
+        }
       }
     }
 
@@ -269,17 +274,17 @@
       row.badgeText.fontWeight = UWP.FontWeight(weight: 600)
       row.badgeText.foreground = WinUI.SolidColorBrush(UWP.Color(a: 255, r: 255, g: 255, b: 255))
       row.badge.child = row.badgeText
-      for label in [row.title, row.detail, row.status, row.trailing] {
+      for label in [row.title, row.words, row.trailing] {
         label.textTrimming = .characterEllipsis
         label.textWrapping = .noWrap
       }
-      row.detail.fontSize = 12
-      row.status.fontSize = 12
+      row.words.fontSize = 12
+      row.trailing.fontSize = 11
       row.trailing.verticalAlignment = .center
       row.texts.orientation = .vertical
+      row.texts.spacing = 1
       row.texts.children.append(row.title)
-      row.texts.children.append(row.detail)
-      row.texts.children.append(row.status)
+      row.texts.children.append(row.words)
       row.panel.columnSpacing = 10
       for unit in [WinUI.GridUnitType.auto, .star, .auto] {
         let column = WinUI.ColumnDefinition()
@@ -301,7 +306,7 @@
         row.panel.children.append(part)
       }
       row.item.horizontalContentAlignment = .stretch
-      row.item.padding = WinUI.Thickness(left: 12, top: 0, right: 12, bottom: 0)
+      row.item.padding = WinUI.Thickness(left: 10, top: 0, right: 10, bottom: 0)
       row.item.content = row.panel
       row.item.contextRequested.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
@@ -416,7 +421,6 @@
 
     private func apply(_ line: SidebarNativeRow, to row: Row) {
       AutomationProperties.setName(row.item, line.accessibilityLabel)
-      row.detail.opacity = dimmed
       row.trailing.opacity = dimmed
       row.panel.margin = WinUI.Thickness(
         left: Double(line.indent) * 16, top: 6, right: 0, bottom: 6)
@@ -432,8 +436,9 @@
       case .session:
         row.badge.visibility = .visible
         (row.badge.width, row.badge.height) = (32, 32)
-        row.badgeText.fontFamily = WinUI.FontFamily("Segoe UI Variable, Segoe UI")
-        row.badgeText.fontSize = 14
+        row.badgeText.fontFamily = WinUI.FontFamily(
+          line.symbol == nil ? "Segoe UI Variable, Segoe UI" : NativeLook.symbolFont)
+        row.badgeText.fontSize = line.symbol == nil ? 14 : 16
         row.badge.background = WinUI.SolidColorBrush(Self.color(line.colorHex))
         if let icon = line.icon, FileManager.default.fileExists(atPath: icon.path) {
           let image = WinUI.Image()
@@ -442,7 +447,7 @@
         } else {
           row.badge.child = row.badgeText
         }
-        row.badgeText.text = line.monogram
+        row.badgeText.text = line.symbol?.glyph ?? line.monogram
         row.badgeText.foreground = WinUI.SolidColorBrush(
           UWP.Color(a: 255, r: 255, g: 255, b: 255))
         row.title.fontWeight = UWP.FontWeight(weight: 400)
@@ -465,12 +470,35 @@
         row.title.opacity = dimmed
       }
       Self.set(row.title, line.title)
-      Self.set(row.detail, line.detail)
-      Self.set(row.status, line.status)
       Self.set(row.trailing, line.trailing)
-      Self.setForeground(row.status, toneBrush(line.tone))
-      // What waits for the user is set apart by more than its colour.
-      row.status.fontWeight = UWP.FontWeight(weight: line.needsAttention ? 600 : 400)
+      write(line, in: row.words)
+    }
+
+    /// "● Needs attention · Claude Code": the state in its colour, marked when it is more than idle,
+    /// and bold when it waits for the user.
+    private func write(_ line: SidebarNativeRow, in block: WinUI.TextBlock) {
+      block.inlines.clear()
+      block.visibility = line.status.isEmpty && line.detail.isEmpty ? .collapsed : .visible
+      func append(_ text: String, _ brush: WinUI.Brush?, isBold: Bool = false) {
+        let run = WinUI.Run()
+        run.text = text
+        if let brush { run.foreground = brush }
+        if isBold { run.fontWeight = UWP.FontWeight(weight: 600) }
+        block.inlines.append(run)
+      }
+      let faded: WinUI.Brush? =
+        DesktopDisplay.shared.increasedContrast
+        ? nil
+        : WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: list.actualTheme == .dark))
+      // A group has one word, the most pressing of its sessions' states.
+      let state = line.kind == .group ? line.detail : line.status
+      let agent = line.kind == .group ? "" : line.detail
+      if !state.isEmpty {
+        append(
+          (line.tone == 0 ? "" : "\u{25CF} ") + state, toneBrush(line.tone) ?? faded,
+          isBold: line.needsAttention)
+      }
+      if !agent.isEmpty { append((state.isEmpty ? "" : " \u{00B7} ") + agent, faded) }
     }
 
     /// A brush, or the theme's text: a foreground set to nil paints nothing in XAML, it does not

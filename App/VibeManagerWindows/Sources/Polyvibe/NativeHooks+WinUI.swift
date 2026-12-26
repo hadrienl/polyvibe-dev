@@ -198,6 +198,9 @@
       splitViewPreparation = "pane width set to \(sidebarWidth) before the first layout"
     }
 
+    /// Nothing: what GTK remembers of the keyboard is GTK's alone.
+    static func prepareColumns(_: WinUI.FrameworkElement) {}
+
     /// What `prepareSplitView` did, for the measures.
     private(set) static var splitViewPreparation = "not tried"
 

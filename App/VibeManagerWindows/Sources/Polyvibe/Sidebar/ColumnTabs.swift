@@ -91,7 +91,11 @@
 
       func makeWinUIElement(context: Context) -> WinUI.Grid {
         let grid = WinUI.Grid()
-        grid.columnSpacing = 4
+        grid.columnSpacing = 2
+        // One control in four parts, as Windows' own segmented ones.
+        grid.padding = WinUI.Thickness(left: 3, top: 3, right: 3, bottom: 3)
+        grid.cornerRadius = WinUI.CornerRadius(
+          topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
         for (index, tab) in latest.value.tabs.enumerated() {
           let column = WinUI.ColumnDefinition()
           column.width = WinUI.GridLength(value: 1, gridUnitType: .star)
@@ -112,17 +116,21 @@
         return grid
       }
 
-      func updateWinUIElement(_: WinUI.Grid, context: Context) {
+      func updateWinUIElement(_ grid: WinUI.Grid, context: Context) {
         let isDark = context.environment.colorScheme == .dark
+        grid.background = WinUI.SolidColorBrush(NativeLook.ink(isDark ? 15 : 12, isDark: isDark))
         for (tab, native) in zip(latest.value.tabs, context.coordinator.tabs) {
           native.count.text = String(tab.count)
           native.count.fontWeight = UWP.FontWeight(weight: tab.needsAttention ? 700 : 400)
           native.title.text = tab.title
           if native.button.isChecked != tab.isSelected { native.button.isChecked = tab.isSelected }
-          let tone: SymbolTone =
-            tab.needsAttention ? .warning : (tab.isSelected ? .accent : .primary)
-          let brush = WinUI.SolidColorBrush(NativeLook.color(tone, isDark: isDark))
-          for block in [native.glyph, native.count] { block.foreground = brush }
+          native.glyph.foreground = WinUI.SolidColorBrush(
+            NativeLook.color(
+              DesktopPalette.tint(
+                of: tab.column, isDark: isDark,
+                increasedContrast: DesktopDisplay.shared.increasedContrast)))
+          native.count.foreground = WinUI.SolidColorBrush(
+            NativeLook.color(tab.needsAttention ? .warning : .primary, isDark: isDark))
           native.title.foreground = WinUI.SolidColorBrush(
             NativeLook.color(tab.isSelected ? .primary : .secondary, isDark: isDark))
           native.title.fontWeight = UWP.FontWeight(weight: tab.isSelected ? 600 : 400)
@@ -198,14 +206,11 @@
         for (tab, native) in zip(latest.value.tabs, context.coordinator.tabs) {
           gtk_label_set_text(OpaquePointer(native.count), String(tab.count))
           gtk_label_set_text(OpaquePointer(native.title), tab.title)
-          for widget in [native.image, native.count] {
-            if tab.needsAttention {
-              NativeLook.add(
-                widget == native.image ? "polyvibe-warning" : "warning", to: widget)
-            } else {
-              gtk_widget_remove_css_class(widget, "polyvibe-warning")
-              gtk_widget_remove_css_class(widget, "warning")
-            }
+          NativeLook.add(DesktopPalette.tintClass(of: tab.column), to: native.image)
+          if tab.needsAttention {
+            NativeLook.add("warning", to: native.count)
+          } else {
+            gtk_widget_remove_css_class(native.count, "warning")
           }
           let button = native.button.cast(GtkToggleButton.self)
           if (gtk_toggle_button_get_active(button) != 0) != tab.isSelected {

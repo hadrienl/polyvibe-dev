@@ -59,38 +59,80 @@
     }
   }
 
+  /// The commands that match what is typed, over the field they go in.
+  struct CommandSuggestions: View {
+    let matches: [AgentCommandMatch]
+    let selected: String?
+    let insert: @MainActor (AgentCommandMatch) -> Void
+
+    var body: some View {
+      if !matches.isEmpty {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(matches) { match in
+            ChoiceRow(
+              title: match.command.invocation, detail: "", symbol: .terminal,
+              isSelected: selected == match.id
+            ) {
+              insert(match)
+            }
+          }
+        }
+        .padding(4)
+        .card()
+      }
+    }
+  }
+
+  /// The files that go with a message, each taken away by its own button.
+  struct AttachedFiles: View {
+    let files: [URL]
+    let remove: @MainActor (URL) -> Void
+
+    var body: some View {
+      ForEach(files, id: \.self) { file in
+        HStack(spacing: 6) {
+          SymbolView(.document, size: 14, tone: .secondary)
+          Text(file.lastPathComponent).font(.ui(.caption)).lineLimit(1)
+          SymbolButton(
+            ComposerWords.remove(file), symbol: .dismiss, look: .subtle, showsTitle: false
+          ) {
+            remove(file)
+          }
+          Spacer()
+        }
+        .padding(.leading, 6)
+      }
+    }
+  }
+
   struct DesktopComposer: View {
     let model: ConversationModel
     let snapshot: ComposerSnapshot
     let screen: ConversationScreen
+    /// The column the conversation is read in: the composer is as wide.
+    let width: Double
     @Environment(\.chooseFile) private var chooseFile
 
     var body: some View {
-      VStack(alignment: .leading) {
+      VStack(alignment: .leading, spacing: 6) {
         SpeechNotices()
-        ForEach(snapshot.suggestions) { match in
-          Button(
-            (snapshot.selectedCommand == match.id ? "› " : "") + match.command.invocation,
-            spoken: SpokenState.selected(
-              match.command.invocation, snapshot.selectedCommand == match.id)
-          ) {
-            model.insertCommand(match.command)
-          }
+        CommandSuggestions(matches: snapshot.suggestions, selected: snapshot.selectedCommand) {
+          model.insertCommand($0.command)
         }
         // The text and its buttons in one card, as on the Mac.
         VStack(alignment: .leading, spacing: 4) {
-          ForEach(snapshot.attachments, id: \.self) { file in
-            Button(file.lastPathComponent + " ×", spoken: ComposerWords.remove(file)) {
-              model.removeAttachment(file)
-            }
-          }
+          AttachedFiles(files: snapshot.attachments) { model.removeAttachment($0) }
           field
           buttons
         }
         .padding(6)
         .card()
       }
-      .padding(8)
+      .frame(maxWidth: width)
+      .padding(.horizontal, 24)
+      .padding(.top, 4)
+      .padding(.bottom, 12)
+      .frame(maxWidth: .infinity)
     }
 
     private var field: some View {
@@ -106,7 +148,7 @@
             $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
           NativeAccessibility.setLabel(snapshot.name, of: $0)
         }
-        .frame(height: 72)
+        .frame(height: 60)
         .disabled(!snapshot.editable)
     }
 

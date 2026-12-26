@@ -18,7 +18,7 @@ struct DesktopMenusTests {
     "close": "Ctrl+Shift+W", "quit": "Ctrl+Shift+Q", "open-quickly": "Ctrl+Shift+P",
     "copy-as-markdown": "Alt+Shift+C",
     "zoom-in": "Ctrl+=", "zoom-out": "Ctrl+-", "actual-size": "Ctrl+0",
-    "toggle-web-view": "Alt+Shift+B", "edit-notes": "Ctrl+Shift+D",
+    "toggle-sidebar": "Alt+Shift+0", "toggle-web-view": "Alt+Shift+B", "edit-notes": "Ctrl+Shift+D",
     "toggle-presentation": "Alt+Shift+T", "toggle-side-terminals": "Ctrl+Shift+J",
     "new-terminal": "Ctrl+Shift+T", "next-session": "Alt+Shift+Down",
     "previous-session": "Alt+Shift+Up",
