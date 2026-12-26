@@ -40,6 +40,14 @@ function Find-Control([string] $Title, [string] $Name, [string] $Type) {
     } catch { $null = $_ <# The window is not there yet. #> }
     Start-Sleep -Milliseconds 200
   }
+  Save-Screen 'failed-missing'
+  if ($process.HasExited) { throw ("FAILED: the application ended, exit code 0x{0:X8}, before $Name in $Title" -f $process.ExitCode) }
+  try {
+    foreach ($element in (Get-Window $Title).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)) {
+      Write-Host "  $($element.Current.ControlType.ProgrammaticName) `"$($element.Current.Name)`""
+    }
+  } catch { Write-Host "The controls of ${Title} could not be read: $_" }
   throw "FAILED: no $Type named $Name in $Title"
 }
 function Invoke-Control([string] $Title, [string] $Name) {
