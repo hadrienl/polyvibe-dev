@@ -5,6 +5,7 @@
   import Gtk
   import VibeApplication
   import VibeConversationDocument
+  import VibeDesktopComposition
 
   /// The conversation on Linux (#495): one `GtkTextView`, read-only, in a scrolled window. One
   /// view for the whole page, so that a selection runs across messages and copies as GTK copies
