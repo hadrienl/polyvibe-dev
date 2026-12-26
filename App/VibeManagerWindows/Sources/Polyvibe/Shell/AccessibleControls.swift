@@ -62,6 +62,30 @@
     }
   }
 
+  /// SwiftCrossUI's picker, made again when its choices change, and absent when it has none. On WinUI
+  /// SwiftCrossUI measures a menu by its first choice, and takes out one by one those that are gone:
+  /// with none, or two gone at once, the application ended without a word (#887).
+  struct Picker<Value: Equatable>: SwiftCrossUI.View {
+    let options: [Value]
+    let selection: SwiftCrossUI.Binding<Value?>
+
+    init(of options: [Value], selection: SwiftCrossUI.Binding<Value?>) {
+      self.options = options
+      self.selection = selection
+    }
+
+    /// The choices as SwiftCrossUI writes them in the menu.
+    private var keys: [String] {
+      options.isEmpty ? [] : [options.map { "\($0)" }.joined(separator: "\u{2}")]
+    }
+
+    var body: some SwiftCrossUI.View {
+      ForEach(keys, id: \.self) { _ in
+        SwiftCrossUI.Picker(of: options, selection: selection)
+      }
+    }
+  }
+
   extension SwiftCrossUI.View {
     /// What a screen reader calls the control in this view: a field whose title is a text above
     /// it, a menu, a picker. The first control found, however many containers are around it.
