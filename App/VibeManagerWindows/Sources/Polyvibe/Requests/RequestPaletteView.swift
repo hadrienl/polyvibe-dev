@@ -212,22 +212,21 @@
         if question.offersText {
           if question.isWriting {
             HStack(spacing: 6) {
-              TextField(RequestWording.yourAnswer, text: $draft)
-                .inspect(.onCreate) { element in
-                  NativeAccessibility.setLabel(
-                    [RequestWording.yourAnswer, question.text].joined(separator: ", "),
-                    of: element)
-                  NativeInput.observeKeys(of: element) { key in
-                    guard key.isPlain else { return false }
-                    switch key.name {
-                    case .enter: if !key.isRepeat { submit(question) }
-                    case .escape: requests.cancelWriting()
-                    default: return false
-                    }
-                    return true
+              TextField(RequestWording.yourAnswer, text: $draft) { element in
+                NativeAccessibility.setLabel(
+                  [RequestWording.yourAnswer, question.text].joined(separator: ", "),
+                  of: element)
+                NativeInput.observeKeys(of: element) { key in
+                  guard key.isPlain else { return false }
+                  switch key.name {
+                  case .enter: if !key.isRepeat { submit(question) }
+                  case .escape: requests.cancelWriting()
+                  default: return false
                   }
-                  NativeHooks.afterDelay(seconds: 0.05) { NativeInput.focus(element) }
+                  return true
                 }
+                NativeHooks.afterDelay(seconds: 0.05) { NativeInput.focus(element) }
+              }
               Button(RequestWording.send) { submit(question) }.disabled(card.isSending)
             }
           } else {

@@ -40,7 +40,7 @@
 
     private var field: some View {
       let (screen, model) = (screen, screen.model)
-      return TextField(
+      return SwiftCrossUI.TextField(
         QuickOpenForm.placeholder,
         text: screen.text(
           of: .quickOpen, get: { model.quickOpen.text }, set: { model.typeQuickOpen($0) })

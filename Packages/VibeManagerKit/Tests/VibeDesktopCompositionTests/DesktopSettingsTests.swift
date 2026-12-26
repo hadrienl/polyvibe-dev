@@ -27,12 +27,21 @@ struct DesktopSettingsTests {
   }
 
   /// What a row shows of its value, for comparing two readings.
+  private static func optionIDs(
+    _ id: String, of page: SettingsPage, in model: AppModel
+  ) -> [String] {
+    guard case .choice(_, let options, _)? = row(id, of: page, in: model)?.control else {
+      return []
+    }
+    return options.map(\.id)
+  }
+
   private static func value(of control: SettingsRow.Control) -> String? {
     switch control {
     case .toggle(let isOn, _): "\(isOn)"
     case .choice(let selection, _, _): selection
     case .stepper(let value, _, _): "\(value)"
-    case .field(let text, _), .editor(let text, _): text
+    case .field(let text, _, _), .editor(let text, _, _): text
     case .value(let text): text.string
     case .swatch(let hex): hex
     case .entry, .text: nil
@@ -185,9 +194,14 @@ struct DesktopSettingsTests {
             #expect(now == next, "\(key) did not change")
           }
           changed.append(key)
-        case .field(_, let set):
+        case .field(_, let get, let set):
+          let presets = Self.optionIDs("preset", of: page, in: model)
           set("~/Elsewhere/{project}/{branch}")
-          if case .field(let now, _)? = Self.row(id, of: page, in: model)?.control {
+          // A menu given another list says its first line was chosen, over what is typed.
+          #expect(Self.optionIDs("preset", of: page, in: model) == presets)
+          // At once, by the row drawn before: the field is not written over (#887).
+          #expect(get() == "~/Elsewhere/{project}/{branch}", "\(key) reads a text of before")
+          if case .field(let now, _, _)? = Self.row(id, of: page, in: model)?.control {
             #expect(now == "~/Elsewhere/{project}/{branch}", "\(key) did not change")
           }
           changed.append(key)
@@ -386,19 +400,20 @@ struct DesktopSettingsTests {
     await model.load()
     let create = try #require(Self.row("new-template", of: .templates, in: model)?.buttons.first)
     create.perform()
-    if case .field(_, let set)? = Self.row("name", of: .templates, in: model)?.control {
+    if case .field(_, _, let set)? = Self.row("name", of: .templates, in: model)?.control {
       set("Review a change")
     } else {
       Issue.record("No name field")
     }
-    if case .editor(_, let set)? = Self.row("body", of: .templates, in: model)?.control {
+    if case .editor(_, let get, let set)? = Self.row("body", of: .templates, in: model)?.control {
       set("Review {{ticket}}")
+      #expect(get() == "Review {{ticket}}")
     } else {
       Issue.record("No prompt editor")
     }
     let sample = SettingsForm.sections(of: .templates, model: model)
       .first { $0.id == "field-ticket" }?.rows.first { $0.id == "sample" }
-    if case .field(_, let set)? = sample?.control { set("#499") }
+    if case .field(_, _, let set)? = sample?.control { set("#499") }
     #expect(model.templates.preview?.prompt == "Review #499")
     let save = try #require(Self.row("save", of: .templates, in: model)?.buttons.first)
     #expect(save.isEnabled)

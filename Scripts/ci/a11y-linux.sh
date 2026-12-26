@@ -7,6 +7,9 @@
 # With A11Y_LANGUAGE=<language>, in that language: A11Y_CATALOGS is the folder of the compiled
 # catalogs, and a text left in English is a problem. A11Y_DISPLAY lets several run at once.
 #
+# With A11Y_FIELDS=1, instead of the screens: what the fields do of what is typed in them (#887,
+# fields_linux.py).
+#
 # Usage: a11y-linux.sh <Polyvibe executable> <output folder> [--report-only]
 set -euo pipefail
 if [[ -z "${A11Y_IN_SESSION:-}" ]]; then
@@ -67,4 +70,5 @@ if ! /usr/bin/python3 "$scripts/a11y-linux.py" "$app" "$output"; then
   exit 1
 fi
 kill -0 "$app" || { echo "The application ended"; exit 1; }
+if [[ -n "${A11Y_FIELDS:-}" ]]; then exit 0; fi
 /usr/bin/python3 "$scripts/a11y-check.py" "$output" "${@:3}"

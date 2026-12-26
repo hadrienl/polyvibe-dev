@@ -23,7 +23,9 @@
   ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   ///   allow first     answers the first request of the palette
-  ///   page <name>     opens a page of the settings: "sounds", "requests", "conversation"
+  ///   page <name>     opens a page of the settings: "sounds", or its name in `SettingsPage`
+  ///   workshop <text> unfolds the panel that makes a theme, its description written (#887); a "|"
+  ///                   starts a line, alone it empties the description
   ///   theme <name>    chooses a theme for the conversation, there or not (#828)
   ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
@@ -124,7 +126,9 @@
               ? "sounds"
               : model.settingsPage == .requests
                 ? "requests" : model.settingsPage == .conversation ? "conversation" : "",
+            "settingsPage": String(describing: model.settingsPage),
             "theme": model.conversations.appearance.lightTheme,
+            "themePrompt": model.conversations.themes.prompt,
             "sounds": sounds,
             "alertSound": model.alertSounds.map { $0.inUse.rawValue } ?? "",
             "soundProblem": model.alertSounds?.problem.map { String(describing: $0) } ?? "",
@@ -181,9 +185,16 @@
           switch argument {
           case "sounds": .alertSounds
           case "conversation": .conversation
+          case "avatars": .avatars
+          case "templates": .templates
+          case "worktrees": .worktrees
           default: .requests
           }
         Shell.shared.openSettings?()
+      case "workshop":
+        model.conversations.themes.open(systemIsDark: false)
+        model.conversations.themes.prompt =
+          argument == "|" ? "" : argument.replacingOccurrences(of: "|", with: "\n")
       case "theme":
         model.conversations.appearance.lightTheme = argument
         model.conversations.appearance.darkTheme = argument

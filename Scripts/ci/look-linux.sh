@@ -115,6 +115,13 @@ for mode in light dark; do
       ask "page conversation"
       expect "r['settings'] == 'conversation'"
       shot "settings-conversation-$mode" '^Settings$'
+      # The panel that makes a theme, its description on two lines (#887), then empty.
+      ask "workshop A forest at night: moss greens, quiet, easy on the eyes.|Darker code, and an amber accent for the links and the buttons, so that the page stays calm."
+      expect "r['themePrompt'].startswith('A forest')"
+      shot "settings-theme-$mode" '^Settings$'
+      ask "workshop |"
+      expect "not r['themePrompt'].strip()"
+      shot "settings-theme-empty-$mode" '^Settings$'
       ask "settings 0"
       expect "r['settings'] == ''"
       shot "settings-general-$mode" '^Settings$'

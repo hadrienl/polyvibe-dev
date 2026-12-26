@@ -66,7 +66,7 @@
       VStack(alignment: .leading, spacing: Look.small) {
         HStack(spacing: 6) {
           SidebarSearchField(
-            placeholder: sidebar.searchPlaceholder, text: searchBinding(shown.searchText))
+            placeholder: sidebar.searchPlaceholder, text: searchBinding)
           #if os(Windows)
             // In the header bar on Linux.
             SymbolButton(CreationWording.newSession, symbol: .add, showsTitle: false) {
@@ -114,9 +114,9 @@
 
     // MARK: - The search
 
-    private func searchBinding(_ text: String) -> Binding<String> {
+    private var searchBinding: Binding<String> {
       let sidebar = sidebar
-      return Binding(get: { text }, set: { sidebar.setSearchText($0) })
+      return Binding(get: { sidebar.searchText }, set: { sidebar.setSearchText($0) })
     }
 
     // MARK: - Renaming

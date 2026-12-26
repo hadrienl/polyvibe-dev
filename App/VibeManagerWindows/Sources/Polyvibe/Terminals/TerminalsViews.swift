@@ -205,19 +205,17 @@
         .padding(4)
         if let renaming, drawer.tabs.contains(where: { $0.id == renaming }) {
           HStack(spacing: 8) {
-            TextField(TerminalWords.name, text: $name)
-              // First: after another modifier, it would be given a container and not the field.
-              .inspect(.onCreate) { field in
-                screen.focusRenameField = { [weak field] in
-                  if let field { TerminalSlots.focus(field) }
-                }
-                screen.giveKeyboardToRenameField()
-                NativeAccessibility.setLabel(TerminalWords.name, of: field)
+            TextField(TerminalWords.name, text: $name) { field in
+              screen.focusRenameField = { [weak field] in
+                if let field { TerminalSlots.focus(field) }
               }
-              .onSubmit { rename(renaming) }
-              .help(TerminalWords.renameHelp)
-              .onAppear { [screen] in screen.isRenamingTab = true }
-              .onDisappear { [screen] in screen.isRenamingTab = false }
+              screen.giveKeyboardToRenameField()
+              NativeAccessibility.setLabel(TerminalWords.name, of: field)
+            }
+            .onSubmit { rename(renaming) }
+            .help(TerminalWords.renameHelp)
+            .onAppear { [screen] in screen.isRenamingTab = true }
+            .onDisappear { [screen] in screen.isRenamingTab = false }
             Button(TerminalWords.renameNow) { rename(renaming) }
             Button(TerminalWords.cancel) { endRenaming() }
           }

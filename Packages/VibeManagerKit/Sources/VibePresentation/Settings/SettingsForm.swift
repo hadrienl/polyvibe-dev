@@ -87,9 +87,13 @@ public struct SettingsRow: Identifiable {
     case toggle(isOn: Bool, set: @MainActor (Bool) -> Void)
     case choice(selection: String, options: [SettingsOption], set: @MainActor (String) -> Void)
     case stepper(value: Int, range: ClosedRange<Int>, set: @MainActor (Int) -> Void)
-    /// A text kept as it is typed.
-    case editor(text: String, set: @MainActor (String) -> Void)
-    case field(text: String, set: @MainActor (String) -> Void)
+    /// A text kept as it is typed. `text` is what it was when the row was made, which says whether to
+    /// draw it again; the field itself follows `get`, which reads the model: `text` is late by the
+    /// letters typed since, and would be written over them (#887).
+    case editor(
+      text: String, get: @MainActor () -> String, set: @MainActor (String) -> Void)
+    case field(
+      text: String, get: @MainActor () -> String, set: @MainActor (String) -> Void)
     /// A text typed, then given with the button: whether it was taken, which empties the field.
     case entry(
       placeholder: SettingsText, submit: SettingsText, perform: @MainActor (String) -> Bool)
@@ -157,7 +161,8 @@ extension SettingsRow.Control: Equatable {
     case (.toggle(let a, _), .toggle(let b, _)): a == b
     case (.choice(let a, let x, _), .choice(let b, let y, _)): a == b && x == y
     case (.stepper(let a, let x, _), .stepper(let b, let y, _)): a == b && x == y
-    case (.field(let a, _), .field(let b, _)), (.editor(let a, _), .editor(let b, _)): a == b
+    case (.field(let a, _, _), .field(let b, _, _)), (.editor(let a, _, _), .editor(let b, _, _)):
+      a == b
     case (.entry(let a, let x, _), .entry(let b, let y, _)): a == b && x == y
     case (.value(let a), .value(let b)): a == b
     case (.swatch(let a), .swatch(let b)): a == b

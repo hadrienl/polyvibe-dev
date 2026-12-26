@@ -435,15 +435,14 @@
       switch row.control {
       case .choice(let selection, let options, let set) where options.contains { $0.theme != nil }:
         ThemeStrip(selection: selection, options: options, isEnabled: row.isEnabled, choose: set)
-      case .editor(let text, let set):
-        TextEditor(text: Binding(get: { text }, set: set))
-          .inspect(.afterUpdate) {
-            ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
-            NativeAccessibility.setLabel(row.title.string, of: $0)
-          }
-          .frame(minHeight: 160)
-      case .field(let text, let set):
-        TextField(text: Binding(get: { text }, set: set)).spoken(row.title.string)
+      case .editor(_, let get, let set):
+        TextEditor(text: Binding(get: get, set: set)) {
+          ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
+          NativeAccessibility.setLabel(row.title.string, of: $0)
+        }
+        .frame(minHeight: 160)
+      case .field(_, let get, let set):
+        TextField(text: Binding(get: get, set: set)).spoken(row.title.string)
       case .entry(let placeholder, let submit, let perform):
         HStack(spacing: Look.small) {
           TextField(placeholder.string, text: $entered).spoken(row.title.string)

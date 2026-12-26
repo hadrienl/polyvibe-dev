@@ -7,7 +7,9 @@ param(
   [Parameter(Mandatory)] [string] $Output,
   [switch] $ReportOnly,
   # Under Windows' high contrast.
-  [switch] $Contrast
+  [switch] $Contrast,
+  # Instead of the screens: what the fields do of what is typed in them (#887, fields-windows.ps1).
+  [switch] $Fields
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, Microsoft.VisualBasic
@@ -174,6 +176,11 @@ try {
   [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null
   Expect 'Polyvibe is in front' { param($r) $r.active }
   Expect 'the contrast is the system''s' { param($r) $r.increasedContrast -eq [bool] $Contrast }
+  if ($Fields) {
+    . (Join-Path $PSScriptRoot 'fields-windows.ps1')
+    Test-Fields
+    return
+  }
   Save-Tree 'main'
 
   Send '^+n'

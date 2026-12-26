@@ -148,7 +148,7 @@
     }
 
     private var field: some View {
-      TextEditor(text: screen.draft(of: model))
+      SwiftCrossUI.TextEditor(text: screen.draft(of: model))
         // One inspection for both: a second one is handed the first one's container, not the
         // field.
         .inspect([.onCreate, .afterUpdate]) {

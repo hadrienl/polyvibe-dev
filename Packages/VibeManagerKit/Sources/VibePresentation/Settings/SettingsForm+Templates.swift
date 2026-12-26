@@ -98,19 +98,25 @@ extension SettingsForm {
       var rows = [
         SettingsRow(
           id: "name", title: text(LocalizedStringResource("Name", bundle: .module)),
-          control: .field(text: editing.name, set: { model.editing?.name = $0 })),
+          control: .field(
+            text: editing.name, get: { model.editing?.name ?? "" },
+            set: { model.editing?.name = $0 })),
         SettingsRow(
           id: "session-name", title: text(LocalizedStringResource("Session name", bundle: .module)),
           control: .field(
-            text: editing.sessionNamePattern, set: { model.editing?.sessionNamePattern = $0 })),
+            text: editing.sessionNamePattern, get: { model.editing?.sessionNamePattern ?? "" },
+            set: { model.editing?.sessionNamePattern = $0 })),
         SettingsRow(
           id: "folder", title: text(LocalizedStringResource("Folder", bundle: .module)),
           control: .field(
             text: editing.workingDirectoryPath ?? "",
+            get: { model.editing?.workingDirectoryPath ?? "" },
             set: { model.editing?.workingDirectoryPath = $0.isEmpty ? nil : $0 })),
         SettingsRow(
           id: "body", title: text(LocalizedStringResource("Prompt", bundle: .module)),
-          control: .editor(text: editing.body, set: { model.editing?.body = $0 })),
+          control: .editor(
+            text: editing.body, get: { model.editing?.body ?? "" },
+            set: { model.editing?.body = $0 })),
       ]
       rows += model.issues.map { issue in
         SettingsRow(
@@ -139,6 +145,7 @@ extension SettingsForm {
                 id: "label", title: text(LocalizedStringResource("Label", bundle: .module)),
                 control: .field(
                   text: settings?.label ?? "",
+                  get: { model.editing?.settings(for: field.name)?.label ?? "" },
                   set: { value in
                     model.updateSettings(for: field.name) { $0.label = value.isEmpty ? nil : value }
                   })),
@@ -146,6 +153,7 @@ extension SettingsForm {
                 id: "hint", title: text(LocalizedStringResource("Hint", bundle: .module)),
                 control: .field(
                   text: settings?.help ?? "",
+                  get: { model.editing?.settings(for: field.name)?.help ?? "" },
                   set: { value in
                     model.updateSettings(for: field.name) { $0.help = value.isEmpty ? nil : value }
                   })),
@@ -163,6 +171,7 @@ extension SettingsForm {
                 id: "sample", title: text(LocalizedStringResource("Try it", bundle: .module)),
                 control: .field(
                   text: model.sampleValues[field.name] ?? "",
+                  get: { model.sampleValues[field.name] ?? "" },
                   set: { model.sampleValues[field.name] = $0 })),
             ]))
       }

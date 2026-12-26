@@ -220,7 +220,7 @@ private struct Composer: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      TextField("Message the agent", text: draftBinding)
+      SwiftCrossUI.TextField("Message the agent", text: draftBinding)
         .inspect(.onCreate) { ProofRun.shared.attach(textField: $0) }
         .inspect(.afterUpdate) { _ in ProofRun.shared.committed(.keystroke) }
       SwiftCrossUI.Button("Send") { send() }

@@ -224,6 +224,9 @@ def main():
     expect("the sessions are shown", lambda r: r["sessions"] and r["active"], 90)
     if "A11Y_LANGUAGE" in os.environ:
         return translated()
+    if "A11Y_FIELDS" in os.environ:
+        import fields_linux
+        return fields_linux.run(sys.modules[__name__])
     contrast = os.environ.get("A11Y_CONTRAST") == "1"
     expect(
         "the contrast and the text's size are the desktop's",

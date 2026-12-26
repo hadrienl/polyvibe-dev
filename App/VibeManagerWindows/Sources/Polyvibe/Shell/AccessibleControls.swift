@@ -62,6 +62,66 @@
     }
   }
 
+  /// SwiftCrossUI's picker, made again when its choices change, and absent when it has none. On WinUI
+  /// SwiftCrossUI measures a menu by its first choice, and takes out one by one those that are gone:
+  /// with none, or two gone at once, the application ended without a word (#887).
+  ///
+  /// Its choices are told to what is on screen: GTK keeps the handler a menu was first given for as
+  /// long as its lines read the same, whatever the menu became the choice of. Both systems tell a
+  /// choice the application made itself: one that is already the model's is nobody's.
+  struct Picker<Value: Equatable>: SwiftCrossUI.View {
+    /// A choice by its place: the handler kept knows the lines, not what they stand for now.
+    private struct Line: Equatable, CustomStringConvertible {
+      let index: Int
+      let description: String
+    }
+
+    /// What the menu is the choice of now.
+    @MainActor
+    private final class Shown {
+      var options: [Value] = []
+      var selection: SwiftCrossUI.Binding<Value?>?
+    }
+
+    private let options: [Value]
+    private let selection: SwiftCrossUI.Binding<Value?>
+    @SwiftCrossUI.State private var shown = Shown()
+    /// How many choices were made, each asking for the menu to show what the model made of it.
+    @SwiftCrossUI.State private var choices = 0
+
+    init(of options: [Value], selection: SwiftCrossUI.Binding<Value?>) {
+      self.options = options
+      self.selection = selection
+    }
+
+    var body: some SwiftCrossUI.View {
+      let lines = options.enumerated().map { Line(index: $0.offset, description: "\($0.element)") }
+      let keys = lines.isEmpty ? [] : [lines.map(\.description).joined(separator: "\u{2}")]
+      let selected = selection.wrappedValue.flatMap(options.firstIndex(of:))
+      let shown = shown
+      let choices = $choices
+      let _ = choices.wrappedValue
+      let _ = shown.options = options
+      let _ = shown.selection = selection
+      ForEach(keys, id: \.self) { _ in
+        SwiftCrossUI.Picker(
+          of: lines,
+          selection: SwiftCrossUI.Binding(
+            get: { selected.map { lines[$0] } },
+            set: { line in
+              guard let line, shown.options.indices.contains(line.index),
+                let selection = shown.selection
+              else { return }
+              let choice = shown.options[line.index]
+              guard choice != selection.wrappedValue else { return }
+              selection.wrappedValue = choice
+              // Once the model has published it, or refused it.
+              Task { @MainActor in choices.wrappedValue += 1 }
+            }))
+      }
+    }
+  }
+
   extension SwiftCrossUI.View {
     /// What a screen reader calls the control in this view: a field whose title is a text above
     /// it, a menu, a picker. The first control found, however many containers are around it.
