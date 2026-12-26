@@ -151,7 +151,7 @@
       var written: [Int] = []
       var laidOut: [BlockLayout] = []
       for block in replacement {
-        let layout = layout(of: block)
+        let layout = self.layout(of: block)
         laidOut.append(layout)
         let length = insert(block, layout, at: offset)
         written.append(length)

@@ -348,7 +348,7 @@
         guard case .row(let cells, let isHeader) = row.kind else { return ([], false) }
         return (cells, isHeader)
       }
-      let columns = cells.map(\.cells.count).max() ?? 0
+      let columns = cells.map { $0.cells.count }.max() ?? 0
       let lengths = (0..<columns).map { column in
         cells.map { row in
           row.cells.indices.contains(column)

@@ -1,3 +1,5 @@
+import VibeApplication
+
 /// A block of the conversation as a view with elements of its own draws it (#881): the user's
 /// bubble, a tool's card holding what it did, a block of code, a table, and the prose between
 /// them. Made from the paragraphs a single text view would write, so that both say the same.
