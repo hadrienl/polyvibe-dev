@@ -322,6 +322,8 @@
         WinUI.Grid.setColumn(part, Int32(index))
         row.panel.children.append(part)
       }
+      // The shortcut is beside the title alone: under it, the state and the agent have the row.
+      WinUI.Grid.setColumnSpan(row.texts, 2)
       row.item.horizontalContentAlignment = .stretch
       row.item.padding = WinUI.Thickness(left: 10, top: 0, right: 10, bottom: 0)
       row.item.content = row.panel
@@ -488,6 +490,11 @@
       }
       Self.set(row.title, line.title)
       Self.set(row.trailing, line.trailing)
+      let isAlone = line.status.isEmpty && line.detail.isEmpty
+      row.trailing.verticalAlignment = isAlone ? .center : .top
+      row.trailing.margin = WinUI.Thickness(left: 0, top: isAlone ? 0 : 2, right: 0, bottom: 0)
+      row.title.margin = WinUI.Thickness(
+        left: 0, top: 0, right: line.trailing.isEmpty ? 0 : 48, bottom: 0)
       write(line, in: row.words)
     }
 

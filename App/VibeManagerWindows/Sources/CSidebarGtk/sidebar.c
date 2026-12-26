@@ -96,7 +96,7 @@ static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointe
   gtk_widget_add_css_class(trailing, "caption");
   gtk_widget_set_valign(trailing, GTK_ALIGN_CENTER);
   // The state, then the agent, on one line under the name.
-  GtkWidget *words = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  GtkWidget *words = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
   gtk_label_set_ellipsize(GTK_LABEL(status), PANGO_ELLIPSIZE_NONE);
   gtk_box_append(GTK_BOX(words), status);
   gtk_box_append(GTK_BOX(words), detail);
@@ -229,7 +229,12 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
       break;
   }
   set_text(title, line->title);
-  set_text(detail, line->detail);
+  // "Working · Claude Code", as the header of the session has it.
+  gboolean both = line->status != NULL && line->status[0] != '\0' && line->detail != NULL &&
+                  line->detail[0] != '\0';
+  char *agent = both ? g_strconcat("\u00B7 ", line->detail, NULL) : NULL;
+  set_text(detail, both ? agent : line->detail);
+  g_free(agent);
   set_text(status, line->status);
   gtk_widget_remove_css_class(status, "accent");
   gtk_widget_remove_css_class(status, "warning");

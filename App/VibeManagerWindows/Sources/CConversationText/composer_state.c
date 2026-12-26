@@ -18,6 +18,30 @@ static void refresh(GtkTextView *view, ComposerState *state) {
   gtk_widget_set_visible(state->label, state->wanted && empty && !state->composing);
 }
 
+// The words on one line where the field has the room, on several otherwise. A text view gives what
+// lies over it its minimum width, a word's when it wraps: the width is asked for.
+static void fit(GtkTextView *view, ComposerState *state) {
+  int width = 0;
+  gtk_widget_get_size_request(GTK_WIDGET(view), &width, NULL);
+  if (width <= 0) width = gtk_widget_get_width(GTK_WIDGET(view));
+  // Not laid out yet: as wide as 36 characters at most, see `polyvibe_composer_state`.
+  if (width <= 0) return;
+  PangoLayout *line = gtk_widget_create_pango_layout(
+      state->label, gtk_label_get_text(GTK_LABEL(state->label)));
+  int natural = 0;
+  pango_layout_get_pixel_size(line, &natural, NULL);
+  g_object_unref(line);
+  // Its margins, its padding and its border, on both sides.
+  gtk_widget_set_size_request(state->label, CLAMP(width - 24, 1, natural + 2), -1);
+}
+
+static void resized(GtkTextView *view, GParamSpec *property, ComposerState *state) {
+  (void)property;
+  fit(view, state);
+}
+
+static void mapped(GtkTextView *view, ComposerState *state) { fit(view, state); }
+
 static void preedit(GtkTextView *view, const char *text, ComposerState *state) {
   state->composing = text && *text;
   refresh(view, state);
@@ -66,6 +90,8 @@ static ComposerState *state_of(GtkTextView *view) {
   gtk_text_view_add_overlay(view, state->label, 8, 0);
   g_object_set_data_full(G_OBJECT(view), STATE_KEY, state, g_free);
   g_signal_connect(view, "preedit-changed", G_CALLBACK(preedit), state);
+  g_signal_connect(view, "notify::width-request", G_CALLBACK(resized), state);
+  g_signal_connect(view, "map", G_CALLBACK(mapped), state);
   g_signal_connect_object(gtk_text_view_get_buffer(view), "changed", G_CALLBACK(changed), view, 0);
   return state;
 }
@@ -76,10 +102,10 @@ void polyvibe_composer_state(void *widget, const char *placeholder, int editable
   ComposerState *state = state_of(view);
   state->wanted = placeholder && *placeholder;
   gtk_label_set_text(GTK_LABEL(state->label), placeholder ? placeholder : "");
-  // A text view gives what lies over it its minimum width, a word's when it wraps: the words are
-  // on one line when short, and on lines of 36 characters otherwise.
+  // Until the field has a width.
   glong length = placeholder ? g_utf8_strlen(placeholder, -1) : 0;
   gtk_label_set_width_chars(GTK_LABEL(state->label), (int)MIN(length, 36));
+  fit(view, state);
   gtk_text_view_set_editable(view, editable);
   gtk_text_view_set_cursor_visible(view, editable);
   if (editable) {

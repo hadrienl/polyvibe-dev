@@ -35,7 +35,7 @@
                 ) { id in
                   if let pending { Task { await pending.select(agent: id) } }
                 }
-                SymbolButton(CreationWording.detectAgain, symbol: .updates, look: .subtle) {
+                SymbolButton(CreationWording.detectAgain, symbol: .refresh, look: .subtle) {
                   if let pending { Task { await pending.refreshAgents(forceRefresh: true) } }
                 }
                 .disabled(form.isLoadingAgents)

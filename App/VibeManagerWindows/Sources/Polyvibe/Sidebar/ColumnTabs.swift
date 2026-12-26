@@ -135,8 +135,12 @@
           native.title.foreground = WinUI.SolidColorBrush(
             NativeLook.color(tab.isSelected ? .primary : .secondary, isDark: isDark))
           native.title.fontWeight = UWP.FontWeight(weight: tab.isSelected ? 600 : 400)
-          native.fill.color = NativeLook.color(.card, isDark: isDark)
-          native.stroke.color = NativeLook.strokeColor(isDark: isDark)
+          // In the dark, a card is hardly lighter than the bar: the one chosen could not be told.
+          let isRaised = isDark && !DesktopDisplay.shared.increasedContrast
+          native.fill.color =
+            isRaised ? NativeLook.ink(30, isDark: true) : NativeLook.color(.card, isDark: isDark)
+          native.stroke.color =
+            isRaised ? NativeLook.ink(18, isDark: true) : NativeLook.strokeColor(isDark: isDark)
           let widest = WindowsFoundation.Size(width: .infinity, height: .infinity)
           try? native.title.measure(widest)
           let share = Double(max(native.title.desiredSize.width, 24)) + 10

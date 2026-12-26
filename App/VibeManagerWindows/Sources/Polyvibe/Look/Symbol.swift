@@ -8,7 +8,7 @@
     case add, remove, search, settings, back, archive, sort, notes, warning, sessions
     case todo, doing, waiting, done
     case general, conversation, badges, notifications, agent, endpoint, web, people, swap, branch
-    case attach, send, stop, sound, muted, terminal
+    case attach, send, stop, sound, muted, terminal, refresh
     case phone, template, microphone, ticket, privacy, updates
     case sidebar, tools, document, bolt, bug, experiment, network
     case open, closed, copy, edit, picture, question, list, plugin, failed, refused, folder, dismiss
@@ -53,6 +53,7 @@
         case .ticket: "\u{E8EC}"
         case .privacy: "\u{E72E}"
         case .updates: "\u{E895}"
+        case .refresh: "\u{E72C}"
         case .sidebar: "\u{E90C}"
         case .tools: "\u{E90F}"
         case .document: "\u{E8A5}"
@@ -116,6 +117,7 @@
           case .ticket: ["user-bookmarks", "bookmark-new"]
           case .privacy: ["security-high", "changes-prevent"]
           case .updates: ["software-update-available", "emblem-synchronizing", "view-refresh"]
+          case .refresh: ["view-refresh"]
           case .sidebar: ["sidebar-show", "view-sidebar", "view-list"]
           case .tools: ["applications-engineering", "applications-utilities", "preferences-system"]
           case .document: ["text-x-generic"]

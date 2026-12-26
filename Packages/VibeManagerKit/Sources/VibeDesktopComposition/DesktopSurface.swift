@@ -83,7 +83,9 @@ enum GnomeStyle {
       textview.polyvibe-composer.polyvibe-closed { border-style: solid; }
       textview.polyvibe-frameless { border-color: transparent; background: none; }
       textview.polyvibe-frameless > text { background: none; }
-      textview.polyvibe-frameless:focus-within { border-color: alpha(currentColor, 0.5); }
+      textview.polyvibe-frameless:focus-within {
+        border-color: \(increasedContrast ? "currentColor" : "transparent");
+      }
       label.polyvibe-small, label.caption { font-size: 82%; }
       listview.navigation-sidebar, list.navigation-sidebar {
         background: none; padding: 0; color: \(text);

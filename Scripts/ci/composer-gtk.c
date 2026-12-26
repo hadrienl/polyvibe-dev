@@ -58,6 +58,22 @@ int main(void) {
   int least = 0;
   gtk_widget_measure(words, GTK_ORIENTATION_HORIZONTAL, -1, &least, NULL, NULL, NULL);
   g_assert_cmpint(least, >=, 100);
+  // Long words: on one line in a wide field, on several in a narrow one, never wider than it (#881).
+  polyvibe_composer_state(view, "Describe the task: it will be the agent's first message…", 1);
+  int heights[2] = {0, 0};
+  const int widths[2] = {800, 200};
+  for (int i = 0; i < 2; i++) {
+    gtk_widget_set_size_request(view, widths[i], 84);
+    gtk_widget_measure(words, GTK_ORIENTATION_HORIZONTAL, -1, &least, NULL, NULL, NULL);
+    g_assert_cmpint(least, <, widths[i]);
+    gtk_widget_measure(words, GTK_ORIENTATION_VERTICAL, least, &heights[i], NULL, NULL, NULL);
+  }
+  g_assert_cmpint(heights[1], >, heights[0]);
+  gtk_label_set_wrap(GTK_LABEL(words), FALSE);
+  int line = 0;
+  gtk_widget_measure(words, GTK_ORIENTATION_VERTICAL, -1, &line, NULL, NULL, NULL);
+  g_assert_cmpint(heights[0], ==, line);
+  gtk_label_set_wrap(GTK_LABEL(words), TRUE);
   polyvibe_composer_state(view, "Write to the agent…", 1);
   g_assert_true(gtk_text_view_get_editable(GTK_TEXT_VIEW(view)));
   gtk_text_buffer_set_text(buffer, "a", -1);

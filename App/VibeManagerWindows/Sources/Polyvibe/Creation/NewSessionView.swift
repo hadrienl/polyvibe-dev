@@ -176,9 +176,11 @@
               .frame(width: proxy.size.width.isFinite ? proxy.size.width : nil)
           }
         }
+        // Where the options go under, when they are longer than the window.
+        Hairline()
         composer
           .padding(.horizontal, 24)
-          .padding(.top, 4)
+          .padding(.top, 12)
           .padding(.bottom, 12)
           .frame(maxWidth: Self.width)
           .frame(maxWidth: .infinity)
@@ -374,7 +376,7 @@
           ) { id in
             if let draft = screen.draft { Task { await draft.select(agent: id) } }
           }
-          SymbolButton(CreationWording.detectAgain, symbol: .updates, look: .subtle) {
+          SymbolButton(CreationWording.detectAgain, symbol: .refresh, look: .subtle) {
             if let draft = screen.draft {
               Task { await draft.refreshAgents(forceRefresh: true) }
             }
