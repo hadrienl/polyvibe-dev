@@ -55,14 +55,37 @@
         NativeLook.toolButton(.add, title: CreationWording.newSession) {
           model.beginNewSession()
         })
-      gtk_header_bar_pack_start(
-        OpaquePointer(header),
-        NativeLook.toolButton(.search, title: QuickOpenForm.title) { model.presentQuickOpen() })
+      // In the title's place, which only repeated the application's name: the window keeps its own.
+      gtk_header_bar_set_title_widget(OpaquePointer(header), quickOpen { model.presentQuickOpen() })
       gtk_header_bar_pack_end(
         OpaquePointer(header),
         NativeLook.toolButton(.settings, title: SettingsForm.windowTitle.string) {
           [weak shell] in shell?.openSettings?()
         })
+    }
+  }
+
+  extension ShellMenusGtk {
+    /// Open Quickly, in words with its keys, as on Windows: a magnifier alone read as the one of
+    /// the sidebar's search.
+    fileprivate static func quickOpen(_ open: @escaping @MainActor () -> Void) -> WidgetPointer {
+      let button: WidgetPointer = gtk_button_new()
+      let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12)
+      let words: WidgetPointer = gtk_label_new(QuickOpenForm.title)
+      gtk_label_set_xalign(OpaquePointer(words), 0)
+      gtk_label_set_ellipsize(OpaquePointer(words), PANGO_ELLIPSIZE_END)
+      gtk_widget_set_hexpand(words, 1)
+      let keys: WidgetPointer = gtk_label_new(DesktopShortcut.command("p").description)
+      for label in [words, keys] { NativeLook.add("dim-label", to: label) }
+      NativeLook.add("caption", to: keys)
+      gtk_box_append(row.cast(GtkBox.self), words)
+      gtk_box_append(row.cast(GtkBox.self), keys)
+      gtk_button_set_child(button.cast(GtkButton.self), row)
+      gtk_widget_set_valign(button, GTK_ALIGN_CENTER)
+      NativeLook.add("polyvibe-quick-open", to: button)
+      NativeAccessibility.setLabel(QuickOpenForm.title, of: button)
+      GtkSignals.onVoid(UnsafeMutableRawPointer(button), "clicked", open)
+      return button
     }
   }
 

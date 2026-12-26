@@ -75,6 +75,7 @@ enum GnomeStyle {
         min-width: 32px; min-height: 32px; border-radius: 8px;
         color: #FFFFFF; font-weight: bold;
       }
+      label.polyvibe-monogram { color: #FFFFFF; font-weight: bold; }
       textview.polyvibe-composer {
         border: 1px solid \(stroke); border-radius: 9px; padding: 2px;
       }
@@ -118,6 +119,12 @@ enum GnomeStyle {
         background: none; border: none; box-shadow: none; border-radius: 9px;
         min-width: 34px; min-height: 34px; padding: 0; margin: 0 1px;
       }
+      headerbar button.polyvibe-quick-open {
+        background: \(ink(7)); font-weight: normal; min-width: 260px; min-height: 32px;
+        padding: 0 12px;
+      }
+      headerbar button.polyvibe-quick-open:hover { background: \(ink(10)); }
+      headerbar button.polyvibe-quick-open:active { background: \(ink(16)); }
       headerbar button:hover, headerbar menubutton > button:hover { background: \(ink(7)); }
       headerbar button:active, headerbar menubutton > button:active,
       headerbar menubutton > button:checked { background: \(ink(16)); }

@@ -212,6 +212,8 @@
         environment.appModel.observeApplicationActivation()
         await environment.appModel.load()
         sidebarColumn.restore()
+        // The session shown takes the keyboard, if it can be written to.
+        environment.appModel.focusSession()
         report?.loaded(
           sessions: environment.appModel.sessions,
           shown: sidebar.lines.compactMap(\.id.sessionID),
@@ -271,6 +273,9 @@
       // The window's queue, which the conversation's view posts its idle work to (#495).
       NativeHooks.prepare(window: window)
       NativeHooks.decorate(window: window)
+      #if os(Linux)
+        NativeHooks.leaveSearchAtLaunch(in: window)
+      #endif
       #if os(Windows)
         WindowPlacement.showIcon(on: window)
       #endif

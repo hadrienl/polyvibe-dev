@@ -139,6 +139,28 @@
     }
   }
 
+  /// A badge's letter, as large as the badge: GTK gives a label of one letter more room than
+  /// SwiftCrossUI counted, all of it on its right.
+  struct Monogram: GtkWidgetRepresentable {
+    let letter: String
+
+    func makeGtkWidget(context _: Context) -> Gtk.Widget {
+      let label: WidgetPointer = gtk_label_new(letter)
+      NativeLook.add("polyvibe-monogram", to: label)
+      return Gtk.Widget(label)
+    }
+
+    func updateGtkWidget(_ label: Gtk.Widget, context _: Context) {
+      gtk_label_set_text(OpaquePointer(label.widgetPointer), letter)
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 32, proposal.height ?? 32)
+    }
+  }
+
   struct NativeSurface: GtkWidgetRepresentable {
     let kind: Latest<SurfaceKind>
 

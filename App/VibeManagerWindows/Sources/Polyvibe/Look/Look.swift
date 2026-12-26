@@ -203,7 +203,11 @@
           if let symbol = Symbol(session: line.symbolName) {
             SymbolView(symbol, size: Double(size) / 2, tone: .white)
           } else {
-            Text(line.monogram).font(.ui(.headline)).foregroundColor(.white)
+            #if os(Linux)
+              Monogram(letter: line.monogram)
+            #else
+              Text(line.monogram).font(.ui(.headline)).foregroundColor(.white)
+            #endif
           }
         }
         .frame(width: Double(size), height: Double(size))
