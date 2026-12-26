@@ -114,12 +114,14 @@
           if ComposerInput.connectOnce($0, screen: screen) {
             screen.composerFocus.connect($0)
             SpeechScreen.shared.field.connect($0)
+          } else {
+            // Another session's, in the field that stays. Not as the field is made: the draft read
+            // there would be observed. It is drawn just after.
+            screen.showDraft()
           }
           ComposerInput.show(
             $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
           NativeAccessibility.setLabel(snapshot.name, of: $0)
-          // Another session's, in the field that stays.
-          screen.showDraft()
         }
         .frame(height: 72)
         .disabled(!snapshot.editable)

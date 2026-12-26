@@ -181,13 +181,15 @@ function Measure-Composer([string] $Name, [string] $File) {
 
 try {
   if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }
-  $notepad = Start-Process notepad.exe -PassThru
-  Start-Sleep -Seconds 4
-  [Microsoft.VisualBasic.Interaction]::AppActivate($notepad.Id) | Out-Null
-  Start-Sleep -Seconds 1
-  try { Measure-Keys 'Notepad, for comparison' 'notepad' $notepad $true }
-  catch { Write-Host "Notepad was not measured: $_" }
-  Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue
+  # Not Polyvibe's measure: whatever happens to it, the rest goes on.
+  try {
+    $notepad = Start-Process notepad.exe -PassThru
+    Start-Sleep -Seconds 4
+    [Microsoft.VisualBasic.Interaction]::AppActivate($notepad.Id) | Out-Null
+    Start-Sleep -Seconds 1
+    Measure-Keys 'Notepad, for comparison' 'notepad' $notepad $true
+  } catch { Write-Host "Notepad was not measured: $_" }
+  if ($notepad -and -not $notepad.HasExited) { Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue }
 
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
