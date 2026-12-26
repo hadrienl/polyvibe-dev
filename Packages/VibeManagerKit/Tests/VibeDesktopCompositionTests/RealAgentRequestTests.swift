@@ -31,6 +31,8 @@ struct RealAgentRequestTests {
     let name: String
     let root: URL
     let project: URL
+    /// What the model was told of the user's answers.
+    private let answers: URL
     let suite = "polyvibe-real-agents-\(UUID().uuidString)"
     let environment: DesktopEnvironment
     private(set) var id: SessionID?
@@ -48,6 +50,7 @@ struct RealAgentRequestTests {
       let address = try #require(process["VIBE_REAL_AGENT_MODEL"])
       project = URL(
         fileURLWithPath: try #require(process["VIBE_REAL_AGENT_FOLDER"]), isDirectory: true)
+      answers = project.deletingLastPathComponent().appendingPathComponent("answers.json")
       try? manager.removeItem(at: project)
       try? manager.removeItem(at: answers)
       try manager.createDirectory(at: project, withIntermediateDirectories: true)
@@ -159,10 +162,6 @@ struct RealAgentRequestTests {
       return await environment.launcher.screen(of: id) ?? ""
     }
 
-    /// What the model was told of the user's answers.
-    private var answers: URL {
-      project.deletingLastPathComponent().appendingPathComponent("answers.json")
-    }
     var answered: String { (try? String(contentsOf: answers, encoding: .utf8)) ?? "" }
 
     func has(_ file: String) -> Bool {
