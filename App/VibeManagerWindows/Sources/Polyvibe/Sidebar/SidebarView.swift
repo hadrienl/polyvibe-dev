@@ -75,7 +75,7 @@
         } else {
           ColumnTabs(shown.tabs) { sidebar.choose($0) }
         }
-        TextField(sidebar.searchPlaceholder, text: searchBinding(shown.searchText))
+        TextField(sidebar.searchPlaceholder, text: searchBinding)
           .spoken(sidebar.searchPlaceholder)
         if let rename = shown.rename {
           renameBar(rename)
@@ -105,9 +105,9 @@
 
     // MARK: - The search
 
-    private func searchBinding(_ text: String) -> Binding<String> {
+    private var searchBinding: Binding<String> {
       let sidebar = sidebar
-      return Binding(get: { text }, set: { sidebar.setSearchText($0) })
+      return Binding(get: { sidebar.searchText }, set: { sidebar.setSearchText($0) })
     }
 
     // MARK: - Renaming

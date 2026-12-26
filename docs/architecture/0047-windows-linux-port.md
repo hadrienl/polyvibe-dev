@@ -2622,6 +2622,15 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   "Bac". `TypedText` keeps the field's own text while it holds something the model was not told, and
   the keys that send read it first. The composer of the conversation follows the same rule; what was
   typed for a session is told to that session when another is shown.
+- **Every field follows that rule (#887):** `TextField` and `TextEditor` are Polyvibe's own, around
+  SwiftCrossUI's, as `Button` is. They are given the text by reading the model itself. A copy of it
+  taken for a layout (`ModelMirror`'s value, a row of the settings) is late by the letters typed
+  since: SwiftCrossUI wrote it over them, on GTK too, and the caret went back to the start. A row of
+  the settings holds both: `text`, compared to know whether to draw it again, and `get`, which the
+  field reads. A `TextEditor` reads it once the layout is made: SwiftCrossUI observes what a layout
+  reads, and would lay out again the field and every view around it at each key. The model is told lines that end with "\n", never WinUI's "\r". The CI types in the
+  fields with real keys and reads the text and the caret back (`fields-windows.ps1`,
+  `fields_linux.py`).
 - **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.
 - **The floating panel:** drawn with the platform's own widgets, off by default as on the Mac, and
   shown when no window of Polyvibe has the keyboard. It is hidden, never destroyed; closing it hides

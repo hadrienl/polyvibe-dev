@@ -120,6 +120,17 @@
       /// GTK tells each change as it is made: what a field holds is what the model was told.
       static func text(of _: Element) -> String? { nil }
 
+      /// The text of a field of several lines.
+      static func editorText(of element: Element) -> String? {
+        (element as? Gtk.TextView)?.buffer.text
+      }
+
+      /// GTK tells a text replaced as an empty one, then the new one: neither is typed.
+      static func setEditorText(_ text: String, of element: Element) {
+        guard let buffer = (element as? Gtk.TextView)?.buffer else { return }
+        buffer.withBlockedSignal(named: "changed") { buffer.text = text }
+      }
+
       static func hasFocus(_ element: Element) -> Bool {
         gtk_widget_get_state_flags(element.widgetPointer).rawValue
           & GTK_STATE_FLAG_FOCUS_WITHIN.rawValue != 0
@@ -216,6 +227,12 @@
       /// What a field holds, told to the application or not yet.
       static func text(of element: Element) -> String? {
         (element as? WinUI.TextBox)?.text
+      }
+
+      static func editorText(of element: Element) -> String? { text(of: element) }
+
+      static func setEditorText(_ text: String, of element: Element) {
+        (element as? WinUI.TextBox)?.text = text
       }
 
       static func hasFocus(_ element: Element) -> Bool {

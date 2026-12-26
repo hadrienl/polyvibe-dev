@@ -204,7 +204,7 @@
       set: @escaping @MainActor (NewSessionModel, String) -> Void
     ) -> some View {
       let screen = screen
-      return TextField(
+      return SwiftCrossUI.TextField(
         placeholder,
         text: screen.text(
           of: name, get: { screen.draft.map(get) ?? "" },
@@ -264,7 +264,7 @@
 
     private func multilineField(_ name: String, _ title: String) -> some View {
       let screen = screen
-      return TextEditor(
+      return SwiftCrossUI.TextEditor(
         text: screen.text(
           of: .template(name), get: { screen.draft?.value(for: name) ?? "" },
           set: { text in screen.edit { $0.setValue(text, for: name) } })
@@ -479,7 +479,7 @@
 
     private var prompt: some View {
       let screen = screen
-      return TextEditor(
+      return SwiftCrossUI.TextEditor(
         text: screen.text(
           of: .prompt, get: { screen.draft?.draft.initialPrompt ?? "" },
           set: { text in screen.edit { $0.draft.initialPrompt = text } })

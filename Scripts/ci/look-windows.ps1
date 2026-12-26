@@ -116,6 +116,13 @@ try {
         Ask 'page conversation'
         Expect 'the conversation page' { param($r) $r.settings -eq 'conversation' }
         Save-Window "settings-conversation-$mode" 'Settings'
+        # The panel that makes a theme, its description on two lines (#887), then empty.
+        Ask 'workshop A forest at night: moss greens, quiet, easy on the eyes.|Darker code, and an amber accent for the links and the buttons, so that the page stays calm.'
+        Expect 'the description' { param($r) $r.themePrompt.StartsWith('A forest') }
+        Save-Window "settings-theme-$mode" 'Settings'
+        Ask 'workshop |'
+        Expect 'no description' { param($r) $r.themePrompt.Trim() -eq '' }
+        Save-Window "settings-theme-empty-$mode" 'Settings'
         Ask 'settings 0'
         Expect 'the general page' { param($r) $r.settings -eq '' }
         Save-Window "settings-general-$mode" 'Settings'

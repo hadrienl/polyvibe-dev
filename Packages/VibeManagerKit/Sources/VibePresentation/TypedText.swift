@@ -38,7 +38,7 @@ public struct TypedText {
 
   /// `text` is what the field says it holds. Gives back what the model, at `model`, is to be told:
   /// nil when that is nothing new, read from the field before it said so, or the model's own text
-  /// come back.
+  /// come back. Its lines end as the model's do: "\r" would go to the agents and into the files.
   public mutating func hear(_ text: String, model: String) -> String? {
     let lines = Self.lines(text)
     defer {
@@ -46,14 +46,15 @@ public struct TypedText {
       given = nil
     }
     guard lines != given ?? heard else { return nil }
-    return sinceEmptied(text, model: model) ?? text
+    return sinceEmptied(text, model: model) ?? lines
   }
 
   /// What was typed after a text the model has emptied since, a message sent: that text is not to
   /// come back with the letter that follows it. Nil when nothing was emptied under the letters.
   private func sinceEmptied(_ field: String, model: String) -> String? {
     let field = Self.lines(field)
-    guard model.isEmpty, !heard.isEmpty, field.hasPrefix(heard) else { return nil }
+    // Emptied in the field too: the same words come again are typed, or pasted.
+    guard given != "", model.isEmpty, !heard.isEmpty, field.hasPrefix(heard) else { return nil }
     return String(field.dropFirst(heard.count))
   }
 

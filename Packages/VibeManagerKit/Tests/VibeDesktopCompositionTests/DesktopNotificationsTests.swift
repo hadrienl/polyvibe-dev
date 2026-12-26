@@ -390,7 +390,7 @@ struct DesktopNotificationsTests {
 
     press("rename", in: row)
     let rename = try #require(form.sections.flatMap(\.rows).first { $0.id == "rename" })
-    if case .field(_, let set) = rename.control { set("Bell") }
+    if case .field(_, _, let set) = rename.control { set("Bell") }
     press("save", in: "rename")
     await wait { form.sounds.entries.first?.name == "Bell" }
 

@@ -2,6 +2,7 @@
   import Foundation
   import SwiftCrossUI
   import VibeApplication
+  import VibeDesktopComposition
   import VibePresentation
 
   struct DesktopThemeWorkshop: View {
@@ -10,6 +11,10 @@
       let busy: Bool
       let ready: Bool
       let dark: Bool
+      /// Whether what is described changes a version already on trial.
+      let changes: Bool
+      /// These two for the layout they ask for when the model changes them: their fields read the
+      /// model itself.
       let prompt: String
       let name: String
       let agents: [String]
@@ -22,6 +27,7 @@
         busy = model.isGenerating
         ready = model.optionsLoaded
         dark = model.targetDark
+        changes = !model.versions.isEmpty
         prompt = model.prompt
         name = model.name
         agents = model.options.map { $0.descriptor.displayName }
@@ -59,11 +65,7 @@
             isOn: Binding(get: { value.dark }, set: { model.targetDark = $0 })
           )
           .disabled(value.busy || value.canSave)
-          TextField(
-            DesktopThemeLabels.prompt.string,
-            text: Binding(get: { value.prompt }, set: { model.prompt = $0 })
-          )
-          .spoken(DesktopThemeLabels.prompt.string)
+          description(changes: value.changes, isBusy: value.busy)
           if value.ready && value.agents.isEmpty {
             Text(DesktopThemeLabels.noAgent.string)
             Button(DesktopThemeLabels.retry.string) { Task { await model.refreshOptions() } }
@@ -81,7 +83,7 @@
           if value.canSave {
             TextField(
               DesktopThemeLabels.name.string,
-              text: Binding(get: { value.name }, set: model.editName)
+              text: Binding(get: { model.name }, set: model.editName)
             )
             .spoken(DesktopThemeLabels.name.string)
             Button(DesktopThemeLabels.save.string) {
@@ -97,6 +99,35 @@
       }
       // Leaving the page, or closing the window, drops the theme on trial, as on the Mac.
       .onDisappear { [workspace] in workspace.themes.close() }
+    }
+
+    /// Several lines, as on the Mac, under what they are for.
+    private func description(changes: Bool, isBusy: Bool) -> some View {
+      let model = workspace.themes
+      let title =
+        changes
+        ? String(localized: "What should change?", bundle: .target("VibeConversationUI"))
+        : DesktopThemeLabels.prompt.string
+      let example =
+        changes
+        ? String(
+          localized: "More contrast, a green accent, darker code…",
+          bundle: .target("VibeConversationUI"))
+        : String(
+          localized: "A forest at night: moss greens, quiet, easy on the eyes…",
+          bundle: .target("VibeConversationUI"))
+      return VStack(alignment: .leading, spacing: 4) {
+        Text(title)
+        TextEditor(text: Binding(get: { model.prompt }, set: { model.prompt = $0 })) { field in
+          ComposerInput.show(field, placeholder: example, isEditable: !isBusy)
+          NativeAccessibility.setLabel(title, of: field)
+          #if os(Windows)
+            NativeLook.makeBoxed(field)
+          #endif
+        }
+        .frame(minHeight: 84 * DesktopDisplay.shared.textScale)
+        .disabled(isBusy)
+      }
     }
 
     private func importTheme() async {

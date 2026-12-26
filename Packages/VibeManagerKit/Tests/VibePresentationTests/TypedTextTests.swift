@@ -63,6 +63,16 @@ import Testing
     #expect(next == "N")
   }
 
+  @Test("The text sent, pasted again in the field emptied since, is told whole")
+  func pastedAgainAfterSending() {
+    var typed = TypedText()
+    _ = typed.hear("Fix it", model: "")
+    let emptied = typed.shown(field: "Fix it", model: "")
+    #expect(emptied.isEmpty)
+    let told = typed.hear("Fix it, but darker", model: "")
+    #expect(told == "Fix it, but darker")
+  }
+
   @Test("Lines ended as WinUI ends them are the same text")
   func lineBreaks() {
     var typed = TypedText()
@@ -70,5 +80,10 @@ import Testing
     #expect(shown == "a\rb")
     #expect(!typed.isAhead(field: "a\rb", model: "a\nb"))
     #expect(typed.isAhead(field: "a\rbc", model: "a\nb"))
+    let told = typed.hear("a\rbc", model: "a\nb")
+    #expect(told == "a\nbc")
+    // Told, it is the model's: the field is left as it is, and its caret with it.
+    let again = typed.shown(field: "a\rbc", model: "a\nbc")
+    #expect(again == "a\rbc")
   }
 }
