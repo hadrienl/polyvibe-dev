@@ -338,6 +338,29 @@ struct DesktopAgentsTests {
     }
   }
 
+  @Test("A card says when some of what it would allow is missing, and offers only to refuse (#886)")
+  func incompleteCard() {
+    func answering(isComplete: Bool) -> (notes: [String], answers: Set<AgentAnswerKind>) {
+      let permission = AgentToolPermission(
+        tool: .shell, toolName: "Bash", subject: "echo a", isComplete: isComplete)
+      let request = AgentRequest(
+        id: AgentRequestID(sessionID: SessionID(), key: "1"), receivedAt: Date(), kind: .approval,
+        content: .permission(permission), reference: AgentToolReference(tool: "Bash"),
+        isShown: true)
+      var state = AgentActivityState()
+      state.requests = [request]
+      return (
+        RequestPalettePresentation.notes(on: permission, folderPath: nil),
+        state.answering(request, keymap: ClaudeCodeAnswerKeymap()).answers
+      )
+    }
+    let whole = answering(isComplete: true)
+    #expect(whole.notes.isEmpty && whole.answers.contains(.allowOnce))
+    let cut = answering(isComplete: false)
+    #expect(cut.notes.count == 1)
+    #expect(cut.answers == [.deny])
+  }
+
   @Test("A menu nobody reports says the agent waits, and leads to its terminal (#886)")
   func unknownMenu() async throws {
     for agent in Self.agents {

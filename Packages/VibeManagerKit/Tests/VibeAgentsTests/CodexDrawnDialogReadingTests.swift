@@ -150,6 +150,35 @@ enum CodexApprovalScreens {
 
 @Suite("Codex's approval dialog, read off the screen (#283)")
 struct CodexDrawnDialogReadingTests {
+  @Test("A dialog taller than its terminal names no request: nothing is allowed on it (#886)")
+  func tallerThanTheTerminal() throws {
+    let lines = (1...40).map { "echo line-\($0)" }
+    let request = AgentRequest(
+      id: AgentRequestID(sessionID: SessionID(), key: "1"), receivedAt: Date(), kind: .approval,
+      content: .permission(
+        AgentToolPermission(
+          tool: .shell, toolName: "Bash", subject: lines.joined(separator: "\n"))),
+      reference: AgentToolReference(tool: "Bash"), isShown: true)
+    func dialog(_ command: [String]) -> [String] {
+      ["Would you like to run the following command?", "", "$ " + command.joined(separator: "\n")]
+        + ["", "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)", ""]
+        + ["Press enter to confirm or esc to cancel"]
+    }
+    let keymap = CodexAnswerKeymap()
+    let whole = dialog(lines).joined(separator: "\n")
+    #expect(try #require(keymap.drawnDialog(onScreen: whole)).matches(request))
+    // A pseudoconsole never shown keeps its last 24 lines: the title and the start are gone.
+    let foot = whole.split(separator: "\n", omittingEmptySubsequences: false).suffix(24)
+      .joined(separator: "\n")
+    #expect(foot.contains("echo line-40") && !foot.contains("echo line-1\n"))
+    #expect(keymap.drawnDialog(onScreen: foot) == nil)
+    // Nor does a title over only some of the command.
+    for part in [Array(lines.dropFirst(5)), Array(lines.dropLast(5))] {
+      let screen = dialog(part).joined(separator: "\n")
+      #expect(keymap.drawnDialog(onScreen: screen)?.matches(request) != true)
+    }
+  }
+
   private func dialog(_ screen: String) -> AgentDrawnDialog? {
     CodexDrawnDialogReading.dialog(onScreen: screen)
   }

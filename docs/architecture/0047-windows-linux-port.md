@@ -2678,8 +2678,10 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   300 × 120, wider than its pseudoterminal. ConPTY ends a line by filling the last column: read
   wider, `1. Yes` and `2. No` ran into one line, no dialog of the real Codex 0.180 and Claude Code
   2.1.358 was recognised, and an answer other than a refusal was never typed. Under Windows the
-  screen is read at the size its history was written for. A dialog taller than that terminal is
-  read cut, and answered in the terminal.
+  screen is read at the size its history was written for. The card's words
+  come from the agent's report, whole, never from that screen, which only tells whose dialog is
+  drawn: one taller than the terminal is read cut, names no Codex request, and no key is typed. It
+  is then answered in the terminal. A report cut short may only be refused, and the card says so.
 - **Not covered:** Antigravity's dialogs nobody reports, whose screens this reading does not know,
   and a dialog that names no key at its foot.
 - **Proof:** `RealAgentRequestTests` has the published Codex and Claude Code draw their own dialogs —

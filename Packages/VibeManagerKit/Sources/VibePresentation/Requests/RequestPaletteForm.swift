@@ -129,10 +129,7 @@ public final class RequestPalettePresentation {
     switch request.content {
     case .permission(let permission):
       isCode = true
-      if let purpose = permission.purpose { notes.append(DisplaySafeText.visible(purpose)) }
-      if let folder = permission.workingDirectory, folder != pending.folderPath {
-        notes.append(DisplaySafeText.visible(folder))
-      }
+      notes = Self.notes(on: permission, folderPath: pending.folderPath)
       details = permission.details.map(DisplaySafeText.visible)
     case .questions(let asked):
       subject = nil
@@ -178,6 +175,21 @@ public final class RequestPalettePresentation {
       answers: Self.answers(to: request.content, kinds: kinds),
       openTitle: RequestWording.openSession, isSending: isSending,
       accessibilityLabel: RequestPresentation.accessibilityLabel(for: pending, now: now))
+  }
+
+  /// The lines under what a permission would allow; the last says that some of it is missing, and
+  /// that it is therefore allowed in the session only (#886).
+  static func notes(on permission: AgentToolPermission, folderPath: String?) -> [String] {
+    var notes: [String] = []
+    if let purpose = permission.purpose { notes.append(DisplaySafeText.visible(purpose)) }
+    if let folder = permission.workingDirectory, folder != folderPath {
+      notes.append(DisplaySafeText.visible(folder))
+    }
+    if !permission.isComplete {
+      notes.append(
+        String(localized: RequestPresentation.terminalReason(.truncated, isQuestion: false)))
+    }
+    return notes
   }
 
   private static func age(of date: Date, now: Date) -> String {
