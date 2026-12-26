@@ -199,8 +199,8 @@ try {
     $env:VIBE_DATA_DIRECTORY = Join-Path $work "data-$count"
     $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY = Join-Path $work "transcripts-$count"
     New-Item -ItemType Directory $env:VIBE_DATA_DIRECTORY, $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY | Out-Null
-    $transcript = Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-latency.jsonl'
-    & $python $conversation write $transcript $count
+    $env:LATENCY_TRANSCRIPT = Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-latency.jsonl'
+    & $python $conversation write $count
     $reportPath = Join-Path $work "report-$count.json"
     $env:POLYVIBE_CREATION_REPORT = $reportPath
     $process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
@@ -220,7 +220,7 @@ try {
     Start-Sleep -Seconds 4
     $name = if ($count) { "$count exchanges" } else { 'new session' }
     Measure-Composer "$name, short text" "$count-short"
-    $writer = Start-Process $python -PassThru -NoNewWindow -ArgumentList "`"$conversation`"", 'follow', "`"$transcript`"", '0.4'
+    $writer = Start-Process $python -PassThru -NoNewWindow -ArgumentList "`"$conversation`"", 'follow', '0.4'
     Start-Sleep -Seconds 1
     Measure-Composer "$name, short text, agent writing" "$count-writing"
     Stop-Process -Id $writer.Id -Force
@@ -242,12 +242,12 @@ try {
   foreach ($started in @($writer, $notepad, $process)) {
     if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
   }
-  $measures = Join-Path $Output 'latency-windows.json'
+  $env:LATENCY_MEASURES = Join-Path $Output 'latency-windows.json'
   # `@()` alone gives null: PowerShell unrolls it.
-  [System.IO.File]::WriteAllText($measures, (ConvertTo-Json -InputObject @($runs) -Depth 4))
+  [System.IO.File]::WriteAllText($env:LATENCY_MEASURES, (ConvertTo-Json -InputObject @($runs) -Depth 4))
   Remove-Item Env:POLYVIBE_CREATION_REPORT, Env:VIBE_DATA_DIRECTORY, Env:VIBE_TERMINAL_HOST, Env:VIBE_ENABLE_MOCK_AGENT, Env:VIBE_MOCK_BEHAVIOUR, Env:VIBE_MOCK_TRANSCRIPT_DIRECTORY -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 $limit = if ($LimitMilliseconds) { '--limit', "$LimitMilliseconds" } else { @() }
-& $python (Join-Path $PSScriptRoot 'latency-summary.py') $measures @limit
+& $python (Join-Path $PSScriptRoot 'latency-summary.py') @limit
 if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -33,8 +33,8 @@ pids+=($!)
 sleep 2
 metacity --display="$DISPLAY" >"$output/metacity.log" 2>&1 &
 pids+=($!)
-measures="$output/latency-linux.json"
-rm -f "$measures"
+export LATENCY_MEASURES="$output/latency-linux.json"
+rm -f "$LATENCY_MEASURES"
 
 expect() {
   for _ in $(seq 1 300); do
@@ -63,7 +63,7 @@ measure() {
     perf record -q -F 499 -g -p "$app" -o "$work/perf.data" >/dev/null 2>&1 &
     recorder=$!
   fi
-  /usr/bin/python3 "$scripts/latency_linux.py" "$app" "$1" "$measures" "${@:3}"
+  /usr/bin/python3 "$scripts/latency_linux.py" "$app" "$1" "${@:3}"
   import -window root "$output/latency-$2.png"
   if [[ -n "$recorder" ]]; then
     kill -INT "$recorder" && wait "$recorder" || true
@@ -75,8 +75,8 @@ for exchanges in ${LATENCY_EXCHANGES:-0 300}; do
   export VIBE_DATA_DIRECTORY="$work/data-$exchanges" POLYVIBE_CREATION_REPORT="$work/report-$exchanges.json"
   export VIBE_MOCK_TRANSCRIPT_DIRECTORY="$work/transcripts-$exchanges"
   mkdir "$VIBE_DATA_DIRECTORY" "$VIBE_MOCK_TRANSCRIPT_DIRECTORY"
-  transcript="$VIBE_MOCK_TRANSCRIPT_DIRECTORY/mock-latency.jsonl"
-  /usr/bin/python3 "$scripts/latency_conversation.py" write "$transcript" "$exchanges"
+  export LATENCY_TRANSCRIPT="$VIBE_MOCK_TRANSCRIPT_DIRECTORY/mock-latency.jsonl"
+  /usr/bin/python3 "$scripts/latency_conversation.py" write "$exchanges"
   "$executable" >"$output/app.log" 2>&1 &
   app=$!
   expect "r['sessions'] == 0 and r['active']"
@@ -90,7 +90,7 @@ for exchanges in ${LATENCY_EXCHANGES:-0 300}; do
   sleep 4
   name=$([[ "$exchanges" == 0 ]] && echo "new session" || echo "$exchanges exchanges")
   measure "$name, short text" "$exchanges-short"
-  /usr/bin/python3 "$scripts/latency_conversation.py" follow "$transcript" 0.4 &
+  /usr/bin/python3 "$scripts/latency_conversation.py" follow 0.4 &
   writer=$!
   sleep 1
   measure "$name, short text, agent writing" "$exchanges-writing" --again
@@ -101,4 +101,4 @@ for exchanges in ${LATENCY_EXCHANGES:-0 300}; do
   kill "$app" && wait "$app" 2>/dev/null || true
   app=
 done
-/usr/bin/python3 "$scripts/latency-summary.py" "$measures" ${LATENCY_LIMIT:+--limit "$LATENCY_LIMIT"}
+/usr/bin/python3 "$scripts/latency-summary.py" ${LATENCY_LIMIT:+--limit "$LATENCY_LIMIT"}

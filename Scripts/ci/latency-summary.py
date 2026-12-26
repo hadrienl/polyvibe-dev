@@ -1,10 +1,11 @@
 """The time a key takes in the composer (#890), of the measures of latency_linux.py and
 latency-windows.ps1: a table, and with a limit, a failure over it.
 
-Usage: latency-summary.py <measures.json> [--limit <milliseconds>]
+Usage: latency-summary.py [--limit <milliseconds>], the measures in the file LATENCY_MEASURES names.
 """
 
 import json
+import os
 import sys
 
 
@@ -14,9 +15,9 @@ def rank(values, part):
 
 
 def main():
-    with open(sys.argv[1], encoding="utf-8-sig") as file:
+    with open(os.environ["LATENCY_MEASURES"], encoding="utf-8-sig") as file:
         runs = json.load(file)
-    limit = float(sys.argv[3]) if len(sys.argv) > 3 else None
+    limit = float(sys.argv[2]) if len(sys.argv) > 2 else None
     print("Milliseconds from the key to the letter on the screen. \"alone\": the window at rest;")
     print("\"in a row\": typed as soon as the one before is seen. \"cpu\": of the process, by key.")
     print(f"{'':44} {'alone':>7} {'worst':>7} {'in a row':>9} {'worst':>7} {'cpu':>7} {'lost':>5}")

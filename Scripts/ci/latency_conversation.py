@@ -1,11 +1,13 @@
 """The conversation the composer is typed under (#890): a transcript of Claude Code's shape, which the
 mock agent reads as its own, and lines added to it while one types, as an agent at work adds them.
 
-Usage: latency_conversation.py write <file> <exchanges>
-       latency_conversation.py follow <file> <seconds between two answers>
+Usage: latency_conversation.py write <exchanges>
+       latency_conversation.py follow <seconds between two answers>
+The transcript is the file LATENCY_TRANSCRIPT names.
 """
 
 import json
+import os
 import sys
 import time
 
@@ -33,7 +35,7 @@ def line(kind, number, text):
 
 
 def main():
-    command, path, amount = sys.argv[1], sys.argv[2], float(sys.argv[3])
+    command, amount, path = sys.argv[1], float(sys.argv[2]), os.environ["LATENCY_TRANSCRIPT"]
     if command == "write":
         with open(path, "w", encoding="utf-8", newline="\n") as file:
             for number in range(int(amount)):

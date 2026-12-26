@@ -1,7 +1,8 @@
 """Types in the composer with real keys and times each letter to its pixels (#890), under Xvfb: run by
 latency-linux.sh, which starts the application and says when the composer is ready.
 
-Usage: latency_linux.py <process> <name of the run> <measures.json> [--again] [--fill]
+Usage: latency_linux.py <process> <name of the run> [--again] [--fill]
+The measures are added to the file LATENCY_MEASURES names.
 
 `--again`: in the same window as the run before, whose place of the text is taken.
 """
@@ -104,7 +105,7 @@ def key(letter, area):
 
 
 def main():
-    pid, name, path = sys.argv[1:4]
+    pid, name, path = int(sys.argv[1]), sys.argv[2], os.environ["LATENCY_MEASURES"]
     if "--fill" in sys.argv:
         # Under the thousand characters from which a text pasted becomes a file joined.
         text = "A long request, with what was tried and what is expected of the change. " * 12
