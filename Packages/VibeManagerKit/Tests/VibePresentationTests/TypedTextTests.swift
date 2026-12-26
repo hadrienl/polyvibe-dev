@@ -70,5 +70,10 @@ import Testing
     #expect(shown == "a\rb")
     #expect(!typed.isAhead(field: "a\rb", model: "a\nb"))
     #expect(typed.isAhead(field: "a\rbc", model: "a\nb"))
+    let told = typed.hear("a\rbc", model: "a\nb")
+    #expect(told == "a\nbc")
+    // Told, it is the model's: the field is left as it is, and its caret with it.
+    let again = typed.shown(field: "a\rbc", model: "a\nbc")
+    #expect(again == "a\rbc")
   }
 }

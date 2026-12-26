@@ -38,7 +38,7 @@ public struct TypedText {
 
   /// `text` is what the field says it holds. Gives back what the model, at `model`, is to be told:
   /// nil when that is nothing new, read from the field before it said so, or the model's own text
-  /// come back.
+  /// come back. Its lines end as the model's do: "\r" would go to the agents and into the files.
   public mutating func hear(_ text: String, model: String) -> String? {
     let lines = Self.lines(text)
     defer {
@@ -46,7 +46,7 @@ public struct TypedText {
       given = nil
     }
     guard lines != given ?? heard else { return nil }
-    return sinceEmptied(text, model: model) ?? text
+    return sinceEmptied(text, model: model) ?? lines
   }
 
   /// What was typed after a text the model has emptied since, a message sent: that text is not to

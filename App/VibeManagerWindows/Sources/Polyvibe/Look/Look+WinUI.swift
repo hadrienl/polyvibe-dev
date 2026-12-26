@@ -101,6 +101,22 @@
       box.padding = WinUI.Thickness(left: 10, top: 8, right: 10, bottom: 4)
     }
 
+    /// WinUI's own box around a field of several lines, its margins and its colours at rest, under the
+    /// pointer and with the keyboard: SwiftCrossUI takes them away, and the text touched the border.
+    static func makeBoxed(_ field: WinUI.FrameworkElement) {
+      // Handed the field at each update: done once.
+      guard let box = field as? WinUI.TextBox, box.padding.left == 0 else { return }
+      for name in [
+        "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
+        "TextControlBorderBrushFocused",
+      ] {
+        box.resources.remove(name)
+      }
+      try? box.clearValue(WinUI.Control.backgroundProperty)
+      try? box.clearValue(WinUI.Control.paddingProperty)
+      WinUI.ScrollViewer.setVerticalScrollBarVisibility(box, .auto)
+    }
+
     /// Bare at rest; the pointer brings WinUI's own shades back, without their border.
     static func makeSubtle(_ button: WinUI.Button) {
       let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))

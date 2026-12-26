@@ -135,7 +135,9 @@ public final class AlertSoundsForm {
       detail: text(
         LocalizedStringResource(
           "\(AlertSoundRules.maximumNameLength) characters at most.", bundle: .target("VibeUI"))),
-      control: .field(text: name, set: { [weak self] in self?.renaming = (entry.id, $0) }),
+      control: .field(
+        text: name, get: { [weak self] in self?.renaming?.name ?? entry.name },
+        set: { [weak self] in self?.renaming = (entry.id, $0) }),
       buttons: [
         SettingsButton(
           id: "save", title: text(LocalizedStringResource("Rename", bundle: .target("VibeUI"))),
@@ -160,7 +162,8 @@ public final class AlertSoundsForm {
         id: "change-text",
         title: text(LocalizedStringResource("What should change?", bundle: .target("VibeUI"))),
         isEnabled: sounds.isIdle,
-        control: .editor(text: sounds.change, set: { sounds.change = $0 }),
+        control: .editor(
+          text: sounds.change, get: { sounds.change }, set: { sounds.change = $0 }),
         buttons: [
           SettingsButton(
             id: "apply",
@@ -261,7 +264,9 @@ public final class AlertSoundsForm {
             "A soft little chime, two rising notes… The agent writes the notes; Polyvibe plays them.",
             bundle: .target("VibeUI"))),
         isEnabled: isOpen,
-        control: .editor(text: sounds.description, set: { sounds.description = $0 })))
+        control: .editor(
+          text: sounds.description, get: { sounds.description },
+          set: { sounds.description = $0 })))
     if sounds.options.isEmpty {
       rows.append(
         SettingsRow(

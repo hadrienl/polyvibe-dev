@@ -4,6 +4,9 @@
 
   /// The text of a field, bound to a model whose text never takes the place of what is being typed
   /// (#497). GTK tells each change as it is made: only WinUI needs `TypedText`'s rule.
+  ///
+  /// `get` reads the model itself, on both systems: a copy taken for a layout is late by the letters
+  /// typed since, and would be written over them (#887).
   @MainActor
   final class FieldText {
     private(set) weak var element: NativeInput.Element?
@@ -17,6 +20,18 @@
       self.element = element
       #if os(Windows)
         typed = TypedText()
+      #endif
+    }
+
+    /// As `attach`, for a field whose keys nobody else listens to first: what is typed is told before
+    /// Enter does anything with it.
+    func follow(_ element: NativeInput.Element) {
+      attach(element)
+      #if os(Windows)
+        NativeInput.observeKeys(of: element) { [weak self] key in
+          if key.name == .enter { self?.hearTyped() }
+          return false
+        }
       #endif
     }
 

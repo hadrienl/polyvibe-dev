@@ -127,7 +127,7 @@
           Button(AgentSwitchWording.regenerate) { pending?.regenerateSummary() }
             .disabled(!summary.isEdited)
         }
-        TextEditor(
+        SwiftCrossUI.TextEditor(
           text: screen.text(
             of: .summary, get: { pending?.summaryText ?? "" },
             set: { pending?.summaryText = $0 })

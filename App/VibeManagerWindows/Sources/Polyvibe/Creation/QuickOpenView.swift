@@ -25,7 +25,7 @@
             model.closeQuickOpen()
           }
         }
-        TextField(
+        SwiftCrossUI.TextField(
           QuickOpenForm.placeholder,
           text: screen.text(
             of: .quickOpen, get: { model.quickOpen.text }, set: { model.typeQuickOpen($0) })

@@ -1200,7 +1200,7 @@ public enum SettingsForm {
               "Settings › Worktrees, under the path typed; the argument lists the variables, such as {branch}."
           )),
         control: .field(
-          text: location.template,
+          text: location.template, get: { worktrees.settings.general.template },
           set: { typed in worktrees.settings.general = WorktreeLocation(template: typed) })),
       SettingsRow(
         id: "preview",
@@ -1224,6 +1224,7 @@ public enum SettingsForm {
         detail: .verbatim(repository),
         control: .field(
           text: own.template,
+          get: { (worktrees.settings.exceptions[repository] ?? .default).template },
           set: { typed in
             worktrees.settings.exceptions[repository] = WorktreeLocation(template: typed)
           }),

@@ -277,7 +277,8 @@ public final class ArchiveRulesForm {
             LocalizedStringResource(
               "Describe what should be archived, and when", bundle: .target("VibeUI"))),
         isEnabled: !sheet.isGenerating,
-        control: .editor(text: sheet.sentence, set: { sheet.sentence = $0 }))
+        control: .editor(
+          text: sheet.sentence, get: { sheet.sentence }, set: { sheet.sentence = $0 }))
     ]
     if !sheet.options.isEmpty {
       rows.append(
@@ -382,7 +383,8 @@ public final class ArchiveRulesForm {
             bundle: .target("VibeUI"))),
         isEnabled: !sheet.isGenerating,
         // Kept until the agent has answered: a refinement that fails is not typed again.
-        control: .field(text: sheet.refinement, set: { sheet.refinement = $0 }),
+        control: .field(
+          text: sheet.refinement, get: { sheet.refinement }, set: { sheet.refinement = $0 }),
         buttons: [
           SettingsButton(
             id: "refine", title: text(LocalizedStringResource("Refine", bundle: .target("VibeUI"))),
@@ -492,6 +494,7 @@ public final class ArchiveRulesForm {
             bundle: .target("VibeUI"))),
         control: .field(
           text: rename.name,
+          get: { sheet.renames.indices.contains(index) ? sheet.renames[index].name : "" },
           set: { if sheet.renames.indices.contains(index) { sheet.renames[index].name = $0 } }))
     }
     if let problem = sheet.renameProblem, sheet.renames.contains(where: { !$0.name.isEmpty }) {

@@ -50,7 +50,7 @@
     static func dismantle(_ slot: WinUI.ContentControl) { put(nil, in: slot) }
 
     /// Gives the keyboard to a field just made, once it is in the window.
-    static func focus(_ field: WinUI.Control) {
+    static func focus(_ field: WinUI.FrameworkElement) {
       NativeHooks.afterDelay(seconds: 0.05) { _ = try? field.focus(.programmatic) }
     }
 

@@ -39,10 +39,15 @@ public final class SessionStages {
 
   // MARK: - Restart
 
+  /// The summary as it is now: edited, or as the restart came with it.
+  private func summary(of pending: AppModel.PendingRestart) -> String {
+    edited.flatMap { $0.pending == pending ? $0.text : nil } ?? pending.briefText
+  }
+
   private var restart: SettingsFormSection? {
     guard let pending = model.pendingRestart else { return nil }
     let model = model
-    let text = edited.flatMap { $0.pending == pending ? $0.text : nil } ?? pending.briefText
+    let text = summary(of: pending)
     var rows = [
       SettingsRow(
         id: "explanation", title: .verbatim(StageWording.explanation(of: pending)), control: .text)
@@ -55,7 +60,8 @@ public final class SessionStages {
           id: "summary", title: .verbatim(StageWording.summary),
           detail: notes.isEmpty ? nil : .verbatim(notes.joined(separator: " ")),
           control: .editor(
-            text: text, set: { [weak self] in self?.edited = (pending, $0) })))
+            text: text, get: { [weak self] in self?.summary(of: pending) ?? "" },
+            set: { [weak self] in self?.edited = (pending, $0) })))
     }
     rows.append(
       SettingsRow(
@@ -64,6 +70,8 @@ public final class SessionStages {
           SettingsButton(
             id: "restart", title: .verbatim(StageWording.restart),
             perform: { [weak self] in
+              // Read when it is pressed: the field may have changed since the row was drawn.
+              let text = self?.summary(of: pending) ?? text
               self?.edited = nil
               Task { await model.confirmRestart(text) }
             }),
