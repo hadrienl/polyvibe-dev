@@ -106,7 +106,8 @@ def key(letter, area):
 def main():
     pid, name, path = sys.argv[1:4]
     if "--fill" in sys.argv:
-        text = "A long request, with what was tried and what is expected of the change. " * 60
+        # Under the thousand characters from which a text pasted becomes a file joined.
+        text = "A long request, with what was tried and what is expected of the change. " * 12
         subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(), check=True)
         subprocess.run(["xdotool", "key", "ctrl+v", "shift+Return"], check=True)
         time.sleep(3)

@@ -223,7 +223,8 @@ try {
     Measure-Composer "$name, short text, agent writing" "$count-writing"
     Stop-Process -Id $writer.Id -Force
     Start-Sleep -Seconds 2
-    Set-Clipboard ('A long request, with what was tried and what is expected of the change. ' * 60)
+    # Under the thousand characters from which a text pasted becomes a file joined.
+    Set-Clipboard ('A long request, with what was tried and what is expected of the change. ' * 12)
     Ask 'focus composer'
     Expect 'the caret is in the composer' { param($r) $r.composerFocused }
     Send '^v'
