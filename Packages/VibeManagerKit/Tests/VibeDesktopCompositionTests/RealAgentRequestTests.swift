@@ -290,7 +290,10 @@ struct RealAgentRequestTests {
     let run = try Run(agent, "\(agent)-question")
     try await using(run) {
       try await run.start(asking: "question")
-      let request = try await shown(in: run) { $0.questions != nil }
+      let request = try await shown(in: run) {
+        // Claude Code's is answered from here once its dialog is known drawn.
+        $0.questions != nil && (agent == "codex" || !$0.answers.isEmpty)
+      }
       let question = try #require(request.questions?.first)
       #expect(question.text == "Which color?")
       #expect(question.options.map(\.label) == ["Red", "Blue"])
@@ -338,6 +341,19 @@ struct RealAgentRequestTests {
         await eventually { await run.screen().contains("Hello from the stub model") }, "\(run.name)"
       )
       await run.record("answered")
+      guard agent == "claude-code" else { return }
+      // Its turn over, Claude Code 2.1.358 offers its auto mode in a menu no hook reports: said to
+      // wait, answered by nobody but the user.
+      let offer = try await shown(in: run) {
+        if case .inTerminal(let prompt) = $0.request.content {
+          prompt.kind == .other
+        } else {
+          false
+        }
+      }
+      await run.record("offered")
+      #expect(offer.answers.isEmpty)
+      #expect(await run.screen().contains("auto mode"))
     }
   }
 }

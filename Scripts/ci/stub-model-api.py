@@ -16,19 +16,20 @@ Nothing of a request is sent back in an answer, not even the model's name. Every
 on the standard error, its path and size only.
 
 The requests an agent makes of its user (#886) are asked for by the words of a message, `stub-asks
-<what>`, `what` being a key of `ASKS`: the answer is then a call to the tool that has the CLI draw its
+<what>`, `what` being one of `ASKS`: the answer is then a call to the tool that has the CLI draw its
 own dialog — a command to allow, a file to write, a question — with what this file holds, never
-anything of the request; a file is written in `STUB_FOLDER`. Once the tool has a result, the answer is the text again.
+anything of the request; a file is written in `STUB_FOLDER`. Once the tool has a result, the answer
+is the text again.
 
-It is a module: `record-agent-transcripts.py` serves its `Handler` on 127.0.0.1, on a free port. Run
-by itself, `stub-model-api.py <file>` does the same, and writes its address in the file.
+It is a module: `record-agent-transcripts.py` and `agent-requests.py` serve its `Handler` on
+127.0.0.1, on a free port.
 """
 
 import json
 import os
 import sys
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 ANSWER = "Hello from the stub model."
 
@@ -123,6 +124,7 @@ WINDOWS = sys.platform == "win32"
 # Written in the folder the agent works in, by the command and by the edit asked about.
 COMMAND = "New-Item -ItemType File allowed.txt" if WINDOWS else "touch allowed.txt"
 EDITED = "edited.txt"
+WRITTEN = "written by the stub model\n"
 ASKS = ("command", "edit", "question")
 
 
@@ -131,29 +133,53 @@ def asked(text):
     return next((ask for ask in ASKS if f"stub-asks {ask}" in text), None)
 
 
-def claude_call(request):
-    """The tool call an Anthropic request asks for, as (name, input), or `None`."""
-    offered = {t.get("name") for t in request.get("tools") or [] if isinstance(t, dict)}
+def text_blocks(content):
+    """The texts of a message, whose content is a text or a list of blocks."""
+    if isinstance(content, str):
+        return [content]
+    return [b.get("text") or "" for b in content or [] if isinstance(b, dict)]
+
+
+def last_ask(messages):
+    """What is still asked for, out of (is a tool's result, texts) in order: a result settles it."""
     ask = None
+    for is_result, texts in messages:
+        if is_result:
+            ask = None
+        for text in texts:
+            ask = asked(text) or ask
+    return ask
+
+
+def claude_messages(request):
     for message in request.get("messages") or []:
         content = message.get("content")
-        if isinstance(content, str):
-            content = [{"type": "text", "text": content}]
-        for block in content or []:
-            if block.get("type") == "tool_result":
-                ask = None
-            elif message.get("role") == "user" and block.get("type") == "text":
-                ask = asked(block["text"]) or ask
-    if ask == "command" and "Bash" in offered:
-        return "Bash", {"command": "touch allowed.txt", "description": "Create a file"}
-    if ask == "command" and "PowerShell" in offered:
-        return "PowerShell", {"command": COMMAND, "description": "Create a file"}
-    if ask == "edit" and "Write" in offered:
-        path = os.path.join(os.environ["STUB_FOLDER"], EDITED)
-        return "Write", {"file_path": path, "content": "written by the stub model\n"}
-    if ask == "question" and "AskUserQuestion" in offered:
-        return "AskUserQuestion", {"questions": [dict(QUESTION, multiSelect=False)]}
-    return None
+        blocks = content if isinstance(content, list) else []
+        is_result = any(b.get("type") == "tool_result" for b in blocks)
+        yield is_result, text_blocks(content) if message.get("role") == "user" else []
+
+
+def claude_call(request):
+    """The tool call an Anthropic request asks for, as (name, input), or `None`."""
+    offered = set(tools_named(request.get("tools")))
+    calls = {
+        "command": [
+            ("Bash", {"command": "touch allowed.txt", "description": "Create a file"}),
+            ("PowerShell", {"command": COMMAND, "description": "Create a file"}),
+        ],
+        "edit": [
+            (
+                "Write",
+                {
+                    "file_path": os.path.join(os.environ.get("STUB_FOLDER", ""), EDITED),
+                    "content": WRITTEN,
+                },
+            )
+        ],
+        "question": [("AskUserQuestion", {"questions": [dict(QUESTION, multiSelect=False)]})],
+    }
+    ask = last_ask(claude_messages(request))
+    return next((call for call in calls.get(ask, []) if call[0] in offered), None)
 
 
 def tools_named(tools):
@@ -163,48 +189,55 @@ def tools_named(tools):
             yield from tools_named(tool.get("tools"))
 
 
+def codex_messages(items):
+    for item in items:
+        is_result = (item.get("type") or "").endswith("_output")
+        yield is_result, text_blocks(item.get("content")) if item.get("role") == "user" else []
+
+
 def codex_call(request):
     """The call a Responses request asks for, as its output item, or `None`.
 
     Codex offers its tools in the request, or in an `additional_tools` item of its input, where a
     command and a patch go through `exec`, which runs JavaScript (0.179)."""
+    items = [item for item in request.get("input") or [] if isinstance(item, dict)]
     offered = set(tools_named(request.get("tools")))
-    ask = None
-    for item in request.get("input") or []:
-        if not isinstance(item, dict):
-            continue
-        kind = item.get("type") or ""
-        if kind == "additional_tools":
+    for item in items:
+        if item.get("type") == "additional_tools":
             offered |= set(tools_named(item.get("tools")))
-        elif kind.endswith("_output"):
-            ask = None
-        elif item.get("role") == "user":
-            for block in item.get("content") or []:
-                if isinstance(block, dict):
-                    ask = asked(block.get("text") or "") or ask
+    ask = last_ask(codex_messages(items))
     if not ask or not offered:
         return None
-    identity = {"id": "fc_stub_" + uuid.uuid4().hex[:20], "call_id": "call_stub_" + uuid.uuid4().hex[:20]}
+    return codex_item(ask, offered)
+
+
+def codex_item(ask, offered):
+    escalated = {"sandbox_permissions": "require_escalated", "justification": "May I create a file?"}
+    patch = f"*** Begin Patch\n*** Add File: {EDITED}\n+{WRITTEN}*** End Patch\n"
 
     def function(name, arguments):
-        return dict(identity, type="function_call", name=name, arguments=json.dumps(arguments))
+        return {"type": "function_call", "name": name, "arguments": json.dumps(arguments)}
+
+    def custom(name, text, **more):
+        return {"type": "custom_tool_call", "name": name, "input": text, **more}
 
     if ask == "question":
-        return function("request_user_input", {"questions": [dict(QUESTION, id="color")]})
-    escalated = {"sandbox_permissions": "require_escalated", "justification": "May I create a file?"}
-    patch = f"*** Begin Patch\n*** Add File: {EDITED}\n+written by the stub model\n*** End Patch\n"
-    if "exec" in offered:
+        item = function("request_user_input", {"questions": [dict(QUESTION, id="color")]})
+    elif "exec" in offered:
         script = (
-            f"text(await tools.exec_command({json.dumps(dict(escalated, cmd=COMMAND))}))"
+            f"tools.exec_command({json.dumps(dict(escalated, cmd=COMMAND))})"
             if ask == "command"
-            else f"text(await tools.apply_patch({json.dumps(patch)}))"
+            else f"tools.apply_patch({json.dumps(patch)})"
         )
-        return dict(identity, type="custom_tool_call", name="exec", namespace="functions", input=script)
-    if ask == "edit":
-        return dict(identity, type="custom_tool_call", name="apply_patch", input=patch)
-    if "exec_command" in offered:
-        return function("exec_command", dict(escalated, cmd=COMMAND))
-    return function("shell_command", dict(escalated, command=COMMAND))
+        item = custom("exec", f"text(await {script})", namespace="functions")
+    elif ask == "edit":
+        item = custom("apply_patch", patch)
+    elif "exec_command" in offered:
+        item = function("exec_command", dict(escalated, cmd=COMMAND))
+    else:
+        item = function("shell_command", dict(escalated, command=COMMAND))
+    unique = uuid.uuid4().hex[:20]
+    return dict(item, id=f"fc_stub_{unique}", call_id=f"call_stub_{unique}")
 
 
 def anthropic_message(model):
@@ -335,7 +368,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/messages"):
             call = claude_call(request)
             if wants_tool(request):
-                call = "Write", {"file_path": WRITE_FILE, "content": "written by the stub model\n"}
+                call = "Write", {"file_path": WRITE_FILE, "content": WRITTEN}
             if call:
                 if streamed:
                     return self.reply(200, tool_stream(model, call), "text/event-stream")
@@ -346,17 +379,4 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/responses"):
             return self.reply(200, responses_stream(model, codex_call(request)), "text/event-stream")
         self.reply(200, b"{}", "application/json")
-
-
-def main():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    address = sys.argv[1]
-    with open(address + ".new", "w", encoding="ascii") as file:
-        file.write(f"http://127.0.0.1:{server.server_address[1]}")
-    os.replace(address + ".new", address)
-    server.serve_forever()
-
-
-if __name__ == "__main__":
-    main()
 

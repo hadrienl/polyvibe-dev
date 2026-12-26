@@ -33,6 +33,23 @@ public enum AgentPanelRecognition {
     return !read[(last + 1)...].contains(where: isPrompt)
   }
 
+  /// Whether the screen of Claude Code or Codex ends on a dialog that waits for its user, known or
+  /// not (#886): a panel, or anything that ends on the keys that take and leave it, whatever they
+  /// are said to do — Codex's "enter to submit answer | esc to interrupt" (0.180), Claude Code's
+  /// "enter to confirm · esc to decline" (2.1.358) — on one line or wrapped, no prompt under them.
+  public static func waitsForUser(screen: String) -> Bool {
+    if showsPanel(screen: screen) { return true }
+    let last = screen.split(whereSeparator: \.isNewline).map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }.suffix(hintLines)
+    let keys = #/.*\benter\b.*\besc(ape)?\b.*/#.ignoresCase()
+    return last.indices.contains { start in
+      let hint = last[start...]
+      return !hint.contains(where: isPrompt)
+        && hint.joined(separator: " ").wholeMatch(of: keys) != nil
+    }
+  }
+
   /// How many lines a narrow terminal may wrap a panel's hint onto.
   private static let hintLines = 3
 

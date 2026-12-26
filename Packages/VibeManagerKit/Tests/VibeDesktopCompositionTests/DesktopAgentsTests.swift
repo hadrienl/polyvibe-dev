@@ -308,6 +308,68 @@ struct DesktopAgentsTests {
     }
   }
 
+  @Test("The request of the session on screen is in its conversation, and answered there (#886)")
+  func conversationRequest() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let id = try await start(agent, "Front", prompt: "ask touch made.txt", in: workspace)
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      let requests = RequestPalettePresentation(model: model)
+      #expect(
+        await eventually { requests.conversationCard?.answers.isEmpty == false }, "\(agent)")
+      let card = try #require(requests.conversationCard)
+      #expect(card.subject == "touch made.txt")
+      #expect(!card.isTerminalOnly)
+      // The palette leaves it to the conversation; the sidebar says the session waits.
+      #expect(requests.cards.isEmpty)
+      #expect(isWaiting(id, in: model), "\(agent)")
+      requests.refresh()
+      requests.send(.deny, to: card.id)
+      #expect(await eventually { !workspace.notes("keys", of: agent).isEmpty }, "\(agent)")
+      let key = workspace.notes("keys", of: agent).first?["key"] as? String
+      #expect(key == "\u{1B}", "\(agent)")
+      #expect(await eventually { requests.conversationCard == nil }, "\(agent)")
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("A menu nobody reports says the agent waits, and leads to its terminal (#886)")
+  func unknownMenu() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let id = try await start(agent, "Menu", prompt: "menu", in: workspace)
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      let requests = RequestPalettePresentation(model: model)
+      #expect(await eventually { requests.conversationCard != nil }, "\(agent)")
+      let card = try #require(requests.conversationCard)
+      #expect(card.isTerminalOnly && card.answers.isEmpty, "\(agent)")
+      #expect(isWaiting(id, in: model), "\(agent)")
+      // Nothing was typed for the user.
+      #expect(workspace.notes("keys", of: agent).isEmpty, "\(agent)")
+      requests.openTerminal(for: card.id)
+      let session = try #require(model.sessions.first { $0.id == id })
+      #expect(model.presentation(of: session) == .terminal)
+      // Still said to wait there, until it is answered.
+      #expect(isWaiting(id, in: model), "\(agent)")
+      await workspace.environment.launcher.pane(for: id)?.write([0x0D])
+      #expect(await eventually { requests.conversationCard == nil }, "\(agent)")
+      #expect(!isWaiting(id, in: model), "\(agent)")
+      let key = workspace.notes("keys", of: agent).first?["key"] as? String
+      #expect(key == "\r", "\(agent)")
+      await workspace.tearDown()
+    }
+  }
+
+  private func isWaiting(_ id: SessionID, in model: AppModel) -> Bool {
+    guard case .awaitingUser = model.shownActivity(for: id)?.activity else { return false }
+    return model.sessions.first { $0.id == id }.map(model.statusPresentation)?.needsAttention
+      == true
+  }
+
   @Test("Launch files outlive a relaunch, go with the archive, come back with a resume (#826)")
   func launchFiles() async throws {
     for agent in Self.agents {

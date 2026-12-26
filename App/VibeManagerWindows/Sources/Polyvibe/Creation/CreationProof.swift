@@ -13,6 +13,8 @@
   /// a line in the file `<report>.command`:
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
+  ///   menu <session>  its terminal ends on a menu no hook reports (#886)
+  ///   present <form>  shows the session selected as "conversation" or as "terminal"
   ///   askfor <session>  the same, for a command that reads as markup
   ///   content detail  shows the command in the notifications, as its setting does
   ///   panel on        turns the floating panel on, as its setting does: it is off by default
@@ -110,6 +112,19 @@
             "quickReading": model.quickOpen.indexing.map { [$0.done, $0.total] } ?? [],
             "quickSearching": searching,
             "cards": requests.cards.map(\.sessionName),
+            "conversationCard": requests.conversationCard.map {
+              ["title": $0.title, "answers": $0.answers.count, "terminalOnly": $0.isTerminalOnly]
+                as [String: Any]
+            } ?? [:],
+            "waiting": model.sessions.filter {
+              if case .awaitingUser = model.shownActivity(for: $0.id)?.activity {
+                true
+              } else {
+                false
+              }
+            }.map(\.name),
+            "showsTerminal": model.selectedSession.map { model.presentation(of: $0) == .terminal }
+              ?? false,
             "outcome": requests.outcome?.text ?? "",
             "composerFocused": composer.map(NativeInput.hasFocus) ?? false,
             "composerText": composer.flatMap(NativeInput.text) ?? "",
@@ -162,6 +177,16 @@
           _ = await launcher.writeAnswer(
             Array("event:PermissionRequest \(payload)\r".utf8), to: id)
         }
+      case "menu":
+        // The mock agent repeats what it is sent: a menu's hint, which no hook reports (#886).
+        guard let id = model.sessions.first(where: { $0.name == argument })?.id else { return }
+        Task {
+          _ = await launcher.writeAnswer(
+            Array("Enter to confirm · Esc to cancel\r".utf8), to: id)
+        }
+      case "present":
+        guard let id = model.selectedSessionID else { return }
+        model.setPresentation(argument == "terminal" ? .terminal : .conversation, of: id)
       case "content":
         model.requestNotificationContent = argument == "detail" ? .detail : .kind
       case "focus":

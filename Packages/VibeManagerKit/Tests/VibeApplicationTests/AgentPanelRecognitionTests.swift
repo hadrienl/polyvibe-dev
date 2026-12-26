@@ -242,4 +242,55 @@ struct AgentPanelRecognitionTests {
       """
     #expect(AgentPanelRecognition.showsSendNowHint(screen: screen))
   }
+
+  @Test("A dialog that waits for the user, known or not, is told from an agent at work (#886)")
+  func waitsForUser() {
+    // Codex 0.179's question: its Escape interrupts, as a turn's does.
+    let question = """
+        Question 1/1 (1 unanswered)
+        Which color?
+        › 1. Red                Warm
+          2. Blue               Cold
+          3. None of the above  Optionally, add details in notes (tab)
+
+        tab to add notes | enter to submit answer | esc to interrupt
+      """
+    #expect(!AgentPanelRecognition.showsPanel(screen: question))
+    #expect(AgentPanelRecognition.waitsForUser(screen: question))
+    let trust = """
+        Your trust decision will be saved.
+
+      › 1. Trust and continue
+        2. Back to Agent Command Center
+
+        enter continue · esc back · ⌃c quit
+      """
+    #expect(AgentPanelRecognition.waitsForUser(screen: trust))
+    // Claude Code 2.1.358, once a turn ended: no option numbered, a key worded anew.
+    let offer = """
+        Make auto mode your default permission mode?
+
+        ❯ Yes, set auto mode as my default permission mode
+          No, keep manual mode
+
+        enter to confirm · esc to decline
+      """
+    #expect(!AgentPanelRecognition.showsPanel(screen: offer))
+    #expect(AgentPanelRecognition.waitsForUser(screen: offer))
+    // At work, and at rest under words that quote a hint.
+    let working = """
+      • Working (3s • esc to interrupt)
+
+      › Ask Codex to do anything
+
+        GPT-6-Astra default · /tmp/project
+      """
+    #expect(!AgentPanelRecognition.waitsForUser(screen: working))
+    let quoting = """
+      • Press enter to submit answer, or esc to cancel.
+
+      › Ask Codex to do anything
+      """
+    #expect(!AgentPanelRecognition.waitsForUser(screen: quoting))
+  }
 }

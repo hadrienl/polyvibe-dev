@@ -347,7 +347,7 @@ jobs:
         run: |
           Scripts/ci/apt-install.sh python3
           bash -lic 'npm install -g --ignore-scripts @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0 && cd "$(npm root -g)/@anthropic-ai/claude-code" && node install.cjs'
-          bash -lic 'python3 Scripts/ci/agent-requests.py requests swift test --package-path Packages/VibeManagerKit --skip-build --force-resolved-versions --build-system native --filter RealAgentRequestTests'
+          bash -lic 'python3 Scripts/ci/agent-requests.py'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

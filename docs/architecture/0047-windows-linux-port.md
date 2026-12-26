@@ -2656,6 +2656,29 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   application and on several screens; the folder picker of each desktop; files dropped on the draft;
   an input method in the prompt; Narrator and Orca on the draft, the palette and the panel.
 
+### The request of the session on screen (#886)
+
+The palette leaves out the session on screen, which answers its own request in its conversation. The
+Mac draws it there, under the call it is about; the conversation of Windows and Linux is a text, and
+drew nothing: the composer said "Answer the request first" and nothing else did.
+
+- **A card above the composer** (`ConversationRequestView`) shows the request the session is held by,
+  whichever it is: the palette's own card (`RequestCardForm`), less the session's name, answered
+  through the same `AppModel.answer(_:to:)`. "Answer in the Terminal" is always there. A long one
+  scrolls. It never takes the keyboard by itself, so that a key typed as it comes allows nothing;
+  Focus Pending Requests (Alt+Shift+P) gives it the keyboard when the palette has no card.
+- **A dialog nobody reports** is said all the same (`AppModel.watchDialogs`): the screens of Claude
+  Code and Codex are read each second while they write, and one that ends on a dialog three readings
+  in a row (`AgentPanelRecognition.waitsForUser`), with no request known, stands as a request answered
+  in the terminal only. The sidebar, the notifications and the card follow it as any other. It goes
+  with the dialog, or as soon as the hooks report a request. Nothing is typed. The Mac does not run
+  this watch.
+- **Proof:** `RealAgentRequestTests` has the published Codex and Claude Code draw their own dialogs —
+  a command, an edit, a question, the folder's trust — in ConPTY and in a Linux terminal, against a
+  stand-in of the model on 127.0.0.1, and answers them from the conversation. What each drew is an
+  artifact of the workflow (`agent-requests-windows`, `agent-requests-linux`). The windows' own
+  journey (`creation-windows.ps1`, `creation-linux.sh`) runs on the mock agent.
+
 ## Agents end to end (#505)
 
 - **Agents npm installed (`claude.cmd`, `codex.cmd`):** `cmd.exe` runs them, ends a command at its

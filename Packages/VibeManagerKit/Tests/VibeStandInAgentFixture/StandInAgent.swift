@@ -133,6 +133,7 @@ struct StandInAgent {
     if message.hasPrefix("remember") { writeTranscript(message) }
     for line in message.components(separatedBy: "\n") {
       if line.hasPrefix("ask ") { ask(String(line.dropFirst(4))) }
+      if line == "menu" { showUnknownMenu() }
       guard let start = line.range(of: "call ")?.upperBound else { continue }
       let call = line[start...].split(separator: " ", maxSplits: 1).map(String.init)
       guard !call.isEmpty else { continue }
@@ -169,6 +170,17 @@ struct StandInAgent {
     say("".withScreenCleared)
     // The tool ran: said before the turn ends, as the CLIs do.
     report("PostToolUse", ["tool_name": "Bash", "tool_input": ["command": command]])
+  }
+
+  /// A menu no hook reports and nobody knows (#886); the key it is answered with.
+  private func showUnknownMenu() {
+    say(
+      [
+        "  Pick a flavour", "", " \(isCodex ? "›" : "❯") Vanilla", "   Chocolate", "",
+        isCodex ? "  enter select · esc back" : " Enter to confirm · Esc to cancel",
+      ].joined(separator: "\r\n").withScreenCleared)
+    note(["key": keys()], in: "keys")
+    say("".withScreenCleared)
   }
 
   /// The folder to trust, asked at the start when the test left a file `trust` in its folder.

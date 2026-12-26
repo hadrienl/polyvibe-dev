@@ -65,6 +65,8 @@ public struct RequestCardForm: Equatable, Identifiable {
   public let link: Link?
   /// Why it is answered in its session only.
   public let reason: String?
+  /// Nothing here can answer it, nor will in a moment: only the agent's terminal does.
+  public let isTerminalOnly: Bool
   public let answers: [Answer]
   public let openTitle: String
   public let isSending: Bool
@@ -96,6 +98,10 @@ public final class RequestPalettePresentation {
   // MARK: - What it shows
 
   public var cards: [RequestCardForm] { model.pendingRequests.map { card(for: $0) } }
+
+  /// The request of the session on screen, which its conversation shows (#886): the palette leaves
+  /// it out.
+  public var conversationCard: RequestCardForm? { model.conversationRequest.map { card(for: $0) } }
 
   public var isCollapsed: Bool { model.isRequestPaletteCollapsed }
 
@@ -153,7 +159,9 @@ public final class RequestPalettePresentation {
       break
     }
     var reason: String?
+    var isTerminalOnly = false
     if case .inTerminalOnly(let why) = pending.answering {
+      isTerminalOnly = why != .notYetShown || request.kind == .question
       reason = String(
         localized: RequestPresentation.terminalReason(why, isQuestion: request.kind == .question))
     }
@@ -166,7 +174,7 @@ public final class RequestPalettePresentation {
       title: String(localized: RequestPresentation.title(of: request.content)),
       subject: subject, isSubjectCode: isCode, notes: notes, details: details,
       detailsTitle: RequestWording.showAll, questions: questions, sendTitle: sendTitle,
-      canSend: canSend, link: link, reason: reason,
+      canSend: canSend, link: link, reason: reason, isTerminalOnly: isTerminalOnly,
       answers: Self.answers(to: request.content, kinds: kinds),
       openTitle: RequestWording.openSession, isSending: isSending,
       accessibilityLabel: RequestPresentation.accessibilityLabel(for: pending, now: now))
@@ -327,6 +335,11 @@ public final class RequestPalettePresentation {
     send(.answers(answers), to: id)
   }
 
+  /// The agent's own terminal in place of the conversation, with the keyboard: its dialog is there.
+  public func openTerminal(for id: AgentRequestID) {
+    model.setPresentation(.terminal, of: id.sessionID)
+  }
+
   public func setCollapsed(_ isCollapsed: Bool) {
     model.setRequestPaletteCollapsed(isCollapsed)
   }
@@ -335,6 +348,7 @@ public final class RequestPalettePresentation {
   public func refresh(now: Date = Date()) {
     let waiting = Set((model.floatingPanel?.requests ?? model.pendingRequests).map(\.id))
       .union(model.pendingRequests.map(\.id))
+      .union(model.conversationRequest.map { [$0.id] } ?? [])
     if choices.keys.contains(where: { !waiting.contains($0) }) {
       choices = choices.filter { waiting.contains($0.key) }
     }

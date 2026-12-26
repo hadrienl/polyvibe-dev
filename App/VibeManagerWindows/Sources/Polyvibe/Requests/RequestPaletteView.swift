@@ -16,17 +16,28 @@
       RequestPaletteFocus.shared.cards = element
       RequestPaletteFocus.shared.follow(model)
     }
+
+    /// The same for the card of the conversation, when the palette has none (#886). An ask made
+    /// before it came is not for it: a request that arrives never takes the keyboard.
+    fileprivate func takesKeyboardInConversation(_ element: NativeInput.Element) {
+      RequestPaletteFocus.shared.conversation = element
+      RequestPaletteFocus.shared.follow(model, sinceNow: true)
+    }
   }
 
   @MainActor
   private final class RequestPaletteFocus {
     static let shared = RequestPaletteFocus()
     weak var cards: NativeInput.Element?
+    weak var conversation: NativeInput.Element?
+    private weak var model: AppModel?
     private var watch: ModelWatch<Int>?
     /// The last ask answered; the launch's own value is not one.
     private var answered = 0
 
-    func follow(_ model: AppModel) {
+    func follow(_ model: AppModel, sinceNow: Bool = false) {
+      self.model = model
+      if sinceNow { answered = max(answered, model.requestPaletteFocusRequest) }
       if watch != nil {
         take(model.requestPaletteFocusRequest)
         return
@@ -37,7 +48,9 @@
     private func take(_ request: Int) {
       guard request > answered else { return }
       NativeHooks.afterDelay(seconds: 0.1) { [weak self] in
-        guard let self, let cards = self.cards else { return }
+        guard let self, let model = self.model,
+          let cards = model.pendingRequests.isEmpty ? self.conversation : self.cards
+        else { return }
         self.answered = request
         NativeInput.focusFirst(in: cards)
       }
@@ -107,21 +120,71 @@
     }
   }
 
+  /// The request of the session on screen, above its composer (#886), as the Mac's conversation
+  /// shows it: answered here, or in the agent's terminal, a button away.
+  struct ConversationRequestView: View {
+    let requests: RequestPalettePresentation
+    @State var card: ModelMirror<RequestCardForm?>
+
+    init(requests: RequestPalettePresentation, card: ModelMirror<RequestCardForm?>) {
+      self.requests = requests
+      _card = State(wrappedValue: card)
+    }
+
+    var body: some View {
+      if let card = card.value {
+        VStack(alignment: .leading, spacing: 0) {
+          Divider()
+          if Self.isLong(card) {
+            ScrollView { content(card) }.frame(height: 280)
+          } else {
+            content(card)
+          }
+        }
+        .inspect(.onCreate) { requests.takesKeyboardInConversation($0) }
+      }
+    }
+
+    private func content(_ card: RequestCardForm) -> some View {
+      RequestCardView(requests: requests, card: card, isInConversation: true)
+        .padding(.horizontal, 8)
+    }
+
+    /// Whether it would leave no room for the conversation: it scrolls then, whole.
+    private static func isLong(_ card: RequestCardForm) -> Bool {
+      let texts = [card.subject].compactMap { $0 } + card.notes + card.questions.map(\.text)
+      let lines = texts.reduce(0) { count, text in
+        count
+          + text.split(separator: "\n", omittingEmptySubsequences: false)
+          .reduce(0) { $0 + 1 + $1.count / 80 }
+      }
+      let options = card.questions.reduce(0) { count, question in
+        count + question.options.reduce(0) { $0 + ($1.detail == nil ? 2 : 3) }
+          + (question.preview == nil ? 0 : 6)
+      }
+      return lines + options > 10
+    }
+  }
+
   /// One request: whose it is, what it asks, and the answers its CLI lets be given from here.
   struct RequestCardView: View {
     let requests: RequestPalettePresentation
     let card: RequestCardForm
+    /// In its own conversation, it does not say whose it is, and the terminal is next door.
+    var isInConversation = false
     @State private var showsDetails = false
     @State private var draft = ""
 
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 6) {
-          Text(card.sessionName).font(.ui(.headline))
-          Spacer()
-          Text(card.received).font(.ui(.caption)).foregroundColor(.secondaryText)
+        if !isInConversation {
+          HStack(spacing: 6) {
+            Text(card.sessionName).font(.ui(.headline))
+            Spacer()
+            Text(card.received).font(.ui(.caption)).foregroundColor(.secondaryText)
+          }
+          caption(card.identity)
         }
-        caption(card.identity)
         if let subagent = card.subagent { caption(subagent) }
         Text(card.title).foregroundColor(.warningText)
         if let subject = card.subject {
@@ -154,16 +217,35 @@
             Spacer()
           }
         }
-        if let reason = card.reason { caption(reason) }
-        ForEach(card.answers) { answer in
-          Button(answer.title) { requests.send(answer.answer, to: card.id) }
-            .help(answer.help ?? answer.title)
-            .disabled(card.isSending)
+        if isInConversation {
+          if card.isTerminalOnly {
+            caption(TerminalWords.answeredInTerminalOnly)
+          } else if let reason = card.reason {
+            caption(reason)
+          }
+          // Side by side, but for the long titles of a plan.
+          if card.answers.count > 3 {
+            answers
+          } else {
+            HStack(spacing: 8) { answers }
+          }
+          Button(TerminalWords.answerInTerminal) { requests.openTerminal(for: card.id) }
+        } else {
+          if let reason = card.reason { caption(reason) }
+          answers
+          Button(card.openTitle) { requests.model.openSession(for: card.id) }
         }
-        Button(card.openTitle) { requests.model.openSession(for: card.id) }
       }
       .padding(8)
       .inspect(.onCreate) { NativeAccessibility.setLabel(card.accessibilityLabel, of: $0) }
+    }
+
+    private var answers: some View {
+      ForEach(card.answers) { answer in
+        Button(answer.title) { requests.send(answer.answer, to: card.id) }
+          .help(answer.help ?? answer.title)
+          .disabled(card.isSending)
+      }
     }
 
     private func caption(_ text: String) -> some View {
