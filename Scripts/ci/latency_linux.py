@@ -121,6 +121,9 @@ def main():
         x, y, width, height = line_typed()
         # The whole field: a line added, or a long text, shows its letters elsewhere. Not its scroll bar.
         area = (x, y - 4, width - 90, height + 40)
+    if "--fill" in sys.argv:
+        # A long text goes past the field: down to the bottom of the screen.
+        area = (area[0], area[1], area[2], X.XDisplayHeight(display, 0) - area[1])
     print(f"{name}: letters seen in {area}", flush=True)
     rested = processor(pid)
     time.sleep(2)
