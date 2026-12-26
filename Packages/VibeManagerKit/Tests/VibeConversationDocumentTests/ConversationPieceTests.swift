@@ -137,9 +137,9 @@ struct ConversationPieceTests {
     let tool = bands(
       .tool(
         ToolCall(
-          callID: "c", kind: .shell, state: .failed,
+          callID: "c", kind: .shell, state: .failed(exitCode: 1),
           parameters: [ToolParameter(.command, "ls")], output: ToolOutput(text: "a\nb"))))
-    #expect(tool.map(\.kind) == [.card(.failed), .code])
+    #expect(tool.map(\.kind) == [.card(.failed(exitCode: 1)), .code])
     #expect(tool.map(\.paragraphs) == [0..<4, 2..<4])
   }
 }
