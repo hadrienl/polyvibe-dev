@@ -166,6 +166,12 @@ jobs:
         run: |
           Scripts/ci/a11y-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\a11y"
           Scripts/ci/a11y-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\a11y-contrast" -Contrast
+      # The fields (#887): real keys, in the middle of the text, over a selection, pasted, undone,
+      # with a dead key; the text and the caret read back from the controls. Its checks fail the job.
+      - name: Typing in the fields
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        shell: powershell
+        run: Scripts/ci/a11y-windows.ps1 -Fields -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\fields"
       # Dictation and reading aloud (#511): the model downloaded, a recording dictated in the
       # microphone's place, an answer read. Its checks fail the job.
       - name: Dictation and reading aloud
@@ -452,6 +458,11 @@ jobs:
           cat "$RUNNER_TEMP/a11y-contrast.log"
           A11Y_CATALOGS="$POLYVIBE_PACKAGE" Scripts/ci/a11y-linux-languages.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/a11y-languages" || failed=1
           exit "$failed"
+      # The fields (#887): as on Windows, the text and the caret read back over AT-SPI. Its checks
+      # fail the job.
+      - name: Typing in the fields
+        if: ${{ !cancelled() }}
+        run: A11Y_FIELDS=1 Scripts/ci/a11y-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/fields"
       # Dictation (#511): the model downloaded, a recording dictated in the microphone's place. Its
       # checks fail the job.
       - name: Dictation
