@@ -2,8 +2,8 @@
 each, and stores nothing. Two pages are given different values, visited in turn in the real window,
 then the application quits as a person quits it, and what it stored is read again.
 
-Usage: settings_pages.py <Polyvibe executable> <output folder>
-On Linux, within `dbus-run-session`, under an Xvfb of its own.
+Usage: settings_pages.py <Polyvibe executable>
+The screenshots and the logs go in the working directory. On Linux, within `dbus-run-session`, under an Xvfb of its own.
 """
 
 import json
@@ -139,61 +139,77 @@ def stored_files(home):
     return [file for place in places for file in place.rglob("com.hadrienl.VibeManager.isolated*.plist")]
 
 
+def display_of_its_own(work):
+    """Xvfb and a window manager; the values stored go in a home of its own."""
+    os.environ.update(
+        DISPLAY=":91", GDK_BACKEND="x11", HOME=str(work), XDG_CONFIG_HOME=str(work / ".config"))
+    server = subprocess.Popen(["Xvfb", ":91", "-screen", "0", "1400x900x24"])
+    time.sleep(2)
+    return [server, subprocess.Popen(["metacity", "--display=:91"])]
+
+
+def find_pages(application):
+    """The place of each page in the sidebar."""
+    places = {}
+    for index in range(40):
+        application.ask(f"settings {index}")
+        time.sleep(0.5)
+        shown = application.read()["settingsPage"]
+        places.update({page: index for page in PAGES if re.search(rf"\b{page}\b", shown)})
+        if len(places) == len(PAGES):
+            return places
+    sys.exit(f"FAILED: pages found: {sorted(places)}")
+
+
+def visit_in_turn(application, output):
+    application.ask("page templates")
+    places = find_pages(application)
+    for turn in range(2):
+        for page, index in places.items():
+            application.ask(f"settings {index}")
+            time.sleep(1.5)
+            if turn == 0:
+                screenshot(output / f"page-{page}.png")
+
+
+def store_values(files):
+    if len(files) != 1:
+        sys.exit(f"FAILED: {len(files)} files of stored settings, one expected")
+    stored = plistlib.loads(files[0].read_bytes())
+    stored.update({key(page): value for page, value in PAGES.items()})
+    files[0].write_bytes(plistlib.dumps(stored))
+    return stored
+
+
+def compare(stored, after):
+    ours = {key(page) for page in PAGES}
+    others = [name for name in stored if name not in ours and after.get(name) != stored[name]]
+    print(f"Other values changed by the launch: {others}")
+    changed = [name for name in ours if after.get(name) != stored[name]]
+    if changed:
+        sys.exit(f"FAILED: going through the pages changed the stored settings ({len(changed)} of {len(PAGES)})")
+    print("OK: going from a page of the settings to another stores nothing")
+
+
 def main():
-    executable, output = str(pathlib.Path(sys.argv[1]).resolve()), pathlib.Path(sys.argv[2])
-    output.mkdir(parents=True, exist_ok=True)
-    output = output.resolve()
+    executable, output = os.path.abspath(sys.argv[1]), pathlib.Path.cwd()
     work = pathlib.Path(tempfile.mkdtemp())
     (work / "data").mkdir()
     started, application, kept = [], None, {}
     try:
         if not WINDOWS:
-            os.environ.update(
-                DISPLAY=":91", GDK_BACKEND="x11", HOME=str(work), XDG_CONFIG_HOME=str(work / ".config"))
-            started.append(subprocess.Popen(["Xvfb", ":91", "-screen", "0", "1400x900x24"]))
-            time.sleep(2)
-            started.append(subprocess.Popen(["metacity", "--display=:91"]))
+            started = display_of_its_own(work)
         kept = {file: file.read_bytes() for file in stored_files(work)}
-
         # A first launch, for the file to be there.
         application = Application(executable, output, work, "first")
         application.ask("theme Solarized")
         application.quit()
         files = stored_files(work)
-        if len(files) != 1:
-            sys.exit(f"FAILED: {len(files)} files of stored settings, one expected")
-        file = files[0]
-        stored = plistlib.loads(file.read_bytes())
-        stored.update({key(page): value for page, value in PAGES.items()})
-        file.write_bytes(plistlib.dumps(stored))
-
+        stored = store_values(files)
         application = Application(executable, output, work, "second")
-        application.ask("page templates")
-        places = {}
-        for index in range(application.read()["settingsPages"]):
-            application.ask(f"settings {index}")
-            time.sleep(0.5)
-            shown = application.read()["settingsPage"]
-            for page in PAGES:
-                if re.search(rf"\b{page}\b", shown):
-                    places[page] = index
-        if set(places) != set(PAGES):
-            sys.exit(f"FAILED: pages found: {sorted(places)}")
-        for turn in range(2):
-            for page, index in places.items():
-                application.ask(f"settings {index}")
-                time.sleep(1.5)
-                if turn == 0:
-                    screenshot(output / f"page-{page}.png")
+        visit_in_turn(application, output)
         application.quit()
-
-        after = plistlib.loads(file.read_bytes())
-        others = [name for name in stored if name not in map(key, PAGES) and after.get(name) != stored[name]]
-        print(f"Other values changed by the launch: {others}")
-        changed = [page for page, value in PAGES.items() if after.get(key(page)) != value]
-        if changed:
-            sys.exit(f"FAILED: going through the pages changed the stored settings ({len(changed)} of {len(PAGES)})")
-        print("OK: going from a page of the settings to another stores nothing")
+        compare(stored, plistlib.loads(files[0].read_bytes()))
     finally:
         if application:
             application.stop()
