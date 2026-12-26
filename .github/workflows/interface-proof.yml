@@ -148,6 +148,13 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/creation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\creation"
+      # The time a letter takes to show in the conversation's field (#890): real keys, timed to their
+      # pixels, in a new session. It was 200 ms and more here when each key laid the window out; the
+      # limit is wide, for a slow machine. Its checks fail the job.
+      - name: Typing latency
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        shell: powershell
+        run: Scripts/ci/latency-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\latency" -Exchanges 0 -LimitMilliseconds 150
       # The toasts, their answers, the alert sounds and the taskbar's badge (#508), read back from
       # Windows' notification center. Its checks fail the job.
       - name: Notifications and alert sounds
@@ -330,7 +337,7 @@ jobs:
           apt-get install -y --no-install-recommends libgtk-4-dev xvfb weston imagemagick dbus \
             at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-cantarell adwaita-icon-theme \
             fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji sway grim vim htop libsecret-1-dev \
-            wtype libwebkitgtk-6.0-dev librsvg2-bin librsvg2-common desktop-file-utils xdotool metacity i3-wm x11-utils xterm \
+            wtype libwebkitgtk-6.0-dev librsvg2-bin librsvg2-common desktop-file-utils xdotool xclip metacity i3-wm x11-utils xterm \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good pulseaudio pulseaudio-utils \
             sound-theme-freedesktop gsettings-desktop-schemas libglib2.0-bin
       - name: Resolve
@@ -431,6 +438,12 @@ jobs:
       - name: Creation, Open Quickly and requests
         if: ${{ !cancelled() }}
         run: Scripts/ci/creation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/creation"
+      # The time a letter takes to show in the conversation's field (#890): real keys, timed to their
+      # pixels, in a new session. It was 200 ms and more here when each key laid the window out; the
+      # limit is wide, for a slow machine. Its checks fail the job.
+      - name: Typing latency
+        if: ${{ !cancelled() }}
+        run: LATENCY_EXCHANGES=0 LATENCY_LIMIT=150 Scripts/ci/latency-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/latency"
       # The notifications, their answers, the alert sounds and the icon's number (#508), before
       # stand-ins of KDE's service then GNOME's, the sound recorded. Its checks fail the job.
       - name: Notifications and alert sounds

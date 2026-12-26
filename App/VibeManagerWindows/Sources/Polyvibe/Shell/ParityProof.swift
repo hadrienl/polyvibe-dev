@@ -72,7 +72,7 @@
         step += 1
         current.act()
         NativeHooks.afterDelay(seconds: 1.5) {
-          let composer = shell.selectedSession.value?.composer
+          let composer = shell.composer.value
           ProofReport.write(
             [
               "step": current.name, "placeholder": composer?.placeholder ?? "",

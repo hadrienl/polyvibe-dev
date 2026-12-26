@@ -5,7 +5,9 @@
 param(
   [Parameter(Mandatory)] [string] $Executable,
   [Parameter(Mandatory)] [string] $Output,
-  [int] $LimitMilliseconds = 0
+  [int] $LimitMilliseconds = 0,
+  # The lengths of the conversations.
+  [int[]] $Exchanges = @(0, 300)
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
@@ -190,14 +192,14 @@ try {
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   $env:VIBE_MOCK_BEHAVIOUR = '--hold --session-id mock-latency'
-  foreach ($exchanges in 0, 300) {
+  foreach ($count in $Exchanges) {
     $area = $null
-    $env:VIBE_DATA_DIRECTORY = Join-Path $work "data-$exchanges"
-    $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY = Join-Path $work "transcripts-$exchanges"
+    $env:VIBE_DATA_DIRECTORY = Join-Path $work "data-$count"
+    $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY = Join-Path $work "transcripts-$count"
     New-Item -ItemType Directory $env:VIBE_DATA_DIRECTORY, $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY | Out-Null
     $transcript = Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-latency.jsonl'
-    & $python $conversation write $transcript $exchanges
-    $reportPath = Join-Path $work "report-$exchanges.json"
+    & $python $conversation write $transcript $count
+    $reportPath = Join-Path $work "report-$count.json"
     $env:POLYVIBE_CREATION_REPORT = $reportPath
     $process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
     $null = $process.Handle
@@ -214,11 +216,11 @@ try {
     Expect 'the session is created, its agent launched' {
       param($r) $r.stage -eq 'none' -and $r.running -contains 'Latency' -and $r.composerReady }
     Start-Sleep -Seconds 4
-    $name = if ($exchanges) { "$exchanges exchanges" } else { 'new session' }
-    Measure-Composer "$name, short text" "$exchanges-short"
+    $name = if ($count) { "$count exchanges" } else { 'new session' }
+    Measure-Composer "$name, short text" "$count-short"
     $writer = Start-Process $python -PassThru -NoNewWindow -ArgumentList "`"$conversation`"", 'follow', "`"$transcript`"", '0.4'
     Start-Sleep -Seconds 1
-    Measure-Composer "$name, short text, agent writing" "$exchanges-writing"
+    Measure-Composer "$name, short text, agent writing" "$count-writing"
     Stop-Process -Id $writer.Id -Force
     Start-Sleep -Seconds 2
     Set-Clipboard ('A long request, with what was tried and what is expected of the change. ' * 60)
@@ -228,7 +230,7 @@ try {
     Start-Sleep -Seconds 1
     Send '+{ENTER}'
     Start-Sleep -Seconds 2
-    Measure-Composer "$name, long text" "$exchanges-long"
+    Measure-Composer "$name, long text" "$count-long"
     Stop-Process -Id $process.Id -Force
     $process.WaitForExit()
   }

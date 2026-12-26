@@ -71,9 +71,10 @@
     /// The model read there would be observed by the field and by each view around it, all laid out
     /// again at each key. The field's own text is read instead, and `showModel` writes the model's.
     func ownBinding(
-      get: @escaping @MainActor () -> String, set: @escaping @MainActor (String) -> Void
+      of owner: AnyObject? = nil, get: @escaping @MainActor () -> String,
+      set: @escaping @MainActor (String) -> Void
     ) -> SwiftCrossUI.Binding<String> {
-      let model = binding(get: get, set: set)
+      let model = binding(of: owner, get: get, set: set)
       return SwiftCrossUI.Binding(
         get: { [weak self] in self?.element.flatMap(NativeInput.editorText) ?? "" },
         set: { model.wrappedValue = $0 })

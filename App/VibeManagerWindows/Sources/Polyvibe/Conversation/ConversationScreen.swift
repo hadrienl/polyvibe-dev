@@ -34,6 +34,8 @@
     let composerFocus = ComposerFocus()
     private var shownID: SessionID?
     private var hasShown = false
+    /// What the model puts in the composer itself: a message sent, a command chosen, a dictation.
+    private var draft: ModelWatch<String>?
 
     /// The native view, made when SwiftCrossUI first lays the detail out — once the toolkit runs —
     /// with what the reader already wrote.
@@ -53,8 +55,23 @@
       reader.reveal = { NativeHooks.reveal(path: $0) }
     }
 
+    /// The field's own text, never the model's: read while the window is laid out, `model.draft`
+    /// would have it all laid out again at each key (#890). `showDraft` writes the model's.
     func draft(of model: ConversationModel) -> SwiftCrossUI.Binding<String> {
-      composer.binding(of: model, get: { model.draft }, set: { model.draft = $0 })
+      composer.ownBinding(of: model, get: { model.draft }, set: { model.draft = $0 })
+    }
+
+    /// Puts the model's text in the composer when it is another, the caret at its end.
+    func showDraft() {
+      guard composer.showModel(), let field = composer.element else { return }
+      NativeInput.moveCaretToEnd(of: field)
+    }
+
+    /// The field is as high whatever its text: nothing is laid out for it.
+    private func follow(_ model: ConversationModel?) {
+      draft = model.map { model in
+        ModelWatch({ model.draft }) { [weak self] _ in self?.showDraft() }
+      }
     }
 
     /// Shows a session's conversation, or none.
@@ -67,6 +84,11 @@
         model,
         workingDirectory: session.flatMap { RestartSession.workingDirectoryPath(of: $0) })
       SpeechScreen.show(model)
+      // On a later turn: this is called while the models are read, which would read the draft too.
+      Task { @MainActor [weak self] in
+        guard let self, reader.model === model else { return }
+        follow(model)
+      }
     }
 
     /// Opens a web or mail address in the default browser or mail application: the reader lets

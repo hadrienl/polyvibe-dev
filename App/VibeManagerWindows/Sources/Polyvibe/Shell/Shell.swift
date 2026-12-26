@@ -14,13 +14,7 @@
     let icon: URL?
     let folder: String
 
-    let composer: ComposerSnapshot?
-
-    init(
-      _ session: WorkSession, appearance: SessionAppearance, icons: FileSessionIconStore,
-      composer: ComposerSnapshot?
-    ) {
-      self.composer = composer
+    init(_ session: WorkSession, appearance: SessionAppearance, icons: FileSessionIconStore) {
       icon = appearance.iconID.map { icons.fileURL(for: $0) }
       id = session.id
       name = session.name
@@ -54,6 +48,8 @@
     /// The session selected, as the detail shows it.
     let themePair: ModelMirror<DesktopConversationThemes>
     let selectedSession: ModelMirror<ShellSessionRow?>
+    /// What its composer shows around the text, apart: it changes with what is typed (#890).
+    let composer: ModelMirror<ComposerSnapshot?>
     /// The conversation of the session selected, written into its native text view (#495).
     let conversation: ConversationScreen
     /// The bar under the session, its usage and its notes (#498).
@@ -133,19 +129,24 @@
         SettingsSnapshot(model: model, archiveRules: archiveRules, alertSounds: alertSounds)
       }
       avatars = model.desktopAvatars.map { AvatarsScreen(library: $0) }
-      selectedSession = ModelMirror {
+      // Whichever of the two below reads first shows its conversation: both then speak of it.
+      let shownSession = { @MainActor () -> WorkSession? in
         let session = model.selectedSessionID.flatMap { id in
           model.sessions.first { $0.id == id }
         }
         if proof == nil { conversation.show(session, in: model.conversations) }
-        return session.map { selected in
-          let snapshot = conversation.reader.model.flatMap { reader in
-            reader.sessionID == selected.id ? ComposerSnapshot(reader, app: model) : nil
-          }
-          return ShellSessionRow(
-            selected, appearance: model.displayedAppearance(of: selected), icons: icons,
-            composer: snapshot)
+        return session
+      }
+      selectedSession = ModelMirror {
+        shownSession().map {
+          ShellSessionRow($0, appearance: model.displayedAppearance(of: $0), icons: icons)
         }
+      }
+      composer = ModelMirror {
+        guard let session = shownSession(), let shown = conversation.reader.model,
+          shown.sessionID == session.id
+        else { return nil }
+        return ComposerSnapshot(shown, app: model)
       }
       inspector = InspectorScreen(model: model)
       creation = CreationShell(model: model)
