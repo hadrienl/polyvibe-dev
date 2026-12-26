@@ -53,7 +53,8 @@ public struct TypedText {
   /// come back with the letter that follows it. Nil when nothing was emptied under the letters.
   private func sinceEmptied(_ field: String, model: String) -> String? {
     let field = Self.lines(field)
-    guard model.isEmpty, !heard.isEmpty, field.hasPrefix(heard) else { return nil }
+    // Emptied in the field too: the same words come again are typed, or pasted.
+    guard given != "", model.isEmpty, !heard.isEmpty, field.hasPrefix(heard) else { return nil }
     return String(field.dropFirst(heard.count))
   }
 

@@ -125,7 +125,7 @@
             NativeLook.makeBoxed(field)
           #endif
         }
-        .frame(height: 84 * DesktopDisplay.shared.textScale)
+        .frame(minHeight: 84 * DesktopDisplay.shared.textScale)
         .disabled(isBusy)
       }
     }

@@ -2627,7 +2627,8 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   taken for a layout (`ModelMirror`'s value, a row of the settings) is late by the letters typed
   since: SwiftCrossUI wrote it over them, on GTK too, and the caret went back to the start. A row of
   the settings holds both: `text`, compared to know whether to draw it again, and `get`, which the
-  field reads. The model is told lines that end with "\n", never WinUI's "\r". The CI types in the
+  field reads. A `TextEditor` reads it once the layout is made: SwiftCrossUI observes what a layout
+  reads, and would lay out again the field and every view around it at each key. The model is told lines that end with "\n", never WinUI's "\r". The CI types in the
   fields with real keys and reads the text and the caret back (`fields-windows.ps1`,
   `fields_linux.py`).
 - **The requests:** the palette is at the foot of the sidebar; Alt+Shift+P gives it the keyboard.

@@ -128,15 +128,20 @@ public final class AlertSoundsForm {
     ]
   }
 
+  /// The name typed for this sound, not for another one renamed just before.
+  private func newName(of entry: AlertSoundEntry) -> String {
+    renaming.flatMap { $0.id == entry.id ? $0.name : nil } ?? entry.name
+  }
+
   private func renameRow(_ entry: AlertSoundEntry) -> SettingsRow {
-    let name = renaming?.name ?? entry.name
+    let name = newName(of: entry)
     return SettingsRow(
       id: "rename", title: text(LocalizedStringResource("Name", bundle: .target("VibeUI"))),
       detail: text(
         LocalizedStringResource(
           "\(AlertSoundRules.maximumNameLength) characters at most.", bundle: .target("VibeUI"))),
       control: .field(
-        text: name, get: { [weak self] in self?.renaming?.name ?? entry.name },
+        text: name, get: { [weak self] in self?.newName(of: entry) ?? entry.name },
         set: { [weak self] in self?.renaming = (entry.id, $0) }),
       buttons: [
         SettingsButton(

@@ -55,6 +55,8 @@
     private let text: SwiftCrossUI.Binding<String>
     private let updated: (@MainActor @Sendable (NativeInput.Element) -> Void)?
     @SwiftCrossUI.State private var typed = FieldText()
+    /// How many times the model's text was put in the field, each asking for a layout at its size.
+    @SwiftCrossUI.State private var writes = 0
 
     /// `updated`: handed the native field when it is made, then each time it is drawn.
     init(
@@ -69,8 +71,10 @@
       let text = text
       let typed = typed
       let updated = updated
+      let writes = $writes
+      let _ = writes.wrappedValue
       SwiftCrossUI.TextEditor(
-        text: typed.binding(get: { text.wrappedValue }, set: { text.wrappedValue = $0 })
+        text: typed.ownBinding(get: { text.wrappedValue }, set: { text.wrappedValue = $0 })
       )
       .inspect([.onCreate, .afterUpdate]) { field in
         if typed.element !== field {
@@ -82,6 +86,7 @@
                 to: GtkTextView.self), 0)
           #endif
         }
+        if typed.showModel() { writes.wrappedValue += 1 }
         updated?(field)
       }
     }

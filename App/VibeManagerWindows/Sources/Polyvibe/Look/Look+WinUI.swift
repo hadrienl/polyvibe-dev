@@ -109,7 +109,7 @@
       for name in [
         "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
         "TextControlBorderBrushFocused",
-      ] {
+      ] where box.resources.hasKey(name) {
         box.resources.remove(name)
       }
       try? box.clearValue(WinUI.Control.backgroundProperty)
