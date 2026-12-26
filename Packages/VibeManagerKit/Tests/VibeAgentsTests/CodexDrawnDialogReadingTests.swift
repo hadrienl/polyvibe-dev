@@ -78,6 +78,27 @@ enum CodexApprovalScreens {
 
       Press enter to confirm or esc to cancel
     """#
+  /// Codex under Windows, as recorded from its own pseudoconsole: 80 columns (#886).
+  static let codexPatchWindows = #"""
+    • Added edited.txt (+1 -0)
+        1 +written by the stub model
+        + Show details
+
+
+      Would you like to make the following edits?
+
+      Description: Apply proposed file edits
+      Destination:
+      C:\Users\runneradmin\AppData\Local\Temp\vibe-requests-nybm8shq\vibe
+      project\edited.txt
+
+
+    › 1. Yes, proceed (y)
+      2. Yes, and don't ask again for these files (a)
+      3. No, and tell Codex what to do differently (esc)
+
+      Press enter to confirm or esc to cancel
+    """#
   static let codexPatchSeveral = #"""
       Would you like to make the following edits?
 
@@ -235,6 +256,24 @@ struct CodexDrawnDialogReadingTests {
     let files = "notes.txt\ndocs/guide.md\nApp/Model.swift\nApp/Models/Model.swift"
     #expect(several.matches(request(.patch, files)))
     #expect(!several.matches(request(.patch, "notes.txt\ndocs/guide.md\nApp/Model.swift")))
+  }
+
+  @Test("A patch asked under Windows is its request, its path cut at a space (#886)")
+  func windowsPatch() throws {
+    func patch(_ files: String) -> AgentRequest {
+      AgentRequest(
+        id: AgentRequestID(sessionID: SessionID(), key: "w"), receivedAt: Date(), kind: .approval,
+        content: .permission(
+          AgentToolPermission(
+            tool: .patch, toolName: "apply_patch", subject: files,
+            workingDirectory:
+              #"C:\Users\runneradmin\AppData\Local\Temp\vibe-requests-nybm8shq\vibe project"#)),
+        reference: AgentToolReference(tool: "apply_patch"), isShown: false)
+    }
+    let shown = try #require(dialog(CodexApprovalScreens.codexPatchWindows))
+    #expect(shown.matches(patch("edited.txt")))
+    #expect(!shown.matches(patch("other.txt")))
+    #expect(!shown.matches(patch("edited.txt\nother.txt")))
   }
 
   @Test("A network access is its host")

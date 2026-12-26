@@ -2682,6 +2682,8 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   come from the agent's report, whole, never from that screen, which only tells whose dialog is
   drawn: one taller than the terminal is read cut, names no Codex request, and no key is typed. It
   is then answered in the terminal. A report cut short may only be refused, and the card says so.
+- **A patch's paths on Windows.** Codex's dialog names the files with `\`, where the reading
+  expected `/`: no edit could be allowed. In a Windows folder, told by its path, the two are one.
 - **Not covered:** Antigravity's dialogs nobody reports, whose screens this reading does not know,
   and a dialog that names no key at its foot.
 - **Proof:** `RealAgentRequestTests` has the published Codex and Claude Code draw their own dialogs —
