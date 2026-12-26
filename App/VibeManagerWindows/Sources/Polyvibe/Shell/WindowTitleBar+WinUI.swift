@@ -22,6 +22,8 @@
     /// The room of the window's own buttons.
     private lazy var buttons = WinUI.ColumnDefinition()
     private weak var window: NativeWindow?
+    /// What `keepBottom(of:)` was given, before the window or after it.
+    private weak var content: WinUI.FrameworkElement?
 
     /// The columns before the part that moves the window, and those after it.
     func arrange(leading: [WinUI.FrameworkElement], trailing: [WinUI.FrameworkElement]) {
@@ -53,6 +55,9 @@
       window.appWindow?.titleBar?.preferredHeightOption = .tall
       try? window.setTitleBar(drag)
       fitButtons()
+      window.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.alignBottom() }
+      }
       // Run on the window's own thread, the main one.
       nonisolated(unsafe) let target = window
       _ = try? window.dispatcherQueue.tryEnqueue(.low) {
@@ -71,6 +76,27 @@
       let flags = UINT(SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
       SetWindowPos(hwnd, nil, 0, 0, width, height - 1, flags)
       SetWindowPos(hwnd, nil, 0, 0, width, height, flags)
+    }
+
+    /// Keeps the bottom of the window's content in the window. Without the system's title bar, its
+    /// first line of pixels is the border's: WinUI draws one fewer than the client area has.
+    /// SwiftCrossUI lays out for the first count when the window is resized, for the second when
+    /// the content changes, and the bar at the bottom then loses its last line. The line goes at
+    /// the top instead, where the title bar is empty.
+    func keepBottom(of content: WinUI.FrameworkElement) {
+      self.content = content
+      content.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.alignBottom() }
+      }
+    }
+
+    private func alignBottom() {
+      guard let content, let root = content.xamlRoot else { return }
+      let excess = content.actualHeight - Double(root.size.height)
+      // More than the border: a window narrower than its content, cut as it always was.
+      let top = excess > 0 && excess <= 2 ? -excess : 0
+      guard content.margin.top != top else { return }
+      content.margin = WinUI.Thickness(left: 0, top: top, right: 0, bottom: 0)
     }
 
     private func fitButtons() {

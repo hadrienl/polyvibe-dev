@@ -74,6 +74,13 @@
           .surface(.content)
         }
       }
+      .inspect(.onCreate) { content in
+        #if os(Windows)
+          titleBar.keepBottom(of: content)
+        #else
+          _ = content
+        #endif
+      }
       .surface(.window)
       .inspectWindow { [isDark = colorScheme == .dark] in
         #if os(Windows)
