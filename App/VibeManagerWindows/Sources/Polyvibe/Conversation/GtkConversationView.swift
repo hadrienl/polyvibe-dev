@@ -177,10 +177,11 @@
           let written = Self.writable(span.text)
           let length = written.unicodeScalars.count
           guard length > 0 else { continue }
-          let isSign = Self.isSign(index, of: paragraph)
+          let sign = Self.sign(index, of: paragraph)
           gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
           gtk_text_buffer_insert(buffer, &iter, written, -1)
-          apply(isSign ? hiddenTag : tag(for: span.style), from: position, to: position + length)
+          if sign < length { apply(tag(for: span.style), from: position, to: position + length) }
+          if sign > 0 { apply(hiddenTag, from: position, to: position + sign) }
           position += length
         }
         gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
@@ -192,11 +193,16 @@
     }
 
     /// The chevron and the check written in a title, which icons are drawn for.
-    private static func isSign(_ index: Int, of paragraph: ConversationParagraph) -> Bool {
-      guard case .title(let title) = paragraph.kind else { return false }
+    /// It is a span of its own, or starts the title's.
+    private static func sign(_ index: Int, of paragraph: ConversationParagraph) -> Int {
+      guard case .title(let title) = paragraph.kind else { return 0 }
       let text = paragraph.spans[index].text
-      return index == 0 && !title.prefix.isEmpty && text == title.prefix
-        || index == paragraph.spans.count - 1 && !title.suffix.isEmpty && text == title.suffix
+      if index == 0, !title.prefix.isEmpty, text.hasPrefix(title.prefix) {
+        return title.prefix.unicodeScalars.count
+      }
+      let isLast = index == paragraph.spans.count - 1
+      return isLast && !title.suffix.isEmpty && text == title.suffix
+        ? writable(text).unicodeScalars.count : 0
     }
 
     /// The text as GTK takes it: a C string, which a NUL would cut short.
@@ -527,9 +533,7 @@
         }
         for place in layout.icons {
           let paragraph = blocks[index].paragraphs[place.paragraph]
-          let sign =
-            Self.isSign(0, of: paragraph)
-            ? Self.writable(paragraph.spans[0].text).unicodeScalars.count : 0
+          let sign = paragraph.spans.isEmpty ? 0 : Self.sign(0, of: paragraph)
           var icon = PolyvibeTextIcon()
           // On its first word: the sign before it is hidden, and has no height.
           icon.at = Int32(starts[place.paragraph] + sign)
@@ -710,16 +714,22 @@
       let isOnText = gtk_text_view_get_iter_at_location(view, &iter, bufferX, bufferY) != 0
       if isOnText, let action = action(at: iter) { return action }
       guard x >= Double(side), x <= Double(width - side) else { return nil }
+      return titleAction(at: iter)
+    }
+
+    private func titleAction(at iter: GtkTextIter) -> ConversationTextAction? {
+      var iter = iter
       return ConversationTextLookup.titleAction(
         at: Int(gtk_text_iter_get_offset(&iter)), in: blocks, lengths: lengths
       ) { Self.writable($0).unicodeScalars.count }
     }
 
-    /// The action of the span the caret is in, moved there with the arrows.
+    /// The action of the span the caret is in, moved there with the arrows, or of its title: from
+    /// a message on the right, the arrows land after the words of the titles.
     private func actionAtCaret() -> ConversationTextAction? {
       var iter = GtkTextIter()
       gtk_text_buffer_get_iter_at_mark(buffer, &iter, gtk_text_buffer_get_insert(buffer))
-      return action(at: iter)
+      return action(at: iter) ?? titleAction(at: iter)
     }
 
     private func action(at iter: GtkTextIter) -> ConversationTextAction? {

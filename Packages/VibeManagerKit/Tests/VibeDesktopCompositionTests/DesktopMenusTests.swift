@@ -118,6 +118,21 @@ struct DesktopMenusTests {
     }
   }
 
+  @Test("The sidebar folds and comes back with its command, without the rest of its column (#881)")
+  func foldsSidebar() async throws {
+    try await withComposedApplication { environment in
+      let layout = environment.appModel.layout
+      let menus = DesktopMenus(
+        model: environment.appModel, surfaces: .sidebarFold, openURL: { _ in })
+      #expect(Self.flatten(menus.resolve()).contains { $0.id == "toggle-sidebar" && $0.isEnabled })
+      menus.perform("toggle-sidebar")
+      #expect(!layout.columns.isSidebarVisible)
+      _ = menus.resolve()
+      menus.perform("toggle-sidebar")
+      #expect(layout.columns.isSidebarVisible)
+    }
+  }
+
   @Test("A shortcut runs its command on the model; a disabled one does nothing")
   func perform() async throws {
     try await withComposedApplication { environment in

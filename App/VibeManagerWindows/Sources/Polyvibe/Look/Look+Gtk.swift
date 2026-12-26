@@ -28,9 +28,11 @@
       guard let runtime = g_get_user_runtime_dir() else { return }
       let folder = URL(fileURLWithPath: String(cString: runtime))
         .appendingPathComponent("polyvibe-icons", isDirectory: true)
-      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      // In a theme's folder: GTK draws an icon outside of one in its file's colour, black in the dark.
+      let actions = folder.appendingPathComponent("hicolor/scalable/actions", isDirectory: true)
+      try? FileManager.default.createDirectory(at: actions, withIntermediateDirectories: true)
       try? Data(send.utf8).write(
-        to: folder.appendingPathComponent("polyvibe-send-symbolic.svg"), options: .atomic)
+        to: actions.appendingPathComponent("polyvibe-send-symbolic.svg"), options: .atomic)
       gtk_icon_theme_add_search_path(theme, folder.path)
     }
 

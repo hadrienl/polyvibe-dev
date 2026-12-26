@@ -82,6 +82,8 @@
       gtk_box_append(row.cast(GtkBox.self), keys)
       gtk_button_set_child(button.cast(GtkButton.self), row)
       gtk_widget_set_valign(button, GTK_ALIGN_CENTER)
+      // Its words fill it: the header bar would stretch it over its whole width with them.
+      gtk_widget_set_hexpand(button, 0)
       NativeLook.add("polyvibe-quick-open", to: button)
       NativeAccessibility.setLabel(QuickOpenForm.title, of: button)
       GtkSignals.onVoid(UnsafeMutableRawPointer(button), "clicked", open)

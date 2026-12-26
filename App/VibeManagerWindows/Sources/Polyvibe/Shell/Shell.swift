@@ -165,6 +165,7 @@
           model: model,
           surfaces: CreationShell.surfaces.union([
             .sessionList, .notes, .sideTerminals, .agentTerminal, .webView, .sessionCommands,
+            .sidebarFold,
           ]),
           openURL: hooks.openURL, quit: { Shell.shared.quit() },
           openSettings: { Shell.shared.openSettings?() }))

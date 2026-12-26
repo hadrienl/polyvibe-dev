@@ -98,9 +98,11 @@ for mode in light dark; do
       xdotool windowsize "$window" "$width" "$height"
       sleep 1
       xdotool key alt+shift+0
+      expect "not r['sidebarShown']"
       sleep 1
       import -window root "$output/linux-main-folded-$mode.png"
       xdotool key alt+shift+0
+      expect "r['sidebarShown']"
       xdotool key ctrl+shift+n
       expect "r['stage'] == 'draft'"
       sleep 1
