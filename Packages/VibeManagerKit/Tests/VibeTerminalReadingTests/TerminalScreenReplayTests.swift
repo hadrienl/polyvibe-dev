@@ -77,4 +77,29 @@ struct TerminalScreenReplayTests {
     #expect(screens == TerminalText.screens(replaying: bytes, size: size))
     #expect(!screens.undimmed.contains("Try"))
   }
+
+  @Test("Never shown, a pseudoconsole's screen is read at its own width: a choice a line (#886)")
+  @MainActor
+  func pseudoconsoleLines() async {
+    // As ConPTY draws Codex 0.180's choices: a line filled to the last column, no line ending.
+    let first = "› 1. Yes, proceed (y)"
+    let filled = first + String(repeating: " ", count: 80 - first.count)
+    let bytes = Array(
+      "\u{1B}[19;1H\(filled) \u{1B}[1C2. No\u{1B}[24;3HPress enter to confirm or esc to cancel".utf8
+    )
+    let history = TerminalHistorySnapshot(
+      bytes: bytes, droppedByteCount: 0,
+      sizes: [TerminalHistorySize(offset: 0, size: TerminalSize(columns: 80, rows: 24))])
+    let size = SessionLauncher.unseenSize(of: history, isPseudoconsole: true)
+    #expect(size == TerminalSize(columns: 80, rows: 24))
+    let screen = await TerminalScreenFollower().screen(of: history, size: size)
+    let lines = screen.split(separator: "\n").map(String.init)
+    #expect(lines == [first, "  2. No", "  Press enter to confirm or esc to cancel"])
+
+    // Elsewhere, and for a history no size was noted of: room for a whole dialog.
+    let roomy = TerminalSize(columns: 300, rows: 120)
+    #expect(SessionLauncher.unseenSize(of: history, isPseudoconsole: false) == roomy)
+    let unnoted = TerminalHistorySnapshot(bytes: bytes, droppedByteCount: 0)
+    #expect(SessionLauncher.unseenSize(of: unnoted, isPseudoconsole: true) == roomy)
+  }
 }

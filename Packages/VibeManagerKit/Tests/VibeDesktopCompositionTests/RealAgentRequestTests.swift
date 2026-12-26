@@ -241,8 +241,10 @@ struct RealAgentRequestTests {
     }
     await run.record("asked")
     #expect(isShown, "\(run.name): the conversation does not show what the agent asks")
-    #expect(run.readsAsWaiting, "\(run.name): the session does not read as waiting")
-    return try #require(run.conversation?.request)
+    // Out of the macros, which would write the whole application down in the log.
+    let (readsAsWaiting, request) = (run.readsAsWaiting, run.conversation?.request)
+    #expect(readsAsWaiting, "\(run.name): the session does not read as waiting")
+    return try #require(request)
   }
 
   @Test("A command is allowed, or refused, from the conversation", arguments: agents)
