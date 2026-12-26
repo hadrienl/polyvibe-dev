@@ -57,6 +57,12 @@ $process = $null
 $reportPath = $null
 $problems = @()
 
+# What Windows wrote of the last programs that stopped: where, and on what exception.
+function Write-Crash {
+  Start-Sleep -Seconds 3
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 2 `
+    -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($_.TimeCreated) $($_.Message)" }
+}
 function Set-Mode([int] $Light) {
   New-Item -Path $registry -Force | Out-Null
   Set-ItemProperty $registry AppsUseLightTheme $Light -Type DWord
@@ -126,6 +132,7 @@ function Save-Window([string] $Name, [string] $Title) {
     if ($window -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 200 }
   }
   Start-Sleep -Seconds 2
+  if ($process.HasExited) { throw "FAILED: the application ended, exit code 0x$('{0:X8}' -f $process.ExitCode) ($Name)" }
   if ($window -eq [IntPtr]::Zero) { throw "FAILED: no window for $Name" }
   [PolyvibeLook.Native]::SetForegroundWindow($window) | Out-Null
   Start-Sleep -Milliseconds 700
@@ -213,6 +220,9 @@ try {
     }
   }
   if ($problems) { throw ($problems -join "`n") }
+} catch {
+  Write-Crash
+  throw
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   [PolyvibeLook.Native]::SetScale(0) | Out-Null
