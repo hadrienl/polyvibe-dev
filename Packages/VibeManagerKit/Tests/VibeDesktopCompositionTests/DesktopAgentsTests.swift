@@ -256,7 +256,10 @@ struct DesktopAgentsTests {
         agent, "Day", prompt: "remember this\nask touch made.txt", in: workspace)
 
       // Its request, answered from the palette, which leaves out the session on screen.
-      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      // Once its creation is over, not only listed: the reload that ends a launch selects a session
+      // when none is, and that would be this one.
+      #expect(
+        await eventually { model.sessionInCreation == nil && model.selectedSessionID == id })
       model.select(nil)
       let requests = RequestPalettePresentation(model: model)
       #expect(await eventually { requests.cards.first?.answers.isEmpty == false }, "\(agent)")
