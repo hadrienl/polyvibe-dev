@@ -1,7 +1,9 @@
 """Types in the composer with real keys and times each letter to its pixels (#890), under Xvfb: run by
 latency-linux.sh, which starts the application and says when the composer is ready.
 
-Usage: latency_linux.py <process> <name of the run> <measures.json> [--fill]
+Usage: latency_linux.py <process> <name of the run> <measures.json> [--again] [--fill]
+
+`--again`: in the same window as the run before, whose place of the text is taken.
 """
 
 import ctypes
@@ -13,7 +15,7 @@ import time
 
 X = ctypes.CDLL("libX11.so.6")
 XTest = ctypes.CDLL("libXtst.so.6")
-KEYS = 30
+KEYS = 20
 LETTERS = "thequickbrownfoxjumpsoverlazydog"
 
 
@@ -108,14 +110,23 @@ def main():
         subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(), check=True)
         subprocess.run(["xdotool", "key", "ctrl+v", "shift+Return"], check=True)
         time.sleep(3)
-    area = line_typed()
+    runs = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as file:
+            runs = json.load(file)
+    if "--again" in sys.argv:
+        area = runs[-1]["area"]
+    else:
+        x, y, width, height = line_typed()
+        # The whole field: a line added, or a long text, shows its letters elsewhere. Not its scroll bar.
+        area = (x, y - 4, width - 90, height + 40)
     print(f"{name}: letters seen in {area}", flush=True)
     rested = processor(pid)
-    time.sleep(3)
-    rest = (processor(pid) - rested) / 3000
-    run = {"name": name, "alone": [], "row": [], "lost": 0}
+    time.sleep(2)
+    rest = (processor(pid) - rested) / 2000
+    run = {"name": name, "area": area, "alone": [], "row": [], "lost": 0}
     started, used = time.perf_counter(), processor(pid)
-    for kind, pause in (("alone", 0.35), ("row", 0)):
+    for kind, pause in (("alone", 0.3), ("row", 0)):
         for index in range(KEYS):
             taken = key(LETTERS[index], area)
             if taken is None:
@@ -127,10 +138,6 @@ def main():
     passed = (time.perf_counter() - started) * 1000
     run["cpu"] = (processor(pid) - used - rest * passed) / (2 * KEYS)
     run["rest"] = rest
-    runs = []
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as file:
-            runs = json.load(file)
     with open(path, "w", encoding="utf-8") as file:
         json.dump(runs + [run], file, indent=1)
 

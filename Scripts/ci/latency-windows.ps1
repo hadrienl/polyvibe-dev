@@ -105,12 +105,14 @@ $project = Join-Path $work 'project'
 New-Item -ItemType Directory $project | Out-Null
 $python = (Get-Command python -ErrorAction Stop).Source
 $conversation = Join-Path $PSScriptRoot 'latency_conversation.py'
-$letters = 'thequickbrownfoxjumpsoverlazyd'
+$letters = 'thequickbrownfoxjump'
 $runs = @()
 $process = $null
 $writer = $null
 $notepad = $null
 $reportPath = $null
+# Where the text shows, found once in each window, the conversation at rest.
+$area = $null
 # A caret that blinks would pass for a letter. Put back at the end.
 $blink = [PolyvibeLatency]::GetCaretBlinkTime()
 [PolyvibeLatency]::SetCaretBlinkTime([uint32]::MaxValue) | Out-Null
@@ -144,14 +146,19 @@ function Ask([string] $Line) {
 function Send([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys) }
 function Get-Used($Of) { $Of.Refresh(); $Of.TotalProcessorTime.TotalMilliseconds }
 function Measure-Keys([string] $Name, [string] $File, $Of, [bool] $Control) {
-  $area = [PolyvibeLatency]::LineTyped(-not $Control)
+  if (-not $script:area) {
+    $line = [PolyvibeLatency]::LineTyped(-not $Control)
+    # The whole field: a line added, or a long text, shows its letters elsewhere. Not its scroll bar.
+    $script:area = New-Object System.Drawing.Rectangle $line.X, ($line.Y - 4), ($line.Width - 40), ($line.Height + 40)
+  }
+  $area = $script:area
   Write-Host "${Name}: letters seen in $area"
   $before = Get-Used $Of
-  Start-Sleep -Seconds 3
-  $rest = ((Get-Used $Of) - $before) / 3000
+  Start-Sleep -Seconds 2
+  $rest = ((Get-Used $Of) - $before) / 2000
   $before = Get-Used $Of
   $watch = [System.Diagnostics.Stopwatch]::StartNew()
-  $alone = [PolyvibeLatency]::Type($letters, $area, 350)
+  $alone = [PolyvibeLatency]::Type($letters, $area, 300)
   Start-Sleep -Seconds 1
   $row = [PolyvibeLatency]::Type($letters, $area, 0)
   Start-Sleep -Seconds 1
@@ -184,6 +191,7 @@ try {
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   $env:VIBE_MOCK_BEHAVIOUR = '--hold --session-id mock-latency'
   foreach ($exchanges in 0, 300) {
+    $area = $null
     $env:VIBE_DATA_DIRECTORY = Join-Path $work "data-$exchanges"
     $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY = Join-Path $work "transcripts-$exchanges"
     New-Item -ItemType Directory $env:VIBE_DATA_DIRECTORY, $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY | Out-Null

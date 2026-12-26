@@ -4,7 +4,7 @@
 # long one, the agent at rest then writing.
 #
 # With LATENCY_LIMIT=<milliseconds>, fails over it. With LATENCY_PROFILE=1, `perf` says where the time
-# goes, in <output folder>/profile-*.txt.
+# goes, in <output folder>/profile-*.txt. LATENCY_EXCHANGES: the lengths of the conversations.
 #
 # Usage: latency-linux.sh <Polyvibe executable> <output folder>
 set -euo pipefail
@@ -56,8 +56,9 @@ ask() {
 # measure <name> <file name> [--fill]
 measure() {
   local recorder=
-  ask "focus composer"
-  expect "r['composerFocused']"
+  # A real click in the text, in the lower part of the window, centered on the screen.
+  xdotool mousemove 850 655 click 1
+  sleep 1
   if [[ -n "${LATENCY_PROFILE:-}" ]]; then
     perf record -q -F 499 -g -p "$app" -o "$work/perf.data" >/dev/null 2>&1 &
     recorder=$!
@@ -70,7 +71,7 @@ measure() {
       2>/dev/null | swift demangle --simplified >"$output/profile-$2.txt" || true
   fi
 }
-for exchanges in 0 300; do
+for exchanges in ${LATENCY_EXCHANGES:-0 300}; do
   export VIBE_DATA_DIRECTORY="$work/data-$exchanges" POLYVIBE_CREATION_REPORT="$work/report-$exchanges.json"
   export VIBE_MOCK_TRANSCRIPT_DIRECTORY="$work/transcripts-$exchanges"
   mkdir "$VIBE_DATA_DIRECTORY" "$VIBE_MOCK_TRANSCRIPT_DIRECTORY"
@@ -92,11 +93,11 @@ for exchanges in 0 300; do
   /usr/bin/python3 "$scripts/latency_conversation.py" follow "$transcript" 0.4 &
   writer=$!
   sleep 1
-  measure "$name, short text, agent writing" "$exchanges-writing"
+  measure "$name, short text, agent writing" "$exchanges-writing" --again
   kill "$writer"
   writer=
   sleep 2
-  measure "$name, long text" "$exchanges-long" --fill
+  measure "$name, long text" "$exchanges-long" --again --fill
   kill "$app" && wait "$app" 2>/dev/null || true
   app=
 done
