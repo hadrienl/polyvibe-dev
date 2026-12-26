@@ -112,11 +112,15 @@ public struct SettingsRow: Identifiable {
   public let isEnabled: Bool
   public let control: Control
   public let buttons: [SettingsButton]
+  /// The session symbol the row is about, drawn before its title: the name SF Symbols gives it.
+  public let symbolName: String?
 
   public init(
     id: String, title: SettingsText, detail: SettingsText? = nil, tone: Tone = .normal,
-    isEnabled: Bool = true, control: Control, buttons: [SettingsButton] = []
+    isEnabled: Bool = true, control: Control, buttons: [SettingsButton] = [],
+    symbolName: String? = nil
   ) {
+    self.symbolName = symbolName
     self.id = id
     self.title = title
     self.detail = detail
@@ -171,7 +175,7 @@ extension SettingsRow: Equatable {
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.id == rhs.id && lhs.title == rhs.title && lhs.detail == rhs.detail
       && lhs.tone == rhs.tone && lhs.isEnabled == rhs.isEnabled && lhs.control == rhs.control
-      && lhs.buttons == rhs.buttons
+      && lhs.buttons == rhs.buttons && lhs.symbolName == rhs.symbolName
   }
 }
 

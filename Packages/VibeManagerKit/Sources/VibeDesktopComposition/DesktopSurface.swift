@@ -203,6 +203,7 @@ enum GnomeStyle {
         background: \(ink(15)); border: none; box-shadow: none; border-radius: 14px; padding: 3px;
         color: \(text);
       }
+      switch:disabled { opacity: 0.5; }
       switch:hover { background: \(ink(20)); }
       switch:checked { background: \(accent); }
       switch:checked:hover { background: #4A90E6; }

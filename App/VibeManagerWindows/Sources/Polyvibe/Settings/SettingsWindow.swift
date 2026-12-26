@@ -209,21 +209,84 @@
         if !section.rows.isEmpty {
           #if os(Windows)
             VStack(alignment: .leading, spacing: Look.rowSpacing) {
-              ForEach(section.rows) { row in SettingsRowView(row: row).card() }
-            }
-          #else
-            VStack(alignment: .leading, spacing: Look.rowSpacing) {
               ForEach(section.rows) { row in
-                if row.id != section.rows.first?.id { Hairline() }
-                SettingsRowView(row: row)
+                if row.isBare {
+                  BareSettingsRow(row: row)
+                } else {
+                  SettingsRowView(row: row).card()
+                }
               }
             }
-            .card()
+          #else
+            ForEach(section.cards) { card in
+              if card.rows[0].isBare {
+                BareSettingsRow(row: card.rows[0])
+              } else {
+                VStack(alignment: .leading, spacing: Look.rowSpacing) {
+                  ForEach(card.rows) { row in
+                    if row.id != card.rows.first?.id { Hairline() }
+                    SettingsRowView(row: row)
+                  }
+                }
+                .card()
+              }
+            }
           #endif
         }
         if let footer = section.footer {
           Text(footer.string).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
+      }
+    }
+  }
+
+  extension SettingsRow {
+    /// A button under its own name, or a sentence: neither is a setting, and a card around it says
+    /// it is one.
+    fileprivate var isBare: Bool { command != nil || isSentence }
+
+    /// The one button of a row that says nothing more than it does.
+    fileprivate var command: SettingsButton? {
+      guard case .text = control, detail == nil, buttons.count == 1,
+        buttons[0].title.string == title.string
+      else { return nil }
+      return buttons[0]
+    }
+
+    private var isSentence: Bool {
+      guard case .text = control else { return false }
+      return detail == nil && buttons.isEmpty && !title.string.isEmpty
+    }
+  }
+
+  /// The rows of a section between two bare ones: on GNOME, a card.
+  private struct SettingsCard: Identifiable {
+    var rows: [SettingsRow]
+    var id: String { rows[0].id }
+  }
+
+  extension SettingsFormSection {
+    fileprivate var cards: [SettingsCard] {
+      rows.reduce(into: []) { cards, row in
+        if row.isBare || cards.last?.rows[0].isBare != false {
+          cards.append(SettingsCard(rows: [row]))
+        } else {
+          cards[cards.count - 1].rows.append(row)
+        }
+      }
+    }
+  }
+
+  private struct BareSettingsRow: View {
+    let row: SettingsRow
+
+    var body: some View {
+      if let button = row.command {
+        Button(button.title.string) { SettingsQuestion.press(button) }
+          .disabled(!button.isEnabled || !row.isEnabled)
+      } else {
+        Text(row.title.string)
+          .foregroundColor(row.tone == .warning ? .warningText : .secondaryText)
       }
     }
   }
@@ -253,6 +316,7 @@
         if !hasOnlyButtons {
           HStack(spacing: Look.medium) {
             if case .swatch(let hex) = row.control { swatch(hex) }
+            if let symbol = row.symbolName.flatMap({ Symbol(session: $0) }) { SymbolView(symbol) }
             VStack(alignment: .leading, spacing: 2) {
               title
               if case .value(let value) = row.control, !value.string.isEmpty {
@@ -294,10 +358,10 @@
       .disabled(!row.isEnabled)
     }
 
-    /// Nothing over its buttons: no empty line there.
+    /// Nothing over its buttons: no empty line there, nor a name its first button has already.
     private var hasOnlyButtons: Bool {
-      guard case .text = row.control else { return false }
-      return row.title.string.isEmpty && row.detail == nil
+      guard case .text = row.control, row.detail == nil else { return false }
+      return row.title.string.isEmpty || row.buttons.first?.title.string == row.title.string
     }
 
     /// The one button of a row that says something, at its end as a control would be.
@@ -347,15 +411,18 @@
             set: { if let choice = $0 { set(choice.option.id) } })
         ).pickerStyle(.menu).spoken(row.title.string)
       case .stepper(let value, let range, let set):
-        HStack(spacing: Look.small) {
-          Button("−", spoken: SpokenState.decrease("\(row.title.string), \(value)")) {
-            set(value - 1)
-          }
+        HStack(spacing: 4) {
+          // Said by the title already, in most of them.
+          if !row.title.string.contains("\(value)") { Text("\(value)").padding(.trailing, 4) }
+          SymbolButton(
+            "", symbol: .remove, showsTitle: false,
+            spoken: SpokenState.decrease("\(row.title.string), \(value)")
+          ) { set(value - 1) }
           .disabled(value <= range.lowerBound)
-          Text("\(value)")
-          Button("+", spoken: SpokenState.increase("\(row.title.string), \(value)")) {
-            set(value + 1)
-          }
+          SymbolButton(
+            "", symbol: .add, showsTitle: false,
+            spoken: SpokenState.increase("\(row.title.string), \(value)")
+          ) { set(value + 1) }
           .disabled(value >= range.upperBound)
         }
       default:

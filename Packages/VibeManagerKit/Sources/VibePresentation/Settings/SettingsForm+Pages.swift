@@ -750,7 +750,7 @@ public enum SettingsForm {
           SettingsButton(
             id: "remove", title: remove, isEnabled: palette.canRemoveSymbol,
             perform: { model.update { $0.removeSymbol(symbol) } })
-        ])
+        ], symbolName: symbol)
     }
     var colours = palette.swatches.map { swatch in
       SettingsRow(
