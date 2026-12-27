@@ -31,6 +31,8 @@ static void fit(GtkTextView *view, ComposerState *state) {
   int natural = 0;
   pango_layout_get_pixel_size(line, &natural, NULL);
   g_object_unref(line);
+  // What it asked for without a width would keep it wider than a narrow field.
+  gtk_label_set_width_chars(GTK_LABEL(state->label), -1);
   // Its margins, its padding and its border, on both sides.
   gtk_widget_set_size_request(state->label, CLAMP(width - 24, 1, natural + 2), -1);
 }
