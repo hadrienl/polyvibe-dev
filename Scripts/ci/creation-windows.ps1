@@ -23,6 +23,8 @@ public static extern System.IntPtr GetWindowLongPtr(System.IntPtr window, int in
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetCursorPos(int x, int y);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
 [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
 public static extern bool SystemParametersInfoW(uint action, uint parameter, ref int value, uint flags);
@@ -239,6 +241,13 @@ try {
   $null = Expect 'the menu of the agent lists its models' {
     param($r) $r.running -contains 'Front' -and $r.agentMenu -contains 'Mock Deep' -and
       $r.agentModel -eq 'mock-fast' -and @($r.agentMenuPoint).Count -eq 2 }
+  # The bar is at the foot of the window, which Windows placed lower than the runner's screen holds:
+  # to its top, at the same size (SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).
+  $process.Refresh()
+  [PolyvibeCreation.Native]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 100, 0, 0, 0, 0x15) | Out-Null
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $null = Expect 'its button is on the screen' {
+    param($r) @($r.agentMenuPoint).Count -eq 2 -and $r.agentMenuPoint[1] -lt $screen.Bottom - 10 }
   Invoke-PanelClick 'agentMenuPoint'
   $null = Expect 'a click opens it' { param($r) $r.agentMenuOpen }
   Start-Sleep -Seconds 1
