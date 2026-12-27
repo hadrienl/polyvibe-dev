@@ -175,7 +175,7 @@
       let line = WinUI.Border()
       line.height = 1
       line.verticalAlignment = .center
-      line.background = WinUI.SolidColorBrush(UWP.Color(a: 96, r: 128, g: 128, b: 128))
+      line.background = WinUI.SolidColorBrush(UWP.Color(a: 56, r: 128, g: 128, b: 128))
       area.children.append(line)
       element.content = area
       AutomationProperties.setName(element, label)

@@ -3,6 +3,7 @@
   import SwiftCrossUI
   import UWP
   import VibeApplication
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
   import WinSDK
@@ -21,6 +22,27 @@
     var pointer: (@MainActor (Pointer, Double) -> Void)?
     /// What `content` was given: WinUI does not give a text back as a `String`.
     var title = ""
+    /// Its colours whether it is the one in front or not: the shape around it and its cross says so,
+    /// not WinUI's accent. A contrast theme has no such shade: a line around the tab in front.
+    let words = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+    let stroke = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+    let shade = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+
+    func dress() {
+      let clear = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+      _ = resources.insert("ToggleButtonBackground", clear)
+      _ = resources.insert("ToggleButtonBackgroundChecked", clear)
+      for state in ["PointerOver", "Pressed"] {
+        _ = resources.insert("ToggleButtonBackground" + state, shade)
+        _ = resources.insert("ToggleButtonBackgroundChecked" + state, shade)
+      }
+      for state in ["", "PointerOver", "Pressed"] {
+        _ = resources.insert("ToggleButtonBorderBrush" + state, clear)
+        _ = resources.insert("ToggleButtonBorderBrushChecked" + state, stroke)
+        _ = resources.insert("ToggleButtonForeground" + state, words)
+        _ = resources.insert("ToggleButtonForegroundChecked" + state, words)
+      }
+    }
 
     private func tell(_ kind: Pointer, _ args: WinUI.PointerRoutedEventArgs?) {
       // In the window's coordinates, as the middles of the tabs.
@@ -65,6 +87,7 @@
 
     func makeWinUIElement(context _: Context) -> DrawerTabControl {
       let control = DrawerTabControl()
+      control.dress()
       let drag = screen.tabDrag
       drag.place(id) { [weak control] in
         control.flatMap { NativeDrawerTab.point(of: $0, x: 0.5, y: 0.5) }
@@ -95,7 +118,13 @@
       return control
     }
 
-    func updateWinUIElement(_ control: DrawerTabControl, context _: Context) {
+    func updateWinUIElement(_ control: DrawerTabControl, context: Context) {
+      let isDark = context.environment.colorScheme == .dark
+      control.words.color = NativeLook.textColor(isDark: isDark)
+      control.shade.color = NativeLook.ink(10, isDark: isDark)
+      control.stroke.color =
+        DesktopDisplay.shared.increasedContrast
+        ? NativeLook.strokeColor(isDark: isDark) : UWP.Color(a: 0, r: 0, g: 0, b: 0)
       guard let tab = screen.snapshot.value?.drawer?.tabs.first(where: { $0.id == id }) else {
         return
       }
@@ -112,7 +141,8 @@
     }
 
     /// The title's own size with the button's padding and border around it: WinUI measured a tab
-    /// just opened or renamed about 10 points too narrow, and its last letters were cut.
+    /// just opened or renamed about 10 points too narrow, and its last letters were cut. Never less
+    /// than a tab one can aim at.
     func sizeThatFits(
       _: ProposedViewSize, winUIElement control: DrawerTabControl, context _: Context
     ) -> ViewSize {
@@ -124,7 +154,7 @@
       let size = title.desiredSize
       // WinUI's own values, which a button does not give before it is drawn.
       return ViewSize(
-        Double(size.width).rounded(.up) + 11 + 11 + 2,
+        max(Double(size.width).rounded(.up) + 11 + 11 + 2, 88),
         Double(size.height).rounded(.up) + 5 + 6 + 2)
     }
   }

@@ -33,6 +33,8 @@
   ///   workshop <text> unfolds the panel that makes a theme, its description written (#887); a "|"
   ///                   starts a line, alone it empties the description
   ///   theme <name>    chooses a theme for the conversation, there or not (#828)
+  ///   screen <name>   puts one of the session's screens in the window, for its screenshot (#896):
+  ///                   `LookProof` has their names
   ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
   enum CreationProof {
@@ -100,8 +102,18 @@
         let form = QuickOpenForm(model)
         let point = panel.answerPoint
         let avatar = panel.avatarPoint
+        #if os(Windows)
+          let columns = ColumnTabsProof.reading
+          let bareBand = TitleBarParts.bareBand() ?? 1_000
+        #else
+          let columns: [String: Any] = [:]
+          let bareBand = 0.0
+        #endif
         write(
           [
+            "columns": columns,
+            "bareBand": bareBand,
+            "webInTurn": Shell.shared.web?.arrangement.value == .inTurn(showsWeb: true),
             "stage": screen.showsQuickOpen.value ? "quickOpen" : name(of: screen.stage.value),
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
@@ -169,6 +181,8 @@
             "cutNumber": cut.number,
             "cutTitles": cut.titles,
             "overview": OverviewProof.state(of: conversation, in: screen.window),
+            "screen": LookProof.shown,
+            "screenProblem": LookProof.problem,
           ], to: path)
         return true
       }
@@ -288,6 +302,7 @@
           model.settingsPage = pages[index]
         }
         Shell.shared.openSettings?()
+      case "screen": LookProof.show(argument)
       case "panel": model.floatingPanel?.isEnabled = argument == "on"
       case "find":
         if !observesFrames, let window = screen.window {

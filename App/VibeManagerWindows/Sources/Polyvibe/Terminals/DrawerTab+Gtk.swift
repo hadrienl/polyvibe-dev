@@ -18,6 +18,8 @@
       _ tab: Gtk.Widget, screen: TerminalsScreen, id: TerminalID,
       startRenaming: @escaping @MainActor () -> Void
     ) {
+      // Around SwiftCrossUI's button.
+      NativeLook.add("polyvibe-tab", to: tab.widgetPointer)
       let drag = screen.tabDrag
       drag.place(id) { [weak tab] in tab.flatMap { middle(of: $0) } }
       NativeInput.observeFiles(of: tab, zone: { nil }) { [weak screen] files, _ in

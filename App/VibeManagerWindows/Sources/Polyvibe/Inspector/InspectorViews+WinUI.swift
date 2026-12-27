@@ -152,7 +152,7 @@
         return button
       case .disclosure(let title, let summary, let isExpanded, let command):
         var parts: [WinUI.FrameworkElement] = [
-          Self.label(isExpanded ? "▾" : "▸"), Self.label(title),
+          NativeLook.glyph(isExpanded ? .open : .closed, size: 12), Self.label(title),
         ]
         if let summary { parts.append(Self.label(summary, tone: .secondary)) }
         let button = WinUI.Button()
@@ -231,15 +231,18 @@
     /// The model is writing the text: it is not the user's.
     private var applying = false
 
+    private let isDetached: Bool
+
     init(
       editing: NotesEditing, isDetached: Bool, move: @escaping @MainActor () -> Void,
       leave: @escaping @MainActor () -> Void
     ) {
       self.editing = editing
+      self.isDetached = isDetached
       element = grid
       grid.rowSpacing = 8
       if isDetached {
-        grid.padding = WinUI.Thickness(left: 12, top: 12, right: 12, bottom: 12)
+        grid.padding = WinUI.Thickness(left: 16, top: 12, right: 16, bottom: 16)
       }
       title = WinUILinesView.label("")
       title.fontWeight = UWP.FontWeight(weight: 600)
@@ -249,16 +252,13 @@
       state = WinUILinesView.label("", tone: .secondary)
       state.verticalAlignment = .center
       links.content = NotesPane.linksTitle
+      NativeLook.makeSubtle(links)
       links.flyout = WinUI.MenuFlyout()
       let moveButton = WinUI.Button()
       let moveTitle = isDetached ? NotesPane.attachTitle : NotesPane.detachTitle
-      // Segoe Fluent Icons' and Segoe MDL2 Assets' BackToWindow and OpenInNewWindow.
-      // swift-winui projects no `FontIcon`: their characters, in a text block.
-      let icon = WinUI.TextBlock()
-      icon.fontFamily = WinUI.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")
-      icon.text = isDetached ? "\u{E73F}" : "\u{E8A7}"
-      icon.fontSize = 14
-      moveButton.content = icon
+      moveButton.content = NativeLook.glyph(isDetached ? .reattach : .detach)
+      moveButton.padding = WinUI.Thickness(left: 8, top: 7, right: 8, bottom: 7)
+      NativeLook.makeSubtle(moveButton)
       ToolTipService.setToolTip(moveButton, moveTitle)
       AutomationProperties.setName(moveButton, moveTitle)
       lines = WinUILinesView(scrolls: false) { [weak editing] in editing?.perform($0) }
@@ -322,7 +322,8 @@
     }
 
     func show(_ header: NotesEditing.Header) {
-      title.text = header.title
+      // Its own window says it already.
+      title.text = isDetached ? "" : header.title
       state.text = header.state
       ToolTipService.setToolTip(state, header.help)
       AutomationProperties.setName(state, header.spoken)
@@ -410,19 +411,18 @@
     var onClosed: (@MainActor () -> Void)?
     var onActive: (@MainActor (Bool) -> Void)?
     private var window: WinUI.Window?
-    /// The page's background: a window of WinUI has none of its own.
     private let page = WinUI.Grid()
 
     init(size: (width: Double, height: Double), above main: WinUI.Window?) {
       let window = WinUI.Window()
       self.window = window
-      if let resources = Application.current?.resources,
-        resources.hasKey("ApplicationPageBackgroundThemeBrush"),
-        let brush = resources.lookup("ApplicationPageBackgroundThemeBrush") as? WinUI.Brush
-      {
-        page.background = brush
-      }
       window.content = page
+      WindowPlacement.showIcon(on: window)
+      dress()
+      // Its text follows the scheme by itself: so does what is behind it.
+      page.actualThemeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.dress() }
+      }
       if let handle = window.getHWND() {
         // Owned by the application's window: above it, minimized and closed with it.
         if let owner = main?.getHWND() {
@@ -454,6 +454,11 @@
       let scale = max(Double(GetDpiForWindow(handle)) / Double(USER_DEFAULT_SCREEN_DPI), 1)
       let size = window.appWindow.clientSize
       return (Double(size.width) / scale, Double(size.height) / scale)
+    }
+
+    private func dress() {
+      guard let window else { return }
+      NativeLook.dressSmall(window, isDark: page.actualTheme == .dark)
     }
 
     func setTitle(_ title: String) { window?.title = title }
