@@ -17,6 +17,8 @@
     static let small = 8
     static let medium = 12
     static let large = 24
+    /// The side of a button with an icon alone, inside a row or a tab.
+    static let rowButton = 26
     #if os(Windows)
       static let pageMargin = 32
       /// One card per setting, a hair apart.
@@ -26,6 +28,8 @@
       static let buttonInset = 12
       /// A button's own.
       static let chosenRowRadius = 4
+      /// The side of a toolbar's button.
+      static let toolButton = 32
       static let sidebarWidth = 280
       static let settingsSidebarWidth = 260
       static let pageWidth = 1_000.0
@@ -36,6 +40,7 @@
       static let rowPadding = (horizontal: 14, vertical: 11)
       static let buttonInset = 16
       static let chosenRowRadius = 9
+      static let toolButton = 34
       static let sidebarWidth = 280
       static let settingsSidebarWidth = 240
       static let pageWidth = 720.0
@@ -232,6 +237,97 @@
     }
   }
 
+  /// A hairline between two views side by side.
+  struct VerticalHairline: View {
+    var body: some View {
+      Surface(.stroke).frame(maxHeight: .infinity).frame(width: 1)
+    }
+  }
+
+  /// A button with an icon, as small as it is told: a toolbar's, a row's, a tab's. Bare until the
+  /// pointer is over it; its name is its tooltip and what a screen reader says.
+  struct IconButton: View {
+    let name: String
+    let symbol: Symbol
+    var side = Look.toolButton
+    /// Beside the icon: a count.
+    var text = ""
+    /// Something new is behind it.
+    var isMarked = false
+    var isOn = false
+    var spoken: String?
+    let action: @MainActor @Sendable () -> Void
+
+    var body: some View {
+      let (text, isMarked, isOn, symbol) = (text, isMarked, isOn, symbol)
+      let (side, iconSize) = (Double(side), side > Look.rowButton ? 16.0 : 12.0)
+      let hasWords = !text.isEmpty || isMarked
+      let label = spoken ?? name
+      SwiftCrossUI.Button(action: action) {
+        HStack(spacing: 6) {
+          SymbolView(symbol, size: iconSize, tone: isOn ? .accent : .primary)
+          if !text.isEmpty { Text(text).font(.ui(.caption)) }
+          if isMarked { NewMark() }
+        }
+        .padding(.horizontal, hasWords ? 8 : 0)
+        .frame(minWidth: side, minHeight: side)
+        .fillsBareButton()
+      }
+      .inspect([.onCreate, .afterUpdate]) { button in
+        NativeLook.makeBare(button)
+        NativeAccessibility.setLabel(label, of: button)
+      }
+      .bareButton()
+      // Its own width, whatever is left in the row.
+      .fixedSize()
+      .help(name)
+    }
+  }
+
+  extension View {
+    /// The content of a button without a margin, up to its edges. On Windows SwiftCrossUI's plain
+    /// style ends the application (`ResourceDictionary` refuses its colours, 0x800F0902): the button
+    /// stays an ordinary one, and what SwiftCrossUI adds around the content, WinUI's padding and
+    /// border, is taken back here.
+    func fillsBareButton() -> some View {
+      #if os(Windows)
+        padding(EdgeInsets(top: -6, bottom: -7, leading: -12, trailing: -12))
+      #else
+        self
+      #endif
+    }
+
+    /// With `fillsBareButton` inside, and `NativeLook.makeBare`.
+    func bareButton() -> some View {
+      #if os(Windows)
+        self
+      #else
+        buttonStyle(.plain)
+      #endif
+    }
+  }
+
+  /// The dot of what the user has not seen.
+  struct NewMark: View {
+    var body: some View { Circle().fill(.accentText).frame(width: 6, height: 6) }
+  }
+
+  extension Menu {
+    /// The menu's button shows an icon alone, in a square. SwiftCrossUI's holds a text only: it is
+    /// replaced at each update, once SwiftCrossUI has written its own.
+    @MainActor
+    func icon(_ symbol: Symbol = .more, side: Int = Look.toolButton, name: String) -> some View {
+      _buttonWidth(side)
+        .inspect([.onCreate, .afterUpdate]) {
+          NativeLook.makeIcon(symbol, side: side, name: name, firstButtonIn: $0)
+        }
+        .fixedSize()
+        // SwiftCrossUI gives the button the height of a text: a row holding it grew.
+        .frame(width: Double(side), height: Double(side))
+        .help(name)
+    }
+  }
+
   enum ButtonLook: Sendable {
     case standard
     /// The one action a screen is there for.
@@ -252,11 +348,14 @@
     let action: @MainActor @Sendable () -> Void
     /// What it turns on is on: its icon takes the accent.
     let isOn: Bool
+    /// A dot after its title: there is something behind it.
+    let isMarked: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     init(
       _ title: String, symbol: Symbol? = nil, look: ButtonLook = .standard,
-      showsTitle: Bool = true, isOn: Bool = false, spoken: String? = nil,
+      showsTitle: Bool = true, isOn: Bool = false, isMarked: Bool = false,
+      spoken: String? = nil,
       native: (@MainActor @Sendable (NativeInput.Element) -> Void)? = nil,
       action: @escaping @MainActor @Sendable () -> Void
     ) {
@@ -265,6 +364,7 @@
       self.look = look
       self.showsTitle = showsTitle
       self.isOn = isOn
+      self.isMarked = isMarked
       self.spoken = spoken
       self.native = native
       self.action = action
@@ -286,6 +386,7 @@
       #endif
       let (name, native) = (spoken ?? title, native)
       let isAccent = look == .accent && isEnabled
+      let isMarked = isMarked
       return SwiftCrossUI.Button(action: action) {
         HStack(spacing: 8) {
           if let symbol {
@@ -298,6 +399,7 @@
               Text(title)
             }
           }
+          if isMarked { NewMark() }
         }
         .frame(minHeight: 20)
       }
@@ -322,6 +424,14 @@
       .adaptive(
         light: Color(red: 0, green: 0, blue: 0, opacity: 0.06),
         dark: Color(red: 1, green: 1, blue: 1, opacity: 0.08))
+    }
+
+    /// Behind the tab in front, alone in a bar: stronger than a row's, which has its neighbours'
+    /// words around it.
+    @MainActor static var chosenTab: Color {
+      .adaptive(
+        light: Color(red: 0, green: 0, blue: 0, opacity: 0.1),
+        dark: Color(red: 1, green: 1, blue: 1, opacity: 0.13))
     }
 
     /// The words of an accent button: WinUI's accent is light in the dark, GNOME's is not.

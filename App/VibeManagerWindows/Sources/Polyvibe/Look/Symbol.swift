@@ -16,6 +16,11 @@
     case phone, template, microphone, ticket, privacy, updates
     case sidebar, tools, document, bolt, bug, experiment, network
     case open, closed, copy, edit, picture, question, list, plugin, failed, refused, folder, dismiss
+    /// The web view's: a page before and after, a connection nobody else reads, a tab kept, what an
+    /// agent does.
+    case previous, next, lock, pin, spark
+    /// `fold` puts a drawer away.
+    case more, link, detach, reattach, fold
 
     #if os(Windows)
       /// Segoe Fluent Icons', which Windows 11 has; Segoe MDL2 Assets, Windows 10's, has the same
@@ -65,7 +70,7 @@
         case .bug: "\u{EBE8}"
         case .experiment: Self.hasBeaker ? "\u{F196}" : "\u{E9D9}"
         case .network: "\u{E968}"
-        case .open: "\u{E70D}"
+        case .open, .fold: "\u{E70D}"
         case .closed: "\u{E76C}"
         case .copy: "\u{E8C8}"
         case .edit: "\u{E70F}"
@@ -77,6 +82,15 @@
         case .refused: "\u{E733}"
         case .folder: "\u{E8B7}"
         case .dismiss: "\u{E711}"
+        case .previous: "\u{E72B}"
+        case .next: "\u{E72A}"
+        case .lock: "\u{E72E}"
+        case .pin: "\u{E718}"
+        case .spark: "\u{E99A}"
+        case .more: "\u{E712}"
+        case .link: "\u{E71B}"
+        case .detach: "\u{E8A7}"
+        case .reattach: "\u{E73F}"
         }
       }
 
@@ -148,6 +162,7 @@
           case .experiment: ["applications-science", "applications-other", "starred"]
           case .network: ["polyvibe-network", "network-workgroup"]
           case .open: ["pan-down", "go-down"]
+          case .fold: ["go-down", "pan-down"]
           case .closed: ["pan-end", "go-next"]
           case .copy: ["edit-copy"]
           case .edit: ["document-edit", "text-editor"]
@@ -159,6 +174,15 @@
           case .refused: ["action-unavailable", "process-stop"]
           case .folder: ["folder"]
           case .dismiss: ["window-close"]
+          case .previous: ["go-previous"]
+          case .next: ["go-next"]
+          case .lock: ["polyvibe-lock", "changes-prevent"]
+          case .pin: ["polyvibe-pin", "view-pin"]
+          case .spark: ["polyvibe-spark", "starred"]
+          case .more: ["view-more-horizontal", "view-more", "open-menu"]
+          case .link: ["insert-link"]
+          case .detach: ["window-new"]
+          case .reattach: ["view-restore"]
           }
         return names.map { $0 + "-symbolic" }
       }

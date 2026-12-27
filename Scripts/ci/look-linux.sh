@@ -1,6 +1,7 @@
 #!/bin/bash
 # What the windows look like (#881), in GNOME's light and dark: the main window without a session,
-# then with some, and pages of the settings. Screenshots for a person to judge, not a check of what
+# then with some, pages of the settings, then an open session's terminals, notes and web view (#896,
+# `LookProof`). Screenshots for a person to judge, not a check of what
 # they show; it fails when a window does not come.
 #
 # Usage: look-linux.sh <Polyvibe executable> <output folder>
@@ -36,7 +37,7 @@ pids+=($!)
 
 fail() {
   import -window root "$output/failed.png"
-  tail -40 "$output/app.log"
+  tail -40 "$output/app.log" "$output"/app-session-*.log 2>/dev/null || true
   echo "FAILED: $1"
   exit 1
 }
@@ -67,6 +68,43 @@ ask() {
   printf '%s\n' "$1" >"$POLYVIBE_CREATION_REPORT.part"
   mv "$POLYVIBE_CREATION_REPORT.part" "$POLYVIBE_CREATION_REPORT.command"
 }
+# An open session, its agent the stand-in of the terminals' proof, its pages served on this machine.
+session_screens() {
+  local mode=$1 data="$work/session-$1"
+  mkdir -p "$data/project/.claude/worktrees/feat-488" "$work/home"
+  sed -E -e "s#/Users/someone/Projects/polyvibe#$data/project#g" \
+    -e 's#("providerID" *: *)"claude"#\1"claude-code"#' \
+    "$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
+    >"$data/sessions.json"
+  export POLYVIBE_CREATION_REPORT="$work/report-session-$mode.json"
+  # The container has neither the user namespaces WebKit's sandbox needs nor a GPU, as in web-linux.sh.
+  env -u VIBE_ENABLE_MOCK_AGENT VIBE_DATA_DIRECTORY="$data" HOME="$work/home" SHELL=/bin/bash \
+    PATH="$repository/Scripts/ci/terminals-agent:$PATH" \
+    WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+    POLYVIBE_WEB_MOCK_DEVICES=1 "$executable" >"$output/app-session-$mode.log" 2>&1 &
+  app=$!
+  expect "r['active'] and r['sessions'] > 0"
+  local screen
+  for screen in block session agent drawer ended usage notes notesWindow webEmpty web webQuestion \
+    webTrace; do
+    ask "screen $screen"
+    expect "r['screen'] == '$screen' or r['screenProblem'] == '$screen'"
+    sleep 2
+    import -window root "$output/linux-screen-$screen-$mode.png"
+    expect "r['screen'] == '$screen'"
+    echo "OK: screen $screen, $mode"
+  done
+  ask "size 900x760"
+  sleep 3
+  import -window root "$output/linux-screen-webTurn-$mode.png"
+  # Read after the picture: the application is still there to answer.
+  rm -f "$POLYVIBE_CREATION_REPORT"
+  expect "r['webInTurn']"
+  kill "$app" && wait "$app" 2>/dev/null || true
+  app=
+}
+/usr/bin/python3 "$repository/Scripts/ci/web-pages.py" 8506 8507 2>"$output/pages.log" &
+pids+=($!)
 for mode in light dark; do
   echo "$mode" >"$work/mode"
   for sessions in 0 6; do
@@ -136,4 +174,5 @@ print(json.load(open(sys.argv[1]))["settingsPages"])' "$POLYVIBE_CREATION_REPORT
     kill "$app" && wait "$app" 2>/dev/null || true
     app=
   done
+  session_screens "$mode"
 done

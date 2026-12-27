@@ -10,11 +10,13 @@
   /// The drawer of side terminals is under both, out of this view (#504).
   struct WebArrangementView<Session: View>: View {
     let panel: WebPanel
+    let height: Double
     let session: Session
     @State var arrangement: ModelMirror<WebPanelArrangement>
 
-    init(panel: WebPanel, @ViewBuilder session: () -> Session) {
+    init(panel: WebPanel, height: Double, @ViewBuilder session: () -> Session) {
       self.panel = panel
+      self.height = height
       self.session = session()
       _arrangement = State(wrappedValue: panel.arrangement)
     }
@@ -25,18 +27,20 @@
       VStack(spacing: 0) {
         if case .inTurn(let showsWeb) = arrangement.value {
           WebTurnChoice(panel: panel, showsWeb: showsWeb)
-          Divider()
+          Hairline()
         }
         ZStack(alignment: .topLeading) {
           WebRoomReporter(panel: panel)
           HStack(spacing: 0) {
             session.disabled(isCovered).opacity(isCovered ? 0 : 1)
-            if arrangement.value == .beside { WebPanelView(panel: panel, fills: false) }
+            if arrangement.value == .beside {
+              WebPanelView(panel: panel, fills: false, height: height)
+            }
           }
           if isCovered {
             // Takes the clicks beside the panel's controls, which would reach the session under it.
             Color.black.opacity(0)
-            WebPanelView(panel: panel, fills: true)
+            WebPanelView(panel: panel, fills: true, height: height)
           }
         }
       }
@@ -47,33 +51,22 @@
   private struct WebTurnChoice: View {
     let panel: WebPanel
     let showsWeb: Bool
-    /// Changed to draw the choice again: when a click turned the selected one off, and after each
-    /// change — on Windows, SwiftCrossUI colours a button's label from the state it is leaving, and
-    /// the one just turned off was white on white.
-    @State var generation = 0
 
     var body: some View {
-      HStack(spacing: 2) {
-        Toggle(DesktopWebPanel.label(.session), isOn: binding(web: false)).toggleStyle(.button)
-        Toggle(DesktopWebPanel.label(.web), isOn: binding(web: true)).toggleStyle(.button)
+      HStack(spacing: 0) {
+        #if os(Linux)
+          // GNOME centres the choice of a view.
+          Spacer()
+        #endif
+        SegmentedChoice(
+          [DesktopWebPanel.label(.session), DesktopWebPanel.label(.web)],
+          selected: showsWeb ? 1 : 0, name: DesktopWebPanel.label(.mainView)
+        ) { [panel] in panel.desktop.show(web: $0 == 1) }
         Spacer()
       }
-      .help(DesktopWebPanel.label(.mainView))
       .padding(6)
       .onAppear { panel.isChoiceShown = true }
       .onDisappear { panel.isChoiceShown = false }
-      .onChange(of: showsWeb, initial: true) {
-        // Once this pass has put the buttons in their state.
-        Task { @MainActor in generation += 1 }
-      }
-    }
-
-    private func binding(web: Bool) -> Binding<Bool> {
-      Binding(
-        get: { showsWeb == web },
-        set: { isOn in
-          if isOn { panel.desktop.show(web: web) } else { generation += 1 }
-        })
     }
   }
 #endif

@@ -67,11 +67,13 @@
   final class WebAddressField {
     let box = WinUI.TextBox()
     let host = WebElementHost()
+    /// Or its menu open over it.
     private(set) var isFocused = false
+    private var followsMenu = false
 
     init(
       placeholder: String, submit: @escaping (String) -> Void,
-      focusChanged: @escaping (Bool) -> Void
+      focusChanged: @escaping @MainActor @Sendable (Bool) -> Void
     ) {
       box.placeholderText = placeholder
       NativeAccessibility.setLabel(placeholder, of: box)
@@ -82,17 +84,39 @@
       }
       box.gotFocus.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
-          self?.isFocused = true
+          guard let self, !self.isFocused else { return }
+          self.isFocused = true
           focusChanged(true)
         }
       }
       box.lostFocus.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
-          self?.isFocused = false
-          focusChanged(false)
+          guard let self else { return }
+          // Its own menu has the keyboard: a text changed under it leaves nothing selected to copy.
+          if let menu = self.box.contextFlyout, menu.isOpen {
+            self.follow(menu, left: { focusChanged(false) })
+          } else {
+            self.isFocused = false
+            focusChanged(false)
+          }
         }
       }
     }
+
+    /// The field is left once its menu is closed, unless the keyboard came back to it.
+    private func follow(_ menu: WinUI.FlyoutBase, left: @escaping @MainActor @Sendable () -> Void) {
+      guard !followsMenu else { return }
+      followsMenu = true
+      menu.closed.addHandler { [weak self] _, _ in
+        NativeHooks.afterIdle { [weak self] in
+          guard let self, self.isFocused, self.box.focusState == .unfocused else { return }
+          self.isFocused = false
+          left()
+        }
+      }
+    }
+
+    var text: String { box.text }
 
     func set(_ text: String) {
       if box.text != text { box.text = text }
@@ -101,8 +125,10 @@
     /// Takes the keyboard, its text selected.
     func focus() {
       _ = try? box.focus(.programmatic)
-      try? box.selectAll()
+      selectAll()
     }
+
+    func selectAll() { try? box.selectAll() }
   }
 
   struct WebAddressView: WinUIElementRepresentable {
@@ -179,7 +205,14 @@
 
     func makeWinUIElement(context _: Context) -> WinUI.Border {
       let edge = WinUI.Border()
-      edge.background = WinUI.SolidColorBrush(UWP.Color(a: 40, r: 128, g: 128, b: 128))
+      // Seen by the pointer over its whole width, its line on the panel's side, where the panel's own
+      // lines start.
+      edge.background = WinUI.SolidColorBrush(UWP.Color(a: 1, r: 128, g: 128, b: 128))
+      let line = WinUI.Border()
+      line.width = 1
+      line.horizontalAlignment = .right
+      line.background = WinUI.SolidColorBrush(UWP.Color(a: 56, r: 128, g: 128, b: 128))
+      edge.child = line
       edge.manipulationMode = .translateX
       let panel = panel
       var start = 0.0

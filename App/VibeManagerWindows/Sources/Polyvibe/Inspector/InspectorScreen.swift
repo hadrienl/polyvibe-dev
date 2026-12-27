@@ -264,6 +264,9 @@
       shownNotes = ShownNotes(
         opening: opening, editing: editing, view: view, window: detached, header: header)
       if let detached {
+        #if os(Linux)
+          detached.show(tools: view.tools)
+        #endif
         detached.open(view.element, takesKeyboard: opening.takesKeyboard)
       } else if let notesAnchor {
         view.setSize(notes.size)
@@ -386,7 +389,7 @@
     var body: some View {
       let shown = button.value
       SymbolButton(
-        shown.title + (shown.hasNotes ? " •" : ""), symbol: .notes, look: .subtle,
+        shown.title, symbol: .notes, look: .subtle, isMarked: shown.hasNotes,
         spoken: shown.spoken,
         native: { [screen] in screen.notesAnchor = $0 }
       ) {

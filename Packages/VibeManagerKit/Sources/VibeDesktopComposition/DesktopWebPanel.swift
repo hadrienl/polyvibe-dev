@@ -65,6 +65,8 @@ public struct WebPanelContent: Equatable, Sendable {
     /// A command to copy.
     public let command: String?
     public let actions: [Item]
+    /// Something is wrong; otherwise there is only no page yet.
+    public var isProblem = true
   }
 
   /// An agent or a page asks the user for something: over the page, until it is answered.
@@ -78,6 +80,8 @@ public struct WebPanelContent: Equatable, Sendable {
     public let allow: String
     /// Said to a screen reader when it appears.
     public let announcement: String
+    /// The page asks, not the agent.
+    public let isThePagesOwn: Bool
   }
 
   /// What agents did in the session's web view (#507), as the Mac's popover lists it.
@@ -512,7 +516,8 @@ public final class DesktopWebPanel {
       return WebPanelContent.Notice(
         title: String(localized: "No page open", bundle: .module),
         message: String(localized: "Type an address above.", bundle: .module), command: nil,
-        actions: [Item(String(localized: "Set Ticket…", bundle: .module), .editTicket)])
+        actions: [Item(String(localized: "Set Ticket…", bundle: .module), .editTicket)],
+        isProblem: false)
     }
     if let failure = tab.failure { return notice(failure, of: tab) }
     if tab.hasCrashed {
@@ -668,7 +673,8 @@ public final class DesktopWebPanel {
       announcement: isThePagesOwn(request)
         ? String(localized: "A page is asking for your approval in the web view.", bundle: .module)
         : String(
-          localized: "The agent is asking for your approval in the web view.", bundle: .module))
+          localized: "The agent is asking for your approval in the web view.", bundle: .module),
+      isThePagesOwn: isThePagesOwn(request))
   }
 
   /// A question a page asks of its own, whoever's the tab is: it does not speak of the agent.

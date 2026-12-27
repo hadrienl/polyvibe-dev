@@ -21,8 +21,8 @@
   }
 
   /// The columns of the sidebar (#881): an icon and a count over a name, each as wide as its name
-  /// asks: in equal shares, the longest one was cut. Native toggle buttons, whose content SwiftCrossUI's can only make a line of text, cut
-  /// in most languages.
+  /// asks: in equal shares, the longest one was cut. Native toggle buttons, whose content
+  /// SwiftCrossUI's can only make a line of text, cut in most languages.
   struct ColumnTabs: SwiftCrossUI.View {
     @SwiftCrossUI.State private var latest: Latest<ColumnTabsContent>
     private let content: ColumnTabsContent
@@ -85,6 +85,8 @@
       @MainActor
       final class Coordinator {
         var tabs: [Tab] = []
+        let count = WinUI.TextBlock()
+        let title = WinUI.TextBlock()
       }
 
       let latest: Latest<ColumnTabsContent>
@@ -113,6 +115,10 @@
           WinUI.Grid.setColumn(made.button, Int32(index))
           grid.children.append(made.button)
           context.coordinator.tabs.append(made)
+        }
+        ColumnTabsProof.askedFirst = nil
+        ColumnTabsProof.drawn = { [weak coordinator = context.coordinator] in
+          (coordinator?.tabs ?? []).map { ($0.button, $0.title) }
         }
         return grid
       }
@@ -153,12 +159,62 @@
         }
       }
 
+      /// The higher of what WinUI says and of the two lines with all that is around them: it
+      /// measures a button not drawn yet without its padding and its border, and the names under the
+      /// counts were cut until something else had the sidebar laid out again.
       func sizeThatFits(
-        _ proposal: ProposedViewSize, winUIElement grid: WinUI.Grid, context _: Context
+        _ proposal: ProposedViewSize, winUIElement grid: WinUI.Grid, context: Context
       ) -> ViewSize {
         let width = proposal.width ?? Double(Look.sidebarWidth)
         try? grid.measure(WindowsFoundation.Size(width: Float(width), height: .infinity))
-        return ViewSize(width, Double(max(grid.desiredSize.height, 48)))
+        let coordinator = context.coordinator
+        coordinator.title.fontSize = 11
+        var (count, title) = (0.0, 0.0)
+        for tab in latest.value.tabs {
+          count = max(count, Self.height(of: String(tab.count), in: coordinator.count))
+          title = max(title, Self.height(of: tab.title, in: coordinator.title))
+        }
+        // The space between the lines, the button's padding and border, the bar's padding; and what
+        // these gain once each is rounded to the pixels of a screen at 125, 150 or 175 %.
+        let lines = count + 1 + title + 10 + 2 + 6 + 2
+        let height = max(Double(grid.desiredSize.height).rounded(.up), lines)
+        if ColumnTabsProof.askedFirst == nil { ColumnTabsProof.askedFirst = height }
+        return ViewSize(width, height)
+      }
+
+      private static func height(of text: String, in ruler: WinUI.TextBlock) -> Double {
+        ruler.text = text
+        try? ruler.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
+        return Double(ruler.desiredSize.height).rounded(.up)
+      }
+    }
+
+    /// Whether the columns' names are whole, for the interface proof (#896).
+    @MainActor
+    enum ColumnTabsProof {
+      /// The height asked for before anything was drawn: what a user sees until the next layout.
+      static var askedFirst: Double?
+      static var drawn: () -> [(button: WinUI.ToggleButton, title: WinUI.TextBlock)] = { [] }
+
+      /// The names drawn, the height the bar should have been given, and the least room there is
+      /// under a name in its button: its padding, unless the name is cut.
+      static var reading: [String: Any] {
+        var titles: [String] = []
+        var (needed, room) = (0.0, Double.infinity)
+        for (button, title) in drawn() {
+          guard let top = NativeDrawerTab.point(of: button, x: 0, y: 0)?.y,
+            let bottom = NativeDrawerTab.point(of: button, x: 0, y: 1)?.y,
+            let end = NativeDrawerTab.point(of: title, x: 0, y: 1)?.y
+          else { return [:] }
+          titles.append(title.text)
+          needed = max(needed, end - top + 5 + 1 + 6)
+          room = min(room, bottom - end)
+        }
+        guard !titles.isEmpty else { return [:] }
+        return [
+          "titles": titles, "asked": askedFirst ?? 0, "needed": needed, "room": room,
+          "scale": drawn().first?.button.xamlRoot?.rasterizationScale ?? 0,
+        ]
       }
     }
   #else
