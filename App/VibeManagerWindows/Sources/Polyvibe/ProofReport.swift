@@ -11,10 +11,16 @@
       let step = content["step"] as? String ?? ""
       guard let data = try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])
       else { return proofLog("report \(step): not JSON") }
+      write(data, step: step, to: URL(fileURLWithPath: path))
+    }
+
+    /// The same for a report already encoded; `step` names it in the log.
+    @MainActor
+    static func write(_ data: Data, step: String, to file: URL) {
       var refusal = ""
       for attempt in 0..<50 {
         do {
-          try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+          try data.write(to: file, options: .atomic)
           if attempt > 0 {
             proofLog("report \(step): written after \(attempt) refusal(s), \(refusal)")
           }

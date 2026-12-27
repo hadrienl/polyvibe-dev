@@ -281,7 +281,7 @@
         },
         Step(name: "held", act: {}) {
           if let path = ProcessInfo.processInfo.environment["POLYVIBE_TERMINALS_REPORT"] {
-            write(state(of: screen, step: "held", isDone: false), to: path)
+            ProofReport.write(state(of: screen, step: "held", isDone: false), to: path)
           }
           return false
         },
@@ -320,7 +320,7 @@
         guard isDone || ContinuousClock.now - began > .seconds(60) else { return true }
         // Once it is drawn, and long enough for the script to take its picture.
         NativeHooks.afterDelay(seconds: 1) {
-          write(state(of: screen, step: step.name, isDone: isDone), to: path)
+          ProofReport.write(state(of: screen, step: step.name, isDone: isDone), to: path)
           guard isDone else { return }
           NativeHooks.afterDelay(seconds: 4) {
             play(steps.dropFirst(), on: screen, to: path, quit: quit)
@@ -386,12 +386,6 @@
       #else
         "sleep 600\r"
       #endif
-    }
-
-    private static func write(_ content: [String: Any], to path: String) {
-      guard let data = try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])
-      else { return }
-      try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
   }
 #endif
