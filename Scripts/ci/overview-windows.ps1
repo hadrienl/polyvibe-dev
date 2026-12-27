@@ -26,9 +26,6 @@ New-Item -ItemType Directory $project | Out-Null
 $python = (Get-Command python -ErrorAction Stop).Source
 $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $light = (Get-ItemProperty $themes -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
-# The display language of the account, as Windows keeps it. Put back at the end.
-$desktop = 'HKCU:\Control Panel\Desktop'
-$languages = (Get-ItemProperty $desktop -Name PreferredUILanguages -ErrorAction SilentlyContinue).PreferredUILanguages
 $process = $null
 $reportPath = $null
 $mode = $null
@@ -183,7 +180,14 @@ function Test-Overview {
 
 try {
   if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }
-  Set-ItemProperty $desktop PreferredUILanguages ([string[]]@('fr-FR')) -Type MultiString
+  # The languages of a runner cannot be changed: in a copy, its English is replaced, as
+  # `look-windows.ps1` does.
+  $french = Join-Path $work 'Polyvibe-fr'
+  Copy-Item -Recurse (Split-Path $Executable) $french
+  Get-ChildItem $french -Filter 'Vibe*.fr.json' | ForEach-Object {
+    Copy-Item -Force $_.FullName ($_.FullName -replace '\.fr\.json$', '.en.json')
+  }
+  $Executable = Join-Path $french (Split-Path -Leaf $Executable)
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   $env:VIBE_MOCK_BEHAVIOUR = '--hold --session-id mock-overview'
@@ -198,7 +202,6 @@ try {
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
   if ($null -ne $light) { Set-ItemProperty $themes AppsUseLightTheme $light -Type DWord } else { Remove-ItemProperty $themes AppsUseLightTheme -ErrorAction SilentlyContinue }
-  if ($languages) { Set-ItemProperty $desktop PreferredUILanguages ([string[]]$languages) -Type MultiString } else { Remove-ItemProperty $desktop PreferredUILanguages -ErrorAction SilentlyContinue }
   Remove-Item Env:POLYVIBE_CREATION_REPORT, Env:VIBE_DATA_DIRECTORY, Env:VIBE_TERMINAL_HOST, Env:VIBE_ENABLE_MOCK_AGENT, Env:VIBE_MOCK_BEHAVIOUR, Env:VIBE_MOCK_TRANSCRIPT_DIRECTORY -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

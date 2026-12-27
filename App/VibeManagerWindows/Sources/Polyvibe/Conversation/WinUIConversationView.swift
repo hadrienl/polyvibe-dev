@@ -88,7 +88,7 @@
 
     func apply(_ change: ConversationTextChange) {
       // Not the end of a page that stops before the conversation's: nobody follows that one.
-      let wasAtEnd = isAtEnd && change.kind != .later && change.kind != .jumped
+      let wasAtEnd = staysAtEnd && change.kind != .later && change.kind != .jumped
       if change.kind == .jumped || change.kind == .later {
         // The page is somewhere else until it is told where to go: neither end is a request.
         isLoadingEarlier = true
@@ -101,10 +101,13 @@
       // Another conversation opens on its end, wherever the reader was in the one before. A title
       // unfolded stays under the pointer.
       if change.kind == .replaced || (wasAtEnd && change.kind != .start && clicked == nil) {
-        scrollToEnd()
+        send(to: .end)
       } else if change.kind == .start {
+        sent = nil
         // What was added above the reader moves what they read down by as much.
         go(to: offset + scrollViewer.extentHeight - extent)
+      } else if clicked != nil {
+        sent = nil
       }
       if let clicked, let button = elements.title(of: clicked.target) {
         _ = try? button.focus(clicked.focus == .unfocused ? .programmatic : clicked.focus)
@@ -154,8 +157,9 @@
     /// typed under it has taken some of its height.
     private func sizeChanged(heightLost: Double) {
       let end = scrollViewer.scrollableHeight - heightLost - 8
-      // On its way there counts: the overview takes its place as a conversation opens.
-      let (wasAtEnd, width) = (currentOffset >= end, stack.width)
+      let (wasAtEnd, width) = (
+        destination.map { $0 == .end } ?? (scrollViewer.verticalOffset >= end), stack.width
+      )
       fitColumn()
       guard wasAtEnd, stack.width != width || heightLost > 0 else { return }
       NativeHooks.afterIdle { [weak self] in
@@ -178,10 +182,10 @@
     private func drawAgain() {
       let shown = blocks
       guard !shown.isEmpty else { return }
-      let (wasAtEnd, offset) = (isAtEnd, currentOffset)
+      let (wasAtEnd, offset) = (staysAtEnd, currentOffset)
       replace(0..<shown.count, with: shown)
       try? scrollViewer.updateLayout()
-      go(to: wasAtEnd ? Double(Int32.max) : offset)
+      if wasAtEnd { send(to: .end) } else { go(to: offset) }
       driver?.rowsChanged()
     }
 
@@ -203,12 +207,87 @@
     private var pending: Double?
     private var currentOffset: Double { pending ?? scrollViewer.verticalOffset }
 
+    /// Where the page is sent: a point of a block, or its end.
+    private enum Destination: Equatable {
+      case block(String, offset: Double)
+      case end
+    }
+    /// Where the page was just sent, and until when it is brought there again. The scroll viewer
+    /// forgets where it was asked to go when it is laid out before it went: as a conversation
+    /// opens, the overview takes its place beside the page then.
+    private var sent: (to: Destination, until: ContinuousClock.Instant)?
+    private var settles = false
+    /// The page's place and height when it last moved.
+    private var seen = (offset: 0.0, height: 0.0)
+
+    private var destination: Destination? {
+      guard let sent, ContinuousClock.now < sent.until else { return nil }
+      return sent.to
+    }
+
+    /// Whether what is written, or laid out again, keeps the page at its end: it is there, or on
+    /// its way.
+    private var staysAtEnd: Bool { destination.map { $0 == .end } ?? isAtEnd }
+
+    private func send(to destination: Destination) {
+      sent = (destination, ContinuousClock.now + .milliseconds(500))
+      seen = (scrollViewer.verticalOffset, scrollViewer.scrollableHeight)
+      if let wanted = place(of: destination) { go(to: wanted) }
+      settle()
+    }
+
+    private func settle() {
+      guard !settles else { return }
+      settles = true
+      Task { [weak self] in
+        while self?.bringsBack() == true { try? await Task.sleep(for: .milliseconds(30)) }
+        self?.settles = false
+      }
+    }
+
+    /// Asks again for the place the page was sent to, unless it is there; `false` once it is over.
+    private func bringsBack() -> Bool {
+      noticeReader()
+      guard let destination, let wanted = place(of: destination) else {
+        sent = nil
+        pending = nil
+        return false
+      }
+      let reachable = min(max(wanted, 0), scrollViewer.scrollableHeight)
+      if abs(reachable - scrollViewer.verticalOffset) > 0.5 {
+        try? scrollViewer.updateLayout()
+        go(to: wanted)
+      }
+      return true
+    }
+
+    /// The reader went up while the page was on its way to its end: it is theirs again. Only they
+    /// take it up without its height changing.
+    private func noticeReader() {
+      let (offset, height) = (scrollViewer.verticalOffset, scrollViewer.scrollableHeight)
+      if destination == .end, offset < seen.offset - 0.5, height >= seen.height - 0.5 {
+        sent = nil
+      }
+      seen = (offset, height)
+    }
+
+    private func place(of destination: Destination) -> Double? {
+      switch destination {
+      case .end: return Double(Int32.max)
+      case .block(let id, let offset):
+        guard let element = element(ofBlock: id) as? WinUI.FrameworkElement else { return nil }
+        let inside = min(offset, max(element.actualHeight - 1, 0))
+        return stack.margin.top + Double(element.actualOffset.y) + inside
+      }
+    }
+
     private var isAtEnd: Bool {
       currentOffset >= scrollViewer.scrollableHeight - 8
     }
 
     private func viewChanged() {
       pending = nil
+      noticeReader()
       driver?.scrolled()
       moveOffer(to: nil)
       guard !isLoadingEarlier, scrollViewer.scrollableHeight > 0 else { return }
@@ -350,22 +429,24 @@
     }
 
     func scroll(to blockID: String, offset: Double) {
-      guard let element = element(ofBlock: blockID) as? WinUI.FrameworkElement else { return }
-      let inside = min(offset, max(element.actualHeight - 1, 0))
-      let place = stack.margin.top + Double(element.actualOffset.y) + inside
+      let destination = Destination.block(blockID, offset: offset)
+      guard let wanted = place(of: destination) else { return }
       // The page was sized by estimated heights: too short under this line, it takes some more.
       for _ in 0..<3
-      where place > scrollViewer.scrollableHeight
+      where wanted > scrollViewer.scrollableHeight
         && blocks.last?.id == ConversationTextBlock.laterID
       {
         reachedEnd()
       }
-      go(to: place)
+      send(to: destination)
     }
 
-    func scroll(by distance: Double) { go(to: currentOffset + distance) }
+    func scroll(by distance: Double) {
+      sent = nil
+      go(to: currentOffset + distance)
+    }
 
-    func scrollToEnd() { go(to: Double(Int32.max)) }
+    func scrollToEnd() { send(to: .end) }
 
     private func go(to offset: Double) {
       let offset = min(max(offset, 0), scrollViewer.scrollableHeight)

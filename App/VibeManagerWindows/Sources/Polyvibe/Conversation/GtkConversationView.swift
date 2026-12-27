@@ -45,6 +45,8 @@
     /// short of the one wanted.
     private var sent: (to: Destination, until: ContinuousClock.Instant)?
     private static let settlingTime = Duration.milliseconds(500)
+    /// The page's place and height when it last moved.
+    private var seen = (value: 0.0, upper: 0.0)
     private var tellsRows = false
 
     private let text: Gtk.TextView
@@ -136,11 +138,8 @@
           caret.insert?.moved(by: change, lengths: lengths),
           caret.bound?.moved(by: change, lengths: lengths))
       }
-      if change.kind == .replaced {
+      if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
         send(to: .end)
-      } else if wasAtEnd, change.kind != .start {
-        // Not sent there: the reader may scroll away between two changes of an answer.
-        showEndMark()
       } else if let anchor {
         scroll(to: anchor.moved(by: change, lengths: lengths))
       }
@@ -775,6 +774,16 @@
     /// its way.
     private var staysAtEnd: Bool { destination.map { $0 == .end } ?? isAtEnd }
 
+    /// The reader went up while the page was on its way to its end: it is theirs again. Only they
+    /// take it up without its height changing.
+    private func noticeReader() {
+      let (value, upper) = (
+        gtk_adjustment_get_value(adjustment), gtk_adjustment_get_upper(adjustment)
+      )
+      if destination == .end, value < seen.value - 0.5, upper >= seen.upper - 0.5 { sent = nil }
+      seen = (value, upper)
+    }
+
     private func send(to destination: Destination) {
       sent = (destination, ContinuousClock.now + Self.settlingTime)
       reachDestination()
@@ -957,6 +966,7 @@
       }
       polyvibe_text_keeps_page(text.widgetPointer)
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "value-changed") { [unowned self] in
+        noticeReader()
         driver?.scrolled()
         guard !isLoadingEarlier,
           gtk_adjustment_get_upper(adjustment) > gtk_adjustment_get_page_size(adjustment)
