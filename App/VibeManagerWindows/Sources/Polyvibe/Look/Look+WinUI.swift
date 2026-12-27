@@ -86,11 +86,6 @@
       }
     }
 
-    /// Whether the menu of the first button in this element is open.
-    static func isMenuOpen(in element: WinUI.FrameworkElement) -> Bool {
-      button(in: element)?.flyout?.isOpen ?? false
-    }
-
     private static func button(in element: WinUI.UIElement?) -> WinUI.Button? {
       if let button = element as? WinUI.Button { return button }
       guard let children = (element as? WinUI.Panel)?.children else { return nil }

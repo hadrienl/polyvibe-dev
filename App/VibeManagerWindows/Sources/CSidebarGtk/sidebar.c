@@ -746,10 +746,10 @@ int polyvibe_sidebar_row_bounds(void *handle, const char *token, double *x, doub
   return 1;
 }
 
-void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, size_t count,
-                                double x, double y, const char *at_row) {
-  Sidebar *sidebar = handle;
-  GSimpleActionGroup *actions = g_simple_action_group_new();
+/// The model of a menu, its actions added to `actions`, which goes by the name `group`; `chosen` is
+/// connected to each of them.
+static GMenu *build_menu(const PolyvibeMenuEntry *entries, size_t count, GSimpleActionGroup *actions,
+                         const char *group, GCallback chosen, gpointer data) {
   Level levels[8];
   int depth = 0;
   levels[0] = (Level){g_menu_new(), g_menu_new(), NULL};
@@ -766,10 +766,10 @@ void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, 
                 : g_simple_action_new(name, NULL);
         g_simple_action_set_enabled(action, entry->enabled);
         g_object_set_data(G_OBJECT(action), "polyvibe-id", GINT_TO_POINTER(entry->identifier));
-        g_signal_connect(action, "activate", G_CALLBACK(on_menu_action), sidebar);
+        g_signal_connect(action, "activate", chosen, data);
         g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
         g_object_unref(action);
-        char *detailed = g_strdup_printf("sidebar.%s", name);
+        char *detailed = g_strdup_printf("%s.%s", group, name);
         g_menu_append(level->section, entry->title, detailed);
         g_free(detailed);
         g_free(name);
@@ -807,11 +807,83 @@ void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, 
     depth--;
   }
   close_section(levels[0].menu, levels[0].section);
+  return levels[0].menu;
+}
+
+/// A menu opened on a widget, until it closes or the widget goes.
+typedef struct {
+  GtkWidget *widget;
+  GtkWidget *popover;
+  gulong destroyed;
+  guint ending;
+  void (*chosen)(void *context, int identifier);
+  void (*closed)(void *context);
+  void *context;
+} WidgetMenu;
+
+static gboolean widget_menu_end(gpointer data) {
+  WidgetMenu *menu = data;
+  g_signal_handler_disconnect(menu->widget, menu->destroyed);
+  g_signal_handlers_disconnect_by_data(menu->popover, menu);
+  gtk_widget_unparent(menu->popover);
+  menu->closed(menu->context);
+  g_free(menu);
+  return G_SOURCE_REMOVE;
+}
+
+static void on_widget_menu_closed(GtkPopover *popover, gpointer data) {
+  WidgetMenu *menu = data;
+  // Not at once: the entry pressed is told after its menu has closed.
+  if (menu->ending == 0) menu->ending = g_idle_add(widget_menu_end, menu);
+}
+
+static void on_widget_menu_destroyed(GtkWidget *widget, gpointer data) {
+  WidgetMenu *menu = data;
+  if (menu->ending != 0) g_source_remove(menu->ending);
+  widget_menu_end(menu);
+}
+
+static void on_widget_menu_action(GSimpleAction *action, GVariant *parameter, gpointer data) {
+  WidgetMenu *menu = data;
+  menu->chosen(menu->context,
+               GPOINTER_TO_INT(g_object_get_data(G_OBJECT(action), "polyvibe-id")));
+}
+
+void polyvibe_menu_show(void *widget, const PolyvibeMenuEntry *entries, size_t count,
+                        void (*chosen)(void *context, int identifier),
+                        void (*closed)(void *context), void *context) {
+  WidgetMenu *menu = g_new0(WidgetMenu, 1);
+  menu->widget = widget;
+  menu->chosen = chosen;
+  menu->closed = closed;
+  menu->context = context;
+  GSimpleActionGroup *actions = g_simple_action_group_new();
+  GMenu *model =
+      build_menu(entries, count, actions, "menu", G_CALLBACK(on_widget_menu_action), menu);
+  menu->popover = gtk_popover_menu_new_from_model(G_MENU_MODEL(model));
+  g_object_unref(model);
+  gtk_widget_insert_action_group(menu->popover, "menu", G_ACTION_GROUP(actions));
+  g_object_unref(actions);
+  gtk_popover_set_has_arrow(GTK_POPOVER(menu->popover), FALSE);
+  gtk_popover_set_position(GTK_POPOVER(menu->popover), GTK_POS_TOP);
+  gtk_widget_set_halign(menu->popover, GTK_ALIGN_START);
+  gtk_widget_set_parent(menu->popover, menu->widget);
+  g_signal_connect(menu->popover, "closed", G_CALLBACK(on_widget_menu_closed), menu);
+  menu->destroyed =
+      g_signal_connect(menu->widget, "destroy", G_CALLBACK(on_widget_menu_destroyed), menu);
+  gtk_popover_popup(GTK_POPOVER(menu->popover));
+}
+
+void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, size_t count,
+                                double x, double y, const char *at_row) {
+  Sidebar *sidebar = handle;
+  GSimpleActionGroup *actions = g_simple_action_group_new();
+  GMenu *model =
+      build_menu(entries, count, actions, "sidebar", G_CALLBACK(on_menu_action), sidebar);
   gtk_widget_insert_action_group(sidebar->box, "sidebar", G_ACTION_GROUP(actions));
   g_object_unref(actions);
-  gtk_popover_menu_set_menu_model(GTK_POPOVER_MENU(sidebar->popover),
-                                  G_MENU_MODEL(levels[0].menu));
-  g_object_unref(levels[0].menu);
+  gtk_popover_menu_set_menu_model(GTK_POPOVER_MENU(sidebar->popover), G_MENU_MODEL(model));
+  g_object_unref(model);
 
   // Where the menu points: the click, or under the row for the keyboard.
   graphene_point_t point = GRAPHENE_POINT_INIT((float)x, (float)y);

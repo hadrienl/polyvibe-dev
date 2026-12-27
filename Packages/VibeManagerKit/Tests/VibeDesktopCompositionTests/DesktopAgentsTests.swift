@@ -373,7 +373,7 @@ struct DesktopAgentsTests {
       #expect(await eventually { model.activity(for: id)?.activity == .idle }, "\(agent)")
 
       #expect(workspace.environment.launcher.isRunning(id))
-      inspector.switchAgent(to: AgentTarget(providerID: agent, modelID: "model-deep"), for: id)
+      inspector.choose(chosen.kind, for: id)
       let pending = try #require(model.pendingSwitch)
       #expect(pending.stopsRunningAgent)
       #expect(await eventually { pending.canSwitch }, "\(agent)")

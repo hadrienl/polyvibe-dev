@@ -260,7 +260,7 @@ try {
       $r.agentModel -eq 'mock-deep' }
   # The mark is left out: PowerShell 5 reads this file in the system's code page.
   $null = Expect 'the menu says so' {
-    param($r) @($r.agentMenu -like '* Mock Deep').Count -eq 1 -and -not $r.agentMenuOpen }
+    param($r) @($r.agentMenu -like '? Mock Deep').Count -eq 1 -and -not $r.agentMenuOpen }
 
   # Off by default, as on the Mac.
   Ask 'panel on'

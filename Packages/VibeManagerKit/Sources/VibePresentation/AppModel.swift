@@ -86,6 +86,7 @@ public final class AppModel {
   /// The agents and models a session can be switched to, as last read: what the status bar's
   /// menus offer, read once for all of them rather than by each.
   public private(set) var agentChoices: AgentSwitchChoices?
+  @ObservationIgnored private var agentChoicesReading = 0
   public private(set) var isRefreshingAgents = false
   public private(set) var selectedSessionID: SessionID?
   /// Whether the new session's draft is what the main area shows (#177), over the session
@@ -3049,8 +3050,11 @@ public final class AppModel {
     availabilities: [AgentProviderID: AgentAvailability]? = nil
   ) async {
     guard let agents else { return }
+    agentChoicesReading += 1
+    let reading = agentChoicesReading
     let choices = await AgentSwitchChoices.read(from: agents, availabilities: availabilities)
-    if choices != agentChoices { agentChoices = choices }
+    // Held up by a slow agent, a reading may end after a later one: what it found is older.
+    if reading == agentChoicesReading, choices != agentChoices { agentChoices = choices }
     for agent in choices.agents where !agent.models.isEmpty {
       nameModels(agent.catalogue.names, of: agent.id.rawValue)
     }

@@ -129,44 +129,6 @@
     }
   }
 
-  /// Keeps the bar as it is while one of its menus is open (#901). Drawing it again makes the menus
-  /// again: an agent at work changes its figures several times a second, and the menu being read
-  /// would lose its entries, and the submenu open in it.
-  @MainActor @Observable
-  final class BarMenus {
-    enum Name: Hashable { case agent, effort }
-
-    @ObservationIgnored private(set) var elements: [Name: NativeElement] = [:]
-    @ObservationIgnored private var last: InspectorStatusBar?
-    @ObservationIgnored private var isWaiting = false
-    /// Counts the menus closed: the bar is read again then.
-    private var closings = 0
-
-    var isOpen: Bool { elements.values.contains { NativeLook.isMenuOpen(in: $0) } }
-
-    func register(_ element: NativeElement, as name: Name) { elements[name] = element }
-
-    func shown(_ bar: InspectorStatusBar?) -> InspectorStatusBar? {
-      _ = closings
-      // Another session's bar is never held back.
-      guard let last, last.sessionID == bar?.sessionID, isOpen else {
-        last = bar
-        return bar
-      }
-      if !isWaiting {
-        isWaiting = true
-        NativeHooks.every(milliseconds: 100) { [weak self] in
-          guard let self else { return false }
-          if self.isOpen { return true }
-          self.isWaiting = false
-          self.closings += 1
-          return false
-        }
-      }
-      return last
-    }
-  }
-
   /// The inspector of Windows and Linux (#498): the bar under the session, its usage popover, a
   /// folder's from the sidebar, and the notes, in a popover under their button or in a window of
   /// their own. One for the window, made with the shell; its native widgets are made when they are
@@ -176,7 +138,7 @@
     let inspector: SessionInspector
     let notes: NotesPane
     let bar: ModelMirror<InspectorStatusBar?>
-    let barMenus: BarMenus
+    let barMenus = BarMenus()
     let barFitting = BarFitting()
     let notesButton: ModelMirror<NotesPane.Button>
     /// The widgets the popovers point at, given by SwiftCrossUI as it makes them.
@@ -214,9 +176,7 @@
       let notes = NotesPane.desktop(model: model)
       self.inspector = inspector
       self.notes = notes
-      let barMenus = BarMenus()
-      self.barMenus = barMenus
-      bar = ModelMirror { barMenus.shown(inspector.statusBar) }
+      bar = ModelMirror { inspector.statusBar }
       notesButton = ModelMirror { notes.button }
     }
 
@@ -249,6 +209,18 @@
 
     /// Writes in the notes on screen as typing does: through their native view.
     func typeForProof(_ text: String) { shownNotes?.view.type(text) }
+
+    // MARK: - The menus of the bar
+
+    /// Opens a menu of the bar as it is now; the agents are read again meanwhile, for the next time,
+    /// as on the Mac.
+    func openMenu(_ name: BarMenus.Name) {
+      guard let bar = inspector.statusBar,
+        let menu = name == .agent ? bar.agent : bar.effort
+      else { return }
+      barMenus.open(name, menu.items) { [inspector] in inspector.choose($0, for: bar.sessionID) }
+      if name == .agent { Task { [inspector] in await inspector.model.refreshAgentChoices() } }
+    }
 
     // MARK: - Usage
 
@@ -362,10 +334,10 @@
         FittedBar(fitting: fitting, shape: shape, density: density) {
           HStack(spacing: 8) {
             // Quieter than the conversation above.
-            menu(shown.agent, as: .agent, title: titles.agent, of: shown)
+            menu(shown.agent, as: .agent, title: titles.agent)
               .foregroundColor(.secondaryText)
             if let effort = shown.effort, let title = titles.effort {
-              menu(effort, as: .effort, title: title, of: shown).foregroundColor(.secondaryText)
+              menu(effort, as: .effort, title: title).foregroundColor(.secondaryText)
             }
             if let state = titles.state {
               Text(state).font(.ui(.caption)).foregroundColor(.secondaryText).fixedSize()
@@ -394,40 +366,17 @@
       }
     }
 
+    /// Its entries are read as it opens: SwiftCrossUI's own menu is made again, emptied under the
+    /// pointer, each time the bar or what is around it is drawn (#901).
     private func menu(
-      _ menu: InspectorStatusBar.Menu, as name: BarMenus.Name, title: String,
-      of bar: InspectorStatusBar
+      _ menu: InspectorStatusBar.Menu, as name: BarMenus.Name, title: String
     ) -> some View {
-      var native = Menu(title) { Text("") }
-      native.items = Self.items(menu.items, of: bar.sessionID, inspector: screen.inspector)
-      let menus = screen.barMenus
-      return native.subtleButton()
-        .inspect(.onCreate) { menus.register($0, as: name) }
-        .disabled(!menu.isEnabled).help(menu.help)
-    }
-
-    private static func items(
-      _ items: [InspectorMenuItem], of id: SessionID, inspector: SessionInspector
-    ) -> [MenuItem] {
-      items.map { item -> MenuItem in
-        switch item.kind {
-        case .text: return .text(Text(item.title))
-        case .separator: return .separator(Divider())
-        case .effort(let level, let isOn):
-          return .toggle(
-            SwiftCrossUI.Toggle(
-              item.title,
-              isOn: Binding(
-                get: { isOn }, set: { _ in inspector.setEffort(level, for: id) })))
-        case .switchAgent(let target):
-          return .button(
-            SwiftCrossUI.Button(item.title) { inspector.switchAgent(to: target, for: id) })
-        case .submenu(let children):
-          var submenu = Menu(item.title) { Text("") }
-          submenu.items = Self.items(children, of: id, inspector: inspector)
-          return .submenu(submenu)
-        }
+      SymbolButton(
+        title, look: .subtle, native: { [screen] in screen.barMenus.register($0, as: name) }
+      ) {
+        screen.openMenu(name)
       }
+      .disabled(!menu.isEnabled).help(menu.help).fixedSize()
     }
   }
 

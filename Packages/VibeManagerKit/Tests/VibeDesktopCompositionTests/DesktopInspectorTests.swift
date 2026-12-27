@@ -104,7 +104,8 @@ struct DesktopInspectorTests {
     let composed = try await Self.compose()
     defer { composed.cleanUp() }
     let inspector = SessionInspector(model: composed.model)
-    let session = try #require(composed.model.sessions.first { $0.agent != nil })
+    let session = try #require(
+      composed.model.sessions.first { $0.agent != nil && $0.status != .archived })
     composed.model.select(session.id)
     let bar = try #require(inspector.statusBar)
     #expect(bar.sessionID == session.id)
@@ -113,15 +114,11 @@ struct DesktopInspectorTests {
     // The agent, then its state: read, never pressed.
     #expect(bar.agent.items.prefix(2).map(\.kind) == [.text, .text])
     // Then what to switch to, or why it cannot be (#901): here no agent is offered.
-    if composed.model.canSwitchAgent(session) {
-      #expect(bar.agent.items.last?.title == "Switch To")
-      #expect(
-        bar.agent.items.last?.kind
-          == .submenu([InspectorMenuItem("Other Settings…", .switchAgent(nil))]))
-    } else {
-      #expect(bar.agent.items.last?.title.contains("switched") == true)
-      #expect(bar.agent.items.last?.kind == .text)
-    }
+    #expect(composed.model.canSwitchAgent(session))
+    #expect(bar.agent.items.last?.title == "Switch To")
+    #expect(
+      bar.agent.items.last?.kind
+        == .submenu([InspectorMenuItem("Other Settings…", .switchAgent(nil))]))
     #expect(bar.usage != nil)
     // Nothing runs: no effort to change.
     #expect(bar.effort == nil)

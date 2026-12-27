@@ -33,8 +33,8 @@ public final class SessionInspector {
     let isRunning: Bool
   }
 
-  /// When the agents to switch to are read again. The Mac reads them as its menu opens; here the
-  /// menu is made before: an agent writes its list of models once it runs, or during a turn.
+  /// When the agents to switch to are read again. As the menu opens too, as on the
+  /// Mac, but for the next time: an agent writes its list of models once it runs, or during a turn.
   private struct ChoicesKey: Equatable {
     let effort: EffortKey
     let isWorking: Bool
@@ -230,9 +230,14 @@ public final class SessionInspector {
     ]
   }
 
-  /// The agent and model chosen in the menu: the switch opens on them, to be confirmed.
-  public func switchAgent(to target: AgentTarget?, for id: SessionID) {
-    model.beginAgentSwitch(id, preselected: target)
+  /// An entry of the bar's menus was chosen. An agent and model open the switch set on them, to be
+  /// confirmed.
+  public func choose(_ entry: InspectorMenuItem.Kind, for id: SessionID) {
+    switch entry {
+    case .switchAgent(let target): model.beginAgentSwitch(id, preselected: target)
+    case .effort(let level, _): setEffort(level, for: id)
+    case .text, .separator, .submenu: break
+    }
   }
 
   private func isWorking(_ id: SessionID) -> Bool {
