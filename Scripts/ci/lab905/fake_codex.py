@@ -112,7 +112,7 @@ def offer_update():
     print("\r\n  Update available \u00b7 0.177.1 \u2192 0.180.0\r\n  Release notes: https://github.com/openai/codex/releases/latest\r\n\r\n"
           "\u203a 1. Update now (runs `npm install -g @openai/codex`)\r\n  2. Skip\r\n  3. Skip until next version\r\n\r\n"
           "  enter continue \u00b7 esc skip\r\n", end="", flush=True)
-    until, keys = time.time() + 40, ""
+    until, keys = time.time() + (600 if CONFIG.get("mode") else 40), ""
     while time.time() < until and not keys:
         while msvcrt.kbhit(): keys += msvcrt.getwch()
         time.sleep(0.05)
@@ -122,7 +122,7 @@ def offer_update():
 
 def interactive():
     LOG.write(repr(args)[:4000] + "\n")
-    if CONFIG["asks"]: offer_update()
+    if CONFIG["asks"] and not (CONFIG.get("mode") == "children" and args[0] == "resume"): offer_update()
     cwd = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-C", "--cd")), os.getcwd())
     home = pathlib.Path(os.environ["CODEX_HOME"]) / "sessions"
     resumed = args[0] == "resume"
@@ -163,8 +163,20 @@ def interactive():
     hook("SessionStart", json.dumps({"session_id": identifier}))
     (HERE / f"running-{identifier}").write_text(str(os.getpid()))
     is_coordinator = identifier == CONFIG["coordinator"]
-    print("OpenAI Codex (v0.180.0)\r\n\r\n\u203a Ask Codex to do anything\r\n", flush=True)
+    print("OpenAI Codex (v0.180.0)\r\n\r\n\u203a \x1b[2mAsk Codex to do anything\x1b[0m\r\n", flush=True)
     bridge, children, number = None, [], 0
+    if CONFIG.get("mode"):
+        # Resumed, it waits for its user; the coordinator of the first stop makes two children.
+        if CONFIG["mode"] == "children" and is_coordinator:
+            write("event_msg", {"type": "task_started", "turn_id": "t", "root_turn_id": "t"})
+            hook("UserPromptSubmit")
+            bridge = Bridge()
+            for index in range(2):
+                folder = pathlib.Path(CONFIG["work"]) / f"child-{index}"
+                folder.mkdir(parents=True, exist_ok=True)
+                time.sleep(3)
+                bridge.call("session_create", name=f"Child {index}", folder=str(folder), mission="Do a small part.", start=True)
+        while True: time.sleep(1)
     while True:
         number += 1
         turn = str(uuid.uuid4())
@@ -219,7 +231,7 @@ def interactive():
         write("event_msg", {"type": "error", "message": REFUSAL, "codex_error_info": "usage_limit_exceeded"})
         write("event_msg", {"type": "task_complete", "turn_id": turn, "root_turn_id": turn, "last_agent_message": None,
                             "error": {"message": REFUSAL, "codex_error_info": "usage_limit_exceeded"}})
-        print("\u25a0 " + REFUSAL + "\r\n\r\n\u203a Ask Codex to do anything\r\n", flush=True)
+        print("\u25a0 " + REFUSAL + "\r\n\r\n\u203a \x1b[2mAsk Codex to do anything\x1b[0m\r\n", flush=True)
         # No Stop hook after an error: the rollout alone says that the turn ended.
         LOG.write(f"turn {number} refused\n")
         # Stopped at the limit, as Codex is, until it is back; the coordinator goes on creating.

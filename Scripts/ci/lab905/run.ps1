@@ -13,6 +13,7 @@ New-Item -ItemType Directory -Force $bin, $home905, $work | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'fake_codex.py') $bin
 if ($Scenario -like '*quota*') { $env:LAB_QUOTA = '1'; $env:LAB_RESET = if ($Scenario -like '*relaunch*') { '1200' } else { '150' }; $Seconds = 400 }
 if ($Scenario -like 'ask*') { $env:LAB_ASKS = '1' }
+if ($Scenario -match '^(replay|children)') { $env:LAB_MODE = $Matches[1]; $env:LAB_ASKS = '1'; $env:LAB_QUOTA = '1'; $env:LAB_RESET = '3000' }
 python (Join-Path $PSScriptRoot 'prepare.py') $data $home905 $bin $work
 if ($LASTEXITCODE) { throw 'prepare failed' }
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Polyvibe.exe'
@@ -28,7 +29,7 @@ if ($heap -ge 0) {
 }
 $env:PATH = "$bin;$env:PATH"; $env:CODEX_HOME = $home905; $env:VIBE_DATA_DIRECTORY = $data
 $env:LAB_PYTHON = (Get-Command python).Source
-if ($Scenario -notlike '*host') { $env:VIBE_TERMINAL_HOST = 'off' }
+if ($Scenario -notlike '*host' -and -not $env:LAB_MODE) { $env:VIBE_TERMINAL_HOST = 'off' }
 function Save-Screen([string] $Name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $bitmap = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -91,6 +92,89 @@ function Click-Row([int] $Index) {
 function Say([string] $What) {
   $process.Refresh()
   if (-not $process.HasExited) { Write-Host ("{0,4:N0} s {1}: {2} MB, {3} handles, {4} threads, {5} gdi, {6} user" -f ((Get-Date) - $since).TotalSeconds, $What, [int]($process.WorkingSet64/1MB), $process.HandleCount, $process.Threads.Count, [Lab]::GetGuiResources($process.Handle, 0), [Lab]::GetGuiResources($process.Handle, 1)) }
+}
+function Maximize-All {
+  foreach ($window in $A::RootElement.FindAll('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))) {
+    try { $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Maximized') } catch { Write-Host "maximize: $($_.Exception.Message)" }
+  }
+}
+function Show-Crash {
+  Start-Sleep -Seconds 6
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 1000, 1001, 1026 } | ForEach-Object { Write-Host "--- $($_.Id)`n$($_.Message)" }
+  $dump = Get-ChildItem $dumps -Filter *.dmp | Select-Object -First 1
+  $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+  if ($dump -and (Test-Path $cdb)) {
+    $text = "$Output\cdb.txt"
+    $d = Start-Process $cdb -PassThru -WindowStyle Hidden -RedirectStandardOutput $text -ArgumentList '-z', "`"$($dump.FullName)`"", '-y', "`"srv*$root\symbols*https://msdl.microsoft.com/download/symbols`"", '-c', '"~.; .ecxr; r; kc 60; !heap -p -a @rcx; !heap -p -a @rsi; !pde.dse; ~0s; kc 60; q"'
+    if (-not $d.WaitForExit(150000)) { $d.Kill() }
+    Get-Content $text | Select-Object -Last 170
+  }
+}
+# The tester's two stops, played again and again, each time from the same data.
+function Start-App([int] $Cycle) {
+  $script:process = Start-Process $Executable -PassThru -RedirectStandardOutput "$Output\app-$Cycle.log" -RedirectStandardError "$Output\app-$Cycle.err.log"
+  $null = $script:process.Handle
+  $until = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $until -and -not $process.HasExited) { $process.Refresh(); if ($process.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 200 }
+  Start-Sleep -Seconds 3
+}
+function Running { @(Get-ChildItem $bin -Filter 'running-*').Count }
+function Wait-Running([int] $Count, [int] $Seconds) {
+  $until = (Get-Date).AddSeconds($Seconds)
+  while ((Running) -lt $Count -and (Get-Date) -lt $until -and -not $process.HasExited) { Start-Sleep -Milliseconds 200 }
+}
+function Watch([int] $Milliseconds) { [void]$process.WaitForExit($Milliseconds) }
+if ($env:LAB_MODE) {
+  $since = Get-Date; $stop = $since.AddSeconds(780); $cycle = 0; $crashed = $false; $spot = $null; $answered = 0; $waits = 0; $made = 0
+  Copy-Item $data "$root\pristine-data" -Recurse; Copy-Item $home905 "$root\pristine-codex" -Recurse
+  while ((Get-Date) -lt $stop) {
+    $cycle += 1
+    Get-ChildItem $bin -Filter 'running-*' | Remove-Item -Force
+    Start-App $cycle; Maximize-All; Front
+    $at = Get-Date
+    if ($env:LAB_MODE -eq 'replay') {
+      foreach ($n in 1..3) { Send "^$n" 300; Send '^+r' 300; Wait-Running $n 15; Start-Sleep -Milliseconds 800 }
+      # Its question is known ten seconds after the start: the cards of the first three alone.
+      Start-Sleep -Seconds 9
+      Send '^4' 300; Send '^+r' 300
+      Start-Sleep -Milliseconds 2500
+      if ($cycle -le 3) { Save-Screen "cards-$cycle" }
+      if (-not $spot -or $Scenario -notlike '*blind*') {
+        try { $skip = Find 'Skip' ([System.Windows.Automation.ControlType]::Button); if ($skip) { $r = $skip.Current.BoundingRectangle; $spot = @(($r.X + $r.Width / 2), ($r.Y + $r.Height / 2)) } } catch { Write-Host "spot: $($_.Exception.Message)" }
+      }
+      if ($spot) {
+        foreach ($n in 1..3) { if ($process.HasExited) { break }; [Lab]::Click($spot[0], $spot[1]); Watch (850 + 100 * ($cycle % 4)) }
+        # The pointer stays, goes over the rows, or leaves.
+        if ($cycle % 3 -eq 1) { foreach ($y in 0..12) { [void][Lab]::SetCursorPos(130, 180 + 30 * $y); Watch 120 } }
+        if ($cycle % 3 -eq 2) { [void][Lab]::SetCursorPos(700, 300) }
+      }
+      Watch 4000
+    } else {
+      # The pointer over the rows while the coordinator's two children come into the list.
+      Send '^1' 300; Send '^+r' 300
+      foreach ($i in 0..70) { if ($process.HasExited) { break }; if ($cycle % 3) { [void][Lab]::SetCursorPos(130, 180 + 12 * ($i % 20)) }; Watch 180 }
+      Watch 4000
+    }
+    if ($cycle -le 3) { Save-Screen "after-$cycle" }
+    $log = "$data\Logs\app.jsonl"
+    $answered += @(Select-String -Path $log -Pattern 'request.answered' -SimpleMatch -ErrorAction SilentlyContinue).Count
+    $waits += @(Select-String -Path $log -Pattern 'session.quotaWait"' -SimpleMatch -ErrorAction SilentlyContinue).Count
+    $made += @(Select-String -Path $log -Pattern 'childCreated' -SimpleMatch -ErrorAction SilentlyContinue).Count
+    Say "cycle $cycle, agents $(Running), answered $answered, waits $waits, children $made"
+    if ($process.HasExited) { $crashed = $true; break }
+    # Ended all at once, the host too, then the same data again.
+    Stop-Process -Name Polyvibe, codex, python, python3 -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 800
+    foreach ($pair in @(@($data, 'pristine-data'), @($home905, 'pristine-codex'))) {
+      Remove-Item $pair[0] -Recurse -Force -ErrorAction SilentlyContinue
+      Copy-Item "$root\$($pair[1])" $pair[0] -Recurse -Force
+    }
+  }
+  Write-Host "REPLAYED $cycle cycles, answered $answered, waits $waits, children $made"
+  if ($crashed) { Write-Host ('CRASHED in cycle {0}, exit code 0x{1:X8}, {2:N1} s after the launch' -f $cycle, $process.ExitCode, ((Get-Date) - $at).TotalSeconds); Show-Crash; exit 1 }
+  Write-Host 'ALIVE'
+  Get-Content "$data\Logs\app.jsonl" -Tail 30 -ErrorAction SilentlyContinue
+  exit 0
 }
 $since = Get-Date
 $process = Start-Process $Executable -PassThru -RedirectStandardOutput "$Output\app.log" -RedirectStandardError "$Output\app.err.log"
@@ -257,16 +341,7 @@ foreach ($name in 'quotaWait', 'quotaResumed') {
 }
 if ($crashed) {
   Write-Host ('CRASHED after round {0}, exit code 0x{1:X8}, {2:N0} s after launch' -f $round, $process.ExitCode, ((Get-Date) - $since).TotalSeconds)
-  Start-Sleep -Seconds 6
-  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 1000, 1001, 1026 } | ForEach-Object { Write-Host "--- $($_.Id)`n$($_.Message)" }
-  $dump = Get-ChildItem $dumps -Filter *.dmp | Select-Object -First 1
-  $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
-  if ($dump -and (Test-Path $cdb)) {
-    $text = "$Output\cdb.txt"
-    $d = Start-Process $cdb -PassThru -WindowStyle Hidden -RedirectStandardOutput $text -ArgumentList '-z', "`"$($dump.FullName)`"", '-y', "`"srv*$root\symbols*https://msdl.microsoft.com/download/symbols`"", '-c', '"~.; .ecxr; r; kc 60; !heap -p -a @rcx; !heap -p -a @rsi; !pde.dse; ~0s; kc 60; q"'
-    if (-not $d.WaitForExit(150000)) { $d.Kill() }
-    Get-Content $text | Select-Object -Last 170
-  }
+  Show-Crash
 } else { Write-Host "ALIVE after $round rounds" }
 Save-Screen 'end'
 Get-Content "$Output\app.err.log" -Tail 30
