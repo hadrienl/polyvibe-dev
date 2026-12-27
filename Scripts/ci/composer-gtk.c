@@ -51,6 +51,8 @@ static void scrolls_a_long_text(void) {
   g_assert_false(gtk_widget_get_focusable(slot));
   gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(slot), view);
   gtk_widget_set_size_request(slot, 300, 100);
+  // Sway makes the window as wide as the screen: not the field.
+  gtk_widget_set_halign(slot, GTK_ALIGN_START);
   gtk_widget_set_valign(slot, GTK_ALIGN_START);
   gtk_window_set_child(GTK_WINDOW(window), slot);
   int needed = 0, before = 0;
@@ -59,8 +61,9 @@ static void scrolls_a_long_text(void) {
   GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
   const int lines[3] = {1, 3, 60};
   for (int i = 0; i < 3; i++) {
-    char *words = g_strnfill(lines[i] * 60, 'x');
-    for (int at = 5; words[at]; at += 6) words[at] = ' ';
+    const int length = lines[i] * 60;
+    char *words = g_strnfill(length, 'x');
+    for (int at = 5; at < length; at += 6) words[at] = ' ';
     needed = 0;
     gtk_text_buffer_set_text(buffer, words, -1);
     GtkTextIter end;
