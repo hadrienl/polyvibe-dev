@@ -186,6 +186,16 @@
       private static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
         guard let box = widget as? WinUI.TextBox else { return }
         NativeLook.makeFrameless(box)
+        // While the field is closed, its words say why: WinUI's own grey for them, 2.5 to 1, is for a
+        // label nobody has to read.
+        let showWords: @MainActor (WinUI.TextBox) -> Void = { box in
+          box.placeholderForeground = WinUI.SolidColorBrush(
+            NativePalette.color(.secondary, isDark: box.actualTheme == .dark))
+        }
+        showWords(box)
+        box.actualThemeChanged.addHandler { [weak box] _, _ in
+          MainActor.assumeIsolated { if let box { showWords(box) } }
+        }
         var composing = false
         box.textCompositionStarted.addHandler { _, _ in composing = true }
         box.textCompositionEnded.addHandler { _, _ in composing = false }

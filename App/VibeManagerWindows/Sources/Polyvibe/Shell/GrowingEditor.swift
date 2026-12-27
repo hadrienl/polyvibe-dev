@@ -209,13 +209,28 @@
         // WinUI gives no character of an empty text a place.
         guard !box.text.isEmpty else { return box.actualHeight > 0 }
         guard
+          let first = try? box.getRectFromCharacterIndex(0, false),
           let caret = try? box.getRectFromCharacterIndex(
-            max(0, box.selectionStart - 1), box.selectionStart > 0)
+            max(0, box.selectionStart - 1), box.selectionStart > 0),
+          let scroll = scrollViewer(in: box)
         else { return false }
-        return caret.y >= -1 && Double(caret.y + caret.height) <= box.actualHeight + 1
+        // From the first line: WinUI's places are those in the whole text, not in what is on screen.
+        let top = Double(caret.y - first.y)
+        return top >= scroll.verticalOffset - 1
+          && top + Double(caret.height) <= scroll.verticalOffset + scroll.viewportHeight + 1
       #else
         polyvibe_editor_shows_caret(field.widgetPointer) != 0
       #endif
     }
+
+    #if os(Windows)
+      private static func scrollViewer(in element: WinUI.DependencyObject) -> WinUI.ScrollViewer? {
+        for index in 0..<VisualTreeHelper.getChildrenCount(element) {
+          guard let child = VisualTreeHelper.getChild(element, index) else { continue }
+          if let found = child as? WinUI.ScrollViewer ?? scrollViewer(in: child) { return found }
+        }
+        return nil
+      }
+    #endif
   }
 #endif
