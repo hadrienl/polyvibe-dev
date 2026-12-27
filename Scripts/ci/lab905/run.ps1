@@ -123,9 +123,30 @@ function Wait-Running([int] $Count, [int] $Seconds) {
   $until = (Get-Date).AddSeconds($Seconds)
   while ((Running) -lt $Count -and (Get-Date) -lt $until -and -not $process.HasExited) { Start-Sleep -Milliseconds 200 }
 }
+# By its name: the shortcuts' numbers follow the last activity.
+function Open-Session([string] $Name) {
+  foreach ($try in 1..6) {
+    if ($process.HasExited) { return $false }
+    try {
+      $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))
+      foreach ($row in $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))) {
+        if ($row.Current.Name -notlike "*$Name*") { continue }
+        $pattern = $null
+        if ($row.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref] $pattern)) { $pattern.ScrollIntoView(); Start-Sleep -Milliseconds 150 }
+        $r = $row.Current.BoundingRectangle
+        if ($r.IsEmpty) { continue }
+        [Lab]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2); Start-Sleep -Milliseconds 350
+        return $true
+      }
+    } catch { Write-Host "open ${Name}: $($_.Exception.Message)" }
+    Start-Sleep -Milliseconds 400
+  }
+  Write-Host "no row $Name"; return $false
+}
+function Logged([string] $Text) { @(Select-String -Path "$data\Logs\app.jsonl" -Pattern $Text -SimpleMatch -ErrorAction SilentlyContinue).Count }
 function Watch([int] $Milliseconds) { [void]$process.WaitForExit($Milliseconds) }
 if ($env:LAB_MODE) {
-  $since = Get-Date; $stop = $since.AddSeconds(780); $cycle = 0; $crashed = $false; $spot = $null; $answered = 0; $waits = 0; $made = 0
+  $since = Get-Date; $stop = $since.AddSeconds(780); $cycle = 0; $crashed = $false; $spot = $null; $answered = 0; $waits = 0; $made = 0; $emptied = 0
   Copy-Item $data "$root\pristine-data" -Recurse; Copy-Item $home905 "$root\pristine-codex" -Recurse
   while ((Get-Date) -lt $stop) {
     $cycle += 1
@@ -133,17 +154,25 @@ if ($env:LAB_MODE) {
     Start-App $cycle; Maximize-All; Front
     $at = Get-Date
     if ($env:LAB_MODE -eq 'replay') {
-      foreach ($n in 1..3) { Send "^$n" 300; Send '^+r' 300; Wait-Running $n 15; Start-Sleep -Milliseconds 800 }
+      $n = 0
+      foreach ($name in 'Coordinator', 'Codex 1', 'Codex 2') { $n += 1; [void](Open-Session $name); Send '^+r' 300; Wait-Running $n 15; Start-Sleep -Milliseconds 800 }
       # Its question is known ten seconds after the start: the cards of the first three alone.
       Start-Sleep -Seconds 9
-      Send '^4' 300; Send '^+r' 300
+      [void](Open-Session 'Codex 3'); Send '^+r' 300
       Start-Sleep -Milliseconds 2500
       if ($cycle -le 3) { Save-Screen "cards-$cycle" }
-      if (-not $spot -or $Scenario -notlike '*blind*') {
+      $spot = $null
+      if ($true) {
         try { $skip = Find 'Skip' ([System.Windows.Automation.ControlType]::Button); if ($skip) { $r = $skip.Current.BoundingRectangle; $spot = @(($r.X + $r.Width / 2), ($r.Y + $r.Height / 2)) } } catch { Write-Host "spot: $($_.Exception.Message)" }
       }
       if ($spot) {
-        foreach ($n in 1..3) { if ($process.HasExited) { break }; [Lab]::Click($spot[0], $spot[1]); Watch (850 + 100 * ($cycle % 4)) }
+        foreach ($n in 1..9) {
+          $before = Logged 'request.answered'
+          if ($process.HasExited -or $before -ge 3) { break }
+          # A click lost, the pointer moves a little and tries again, as a hand does.
+          [Lab]::Click($spot[0] + 2 * ($n % 3), $spot[1] + ($n % 2)); Watch (850 + 100 * ($cycle % 4))
+        }
+        if ((Logged 'request.answered') -ge 3) { $emptied += 1 }
         # The pointer stays, goes over the rows, or leaves.
         if ($cycle % 3 -eq 1) { foreach ($y in 0..12) { [void][Lab]::SetCursorPos(130, 180 + 30 * $y); Watch 120 } }
         if ($cycle % 3 -eq 2) { [void][Lab]::SetCursorPos(700, 300) }
@@ -151,7 +180,7 @@ if ($env:LAB_MODE) {
       Watch 4000
     } else {
       # The pointer over the rows while the coordinator's two children come into the list.
-      Send '^1' 300; Send '^+r' 300
+      [void](Open-Session 'Coordinator'); Send '^+r' 300
       foreach ($i in 0..70) { if ($process.HasExited) { break }; if ($cycle % 3) { [void][Lab]::SetCursorPos(130, 180 + 12 * ($i % 20)) }; Watch 180 }
       Watch 4000
     }
@@ -160,7 +189,7 @@ if ($env:LAB_MODE) {
     $answered += @(Select-String -Path $log -Pattern 'request.answered' -SimpleMatch -ErrorAction SilentlyContinue).Count
     $waits += @(Select-String -Path $log -Pattern 'session.quotaWait"' -SimpleMatch -ErrorAction SilentlyContinue).Count
     $made += @(Select-String -Path $log -Pattern 'childCreated' -SimpleMatch -ErrorAction SilentlyContinue).Count
-    Say "cycle $cycle, agents $(Running), answered $answered, waits $waits, children $made"
+    Say "cycle $cycle, agents $(Running), answered $answered, emptied $emptied, waits $waits, children $made"
     if ($process.HasExited) { $crashed = $true; break }
     # Ended all at once, the host too, then the same data again.
     Stop-Process -Name Polyvibe, codex, python, python3 -Force -ErrorAction SilentlyContinue
@@ -170,7 +199,7 @@ if ($env:LAB_MODE) {
       Copy-Item "$root\$($pair[1])" $pair[0] -Recurse -Force
     }
   }
-  Write-Host "REPLAYED $cycle cycles, answered $answered, waits $waits, children $made"
+  Write-Host "REPLAYED $cycle cycles, answered $answered, emptied $emptied, waits $waits, children $made"
   if ($crashed) { Write-Host ('CRASHED in cycle {0}, exit code 0x{1:X8}, {2:N1} s after the launch' -f $cycle, $process.ExitCode, ((Get-Date) - $at).TotalSeconds); Show-Crash; exit 1 }
   Write-Host 'ALIVE'
   Get-Content "$data\Logs\app.jsonl" -Tail 30 -ErrorAction SilentlyContinue
