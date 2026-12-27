@@ -90,7 +90,9 @@
       let panel: WidgetPointer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)
       gtk_widget_add_css_class(panel, "polyvibe-palette")
       gtk_widget_set_margin_top(panel, gint(QuickOpenView.top))
-      gtk_widget_set_margin_bottom(panel, 16)
+      gtk_widget_set_margin_bottom(panel, 30)
+      gtk_widget_set_margin_start(panel, gint(QuickOpenView.shade))
+      gtk_widget_set_margin_end(panel, gint(QuickOpenView.shade))
       gtk_box_append(panel.cast(GtkBox.self), scrolled)
       gtk_box_append(widget.cast(GtkBox.self), panel)
       // Over and under the panel, a click closes it.

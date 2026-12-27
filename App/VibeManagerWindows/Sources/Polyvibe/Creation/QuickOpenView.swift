@@ -21,6 +21,12 @@
     /// The field's place at the head of the panel, which leaves it empty.
     static let fieldHeight = 52
     private static let margin = 10
+    /// On each side of the panel, for its shadow: GTK cuts it at the edge of the widget.
+    #if os(Linux)
+      static let shade = 30
+    #else
+      static let shade = 0
+    #endif
 
     var body: some View {
       let model = screen.model
@@ -29,11 +35,11 @@
         Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
           .onTapGesture { NativeHooks.afterIdle { model.closeQuickOpen() } }
         QuickOpenListView(screen: screen)
-          .frame(maxWidth: Self.width, maxHeight: .infinity)
+          .frame(maxWidth: Self.width + Double(2 * Self.shade), maxHeight: .infinity)
         field
-          .padding(.horizontal, Self.margin)
+          .padding(.horizontal, Self.margin + Self.shade)
           .padding(.top, Self.top + Self.margin)
-          .frame(maxWidth: Self.width)
+          .frame(maxWidth: Self.width + Double(2 * Self.shade))
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
