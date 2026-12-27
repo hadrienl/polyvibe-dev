@@ -1,8 +1,8 @@
 # Lab #905: drives the published beta while fake Codex sessions reach their limit.
 param([string] $Executable, [string] $Output, [string] $Scenario, [int] $Seconds = 100)
 $ErrorActionPreference = 'Stop'
-$heap = if ($Scenario -like '*-full') { 3 } elseif ($Scenario -like '*-light') { 2 } elseif ($Scenario -like '*-dll') { 0x23 } else { -1 }
-$Scenario = $Scenario -replace '-(full|light|dll)$', ''
+$heap = if ($Scenario -like '*-full') { 3 } elseif ($Scenario -like '*-light') { 2 } elseif ($Scenario -like '*-heap') { 1 } else { -1 }
+$Scenario = $Scenario -replace '-(full|light|heap)$', ''
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
@@ -25,8 +25,6 @@ if ($heap -ge 0) {
   New-Item -Force $options | Out-Null
   Set-ItemProperty $options GlobalFlag 0x02000000 -Type DWord
   Set-ItemProperty $options PageHeapFlags $heap -Type DWord
-  # Its own allocations alone: checked for all, the application is too slow to reach the limit.
-  if ($heap -band 0x20) { Set-ItemProperty $options PageHeapTargetDlls 'Microsoft.UI.Xaml.dll' -Type String }
 }
 $env:PATH = "$bin;$env:PATH"; $env:CODEX_HOME = $home905; $env:VIBE_DATA_DIRECTORY = $data
 $env:LAB_PYTHON = (Get-Command python).Source
@@ -268,7 +266,7 @@ if ($crashed) {
 } else { Write-Host "ALIVE after $round rounds" }
 Save-Screen 'end'
 Get-Content "$Output\app.err.log" -Tail 30
-Write-Host '== quota'; Select-String -Path "$data\Logs\app.jsonl" -Pattern 'quota|request.answered|limitReached' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length)) } | Select-Object -Last 40
+Write-Host '== quota'; Select-String -Path "$data\Logs\app.jsonl" -Pattern 'quota|limitReached|effort' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length)) } | Select-Object -Last 40
 Write-Host '== app.jsonl'; Get-Content "$data\Logs\app.jsonl" -Tail 25 -ErrorAction SilentlyContinue
 Write-Host '== agents'; Get-ChildItem $bin -Filter 'agent-*.log' | ForEach-Object { Write-Host "-- $($_.Name)"; Get-Content $_.FullName -Tail 6 | ForEach-Object { $_.Substring(0, [Math]::Min(500, $_.Length)) } }
 Stop-Process -Name Polyvibe, codex -Force -ErrorAction SilentlyContinue

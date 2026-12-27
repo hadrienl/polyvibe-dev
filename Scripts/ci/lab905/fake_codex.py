@@ -64,7 +64,7 @@ def app_server():
             reply["result"] = {"data": []}
         else:
             reply["error"] = {"code": -32601, "message": "unknown method"}
-        print(json.dumps(reply), flush=True)
+        print(json.dumps(reply, separators=(",", ":")), flush=True)  # Compact, as Codex writes it: Polyvibe looks for {"id":1,
 
 
 class Bridge:
@@ -149,7 +149,11 @@ def interactive():
             with open(path, "ab") as log:
                 log.write(f"{event}\t{int(time.time())}\t{payload}\n".encode())
 
+    def item(kind, **fields):
+        write("event_msg", {"type": "item_completed", "item": {"type": kind, "id": f"item_{uuid.uuid4()}", **fields}})
+
     def message(role, text):
+        item("UserMessage" if role == "user" else "AgentMessage", content=[{"type": "text", "text": text}])
         write("response_item", {"type": "message", "id": f"msg_{uuid.uuid4()}", "role": role,
                                 "content": [{"type": "input_text" if role == "user" else "output_text", "text": text}]})
 
@@ -175,7 +179,11 @@ def interactive():
             time.sleep(CONFIG["pause"])
             write("response_item", {"type": "function_call_output", "call_id": call,
                                     "output": "Exit code: 0\nOutput:\n" + "line\n" * 12})
+            item("CommandExecution", command=["pwsh", "-c", f"swift build --step {step}"], status="completed", exit_code=0,
+                 parsed_cmd=[{"type": "unknown", "cmd": f"swift build --step {step}"}], aggregated_output="line\n" * 12)
             if step % 3 == 0: message("assistant", ANSWER)
+            if step % 3 == 1: item("FileChange", status="completed", changes={
+                str(pathlib.Path(cwd) / "a.swift"): {"type": "update", "unified_diff": "@@ -1 +1 @@\n-a\n+b"}})
             if is_coordinator:
                 try:
                     bridge = bridge or Bridge()
@@ -196,7 +204,10 @@ def interactive():
                 except Exception:
                     LOG.write(traceback.format_exc())
                     bridge = None
-        write("event_msg", {"type": "token_count", "info": None, "rate_limits": {
+        write("event_msg", {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 9000 * number, "cached_input_tokens": 4000 * number, "output_tokens": 700 * number, "total_tokens": 9700 * number},
+            "last_token_usage": {"input_tokens": 9000, "cached_input_tokens": 4000, "output_tokens": 700, "total_tokens": 9700},
+            "model_context_window": 272000}, "rate_limits": {
             "limit_id": "codex", "primary": {"used_percent": 3.0 if is_back() else 100.0, "window_minutes": 300, "resets_at": resets()},
             "secondary": {"used_percent": 63.0, "window_minutes": 10080, "resets_at": int(time.time()) + 400000}}})
         if is_back():
@@ -209,11 +220,19 @@ def interactive():
         write("event_msg", {"type": "task_complete", "turn_id": turn, "root_turn_id": turn, "last_agent_message": None,
                             "error": {"message": REFUSAL, "codex_error_info": "usage_limit_exceeded"}})
         print("\u25a0 " + REFUSAL + "\r\n\r\n\u203a Ask Codex to do anything\r\n", flush=True)
-        hook("Stop")
+        # No Stop hook after an error: the rollout alone says that the turn ended.
         LOG.write(f"turn {number} refused\n")
         # Stopped at the limit, as Codex is, until it is back; the coordinator goes on creating.
-        until = time.time() + (2 if is_coordinator or not CONFIG["resets"] else 60)
-        while time.time() < until and not is_back(): time.sleep(0.5)
+        if is_coordinator or not CONFIG["resets"]:
+            time.sleep(2)
+        else:
+            # At its prompt until it is told to go on: by Polyvibe, once the quota is back.
+            import msvcrt
+            typed = ""
+            while "\r" not in typed and time.time() < CONFIG["resets"] + 300:
+                while msvcrt.kbhit(): typed += msvcrt.getwch()
+                time.sleep(0.1)
+            LOG.write(f"went on with {typed[:80]!r}, back: {is_back()}\n")
         # A child whose agent stops for good at the limit.
         if not is_coordinator and not resumed and number == (2 if CONFIG["asks"] else 3):
             hook("SessionEnd")

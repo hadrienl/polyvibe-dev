@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [ask-quota-usage, ask-quota-mixed, ask-quota-relaunch, ask-quota-mixed-dll, ask-quota-relaunch-dll]
+        scenario: [ask-quota-usage, ask-quota-hover, ask-quota-mixed, ask-quota-relaunch, ask-quota-mixed-heap, ask-quota-relaunch-heap]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The published beta 3 and the Windows App Runtime
