@@ -10,8 +10,17 @@ import VibeApplication
 /// paragraph followed by a line break, and the blocks follow one another without anything added.
 public struct ConversationTextBlock: Hashable, Sendable, Identifiable {
   /// The `ConversationBlock`'s identifier: the same block keeps it as it grows.
+  /// The bookmark beside a block (#903).
+  public enum Mark: Hashable, Sendable {
+    /// It can have one: shown while the pointer is on the block.
+    case offered
+    case set
+  }
+
   public let id: String
   public var paragraphs: [ConversationParagraph]
+  /// `nil` where there is none to set: bookmarks go with the overview.
+  public var mark: Mark?
 
   public init(id: String, paragraphs: [ConversationParagraph]) {
     self.id = id
@@ -178,6 +187,10 @@ public enum ConversationTextAction: Hashable, Sendable {
   case fold(ConversationFold)
   /// The earlier messages of the conversation, a page more.
   case showEarlier
+  /// The messages after a page that stops before the end, a page more (#903).
+  case showLater
+  /// The bookmark of a block, by its identifier, set or taken away (#903).
+  case toggleBookmark(String)
   /// An answer of the agent, by its entry's identifier: read aloud, or silenced (#511).
   case readAloud(String)
 }

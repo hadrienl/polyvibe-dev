@@ -15,6 +15,11 @@ public struct ConversationTextChange: Equatable, Sendable {
     /// Another conversation shown, or the first: whatever the view showed and wherever its reader
     /// was, it opens on the end of the new one.
     case replaced
+    /// Blocks were added under those read, of a page that stops before the end of the
+    /// conversation: the reader stays where they are.
+    case later
+    /// Another part of the same conversation (#903): the view is told where to go next.
+    case jumped
   }
 
   /// The blocks of the old page replaced, by index.

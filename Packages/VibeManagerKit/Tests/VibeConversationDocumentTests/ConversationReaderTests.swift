@@ -225,6 +225,84 @@ struct ConversationReaderTests {
     #expect(view.changes.last?.range == tool..<(tool + 1))
   }
 
+  @Test("Any part of the conversation can be shown, with a line for what is before and after it")
+  func anyPart() async {
+    var entries = Self.messages(500)
+    let model = Self.model(entries)
+    let view = TextView()
+    let reader = ConversationReader(pageSize: 60)
+    reader.view = view
+    reader.show(model)
+
+    reader.show(blocks: 100..<130)
+
+    #expect(view.changes.last?.kind == .jumped)
+    #expect(view.blocks.map(\.id) == ["earlier"] + (100..<130).map { "m\($0)" } + ["later"])
+    #expect(view.blocks.last?.paragraphs.first?.spans.first?.action == .showLater)
+    #expect(view.blocks == reader.shown)
+    #expect(reader.shownRange == 100..<130)
+
+    // What arrives at the end is not in the page: only the count of what follows changes.
+    entries.append(ConversationEntry(id: "new", content: .agentText("New")))
+    model.apply(Self.snapshot(entries, revision: 2))
+    await settle { view.changes.last?.kind == .later }
+    #expect(view.changes.last?.kind == .later)
+    #expect(view.changes.last?.blocks.map(\.id) == ["later"])
+    #expect(reader.shownRange == 100..<130)
+
+    reader.perform(.showLater)
+    #expect(view.changes.last?.kind == .later)
+    #expect(reader.shownRange == 100..<190)
+
+    reader.showEnd()
+    #expect(view.changes.last?.kind == .jumped)
+    #expect(view.blocks.last?.id == "new")
+    #expect(reader.endShown == nil)
+    #expect(reader.shownRange == 441..<501)
+  }
+
+  @Test("A page brought to the last messages follows the end again")
+  func laterToTheEnd() async {
+    var entries = Self.messages(100)
+    let model = Self.model(entries)
+    let view = TextView()
+    let reader = ConversationReader(pageSize: 60)
+    reader.view = view
+    reader.show(model)
+    reader.show(blocks: 0..<50)
+
+    reader.perform(.showLater)
+    #expect(reader.endShown == nil)
+    #expect(view.blocks.last?.id == "m99")
+
+    entries.append(ConversationEntry(id: "new", content: .agentText("New")))
+    model.apply(Self.snapshot(entries, revision: 2))
+    await settle { view.blocks.last?.id == "new" }
+    #expect(view.changes.last?.kind == .end)
+  }
+
+  @Test("A bookmark set from the page writes its block again, alone; none without the overview")
+  func bookmarks() async {
+    let model = Self.model(Self.messages(4))
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    reader.show(model)
+    #expect(view.blocks.map(\.mark) == [.offered, .offered, .offered, .offered])
+
+    reader.perform(.toggleBookmark("m1"))
+    await settle { view.changes.count == 2 }
+    #expect(view.changes.last?.range == 1..<2)
+    #expect(view.blocks.map(\.mark) == [.offered, .set, .offered, .offered])
+
+    model.appearance.showsOverview = false
+    await settle { view.blocks[1].mark == nil }
+    #expect(view.blocks.allSatisfy { $0.mark == nil })
+    // Kept, and not changed while they are hidden.
+    reader.perform(.toggleBookmark("m1"))
+    #expect(!model.bookmarks.isEmpty)
+  }
+
   @Test("The replacement between two pages keeps what they share at both ends")
   func change() {
     func block(_ id: String, _ text: String = "x") -> ConversationTextBlock {

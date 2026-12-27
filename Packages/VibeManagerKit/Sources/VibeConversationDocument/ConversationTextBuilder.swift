@@ -72,6 +72,22 @@ public struct ConversationTextBuilder {
       ])
   }
 
+  /// The line under a page that stops before the end of the conversation (#903).
+  public static func laterMessages(count: Int) -> ConversationTextBlock {
+    ConversationTextBlock(
+      id: "later",
+      paragraphs: [
+        ConversationParagraph(
+          spans: [
+            ConversationSpan(
+              "↓ " + String(localized: "\(count) later messages", bundle: .module),
+              style: ConversationSpanStyle(isUnderlined: true, color: .accent),
+              action: .showLater)
+          ]),
+        ConversationParagraph(spans: []),
+      ])
+  }
+
   func paragraphs(_ block: ConversationBlock, indent: Int) -> [ConversationParagraph] {
     switch block {
     case .toolGroup(_, let entries):
