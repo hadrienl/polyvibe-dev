@@ -12,14 +12,15 @@ public enum WindowsErrorReports {
 
   /// What `wevtutil` is given: the events of the last `crashReportAge`, the newest first, as XML,
   /// which is the same in every language of Windows. The Application log needs no administrator.
+  /// The short names: Windows 11 refuses `/reversedirection`, which its documentation gives.
   public static var arguments: [String] {
     let age = Int(DiagnosticsCollector.crashReportAge * 1000)
     let providers = ["Application Error", "Application Hang", "Windows Error Reporting"]
       .map { "@Name='\($0)'" }.joined(separator: " or ")
     return [
-      "query-events", "Application",
-      "/query:*[System[Provider[\(providers)] and TimeCreated[timediff(@SystemTime) <= \(age)]]]",
-      "/format:xml", "/reversedirection:true", "/count:1000", "/unicode:true",
+      "qe", "Application",
+      "/q:*[System[Provider[\(providers)] and TimeCreated[timediff(@SystemTime) <= \(age)]]]",
+      "/f:xml", "/rd:true", "/c:1000", "/uni:true",
     ]
   }
 
@@ -87,7 +88,7 @@ public enum WindowsErrorReports {
     return isPlain ? value : "<left out>"
   }
 
-  /// UTF-16 as `/unicode:true` asks for, with or without its mark.
+  /// UTF-16 as `/uni:true` asks for, with or without its mark.
   private static func decoded(_ data: Data) -> String {
     let bytes = [UInt8](data)
     guard bytes.prefix(200).contains(0) || bytes.starts(with: [0xFF, 0xFE]) else {
