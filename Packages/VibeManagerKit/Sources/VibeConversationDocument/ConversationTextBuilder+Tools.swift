@@ -57,12 +57,15 @@ extension ConversationTextBuilder {
       let added = edits.reduce(0) { $0 + ($1.facts.addedLines ?? 0) }
       let removed = edits.reduce(0) { $0 + ($1.facts.removedLines ?? 0) }
       if added + removed > 0 {
+        // The spaces are the title's: the code's font has wide ones.
+        spans.append(ConversationSpan("  "))
         spans.append(
           ConversationSpan(
-            "  +\(added)", style: ConversationSpanStyle(isMonospaced: true, color: .added)))
+            "+\(added)", style: ConversationSpanStyle(isMonospaced: true, color: .added)))
+        spans.append(ConversationSpan(" "))
         spans.append(
           ConversationSpan(
-            " −\(removed)", style: ConversationSpanStyle(isMonospaced: true, color: .removed)))
+            "−\(removed)", style: ConversationSpanStyle(isMonospaced: true, color: .removed)))
       }
     }
     var outcomeRole = Self.role(for: state)
@@ -81,11 +84,18 @@ extension ConversationTextBuilder {
       spans.append(
         ConversationSpan(" · " + word, style: ConversationSpanStyle(color: Self.role(for: state))))
     }
+    if state == .succeeded {
+      spans.append(ConversationSpan(Self.success, style: ConversationSpanStyle(color: .success)))
+    }
     let background: ConversationParagraphStyle.Background =
       state == .awaitingPermission ? .warning : .surface
     return ConversationParagraph(
       style: ConversationParagraphStyle(indent: indent, background: background, spaceAbove: 2),
-      spans: spans)
+      spans: spans,
+      kind: .title(
+        ConversationTitle(
+          symbolName: title.symbolName, state: state, isExpanded: isExpanded,
+          prefix: Self.chevron(isExpanded), suffix: state == .succeeded ? Self.success : "")))
   }
 
   /// What a call was asked, the files it changed and what it printed (`ToolCallDetails`).
@@ -109,7 +119,7 @@ extension ConversationTextBuilder {
                 text,
                 style: ConversationSpanStyle(
                   isStrikethrough: isDone, color: isDone ? .secondary : .text)),
-            ]))
+            ], kind: .item))
       }
     case .plan:
       if let plan = call.parameter(.plan) {
@@ -155,7 +165,7 @@ extension ConversationTextBuilder {
             Self.name(of: parameter.key) + "  ",
             style: ConversationSpanStyle(isBold: true, color: .secondary)),
           value,
-        ])
+        ], kind: .line)
     }
   }
 
@@ -176,7 +186,7 @@ extension ConversationTextBuilder {
           ConversationSpan(
             " −\(change.removedLineCount)",
             style: ConversationSpanStyle(isMonospaced: true, color: .removed)),
-        ])
+        ], kind: .line)
     ]
     let numbers = change.hunks.flatMap(\.lines).flatMap { [$0.oldNumber, $0.newNumber] }
     let width = String(numbers.compactMap { $0 }.max() ?? 0).count
@@ -289,12 +299,20 @@ extension ConversationTextBuilder {
       spans.append(
         ConversationSpan("  " + figures, style: ConversationSpanStyle(color: .secondary)))
     }
+    if call.state == .succeeded {
+      spans.append(ConversationSpan(Self.success, style: ConversationSpanStyle(color: .success)))
+    }
     var paragraphs = [
       ConversationParagraph(
         style: ConversationParagraphStyle(
           indent: indent, background: call.state == .awaitingPermission ? .warning : .surface,
           spaceAbove: 2),
-        spans: spans)
+        spans: spans,
+        kind: .title(
+          ConversationTitle(
+            symbolName: "person.2", state: call.state, isExpanded: isExpanded,
+            prefix: Self.chevron(isExpanded),
+            suffix: call.state == .succeeded ? Self.success : "")))
     ]
     guard isExpanded else { return paragraphs }
     paragraphs += sections(of: call, run: run, indent: indent + 1)
@@ -321,7 +339,11 @@ extension ConversationTextBuilder {
           ConversationSpan(
             "  " + String(localized: "\(done) done", bundle: .module),
             style: ConversationSpanStyle(color: .secondary)),
-        ])
+        ],
+        kind: .title(
+          ConversationTitle(
+            symbolName: "person.2", state: block.toolState, isExpanded: isExpanded,
+            prefix: Self.chevron(isExpanded))))
     ]
     guard isExpanded else { return paragraphs }
     for call in calls {
@@ -410,7 +432,9 @@ extension ConversationTextBuilder {
       spans.append(
         ConversationSpan("  " + preview, style: ConversationSpanStyle(color: .secondary)))
     }
-    return ConversationParagraph(style: ConversationParagraphStyle(indent: indent), spans: spans)
+    return ConversationParagraph(
+      style: ConversationParagraphStyle(indent: indent), spans: spans,
+      kind: .title(ConversationTitle(isExpanded: isOpen, prefix: Self.chevron(isOpen))))
   }
 
   private func note(_ title: String?, _ text: String, indent: Int) -> ConversationParagraph {
@@ -420,12 +444,14 @@ extension ConversationTextBuilder {
     }
     spans.append(
       ConversationSpan(text, style: ConversationSpanStyle(isItalic: true, color: .secondary)))
-    return ConversationParagraph(style: ConversationParagraphStyle(indent: indent), spans: spans)
+    return ConversationParagraph(
+      style: ConversationParagraphStyle(indent: indent), spans: spans, kind: .line)
   }
 
   static func firstLine(of text: String) -> String {
     let line =
-      text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).first.map(String.init) ?? ""
+      text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).first.map(
+        String.init) ?? ""
     return line.trimmingCharacters(in: .whitespaces)
   }
 

@@ -69,12 +69,22 @@ enum GnomeStyle {
       .polyvibe-card {
         background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 12px;
       }
+      .polyvibe-palette {
+        background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 15px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, \(isDark ? "0.5" : "0.2"));
+      }
+      button.polyvibe-found { padding: 6px 8px; font-weight: normal; }
+      button.polyvibe-found.polyvibe-chosen {
+        background: alpha(currentColor, 0.1);
+        \(increasedContrast ? "outline: 2px solid currentColor; outline-offset: -2px;" : "")
+      }
       image.polyvibe-symbol { color: \(text); }
       image.polyvibe-on-accent { color: #FFFFFF; }
-      label.polyvibe-badge {
+      label.polyvibe-badge, image.polyvibe-badge {
         min-width: 32px; min-height: 32px; border-radius: 8px;
         color: #FFFFFF; font-weight: bold;
       }
+      label.polyvibe-monogram { color: #FFFFFF; font-weight: bold; }
       textview.polyvibe-composer {
         border: 1px solid \(stroke); border-radius: 9px; padding: 2px;
       }
@@ -82,7 +92,9 @@ enum GnomeStyle {
       textview.polyvibe-composer.polyvibe-closed { border-style: solid; }
       textview.polyvibe-frameless { border-color: transparent; background: none; }
       textview.polyvibe-frameless > text { background: none; }
-      textview.polyvibe-frameless:focus-within { border-color: alpha(currentColor, 0.5); }
+      textview.polyvibe-frameless:focus-within {
+        border-color: \(increasedContrast ? "currentColor" : "transparent");
+      }
       label.polyvibe-small, label.caption { font-size: 82%; }
       listview.navigation-sidebar, list.navigation-sidebar {
         background: none; padding: 0; color: \(text);
@@ -118,6 +130,12 @@ enum GnomeStyle {
         background: none; border: none; box-shadow: none; border-radius: 9px;
         min-width: 34px; min-height: 34px; padding: 0; margin: 0 1px;
       }
+      headerbar button.polyvibe-quick-open {
+        background: \(ink(7)); font-weight: normal; min-width: 260px; min-height: 32px;
+        padding: 0 12px;
+      }
+      headerbar button.polyvibe-quick-open:hover { background: \(ink(10)); }
+      headerbar button.polyvibe-quick-open:active { background: \(ink(16)); }
       headerbar button:hover, headerbar menubutton > button:hover { background: \(ink(7)); }
       headerbar button:active, headerbar menubutton > button:active,
       headerbar menubutton > button:checked { background: \(ink(16)); }
@@ -185,6 +203,7 @@ enum GnomeStyle {
         background: \(ink(15)); border: none; box-shadow: none; border-radius: 14px; padding: 3px;
         color: \(text);
       }
+      switch:disabled { opacity: 0.5; }
       switch:hover { background: \(ink(20)); }
       switch:checked { background: \(accent); }
       switch:checked:hover { background: #4A90E6; }

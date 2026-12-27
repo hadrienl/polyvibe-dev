@@ -1,0 +1,282 @@
+#if os(Windows)
+  import SwiftCrossUI
+  import UWP
+  import VibeDesktopComposition
+  import VibePresentation
+  import WinAppSDK
+  import WinSDK
+  import WinUI
+  import WinUIBackend
+  import WindowsFoundation
+
+  /// A title bar drawn in the window's content (#881), and the part of it that moves the window,
+  /// which WinUI is told of. Its elements are made when the window draws them: a view is made
+  /// before WinUI runs.
+  @MainActor
+  final class TitleBarParts {
+    static let height = 48.0
+
+    private(set) lazy var root = WinUI.Grid()
+    /// Beside the bar's controls, not under them: WinUI keeps the pointer from what is in it.
+    private(set) lazy var drag = WinUI.Grid()
+    /// The room of the window's own buttons.
+    private lazy var buttons = WinUI.ColumnDefinition()
+    private weak var window: NativeWindow?
+    /// What `keepBottom(of:)` was given, before the window or after it.
+    private weak var content: WinUI.FrameworkElement?
+
+    /// The columns before the part that moves the window, and those after it.
+    func arrange(leading: [WinUI.FrameworkElement], trailing: [WinUI.FrameworkElement]) {
+      func column(_ value: Double, _ unit: WinUI.GridUnitType) -> WinUI.ColumnDefinition {
+        let column = WinUI.ColumnDefinition()
+        column.width = WinUI.GridLength(value: value, gridUnitType: unit)
+        return column
+      }
+      root.height = Self.height
+      let parts = leading + [drag] + trailing
+      for (index, part) in parts.enumerated() {
+        WinUI.Grid.setColumn(part, Int32(index))
+        root.columnDefinitions.append(
+          index == leading.count ? column(1, .star) : column(1, .auto))
+        root.children.append(part)
+      }
+      // Three buttons of 46 points, until the window says.
+      buttons.width = WinUI.GridLength(value: 138, gridUnitType: .pixel)
+      root.columnDefinitions.append(buttons)
+      root.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.fitButtons() }
+      }
+    }
+
+    func attach(to window: NativeWindow) {
+      guard self.window !== window else { return }
+      self.window = window
+      window.extendsContentIntoTitleBar = true
+      window.appWindow?.titleBar?.preferredHeightOption = .tall
+      try? window.setTitleBar(drag)
+      fitButtons()
+      window.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.alignBottom() }
+      }
+      // Run on the window's own thread, the main one.
+      nonisolated(unsafe) let target = window
+      _ = try? window.dispatcherQueue.tryEnqueue(.low) {
+        MainActor.assumeIsolated { Self.layOutAgain(target) }
+      }
+    }
+
+    /// The system's title bar leaves its height to the content while SwiftCrossUI lays the window
+    /// out for the first time: it keeps the height from before, and a band stays bare at the bottom
+    /// until the window is resized. A window restored maximised is resized by that.
+    private static func layOutAgain(_ window: NativeWindow) {
+      guard let hwnd = window.getHWND(), !IsZoomed(hwnd), !IsIconic(hwnd) else { return }
+      var frame = RECT()
+      guard GetWindowRect(hwnd, &frame) else { return }
+      let (width, height) = (frame.right - frame.left, frame.bottom - frame.top)
+      let flags = UINT(SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+      SetWindowPos(hwnd, nil, 0, 0, width, height - 1, flags)
+      SetWindowPos(hwnd, nil, 0, 0, width, height, flags)
+    }
+
+    /// Keeps the bottom of the window's content in the window. Without the system's title bar, its
+    /// first line of pixels is the border's: WinUI draws one fewer than the client area has.
+    /// SwiftCrossUI lays out for the first count when the window is resized, for the second when
+    /// the content changes, and the bar at the bottom then loses its last line. The line goes at
+    /// the top instead, where the title bar is empty.
+    func keepBottom(of content: WinUI.FrameworkElement) {
+      self.content = content
+      content.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.alignBottom() }
+      }
+    }
+
+    private func alignBottom() {
+      guard let content, let root = content.xamlRoot else { return }
+      let excess = content.actualHeight - Double(root.size.height)
+      // More than the border: a window narrower than its content, cut as it always was.
+      let top = excess > 0 && excess <= 2 ? -excess : 0
+      guard content.margin.top != top else { return }
+      content.margin = WinUI.Thickness(left: 0, top: top, right: 0, bottom: 0)
+    }
+
+    private func fitButtons() {
+      guard let inset = window?.appWindow?.titleBar?.rightInset, inset > 0,
+        let scale = root.xamlRoot?.rasterizationScale, scale > 0
+      else { return }
+      let width = Double(inset) / scale
+      guard abs(buttons.width.value - width) >= 1 else { return }
+      buttons.width = WinUI.GridLength(value: width, gridUnitType: .pixel)
+    }
+  }
+
+  struct ShellTitleBarContent {
+    var isSidebarShown: Bool
+    var toggleSidebar: @MainActor () -> Void
+    var search: @MainActor () -> Void
+    var openSettings: @MainActor () -> Void
+  }
+
+  /// The main window's title bar: the sidebar's button, the menus, Open Quickly and the settings,
+  /// on one row with the window's own buttons.
+  struct ShellTitleBar: WinUIElementRepresentable {
+    @MainActor
+    final class Coordinator {
+      let sidebar = WinUI.Button()
+      let search = WinUI.Button()
+      let settings = WinUI.Button()
+      let searchWords = WinUI.TextBlock()
+      let searchKeys = WinUI.TextBlock()
+      var glyphs: [WinUI.TextBlock] = []
+    }
+
+    /// Below it, Open Quickly is its icon alone.
+    private static let wideEnough = 900.0
+    private static let searchWidth = 260.0
+
+    let parts: TitleBarParts
+    let menus: ShellMenus
+    let latest: Latest<ShellTitleBarContent>
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeWinUIElement(context: Context) -> WinUI.Grid {
+      let coordinator = context.coordinator
+      let menu = ShellMenuBar.make(menus: menus)
+      menu.verticalAlignment = .center
+
+      icon(.sidebar, in: coordinator.sidebar, coordinator) { [latest] in
+        latest.value.toggleSidebar()
+      }
+      coordinator.sidebar.margin = WinUI.Thickness(left: 6, top: 0, right: 4, bottom: 0)
+      icon(.settings, in: coordinator.settings, coordinator) { [latest] in
+        latest.value.openSettings()
+      }
+      coordinator.settings.margin = WinUI.Thickness(left: 4, top: 0, right: 4, bottom: 0)
+      name(coordinator.settings, SettingsForm.windowTitle.string)
+
+      fillSearch(coordinator)
+      parts.arrange(
+        leading: [coordinator.sidebar, menu],
+        trailing: [coordinator.search, coordinator.settings])
+      parts.root.sizeChanged.addHandler { [coordinator] _, args in
+        MainActor.assumeIsolated {
+          guard let args else { return }
+          Self.fit(coordinator, to: Double(args.newSize.width))
+        }
+      }
+      return parts.root
+    }
+
+    private func icon(
+      _ symbol: Symbol, in button: WinUI.Button, _ coordinator: Coordinator,
+      _ action: @escaping @MainActor () -> Void
+    ) {
+      let glyph = NativeLook.glyph(symbol)
+      coordinator.glyphs.append(glyph)
+      button.content = glyph
+      button.width = 40
+      button.height = 36
+      button.padding = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
+      button.verticalAlignment = .center
+      button.click.addHandler { _, _ in MainActor.assumeIsolated { action() } }
+    }
+
+    /// Drawn as a search box, which it opens.
+    private func fillSearch(_ coordinator: Coordinator) {
+      let glyph = NativeLook.glyph(.search, size: 14)
+      coordinator.glyphs.append(glyph)
+      coordinator.searchWords.text = QuickOpenForm.title
+      coordinator.searchKeys.text = DesktopShortcut.command("p").description
+      coordinator.searchKeys.fontSize = 12
+      for block in [coordinator.searchWords, coordinator.searchKeys] {
+        block.verticalAlignment = .center
+        block.textTrimming = .characterEllipsis
+      }
+      let row = WinUI.Grid()
+      row.columnSpacing = 10
+      for unit in [WinUI.GridUnitType.auto, .star, .auto] {
+        let column = WinUI.ColumnDefinition()
+        column.width = WinUI.GridLength(value: 1, gridUnitType: unit)
+        row.columnDefinitions.append(column)
+      }
+      for (index, part) in [glyph, coordinator.searchWords, coordinator.searchKeys].enumerated() {
+        WinUI.Grid.setColumn(part, Int32(index))
+        row.children.append(part)
+      }
+      let button = coordinator.search
+      button.content = row
+      button.height = 32
+      button.width = Self.searchWidth
+      button.padding = WinUI.Thickness(left: 11, top: 0, right: 11, bottom: 0)
+      button.horizontalContentAlignment = .stretch
+      button.verticalAlignment = .center
+      name(button, QuickOpenForm.title)
+      button.click.addHandler { [latest] _, _ in
+        MainActor.assumeIsolated { latest.value.search() }
+      }
+    }
+
+    private static func fit(_ coordinator: Coordinator, to width: Double) {
+      let isWide = width >= wideEnough
+      let words: WinUI.Visibility = isWide ? .visible : .collapsed
+      guard coordinator.searchWords.visibility != words else { return }
+      coordinator.searchWords.visibility = words
+      coordinator.searchKeys.visibility = words
+      coordinator.search.width = isWide ? searchWidth : 40
+    }
+
+    private func name(_ button: WinUI.Button, _ title: String) {
+      NativeAccessibility.setLabel(title, of: button)
+      WinUI.ToolTipService.setToolTip(button, title)
+    }
+
+    func updateWinUIElement(_: WinUI.Grid, context: Context) {
+      let coordinator = context.coordinator
+      let isDark = context.environment.colorScheme == .dark
+      name(
+        coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
+      for button in [coordinator.sidebar, coordinator.settings] { NativeLook.makeSubtle(button) }
+      let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
+      let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
+      for glyph in coordinator.glyphs { glyph.foreground = text }
+      coordinator.searchWords.foreground = faded
+      coordinator.searchKeys.foreground = faded
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 640, TitleBarParts.height)
+    }
+  }
+
+  /// A window's title alone, over its own surface.
+  struct PlainTitleBar: WinUIElementRepresentable {
+    let parts: TitleBarParts
+    let title: String
+
+    func makeWinUIElement(context _: Context) -> WinUI.Grid {
+      let words = WinUI.TextBlock()
+      words.text = title
+      words.fontSize = 12
+      words.verticalAlignment = .center
+      words.margin = WinUI.Thickness(left: 16, top: 0, right: 16, bottom: 0)
+      // The window has that name already.
+      WinUI.AutomationProperties.setAccessibilityView(words, .raw)
+      parts.drag.children.append(words)
+      parts.arrange(leading: [], trailing: [])
+      return parts.root
+    }
+
+    func updateWinUIElement(_: WinUI.Grid, context: Context) {
+      (parts.drag.children[0] as? WinUI.TextBlock)?.foreground = WinUI.SolidColorBrush(
+        NativeLook.textColor(isDark: context.environment.colorScheme == .dark))
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, winUIElement _: WinUI.Grid, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 640, TitleBarParts.height)
+    }
+  }
+#endif

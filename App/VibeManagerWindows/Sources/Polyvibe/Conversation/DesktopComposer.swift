@@ -31,8 +31,13 @@
         suggestions.indices.contains(model.selectedCommandIndex)
         ? suggestions[model.selectedCommandIndex].id : nil
       editable = model.acceptsInput
-      placeholder = ComposerInput.placeholder(of: model)
-      name = ComposerWords.name(agent: model.agentName, placeholder: placeholder)
+      // Before the agent has a conversation of its own, the session's.
+      let provider = app.sessions.first { $0.id == model.sessionID }?.agent?.providerID
+      let agent =
+        model.agentName.isEmpty
+        ? provider.map { app.agentNames[$0] ?? $0 } ?? "" : model.agentName
+      placeholder = ComposerInput.placeholder(of: model, agent: agent)
+      name = ComposerWords.name(agent: agent, placeholder: placeholder)
       canSend = model.canSend
       working = model.isAgentWorking
       effort = app.effortMenu(for: model.sessionID)
@@ -58,18 +63,90 @@
     }
   }
 
+  /// The commands that match what is typed, over the field they go in.
+  struct CommandSuggestions: View {
+    let matches: [AgentCommandMatch]
+    let selected: String?
+    let insert: @MainActor (AgentCommandMatch) -> Void
+
+    var body: some View {
+      if !matches.isEmpty {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(matches) { match in
+            ChoiceRow(
+              title: match.command.invocation, detail: "", symbol: .terminal,
+              isSelected: selected == match.id
+            ) {
+              insert(match)
+            }
+          }
+        }
+        .padding(4)
+        .card()
+      }
+    }
+  }
+
+  /// The files that go with a message, each taken away by its own button.
+  struct AttachedFiles: View {
+    let files: [URL]
+    let remove: @MainActor (URL) -> Void
+
+    var body: some View {
+      ForEach(files, id: \.self) { file in
+        HStack(spacing: 6) {
+          SymbolView(.document, size: 14, tone: .secondary)
+          Text(file.lastPathComponent).font(.ui(.caption)).lineLimit(1)
+          SymbolButton(
+            ComposerWords.remove(file), symbol: .dismiss, look: .subtle, showsTitle: false
+          ) {
+            remove(file)
+          }
+          Spacer()
+        }
+        .padding(.leading, 6)
+      }
+    }
+  }
+
+  extension View {
+    /// As wide as the conversation's column, on its background: what stands under it.
+    func underConversation(_ themes: DesktopConversationThemes, bottom: Int) -> some View {
+      func color(_ color: ThemeColor) -> Color {
+        Color(red: color.red, green: color.green, blue: color.blue)
+      }
+      #if os(Windows)
+        let margin = Int(themes.light.layout.sideMargin)
+      #else
+        let margin = 24
+      #endif
+      return frame(maxWidth: themes.light.layout.contentWidth)
+        .padding(.horizontal, margin)
+        .padding(.top, 4)
+        .padding(.bottom, bottom)
+        .frame(maxWidth: .infinity)
+        .background(
+          Color.adaptive(
+            light: color(themes.light.background), dark: color(themes.dark.background)))
+    }
+  }
+
   struct DesktopComposer: View {
     let model: ConversationModel
     let screen: ConversationScreen
+    /// The conversation's: the composer is as wide as its column, on its background.
+    let themes: DesktopConversationThemes
     /// Observed here, and not by what shows the session: a first letter, which lets the message be
     /// sent, draws the composer again and nothing else.
     @State var snapshot: ModelMirror<ComposerSnapshot?>
     @Environment(\.chooseFile) private var chooseFile
 
     init(
-      model: ConversationModel, snapshot: ModelMirror<ComposerSnapshot?>, screen: ConversationScreen
+      model: ConversationModel, snapshot: ModelMirror<ComposerSnapshot?>,
+      screen: ConversationScreen, themes: DesktopConversationThemes
     ) {
       self.model = model
+      self.themes = themes
       self.screen = screen
       _snapshot = State(wrappedValue: snapshot)
     }
@@ -79,38 +156,28 @@
     }
 
     private func composer(_ snapshot: ComposerSnapshot) -> some View {
-      VStack(alignment: .leading) {
+      VStack(alignment: .leading, spacing: 6) {
         SpeechNotices()
-        ForEach(snapshot.suggestions) { match in
-          Button(
-            (snapshot.selectedCommand == match.id ? "› " : "") + match.command.invocation,
-            spoken: SpokenState.selected(
-              match.command.invocation, snapshot.selectedCommand == match.id)
-          ) {
-            model.insertCommand(match.command)
-          }
+        CommandSuggestions(matches: snapshot.suggestions, selected: snapshot.selectedCommand) {
+          model.insertCommand($0.command)
         }
         // The text and its buttons in one card, as on the Mac.
         VStack(alignment: .leading, spacing: 4) {
-          ForEach(snapshot.attachments, id: \.self) { file in
-            Button(file.lastPathComponent + " ×", spoken: ComposerWords.remove(file)) {
-              model.removeAttachment(file)
-            }
-          }
+          AttachedFiles(files: snapshot.attachments) { model.removeAttachment($0) }
           field(snapshot)
           buttons(snapshot)
         }
         .padding(6)
         .card()
       }
-      .padding(8)
+      .underConversation(themes, bottom: 12)
     }
 
     private func field(_ snapshot: ComposerSnapshot) -> some View {
-      SwiftCrossUI.TextEditor(text: screen.draft(of: model))
-        // One inspection for both: a second one is handed the first one's container, not the
-        // field.
-        .inspect([.onCreate, .afterUpdate]) {
+      // Eight lines at most, as on the Mac.
+      GrowingEditor(
+        text: screen.draft(of: model), least: 60, most: 180, growing: screen.composerRoom,
+        updated: {
           if ComposerInput.connectOnce($0, screen: screen) {
             screen.composerFocus.connect($0)
             SpeechScreen.shared.field.connect($0)
@@ -123,8 +190,8 @@
             $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
           NativeAccessibility.setLabel(snapshot.name, of: $0)
         }
-        .frame(height: 72)
-        .disabled(!snapshot.editable)
+      )
+      .disabled(!snapshot.editable)
     }
 
     private func buttons(_ snapshot: ComposerSnapshot) -> some View {

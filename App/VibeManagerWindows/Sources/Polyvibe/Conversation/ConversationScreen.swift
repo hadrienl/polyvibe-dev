@@ -32,6 +32,7 @@
     /// What is typed in the composer.
     let composer = FieldText()
     let composerFocus = ComposerFocus()
+    let composerRoom = EditorRoom()
     private var shownID: SessionID?
     private var hasShown = false
     /// What the model puts in the composer itself: a message sent, a command chosen, a dictation.
@@ -67,7 +68,7 @@
       NativeInput.moveCaretToEnd(of: field)
     }
 
-    /// The field is as high whatever its text: nothing is laid out for it.
+    /// Nothing is laid out for it here: the field sees to its height itself.
     private func follow(_ model: ConversationModel?) {
       draft = model.map { model in
         ModelWatch({ model.draft }) { [weak self] _ in self?.showDraft() }

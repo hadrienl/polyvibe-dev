@@ -9,13 +9,33 @@ extension SettingsForm {
     let discard = text(LocalizedStringResource("Don't Save", bundle: .module))
     let new = text(LocalizedStringResource("New Template", bundle: .module))
     let remove = text(LocalizedStringResource("Delete…", bundle: .module))
+    let first: SettingsRow
+    if model.all.isEmpty {
+      first = SettingsRow(
+        id: "new-template",
+        title: text(LocalizedStringResource("No templates yet.", bundle: .module)),
+        detail: text(
+          LocalizedStringResource(
+            "A template is a prompt with fields to fill in — “Review {{url}}” — ready to start a session from.",
+            bundle: .module)),
+        isEnabled: !model.isReadOnly, control: .text,
+        buttons: [
+          SettingsButton(id: "new", title: new, perform: { model.newTemplate() }),
+          SettingsButton(
+            id: "examples",
+            title: text(LocalizedStringResource("Add Examples", bundle: .module)),
+            perform: { Task { await model.addExamples() } }),
+        ])
+    } else {
+      first = SettingsRow(
+        id: "new-template", title: new, isEnabled: !model.isReadOnly, control: .text,
+        buttons: [SettingsButton(id: "new", title: new, perform: { model.newTemplate() })])
+    }
     var sections = [
       SettingsFormSection(
         id: "library", title: nil,
         rows: [
-          SettingsRow(
-            id: "new-template", title: new, isEnabled: !model.isReadOnly, control: .text,
-            buttons: [SettingsButton(id: "new", title: new, perform: { model.newTemplate() })])
+          first
         ]
           + model.all.map { template in
             SettingsRow(

@@ -33,7 +33,8 @@
       }
       // The composer under a draft or Open Quickly, or replaced by the agent's terminal.
       hiding = ModelWatch({
-        MainStage(model).isShown || TerminalsSnapshot(model)?.agentTerminal != nil
+        MainStage(model).isShown || model.quickOpen.isPresented
+          || TerminalsSnapshot(model)?.agentTerminal != nil
       }) { isHidden in
         if isHidden { presentation.composerHidden() }
       }

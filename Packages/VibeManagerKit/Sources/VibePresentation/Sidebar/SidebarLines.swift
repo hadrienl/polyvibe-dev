@@ -85,9 +85,11 @@ public struct SidebarSessionRow: Equatable, Sendable {
   public let tone: SidebarTone
   /// What waits for the user is set apart by more than its colour.
   public let needsAttention: Bool
-  /// The badge: the session's colour, and the first letter of its name where the Mac draws a
-  /// symbol of SF Symbols, which Windows and Linux do not have.
+  /// The badge: the session's colour and its symbol, or the first letter of its name for one of
+  /// SF Symbols that Windows and Linux have nothing for.
   public let colorHex: String
+  /// The name SF Symbols gives it, which each system draws as its own icon (#881).
+  public let symbolName: String
   public let iconID: SessionIconID?
   public let monogram: String
   /// The shortcut that selects it, when the window has one.

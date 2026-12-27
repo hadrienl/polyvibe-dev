@@ -94,29 +94,33 @@
       let shown = palette.value
       VStack(alignment: .leading, spacing: 6) {
         if !shown.cards.isEmpty {
-          Divider()
+          Hairline()
           if shown.isCollapsed {
-            Button(
-              "▴ " + RequestWording.waiting(shown.cards.count),
+            SymbolButton(
+              RequestWording.waiting(shown.cards.count), symbol: .closed, look: .subtle,
               spoken: SpokenState.expanded(RequestWording.waiting(shown.cards.count), false)
             ) {
               requests.setCollapsed(false)
             }
           } else {
             HStack(spacing: 8) {
-              Text(RequestWording.pendingRequests + " " + String(shown.cards.count))
-                .font(.ui(.headline)).foregroundColor(.warningText)
+              SymbolView(.warning, size: 14, tone: .warning)
+              Text(RequestWording.pendingRequests).font(.ui(.headline)).lineLimit(1)
+              Text(String(shown.cards.count)).font(.ui(.caption)).foregroundColor(.secondaryText)
               Spacer()
-              Button("▾", spoken: RequestWording.fold) { requests.setCollapsed(true) }
+              SymbolButton(RequestWording.fold, symbol: .open, look: .subtle, showsTitle: false) {
+                requests.setCollapsed(true)
+              }
             }
+            .padding(.leading, 8)
             ScrollView {
-              VStack(alignment: .leading, spacing: 10) {
+              VStack(alignment: .leading, spacing: 8) {
                 ForEach(shown.cards) { card in
                   RequestCardView(requests: requests, card: card)
                 }
               }
             }
-            .frame(height: 300)
+            .frame(height: 250)
             .inspect(.onCreate) { requests.takesKeyboard($0) }
           }
         }
@@ -132,10 +136,15 @@
   /// shows it: answered here, or in the agent's terminal, a button away.
   struct ConversationRequestView: View {
     let requests: RequestPalettePresentation
+    let themes: DesktopConversationThemes
     @State var card: ModelMirror<RequestCardForm?>
 
-    init(requests: RequestPalettePresentation, card: ModelMirror<RequestCardForm?>) {
+    init(
+      requests: RequestPalettePresentation, card: ModelMirror<RequestCardForm?>,
+      themes: DesktopConversationThemes
+    ) {
       self.requests = requests
+      self.themes = themes
       _card = State(wrappedValue: card)
     }
 
@@ -143,20 +152,19 @@
       // Made anew for each request: a button that has the keyboard must never answer the next one.
       ForEach([card.value].compactMap { $0 }) { card in
         VStack(alignment: .leading, spacing: 0) {
-          Divider()
           if Self.isLong(card) {
             ScrollView { content(card) }.frame(height: Self.longHeight)
           } else {
             content(card)
           }
         }
+        .underConversation(themes, bottom: 4)
         .inspect(.onCreate) { requests.takesKeyboardInConversation($0) }
       }
     }
 
     private func content(_ card: RequestCardForm) -> some View {
       RequestCardView(requests: requests, card: card, isInConversation: true)
-        .padding(.horizontal, 8)
     }
 
     private static let longHeight = 280
@@ -164,7 +172,7 @@
     /// The room it takes over the composer, about: the drawer of terminals leaves it.
     static func height(of card: RequestCardForm?) -> Double {
       guard let card else { return 0 }
-      return isLong(card) ? Double(longHeight) : 110 + 22 * Double(lines(of: card))
+      return isLong(card) ? Double(longHeight) : 140 + 22 * Double(lines(of: card))
     }
 
     /// Whether it would leave no room for the conversation: it scrolls then, whole.
@@ -207,18 +215,21 @@
           caption(card.identity)
         }
         if let subagent = card.subagent { caption(subagent) }
-        Text(card.title).foregroundColor(.warningText)
+        Text(card.title)
         if let subject = card.subject {
           if card.isSubjectCode {
-            Text(subject).font(.ui(.scaled(.callout, design: .monospaced)))
+            Text(subject).font(.ui(.scaled(.caption, design: .monospaced)))
+              .padding(8)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .surface(.window)
           } else {
             Text(subject)
           }
         }
         ForEach(card.notes, id: \.self) { caption($0) }
         if let details = card.details {
-          Button(
-            (showsDetails ? "▾ " : "▸ ") + card.detailsTitle,
+          SymbolButton(
+            card.detailsTitle, symbol: showsDetails ? .open : .closed, look: .subtle,
             spoken: SpokenState.expanded(card.detailsTitle, showsDetails)
           ) {
             showsDetails.toggle()
@@ -234,7 +245,8 @@
         }
         ForEach(card.questions) { question($0) }
         if let title = card.sendTitle {
-          Button(title) { requests.sendChoices(in: card.id) }.disabled(!card.canSend)
+          SymbolButton(title, look: .accent) { requests.sendChoices(in: card.id) }
+            .disabled(!card.canSend)
         }
         if let link = card.link {
           HStack(spacing: 6) {
@@ -250,19 +262,20 @@
             caption(reason)
           }
           // Side by side, but for the long titles of a plan.
-          if card.answers.count > 3 {
-            answers
-          } else {
-            HStack(spacing: 8) { answers }
-          }
-          Button(TerminalWords.answerInTerminal) { requests.openTerminal(for: card.id) }
+          answers(aLine: card.answers.count > 3 ? 1 : 3)
+          SymbolButton(
+            TerminalWords.answerInTerminal, symbol: .terminal,
+            look: card.isTerminalOnly ? .accent : .subtle
+          ) { requests.openTerminal(for: card.id) }
         } else {
           if let reason = card.reason { caption(reason) }
-          answers
-          Button(card.openTitle) { requests.model.openSession(for: card.id) }
+          // Two by two: side by side where they are short, and never past the sidebar's edge.
+          answers(aLine: 2)
+          SymbolButton(card.openTitle, look: .subtle) { requests.model.openSession(for: card.id) }
         }
       }
-      .padding(8)
+      .padding(10)
+      .card()
       .inspect(.onCreate) { NativeAccessibility.setLabel(card.accessibilityLabel, of: $0) }
     }
 
@@ -270,12 +283,24 @@
       Text(text).font(.ui(.scaled(.caption, design: .monospaced)))
     }
 
-    private var answers: some View {
-      ForEach(card.answers) { answer in
-        Button(answer.title) { requests.send(answer.answer, to: card.id) }
-          .help(answer.help ?? answer.title)
-          .disabled(card.isSending)
+    private func answers(aLine count: Int) -> some View {
+      let answers = card.answers
+      return ForEach(Array(stride(from: 0, to: answers.count, by: count)), id: \.self) { first in
+        HStack(spacing: 8) {
+          ForEach(Array(answers[first..<min(first + count, answers.count)])) { answer in
+            answerButton(answer, isFirst: answer.id == answers[0].id)
+          }
+          Spacer()
+        }
       }
+    }
+
+    private func answerButton(_ answer: RequestCardForm.Answer, isFirst: Bool) -> some View {
+      SymbolButton(answer.title, look: isFirst ? .accent : .standard) {
+        requests.send(answer.answer, to: card.id)
+      }
+      .help(answer.help ?? answer.title)
+      .disabled(card.isSending)
     }
 
     private func caption(_ text: String) -> some View {

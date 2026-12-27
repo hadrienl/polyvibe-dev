@@ -151,7 +151,10 @@ function Measure-Keys([string] $Name, [string] $File, $Of, [bool] $Control) {
   if (-not $script:area) {
     $line = [PolyvibeLatency]::LineTyped(-not $Control)
     # The whole field: a line added, or a long text, shows its letters elsewhere. Not its scroll bar.
-    $script:area = New-Object System.Drawing.Rectangle $line.X, ($line.Y - 4), ($line.Width - 40), ($line.Height + 40)
+    # From before the line's start: it was found by its second letter, and the first of a new line is
+    # on its left.
+    $left = [Math]::Max(0, $line.X - 14)
+    $script:area = New-Object System.Drawing.Rectangle $left, ($line.Y - 4), ($line.Right - 40 - $left), ($line.Height + 40)
   }
   $area = $script:area
   Write-Host "${Name}: letters seen in $area"
@@ -172,11 +175,16 @@ function Measure-Keys([string] $Name, [string] $File, $Of, [bool] $Control) {
     lost = @(@($alone) + @($row) | Where-Object { $_ -lt 0 }).Count
     cpu = $used / (2 * $letters.Length); rest = $rest
   }
+  $unseen = @(0..39 | Where-Object { (@($alone) + @($row))[$_] -lt 0 })
+  if ($unseen) { Write-Host "${Name}: not seen in five seconds, the letters of index $unseen" }
 }
 function Measure-Composer([string] $Name, [string] $File) {
   Ask 'focus composer'
   Expect 'the caret is in the composer' { param($r) $r.composerFocused }
   Measure-Keys $Name $File $process $false
+  # Seen late or not, none is lost: the text ends with the forty letters typed.
+  Expect "$Name, every letter typed is in the text" { param($r) $r.composerText.EndsWith($letters + $letters, [StringComparison]::Ordinal) }
+  Write-Host "OK: $Name, every letter typed is in the text"
 }
 
 try {

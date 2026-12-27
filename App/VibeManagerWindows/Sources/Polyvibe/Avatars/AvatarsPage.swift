@@ -124,7 +124,8 @@
         Text(creation.detail).font(.ui(.caption)).foregroundColor(.secondaryText)
         if creation.isOpen {
           Text(AvatarPageWording.description)
-          TextEditor(text: $text).frame(minHeight: 90).spoken(AvatarPageWording.description)
+          TextEditor(text: $text, least: 90, most: 180)
+            .spoken(AvatarPageWording.description)
           Text(AvatarPageWording.descriptionHelp).font(.ui(.caption)).foregroundColor(
             .secondaryText)
           if !creation.agents.isEmpty {

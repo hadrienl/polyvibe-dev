@@ -1,5 +1,6 @@
 #if os(Linux)
   import CGtk
+  import Foundation
   import Gtk
   import GtkBackend
   import SwiftCrossUI
@@ -13,11 +14,85 @@
       if gtk_widget_has_css_class(widget, name) == 0 { gtk_widget_add_css_class(widget, name) }
     }
 
+    /// Those Adwaita has not, or draws as something else: an arrow with its shaft, which reads as
+    /// "send" and not as "unfold", an insect, a network, a box to file things in, a label, a
+    /// conversation without the "+" of a new one, a globe without a pointer over it, a branch.
+    private static let own: [String: String] = [
+      "send": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M8 1.6 2.3 7.3l1.4 1.4L7 5.4V14h2V5.4l3.3 3.3 1.4-1.4z"/></svg>
+      """,
+      "bug": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M5.2 4.6a2.8 2.8 0 0 1 5.6 0zM4 6h3.4v8.4A4 4 0 0 1 4 10.500zM8.600 6H12v4.500a4 4 \
+      0 0 1-3.400 3.900zM.8 8.300h2.400v1.400H.8zM12.800 8.300h2.400v1.400h-2.400zM1.300 \
+      4.200l1-1 1.900 1.900-1 1zM14.700 4.200l-1-1-1.900 1.900 1 1zM1.300 13.300l1 1 \
+      2-2-1-1zM14.700 13.300l-1 1-2-2 1-1z"/></svg>
+      """,
+      "network": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M5.500 \
+      1h5v4.500H8.800v2H14V10.500h1.500V15h-5v-4.500h2V9h-9v1.500h2V15h-5v-4.500H2V7.500h5.200v-2H5.500z"/></svg>
+      """,
+      "archive": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M1 2h14v4h-1v8H2V6H1zm1.500 1.500v1h11v-1zM3.500 \
+      6v6.500h9V6zM6 7.500h4V9H6z"/></svg>
+      """,
+      "badges": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M1 1h6.600L15 8.400 8.400 15 1 7.600zm1.500 1.500V7l5.900 \
+      5.900 4.500-4.500L7 2.500zM5 3.700a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 \
+      0-2.600z"/></svg>
+      """,
+      "conversation": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M3 1.500h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8L4.500 \
+      15v-3.500H3a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM2.500 3v7h11V3zM4.500 \
+      4.500h7V6h-7zM4.500 7.250h5v1.500h-5z"/></svg>
+      """,
+      "web": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.500a5.500 5.500 0 1 1 0 11 \
+      5.500 5.500 0 0 1 0-11z"/><path fill="#2e3436" fill-rule="evenodd" d="M8 1C5.500 1 4.500 \
+      4.500 4.500 8s1 7 3.500 7 3.500-3.500 3.500-7S10.500 1 8 1zm0 1.500c1 0 2 2.500 2 \
+      5.500s-1 5.500-2 5.500S6 11 6 8s1-5.500 2-5.500z"/><path fill="#2e3436" \
+      d="M2 7.250h12v1.500H2z"/></svg>
+      """,
+      "branch": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M4 1a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
+      d="M4 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
+      d="M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
+      d="M3.250 4.500h1.500v7h-1.500z"/><path fill="#2e3436" \
+      d="M11.250 6.500h1.500v1a3 3 0 0 1-3 3H4.500V9h5.250a1.500 1.500 0 0 0 1.500-1.500z"/></svg>
+      """,
+    ]
+    private static var hasOwnIcons = false
+
+    /// Gives the icon theme those of ours: it reads files alone. Without them, the theme's own.
+    private static func addOwnIcons(to theme: OpaquePointer) {
+      guard !hasOwnIcons else { return }
+      hasOwnIcons = true
+      guard let runtime = g_get_user_runtime_dir() else { return }
+      let folder = URL(fileURLWithPath: String(cString: runtime))
+        .appendingPathComponent("polyvibe-icons", isDirectory: true)
+      // In a theme's folder: GTK draws an icon outside of one in its file's colour, black in the dark.
+      let actions = folder.appendingPathComponent("hicolor/scalable/actions", isDirectory: true)
+      try? FileManager.default.createDirectory(at: actions, withIntermediateDirectories: true)
+      for (name, picture) in own {
+        try? Data(picture.utf8).write(
+          to: actions.appendingPathComponent("polyvibe-\(name)-symbolic.svg"), options: .atomic)
+      }
+      gtk_icon_theme_add_search_path(theme, folder.path)
+    }
+
     /// The name of the icon the theme has for it.
     static func name(of symbol: Symbol) -> String {
       guard let display = gdk_display_get_default(),
         let theme = gtk_icon_theme_get_for_display(display)
       else { return symbol.names[0] }
+      addOwnIcons(to: theme)
       return symbol.names.first { gtk_icon_theme_has_icon(theme, $0) != 0 }
         ?? symbol.names[symbol.names.count - 1]
     }
@@ -53,6 +128,12 @@
         child = gtk_widget_get_next_sibling(current)
       }
       return nil
+    }
+
+    /// The magnifier of a search field.
+    static func addSearchIcon(to entry: Gtk.Widget) {
+      gtk_entry_set_icon_from_icon_name(
+        entry.widgetPointer.cast(GtkEntry.self), GTK_ENTRY_ICON_PRIMARY, name(of: .search))
     }
 
     /// A button of the header bar: its icon, its name as a tooltip and for a screen reader.
@@ -100,7 +181,7 @@
       case .secondary: NativeLook.add("polyvibe-secondary", to: widget)
       case .accent: NativeLook.add("polyvibe-accent", to: widget)
       case .warning: NativeLook.add("polyvibe-warning", to: widget)
-      case .onAccent: NativeLook.add("polyvibe-on-accent", to: widget)
+      case .onAccent, .white: NativeLook.add("polyvibe-on-accent", to: widget)
       }
     }
 
@@ -108,6 +189,28 @@
       _: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
     ) -> ViewSize {
       ViewSize(latest.value.size, latest.value.size)
+    }
+  }
+
+  /// A badge's letter, as large as the badge: GTK gives a label of one letter more room than
+  /// SwiftCrossUI counted, all of it on its right.
+  struct Monogram: GtkWidgetRepresentable {
+    let letter: String
+
+    func makeGtkWidget(context _: Context) -> Gtk.Widget {
+      let label: WidgetPointer = gtk_label_new(letter)
+      NativeLook.add("polyvibe-monogram", to: label)
+      return Gtk.Widget(label)
+    }
+
+    func updateGtkWidget(_ label: Gtk.Widget, context _: Context) {
+      gtk_label_set_text(OpaquePointer(label.widgetPointer), letter)
+    }
+
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, gtkWidget _: Gtk.Widget, context _: Context
+    ) -> ViewSize {
+      ViewSize(proposal.width ?? 32, proposal.height ?? 32)
     }
   }
 

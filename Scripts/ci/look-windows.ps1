@@ -3,7 +3,7 @@
 # they show; it fails when a window does not come.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace PolyvibeLook -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Rect { public int Left, Top, Right, Bottom; }
@@ -13,11 +13,38 @@ public static extern System.IntPtr FindWindowW(string name, string title);
 public static extern bool SetForegroundWindow(System.IntPtr window);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool ShowWindow(System.IntPtr window, int command);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool MoveWindow(System.IntPtr window, int x, int y, int width, int height, bool repaint);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern int QueryDisplayConfig(uint flags, ref uint paths, byte[] pathInfo, ref uint modes, byte[] modeInfo, System.IntPtr topology);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern int DisplayConfigSetDeviceInfo(byte[] request);
+// What Windows' Settings does for "Scale": undocumented, so its answer is only reported. `steps`
+// from the scale recommended for the screen: 100, 125, 150 percent.
+public static int SetScale(int steps) {
+  uint paths, modes;
+  int error = GetDisplayConfigBufferSizes(2, out paths, out modes);
+  if (error != 0) return error;
+  byte[] path = new byte[72 * paths], mode = new byte[64 * modes];
+  error = QueryDisplayConfig(2, ref paths, path, ref modes, mode, System.IntPtr.Zero);
+  if (error != 0) return error;
+  byte[] request = new byte[24];
+  System.BitConverter.GetBytes(-4).CopyTo(request, 0);
+  System.BitConverter.GetBytes(24).CopyTo(request, 4);
+  System.Array.Copy(path, 0, request, 8, 12);
+  System.BitConverter.GetBytes(steps).CopyTo(request, 20);
+  return DisplayConfigSetDeviceInfo(request);
+}
 [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
 public static extern int DwmGetWindowAttribute(System.IntPtr window, int attribute, out Rect value, int size);
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
 public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr wparam, string lparam, uint flags, uint timeout, out System.IntPtr result);
 '@
+. (Join-Path $PSScriptRoot 'stack-windows.ps1')
 [PolyvibeLook.Native]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
@@ -29,7 +56,14 @@ $fixture = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePers
 $python = (Get-Command python -ErrorAction Stop).Source
 $process = $null
 $reportPath = $null
+$problems = @()
 
+# What Windows wrote of the last programs that stopped: where, and on what exception.
+function Write-Crash {
+  Start-Sleep -Seconds 3
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 2 `
+    -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($_.TimeCreated) $($_.Message)" }
+}
 function Set-Mode([int] $Light) {
   New-Item -Path $registry -Force | Out-Null
   Set-ItemProperty $registry AppsUseLightTheme $Light -Type DWord
@@ -52,6 +86,60 @@ function Ask([string] $Line) {
   [System.IO.File]::WriteAllText("$reportPath.part", $Line)
   Move-Item -Force "$reportPath.part" "$reportPath.command"
 }
+# The main window small, then as large as the screen, then with its sidebar folded: put back after.
+function Save-Sizes([string] $Mode) {
+  $process.Refresh()
+  $window = $process.MainWindowHandle
+  $rect = New-Object PolyvibeLook.Native+Rect
+  [PolyvibeLook.Native]::DwmGetWindowAttribute($window, 9, [ref]$rect, 16) | Out-Null
+  [PolyvibeLook.Native]::MoveWindow($window, 40, 40, 860, 600, $true) | Out-Null
+  Save-Window "main-small-$Mode"
+  # A long conversation at the least width: what lays out the most.
+  Ask 'sample 400'
+  Start-Sleep -Seconds 3
+  Ask 'sample 8'
+  Start-Sleep -Seconds 1
+  Assert-Stack $process 'a long conversation in a narrow window'
+  [PolyvibeLook.Native]::ShowWindow($window, 3) | Out-Null
+  Save-Window "main-maximised-$Mode"
+  [PolyvibeLook.Native]::ShowWindow($window, 9) | Out-Null
+  [PolyvibeLook.Native]::MoveWindow($window, $rect.Left, $rect.Top, $rect.Right - $rect.Left, $rect.Bottom - $rect.Top, $true) | Out-Null
+  Set-Sidebar $false
+  Save-Window "main-folded-$Mode"
+  Set-Sidebar $true
+}
+# Folds or unfolds the sidebar with its shortcut. If nothing happens, says what had the keyboard and
+# presses the title bar's button, so that the screenshots are taken; the script then fails at its end.
+function Set-Sidebar([bool] $Shown) {
+  $what = if ($Shown) { 'Show Sidebar' } else { 'Hide Sidebar' }
+  Start-Sleep -Milliseconds 500
+  [PolyvibeLook.Native]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+  [System.Windows.Forms.SendKeys]::SendWait('%+(0)')
+  try { Expect $what { param($r) $r.sidebarShown -eq $Shown } 8; "OK: $what, with its shortcut"; return } catch {
+    if ($process.HasExited) { throw }
+  }
+  $focused = [System.Windows.Automation.AutomationElement]::FocusedElement.Current
+  $script:problems += "FAILED: $what, with its shortcut; the keyboard was in '$($focused.Name)', $($focused.ClassName), process $($focused.ProcessId) and not $($process.Id)"
+  $script:problems[-1]
+  $named = New-Object System.Windows.Automation.AndCondition (
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $what),
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Button)))
+  $button = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle).FindFirst('Descendants', $named)
+  if (-not $button) { throw "FAILED: no button $what" }
+  $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Expect "$what, with its button" { param($r) $r.sidebarShown -eq $Shown } 8
+}
+# The line the sidebar shows as selected, to a screen reader and to the eye.
+function Assert-Selected([string] $Name) {
+  $selected = New-Object System.Windows.Automation.AndCondition (
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty), $true),
+    (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::ListItem)))
+  $names = @([System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle).FindAll('Descendants', $selected) |
+    ForEach-Object { $_.Current.Name })
+  if ($names.Count -eq 1 -and $names[0] -like "$Name*") { "OK: selected in the sidebar: $names"; return }
+  $script:problems += "FAILED: selected in the sidebar: '$($names -join "', '")', not '$Name'"
+  $script:problems[-1]
+}
 # The window of that title, or of the process: as DWM draws it, without the shadow around it.
 function Save-Window([string] $Name, [string] $Title) {
   $window = [IntPtr]::Zero
@@ -62,6 +150,7 @@ function Save-Window([string] $Name, [string] $Title) {
     if ($window -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 200 }
   }
   Start-Sleep -Seconds 2
+  if ($process.HasExited) { throw "FAILED: the application ended, exit code 0x$('{0:X8}' -f $process.ExitCode) ($Name)" }
   if ($window -eq [IntPtr]::Zero) { throw "FAILED: no window for $Name" }
   [PolyvibeLook.Native]::SetForegroundWindow($window) | Out-Null
   Start-Sleep -Milliseconds 700
@@ -80,6 +169,12 @@ try {
   # The runner's screen is smaller than the window. Put back at the end.
   $screen = 'Set-DisplayResolution'
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1920 -Height 1080 -Force }
+  # What this machine can show of Windows 11: the fonts, and Mica, which needs transparency.
+  $fonts = (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name
+  foreach ($font in 'Segoe UI Variable', 'Segoe Fluent Icons', 'Segoe MDL2 Assets', 'Cascadia Mono') {
+    "$font installed: $([bool] ($fonts -like "$font*"))"
+  }
+  "Windows $([Environment]::OSVersion.Version), transparency: $((Get-ItemProperty $registry -Name EnableTransparency -ErrorAction SilentlyContinue).EnableTransparency)"
   $env:VIBE_TERMINAL_HOST = 'off'
   $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   foreach ($mode in 'light', 'dark') {
@@ -105,10 +200,23 @@ try {
         Save-Window "main-sessions-$mode"
         # The screens #881 has not redrawn yet: they must read on its surfaces.
         Ask 'sample 8'
-        Save-Window "other-conversation-$mode"
+        Save-Window "conversation-$mode"
+        Save-Sizes $mode
+        if ($mode -eq 'light') {
+          foreach ($scale in @(1, 125), @(2, 150)) {
+            $answer = [PolyvibeLook.Native]::SetScale($scale[0])
+            "Scale of $($scale[1]) %: $(if ($answer) { "refused, $answer" } else { 'set' })"
+            if ($answer) { continue }
+            Start-Sleep -Seconds 3
+            Save-Window "conversation-scale-$($scale[1])"
+          }
+          [PolyvibeLook.Native]::SetScale(0) | Out-Null
+          Start-Sleep -Seconds 3
+        }
         [System.Windows.Forms.SendKeys]::SendWait('^+n')
         Expect 'the draft' { param($r) $r.stage -eq 'draft' }
-        Save-Window "other-draft-$mode"
+        Save-Window "draft-$mode"
+        Assert-Selected 'New Session'
         [System.Windows.Forms.SendKeys]::SendWait('^+p')
         Expect 'Open Quickly' { param($r) $r.stage -eq 'quickOpen' }
         Save-Window "other-quick-open-$mode"
@@ -133,12 +241,18 @@ try {
           Save-Window ("other-settings-{0:00}-$mode" -f $page) 'Settings'
         }
       }
+      Assert-Stack $process "every window, $sessions sessions, $mode"
       Stop-Process -Id $process.Id -Force
       $process.WaitForExit()
     }
   }
+  if ($problems) { throw ($problems -join "`n") }
+} catch {
+  Write-Crash
+  throw
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  [PolyvibeLook.Native]::SetScale(0) | Out-Null
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1024 -Height 768 -Force }
   if ($original) { Set-Mode $original.AppsUseLightTheme }
   else { Remove-ItemProperty $registry AppsUseLightTheme -ErrorAction SilentlyContinue }

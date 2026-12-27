@@ -18,6 +18,7 @@ typedef struct {
   char *color;
   char *icon;
   char *monogram;
+  char *symbol;
   char *trailing;
   int indent;
   int expanded;
@@ -32,6 +33,7 @@ static void row_free(gpointer data) {
   g_free(row->color);
   g_free(row->icon);
   g_free(row->monogram);
+  g_free(row->symbol);
   g_free(row->trailing);
   g_free(row->accessible);
   g_free(row);
@@ -91,14 +93,25 @@ static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointe
   gtk_widget_add_css_class(status, "caption");
   GtkWidget *trailing = gtk_label_new(NULL);
   gtk_widget_add_css_class(trailing, "dim-label");
+  gtk_widget_add_css_class(trailing, "caption");
   gtk_widget_set_valign(trailing, GTK_ALIGN_CENTER);
+  // The state, then the agent, on one line under the name.
+  GtkWidget *words = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_label_set_ellipsize(GTK_LABEL(status), PANGO_ELLIPSIZE_NONE);
+  gtk_box_append(GTK_BOX(words), status);
+  gtk_box_append(GTK_BOX(words), detail);
   gtk_box_append(GTK_BOX(texts), title);
-  gtk_box_append(GTK_BOX(texts), detail);
-  gtk_box_append(GTK_BOX(texts), status);
+  gtk_box_append(GTK_BOX(texts), words);
+  g_object_set_data(G_OBJECT(row), "words", words);
   GtkWidget *image = gtk_image_new();
   gtk_image_set_pixel_size(GTK_IMAGE(image), 32);
   gtk_box_append(GTK_BOX(row), image);
   g_object_set_data(G_OBJECT(row), "image", image);
+  GtkWidget *symbol = gtk_image_new();
+  gtk_image_set_pixel_size(GTK_IMAGE(symbol), 16);
+  gtk_widget_set_valign(symbol, GTK_ALIGN_CENTER);
+  gtk_box_append(GTK_BOX(row), symbol);
+  g_object_set_data(G_OBJECT(row), "symbol", symbol);
   gtk_box_append(GTK_BOX(row), badge);
   gtk_box_append(GTK_BOX(row), texts);
   gtk_box_append(GTK_BOX(row), trailing);
@@ -128,7 +141,7 @@ static const char *badge_class(const char *color) {
   const char *known = g_hash_table_lookup(classes, checked);
   if (known != NULL) return known;
   char *name = g_strconcat("polyvibe-badge-", checked + 1, NULL);
-  char *sheet = g_strdup_printf("label.%s { background-color: %s; }", name, checked);
+  char *sheet = g_strdup_printf(".%s { background-color: %s; }", name, checked);
   GtkCssProvider *provider = gtk_css_provider_new();
   gtk_css_provider_load_from_string(provider, sheet);
   gtk_style_context_add_provider_for_display(gdk_display_get_default(),
@@ -146,6 +159,12 @@ static void clear_badge(GtkWidget *badge) {
     if (g_str_has_prefix(*name, "polyvibe-badge")) gtk_widget_remove_css_class(badge, *name);
   }
   g_strfreev(classes);
+}
+
+void polyvibe_sidebar_paint_badge(void *widget, const char *color_hex) {
+  clear_badge(widget);
+  gtk_widget_add_css_class(widget, "polyvibe-badge");
+  gtk_widget_add_css_class(widget, badge_class(color_hex));
 }
 
 static void set_text(GtkWidget *label, const char *text) {
@@ -166,6 +185,8 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
     gtk_image_set_from_file(GTK_IMAGE(image), line->icon);
   }
   GtkWidget *badge = child(row, "badge");
+  GtkWidget *symbol = child(row, "symbol");
+  gtk_widget_set_visible(symbol, FALSE);
   GtkWidget *title = child(row, "title");
   GtkWidget *detail = child(row, "detail");
   GtkWidget *status = child(row, "status");
@@ -190,10 +211,17 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
   gtk_widget_remove_css_class(title, "dim-label");
   switch (line->kind) {
     case POLYVIBE_SIDEBAR_SESSION:
+      if (line->symbol != NULL && !has_image) {
+        gtk_image_set_from_icon_name(GTK_IMAGE(symbol), line->symbol);
+        clear_badge(symbol);
+        gtk_widget_add_css_class(symbol, "polyvibe-badge");
+        gtk_widget_add_css_class(symbol, badge_class(line->color));
+        gtk_widget_set_visible(symbol, TRUE);
+      }
       gtk_label_set_text(GTK_LABEL(badge), line->monogram ? line->monogram : "");
       gtk_widget_add_css_class(badge, "polyvibe-badge");
       gtk_widget_add_css_class(badge, badge_class(line->color));
-      gtk_widget_set_visible(badge, !has_image);
+      gtk_widget_set_visible(badge, !has_image && line->symbol == NULL);
       break;
     case POLYVIBE_SIDEBAR_GROUP:
       // The project's icon, beside the mark that says whether the group is unfolded.
@@ -207,7 +235,12 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
       break;
   }
   set_text(title, line->title);
-  set_text(detail, line->detail);
+  // "Working · Claude Code", as the header of the session has it.
+  gboolean both = line->status != NULL && line->status[0] != '\0' && line->detail != NULL &&
+                  line->detail[0] != '\0';
+  char *agent = both ? g_strconcat("\u00B7 ", line->detail, NULL) : NULL;
+  set_text(detail, both ? agent : line->detail);
+  g_free(agent);
   set_text(status, line->status);
   gtk_widget_remove_css_class(status, "accent");
   gtk_widget_remove_css_class(status, "warning");
@@ -226,6 +259,8 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
     g_free(markup);
   }
   set_text(trailing, line->trailing);
+  gtk_widget_set_visible(child(row, "words"),
+                         gtk_widget_get_visible(status) || gtk_widget_get_visible(detail));
 }
 
 static void on_bind(GtkSignalListItemFactory *factory, GObject *object, gpointer data) {
@@ -582,7 +617,8 @@ void *polyvibe_sidebar_widget(void *handle) {
 
 void polyvibe_sidebar_set_row(void *handle, const char *token, int kind, const char *title,
                               const char *detail, const char *status, int tone, int attention,
-                              const char *color_hex, const char *monogram, const char *icon, const char *trailing,
+                              const char *color_hex, const char *monogram, const char *symbol,
+                              const char *icon, const char *trailing,
                               int indent, int expanded, const char *accessible) {
   Sidebar *sidebar = handle;
   Row *line = g_new0(Row, 1);
@@ -595,6 +631,7 @@ void polyvibe_sidebar_set_row(void *handle, const char *token, int kind, const c
   line->color = g_strdup(color_hex);
   line->icon = g_strdup(icon);
   line->monogram = g_strdup(monogram);
+  line->symbol = g_strdup(symbol);
   line->trailing = g_strdup(trailing);
   line->indent = indent;
   line->expanded = expanded;

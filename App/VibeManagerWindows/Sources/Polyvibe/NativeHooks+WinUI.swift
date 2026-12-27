@@ -198,6 +198,9 @@
       splitViewPreparation = "pane width set to \(sidebarWidth) before the first layout"
     }
 
+    /// Nothing: what GTK remembers of the keyboard is GTK's alone.
+    static func prepareColumns(_: WinUI.FrameworkElement) {}
+
     /// What `prepareSplitView` did, for the measures.
     private(set) static var splitViewPreparation = "not tried"
 
@@ -292,7 +295,13 @@
 
     /// The window's client area, in pixels, which are points at 100 %.
     static func resize(_ window: NativeWindow, width: Int, height: Int) {
-      try? window.appWindow.resizeClient(UWP.SizeInt32(width: Int32(width), height: Int32(height)))
+      guard let appWindow = window.appWindow else { return }
+      try? appWindow.resizeClient(UWP.SizeInt32(width: Int32(width), height: Int32(height)))
+      // Windows adds a title bar of its own, though the application draws in it: taken back.
+      let extra = appWindow.clientSize.height - Int32(height)
+      guard extra > 0, extra < Int32(height) else { return }
+      try? appWindow.resizeClient(
+        UWP.SizeInt32(width: Int32(width), height: Int32(height) - extra))
     }
 
     static func size(of window: NativeWindow) -> WindowSize {

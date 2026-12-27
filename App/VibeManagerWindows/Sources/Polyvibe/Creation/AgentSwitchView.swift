@@ -35,7 +35,7 @@
                 ) { id in
                   if let pending { Task { await pending.select(agent: id) } }
                 }
-                Button(CreationWording.detectAgain) {
+                SymbolButton(CreationWording.detectAgain, symbol: .refresh, look: .subtle) {
                   if let pending { Task { await pending.refreshAgents(forceRefresh: true) } }
                 }
                 .disabled(form.isLoadingAgents)
@@ -75,11 +75,11 @@
           .padding(20)
           .frame(maxWidth: 760, alignment: .leading)
         }
-        Divider()
+        Hairline()
         HStack(spacing: 8) {
           Spacer()
           Button(AgentSwitchWording.cancel) { cancel() }
-          Button(form.confirmTitle) {
+          SymbolButton(form.confirmTitle, look: .accent) {
             Task { await screen.model.confirmAgentSwitch() }
           }
           .disabled(!form.canSwitch)
@@ -127,16 +127,15 @@
           Button(AgentSwitchWording.regenerate) { pending?.regenerateSummary() }
             .disabled(!summary.isEdited)
         }
-        SwiftCrossUI.TextEditor(
+        GrowingEditor(
           text: screen.text(
             of: .summary, get: { pending?.summaryText ?? "" },
-            set: { pending?.summaryText = $0 })
-        )
-        .inspect(.onCreate) {
-          screen.register($0, as: .summary)
-          NativeAccessibility.setLabel(summary.title, of: $0)
-        }
-        .frame(height: 220)
+            set: { pending?.summaryText = $0 }),
+          least: 220, most: 220,
+          created: {
+            screen.register($0, as: .summary)
+            NativeAccessibility.setLabel(summary.title, of: $0)
+          })
         ForEach(summary.notes, id: \.self) { note in
           Text(note).font(.ui(.caption))
             .foregroundColor(summary.isTooLong ? .errorText : .secondaryText)

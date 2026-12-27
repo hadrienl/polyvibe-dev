@@ -13,8 +13,6 @@
     case none
     case hooks(HookConsentRequest)
     case switching(AgentSwitchForm)
-    /// Without what it found, which `QuickOpenList` is given: the views are drawn once.
-    case quickOpen
     case draft(NewSessionForm)
     case creating(name: String, progress: String)
 
@@ -24,8 +22,6 @@
         self = .hooks(request)
       } else if let pending = model.pendingSwitch {
         self = .switching(AgentSwitchForm(pending))
-      } else if model.quickOpen.isPresented {
-        self = .quickOpen
       } else if model.isPresentingNewSession, let draft = model.newSessionModel {
         self = .draft(NewSessionForm(draft, themes: model.conversations.themes))
       } else if let creation = model.shownCreation {
@@ -56,6 +52,8 @@
     let model: AppModel
     let stage: ModelMirror<MainStage>
     let covered: ModelMirror<Bool>
+    /// Open Quickly, over the session or the draft, which stay on screen under it (#881).
+    let showsQuickOpen: ModelMirror<Bool>
     /// The field of the working folder: a folder dropped on it becomes the session's.
     weak var folderZone: NativeInput.Element?
     /// Sent, and its checks not yet heard of: only then does a refusal move the caret, never while
@@ -76,15 +74,18 @@
     private var switchWatch: ModelWatch<Bool>?
     private var quickOpenWatch: ModelWatch<Bool>?
     private var wasQuickOpen = false
-    /// What Open Quickly found, on screen, for the time it is the stage.
+    /// What Open Quickly found, on screen, for the time it is open.
     private(set) var quickOpenList: QuickOpenList?
     private var quickOpenRows: ModelWatch<QuickOpenForm?>?
     private var issuesWatch: ModelWatch<Field?>?
+    private var requestsWatch: ModelWatch<Set<AgentRequestID>>?
+    private var requestsSeen: Set<AgentRequestID> = []
 
     init(model: AppModel) {
       self.model = model
       stage = ModelMirror { MainStage(model) }
       covered = ModelMirror { MainStage(model).isShown }
+      showsQuickOpen = ModelMirror { Self.showsQuickOpen(model) }
     }
 
     func start(in window: NativeWindow) {
@@ -106,10 +107,20 @@
         [weak self] isPresented in self?.quickOpenChanged(isPresented)
       }
       quickOpenRows = ModelWatch({ [model] () -> QuickOpenForm? in
-        guard model.quickOpen.isPresented, case .quickOpen = MainStage(model) else { return nil }
-        return QuickOpenForm(model)
+        Self.showsQuickOpen(model) ? QuickOpenForm(model) : nil
       }) { [weak self] form in
         if let form { self?.quickOpenList?.show(form) } else { self?.quickOpenList = nil }
+      }
+      // The requests of the other sessions are shown in the sidebar alone: one that comes while it
+      // is folded opens it, or nothing on screen would say that a session waits.
+      requestsWatch = ModelWatch({ [model] in Set(model.pendingRequests.map(\.id)) }) {
+        [weak self] waiting in
+        guard let self else { return }
+        let hasNew = !waiting.isSubset(of: self.requestsSeen)
+        self.requestsSeen = waiting
+        if hasNew, !self.model.layout.columns.isSidebarVisible {
+          self.model.layout.setSidebarVisible(true)
+        }
       }
       // The sidebar stays in reach under a stage: going elsewhere from there closes it.
       placeWatch = ModelWatch({ [model] in
@@ -121,6 +132,11 @@
         self.awaitsChecks = false
         self.focus(field)
       }
+    }
+
+    /// Not over a question a launch waits on.
+    static func showsQuickOpen(_ model: AppModel) -> Bool {
+      model.quickOpen.isPresented && model.hookConsentRequest == nil
     }
 
     var draft: NewSessionModel? { model.newSessionModel }
@@ -221,12 +237,25 @@
         leaveSwitch()
         focus(.quickOpen)
       } else if wasQuickOpen {
-        if model.isPresentingNewSession { placeCaret() } else { _ = model.focusSession() }
+        if model.isPresentingNewSession {
+          placeCaret()
+        } else if !model.focusSession() {
+          #if os(Windows)
+            // Its field gone, WinUI gives the keyboard to the first button of the window, whose
+            // tooltip opens: a session nobody can write to leaves it to its row.
+            NativeHooks.afterIdle { [model] in
+              if model.canClaimKeyboard { Shell.shared.sidebarDriver.takeKeyboard() }
+            }
+          #endif
+        }
       }
     }
 
     func makeQuickOpenList() -> QuickOpenList {
-      let list = QuickOpenList { [model] in model.openQuickOpen($0) }
+      let list = QuickOpenList(
+        choose: { [model] in model.openQuickOpen($0) },
+        // Once the click is over: its view goes with the palette.
+        close: { [model] in NativeHooks.afterIdle { model.closeQuickOpen() } })
       list.show(QuickOpenForm(model))
       quickOpenList = list
       return list
@@ -234,6 +263,8 @@
 
     /// The keyboard stays in the field of Open Quickly: the list is moved through from there.
     func quickOpenKey(_ key: FieldKey) -> Bool {
+      // With Shift too: the session under the panel is still there, and would take the keyboard.
+      if key.name == .tab { return true }
       guard key.isPlain else { return false }
       if key.name != .escape { hearTyped(in: .quickOpen) }
       switch key.name {

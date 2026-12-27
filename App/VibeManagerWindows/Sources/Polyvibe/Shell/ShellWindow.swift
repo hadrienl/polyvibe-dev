@@ -18,31 +18,48 @@
     let shell: Shell
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
+    #if os(Windows)
+      @State private var titleBar = TitleBarParts()
+      @State private var titleBarContent: Latest<ShellTitleBarContent>
+      @State private var sidebarFrame: ModelMirror<SidebarFrame>
+    #endif
+
+    init(shell: Shell) {
+      self.shell = shell
+      #if os(Windows)
+        _titleBarContent = State(wrappedValue: Latest(Self.titleBarContent(shell) {}))
+        _sidebarFrame = State(wrappedValue: shell.sidebarColumn.frame)
+      #endif
+    }
+
+    #if os(Windows)
+      private static func titleBarContent(
+        _ shell: Shell, openSettings: @escaping @MainActor () -> Void
+      ) -> ShellTitleBarContent {
+        ShellTitleBarContent(
+          isSidebarShown: shell.sidebarColumn.isShown,
+          toggleSidebar: { shell.sidebarColumn.toggle() },
+          search: { shell.environment.appModel.presentQuickOpen() }, openSettings: openSettings)
+      }
+    #endif
 
     var body: some View {
-      // Inspected through a stack around it, as the proof does: WinUIBackend hands the split
-      // view's action a widget that is not the split view.
       VStack(spacing: 0) {
         #if os(Windows)
           AnnouncerView()
-          // One row, as Windows 11's own applications have it; on Linux these are in the header bar.
-          HStack(spacing: 4) {
-            ShellMenuBar(menus: shell.menus)
-            SymbolButton(
-              QuickOpenForm.title, symbol: .search, look: .subtle, showsTitle: false
-            ) { shell.environment.appModel.presentQuickOpen() }
-            SymbolButton(
-              SettingsForm.windowTitle.string, symbol: .settings, look: .subtle, showsTitle: false
-            ) { openWindow(id: "settings") }
-          }
-          .padding(.trailing, 8)
+          // On Linux, these are in the header bar.
+          let _ = sidebarFrame.value.isShown
+          let _ =
+            titleBarContent.value = Self.titleBarContent(shell) { [openWindow] in
+              openWindow(id: "settings")
+            }
+          ShellTitleBar(parts: titleBar, menus: shell.menus, latest: titleBarContent)
         #endif
-        NavigationSplitView {
+        ShellColumns(shell.sidebarColumn) {
           VStack(spacing: 0) {
             SidebarView(shell: shell)
             RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
           }
-          .surface(.sidebar)
         } detail: {
           VStack(spacing: 0) {
             SessionStageView(sections: shell.stages)
@@ -59,17 +76,22 @@
           .surface(.content)
         }
       }
-      .surface(.window)
-      .inspect(.onCreate) {
-        NativeHooks.prepareSplitView($0, sidebarWidth: Look.sidebarWidth)
-      }
-      .inspectWindow { [isDark = colorScheme == .dark] in
-        shell.attach(window: $0)
+      .inspect(.onCreate) { content in
         #if os(Windows)
-          NativeLook.colorTitleBar(of: $0, isDark: isDark)
+          titleBar.keepBottom(of: content)
+        #else
+          _ = content
+        #endif
+      }
+      .surface(.window)
+      .inspectWindow { [isDark = colorScheme == .dark] in
+        #if os(Windows)
+          titleBar.attach(to: $0)
+          NativeLook.dress($0, isDark: isDark)
         #else
           _ = isDark
         #endif
+        shell.attach(window: $0)
         NativeHooks.fitContent(of: $0)
       }
       .onAppear {
@@ -130,25 +152,27 @@
 
     private var detail: some View {
       VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          VStack(alignment: .leading, spacing: 4) {
-            if let selected = session.value {
-              HStack {
-                if let icon = selected.icon {
-                  Image(icon).resizable().aspectRatio(contentMode: .fit)
-                    .frame(width: 32, height: 32)
-                }
-                Text(selected.name).font(.ui(.headline))
-              }
-              if !selected.folder.isEmpty {
-                Text(selected.folder).font(.ui(.caption)).foregroundColor(.secondaryText)
+        HStack(spacing: Look.medium) {
+          if let selected = session.value {
+            SessionBadge(line: selected.line, icon: selected.icon)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(selected.name).font(.ui(.headline)).lineLimit(1)
+              HStack(spacing: 6) {
+                Text("●").font(.ui(.caption)).foregroundColor(Self.color(of: selected.line.tone))
+                Text(
+                  [selected.line.status, selected.line.detail, selected.folder]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
+                )
+                .font(.ui(.caption)).foregroundColor(.secondaryText).lineLimit(1)
               }
             }
           }
           Spacer()
           NotesButton(screen: inspector)
         }
-        .padding(16)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        Hairline()
         SessionArea(
           screen: terminals, conversation: conversation, themes: themes.value, web: web,
           requestHeight: ConversationRequestView.height(of: requestCard.value)
@@ -157,8 +181,10 @@
             model.sessionID == selected.id
           {
             ConversationRequestView(
-              requests: requests.requests, card: requests.conversationCard)
-            DesktopComposer(model: model, snapshot: composer, screen: conversation)
+              requests: requests.requests, card: requests.conversationCard,
+              themes: themes.value)
+            DesktopComposer(
+              model: model, snapshot: composer, screen: conversation, themes: themes.value)
           }
         }
         HStack(spacing: 0) {
@@ -175,6 +201,17 @@
             return (height: bottom - top, under: window - bottom)
           }
         }
+      }
+    }
+  }
+
+  extension ShellDetail {
+    fileprivate static func color(of tone: SidebarTone) -> Color {
+      switch tone {
+      case .secondary: .secondaryText
+      case .active: .accentText
+      case .attention: .warningText
+      case .error: .errorText
       }
     }
   }

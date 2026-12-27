@@ -10,6 +10,27 @@ public enum ConversationTextLookup {
     }
   }
 
+  /// The action of the title whose line holds `offset`: a whole title folds its block, its icons
+  /// and what is beside its words included.
+  public static func titleAction(
+    at offset: Int, in blocks: [ConversationTextBlock], lengths: [Int], count: (String) -> Int
+  ) -> ConversationTextAction? {
+    guard offset >= 0 else { return nil }
+    var start = 0
+    for (block, length) in zip(blocks, lengths) {
+      defer { start += length }
+      guard offset < start + length else { continue }
+      var position = start
+      for paragraph in block.paragraphs {
+        position += paragraph.spans.reduce(0) { $0 + count($1.text) } + 1
+        guard offset < position else { continue }
+        guard case .title = paragraph.kind else { return nil }
+        return paragraph.spans.lazy.compactMap(\.action).first
+      }
+    }
+    return nil
+  }
+
   /// The action of the span at `offset`, given each block's length as `length(of:count:)` gives
   /// it; `nil` on a line break, on text without one, or past the end.
   public static func action(

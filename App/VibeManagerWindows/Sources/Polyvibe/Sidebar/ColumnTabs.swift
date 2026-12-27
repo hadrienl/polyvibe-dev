@@ -20,8 +20,8 @@
     var choose: @MainActor (SessionTaskStatus) -> Void
   }
 
-  /// The columns of the sidebar (#881): an icon and a count over a name, in equal shares of its
-  /// width. Native toggle buttons, whose content SwiftCrossUI's can only make a line of text, cut
+  /// The columns of the sidebar (#881): an icon and a count over a name, each as wide as its name
+  /// asks: in equal shares, the longest one was cut. Native toggle buttons, whose content SwiftCrossUI's can only make a line of text, cut
   /// in most languages.
   struct ColumnTabs: SwiftCrossUI.View {
     @SwiftCrossUI.State private var latest: Latest<ColumnTabsContent>
@@ -47,6 +47,8 @@
         let glyph: WinUI.TextBlock
         let count = WinUI.TextBlock()
         let title = WinUI.TextBlock()
+        let width = WinUI.ColumnDefinition()
+        var share = 0.0
         /// The button turned on: a card, not WinUI's accent, which is the main action's. Their
         /// colours follow the scheme.
         let fill = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
@@ -91,12 +93,15 @@
 
       func makeWinUIElement(context: Context) -> WinUI.Grid {
         let grid = WinUI.Grid()
-        grid.columnSpacing = 4
+        grid.columnSpacing = 2
+        // One control in four parts, as Windows' own segmented ones.
+        grid.padding = WinUI.Thickness(left: 3, top: 3, right: 3, bottom: 3)
+        grid.cornerRadius = WinUI.CornerRadius(
+          topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
         for (index, tab) in latest.value.tabs.enumerated() {
-          let column = WinUI.ColumnDefinition()
-          column.width = WinUI.GridLength(value: 1, gridUnitType: .star)
-          grid.columnDefinitions.append(column)
           let made = Tab(tab.column)
+          made.width.width = WinUI.GridLength(value: 1, gridUnitType: .star)
+          grid.columnDefinitions.append(made.width)
           made.button.click.addHandler { [latest, weak button = made.button] _, _ in
             MainActor.assumeIsolated {
               // The column on screen stays: a click turns its button off.
@@ -112,22 +117,37 @@
         return grid
       }
 
-      func updateWinUIElement(_: WinUI.Grid, context: Context) {
+      func updateWinUIElement(_ grid: WinUI.Grid, context: Context) {
         let isDark = context.environment.colorScheme == .dark
+        grid.background = WinUI.SolidColorBrush(NativeLook.ink(isDark ? 15 : 12, isDark: isDark))
         for (tab, native) in zip(latest.value.tabs, context.coordinator.tabs) {
           native.count.text = String(tab.count)
           native.count.fontWeight = UWP.FontWeight(weight: tab.needsAttention ? 700 : 400)
           native.title.text = tab.title
           if native.button.isChecked != tab.isSelected { native.button.isChecked = tab.isSelected }
-          let tone: SymbolTone =
-            tab.needsAttention ? .warning : (tab.isSelected ? .accent : .primary)
-          let brush = WinUI.SolidColorBrush(NativeLook.color(tone, isDark: isDark))
-          for block in [native.glyph, native.count] { block.foreground = brush }
+          native.glyph.foreground = WinUI.SolidColorBrush(
+            NativeLook.color(
+              DesktopPalette.tint(
+                of: tab.column, isDark: isDark,
+                increasedContrast: DesktopDisplay.shared.increasedContrast)))
+          native.count.foreground = WinUI.SolidColorBrush(
+            NativeLook.color(tab.needsAttention ? .warning : .primary, isDark: isDark))
           native.title.foreground = WinUI.SolidColorBrush(
             NativeLook.color(tab.isSelected ? .primary : .secondary, isDark: isDark))
           native.title.fontWeight = UWP.FontWeight(weight: tab.isSelected ? 600 : 400)
-          native.fill.color = NativeLook.color(.card, isDark: isDark)
-          native.stroke.color = NativeLook.strokeColor(isDark: isDark)
+          // In the dark, a card is hardly lighter than the bar: the one chosen could not be told.
+          let isRaised = isDark && !DesktopDisplay.shared.increasedContrast
+          native.fill.color =
+            isRaised ? NativeLook.ink(30, isDark: true) : NativeLook.color(.card, isDark: isDark)
+          native.stroke.color =
+            isRaised ? NativeLook.ink(18, isDark: true) : NativeLook.strokeColor(isDark: isDark)
+          let widest = WindowsFoundation.Size(width: .infinity, height: .infinity)
+          try? native.title.measure(widest)
+          let share = Double(max(native.title.desiredSize.width, 24)) + 10
+          if native.share != share {
+            native.share = share
+            native.width.width = WinUI.GridLength(value: share, gridUnitType: .star)
+          }
           WinUI.AutomationProperties.setName(native.button, tab.accessibilityLabel)
           WinUI.ToolTipService.setToolTip(native.button, tab.title)
         }
@@ -176,7 +196,6 @@
 
       func makeGtkWidget(context: Context) -> Gtk.Widget {
         let box: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2)
-        gtk_box_set_homogeneous(box.cast(GtkBox.self), 1)
         NativeLook.add("polyvibe-tabs", to: box)
         for (index, tab) in latest.value.tabs.enumerated() {
           let made = Tab(tab.column)
@@ -198,14 +217,11 @@
         for (tab, native) in zip(latest.value.tabs, context.coordinator.tabs) {
           gtk_label_set_text(OpaquePointer(native.count), String(tab.count))
           gtk_label_set_text(OpaquePointer(native.title), tab.title)
-          for widget in [native.image, native.count] {
-            if tab.needsAttention {
-              NativeLook.add(
-                widget == native.image ? "polyvibe-warning" : "warning", to: widget)
-            } else {
-              gtk_widget_remove_css_class(widget, "polyvibe-warning")
-              gtk_widget_remove_css_class(widget, "warning")
-            }
+          NativeLook.add(DesktopPalette.tintClass(of: tab.column), to: native.image)
+          if tab.needsAttention {
+            NativeLook.add("warning", to: native.count)
+          } else {
+            gtk_widget_remove_css_class(native.count, "warning")
           }
           let button = native.button.cast(GtkToggleButton.self)
           if (gtk_toggle_button_get_active(button) != 0) != tab.isSelected {

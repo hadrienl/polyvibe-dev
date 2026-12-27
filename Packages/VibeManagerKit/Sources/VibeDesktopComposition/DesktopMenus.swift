@@ -52,7 +52,7 @@ public struct DesktopSurfaces: OptionSet, Sendable {
 
   /// The list of sessions in the sidebar.
   public static let sessionList = DesktopSurfaces(rawValue: 1 << 0)
-  /// The sidebar's groups by folder, its focus, its columns (#494).
+  /// The sidebar's groups by folder, its focus, its tabs by state (#494).
   public static let sidebar = DesktopSurfaces(rawValue: 1 << 1)
   /// The session itself: its conversation or its terminal (#495, #504).
   public static let session = DesktopSurfaces(rawValue: 1 << 2)
@@ -78,7 +78,10 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   /// theme edited, the summary a restart would send (#493, #494).
   public static let sessionCommands = DesktopSurfaces(rawValue: 1 << 14)
 
-  public static let all = DesktopSurfaces(rawValue: (1 << 15) - 1)
+  /// The sidebar folded and shown again (#881).
+  public static let sidebarFold = DesktopSurfaces(rawValue: 1 << 15)
+
+  public static let all = DesktopSurfaces(rawValue: (1 << 16) - 1)
 }
 
 /// The Mac's menu bar (`VibeManagerApp`'s commands) on Windows and Linux (#493): the same commands,
@@ -120,6 +123,17 @@ public final class DesktopMenus {
     String(
       localized: "Main Menu", bundle: .module,
       comment: "Name of the button that opens the application's menu in the window's header bar.")
+  }
+
+  /// The command that folds the sidebar, and the button of the title bar that does the same (#881).
+  public static func sidebarTitle(isShown: Bool) -> String {
+    isShown
+      ? String(
+        localized: "Hide Sidebar", bundle: .module,
+        comment: "Menu item, and button of the title bar, that folds the sidebar.")
+      : String(
+        localized: "Show Sidebar", bundle: .module,
+        comment: "Menu item, and button of the title bar, that unfolds the sidebar.")
   }
 
   /// Runs the item `id` of the last reading, if it was enabled.
@@ -240,6 +254,10 @@ public final class DesktopMenus {
         DesktopShortcut(.character("0"), .control), needs: .session, enabled: !model.isActualSize
       ) { [model] in model.resetZoom() },
       separator,
+      button(
+        "toggle-sidebar", Self.sidebarTitle(isShown: model.layout.columns.isSidebarVisible),
+        .option("0"), needs: .sidebarFold
+      ) { [model] in model.layout.setSidebarVisible(!model.layout.columns.isSidebarVisible) },
       button(
         "toggle-web-view",
         model.isWebViewOpen
@@ -454,6 +472,8 @@ public final class DesktopMenus {
         needs: .sessionCommands, enabled: !creating && canEditIdentity
       ) { [model] in
         guard let id = model.selectedSessionID else { return }
+        // The name is typed in the sidebar.
+        model.layout.setSidebarVisible(true)
         model.beginRename(id)
       },
       button(

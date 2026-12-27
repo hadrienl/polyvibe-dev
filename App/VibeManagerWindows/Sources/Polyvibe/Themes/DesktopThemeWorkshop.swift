@@ -60,45 +60,70 @@
           Button(DesktopThemeLabels.importTheme.string) { Task { await importTheme() } }
         }
         if value.open {
-          Toggle(
-            DesktopThemeLabels.dark.string,
-            isOn: Binding(get: { value.dark }, set: { model.targetDark = $0 })
-          )
-          .disabled(value.busy || value.canSave)
-          description(changes: value.changes, isBusy: value.busy)
-          if value.ready && value.agents.isEmpty {
-            Text(DesktopThemeLabels.noAgent.string)
-            Button(DesktopThemeLabels.retry.string) { Task { await model.refreshOptions() } }
-          }
-          ForEach(value.agents, id: \.self) { name in
-            Button(name) {
-              if let option = model.options.first(where: { $0.descriptor.displayName == name }) {
-                model.generate(with: option)
-              }
-            }.disabled(!value.canGenerate)
-          }
-          if value.busy {
-            Button(DesktopThemeLabels.cancel.string) { model.cancel() }
-          }
-          if value.canSave {
-            TextField(
-              DesktopThemeLabels.name.string,
-              text: Binding(get: { model.name }, set: model.editName)
-            )
-            .spoken(DesktopThemeLabels.name.string)
-            Button(DesktopThemeLabels.save.string) {
-              Task {
-                if let appearance = await model.save(into: workspace.appearance) {
-                  workspace.appearance = appearance
+          VStack(alignment: .leading, spacing: Look.medium) {
+            description(changes: value.changes, isBusy: value.busy)
+            HStack {
+              let (light, dark) = (Self.words("Light"), DesktopThemeLabels.dark.string)
+              Text(Self.words("For"))
+              Spacer()
+              Picker(
+                of: [light, dark],
+                selection: Binding(
+                  get: { value.dark ? dark : light }, set: { model.targetDark = $0 == dark })
+              )
+              .spoken(Self.words("The mode the theme is made for"))
+              .disabled(value.busy || value.canSave)
+            }
+            if value.ready && value.agents.isEmpty {
+              Text(DesktopThemeLabels.noAgent.string).foregroundColor(.secondaryText)
+              Button(DesktopThemeLabels.retry.string) { Task { await model.refreshOptions() } }
+            }
+            ForEach(value.agents, id: \.self) { name in
+              SymbolButton(
+                String(
+                  localized: "Generate with \(name)", bundle: .target("VibeConversationUI")),
+                symbol: .agent,
+                // What the page is there for, until a theme is there to be saved. One button alone:
+                // between several agents, none comes first.
+                look: value.agents.count == 1 && !value.canSave ? .accent : .standard
+              ) {
+                if let option = model.options.first(where: { $0.descriptor.displayName == name }) {
+                  model.generate(with: option)
+                }
+              }.disabled(!value.canGenerate)
+            }
+            if value.busy {
+              Button(DesktopThemeLabels.cancel.string) { model.cancel() }
+            }
+            if value.canSave {
+              TextField(
+                DesktopThemeLabels.name.string,
+                text: Binding(get: { model.name }, set: model.editName)
+              )
+              .spoken(DesktopThemeLabels.name.string)
+              SymbolButton(DesktopThemeLabels.save.string, look: .accent) {
+                Task {
+                  if let appearance = await model.save(into: workspace.appearance) {
+                    workspace.appearance = appearance
+                  }
                 }
               }
             }
           }
+          .padding(.horizontal, Look.rowPadding.horizontal)
+          .padding(.vertical, Look.rowPadding.vertical)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .card()
         }
-        if let message = value.problem { Text(message) }
+        if let message = value.problem { Text(message).foregroundColor(.warningText) }
       }
       // Leaving the page, or closing the window, drops the theme on trial, as on the Mac.
       .onDisappear { [workspace] in workspace.themes.close() }
+    }
+
+    /// The Mac's own words for it.
+    private static func words(_ key: String.LocalizationValue) -> String {
+      String(localized: key, bundle: .target("VibeConversationUI"))
     }
 
     /// Several lines, as on the Mac, under what they are for.
@@ -118,14 +143,15 @@
           bundle: .target("VibeConversationUI"))
       return VStack(alignment: .leading, spacing: 4) {
         Text(title)
-        TextEditor(text: Binding(get: { model.prompt }, set: { model.prompt = $0 })) { field in
+        TextEditor(
+          text: Binding(get: { model.prompt }, set: { model.prompt = $0 }), least: 84, most: 180
+        ) { field in
           ComposerInput.show(field, placeholder: example, isEditable: !isBusy)
           NativeAccessibility.setLabel(title, of: field)
           #if os(Windows)
             NativeLook.makeBoxed(field)
           #endif
         }
-        .frame(minHeight: 84 * DesktopDisplay.shared.textScale)
         .disabled(isBusy)
       }
     }

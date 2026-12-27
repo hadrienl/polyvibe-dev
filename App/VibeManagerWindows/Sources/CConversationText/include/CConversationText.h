@@ -5,13 +5,50 @@
 #define C_CONVERSATION_TEXT_H
 
 /// A new `GtkTextTag *` named `name`, added to `table` (a `GtkTextTagTable *`), which owns it.
-/// `family`, `foreground` and `paragraph_background` may be NULL: left as the view's. Colours are
-/// CSS colours (`#rrggbb`); `scale` multiplies the view's font size; `left_margin` and
-/// `pixels_above` are in pixels.
+/// `family` and `foreground` may be NULL: left as the view's. Colours are CSS colours (`#rrggbb`);
+/// `scale` multiplies the view's font size.
 void *polyvibe_text_tag_new(void *table, const char *name, int bold, int italic,
                             int strikethrough, int underline, double scale, const char *family,
-                            const char *foreground, const char *paragraph_background,
-                            int left_margin, int pixels_above);
+                            const char *foreground);
+/// A tag of a paragraph: the space above and below it, in pixels. Its margins come after.
+void *polyvibe_paragraph_tag_new(void *table, const char *name, int above, int below);
+/// `hanging`: how far the lines after the first start from it.
+void polyvibe_paragraph_tag_margins(void *tag, int left, int right, int hanging);
+/// The columns of a table's row: where each cell after the first starts, from the text's side.
+void polyvibe_paragraph_tag_tabs(void *tag, const int *stops, int count);
+/// A line in the middle of its column; the empty line between two blocks, no higher than a hair.
+void polyvibe_paragraph_tag_center(void *tag);
+void polyvibe_paragraph_tag_flatten(void *tag);
+/// The ground behind the words of a tag, a CSS colour.
+void polyvibe_text_tag_background(void *tag, const char *color);
+/// A tag whose text stays in the page, copied by nobody: an icon is drawn for it.
+void *polyvibe_hidden_tag_new(void *table, const char *name);
+/// How wide a text is on one line, in pixels.
+int polyvibe_text_width(void *view, const char *text, const char *family, int bold, double scale);
+
+/// A ground behind the lines from the character `start` to `end`: its sides from those of the
+/// view, how far under the top of the first line and over the bottom of the last one it stops, in
+/// pixels, and its colours (0xRRGGBBAA, no alpha for none).
+typedef struct {
+  int start, end;
+  double left, right, top, bottom, radius;
+  /// Instead of its lines', when it is not 0.
+  double height;
+  unsigned int fill, border;
+} PolyvibeTextBand;
+/// Those drawn under the text of a `GtkTextView`, in order, in place of those before.
+void polyvibe_text_bands(void *view, const PolyvibeTextBand *bands, unsigned long count);
+
+/// An icon on the line of the character `at`, in the middle of its height: `x` from the left of the
+/// view, or from its right to the icon's when it is negative; its name in the desktop's theme.
+typedef struct {
+  int at;
+  double x;
+  const char *name;
+  unsigned int color;
+} PolyvibeTextIcon;
+/// Those drawn beside the text, in place of those before.
+void polyvibe_text_icons(void *view, const PolyvibeTextIcon *icons, unsigned long count);
 
 /// The family of the monospaced font the desktop chose (`org.gnome.desktop.interface
 /// monospace-font-name`, Adwaita Mono on GNOME 47+), or NULL when no desktop says: to free with
@@ -30,6 +67,19 @@ void polyvibe_composer_connect(void *widget, ComposerKey key, ComposerFile file,
 void polyvibe_composer_state(void *widget, const char *placeholder, int editable);
 /// Whether those words are on screen now.
 int polyvibe_composer_shows_placeholder(void *widget);
+
+typedef void (*PolyvibeEditorHeight)(void *context, int height);
+/// Tells the height the text of a field needs, once drawn, when the text or the width changes, and
+/// keeps the caret in sight. `release` is called with the field's end.
+void polyvibe_editor_follow(void *widget, PolyvibeEditorHeight told, void *context,
+                            void (*release)(void *context));
+/// Once a text in its scrolled window: the room it scrolls in is always the one it has. GTK leaves it
+/// as it was when the text changes size while it is scrolling.
+void polyvibe_text_keeps_page(void *widget);
+/// The scrolled window a field is in: it goes up and down only, and Tab does not stop at it.
+void polyvibe_editor_slot(void *widget);
+/// Whether the caret is in the part of the field on screen.
+int polyvibe_editor_shows_caret(void *widget);
 
 void polyvibe_text_backdrop(void *view, const char *color, const char *image, const char *veil);
 

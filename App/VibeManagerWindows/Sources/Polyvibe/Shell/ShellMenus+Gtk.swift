@@ -30,26 +30,64 @@
       menus.render("gtk") { items in state.build(items) }
     }
 
-    /// The window's own buttons, in its header bar as GNOME's applications have them (#881): what
-    /// opens a session at the start, the settings beside the main menu.
+    /// Names the sidebar's button for what it does now.
+    private static var sidebarTitle: ModelWatch<Bool>?
+
+    /// The window's own buttons, in its header bar as GNOME's applications have them (#881): the
+    /// sidebar and what opens a session at the start, the settings beside the main menu.
     static func installTools(on window: NativeWindow, shell: Shell) {
       let gtkWindow = UnsafeMutableRawPointer(window.widgetPointer)
         .assumingMemoryBound(to: GtkWindow.self)
       guard let header = gtk_window_get_titlebar(gtkWindow) else { return }
       let model = shell.environment.appModel
+      let column = shell.sidebarColumn
+      let toggle = NativeLook.toolButton(
+        .sidebar, title: DesktopMenus.sidebarTitle(isShown: column.isShown)
+      ) { column.toggle() }
+      gtk_header_bar_pack_start(OpaquePointer(header), toggle)
+      sidebarTitle = ModelWatch({ column.isShown }) { isShown in
+        let title = DesktopMenus.sidebarTitle(isShown: isShown)
+        gtk_widget_set_tooltip_text(toggle, title)
+        NativeAccessibility.setLabel(title, of: toggle)
+      }
       gtk_header_bar_pack_start(
         OpaquePointer(header),
         NativeLook.toolButton(.add, title: CreationWording.newSession) {
           model.beginNewSession()
         })
-      gtk_header_bar_pack_start(
-        OpaquePointer(header),
-        NativeLook.toolButton(.search, title: QuickOpenForm.title) { model.presentQuickOpen() })
+      // In the title's place, which only repeated the application's name: the window keeps its own.
+      gtk_header_bar_set_title_widget(OpaquePointer(header), quickOpen { model.presentQuickOpen() })
       gtk_header_bar_pack_end(
         OpaquePointer(header),
         NativeLook.toolButton(.settings, title: SettingsForm.windowTitle.string) {
           [weak shell] in shell?.openSettings?()
         })
+    }
+  }
+
+  extension ShellMenusGtk {
+    /// Open Quickly, in words with its keys, as on Windows: a magnifier alone read as the one of
+    /// the sidebar's search.
+    fileprivate static func quickOpen(_ open: @escaping @MainActor () -> Void) -> WidgetPointer {
+      let button: WidgetPointer = gtk_button_new()
+      let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12)
+      let words: WidgetPointer = gtk_label_new(QuickOpenForm.title)
+      gtk_label_set_xalign(OpaquePointer(words), 0)
+      gtk_label_set_ellipsize(OpaquePointer(words), PANGO_ELLIPSIZE_END)
+      gtk_widget_set_hexpand(words, 1)
+      let keys: WidgetPointer = gtk_label_new(DesktopShortcut.command("p").description)
+      for label in [words, keys] { NativeLook.add("dim-label", to: label) }
+      NativeLook.add("caption", to: keys)
+      gtk_box_append(row.cast(GtkBox.self), words)
+      gtk_box_append(row.cast(GtkBox.self), keys)
+      gtk_button_set_child(button.cast(GtkButton.self), row)
+      gtk_widget_set_valign(button, GTK_ALIGN_CENTER)
+      // Its words fill it: the header bar would stretch it over its whole width with them.
+      gtk_widget_set_hexpand(button, 0)
+      NativeLook.add("polyvibe-quick-open", to: button)
+      NativeAccessibility.setLabel(QuickOpenForm.title, of: button)
+      GtkSignals.onVoid(UnsafeMutableRawPointer(button), "clicked", open)
+      return button
     }
   }
 
@@ -175,8 +213,35 @@
         if shortcut.key == .character("="), shortcut.modifiers == .control {
           accelerators.append(DesktopShortcut(.character("+"), shortcut.modifiers).gtkAccelerator)
         }
+        if let shifted = Self.shifted(shortcut) { accelerators.append(shifted) }
         setAccelerators(accelerators, for: id)
       }
+    }
+
+    /// With Shift, a digit's or a sign's key is another character, which is the one GTK compares:
+    /// `Alt+Shift+0` comes as `Alt+)` from an American keyboard, and only that name is recognised.
+    private static func shifted(_ shortcut: DesktopShortcut) -> String? {
+      guard shortcut.modifiers.contains(.shift), case .character(let character) = shortcut.key,
+        !character.isLetter, let scalar = character.unicodeScalars.first,
+        let display = gdk_display_get_default()
+      else { return nil }
+      var keys: UnsafeMutablePointer<GdkKeymapKey>?
+      var count: gint = 0
+      guard
+        gdk_display_map_keyval(display, gdk_unicode_to_keyval(scalar.value), &keys, &count) != 0,
+        let keys
+      else { return nil }
+      defer { g_free(keys) }
+      var keyval: guint = 0
+      guard count > 0,
+        gdk_display_translate_key(
+          display, keys[0].keycode, GDK_SHIFT_MASK, keys[0].group, &keyval, nil, nil, nil) != 0,
+        let name = gdk_keyval_name(keyval)
+      else { return nil }
+      var accelerator = ""
+      if shortcut.modifiers.contains(.control) { accelerator += "<Control>" }
+      if shortcut.modifiers.contains(.alt) { accelerator += "<Alt>" }
+      return accelerator + "<Shift>" + String(cString: name)
     }
 
     private func setAccelerators(_ accelerators: [String], for id: String) {

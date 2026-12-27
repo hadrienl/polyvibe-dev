@@ -1,9 +1,10 @@
 import Foundation
+import VibeApplication
 
 /// A block of the conversation written as text (#495): its paragraphs, one after the other, for one
-/// native text view that holds the whole page — a `GtkTextView` on Linux, a `TextBlock` of WinUI on
-/// Windows. One view for every message is what lets a selection cross messages there, and costs one
-/// element where WinUI counts each one (#763).
+/// native text view that holds the whole page, a `GtkTextView` on Linux: one view for every message is
+/// what lets a selection cross messages. Windows draws elements of its own from the same paragraphs
+/// (`ConversationPiece`).
 ///
 /// Every block ends with an empty paragraph, the space between two blocks: a view writes each
 /// paragraph followed by a line break, and the blocks follow one another without anything added.
@@ -25,19 +26,67 @@ public struct ConversationTextBlock: Hashable, Sendable, Identifiable {
 
 /// A line of the conversation as its view lays it out — wrapped at the view's width.
 public struct ConversationParagraph: Hashable, Sendable {
+  /// What it is, for a view that draws more than text (`ConversationPiece`).
+  public enum Kind: Hashable, Sendable {
+    /// Prose, apart from its neighbours.
+    case prose
+    /// A line among others of the same list: what a tool was asked, a note.
+    case line
+    /// An item of a list: its first span is its marker.
+    case item
+    case rule
+    /// Who wrote the message, over its next `following` paragraphs.
+    case author(following: Int)
+    /// A file sent with a message.
+    case attachment
+    /// A title over what is indented under it, which a click may fold.
+    case title(ConversationTitle)
+    /// A row of a table, cell by cell: its text has a tab between them.
+    case row([[ConversationSpan]], isHeader: Bool)
+    /// An action on what is above.
+    case control
+  }
+
   public var style: ConversationParagraphStyle
   public var spans: [ConversationSpan]
+  public var kind: Kind
 
   public init(
-    style: ConversationParagraphStyle = ConversationParagraphStyle(), spans: [ConversationSpan]
+    style: ConversationParagraphStyle = ConversationParagraphStyle(), spans: [ConversationSpan],
+    kind: Kind = .prose
   ) {
     self.style = style
     self.spans = spans
+    self.kind = kind
   }
 
   /// Its text, without the line break that ends it. A span never holds one: a code block is a
   /// paragraph per line.
   public var text: String { spans.map(\.text).joined() }
+}
+
+/// What the title of a block says besides its words.
+public struct ConversationTitle: Hashable, Sendable {
+  /// The SF Symbol the Mac shows in front of it.
+  public var symbolName: String?
+  /// How the call ended, or that it runs; `nil` for a title that is not a call's.
+  public var state: ToolCallState?
+  /// `nil` when it does not fold.
+  public var isExpanded: Bool?
+  /// The signs written in its text for a view that has no icon: before it, after it.
+  public var prefix: String
+  public var suffix: String
+
+  public init(
+    symbolName: String? = nil, state: ToolCallState? = nil, isExpanded: Bool? = nil,
+    prefix: String = "", suffix: String = ""
+  ) {
+    self.symbolName = symbolName
+    self.state = state
+    self.isExpanded = isExpanded
+    self.prefix = prefix
+    self.suffix = suffix
+  }
 }
 
 public struct ConversationParagraphStyle: Hashable, Sendable {
@@ -52,11 +101,16 @@ public struct ConversationParagraphStyle: Hashable, Sendable {
   public var background: Background?
   /// A heading, or the first line of a message, keeps some space above it, in points.
   public var spaceAbove: Double
+  /// Part of a passage quoted.
+  public var isQuoted: Bool
 
-  public init(indent: Int = 0, background: Background? = nil, spaceAbove: Double = 0) {
+  public init(
+    indent: Int = 0, background: Background? = nil, spaceAbove: Double = 0, isQuoted: Bool = false
+  ) {
     self.indent = indent
     self.background = background
     self.spaceAbove = spaceAbove
+    self.isQuoted = isQuoted
   }
 }
 

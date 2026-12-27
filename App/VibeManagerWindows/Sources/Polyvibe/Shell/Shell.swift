@@ -11,11 +11,14 @@
   struct ShellSessionRow: Identifiable, Equatable {
     let id: SessionID
     let name: String
+    /// Its badge, its state and its agent, as its line in the sidebar has them.
+    let line: SidebarSessionRow
     let icon: URL?
     let folder: String
 
-    init(_ session: WorkSession, appearance: SessionAppearance, icons: FileSessionIconStore) {
-      icon = appearance.iconID.map { icons.fileURL(for: $0) }
+    init(_ session: WorkSession, line: SidebarSessionRow, icons: FileSessionIconStore) {
+      self.line = line
+      icon = line.iconID.map { icons.fileURL(for: $0) }
       id = session.id
       name = session.name
       // The last part of its first folder's path, whichever system wrote it.
@@ -42,6 +45,8 @@
     let sidebarChrome: ModelMirror<SidebarChrome>
     let sidebarDriver: SidebarListDriver
     private var sidebarList: NativeSidebarList?
+    /// Its width, and whether it is folded (#881).
+    let sidebarColumn: SidebarColumn
     let settings: ModelMirror<SettingsSnapshot>
     /// The page of the avatars, in the settings (#510).
     let avatars: AvatarsScreen?
@@ -111,10 +116,11 @@
           workspace: model.conversations,
           session: session.flatMap { model.displayedConversationTheme(of: $0) })
       }
-      let sidebar = SidebarPresentation(model: model)
+      let sidebar = SidebarPresentation(model: model, shortcut: { "Ctrl+\($0)" })
       sidebar.revealFolder = { NativeHooks.reveal(path: $0) }
       sidebar.openSettings = { Shell.shared.openSettings?() }
       self.sidebar = sidebar
+      sidebarColumn = SidebarColumn(model: model)
       questions = WindowQuestions(model: model, sidebar: sidebar)
       let sessionStages = SessionStages(model: model)
       self.sessionStages = sessionStages
@@ -139,7 +145,7 @@
       }
       selectedSession = ModelMirror {
         shownSession().map {
-          ShellSessionRow($0, appearance: model.displayedAppearance(of: $0), icons: icons)
+          ShellSessionRow($0, line: sidebar.row(of: $0), icons: icons)
         }
       }
       composer = ModelMirror {
@@ -160,6 +166,7 @@
           model: model,
           surfaces: CreationShell.surfaces.union([
             .sessionList, .notes, .sideTerminals, .agentTerminal, .webView, .sessionCommands,
+            .sidebarFold,
           ]),
           openURL: hooks.openURL, quit: { Shell.shared.quit() },
           openSettings: { Shell.shared.openSettings?() }))
@@ -206,6 +213,9 @@
         let stored = await environment.storedSelection()
         environment.appModel.observeApplicationActivation()
         await environment.appModel.load()
+        sidebarColumn.restore()
+        // The session shown takes the keyboard, if it can be written to.
+        environment.appModel.focusSession()
         report?.loaded(
           sessions: environment.appModel.sessions,
           shown: sidebar.lines.compactMap(\.id.sessionID),
@@ -265,6 +275,9 @@
       // The window's queue, which the conversation's view posts its idle work to (#495).
       NativeHooks.prepare(window: window)
       NativeHooks.decorate(window: window)
+      #if os(Linux)
+        NativeHooks.leaveSearchAtLaunch(in: window)
+      #endif
       #if os(Windows)
         WindowPlacement.showIcon(on: window)
       #endif

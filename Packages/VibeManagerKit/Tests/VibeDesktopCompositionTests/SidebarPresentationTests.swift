@@ -117,6 +117,7 @@ struct SidebarPresentationTests {
     if case .session(let row) = sidebar.lines[0].content {
       #expect(row.shortcut == "Ctrl+1")
       #expect(row.monogram == "S")
+      #expect(!row.symbolName.isEmpty)
       #expect(!row.accessibilityLabel.isEmpty)
     } else {
       Issue.record("The first line is not a session.")

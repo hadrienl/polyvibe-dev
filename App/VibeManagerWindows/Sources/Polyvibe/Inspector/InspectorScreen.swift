@@ -320,9 +320,10 @@
         let titles = shown.titles(at: density)
         FittedBar(fitting: fitting, shape: shape, density: density) {
           HStack(spacing: 8) {
-            menu(shown.agent, title: titles.agent, of: shown)
+            // Quieter than the conversation above.
+            menu(shown.agent, title: titles.agent, of: shown).foregroundColor(.secondaryText)
             if let effort = shown.effort, let title = titles.effort {
-              menu(effort, title: title, of: shown)
+              menu(effort, title: title, of: shown).foregroundColor(.secondaryText)
             }
             if let state = titles.state {
               Text(state).font(.ui(.caption)).foregroundColor(.secondaryText).fixedSize()
@@ -336,6 +337,7 @@
               ) {
                 screen.toggleUsage()
               }
+              .foregroundColor(.secondaryText)
               .help(usage.help)
               .fixedSize()
             }

@@ -1,22 +1,20 @@
 #if os(Windows)
   import SwiftCrossUI
   import UWP
-  import WindowsFoundation
   import VibeDesktopComposition
   import VibeTerminalScreen
   import WinUI
   import WinUIBackend
 
-  /// The menu bar of the window on Windows (#493), under its title bar as in Notepad or Paint:
+  /// The menu bar of the window on Windows (#493), in its title bar (#881):
   /// WinUI's own `MenuBar`, built from `DesktopMenus` and built again when what it shows changes.
   ///
   /// The shortcuts are the menu bar's keyboard accelerators, not its items': the menu bar is always
   /// in the window, a closed menu's items are not, and an accelerator of an element in the window
   /// applies to the whole window. Each item shows its shortcut beside it.
-  struct ShellMenuBar: WinUIElementRepresentable {
-    let menus: ShellMenus
-
-    func makeWinUIElement(context _: Context) -> WinUI.MenuBar {
+  @MainActor
+  enum ShellMenuBar {
+    static func make(menus: ShellMenus) -> WinUI.MenuBar {
       let bar = WinUI.MenuBar()
       // The shortcut is written in the items; a tooltip on the bar would repeat it.
       bar.keyboardAcceleratorPlacementMode = .hidden
@@ -24,22 +22,9 @@
       menus.render("winui") { items in state.build(items) }
       // A terminal gives them up rather than type them into its shell (#504).
       WindowsTerminalView.isWindowShortcut = { [menus] key, modifiers in
-        menus.hasShortcut { Self.isShortcut($0, virtualKey: key, modifiers: modifiers) }
+        menus.hasShortcut { isShortcut($0, virtualKey: key, modifiers: modifiers) }
       }
       return bar
-    }
-
-    func updateWinUIElement(_: WinUI.MenuBar, context _: Context) {}
-
-    func sizeThatFits(
-      _ proposal: ProposedViewSize, winUIElement: WinUI.MenuBar, context _: Context
-    ) -> ViewSize {
-      // As wide as the window, as high as WinUI lays its menu bar out: 40 points, its
-      // `MenuBarHeight`, which it only answers once it has been shown. Counted lower, the window's
-      // content went past its bottom until it was laid out again (#857).
-      let allocation = WindowsFoundation.Size(width: .infinity, height: .infinity)
-      try? winUIElement.measure(allocation)
-      return ViewSize(proposal.width ?? 640, Double(max(winUIElement.desiredSize.height, 40)))
     }
   }
 

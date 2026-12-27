@@ -11,8 +11,7 @@
   #endif
 
   /// The main area while it shows something else than the session selected. It alone follows what
-  /// the stage shows: a letter typed in a draft or in Open Quickly does not lay out the session
-  /// hidden under it.
+  /// the stage shows: a letter typed in a draft does not lay out the session hidden under it.
   struct MainStageView: View {
     let screen: CreationScreen
     @State private var stage: ModelMirror<MainStage>
@@ -30,8 +29,6 @@
         HookConsentView(request: request) { screen.model.answerHookConsent($0) }
       case .switching(let form):
         AgentSwitchView(screen: screen, form: form)
-      case .quickOpen:
-        QuickOpenView(screen: screen)
       case .draft(let form):
         NewSessionView(screen: screen, form: form)
       case .creating(let name, let progress):
@@ -136,6 +133,9 @@
     let form: NewSessionForm
     @State private var showsMoreOptions = false
 
+    /// The options and the prompt are one column, in the middle of the page.
+    private static let width = 868.0
+
     private var showsOptions: Bool {
       showsMoreOptions || !form.ticket.isEmpty || form.selectedTheme != nil
     }
@@ -143,23 +143,44 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 10) {
-          Text(CreationWording.newSession).font(.ui(.headline))
+          VStack(alignment: .leading, spacing: 2) {
+            Text(CreationWording.newSession).font(.ui(.title2))
+            Text(CreationWording.nothingStarts).font(.ui(.caption)).foregroundColor(.secondaryText)
+          }
           Spacer()
-          Text(CreationWording.nothingStarts).font(.ui(.caption)).foregroundColor(.secondaryText)
-          Button(CreationWording.discard) { screen.model.discardNewSessionDraft() }
-            .disabled(form.isSubmitting)
+          SymbolButton(CreationWording.discard, symbol: .dismiss, look: .subtle) {
+            screen.model.discardNewSessionDraft()
+          }
+          .disabled(form.isSubmitting)
         }
-        .padding(12)
-        Divider()
-        ScrollView {
-          options
-            .padding(20)
-            .frame(maxWidth: 760, alignment: .leading)
-            .disabled(form.isSubmitting)
+        .padding(.horizontal, 24)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: Self.width)
+        .frame(maxWidth: .infinity)
+        // At the whole width: SwiftCrossUI takes the scroll bar's from its content, though Windows
+        // draws it over, and the card stood off the composer's line.
+        GeometryReader { proxy in
+          ScrollView {
+            options
+              .padding(20)
+              .card()
+              .padding(.horizontal, 24)
+              .padding(.bottom, 12)
+              .frame(maxWidth: Self.width)
+              .frame(maxWidth: .infinity)
+              .disabled(form.isSubmitting)
+              .frame(width: proxy.size.width.isFinite ? proxy.size.width : nil)
+          }
         }
-        Divider()
+        // Where the options go under, when they are longer than the window.
+        Hairline()
         composer
-          .padding(12)
+          .padding(.horizontal, 24)
+          .padding(.top, 12)
+          .padding(.bottom, 12)
+          .frame(maxWidth: Self.width)
+          .frame(maxWidth: .infinity)
           .disabled(form.isSubmitting)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -183,16 +204,19 @@
     // MARK: - Options
 
     private var options: some View {
-      VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: 14) {
         FormField(title: CreationWording.sessionName, issues: form.nameIssues) {
           field(
             .name, CreationWording.sessionName, form.namePlaceholder, get: { $0.draft.name },
             set: { $0.draft.name = $1 })
         }
         template
+        Hairline()
         folder
+        Hairline()
         agent
         modelAndEffort
+        Hairline()
         moreOptions
       }
     }
@@ -264,18 +288,17 @@
 
     private func multilineField(_ name: String, _ title: String) -> some View {
       let screen = screen
-      return SwiftCrossUI.TextEditor(
+      return GrowingEditor(
         text: screen.text(
           of: .template(name), get: { screen.draft?.value(for: name) ?? "" },
-          set: { text in screen.edit { $0.setValue(text, for: name) } })
-      )
-      .inspect([.onCreate, .afterUpdate]) { element in
-        NativeAccessibility.setLabel(title, of: element)
-        guard screen.register(element, as: .template(name)) else { return }
-        // Enter goes to the line here, as on the Mac.
-        NativeInput.observeKeys(of: element) { screen.fieldKey($0) }
-      }
-      .frame(height: 64)
+          set: { text in screen.edit { $0.setValue(text, for: name) } }),
+        least: 64, most: 160,
+        updated: { element in
+          NativeAccessibility.setLabel(title, of: element)
+          guard screen.register(element, as: .template(name)) else { return }
+          // Enter goes to the line here, as on the Mac.
+          NativeInput.observeKeys(of: element) { screen.fieldKey($0) }
+        })
     }
 
     private var folder: some View {
@@ -283,27 +306,27 @@
         title: CreationWording.workingFolder, isMissing: form.folder.isEmpty,
         help: form.folderHelp, issues: form.folderIssues
       ) {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
           ForEach(form.folders) { folder in
-            HStack(spacing: 8) {
-              Button(
-                (folder.isSelected ? "✓ " : "") + folder.name,
-                spoken: SpokenState.selected(folder.name, folder.isSelected)
+            HStack(spacing: 4) {
+              ChoiceRow(
+                title: folder.name, detail: folder.missing ?? folder.location, symbol: .folder,
+                isSelected: folder.isSelected, isFailing: folder.missing != nil
               ) {
                 choose(folder)
               }
               .disabled(folder.missing != nil)
-              Text(folder.missing ?? folder.location).font(.ui(.caption))
-                .foregroundColor(.secondaryText)
-              Spacer()
-              Button("×", spoken: "\(CreationWording.removeFromRecents): \(folder.name)") {
+              SymbolButton(
+                CreationWording.removeFromRecents, symbol: .dismiss, look: .subtle,
+                showsTitle: false,
+                spoken: "\(CreationWording.removeFromRecents): \(folder.name)"
+              ) {
                 forget(folder)
               }
-              .help(CreationWording.removeFromRecents)
             }
           }
           if let more = form.moreFolders {
-            Button(more) { screen.draft?.isShowingMoreFolders.toggle() }
+            SymbolButton(more, look: .subtle) { screen.draft?.isShowingMoreFolders.toggle() }
           }
           HStack(spacing: 8) {
             field(
@@ -312,6 +335,7 @@
               set: { $0.draft.workingDirectoryPath = $1.isEmpty ? nil : $1 })
             Button(CreationWording.choose) { screen.chooseFolder() }
           }
+          .padding(.top, 4)
         }
       }
       .inspect(.onCreate) { element in
@@ -348,7 +372,7 @@
           ) { id in
             if let draft = screen.draft { Task { await draft.select(agent: id) } }
           }
-          Button(CreationWording.detectAgain) {
+          SymbolButton(CreationWording.detectAgain, symbol: .refresh, look: .subtle) {
             if let draft = screen.draft {
               Task { await draft.refreshAgents(forceRefresh: true) }
             }
@@ -359,7 +383,7 @@
     }
 
     private var modelAndEffort: some View {
-      VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: 14) {
         FormField(title: CreationWording.model, help: form.modelHelp, issues: form.modelIssues) {
           ChoicePicker(
             title: CreationWording.model, choices: form.models,
@@ -384,8 +408,8 @@
 
     private var moreOptions: some View {
       VStack(alignment: .leading, spacing: 12) {
-        Button(
-          (showsOptions ? "▾ " : "▸ ") + CreationWording.moreOptions,
+        SymbolButton(
+          CreationWording.moreOptions, symbol: showsOptions ? .open : .closed, look: .subtle,
           spoken: SpokenState.expanded(CreationWording.moreOptions, showsOptions)
         ) {
           showsMoreOptions.toggle()
@@ -411,7 +435,31 @@
     // MARK: - Prompt
 
     private var composer: some View {
-      VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: 6) {
+        CommandSuggestions(matches: form.suggestions, selected: form.selectedSuggestion) { match in
+          screen.edit { $0.insertCommand(match.command) }
+          screen.focus(.prompt)
+        }
+        // The prompt and what it is sent with in one card, as in a conversation.
+        VStack(alignment: .leading, spacing: 4) {
+          message
+          buttons
+        }
+        .padding(8)
+        .card()
+        ForEach(form.promptIssues, id: \.self) { IssueText($0) }
+        if let status = form.status {
+          Text(status).font(.ui(.caption))
+            .foregroundColor(form.statusTone == .warning ? .warningText : .secondaryText)
+        } else {
+          Text(CreationWording.keys).font(.ui(.caption)).foregroundColor(.secondaryText)
+        }
+      }
+    }
+
+    @ViewBuilder
+    private var message: some View {
+      VStack(alignment: .leading, spacing: 4) {
         if let rendered = form.rendered {
           HStack {
             Text(rendered.caption).font(.ui(.caption)).foregroundColor(.secondaryText)
@@ -421,75 +469,61 @@
               screen.focus(.prompt)
             }
           }
-          ScrollView { Text(rendered.text) }.frame(height: 110)
+          ScrollView { Text(rendered.text) }.frame(height: 96)
         } else {
-          ForEach(form.suggestions) { match in
-            Button(
-              (form.selectedSuggestion == match.id ? "› " : "") + match.command.invocation,
-              spoken: SpokenState.selected(
-                match.command.invocation, form.selectedSuggestion == match.id)
-            ) {
-              screen.edit { $0.insertCommand(match.command) }
-              screen.focus(.prompt)
-            }
-          }
-          ForEach(form.attachments, id: \.self) { file in
-            Button(file.lastPathComponent + " ×", spoken: ComposerWords.remove(file)) {
-              screen.edit { $0.removeAttachment(file) }
-            }
-          }
-          if form.prompt.isEmpty {
-            Text(CreationWording.promptPlaceholder).font(.ui(.caption))
-              .foregroundColor(.secondaryText)
+          AttachedFiles(files: form.attachments) { file in
+            screen.edit { $0.removeAttachment(file) }
           }
           prompt
         }
-        ForEach(form.promptIssues, id: \.self) { IssueText($0) }
-        HStack(spacing: 8) {
-          Button(CreationWording.attachFiles) { attachFiles() }
-            .disabled(form.rendered != nil)
-          if form.offersCoordination {
-            Toggle(
-              CreationWording.coordinate,
-              isOn: Binding(
-                get: { form.isCoordinator },
-                set: { isOn in screen.edit { $0.isCoordinator = isOn } }
-              )
+      }
+    }
+
+    private var buttons: some View {
+      HStack(spacing: 8) {
+        SymbolButton(
+          CreationWording.attachFiles, symbol: .attach, look: .subtle, showsTitle: false
+        ) {
+          attachFiles()
+        }
+        .disabled(form.rendered != nil)
+        if form.offersCoordination {
+          Toggle(
+            CreationWording.coordinate,
+            isOn: Binding(
+              get: { form.isCoordinator },
+              set: { isOn in screen.edit { $0.isCoordinator = isOn } }
             )
-            .toggleStyle(.checkbox)
-          }
-          if let summary = form.summary {
-            Text(summary).font(.ui(.caption)).foregroundColor(.secondaryText)
-          }
-          Spacer()
-          Button(CreationWording.addToToDo) { screen.send(launching: false) }
-            .disabled(!form.canSubmit)
-          Button(CreationWording.createAndLaunch) {
-            screen.send(launching: true)
-          }
+          )
+          .toggleStyle(.checkbox)
+        }
+        if let summary = form.summary {
+          Text(summary).font(.ui(.caption)).foregroundColor(.secondaryText).lineLimit(1)
+        }
+        Spacer()
+        SymbolButton(CreationWording.addToToDo) { screen.send(launching: false) }
           .disabled(!form.canSubmit)
+        SymbolButton(CreationWording.createAndLaunch, symbol: .send, look: .accent) {
+          screen.send(launching: true)
         }
-        if let status = form.status {
-          Text(status).font(.ui(.caption))
-            .foregroundColor(form.statusTone == .warning ? .warningText : .secondaryText)
-        }
-        Text(CreationWording.keys).font(.ui(.caption)).foregroundColor(.secondaryText)
+        .help(CreationWording.keys)
+        .disabled(!form.canSubmit)
       }
     }
 
     private var prompt: some View {
       let screen = screen
-      return SwiftCrossUI.TextEditor(
+      return GrowingEditor(
         text: screen.text(
           of: .prompt, get: { screen.draft?.draft.initialPrompt ?? "" },
-          set: { text in screen.edit { $0.draft.initialPrompt = text } })
-      )
-      .inspect(.onCreate) { element in
-        screen.register(element, as: .prompt)
-        NativeAccessibility.setLabel(CreationWording.initialPrompt, of: element)
-        NativeInput.observeKeys(of: element) { screen.promptKey($0) }
-      }
-      .frame(height: 96)
+          set: { text in screen.edit { $0.draft.initialPrompt = text } }),
+        least: 84, most: 180,
+        created: { element in
+          ComposerInput.frame(element, placeholder: CreationWording.promptPlaceholder)
+          screen.register(element, as: .prompt)
+          NativeAccessibility.setLabel(CreationWording.initialPrompt, of: element)
+          NativeInput.observeKeys(of: element) { screen.promptKey($0) }
+        })
     }
 
     @Environment(\.chooseFile) private var chooseFile
@@ -514,22 +548,16 @@
     @Environment(\.chooseFile) private var chooseFile
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: 2) {
         ForEach(agents) { agent in
           VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-              Button(
-                (agent.isSelected ? "✓ " : "") + agent.name,
-                spoken: SpokenState.selected(agent.name, agent.isSelected)
-              ) {
-                select(agent.id)
-              }
-              .disabled(!agent.isUsable)
-              Text(agent.detail).font(.ui(.caption))
-                .foregroundColor(agent.isUsable ? .secondaryText : .errorText)
-              // Without it, GTK cuts the names short: the row is laid out at its own ideal width.
-              Spacer()
+            ChoiceRow(
+              title: agent.name, detail: agent.detail, symbol: .agent,
+              isSelected: agent.isSelected, isFailing: !agent.isUsable
+            ) {
+              select(agent.id)
             }
+            .disabled(!agent.isUsable)
             if agent.installationPage != nil || agent.signInCommand != nil
               || agent.chooseTitle != nil
             {
@@ -546,6 +574,8 @@
                 }
                 Spacer()
               }
+              .padding(.leading, 28)
+              .padding(.bottom, 4)
             }
           }
         }
@@ -562,7 +592,8 @@
     }
   }
 
-  /// An option: its title, its control, and under it the problems, else the help.
+  /// An option: its title on the left, its control beside it, and under it the problems, else the
+  /// help.
   struct FormField<Content: View>: View {
     let title: String
     var isMissing = false
@@ -582,19 +613,23 @@
     }
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 5) {
-        HStack(spacing: 8) {
-          Text(title).font(.ui(.headline))
+      HStack(alignment: .top, spacing: 16) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title)
           if isMissing {
             Text(CreationWording.required).font(.ui(.caption)).foregroundColor(.warningText)
           }
-          Spacer()
         }
-        content
-        ForEach(issues, id: \.self) { IssueText($0) }
-        if issues.isEmpty, let help {
-          Text(help).font(.ui(.caption)).foregroundColor(.secondaryText)
+        .padding(.top, 6)
+        .frame(width: 150, alignment: .leading)
+        VStack(alignment: .leading, spacing: 5) {
+          content
+          ForEach(issues, id: \.self) { IssueText($0) }
+          if issues.isEmpty, let help {
+            Text(help).font(.ui(.caption)).foregroundColor(.secondaryText)
+          }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
   }

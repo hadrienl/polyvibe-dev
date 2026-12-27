@@ -1,7 +1,9 @@
 #if os(Linux) || os(Windows)
   import Foundation
-  import SwiftCrossUI
+  @_spi(Backends) import SwiftCrossUI
+  import VibeApplication
   import VibeDesktopComposition
+  import VibePresentation
 
   #if os(Windows)
     import WinUIBackend
@@ -22,7 +24,9 @@
       static let rowPadding = (horizontal: 16, vertical: 13)
       /// From a button's edge to its icon.
       static let buttonInset = 12
-      static let sidebarWidth = 300
+      /// A button's own.
+      static let chosenRowRadius = 4
+      static let sidebarWidth = 280
       static let settingsSidebarWidth = 260
       static let pageWidth = 1_000.0
     #else
@@ -31,7 +35,8 @@
       static let rowSpacing = 0
       static let rowPadding = (horizontal: 14, vertical: 11)
       static let buttonInset = 16
-      static let sidebarWidth = 300
+      static let chosenRowRadius = 9
+      static let sidebarWidth = 280
       static let settingsSidebarWidth = 240
       static let pageWidth = 720.0
     #endif
@@ -78,6 +83,8 @@
     case primary, secondary, accent, warning
     /// On the accent colour.
     case onAccent
+    /// On a colour of the user's: a session's badge.
+    case white
   }
 
   struct SymbolAppearance: Equatable {
@@ -122,6 +129,100 @@
   extension View {
     func surface(_ surface: DesktopSurface) -> some View { background(Surface(.fill(surface))) }
     func card() -> some View { background(Surface(.card)) }
+  }
+
+  /// A button as wide as it is offered. SwiftCrossUI offers an endless width to learn how far a view
+  /// can grow, and its button stops the program on it: it measures itself with none instead.
+  struct FiniteWidth<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: Content { return content }
+
+    func computeLayout<Backend: BaseAppBackend>(
+      _ widget: Backend.Widget, children: any ViewGraphNodeChildren, proposedSize: ProposedViewSize,
+      environment: EnvironmentValues, backend: Backend
+    ) -> ViewLayoutResult {
+      let isEndless = proposedSize.width == .infinity
+      var result = defaultComputeLayout(
+        widget, children: children,
+        proposedSize: isEndless ? ProposedViewSize(nil, proposedSize.height) : proposedSize,
+        environment: environment, backend: backend)
+      if isEndless { result.size.width = .infinity }
+      return result
+    }
+  }
+
+  /// A choice in a list of them, across the whole list: its icon, its name, what is said of it, and
+  /// a check when it is the one made.
+  struct ChoiceRow: View {
+    let title: String
+    let detail: String
+    let symbol: Symbol
+    let isSelected: Bool
+    var isFailing = false
+    let select: @MainActor @Sendable () -> Void
+
+    var body: some View {
+      let (title, detail, symbol) = (title, detail, symbol)
+      let (isSelected, isFailing) = (isSelected, isFailing)
+      FiniteWidth {
+        SwiftCrossUI.Button(action: select) {
+          HStack(spacing: Look.medium) {
+            SymbolView(symbol, tone: isSelected ? .accent : .secondary)
+            Text(title).lineLimit(1)
+            Text(detail).font(.ui(.caption)).lineLimit(1)
+              .foregroundColor(isFailing ? .errorText : .secondaryText)
+            Spacer()
+            if isSelected { SymbolView(.done, size: 14, tone: .accent) }
+          }
+          .frame(maxWidth: .infinity, minHeight: 22)
+        }
+        .inspect([.onCreate, .afterUpdate]) { button in
+          NativeLook.apply(.subtle, to: button)
+          NativeAccessibility.setLabel(
+            SpokenState.selected(
+              [title, detail].filter { !$0.isEmpty }.joined(separator: ", "), isSelected),
+            of: button)
+        }
+        .background(isSelected ? Color.chosenRow : Color.clear)
+        .cornerRadius(Look.chosenRowRadius)
+      }
+    }
+  }
+
+  /// A session's badge: its picture, else its symbol or the first letter of its name on its colour.
+  struct SessionBadge: View {
+    let line: SidebarSessionRow
+    let icon: URL?
+    var size = 32
+
+    var body: some View {
+      if let icon {
+        Image(icon).resizable().aspectRatio(contentMode: .fit)
+          .frame(width: Double(size), height: Double(size))
+      } else {
+        ZStack {
+          RoundedRectangle(cornerRadius: Double(size) / 4).fill(Self.color(line.colorHex))
+          if let symbol = Symbol(session: line.symbolName) {
+            SymbolView(symbol, size: Double(size) / 2, tone: .white)
+          } else {
+            #if os(Linux)
+              Monogram(letter: line.monogram)
+            #else
+              Text(line.monogram).font(.ui(.headline)).foregroundColor(.white)
+            #endif
+          }
+        }
+        .frame(width: Double(size), height: Double(size))
+      }
+    }
+
+    private static func color(_ hex: String) -> Color {
+      let color = ThemeColor(hex: hex) ?? ThemeColor(red: 0.4, green: 0.4, blue: 0.4)
+      return Color(red: color.red, green: color.green, blue: color.blue)
+    }
   }
 
   /// A hairline, across what it separates.
@@ -216,6 +317,13 @@
   }
 
   extension Color {
+    /// Behind the one chosen of a list, under its words.
+    @MainActor static var chosenRow: Color {
+      .adaptive(
+        light: Color(red: 0, green: 0, blue: 0, opacity: 0.06),
+        dark: Color(red: 1, green: 1, blue: 1, opacity: 0.08))
+    }
+
     /// The words of an accent button: WinUI's accent is light in the dark, GNOME's is not.
     @MainActor static var onAccent: Color {
       #if os(Windows)

@@ -34,6 +34,9 @@
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chooseFile) private var chooseFile
     @State var snapshot: ModelMirror<SettingsSnapshot>
+    #if os(Windows)
+      @State private var titleBar = TitleBarParts()
+    #endif
 
     init(shell: Shell) {
       self.shell = shell
@@ -42,6 +45,9 @@
 
     var body: some View {
       VStack(spacing: 0) {
+        #if os(Windows)
+          PlainTitleBar(parts: titleBar, title: SettingsForm.windowTitle.string)
+        #endif
         NavigationSplitView {
           NavigationList(
             navigationLines, selected: Self.lineID(shownInList),
@@ -66,11 +72,16 @@
               if snapshot.value.page == .avatars, let avatars = shell.avatars {
                 AvatarsPage(screen: avatars)
               }
-              if snapshot.value.page == .conversation {
-                DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
-              }
               ForEach(snapshot.value.sections) { section in
-                SettingsSectionView(section: section)
+                if snapshot.value.page == .conversation, section.id == "theme" {
+                  // Another theme, under those there are: with them, as on the Mac.
+                  VStack(alignment: .leading, spacing: Look.medium) {
+                    SettingsSectionView(section: section)
+                    DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
+                  }
+                } else {
+                  SettingsSectionView(section: section)
+                }
               }
               Spacer()
             }
@@ -88,7 +99,8 @@
         NativeHooks.decorate(window: $0)
         #if os(Windows)
           WindowPlacement.showIcon(on: $0)
-          NativeLook.colorTitleBar(of: $0, isDark: isDark)
+          titleBar.attach(to: $0)
+          NativeLook.dress($0, isDark: isDark)
         #else
           _ = isDark
         #endif
@@ -202,21 +214,84 @@
         if !section.rows.isEmpty {
           #if os(Windows)
             VStack(alignment: .leading, spacing: Look.rowSpacing) {
-              ForEach(section.rows) { row in SettingsRowView(row: row).card() }
-            }
-          #else
-            VStack(alignment: .leading, spacing: Look.rowSpacing) {
               ForEach(section.rows) { row in
-                if row.id != section.rows.first?.id { Hairline() }
-                SettingsRowView(row: row)
+                if row.isBare {
+                  BareSettingsRow(row: row)
+                } else {
+                  SettingsRowView(row: row).card()
+                }
               }
             }
-            .card()
+          #else
+            ForEach(section.cards) { card in
+              if card.rows[0].isBare {
+                BareSettingsRow(row: card.rows[0])
+              } else {
+                VStack(alignment: .leading, spacing: Look.rowSpacing) {
+                  ForEach(card.rows) { row in
+                    if row.id != card.rows.first?.id { Hairline() }
+                    SettingsRowView(row: row)
+                  }
+                }
+                .card()
+              }
+            }
           #endif
         }
         if let footer = section.footer {
           Text(footer.string).font(.ui(.caption)).foregroundColor(.secondaryText)
         }
+      }
+    }
+  }
+
+  extension SettingsRow {
+    /// A button under its own name, or a sentence: neither is a setting, and a card around it says
+    /// it is one.
+    fileprivate var isBare: Bool { command != nil || isSentence }
+
+    /// The one button of a row that says nothing more than it does.
+    fileprivate var command: SettingsButton? {
+      guard case .text = control, detail == nil, buttons.count == 1,
+        title.string.isEmpty || buttons[0].title.string == title.string
+      else { return nil }
+      return buttons[0]
+    }
+
+    private var isSentence: Bool {
+      guard case .text = control else { return false }
+      return detail == nil && buttons.isEmpty && !title.string.isEmpty
+    }
+  }
+
+  /// The rows of a section between two bare ones: on GNOME, a card.
+  private struct SettingsCard: Identifiable {
+    var rows: [SettingsRow]
+    var id: String { rows[0].id }
+  }
+
+  extension SettingsFormSection {
+    fileprivate var cards: [SettingsCard] {
+      rows.reduce(into: []) { cards, row in
+        if row.isBare || cards.last?.rows[0].isBare != false {
+          cards.append(SettingsCard(rows: [row]))
+        } else {
+          cards[cards.count - 1].rows.append(row)
+        }
+      }
+    }
+  }
+
+  private struct BareSettingsRow: View {
+    let row: SettingsRow
+
+    var body: some View {
+      if let button = row.command {
+        Button(button.title.string) { SettingsQuestion.press(button) }
+          .disabled(!button.isEnabled || !row.isEnabled)
+      } else {
+        Text(row.title.string).font(.ui(.caption))
+          .foregroundColor(row.tone == .warning ? .warningText : .secondaryText)
       }
     }
   }
@@ -246,6 +321,7 @@
         if !hasOnlyButtons {
           HStack(spacing: Look.medium) {
             if case .swatch(let hex) = row.control { swatch(hex) }
+            if let symbol = row.symbolName.flatMap({ Symbol(session: $0) }) { SymbolView(symbol) }
             VStack(alignment: .leading, spacing: 2) {
               title
               if case .value(let value) = row.control, !value.string.isEmpty {
@@ -287,10 +363,10 @@
       .disabled(!row.isEnabled)
     }
 
-    /// Nothing over its buttons: no empty line there.
+    /// Nothing over its buttons: no empty line there, nor a name its first button has already.
     private var hasOnlyButtons: Bool {
-      guard case .text = row.control else { return false }
-      return row.title.string.isEmpty && row.detail == nil
+      guard case .text = row.control, row.detail == nil else { return false }
+      return row.title.string.isEmpty || row.buttons.first?.title.string == row.title.string
     }
 
     /// The one button of a row that says something, at its end as a control would be.
@@ -314,6 +390,8 @@
       if !row.title.string.isEmpty {
         if row.tone == .warning {
           Text(row.title.string).foregroundColor(.warningText)
+        } else if !row.isEnabled {
+          Text(row.title.string).foregroundColor(.secondaryText)
         } else {
           Text(row.title.string)
         }
@@ -323,6 +401,8 @@
     /// A button of a row that names something says what it acts on: a list has one "Remove" a row.
     private func spokenTitle(of button: SettingsButton) -> String {
       let (title, subject) = (button.title.string, row.title.string)
+      // "No templates yet." names nothing.
+      if let last = subject.last, ".。।".contains(last) { return title }
       return subject.isEmpty || title.contains(subject) ? title : "\(title), \(subject)"
     }
 
@@ -340,15 +420,18 @@
             set: { if let choice = $0 { set(choice.option.id) } })
         ).pickerStyle(.menu).spoken(row.title.string)
       case .stepper(let value, let range, let set):
-        HStack(spacing: Look.small) {
-          Button("−", spoken: SpokenState.decrease("\(row.title.string), \(value)")) {
-            set(value - 1)
-          }
+        HStack(spacing: 4) {
+          // Said by the title already, in most of them.
+          if !row.title.string.contains("\(value)") { Text("\(value)").padding(.trailing, 4) }
+          SymbolButton(
+            "", symbol: .remove, showsTitle: false,
+            spoken: SpokenState.decrease("\(row.title.string), \(value)")
+          ) { set(value - 1) }
           .disabled(value <= range.lowerBound)
-          Text("\(value)")
-          Button("+", spoken: SpokenState.increase("\(row.title.string), \(value)")) {
-            set(value + 1)
-          }
+          SymbolButton(
+            "", symbol: .add, showsTitle: false,
+            spoken: SpokenState.increase("\(row.title.string), \(value)")
+          ) { set(value + 1) }
           .disabled(value >= range.upperBound)
         }
       default:
@@ -359,12 +442,13 @@
     /// What takes the row's width, under its title.
     @ViewBuilder private var wideControl: some View {
       switch row.control {
+      case .choice(let selection, let options, let set) where options.contains { $0.theme != nil }:
+        ThemeStrip(selection: selection, options: options, isEnabled: row.isEnabled, choose: set)
       case .editor(_, let get, let set):
-        TextEditor(text: Binding(get: get, set: set)) {
+        TextEditor(text: Binding(get: get, set: set), least: 160, most: 320) {
           ComposerInput.show($0, placeholder: "", isEditable: row.isEnabled)
           NativeAccessibility.setLabel(row.title.string, of: $0)
         }
-        .frame(minHeight: 160)
       case .field(_, let get, let set):
         TextField(text: Binding(get: get, set: set)).spoken(row.title.string)
       case .entry(let placeholder, let submit, let perform):

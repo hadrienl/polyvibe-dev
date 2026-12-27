@@ -25,6 +25,29 @@
       gtk_window_set_titlebar(windowPointer(window), header)
     }
 
+    private static var hasLeftSearch = false
+
+    /// GTK gives the keyboard to the first field of a window it opens, the sidebar's search: nothing
+    /// was asked of it, and its ring drew the eye. Tab starts from the window's top all the same.
+    static func leaveSearchAtLaunch(in window: NativeWindow) {
+      let target = windowPointer(window)
+      func leave() {
+        afterIdle {
+          guard let focused = gtk_window_get_focus(target) else { return }
+          let isField = focused.withMemoryRebound(to: GTypeInstance.self, capacity: 1) {
+            g_type_check_instance_is_a($0, gtk_text_get_type()) != 0
+          }
+          if isField { gtk_window_set_focus(target, nil) }
+        }
+      }
+      if gtk_widget_get_mapped(window.widgetPointer) != 0 { return leave() }
+      GtkSignals.onVoid(UnsafeMutableRawPointer(window.widgetPointer), "map") {
+        guard !hasLeftSearch else { return }
+        hasLeftSearch = true
+        leave()
+      }
+    }
+
     /// Gives the window the room of its title bar and border, each time SwiftCrossUI has laid it out
     /// (#848). It hands GTK the size of the content for the window's own, the least one as the one
     /// it sets when the content is wider than the window: the content then got less than it asked
@@ -250,6 +273,11 @@
       forgetStaleFocus(around: paned)
     }
 
+    /// The main window's columns (#881), which stand in for a split view.
+    static func prepareColumns(_ element: Gtk.Widget) {
+      forgetStaleFocus(around: element.widgetPointer)
+    }
+
     /// When what has the keyboard goes away, GTK keeps the way to it in the widgets that held it:
     /// Tab, coming back from the header bar, goes on after it and skips the sidebar (#881). It moves
     /// the keyboard only after the next drawing: the way is forgotten then, not when the view goes.
@@ -269,11 +297,13 @@
           {
             outermost = parent
           }
-          let sides = [
-            outermost, gtk_paned_get_start_child(OpaquePointer(paned)),
-            gtk_paned_get_end_child(OpaquePointer(paned)),
-          ]
-          for case let side? in sides {
+          var sides = [outermost]
+          var child = gtk_widget_get_first_child(split)
+          while let side = child {
+            sides.append(side)
+            child = gtk_widget_get_next_sibling(side)
+          }
+          for side in sides {
             if let focused, focused == side || gtk_widget_is_ancestor(focused, side) != 0 {
               continue
             }

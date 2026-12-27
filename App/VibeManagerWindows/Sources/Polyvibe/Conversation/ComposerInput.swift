@@ -60,8 +60,7 @@
 
     /// What the empty field says, as the Mac's composer does: what it is for, or why it takes
     /// nothing now.
-    static func placeholder(of model: ConversationModel) -> String {
-      let agent = model.agentName
+    static func placeholder(of model: ConversationModel, agent: String) -> String {
       return switch model.composerState {
       case .ready:
         String(localized: "Write to \(agent)…", bundle: .target("VibeConversationUI"))
@@ -110,6 +109,19 @@
         if !placeholder.isEmpty { proofField = box }
       }
     #endif
+
+    /// Another field of several lines, in a card with its buttons: without a box of its own, its
+    /// words shown in it while it is empty.
+    static func frame(_ widget: NativeInput.Element, placeholder: String) {
+      #if os(Linux)
+        NativeLook.add("polyvibe-frameless", to: widget.widgetPointer)
+        polyvibe_composer_state(widget.widgetPointer, placeholder, 1)
+      #else
+        guard let box = widget as? WinUI.TextBox else { return }
+        NativeLook.makeFrameless(box)
+        if box.placeholderText != placeholder { box.placeholderText = placeholder }
+      #endif
+    }
 
     #if os(Linux)
       private static func connect(_ widget: Gtk.Widget, screen: ConversationScreen) {
@@ -174,6 +186,16 @@
       private static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
         guard let box = widget as? WinUI.TextBox else { return }
         NativeLook.makeFrameless(box)
+        // While the field is closed, its words say why: WinUI's own grey for them, 2.5 to 1, is for a
+        // label nobody has to read.
+        let showWords: @MainActor (WinUI.TextBox) -> Void = { box in
+          box.placeholderForeground = WinUI.SolidColorBrush(
+            NativePalette.color(.secondary, isDark: box.actualTheme == .dark))
+        }
+        showWords(box)
+        box.actualThemeChanged.addHandler { [weak box] _, _ in
+          MainActor.assumeIsolated { if let box { showWords(box) } }
+        }
         var composing = false
         box.textCompositionStarted.addHandler { _, _ in composing = true }
         box.textCompositionEnded.addHandler { _, _ in composing = false }

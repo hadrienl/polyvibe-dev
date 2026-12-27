@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import VibeApplication
+import VibeDomain
 
 /// How the user asked Windows or Linux to draw text (#500): more contrast, larger letters. The
 /// window writes it as the system says it; what draws reads it under observation. On the Mac,
@@ -83,6 +84,25 @@ public enum DesktopPalette {
     }
   }
 
+  /// The colour of a column of the sidebar (#881), the Mac's `SessionTaskStatus.tint` dark enough to
+  /// be read as a word. Not orange: it says that an agent waits for the user.
+  public static func tint(
+    of status: SessionTaskStatus, isDark: Bool, increasedContrast: Bool
+  ) -> ThemeColor {
+    if increasedContrast { return isDark ? "#FFFFFF" : "#000000" }
+    return switch status {
+    case .todo, .archived: isDark ? "#A9B4C6" : "#4F5A6E"
+    case .doing: isDark ? "#8CC2F5" : "#0B57A8"
+    case .waiting: isDark ? "#D2ABF4" : "#7A3DB8"
+    case .done: isDark ? "#7FD39A" : "#1A6336"
+    }
+  }
+
+  /// The class of an icon in that colour.
+  public static func tintClass(of status: SessionTaskStatus) -> String {
+    "polyvibe-status-\(status.rawValue)"
+  }
+
   /// GTK's rules: GNOME's look (`GnomeStyle`), then the labels the application makes itself — the
   /// default theme's dimmed labels and its warning colour do not reach 4.5:1 either.
   public static func styleSheet(isDark: Bool, increasedContrast: Bool) -> String {
@@ -99,6 +119,10 @@ public enum DesktopPalette {
       image.polyvibe-accent { color: \(hex(.accent)); }
 
       """
+    let tints = SessionTaskStatus.allCases.map { status in
+      let color = tint(of: status, isDark: isDark, increasedContrast: increasedContrast).hex
+      return "image.\(tintClass(of: status)) { color: \(color); }\n"
+    }.joined()
     // The theme's selection has a colour of its own in high contrast; the usual one is a shade of
     // grey on which every tone still reads.
     let selection = """
@@ -106,7 +130,7 @@ public enum DesktopPalette {
       row:selected label.accent, row:selected image { color: inherit; }
 
       """
-    return GnomeStyle.sheet(isDark: isDark, increasedContrast: increasedContrast) + words
+    return GnomeStyle.sheet(isDark: isDark, increasedContrast: increasedContrast) + tints + words
       + (increasedContrast ? selection : "")
   }
 }

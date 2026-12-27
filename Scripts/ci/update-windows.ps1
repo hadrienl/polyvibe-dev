@@ -66,7 +66,14 @@ function Save-Screen([string] $Name) {
     $bitmap.Save((Join-Path $Output "update-$Name.png"))
   } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
+# What Windows wrote of the last programs that stopped: where, and on what exception.
+function Write-Crash {
+  Start-Sleep -Seconds 3
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 2 `
+    -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($_.TimeCreated) $($_.Message)" }
+}
 function Stop-Proof([string] $What) {
+  Write-Crash
   Save-Screen 'failed'
   Get-Content $reportPath -Raw -ErrorAction SilentlyContinue | Write-Host
   Get-Content "$Output\server.log" -Tail 20 -ErrorAction SilentlyContinue | Write-Host
