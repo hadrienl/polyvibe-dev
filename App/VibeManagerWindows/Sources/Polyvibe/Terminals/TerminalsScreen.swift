@@ -3,6 +3,7 @@
   import SwiftCrossUI
   import SwiftTerm
   import VibeApplication
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
   import VibeTerminalReading
@@ -300,7 +301,9 @@
 
     // MARK: - What the views ask
 
-    func toggleDrawer() { model.toggleDrawer() }
+    func toggleDrawer() {
+      Shell.shared.environment.diagnostics.step("ui.terminalsToggled") { model.toggleDrawer() }
+    }
 
     func resizeDrawer(to height: Double) { model.selectedDrawer?.setHeight(height) }
 

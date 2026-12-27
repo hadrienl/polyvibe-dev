@@ -34,8 +34,16 @@ public final class DetailedLog {
     var requests: Int
   }
 
+  /// An account's quota as last read: what it used of its nearest limit, `nil` when not measured.
+  struct Quota: Equatable {
+    var usedPercent: Int?
+  }
+
   struct State: Equatable {
     var sessions: [SessionID: Session] = [:]
+    var quotas: [String: Quota] = [:]
+    var showsTerminals = false
+    var showsWebView = false
     var selected: SessionID?
     var panel: DiagnosticToken = "none"
     var settings: DiagnosticToken = "none"
@@ -85,8 +93,24 @@ public final class DetailedLog {
     for id in state.sessions.keys where next.sessions[id] == nil {
       record("session.gone", [("session", diagnostics.pseudonym(id))])
     }
+    for (id, quota) in next.quotas where state.quotas[id] != quota {
+      var fields: [(name: StaticString, value: DiagnosticValue)] = [
+        ("agent", .token(AgentProviderID(id).diagnosticToken)),
+        ("measured", .flag(quota.usedPercent != nil)),
+      ]
+      if let used = quota.usedPercent { fields.append(("usedPercent", .count(used))) }
+      record("agent.quota", fields)
+    }
+    if next.showsTerminals != state.showsTerminals {
+      record("ui.terminals", [("shown", .flag(next.showsTerminals))])
+    }
+    if next.showsWebView != state.showsWebView {
+      record("ui.webView", [("shown", .flag(next.showsWebView))])
+    }
     if next.selected != state.selected {
-      record("ui.selected", next.selected.map { [("session", diagnostics.pseudonym($0))] } ?? [])
+      var fields: [(name: StaticString, value: DiagnosticValue)] = []
+      if let id = next.selected { fields.append(("session", diagnostics.pseudonym(id))) }
+      record("ui.selected", fields)
     }
     if next.panel != state.panel { record("ui.panel", [("panel", .token(next.panel))]) }
     if next.settings != state.settings {
@@ -111,6 +135,15 @@ public final class DetailedLog {
         isRunning: model.launcher?.isRunning(session.id) == true,
         requests: activity?.requests.count ?? 0)
     }
+    for (id, entry) in model.usage?.quotas.entries ?? [:] {
+      let used = entry.reading.quota?.mostUsed(at: Date())?.usedFraction
+      state.quotas[id] = Quota(
+        usedPercent: used.flatMap {
+          $0.isFinite ? Int((min(max($0, 0), 10) * 100).rounded()) : nil
+        })
+    }
+    state.showsTerminals = model.isDrawerShown
+    state.showsWebView = model.isWebViewOpen
     state.selected = model.selectedSessionID
     state.panel = panel(of: model)
     state.settings = page(model.settingsPage)

@@ -63,6 +63,10 @@ struct DetailedLogTests {
       try await Task.sleep(for: .milliseconds(25))
     }
 
+    // Kept for the next launch without waiting for the application to quit.
+    let kept = try #require(UserDefaults(suiteName: environment.defaultsSuite))
+    #expect(kept.bool(forKey: "DiagnosticsVerbose"))
+
     let url = environment.dataDirectory.appendingPathComponent("Logs/app.jsonl")
     let text = try String(contentsOf: url, encoding: .utf8)
     for session in model.sessions {

@@ -144,7 +144,7 @@ public final class DesktopMenus {
   /// Runs the item `id` of the last reading, if it was enabled.
   public func perform(_ id: String) {
     guard let action = actions[id] else { return }
-    diagnostics.step("ui.command", of: DetailedLog.command(id), action)
+    diagnostics.step("ui.command", of: DetailedLog.command(id)) { action() }
   }
 
   /// The menus, in the order of the Mac's menu bar: File, Edit, View, Session, Web, Help.

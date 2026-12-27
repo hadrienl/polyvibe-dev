@@ -25,6 +25,8 @@ struct DesktopDiagnostics: Sendable {
     var store = DiagnosticsCollector.store(
       storeURL: data.store, notesDirectory: data.notes, statuses: model.sessions.map(\.status))
     store.terminalHistoryBytes = await model.terminals?.scrollbackByteCount() ?? 0
+    // Off the main thread: megabytes of lines, each read and dated.
+    let logs = await Task.detached { [location] in DiagnosticsCollector.logs(in: location) }.value
     return DiagnosticSnapshot(
       createdAt: Date(),
       application: DiagnosticSnapshot.Application(
@@ -47,7 +49,7 @@ struct DesktopDiagnostics: Sendable {
         previousShutdown: model.previousShutdownVerdict,
         host: await supervisor.diagnosticReport(),
         sessionsRunningInApplication: model.launcher?.inProcessRunningCount ?? 0),
-      logs: DiagnosticsCollector.logs(in: location),
+      logs: logs,
       crashReports: await crashReports())
   }
 
@@ -62,7 +64,7 @@ struct DesktopDiagnostics: Sendable {
         BoundedProcessRequest(
           executablePath: root + "\\System32\\wevtutil.exe",
           arguments: WindowsErrorReports.arguments, environment: variables,
-          timeout: .seconds(20), outputByteLimit: 16 * 1024 * 1024))
+          timeout: .seconds(15), outputByteLimit: 16 * 1024 * 1024))
       return [
         WindowsErrorReports.attachment(
           events: result?.exitCode == 0 ? result?.standardOutput : nil)

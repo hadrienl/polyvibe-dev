@@ -114,8 +114,10 @@ Added on 2026-12-27, after a crash on Windows that nothing had recorded.
   menus, what is sent (that it was, never what), the questions and notifications shown, the menus
   and the conversation drawn, the session shown, the panel open over it, and each session's status,
   agent, activity and number of requests; with them, the quota an account gave, as a percentage.
-- What the window does is said twice, `began` then `ended`. A crash in between leaves `began` alone
-  at the end of the file.
+- A command, a question shown, a notification, the menus or the conversation drawn is said twice,
+  `began` then `ended`: a crash in between leaves `began` alone at the end of the file. What a
+  command goes on doing afterwards, as a task, is not covered by it. What is sent or answered is said
+  once, before it is.
 - While it is on, a line is handed to the system before the action goes on, where the log otherwise
   never makes a caller wait: a process that stops dead loses nothing. The bounds do not change:
   5 MB, one rotation, a week.

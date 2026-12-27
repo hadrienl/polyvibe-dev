@@ -383,15 +383,15 @@ public final class WindowQuestions {
         { [weak self] _ in
           model.endDiagnosticsExport()
           self?.chooseDestination?(export.suggestedFileName) { url in
-            self?.save(export, to: url)
+            Task { await self?.save(export, to: url) }
           }
         },
         { _ in model.endDiagnosticsExport() },
       ])
   }
 
-  private func save(_ export: DiagnosticsExportModel, to url: URL?) {
-    if let url { export.save(to: url) }
+  private func save(_ export: DiagnosticsExportModel, to url: URL?) async {
+    if let url { await export.saveInBackground(to: url) }
     let message =
       switch export.state {
       case .saved(let name): QuestionWording.saved(name)
@@ -401,7 +401,7 @@ public final class WindowQuestions {
     let said = WindowQuestion(
       id: "diagnostics-end", title: QuestionWording.exportDiagnostics, message: message,
       answers: [QuestionWording.done])
-    Task { _ = await ask(said) }
+    _ = await ask(said)
   }
 
   // MARK: - What closing stops

@@ -297,7 +297,6 @@
 
     private func answerButton(_ answer: RequestCardForm.Answer, isFirst: Bool) -> some View {
       SymbolButton(answer.title, look: isFirst ? .accent : .standard) {
-        Shell.shared.environment.diagnostics.record(.interface, .debug, "ui.requestAnswered")
         requests.send(answer.answer, to: card.id)
       }
       .help(answer.help ?? answer.title)

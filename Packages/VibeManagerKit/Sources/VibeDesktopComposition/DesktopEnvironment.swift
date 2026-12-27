@@ -455,6 +455,8 @@ public final class DesktopEnvironment {
     self.detailedLog = detailedLog
     appModel.detailedLog = DetailedLogSetting(isOn: isDetailed) { isOn in
       defaults.set(isOn, forKey: DiagnosticsVerbosity.defaultsKey)
+      // In the file now: the crash it is turned on for would lose it (`synchronizeDefaults`).
+      defaults.synchronize()
       diagnosticsFile.setDetailed(isOn)
       detailedLog.set(isOn)
     }

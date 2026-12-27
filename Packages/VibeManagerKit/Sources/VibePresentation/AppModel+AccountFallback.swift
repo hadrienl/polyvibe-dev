@@ -112,17 +112,7 @@ extension AppModel {
   func quotaReading(of providerID: String, since date: Date, isUrgent: Bool = true) async
     -> AccountQuotaService.Entry?
   {
-    let entry = await usage?.quotas.reading(of: providerID, since: date, isUrgent: isUrgent)
-    let used = entry?.reading.quota?.mostUsed(at: clock.now())?.usedFraction
-    var fields: [(name: StaticString, value: DiagnosticValue)] = [
-      ("agent", .token(AgentProviderID(providerID).diagnosticToken)),
-      ("measured", .flag(used != nil)),
-    ]
-    if let used, used.isFinite {
-      fields.append(("usedPercent", .count(Int((min(max(used, 0), 10) * 100).rounded()))))
-    }
-    diagnostics.log.record(DiagnosticEvent(.session, .debug, "agent.quota", fields: fields))
-    return entry
+    await usage?.quotas.reading(of: providerID, since: date, isUrgent: isUrgent)
   }
 
   /// Moves the session to the account of the chain highest in priority, `providerID` aside, that
