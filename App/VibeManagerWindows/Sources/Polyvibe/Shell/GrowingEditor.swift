@@ -56,18 +56,18 @@
   }
 
   /// The height a field's text needs, up to the most it is given.
-  final class EditorGrowth: SwiftCrossUI.ObservableObject, @unchecked Sendable {
+  @MainActor
+  final class EditorGrowth: SwiftCrossUI.ObservableObject {
     @SwiftCrossUI.Published private(set) var needed = 0.0
-    @MainActor var most = 0.0
-    @MainActor private weak var field: NativeInput.Element?
+    var most = 0.0
+    private weak var field: NativeInput.Element?
     #if os(Windows)
-      @MainActor private var isMeasuring = false
+      private var isMeasuring = false
       /// WinUI does not say how high a box's text is: a text of the same font is measured instead.
-      @MainActor private lazy var ruler = WinUI.TextBlock()
+      private lazy var ruler = WinUI.TextBlock()
     #endif
 
     /// Whether the field is a new one.
-    @MainActor
     func follow(_ field: NativeInput.Element) -> Bool {
       guard self.field !== field else { return false }
       self.field = field
@@ -96,7 +96,6 @@
     }
 
     /// Published only when the field changes height: past the most, it scrolls.
-    @MainActor
     private func hear(_ height: Double) {
       let height = min(height, most)
       if abs(height - needed) >= 1 { needed = height }
@@ -104,7 +103,6 @@
 
     #if os(Windows)
       /// Once for the keys typed meanwhile, after they are drawn.
-      @MainActor
       private func measureSoon() {
         guard !isMeasuring else { return }
         isMeasuring = true
@@ -114,7 +112,6 @@
         }
       }
 
-      @MainActor
       private func measure() {
         guard let box = field as? WinUI.TextBox, box.actualWidth > 0 else { return }
         let text = box.text
