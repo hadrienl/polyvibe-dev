@@ -117,6 +117,20 @@
       if let button = button(in: widget.widgetPointer) { add("polyvibe-subtle", to: button) }
     }
 
+    /// Whether the menu of the first button in this widget is open: a popover, the button's child
+    /// while it is.
+    static func isMenuOpen(in widget: Gtk.Widget) -> Bool {
+      var child = button(in: widget.widgetPointer).flatMap { gtk_widget_get_first_child($0) }
+      while let current = child {
+        let isPopover = current.withMemoryRebound(to: GTypeInstance.self, capacity: 1) {
+          g_type_check_instance_is_a($0, gtk_popover_get_type()) != 0
+        }
+        if isPopover, gtk_widget_get_mapped(current) != 0 { return true }
+        child = gtk_widget_get_next_sibling(current)
+      }
+      return false
+    }
+
     private static func button(in widget: WidgetPointer) -> WidgetPointer? {
       let isButton = widget.withMemoryRebound(to: GTypeInstance.self, capacity: 1) {
         g_type_check_instance_is_a($0, gtk_button_get_type()) != 0

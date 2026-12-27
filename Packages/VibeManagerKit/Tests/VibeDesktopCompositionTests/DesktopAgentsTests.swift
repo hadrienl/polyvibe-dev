@@ -116,6 +116,29 @@ struct DesktopAgentsTests {
       }
     }
 
+    /// Writes the list of models where the CLI of `agent` keeps its own.
+    func listModels(of agent: String) throws {
+      let file: URL
+      let content: String
+      if agent == "codex" {
+        file = root.appendingPathComponent("codex-home/models_cache.json")
+        content = """
+          {"models":[{"slug":"model-fast","display_name":"Model Fast"},
+          {"slug":"model-deep","display_name":"Model Deep"}]}
+          """
+      } else {
+        file = root.appendingPathComponent("claude-home/cache/model-catalog/org-cc.json")
+        content = """
+          {"version":2,"fetchedAt":10,"staleAt":0,"catalog":{"surface":"cc","config":{"id":"cc",
+          "models":[{"id":"model-fast","name":"Model Fast","section":"main"},
+          {"id":"model-deep","name":"Model Deep","section":"main"}]}}}
+          """
+      }
+      try FileManager.default.createDirectory(
+        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(content.utf8).write(to: file)
+    }
+
     func messages(of agent: String) -> [String] {
       notes("messages", of: agent).compactMap { $0["message"] as? String }
     }
@@ -307,6 +330,90 @@ struct DesktopAgentsTests {
       #expect(arguments.contains(identifier), "\(agent)")
       #expect(arguments.contains(agent == "codex" ? "resume" : "--resume"))
       #expect(workspace.messages(of: agent).count == 1)
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("A model chosen in the menu under the conversation reaches the agent that runs (#901)")
+  func modelOfTheMenu() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let inspector = SessionInspector(model: model)
+      inspector.follow()
+      let id = try await start(agent, "Model", prompt: "remember this", in: workspace)
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      #expect(
+        await eventually {
+          model.sessions.first { $0.id == id }?.agent?.resumeIdentifier != nil
+            && model.activity(for: id)?.activity == .idle
+        }, "\(agent)")
+      let entries = { () -> [InspectorMenuItem] in
+        guard case .submenu(let entries)? = inspector.statusBar?.agent.items.last?.kind else {
+          return []
+        }
+        return entries
+      }
+      // No list yet: said.
+      #expect(
+        await eventually {
+          entries().contains { $0.title.hasSuffix("has not listed its models yet.") }
+        },
+        "\(agent): \(entries())")
+
+      // The CLI writes its list as it runs: the next turn finds it.
+      try workspace.listModels(of: agent)
+      let pane = try #require(model.pane(for: id))
+      await pane.write(Array("again\r".utf8))
+      let chosen = InspectorMenuItem(
+        "Model Deep", .switchAgent(AgentTarget(providerID: agent, modelID: "model-deep")))
+      #expect(await eventually { entries().contains(chosen) }, "\(agent): \(entries())")
+      #expect(!entries().contains { $0.title.hasSuffix("has not listed its models yet.") })
+      #expect(await eventually { model.activity(for: id)?.activity == .idle }, "\(agent)")
+
+      #expect(workspace.environment.launcher.isRunning(id))
+      inspector.switchAgent(to: AgentTarget(providerID: agent, modelID: "model-deep"), for: id)
+      let pending = try #require(model.pendingSwitch)
+      #expect(pending.stopsRunningAgent)
+      #expect(await eventually { pending.canSwitch }, "\(agent)")
+      #expect(pending.handover == .resumesConversation, "\(agent)")
+      let identifier = try #require(
+        model.sessions.first { $0.id == id }?.agent?.resumeIdentifier)
+      await model.confirmAgentSwitch()
+      #expect(
+        await eventually { workspace.notes("starts", of: agent).count == 2 },
+        "\(agent): \(String(describing: model.switchFailure))")
+      let arguments = workspace.notes("starts", of: agent).last?["arguments"] as? [String] ?? []
+      #expect(arguments.contains("model-deep"), "\(agent): \(arguments)")
+      #expect(arguments.contains(identifier), "\(agent): \(arguments)")
+      #expect(
+        await eventually { entries().contains(InspectorMenuItem("✓ Model Deep", .text)) },
+        "\(agent): \(entries())")
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("The menu of the effort says why no level can be chosen (#901)")
+  func effortMenuReason() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let inspector = SessionInspector(model: model)
+      inspector.follow()
+      let id = try await start(agent, "Effort", prompt: "ask touch made.txt", in: workspace)
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      let items = { inspector.statusBar?.effort?.items ?? [] }
+      #expect(
+        await eventually { items().first?.title.hasPrefix("The agent is working") == true },
+        "\(agent): \(items())")
+      #expect(inspector.statusBar?.effort?.isEnabled == true)
+      #expect(items().allSatisfy { $0.kind == .text || $0.kind == .separator })
+      await model.close(id)
+      #expect(
+        await eventually { items().first?.title.hasPrefix("Start the agent") == true },
+        "\(agent): \(items())")
       await workspace.tearDown()
     }
   }
