@@ -460,6 +460,8 @@ public final class DesktopEnvironment {
     appModel.alertSounds = alertSounds
     self.alertSounds = AlertSoundsForm(sounds: alertSounds)
     Task { await alertSounds.load() }
+    // A dialog no hook reports is said all the same (#886).
+    appModel.watchDialogs()
     // An agent whose turn ends with work of its own still running has not finished (#393).
     let backgroundWork = BackgroundWorkProbe(
       agents: registry, hint: { [activityTracker] id in await activityTracker.sourceEvent(for: id) }
@@ -614,6 +616,7 @@ public final class DesktopEnvironment {
     notifier?.close()
     await appModel.layout.flush()
     await appModel.stopWatching()
+    appModel.stopWatchingDialogs()
     appModel.answerHookConsent(.undecided)
     await appModel.stopRestoring()
     toolChannel?.stop()

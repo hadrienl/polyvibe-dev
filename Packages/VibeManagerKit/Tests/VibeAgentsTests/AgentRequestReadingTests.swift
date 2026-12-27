@@ -51,6 +51,43 @@ private func requestNotice(in signal: AgentSignal?) -> AgentRequestNotice? {
 struct AgentRequestReadingTests {
   private let claude = ClaudeCodeSignalDecoder(makeInterruptionWatch: { _ in AsyncStream { _ in } })
 
+  @Test("Everything an edit would write is kept to be shown, or it may not be allowed (#886)")
+  func wholeDetails() throws {
+    // Many short edits: laid out for reading, they take far more room than in the report.
+    func payload(edits: Int) throws -> String {
+      let input: [String: Any] = [
+        "file_path": "/proj/a.txt",
+        "edits": (0..<edits).map { ["old_string": "a\($0)", "new_string": "b\($0)"] },
+      ]
+      let object: [String: Any] = ["tool_name": "MultiEdit", "tool_input": input]
+      return String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+    let report = try payload(edits: 300)
+    #expect(report.utf8.count < AgentActivityHookCommand.payloadByteLimit)
+    let notice = try #require(
+      requestNotice(in: claude.signal(for: event("PermissionRequest", report))))
+    guard case .permission(let permission) = notice.content else {
+      Issue.record("not a permission")
+      return
+    }
+    let details = try #require(permission.details)
+    #expect(details.utf8.count > AgentActivityHookCommand.payloadByteLimit)
+    let shown = try JSONSerialization.jsonObject(with: Data(details.utf8)) as? [String: Any]
+    #expect((shown?["edits"] as? [Any])?.count == 300)
+    #expect(permission.isComplete)
+
+    // Cut by the hook: nothing of it is known, and it may only be refused.
+    let cut = String(
+      try payload(edits: 2_000).prefix(AgentActivityHookCommand.payloadByteLimit))
+    let unread = try #require(
+      requestNotice(in: claude.signal(for: event("PermissionRequest", cut))))
+    guard case .unreadable = unread.content else {
+      Issue.record("a report cut short was read")
+      return
+    }
+    #expect(ClaudeCodeAnswerKeymap().answers(for: unread.content) == [.deny])
+  }
+
   @Test("A permission names its tool, its exact command, and what always allowing would allow")
   func permission() throws {
     let notice = try #require(

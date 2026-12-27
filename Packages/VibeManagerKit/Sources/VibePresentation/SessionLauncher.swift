@@ -1073,7 +1073,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     }
     let history = await terminal.history()
     let waiting = await Self.waitsOnFrame(of: terminal)
-    let size = pane.viewportSize ?? TerminalSize(columns: 300, rows: 120)
+    let size = pane.viewportSize ?? Self.unseenSize(of: history)
     let screen = screenReading.screen
     return await Task.detached(priority: .userInitiated) {
       screen(history.bytes, size, waiting)
@@ -1102,12 +1102,29 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     }
     let history = await terminal.history()
     let waiting = await Self.waitsOnFrame(of: terminal)
-    let size = pane.viewportSize ?? TerminalSize(columns: 300, rows: 120)
+    let size = pane.viewportSize ?? Self.unseenSize(of: history)
     let screens = screenReading.screens
     return await Task.detached(priority: .userInitiated) {
       screens(history.bytes, size, waiting)
     }.value
   }
+
+  /// The size to read the screen of an agent no view has shown yet at: room for a whole dialog,
+  /// whose lines a program ends itself. Not under Windows, where the pseudoconsole draws the screen
+  /// again its own way and goes to the next line by filling the last column: at any width but its
+  /// own, two lines run into one, and no dialog is known for what it is (#886).
+  package static func unseenSize(
+    of history: TerminalHistorySnapshot, isPseudoconsole: Bool = drawsThroughPseudoconsole
+  ) -> TerminalSize {
+    let roomy = TerminalSize(columns: 300, rows: 120)
+    return isPseudoconsole ? history.sizes.last?.size ?? roomy : roomy
+  }
+
+  #if os(Windows)
+    package static let drawsThroughPseudoconsole = true
+  #else
+    package static let drawsThroughPseudoconsole = false
+  #endif
 
   /// Whether a frame the terminal has begun is still waited on, as a view waits on it (#580): the
   /// program began one within `SynchronizedUpdate.wait`. Asked once the history is read: a begin
@@ -1138,7 +1155,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     }
     let history = await terminal.history()
     let waiting = await Self.waitsOnFrame(of: terminal)
-    let size = pane.viewportSize ?? TerminalSize(columns: 300, rows: 120)
+    let size = pane.viewportSize ?? Self.unseenSize(of: history)
     return await follower.screen(of: history, size: size, waitingOnFrame: waiting)
   }
 

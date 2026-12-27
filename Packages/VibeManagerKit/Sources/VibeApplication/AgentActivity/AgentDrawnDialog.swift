@@ -67,9 +67,12 @@ public struct AgentDrawnDialog: Hashable, Sendable {
       return !command.isEmpty && permission.subject == command
     case (.file(let file), .patch):
       // Whole path components: `Model.swift` is not `App/SubModel.swift` (#280).
+      let isWindows = Self.isOnWindows(permission)
+      let named = isWindows ? Self.withSlashes(file) : file
       return !file.isEmpty
         && permission.subject?.split(separator: "\n").contains {
-          $0 == file || $0.hasSuffix("/" + file)
+          let path = isWindows ? Self.withSlashes(String($0)) : String($0)
+          return path == named || path.hasSuffix("/" + named)
         } == true
     case (.files, .patch):
       return true
@@ -85,7 +88,9 @@ public struct AgentDrawnDialog: Hashable, Sendable {
       if request.id.isReadOffScreen { return subject == command }
       return Self.fits(subject, shownAs: command)
     case (.patch(let destinations), .patch):
-      let shown = Set(destinations.map(Self.withoutBlanks))
+      let isWindows = Self.isOnWindows(permission)
+      let shown = Set(
+        destinations.map { Self.withoutBlanks(isWindows ? Self.withSlashes($0) : $0) })
       return !shown.isEmpty
         && Set(Self.paths(of: permission).map(Self.withoutBlanks)) == shown
     case (.host(let host), .shell):
@@ -145,11 +150,42 @@ public struct AgentDrawnDialog: Hashable, Sendable {
   /// them: `notes.txt` in `/proj` is `/proj/notes.txt`.
   static func paths(of permission: AgentToolPermission) -> [String] {
     let files = permission.subject?.split(separator: "\n").map(String.init) ?? []
+    if isOnWindows(permission) {
+      return files.map { windowsPath($0, in: permission.workingDirectory) }
+    }
     return files.map { file in
       if LocalPath.isAbsolute(file) { return URL(fileURLWithPath: file).standardized.path }
       guard let directory = permission.workingDirectory else { return file }
       return URL(fileURLWithPath: directory).appendingPathComponent(file).standardized.path
     }
+  }
+
+  /// Whether `permission` is asked in a Windows folder, `C:\proj` or `\\server\proj`: Codex shows
+  /// its paths with `\`, where the patch's own are mostly written with `/` (#886). Told by the
+  /// folder rather than by the platform: elsewhere, `\` is a character of a file's name.
+  static func isOnWindows(_ permission: AgentToolPermission) -> Bool {
+    guard let directory = permission.workingDirectory else { return false }
+    return !directory.hasPrefix("/") && LocalPath.isAbsoluteOnWindows(directory)
+  }
+
+  /// `C:\proj\notes.txt` as `C:/proj/notes.txt`: the two are one path on Windows.
+  static func withSlashes(_ path: String) -> String {
+    String(path.map { $0 == "\\" ? "/" : $0 })
+  }
+
+  /// `file` made absolute against `directory`, its `.` and `..` resolved, written with `/`.
+  static func windowsPath(_ file: String, in directory: String?) -> String {
+    let isAbsolute = LocalPath.isAbsoluteOnWindows(file)
+    let path = withSlashes(isAbsolute ? file : (directory ?? "") + "/" + file)
+    var parts: [Substring] = []
+    for part in path.split(separator: "/") where part != "." {
+      if part != ".." {
+        parts.append(part)
+      } else if parts.count > 1 {
+        parts.removeLast()
+      }
+    }
+    return (path.hasPrefix("//") ? "//" : "") + parts.joined(separator: "/")
   }
 
   /// The host of a network target: `https://example.org:443/x` is `example.org`, `[::1]:80` is
