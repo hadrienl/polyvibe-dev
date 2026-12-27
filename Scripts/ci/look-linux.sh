@@ -37,7 +37,7 @@ pids+=($!)
 
 fail() {
   import -window root "$output/failed.png"
-  tail -40 "$output/app.log" "$output"/app-session-*.log 2>/dev/null
+  tail -40 "$output/app.log" "$output"/app-session-*.log 2>/dev/null || true
   echo "FAILED: $1"
   exit 1
 }

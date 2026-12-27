@@ -103,9 +103,6 @@
       gtk_widget_grab_focus(entry)
     }
 
-    /// Its menu is a child of the field, which keeps the keyboard.
-    var isMenuOpen: Bool { false }
-
     func selectAll() { gtk_editable_select_region(OpaquePointer(entry), 0, -1) }
   }
 

@@ -213,6 +213,7 @@
         guard !titles.isEmpty else { return [:] }
         return [
           "titles": titles, "asked": askedFirst ?? 0, "needed": needed, "room": room,
+          "scale": drawn().first?.button.xamlRoot?.rasterizationScale ?? 0,
         ]
       }
     }

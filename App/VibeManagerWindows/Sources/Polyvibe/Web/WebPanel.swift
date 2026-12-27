@@ -133,7 +133,6 @@
       // Left half typed: it shows the page again. Whole while it is edited.
       let whole = desktop.content.address
       if !isFocused {
-        guard !address.isMenuOpen else { return }
         address.set(Self.short(whole))
       } else if address.text == Self.short(whole) {
         address.set(whole)

@@ -190,7 +190,7 @@ function Test-Columns {
       $env:POLYVIBE_CREATION_REPORT = $reportPath
       $script:process = Start-Process $executables[$language] -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
       $null = $process.Handle
-      Expect "the columns in $language at $scale %" { param($r) $r.sessions -eq 6 -and $r.columns.titles -contains $expected[$language] } 240
+      Expect "the columns in $language at $scale %" { param($r) $r.sessions -eq 6 -and $r.columns.titles -contains $expected[$language] -and [Math]::Abs($r.columns.scale * 100 - $scale) -lt 1 } 240
       Save-Window "columns-$language-$scale"
       $columns = (Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).columns
       $said = "the columns in $language at $scale %: asked $($columns.asked), needed $($columns.needed), $($columns.room) under the names"

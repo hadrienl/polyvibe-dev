@@ -67,11 +67,13 @@
   final class WebAddressField {
     let box = WinUI.TextBox()
     let host = WebElementHost()
+    /// Or its menu open over it.
     private(set) var isFocused = false
+    private var followsMenu = false
 
     init(
       placeholder: String, submit: @escaping (String) -> Void,
-      focusChanged: @escaping (Bool) -> Void
+      focusChanged: @escaping @MainActor @Sendable (Bool) -> Void
     ) {
       box.placeholderText = placeholder
       NativeAccessibility.setLabel(placeholder, of: box)
@@ -82,24 +84,39 @@
       }
       box.gotFocus.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
-          self?.isFocused = true
+          guard let self, !self.isFocused else { return }
+          self.isFocused = true
           focusChanged(true)
         }
       }
       box.lostFocus.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
-          self?.isFocused = false
-          focusChanged(false)
+          guard let self else { return }
+          // Its own menu has the keyboard: a text changed under it leaves nothing selected to copy.
+          if let menu = self.box.contextFlyout, menu.isOpen {
+            self.follow(menu, left: { focusChanged(false) })
+          } else {
+            self.isFocused = false
+            focusChanged(false)
+          }
+        }
+      }
+    }
+
+    /// The field is left once its menu is closed, unless the keyboard came back to it.
+    private func follow(_ menu: WinUI.FlyoutBase, left: @escaping @MainActor @Sendable () -> Void) {
+      guard !followsMenu else { return }
+      followsMenu = true
+      menu.closed.addHandler { [weak self] _, _ in
+        NativeHooks.afterIdle { [weak self] in
+          guard let self, self.isFocused, self.box.focusState == .unfocused else { return }
+          self.isFocused = false
+          left()
         }
       }
     }
 
     var text: String { box.text }
-
-    /// Its own menu has the keyboard: a text changed under it leaves nothing selected to copy.
-    var isMenuOpen: Bool {
-      box.contextFlyout?.isOpen == true || box.selectionFlyout?.isOpen == true
-    }
 
     func set(_ text: String) {
       if box.text != text { box.text = text }
