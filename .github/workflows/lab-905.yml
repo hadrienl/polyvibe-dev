@@ -4,29 +4,39 @@ on:
     branches: [lab/905]
 permissions:
   contents: read
+concurrency:
+  group: lab-905
+  cancel-in-progress: true
 jobs:
-  symbols:
+  beta3:
+    name: ${{ matrix.scenario }}
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [ask-click, ask-keyboard, ask-rows, ask-host]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Runtime
-        shell: pwsh
+      - name: The published beta 3 and the Windows App Runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $iss = Get-Content -Raw (Get-ChildItem -Recurse -Filter *.iss | Select-Object -First 1)
+          gh release download 2.0.0-beta.3 -p Polyvibe-windows-x64.zip -D $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP\Polyvibe-windows-x64.zip" "$env:RUNNER_TEMP\app"
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\app" -Recurse -Filter Polyvibe.exe | Select-Object -First 1).FullName
+          "LAB_EXE=$exe" >> $env:GITHUB_ENV
+          $iss = Get-Content -Raw Scripts/windows/installer.iss
           $null = $iss -match '#define AppRuntimeUrl "([^"]+)"'; $url = $Matches[1]
+          $null = $iss -match '#define AppRuntimeHash "([^"]+)"'; $hash = $Matches[1]
           Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\runtime.exe"
+          if ((Get-FileHash "$env:RUNNER_TEMP\runtime.exe").Hash -ne $hash) { throw 'hash' }
           Start-Process "$env:RUNNER_TEMP\runtime.exe" -ArgumentList '--quiet' -Wait
-          Get-AppxPackage *WindowsAppRuntime.1.5* | Format-List Name, Version, Architecture, InstallLocation
-      - name: Names
-        shell: pwsh
-        run: |
-          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
-          $package = Get-AppxPackage *WindowsAppRuntime.1.5* | Where-Object Architecture -eq X64 | Sort-Object Version | Select-Object -Last 1
-          $dll = Join-Path $env:RUNNER_TEMP 'Microsoft.UI.Xaml.dll'
-          Copy-Item (Join-Path $package.InstallLocation 'Microsoft.UI.Xaml.dll') $dll
-          (Get-Item $dll).VersionInfo | Format-List FileVersion, ProductVersion
-          $c = ".symopt+ 0x10; .reload /f; lmvm Microsoft_UI_Xaml"
-          foreach ($o in '1e0f4', 'f9f50') { $c += "; .echo ==== $o; ln Microsoft_UI_Xaml+0x$o; .echo ---- code; ub Microsoft_UI_Xaml+0x$o L18; u Microsoft_UI_Xaml+0x$o L10; .echo ---- unwind; .fnent Microsoft_UI_Xaml+0x$o" }
-          $c += "; q"
-          & $cdb -z $dll -y "srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols" -c $c | Out-String -Width 300
+      - name: Drive it
+        run: Scripts/ci/lab905/run.ps1 -Executable $env:LAB_EXE -Output "$env:RUNNER_TEMP\lab" -Scenario ${{ matrix.scenario }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: lab-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/lab
+          retention-days: 2

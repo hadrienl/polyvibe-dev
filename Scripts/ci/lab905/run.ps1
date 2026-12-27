@@ -9,6 +9,7 @@ $bin = Join-Path $root 'bin'; $data = Join-Path $root 'data'; $home905 = Join-Pa
 New-Item -ItemType Directory -Force $bin, $home905, $work | Out-Null
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$bin\codex.exe" (Join-Path $PSScriptRoot 'codex.cs')
 Copy-Item (Join-Path $PSScriptRoot 'fake_codex.py') $bin
+if ($Scenario -like 'ask*') { $env:LAB_ASKS = '1' }
 python (Join-Path $PSScriptRoot 'prepare.py') $data $home905 $bin $work
 if ($LASTEXITCODE) { throw 'prepare failed' }
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Polyvibe.exe'
@@ -17,7 +18,7 @@ New-Item -Force $key | Out-Null
 Set-ItemProperty $key DumpFolder $dumps; Set-ItemProperty $key DumpType 1
 $env:PATH = "$bin;$env:PATH"; $env:CODEX_HOME = $home905; $env:VIBE_DATA_DIRECTORY = $data
 $env:LAB_PYTHON = (Get-Command python).Source
-if ($Scenario -ne 'host') { $env:VIBE_TERMINAL_HOST = 'off' }
+if ($Scenario -notlike '*host') { $env:VIBE_TERMINAL_HOST = 'off' }
 function Save-Screen([string] $Name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $bitmap = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -32,7 +33,10 @@ function Send([string] $Keys, [int] $Wait = 250) {
 function Front { try { [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null } catch { } }
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class Lab { [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p, int f); }
+public static class Lab { [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p, int f);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+  public static void Click(double x, double y) { SetCursorPos((int)x, (int)y); System.Threading.Thread.Sleep(60); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, IntPtr.Zero); } }
 '@
 $A = [System.Windows.Automation.AutomationElement]
 function Find([string] $Name, $Type) {
@@ -42,6 +46,25 @@ function Find([string] $Name, $Type) {
       (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $Type)))))
     if ($found) { return $found }
   }
+}
+$script:answers = 0
+function Click-One([string] $Name, $Type) {
+  try {
+    $element = Find $Name $Type
+    if (-not $element -or $element.Current.IsOffscreen) { return $false }
+    $r = $element.Current.BoundingRectangle
+    if ($r.IsEmpty) { return $false }
+    [Lab]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2); return $true
+  } catch { Write-Host "click ${Name}: $($_.Exception.Message)"; return $false }
+}
+function Click-Row([int] $Index) {
+  try {
+    $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))
+    $rows = $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))
+    if ($rows.Count -eq 0) { return }
+    $r = $rows[$Index % $rows.Count].Current.BoundingRectangle
+    if (-not $r.IsEmpty) { [Lab]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2) }
+  } catch { Write-Host "row: $($_.Exception.Message)" }
 }
 function Say([string] $What) {
   $process.Refresh()
@@ -137,12 +160,24 @@ while ((Get-Date) -lt $end -and -not $process.HasExited) {
     'select' { Front; foreach ($n in 1..9) { Send "^$n" 500 } }
     'terminal' { Front; foreach ($n in 1..4) { Send '%+t' 1200 } }
     'drawer' { Front; foreach ($n in 1..4) { Send '^+j' 1200 } }
+    'ask-keyboard' { Front; Send '%+p' 500; Send '{ENTER}' 700 }
+    { $_ -in 'ask-click', 'ask-host' } {
+      Front
+      if (Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) { $script:answers += 1; if ($script:answers -le 3) { Save-Screen "answered-$($script:answers)" } }
+      Start-Sleep -Milliseconds 700
+    }
+    'ask-rows' {
+      Front; Click-Row $round
+      if ($round % 3 -eq 0 -and (Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button))) { $script:answers += 1 }
+      Start-Sleep -Milliseconds 300
+    }
     default { Start-Sleep -Seconds 3; if ($round % 3 -eq 0) { Send "^$(1 + $round % 6)" } }
   }
   if ($round -eq 1) { Save-Screen 'round-1' }
   if (((Get-Date) - $said).TotalSeconds -ge 10) { $said = Get-Date; Say "round $round" }
 }
 $crashed = $process.HasExited
+Write-Host "cards clicked: $($script:answers)"
 if ($crashed) {
   Write-Host ('CRASHED after round {0}, exit code 0x{1:X8}, {2:N0} s after launch' -f $round, $process.ExitCode, ((Get-Date) - $since).TotalSeconds)
   Start-Sleep -Seconds 6

@@ -94,8 +94,24 @@ class Bridge:
         return " ".join(c.get("text", "") for c in answer.get("result", {}).get("content", []))
 
 
+def offer_update():
+    """The update Codex offers as it starts, before any hook; gone at the first key."""
+    import msvcrt
+    (HERE / f"running-{uuid.uuid4()}").write_text(str(os.getpid()))
+    print("\r\n  Update available \u00b7 0.177.1 \u2192 0.180.0\r\n  Release notes: https://github.com/openai/codex/releases/latest\r\n\r\n"
+          "\u203a 1. Update now (runs `npm install -g @openai/codex`)\r\n  2. Skip\r\n  3. Skip until next version\r\n\r\n"
+          "  enter continue \u00b7 esc skip\r\n", end="", flush=True)
+    until, keys = time.time() + 40, ""
+    while time.time() < until and not keys:
+        while msvcrt.kbhit(): keys += msvcrt.getwch()
+        time.sleep(0.05)
+    LOG.write(f"update answered {keys!r}\n")
+    print("\x1b[2J\x1b[H", end="", flush=True)
+
+
 def interactive():
     LOG.write(repr(args)[:4000] + "\n")
+    if CONFIG["asks"]: offer_update()
     cwd = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-C", "--cd")), os.getcwd())
     home = pathlib.Path(os.environ["CODEX_HOME"]) / "sessions"
     resumed = args[0] == "resume"
@@ -154,9 +170,9 @@ def interactive():
                     bridge = bridge or Bridge()
                     folder = pathlib.Path(CONFIG["work"]) / f"child-{number}-{step}"
                     folder.mkdir(parents=True, exist_ok=True)
-                    if len(children) < 12:
+                    if CONFIG["asks"] and step % 3 == 0 and number < 30 or not CONFIG["asks"] and len(children) < 12:
                         text = bridge.call("session_create", name=f"Child {number}.{step}", folder=str(folder),
-                                           mission="Do a small part.", start=len(children) < 3)
+                                           mission="Do a small part.", start=CONFIG["asks"] or len(children) < 3)
                         found = [w.strip('".,()[]{}:') for w in text.replace('"', " ").split() if len(w.strip('".,()[]{}:')) == 36]
                         children += found[:1]
                         if found: bridge.call("obligation_record", destination=found[0], action="Merge it.")
@@ -179,7 +195,7 @@ def interactive():
         LOG.write(f"turn {number} refused\n")
         time.sleep(CONFIG["rest"])
         # A child whose agent stops for good at the limit.
-        if not is_coordinator and not resumed and number == 3:
+        if not is_coordinator and not resumed and number == (2 if CONFIG["asks"] else 3):
             hook("SessionEnd")
             return 1
 

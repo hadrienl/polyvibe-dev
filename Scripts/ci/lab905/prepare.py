@@ -1,5 +1,5 @@
 """Lab #905: the store, the rollouts and the settings of the fake Codex. prepare.py <data> <home> <bin> <work>"""
-import copy, datetime, json, pathlib, sys, uuid
+import copy, datetime, json, os, pathlib, sys, uuid
 data, home, binaries, work = map(pathlib.Path, sys.argv[1:5])
 fixture = json.loads((pathlib.Path(__file__).parents[3] / "Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json").read_text("utf-8"))
 template, sessions, coordinator = fixture["sessions"][1], [], None
@@ -25,5 +25,5 @@ for index in range(6):
 fixture["sessions"] = sessions
 data.mkdir(parents=True, exist_ok=True)
 (data / "sessions.json").write_text(json.dumps(fixture), "utf-8")
-(binaries / "config.json").write_text(json.dumps({"coordinator": coordinator, "steps": 6, "pause": 0.25, "rest": 2.0, "work": str(work)}), "utf-8")
+(binaries / "config.json").write_text(json.dumps({"coordinator": coordinator, "asks": os.environ.get("LAB_ASKS") == "1", "steps": 6, "pause": 1.0 if os.environ.get("LAB_ASKS") == "1" else 0.25, "rest": 2.0, "work": str(work)}), "utf-8")
 (binaries / "python.txt").write_text(sys.executable, "utf-8")
