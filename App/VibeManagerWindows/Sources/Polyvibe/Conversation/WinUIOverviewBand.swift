@@ -27,6 +27,7 @@
     private let filterGlyph = NativeLook.glyph(.filter, size: 13)
     private let flyout = WinUI.MenuFlyout()
     private var kinds: [WinUI.ToggleMenuFlyoutItem] = []
+    var kindCount: Int { kinds.count }
     private let showAll = WinUI.MenuFlyoutItem()
     /// What the pointer is on: the picture, the icons and the frame.
     private let surface = WinUI.Grid()
@@ -46,6 +47,8 @@
     private var isHovered = false
     private var isDragged = false
     private(set) var isFocused = false
+    private var root: WinUI.XamlRoot?
+    private var drawnScale = 1.0
     private var isPressed = false
     private var isSettingValue = false
     private var isLink = false
@@ -125,6 +128,9 @@
       preview.cornerRadius = WinUI.CornerRadius(
         topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8)
       WinUI.AutomationProperties.setAccessibilityView(preview, .raw)
+      element.loaded.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.followScale() }
+      }
       fillMenu()
       connectEvents()
     }
@@ -151,6 +157,20 @@
       return brush
     }
 
+    /// The picture is made for the pixels of the screen the window is on.
+    private func followScale() {
+      guard root == nil, let root = element.xamlRoot else { return }
+      self.root = root
+      root.changed.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self, let scale = self.root?.rasterizationScale, scale != self.drawnScale else {
+            return
+          }
+          self.driver.scaleChanged()
+        }
+      }
+    }
+
     // MARK: - What the driver shows
 
     func place(_ placement: ConversationOverviewLayout.Placement?) {
@@ -164,6 +184,7 @@
     func show(_ drawing: OverviewDrawing) {
       drawingCount += 1
       let scale = element.xamlRoot?.rasterizationScale ?? 1
+      drawnScale = scale
       let size = drawing.pixelSize(scale: scale)
       if bitmap == nil || bitmapSize != size {
         let made = WinUI.WriteableBitmap(Int32(size.width), Int32(size.height))

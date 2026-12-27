@@ -105,6 +105,7 @@ extension ConversationModel {
   /// paragraph, the selection replied to —, else all of it.
   package func reveal(_ blockID: String, passage: ReplyQuote? = nil) {
     jumpAway()
+    revealedMoment = nil
     revealedBlockID = blockID
     revealRequest += 1
     litPassageShown = false

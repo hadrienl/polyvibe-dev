@@ -59,7 +59,7 @@ public struct ConversationTextBuilder {
   /// The line over the page, when earlier messages are not shown: a click shows more of them.
   public static func earlierMessages(count: Int) -> ConversationTextBlock {
     ConversationTextBlock(
-      id: "earlier",
+      id: ConversationTextBlock.earlierID,
       paragraphs: [
         ConversationParagraph(
           spans: [
@@ -75,7 +75,7 @@ public struct ConversationTextBuilder {
   /// The line under a page that stops before the end of the conversation (#903).
   public static func laterMessages(count: Int) -> ConversationTextBlock {
     ConversationTextBlock(
-      id: "later",
+      id: ConversationTextBlock.laterID,
       paragraphs: [
         ConversationParagraph(
           spans: [

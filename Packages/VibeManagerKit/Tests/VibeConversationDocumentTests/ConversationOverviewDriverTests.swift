@@ -214,6 +214,61 @@ struct ConversationOverviewDriverTests {
     #expect(bench.page.lit == "m101")
   }
 
+  @Test("The line over the page is no message: what is read at the top is the first one")
+  func earlierLine() throws {
+    let bench = Bench()
+    bench.driver.pressed(at: CGPoint(x: 70, y: 300))
+    bench.driver.released()
+    bench.page.scroll(to: ConversationTextBlock.earlierID, offset: 10)
+
+    #expect(bench.page.first == ConversationTextBlock.earlierID)
+    #expect(bench.driver.topBlockID == bench.page.blocks[1].id)
+    #expect(bench.band.frame != nil)
+    #expect(bench.band.progress < 0.6)
+  }
+
+  @Test("The moment asked for is said, not another of its message; what is no moment says nothing")
+  func saidMoment() async throws {
+    let bench = Bench()
+    var said: [ConversationMoment] = []
+    bench.driver.revealed = { said.append($0.moment) }
+    bench.model.toggleBookmark(bench.model.blocks[100])
+    let bookmark = try #require(
+      bench.model.shownMoments.first { $0.blockIndex == 100 && $0.moment.kind == .bookmark })
+    bench.model.revealMoment("m100", bookmark: true, moment: bookmark.moment)
+    await bench.settle { !said.isEmpty }
+    #expect(said == [bookmark.moment])
+
+    bench.model.reveal("m300")
+    await bench.settle { bench.page.first == "m300" }
+    #expect(bench.page.first == "m300")
+    #expect(said.count == 1)
+  }
+
+  @Test("A preview names a message as the Mac does")
+  func excerpts() {
+    func excerpt(_ content: ConversationEntry.Content) -> String {
+      OverviewPreview.Item.excerpt(of: .entry(ConversationEntry(id: "p", content: content)))
+    }
+    let quote = ReplyQuote(excerpt: "the passage", author: .agent, date: nil)
+    #expect(
+      excerpt(.userPrompt(ReplyQuote.compose(quote, message: "Fix it"), attachments: []))
+        == "Fix it")
+    #expect(
+      excerpt(.agentText("Fix the **tooltip**,\nthen test.")) == "Fix the tooltip, then test.")
+    #expect(
+      excerpt(
+        .userPrompt(
+          "[Coordinator “Release”] Fix the **tooltip**, then open a PR.", attachments: []))
+        == "Fix the tooltip, then open a PR.")
+  }
+
+  @Test("Every kind has its box before a conversation is shown")
+  func filtersOfNothing() {
+    let driver = ConversationOverviewDriver(reader: ConversationReader())
+    #expect(driver.filters.map(\.kind) == ConversationMomentKind.allCases)
+  }
+
   @Test("A click on a bookmark's line brings its message up")
   func bookmarkLine() async throws {
     let bench = Bench()

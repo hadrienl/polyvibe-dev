@@ -51,6 +51,8 @@ public final class ConversationReader {
   public var onShow: (() -> Void)?
 
   private var tracking = 0
+  /// The first block of the page, by its identifier.
+  private var firstID: String?
   /// The page starts at the end of what is read until the first reading is done: the transcript
   /// arrives in pieces while it is read.
   private var isAnchoredAtEnd = true
@@ -197,7 +199,7 @@ public final class ConversationReader {
     tracking += 1
     let token = tracking
     let page = Observation.withObservationTracking {
-      self.page()
+      self.page(keepsPlace: kind == nil)
     } onChange: { [weak self] in
       // Called as the change begins: the model is read again once it is made.
       Task { @MainActor [weak self] in
@@ -218,7 +220,9 @@ public final class ConversationReader {
   }
 
   /// The page as it should be shown now.
-  private func page() -> [ConversationTextBlock] {
+  ///
+  /// - Parameter keepsPlace: not when another place was just asked for.
+  private func page(keepsPlace: Bool) -> [ConversationTextBlock] {
     guard let model else { return [] }
     let blocks = model.blocks
     switch model.snapshot.availability {
@@ -246,6 +250,7 @@ public final class ConversationReader {
       // A conversation read again from its start may hold fewer blocks than before.
       firstShown = max(blocks.count - pageSize, 0)
     }
+    if keepsPlace { keepPlace(in: blocks) }
     if let end = endShown, end >= blocks.count || end <= firstShown { endShown = nil }
     // Read so that a fold, or a change of the settings that fold blocks, writes them again.
     let readAloud = model.readAloud
@@ -285,6 +290,24 @@ public final class ConversationReader {
       page.append(ConversationTextBuilder.laterMessages(count: blocks.count - endShown))
     }
     cache = kept
+    firstID = blocks.indices.contains(firstShown) ? blocks[firstShown].id : nil
     return page
+  }
+
+  /// A page in the middle stays on its messages when blocks before it are put together, or apart:
+  /// the settings group the tools and the reasoning.
+  private func keepPlace(in blocks: [ConversationBlock]) {
+    guard let end = endShown, let firstID, blocks.indices.contains(firstShown),
+      blocks[firstShown].id != firstID
+    else { return }
+    // The first of the page still there, when its own first one is gone.
+    let indices = Dictionary(
+      blocks.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let ids = shown.filter { !$0.isPageLine }.map(\.id)
+    guard let first = ids.lazy.compactMap({ indices[$0] }).first else { return }
+    let last = ids.reversed().lazy.compactMap { indices[$0] }.first ?? first
+    let count = end - firstShown
+    firstShown = first
+    endShown = max(last + 1, min(first + count, first + pageSize))
   }
 }

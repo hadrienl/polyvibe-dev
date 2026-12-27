@@ -6,9 +6,9 @@ import VibeApplication
 @MainActor
 public enum OverviewGeometry {
   /// Left of the drawing, where the moments' icons are.
-  public static let tagMargin = 18.0
+  nonisolated public static let tagMargin = 18.0
   /// The height of a moment's icon.
-  public static let iconSize = 11.0
+  nonisolated public static let iconSize = 11.0
 
   /// The moments drawn as one icon, among `moments`, and where their icon is: the first one's
   /// block, never above the overview's top.

@@ -126,8 +126,10 @@ ask "overview focus"
 expect "it takes the keyboard" "o['focused']"
 xdotool key End
 expect "End goes to the last message" "o['progress'] > 99 and o['atEnd']"
+sleep 0.5
+last=$(value "o['progress']")
 xdotool key Page_Up
-expect "Page Up goes back a page" "o['progress'] < 99.9"
+expect "Page Up goes back a page" "$last - 5 < o['progress'] < $last"
 xdotool key Home
 expect "Home goes to the first message" "o['progress'] == 0"
 shot keyboard
@@ -142,8 +144,8 @@ expect "Ctrl+Shift+B sets a bookmark, and says so in French" \
   "o['bookmarks'] == 1 and o['drawings'] > $drawn and r['announced'] == 'Signet ajouté'"
 top=$(value "o['top']")
 xdotool key alt+shift+j
-expect "Alt+Shift+J brings the next moment up, and says it" \
-  "o['top'] != '$top' and '·' in r['announced']"
+expect "Alt+Shift+J brings the next moment up, lights it, and says it" \
+  "o['top'] != '$top' and o['lit'] and '·' in r['announced']"
 shot bookmark
 xdotool key alt+shift+k
 expect "Alt+Shift+K comes back" "o['top'] == '$top'"
@@ -152,6 +154,11 @@ expect "the pointer on an icon shows its moments" "o['previews'] > 0"
 shot preview
 point -300 0.5
 expect "and hides them as it leaves" "o['previews'] == 0"
+point 40 "$(value "-14 / o['height']")"
+xdotool click 1
+expect "the menu over it has the kinds of moments" "o['kinds'] >= 4"
+shot kinds
+xdotool key Escape
 
 ask "overview off"
 expect "hidden by its setting, the scroll bar is back" "not o['shown'] and o['scrollBar']"
@@ -162,8 +169,8 @@ xdotool windowsize "$window" 860 600
 sleep 2
 expect "in a narrow window it is still there" "o['shown'] and o['area'][2] - o['area'][0] >= 50"
 shot narrow
+drawn=$(value "o['drawings']")
 ask "sample 2000"
-sleep 2
 expect "2,000 messages are drawn without holding the window" \
-  "o['shown'] and o['slowestDrawing'] < 100"
+  "o['shown'] and o['blocks'] > 1000 and o['drawings'] > $drawn and o['slowestDrawing'] < 100"
 value "'The longest drawing took %.1f ms' % o['slowestDrawing']"

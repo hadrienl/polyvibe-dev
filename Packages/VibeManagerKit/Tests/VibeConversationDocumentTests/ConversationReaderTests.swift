@@ -281,6 +281,26 @@ struct ConversationReaderTests {
     #expect(view.changes.last?.kind == .end)
   }
 
+  @Test("A page in the middle stays on its messages when those before it are fewer")
+  func keepsPlace() async {
+    let entries = Self.messages(200)
+    let model = Self.model(entries)
+    let view = TextView()
+    let reader = ConversationReader(pageSize: 60)
+    reader.view = view
+    reader.show(model)
+    reader.show(blocks: 80..<100)
+
+    model.apply(Self.snapshot(Array(entries[10...]), revision: 2))
+    await settle { reader.shownRange == 70..<90 }
+    #expect(reader.shownRange == 70..<90)
+    #expect(view.blocks.dropFirst().first?.id == "m80")
+    #expect(view.blocks.dropLast().last?.id == "m99")
+    // Another page asked for is not taken for a change of the messages.
+    reader.showEarlier()
+    #expect(reader.shownRange == 10..<90)
+  }
+
   @Test("A bookmark set from the page writes its block again, alone; none without the overview")
   func bookmarks() async {
     let model = Self.model(Self.messages(4))

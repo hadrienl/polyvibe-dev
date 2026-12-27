@@ -108,7 +108,9 @@
 
     func apply(_ change: ConversationTextChange) {
       // Not the end of a page that stops before the conversation's: nobody follows that one.
-      let wasAtEnd = isAtEnd && change.kind != .later && change.kind != .jumped
+      // Nor while the overview's place is still being reached, by the first heights GTK gives.
+      let wasAtEnd =
+        target == nil && isAtEnd && change.kind != .later && change.kind != .jumped
       if change.kind == .jumped || change.kind == .later {
         // The page is somewhere else until it is told where to go: neither end is a request.
         isLoadingEarlier = true
@@ -132,7 +134,11 @@
       } else if let anchor {
         scroll(to: anchor.moved(by: change, lengths: lengths))
       }
-      if change.kind != .jumped { target = nil }
+      // What is written after the place the overview sent the page to leaves it there.
+      switch change.kind {
+      case .jumped, .later, .end: break
+      default: target = nil
+      }
       tellRows()
       if change.kind == .start || change.kind == .later || change.kind == .jumped {
         // Let the view settle on the anchor before a new top is taken as a new request.
@@ -710,6 +716,7 @@
       if width > 0 { layOutColumn(staysAtEnd: wasAtEnd) }
     }
 
+    var showsLight: Bool { blocks.contains { $0.id == litBlock } }
     var hasScrollBar: Bool {
       var policy = GTK_POLICY_NEVER
       gtk_scrolled_window_get_policy(scrolled.opaquePointer, nil, &policy)
@@ -777,8 +784,20 @@
         .map { blocks[$0.block] }
     }
 
-    private func isOnMark(_ x: Double) -> Bool {
-      x >= Double(side - Self.markWidth - 2) && x < Double(side - 2)
+    /// The block whose bookmark is under a point of the widget, beside its first line.
+    private func markedBlock(atX x: Double, y: Double) -> ConversationTextBlock? {
+      guard x >= Double(side - Self.markWidth - 2), x < Double(side - 2),
+        let block = block(atY: y), block.mark != nil,
+        let index = blocks.firstIndex(where: { $0.id == block.id })
+      else { return nil }
+      var (bufferX, bufferY): (Int32, Int32) = (0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bufferX, &bufferY)
+      var iter = GtkTextIter()
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(lengths[..<index].reduce(0, +)))
+      var line = GdkRectangle()
+      gtk_text_view_get_iter_location(view, &iter, &line)
+      return bufferY >= line.y - 5 && bufferY <= line.y + line.height + 5 ? block : nil
     }
 
     private func pointed(at block: ConversationTextBlock?) {
@@ -860,7 +879,9 @@
         // As GTK's hypertext demo does: on release, unless the press selected text.
         GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") {
           [unowned self] count, x, y in
-          if count == 1, isOnMark(x), let block = block(atY: y), block.mark != nil {
+          if count == 1, gtk_text_buffer_get_has_selection(buffer) == 0,
+            let block = markedBlock(atX: x, y: y)
+          {
             perform(.toggleBookmark(block.id))
             return
           }
@@ -875,7 +896,7 @@
         GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [unowned self] x, y in
           let block = block(atY: y)
           pointed(at: block)
-          let isLink = isOnMark(x) ? block?.mark != nil : action(atX: x, y: y) != nil
+          let isLink = markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil
           gtk_widget_set_cursor_from_name(widget, isLink ? "pointer" : "text")
         }
         GtkSignals.onVoid(UnsafeMutableRawPointer(motion), "leave") { [unowned self] in
@@ -910,10 +931,12 @@
         guard !isLoadingEarlier,
           gtk_adjustment_get_upper(adjustment) > gtk_adjustment_get_page_size(adjustment)
         else { return }
-        if gtk_adjustment_get_value(adjustment) <= 0, blocks.first?.id == "earlier" {
+        if gtk_adjustment_get_value(adjustment) <= 0,
+          blocks.first?.id == ConversationTextBlock.earlierID
+        {
           isLoadingEarlier = true
           reachedTop()
-        } else if isAtEnd, blocks.last?.id == "later" {
+        } else if isAtEnd, blocks.last?.id == ConversationTextBlock.laterID {
           isLoadingEarlier = true
           reachedEnd()
         }

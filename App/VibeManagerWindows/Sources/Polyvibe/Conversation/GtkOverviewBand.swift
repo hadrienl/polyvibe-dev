@@ -184,6 +184,8 @@
       gtk_widget_set_visible(preview, 1)
       // Level with its icon, and whole on the page.
       var height: Int32 = 0
+      // Measured with its margins: the place of the one before would count.
+      gtk_widget_set_margin_top(preview, 0)
       gtk_widget_measure(preview, GTK_ORIENTATION_VERTICAL, -1, nil, &height, nil, nil)
       let pane = Double(gtk_widget_get_height(widget))
       let middle = ConversationOverviewDriver.filterHeight + shown.y
@@ -319,6 +321,9 @@
       GtkSignals.onVoid(UnsafeMutableRawPointer(kinds), "map") { [weak self] in
         self?.fillKinds()
       }
+      Signal.onNotify(UnsafeMutableRawPointer(drawing), "scale-factor") { [weak self] in
+        self?.driver.scaleChanged()
+      }
       // Empty, the popover would open with the size of nothing.
       NativeHooks.afterIdle { [weak self] in self?.fillKinds() }
     }
@@ -348,6 +353,15 @@
       showLook()
     }
 
+    /// The boxes of the menu, "Show All" left out: for the interface's proof.
+    var kindCount: Int {
+      var (count, child) = (0, gtk_widget_get_first_child(kinds))
+      while let one = child {
+        count += 1
+        child = gtk_widget_get_next_sibling(one)
+      }
+      return max(count - 1, 0)
+    }
     /// For the interface's proof.
     func takeKeyboard() { gtk_widget_grab_focus(scale) }
   }

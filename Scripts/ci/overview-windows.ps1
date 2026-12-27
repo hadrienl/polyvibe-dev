@@ -126,8 +126,10 @@ function Test-Overview {
   if (-not $focused.Current.Name) { throw 'FAILED: the overview has no name for a screen reader' }
   Send '{END}'
   $null = Expect 'End goes to the last message' { param($r, $o) $o.progress -gt 99 -and $o.atEnd }
+  Start-Sleep -Milliseconds 500
+  $last = (Get-Report).overview.progress
   Send '{PGUP}'
-  $null = Expect 'Page Up goes back a page' { param($r, $o) $o.progress -lt 99.9 }
+  $null = Expect 'Page Up goes back a page' { param($r, $o) $o.progress -lt $last -and $o.progress -gt $last - 5 }
   Send '{HOME}'
   $null = Expect 'Home goes to the first message' { param($r, $o) $o.progress -eq 0 }
   Save-Screen 'keyboard'
@@ -145,8 +147,8 @@ function Test-Overview {
   Write-Host "Said: $said"
   if ($said -ne "Signet ajout$([char]0xE9)") { throw "FAILED: Polyvibe is not in French: '$said'" }
   Send '%+j'
-  $null = Expect 'Alt+Shift+J brings the next moment up, and says it' {
-    param($r, $o) $o.top -ne $set.top -and $r.announced.Contains([string][char]0xB7) }
+  $null = Expect 'Alt+Shift+J brings the next moment up, lights it, and says it' {
+    param($r, $o) $o.top -ne $set.top -and $o.lit -and $r.announced.Contains([string][char]0xB7) }
   Save-Screen 'bookmark'
   Send '%+k'
   $o = Expect 'Alt+Shift+K comes back' { param($r, $o) $o.top -eq $set.top }
@@ -155,7 +157,12 @@ function Test-Overview {
   $null = Expect 'the pointer on an icon shows its moments' { param($r, $o) $o.previews -gt 0 }
   Save-Screen 'preview'
   Move-Pointer -300 0.5
-  $null = Expect 'and hides them as it leaves' { param($r, $o) $o.previews -eq 0 }
+  $o = Expect 'and hides them as it leaves' { param($r, $o) $o.previews -eq 0 }
+  Move-Pointer (40 * $scale) (-14 / $o.height)
+  Send-Click
+  $null = Expect 'the menu over it has the kinds of moments' { param($r, $o) $o.kinds -ge 4 }
+  Save-Screen 'kinds'
+  Send '{ESC}'
 
   Ask 'overview off'
   $null = Expect 'hidden by its setting, the scroll bar is back' { param($r, $o) -not $o.shown -and $o.scrollBar }
@@ -166,9 +173,9 @@ function Test-Overview {
   Start-Sleep -Seconds 1
   $null = Expect 'in a narrow window it is still there' { param($r, $o) $o.shown -and ($o.area[2] - $o.area[0]) -ge 50 }
   Save-Screen 'narrow'
+  $before = (Get-Report).overview
   Ask 'sample 2000'
-  Start-Sleep -Seconds 2
-  $o = Expect '2,000 messages are drawn without holding the window' { param($r, $o) $o.shown -and $o.slowestDrawing -lt 100 }
+  $o = Expect '2,000 messages are drawn without holding the window' { param($r, $o) $o.shown -and $o.blocks -gt 1000 -and $o.drawings -gt $before.drawings -and $o.slowestDrawing -lt 100 }
   Write-Host "The longest drawing took $($o.slowestDrawing) ms"
   Stop-Process -Id $process.Id -Force
   $process.WaitForExit()

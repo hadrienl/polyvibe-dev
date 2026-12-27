@@ -201,13 +201,17 @@ public final class ConversationOverviewDriver {
       page?.light(next.lit)
       return
     }
-    if next.lit != previous.lit { page?.light(next.lit) }
     // A message just sent is at the end, wherever the reader was.
     if next.ends != previous.ends, next.echoes > previous.echoes { goToEnd() }
     if next.reveals != previous.reveals, let id = model?.revealedBlockID { reveal(id) }
+    // Once its block is on the page.
+    if next.lit != previous.lit { page?.light(next.lit) }
   }
 
   // MARK: - The views
+
+  /// The screen draws finer, or coarser: the window went to another one.
+  public func scaleChanged() { draw() }
 
   /// The room the page and the overview share, and the margins of the messages in it.
   public func resized(width: Double, height: Double) {
@@ -244,16 +248,20 @@ public final class ConversationOverviewDriver {
 
   /// The page wrote blocks, or laid them out again.
   public func rowsChanged() {
-    guard state.isShown, let model, let page else { return }
+    // Another conversation's page is written before `onShow` says so.
+    guard state.isShown, let model, reader.model === model, let page else { return }
     model.overview.rowsLaidOut(
-      page.rows().map {
-        ($0.id, CGRect(x: 0, y: $0.top, width: 0, height: $0.height))
-      })
+      page.rows().filter {
+        $0.id != ConversationTextBlock.earlierID && $0.id != ConversationTextBlock.laterID
+      }
+      .map { ($0.id, CGRect(x: 0, y: $0.top, width: 0, height: $0.height)) })
     scrolled()
   }
 
   public func scrolled() {
-    guard state.isShown, let model, let visible = page?.visible else { return }
+    guard state.isShown, let model, reader.model === model, let visible = page?.visible else {
+      return
+    }
     model.overview.scrolled(readableTop: visible.top, readableHeight: visible.height)
     showFrame()
   }
@@ -362,7 +370,7 @@ public final class ConversationOverviewDriver {
       guard model.blocks.indices.contains(placed.blockIndex) else { return }
       model.revealMoment(
         model.blocks[placed.blockIndex].id, unit: placed.moment.unit,
-        bookmark: placed.moment.kind == .bookmark)
+        bookmark: placed.moment.kind == .bookmark, moment: placed.moment)
       return
     }
     grab = OverviewGeometry.grab(
@@ -480,10 +488,10 @@ public final class ConversationOverviewDriver {
     }
     write(around: layout.tops[index])
     page?.scroll(to: blockID, offset: 0)
-    if let placed = model.shownMoments.first(where: { $0.blockIndex == index }) {
+    if let moment = model.revealedMoment {
       revealed(
         OverviewPreview.Item(
-          moment: placed.moment, block: model.blocks[index], agentName: model.agentName))
+          moment: moment, block: model.blocks[index], agentName: model.agentName))
     }
   }
 
@@ -505,7 +513,10 @@ public final class ConversationOverviewDriver {
 
   /// How many there are of each, and whether they are shown: in every session, as on the Mac.
   public var filters: [Filter] {
-    guard let model else { return [] }
+    // Every kind, always: a menu may be made before a conversation is shown.
+    guard let model else {
+      return ConversationMomentKind.allCases.map { Filter(kind: $0, count: 0, isShown: true) }
+    }
     let appearance = model.appearance
     // A message bookmarked at its start is drawn as its bookmark alone, while those are shown.
     let drawn =

@@ -74,7 +74,7 @@
 
     private func content(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
       let pieces = ConversationPiece.pieces(of: block)
-      let isStatus = block.id == "earlier" || block.id == "later"
+      let isStatus = block.isPageLine
       let message = Drawn()
       // A tool's card has WinUI's own menu, which copies the text selected.
       if !isStatus, !pieces.contains(where: \.isSection) { addMenu(to: message, of: block) }

@@ -22,6 +22,12 @@ public struct ConversationTextBlock: Hashable, Sendable, Identifiable {
   /// `nil` where there is none to set: bookmarks go with the overview.
   public var mark: Mark?
 
+  /// The lines over and under the page, for the messages it does not hold: not blocks of the
+  /// conversation.
+  public static let earlierID = "earlier"
+  public static let laterID = "later"
+  public var isPageLine: Bool { id == Self.earlierID || id == Self.laterID }
+
   public init(id: String, paragraphs: [ConversationParagraph]) {
     self.id = id
     self.paragraphs = paragraphs

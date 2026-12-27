@@ -34,6 +34,9 @@
         "top": driver.topBlockID ?? "",
         "atEnd": screen.reader.endShown == nil,
         "previews": band.previewCount,
+        "kinds": band.kindCount,
+        "lit": screen.native.showsLight,
+        "blocks": screen.reader.model?.blocks.count ?? 0,
         "focused": band.isFocused,
         "scrollBar": screen.native.hasScrollBar,
       ]
