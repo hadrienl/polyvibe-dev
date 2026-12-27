@@ -5,6 +5,7 @@
   import Gtk
   import VibeApplication
   import VibeConversationDocument
+  import VibeDesktopComposition
   import VibePresentation
 
   /// The overview beside the conversation on Linux (#903): the picture `OverviewDrawing` paints,

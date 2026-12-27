@@ -3,6 +3,7 @@
   import UWP
   import VibeApplication
   import VibeConversationDocument
+  import VibeDesktopComposition
   import VibePresentation
   import WinAppSDK
   import WinSDK
