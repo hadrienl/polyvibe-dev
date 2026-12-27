@@ -89,6 +89,16 @@ struct ConversationPieceTests {
     #expect(pieces.allSatisfy { $0.indent == 0 })
   }
 
+  @Test("A block of code that starts a list's item keeps its first line")
+  func codeInItem() {
+    let pieces = pieces(.agentText("1. ```\n   cd app\n   npm install\n   ```"))
+    let code = pieces.compactMap { piece -> String? in
+      guard case .code(let lines) = piece.content else { return nil }
+      return lines.map(\.text).joined(separator: "\n")
+    }
+    #expect(code == ["cd app\nnpm install"])
+  }
+
   @Test("A tool's title holds its details once unfolded, without the signs a text view needs")
   func section() throws {
     let call = ToolCall(

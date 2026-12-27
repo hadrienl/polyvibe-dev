@@ -78,6 +78,8 @@
     private(set) var quickOpenList: QuickOpenList?
     private var quickOpenRows: ModelWatch<QuickOpenForm?>?
     private var issuesWatch: ModelWatch<Field?>?
+    private var requestsWatch: ModelWatch<Set<AgentRequestID>>?
+    private var requestsSeen: Set<AgentRequestID> = []
 
     init(model: AppModel) {
       self.model = model
@@ -108,6 +110,17 @@
         Self.showsQuickOpen(model) ? QuickOpenForm(model) : nil
       }) { [weak self] form in
         if let form { self?.quickOpenList?.show(form) } else { self?.quickOpenList = nil }
+      }
+      // The requests of the other sessions are shown in the sidebar alone: one that comes while it
+      // is folded opens it, or nothing on screen would say that a session waits.
+      requestsWatch = ModelWatch({ [model] in Set(model.pendingRequests.map(\.id)) }) {
+        [weak self] waiting in
+        guard let self else { return }
+        let hasNew = !waiting.isSubset(of: self.requestsSeen)
+        self.requestsSeen = waiting
+        if hasNew, !self.model.layout.columns.isSidebarVisible {
+          self.model.layout.setSidebarVisible(true)
+        }
       }
       // The sidebar stays in reach under a stage: going elsewhere from there closes it.
       placeWatch = ModelWatch({ [model] in
@@ -250,6 +263,8 @@
 
     /// The keyboard stays in the field of Open Quickly: the list is moved through from there.
     func quickOpenKey(_ key: FieldKey) -> Bool {
+      // With Shift too: the session under the panel is still there, and would take the keyboard.
+      if key.name == .tab { return true }
       guard key.isPlain else { return false }
       if key.name != .escape { hearTyped(in: .quickOpen) }
       switch key.name {

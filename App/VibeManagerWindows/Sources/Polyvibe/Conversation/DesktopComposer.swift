@@ -176,7 +176,7 @@
     private func field(_ snapshot: ComposerSnapshot) -> some View {
       // Eight lines at most, as on the Mac.
       GrowingEditor(
-        text: screen.draft(of: model), least: 60, most: 180,
+        text: screen.draft(of: model), least: 60, most: 180, growing: screen.composerRoom,
         updated: {
           if ComposerInput.connectOnce($0, screen: screen) {
             screen.composerFocus.connect($0)

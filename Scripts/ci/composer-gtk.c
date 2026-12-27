@@ -39,6 +39,11 @@ static GtkWidget *label_in(GtkWidget *widget) {
   return NULL;
 }
 
+static void wait_half_a_second(void) {
+  for (gint64 until = g_get_monotonic_time() + 500000; g_get_monotonic_time() < until;)
+    if (!g_main_context_iteration(NULL, FALSE)) g_usleep(5000);
+}
+
 static void told(void *context, int height) { *(int *)context = height; }
 
 // The field in its scrolled window (#892): as high as it is given whatever its text, the caret in
@@ -47,9 +52,9 @@ static void scrolls_a_long_text(void) {
   GtkWidget *window = gtk_window_new(), *slot = gtk_scrolled_window_new();
   GtkWidget *view = gtk_text_view_new();
   gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(slot), view);
   polyvibe_editor_slot(slot);
   g_assert_false(gtk_widget_get_focusable(slot));
-  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(slot), view);
   gtk_widget_set_size_request(slot, 300, 100);
   // Sway makes the window as wide as the screen: not the field.
   gtk_widget_set_halign(slot, GTK_ALIGN_START);
@@ -71,8 +76,7 @@ static void scrolls_a_long_text(void) {
     gtk_text_buffer_place_cursor(buffer, &end);
     while (!needed) g_main_context_iteration(NULL, TRUE);
     // The scroll asked for is made at the next frame.
-    for (gint64 until = g_get_monotonic_time() + 500000; g_get_monotonic_time() < until;)
-      if (!g_main_context_iteration(NULL, FALSE)) g_usleep(5000);
+    wait_half_a_second();
     g_assert_cmpint(needed, >, before);
     before = needed;
     g_assert_cmpint(gtk_widget_get_height(view), <=, 100);
@@ -80,15 +84,20 @@ static void scrolls_a_long_text(void) {
     g_free(words);
   }
   g_assert_cmpint(needed, >, 400);
-  // Higher, its text ends at its foot: no empty room under the last line.
+  // Made higher while it scrolls to the caret, as after a long paste: its text ends at its foot, with
+  // no empty room under the last line.
   GtkAdjustment *place = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(slot));
   g_assert_cmpfloat(gtk_adjustment_get_value(place), >, 0);
+  gtk_adjustment_set_value(place, 0);
+  wait_half_a_second();
+  gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(view), gtk_text_buffer_get_insert(buffer));
+  while (gtk_adjustment_get_value(place) <= 0) g_main_context_iteration(NULL, TRUE);
   gtk_widget_set_size_request(slot, 300, 300);
-  for (gint64 until = g_get_monotonic_time() + 500000; g_get_monotonic_time() < until;)
-    if (!g_main_context_iteration(NULL, FALSE)) g_usleep(5000);
+  wait_half_a_second();
   g_assert_cmpfloat(gtk_adjustment_get_page_size(place), >, 200);
   g_assert_cmpfloat(gtk_adjustment_get_value(place), <=,
                     gtk_adjustment_get_upper(place) - gtk_adjustment_get_page_size(place) + 1);
+  g_assert_true(polyvibe_editor_shows_caret(view));
   gtk_window_destroy(GTK_WINDOW(window));
 }
 

@@ -109,6 +109,8 @@ xdotool key Return
 expect "Enter goes to it" "r['stage'] == 'none' and r['selected'] == 'Background'"
 xdotool key ctrl+shift+p
 expect "Open Quickly opens again" "r['quickFocused'] and not r['quickText']"
+# The session under the panel does not take the keyboard.
+xdotool key Tab shift+Tab shift+Tab
 xdotool type --delay 30 Front
 expect "the other session is found" "r['quickRows'][:1] == ['Front']"
 xdotool key Return
@@ -118,7 +120,10 @@ expect "Enter goes to the other" "r['stage'] == 'none' and r['selected'] == 'Fro
 in_place="r['composerRoom'] >= 40 and r['composerCaret']"
 for size in 1100x760 760x600; do
   ask "size $size"
-  expect "the window is $size" "abs(r['windowWidth'] - ${size%x*}) <= 60"
+  # GTK stops at the narrowest its content fits in: 893 with this machine's wide font, for the buttons
+  # of a session at work.
+  expect "the window is $size, or as narrow as it goes" \
+    "${size%x*} - 60 <= r['windowWidth'] <= max(${size%x*} + 60, 900)"
   ask "compose 0"
   expect "an empty message, two lines high" "not r['composerText'] and 55 <= r['composerHeight'] <= 65 and $in_place"
   ask "compose 260"
@@ -131,7 +136,11 @@ ask "compose 0"
 expect "it is low again once empty" "not r['composerText'] and r['composerHeight'] <= 65 and $in_place"
 ask "size 1100x760"
 
+# The sidebar folded, the palette is out of sight: the request opens it.
+xdotool key alt+shift+0
+expect "Alt+Shift+0 folds the sidebar" "not r['sidebarShown']"
 ask "ask Background"
+expect "a request that waits opens the sidebar" "r['sidebarShown']"
 expect "a request of the session in the background is in the palette" "r['cards'] == ['Background']"
 shot palette
 xdotool key alt+shift+p

@@ -56,8 +56,9 @@
       contrast = ModelWatch({ DesktopDisplay.shared.increasedContrast }) { [weak self] _ in
         self?.drawAgain()
       }
-      scrollViewer.sizeChanged.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.widthChanged() }
+      scrollViewer.sizeChanged.addHandler { [weak self] _, args in
+        let lost = args.map { Double($0.previousSize.height - $0.newSize.height) } ?? 0
+        MainActor.assumeIsolated { self?.sizeChanged(heightLost: max(lost, 0)) }
       }
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
@@ -121,11 +122,13 @@
       }
     }
 
-    /// A page read to its end stays there once its lines have wrapped again.
-    private func widthChanged() {
-      let (wasAtEnd, width) = (isAtEnd, stack.width)
+    /// A page read to its end stays there once its lines have wrapped again, or once the message
+    /// typed under it has taken some of its height.
+    private func sizeChanged(heightLost: Double) {
+      let end = scrollViewer.scrollableHeight - heightLost - 8
+      let (wasAtEnd, width) = (scrollViewer.verticalOffset >= end, stack.width)
       fitColumn()
-      guard wasAtEnd, stack.width != width else { return }
+      guard wasAtEnd, stack.width != width || heightLost > 0 else { return }
       NativeHooks.afterIdle { [weak self] in
         guard let self else { return }
         try? self.scrollViewer.updateLayout()

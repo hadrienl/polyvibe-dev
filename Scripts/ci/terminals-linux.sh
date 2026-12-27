@@ -212,8 +212,9 @@ for phase in sized sizedWithoutDrawer; do
     [[ "$width" -ge "$asked_width" && "$width" -le 1300 && "$width" -ge "${least:-9999}" ]] \
       || { echo "The window did not keep its width"; exit 1; }
     # Its content needs more than the two narrowest: a lower least size would let it be cut unseen. No
-    # more than the bar under the session at its narrowest (#857), measured once it is drawn so.
-    [[ "$asked_width" -gt 880 || ( "$least" -gt "$asked_width" && "$least" -lt 1056 ) ]] \
+    # more than the bar under the session at its narrowest (#857), 1007 since #881, and the dot of 13
+    # points its terminals' button takes when one that is hidden prints.
+    [[ "$asked_width" -gt 880 || ( "$least" -gt "$asked_width" && "$least" -lt 1036 ) ]] \
       || { echo "The least size is not the content's"; exit 1; }
     [[ "$height" -ge "$asked_height" && "$height" -le $((asked_height + 60)) ]] \
       || { echo "The window did not keep its height"; exit 1; }

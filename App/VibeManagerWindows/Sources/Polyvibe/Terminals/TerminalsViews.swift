@@ -18,6 +18,7 @@
   struct SessionArea<Composer: View>: View {
     @State var snapshot: ModelMirror<TerminalsSnapshot?>
     @State var arrangement: ModelMirror<WebPanelArrangement>?
+    @State private var composerRoom: EditorRoom
     let screen: TerminalsScreen
     let conversation: ConversationScreen
     let themes: DesktopConversationThemes
@@ -33,6 +34,7 @@
     ) {
       _snapshot = State(wrappedValue: screen.snapshot)
       _arrangement = State(wrappedValue: web?.arrangement)
+      _composerRoom = State(wrappedValue: conversation.composerRoom)
       self.screen = screen
       self.conversation = conversation
       self.themes = themes
@@ -69,7 +71,10 @@
       var points = 24.0 * Double(shown?.dropMessages.count ?? 0)
       if case .inTurn = arrangement?.value { points += 48 }
       if shown?.agentTerminal == nil { points += Self.composerPastMinimum + requestHeight }
-      return points * DesktopDisplay.shared.textScale
+      points *= DesktopDisplay.shared.textScale
+      // A long message makes its field higher (#892), already at the text's size.
+      if shown?.agentTerminal == nil { points += composerRoom.extra }
+      return points
     }
 
     /// Measured: a line of the conversation, the composer's field and its buttons. No more than

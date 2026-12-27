@@ -73,6 +73,9 @@ typedef void (*PolyvibeEditorHeight)(void *context, int height);
 /// keeps the caret in sight. `release` is called with the field's end.
 void polyvibe_editor_follow(void *widget, PolyvibeEditorHeight told, void *context,
                             void (*release)(void *context));
+/// Once a text in its scrolled window: the room it scrolls in is always the one it has. GTK leaves it
+/// as it was when the text changes size while it is scrolling.
+void polyvibe_text_keeps_page(void *widget);
 /// The scrolled window a field is in: it goes up and down only, and Tab does not stop at it.
 void polyvibe_editor_slot(void *widget);
 /// Whether the caret is in the part of the field on screen.

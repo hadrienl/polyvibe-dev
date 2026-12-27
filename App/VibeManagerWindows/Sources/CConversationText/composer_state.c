@@ -195,33 +195,25 @@ void polyvibe_editor_follow(void *widget, PolyvibeEditorHeight told, void *conte
                           widget, 0);
 }
 
-static double last_place(GtkAdjustment *place) {
-  return MAX(gtk_adjustment_get_lower(place),
-             gtk_adjustment_get_upper(place) - gtk_adjustment_get_page_size(place));
+// `gtk_text_view_size_allocate` skips its adjustment while that is animated, as it is by a scroll to
+// the caret: the page stayed that of the field before it grew, its first lines out of sight and as
+// much empty room under the last one. At the animation's end, the text is given its size again.
+static void scrolled(GtkAdjustment *place, GtkWidget *text) {
+  int height = gtk_widget_get_height(text);
+  if (height > 0 && ABS(gtk_adjustment_get_page_size(place) - height) >= 1)
+    gtk_widget_queue_allocate(text);
 }
 
-static gboolean back_in_text(gpointer data) {
-  GtkAdjustment *place = data;
-  g_object_set_data(G_OBJECT(place), "polyvibe-back", NULL);
-  double last = last_place(place);
-  if (gtk_adjustment_get_value(place) > last) gtk_adjustment_set_value(place, last);
-  return G_SOURCE_REMOVE;
-}
-
-// GTK leaves a text scrolled to its end where it was when its field grows: its first lines out of
-// sight, and as much empty room under the last one. Not at once: the field is being laid out.
-static void place_changed(GtkAdjustment *place, gpointer data) {
-  (void)data;
-  if (gtk_adjustment_get_value(place) <= last_place(place)) return;
-  if (g_object_get_data(G_OBJECT(place), "polyvibe-back")) return;
-  g_object_set_data(G_OBJECT(place), "polyvibe-back", place);
-  g_idle_add_full(G_PRIORITY_HIGH_IDLE, back_in_text, g_object_ref(place), g_object_unref);
+void polyvibe_text_keeps_page(void *widget) {
+  if (!GTK_IS_TEXT_VIEW(widget)) return;
+  GtkAdjustment *place = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(widget));
+  if (place) g_signal_connect_object(place, "value-changed", G_CALLBACK(scrolled), widget, 0);
 }
 
 void polyvibe_editor_slot(void *widget) {
   if (!GTK_IS_SCROLLED_WINDOW(widget)) return;
-  g_signal_connect(gtk_scrolled_window_get_vadjustment(widget), "changed",
-                   G_CALLBACK(place_changed), NULL);
+  GtkWidget *text = gtk_scrolled_window_get_child(widget);
+  if (text) polyvibe_text_keeps_page(text);
   gtk_scrolled_window_set_policy(widget, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
   gtk_widget_set_focusable(widget, FALSE);
 }

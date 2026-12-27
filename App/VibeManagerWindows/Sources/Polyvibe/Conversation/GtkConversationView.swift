@@ -39,6 +39,7 @@
     private var layouts: [BlockLayout] = []
     /// The width the margins were computed for.
     private var width = 0
+    private var pageHeight = 0.0
     private var theme: ConversationTheme = .desktop(isDark: false)
     private let monospace: String
     private var isLoadingEarlier = false
@@ -508,6 +509,22 @@
       if wasAtEnd { gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1) }
     }
 
+    /// The message typed under the page takes some of its height: read to its end, it stays there.
+    private func heightChanged() {
+      let page = gtk_adjustment_get_page_size(adjustment)
+      let lost = pageHeight - page
+      pageHeight = page
+      guard lost > 0,
+        gtk_adjustment_get_value(adjustment) + page + lost
+          >= gtk_adjustment_get_upper(adjustment) - 8
+      else { return }
+      // After the layout under way.
+      NativeHooks.afterIdle { [weak self] in
+        guard let self else { return }
+        gtk_text_view_scroll_to_mark(self.view, self.endMark, 0, 1, 0, 1)
+      }
+    }
+
     /// Tells the view what to draw behind the text, where the blocks are now.
     private func showBands() {
       func packed(_ color: ThemeColor) -> UInt32 {
@@ -694,6 +711,10 @@
           NativeHooks.afterIdle { self?.widthChanged() }
         }
       }
+      GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "changed") { [weak self] in
+        self?.heightChanged()
+      }
+      polyvibe_text_keeps_page(text.widgetPointer)
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "value-changed") { [unowned self] in
         guard !isLoadingEarlier, gtk_adjustment_get_value(adjustment) <= 0,
           gtk_adjustment_get_upper(adjustment) > gtk_adjustment_get_page_size(adjustment),

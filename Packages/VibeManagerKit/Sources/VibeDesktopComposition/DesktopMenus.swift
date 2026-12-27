@@ -472,6 +472,8 @@ public final class DesktopMenus {
         needs: .sessionCommands, enabled: !creating && canEditIdentity
       ) { [model] in
         guard let id = model.selectedSessionID else { return }
+        // The name is typed in the sidebar.
+        model.layout.setSidebarVisible(true)
         model.beginRename(id)
       },
       button(

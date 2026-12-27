@@ -68,7 +68,8 @@ struct MarkdownText {
           continue
         }
         // The marker goes in front of the item's first line, at the list's own indent.
-        if inner[0].kind == .prose {
+        // Not in a block of code: its first line would leave it.
+        if inner[0].kind == .prose, !inner[0].isCode {
           inner[0].spans.insert(markerSpan, at: 0)
           inner[0].style.indent = indent
           inner[0].style.spaceAbove = 0

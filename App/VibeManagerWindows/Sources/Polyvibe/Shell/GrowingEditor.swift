@@ -26,19 +26,21 @@
     private let most: Double
     private let created: (@MainActor @Sendable (NativeInput.Element) -> Void)?
     private let updated: (@MainActor @Sendable (NativeInput.Element) -> Void)?
+    private let growing: EditorRoom?
     @SwiftCrossUI.State private var growth = EditorGrowth()
 
     /// `least` and `most`: its heights at the usual text size, the same when it does not grow.
     /// `created` is handed the native field once, when it is made; `updated` then too, and each time
-    /// it is drawn.
+    /// it is drawn. `growing` is told what the field takes past `least`.
     init(
-      text: SwiftCrossUI.Binding<String>, least: Double, most: Double,
+      text: SwiftCrossUI.Binding<String>, least: Double, most: Double, growing: EditorRoom? = nil,
       created: (@MainActor @Sendable (NativeInput.Element) -> Void)? = nil,
       updated: (@MainActor @Sendable (NativeInput.Element) -> Void)? = nil
     ) {
       self.text = text
       self.least = least
       self.most = most
+      self.growing = growing
       self.created = created
       self.updated = updated
     }
@@ -47,6 +49,7 @@
       let (growth, created, updated) = (growth, created, updated)
       let scale = DesktopDisplay.shared.textScale
       let _ = growth.most = most * scale
+      let _ = growth.told = { [growing, least] in growing?.show($0 - least * scale) }
       EditorSlot(text: text) { field in
         if growth.follow(field) { created?(field) }
         updated?(field)
@@ -55,11 +58,23 @@
     }
   }
 
+  /// What a field that grows takes past its least height, for a view that shares the room with it.
+  @MainActor
+  final class EditorRoom: SwiftCrossUI.ObservableObject {
+    @SwiftCrossUI.Published private(set) var extra = 0.0
+
+    func show(_ extra: Double) {
+      let extra = max(0, extra)
+      if extra != self.extra { self.extra = extra }
+    }
+  }
+
   /// The height a field's text needs, up to the most it is given.
   @MainActor
   final class EditorGrowth: SwiftCrossUI.ObservableObject {
     @SwiftCrossUI.Published private(set) var needed = 0.0
     var most = 0.0
+    var told: (@MainActor (Double) -> Void)?
     private weak var field: NativeInput.Element?
     #if os(Windows)
       private var isMeasuring = false
@@ -98,7 +113,9 @@
     /// Published only when the field changes height: past the most, it scrolls.
     private func hear(_ height: Double) {
       let height = min(height, most)
-      if abs(height - needed) >= 1 { needed = height }
+      guard abs(height - needed) >= 1 else { return }
+      needed = height
+      told?(height)
     }
 
     #if os(Windows)
