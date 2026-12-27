@@ -95,6 +95,17 @@ enum GnomeStyle {
       textview.polyvibe-frameless:focus-within {
         border-color: \(increasedContrast ? "currentColor" : "transparent");
       }
+      button.polyvibe-tool, button.polyvibe-row-tool { padding: 0; min-width: 0; }
+      button.polyvibe-tool { min-height: 34px; }
+      button.polyvibe-row-tool { min-height: 26px; }
+      .polyvibe-tab button { min-width: 72px; min-height: 22px; padding: 4px 10px; }
+      separator.polyvibe-edge {
+        background: none; min-width: 6px; box-shadow: inset -1px 0 0 0 \(stroke);
+      }
+      .polyvibe-field {
+        background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 9px;
+      }
+      .polyvibe-field textview, .polyvibe-field textview > text { background: none; }
       label.polyvibe-small, label.caption { font-size: 82%; }
       listview.navigation-sidebar, list.navigation-sidebar {
         background: none; padding: 0; color: \(text);
@@ -180,7 +191,13 @@ enum GnomeStyle {
         outline: 2px solid alpha(\(accent), 0.7); outline-offset: 0;
       }
 
+      .polyvibe-tab button, .polyvibe-tab button:checked { background: none; font-weight: normal; }
+      .polyvibe-tab button:hover { background: \(ink(7)); }
+      .polyvibe-tab button:active { background: \(ink(16)); }
+      .polyvibe-field:focus-within { border-color: alpha(\(accent), 0.7); }
+
       .polyvibe-tabs { background: \(ink(10)); border-radius: 9px; padding: 3px; }
+      .polyvibe-tabs.polyvibe-choice button { padding: 3px 14px; }
       .polyvibe-tabs button {
         background: none; border: none; box-shadow: none; border-radius: 6px; padding: 4px 1px;
         min-height: 0; min-width: 0;

@@ -243,7 +243,7 @@
 
     /// The session the fixture left open: closed by the launch, whose last run never quit, and
     /// opened again as the menu does.
-    private static func reopen(in model: AppModel) {
+    static func reopen(in model: AppModel) {
       guard let session = model.sessions.first(where: { $0.status != .archived }) else { return }
       if model.selectedSessionID != session.id { model.select(session.id) }
       if let pending = model.pendingRestart {

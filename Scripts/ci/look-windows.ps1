@@ -1,5 +1,6 @@
 # What the windows look like (#881), in Windows' light and dark: the main window without a session,
-# then with some, and pages of the settings. Screenshots for a person to judge, not a check of what
+# then with some, pages of the settings, then an open session's terminals, notes and web view (#896,
+# `LookProof`). Screenshots for a person to judge, not a check of what
 # they show; it fails when a window does not come.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
@@ -56,6 +57,7 @@ $fixture = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePers
 $python = (Get-Command python -ErrorAction Stop).Source
 $process = $null
 $reportPath = $null
+$pages = $null
 $problems = @()
 
 # What Windows wrote of the last programs that stopped: where, and on what exception.
@@ -165,7 +167,63 @@ function Save-Window([string] $Name, [string] $Title) {
   "OK: $Name"
 }
 
+# An open session, its agent the stand-in of the terminals' proof, its pages served on this machine.
+function Save-SessionScreens([string] $Mode) {
+  $data = Join-Path $work "session-$Mode"
+  $project = Join-Path $data 'project'
+  New-Item -ItemType Directory -Force (Join-Path $project '.claude\worktrees\feat-488') | Out-Null
+  $sessions = [IO.File]::ReadAllText($fixture)
+  $sessions = $sessions.Replace('/Users/someone/Projects/polyvibe', $project.Replace('\', '\\'))
+  $sessions = $sessions -replace '("providerID"\s*:\s*)"claude"', '$1"claude-code"'
+  [IO.File]::WriteAllText((Join-Path $data 'sessions.json'), $sessions)
+  $script:reportPath = Join-Path $work "report-session-$Mode.json"
+  $env:VIBE_DATA_DIRECTORY = $data
+  $env:POLYVIBE_CREATION_REPORT = $reportPath
+  $path = $env:PATH
+  Remove-Item Env:VIBE_ENABLE_MOCK_AGENT -ErrorAction SilentlyContinue
+  $env:PATH = "$agent;$path"
+  try {
+    $script:process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output "app-session-$Mode.log") -RedirectStandardError (Join-Path $Output "app-session-$Mode.err.log")
+    $null = $process.Handle
+  } finally {
+    $env:PATH = $path
+    $env:VIBE_ENABLE_MOCK_AGENT = 'only'
+  }
+  Expect 'the session is listed' { param($r) $r.sessions -gt 0 } 240
+  foreach ($screen in 'block', 'session', 'agent', 'drawer', 'ended', 'usage', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
+    Ask "screen $screen"
+    Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen }
+    Start-Sleep -Seconds 2
+    Save-Screen "screen-$screen-$Mode"
+    Expect "the screen $screen" { param($r) $r.screen -eq $screen } 2
+  }
+  # As a user would, narrower than the two side by side: no bare band may be left at the bottom.
+  $process.Refresh()
+  [PolyvibeLook.Native]::MoveWindow($process.MainWindowHandle, 40, 40, 916, 800, $true) | Out-Null
+  Start-Sleep -Seconds 3
+  Save-Screen "screen-webTurn-$Mode"
+}
+# The whole screen: a popover and the notes' window are windows of their own.
+function Save-Screen([string] $Name) {
+  $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  try {
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $bitmap.Save((Join-Path $Output "windows-$Name.png"))
+  } finally { $graphics.Dispose(); $bitmap.Dispose() }
+  "OK: $Name"
+}
+
 try {
+  $agent = Join-Path $work 'agent'
+  New-Item -ItemType Directory $agent | Out-Null
+  & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$agent\claude.exe" (Join-Path $PSScriptRoot 'terminals-agent\claude.cs')
+  if ($LASTEXITCODE -ne 0) { throw "The stand-in for the agent was not built: $LASTEXITCODE" }
+  $env:POLYVIBE_WEB_MOCK_DEVICES = '1'
+  $server = Start-Process $python -NoNewWindow -PassThru `
+    -ArgumentList ('"' + (Join-Path $PSScriptRoot 'web-pages.py') + '" 8506 8507') `
+    -RedirectStandardError (Join-Path $Output 'pages.log')
   # The runner's screen is smaller than the window. Put back at the end.
   $screen = 'Set-DisplayResolution'
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1920 -Height 1080 -Force }
@@ -245,6 +303,10 @@ try {
       Stop-Process -Id $process.Id -Force
       $process.WaitForExit()
     }
+    Save-SessionScreens $mode
+    Assert-Stack $process "the screens of a session, $mode"
+    Stop-Process -Id $process.Id -Force
+    $process.WaitForExit()
   }
   if ($problems) { throw ($problems -join "`n") }
 } catch {
@@ -252,11 +314,12 @@ try {
   throw
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
   [PolyvibeLook.Native]::SetScale(0) | Out-Null
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1024 -Height 768 -Force }
   if ($original) { Set-Mode $original.AppsUseLightTheme }
   else { Remove-ItemProperty $registry AppsUseLightTheme -ErrorAction SilentlyContinue }
-  foreach ($name in 'VIBE_DATA_DIRECTORY', 'VIBE_TERMINAL_HOST', 'VIBE_ENABLE_MOCK_AGENT', 'POLYVIBE_CREATION_REPORT') {
+  foreach ($name in 'VIBE_DATA_DIRECTORY', 'VIBE_TERMINAL_HOST', 'VIBE_ENABLE_MOCK_AGENT', 'POLYVIBE_CREATION_REPORT', 'POLYVIBE_WEB_MOCK_DEVICES') {
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
   }
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

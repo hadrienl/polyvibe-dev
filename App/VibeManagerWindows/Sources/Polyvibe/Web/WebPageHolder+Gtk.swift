@@ -90,6 +90,8 @@
       gtk_widget_add_controller(entry, focus)
     }
 
+    var text: String { String(cString: gtk_editable_get_text(OpaquePointer(entry))) }
+
     func set(_ text: String) {
       let editable = OpaquePointer(entry)
       guard String(cString: gtk_editable_get_text(editable)) != text else { return }
@@ -100,6 +102,8 @@
     func focus() {
       gtk_widget_grab_focus(entry)
     }
+
+    func selectAll() { gtk_editable_select_region(OpaquePointer(entry), 0, -1) }
   }
 
   struct WebAddressView: GtkWidgetRepresentable {
@@ -172,6 +176,7 @@
 
     func makeGtkWidget(context _: Context) -> Gtk.Widget {
       let edge = gtk_separator_new(GTK_ORIENTATION_VERTICAL)!
+      NativeLook.add("polyvibe-edge", to: edge)
       gtk_widget_set_cursor_from_name(edge, "col-resize")
       let drag = gtk_gesture_drag_new()!
       let panel = panel

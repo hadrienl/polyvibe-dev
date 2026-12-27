@@ -139,18 +139,35 @@
       _ = resources.insert("ButtonBackgroundDisabled", clear)
     }
 
+    /// The same with the lighter shades of a toolbar's button under the pointer.
+    static func makeBare(_ button: WinUI.Button) {
+      makeSubtle(button)
+      let isDark = button.actualTheme == .dark
+      for (state, alpha) in [("PointerOver", isDark ? 15 : 9), ("Pressed", isDark ? 10 : 6)] {
+        _ = button.resources?.insert(
+          "ButtonBackground\(state)",
+          WinUI.SolidColorBrush(ink(UInt8(alpha), isDark: isDark)))
+      }
+    }
+
+    static func makeIcon(
+      _ symbol: Symbol, side: Int, name: String, firstButtonIn element: WinUI.FrameworkElement
+    ) {
+      guard let button = button(in: element) else { return }
+      makeSubtle(button)
+      button.padding = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
+      button.minHeight = Double(side)
+      button.content = glyph(symbol, size: side > Look.rowButton ? 16 : 14)
+      NativeAccessibility.setLabel(name, of: button)
+    }
+
     /// Mica behind the whole window, its title bar included, as Windows 11's applications have it.
     /// WinUI puts a plain colour in its place where the system does not draw it: transparency
     /// turned off, a remote session, Windows 10. A contrast theme keeps the plain colours.
     ///
     /// Asked at each update: SwiftCrossUI paints the window's content over it each time.
     static func dress(_ window: NativeWindow, isDark: Bool) {
-      if window.systemBackdrop == nil { window.systemBackdrop = WinUI.MicaBackdrop() }
-      if let root = window.content as? WinUI.Panel {
-        root.background =
-          DesktopDisplay.shared.increasedContrast
-          ? WinUI.SolidColorBrush(color(.window, isDark: isDark)) : nil
-      }
+      showBackdrop(of: window, isDark: isDark)
       guard let bar = window.appWindow?.titleBar else { return }
       let clear = UWP.Color(a: 0, r: 0, g: 0, b: 0)
       let text = textColor(isDark: isDark)
@@ -164,6 +181,33 @@
       bar.buttonHoverForegroundColor = text
       bar.buttonPressedBackgroundColor = over
       bar.buttonPressedForegroundColor = faded
+    }
+
+    private static func showBackdrop(of window: NativeWindow, isDark: Bool) {
+      if window.systemBackdrop == nil { window.systemBackdrop = WinUI.MicaBackdrop() }
+      if let root = window.content as? WinUI.Panel {
+        root.background =
+          DesktopDisplay.shared.increasedContrast
+          ? WinUI.SolidColorBrush(color(.window, isDark: isDark)) : nil
+      }
+    }
+
+    /// A small window, under Windows' own title bar: that one is not see-through, and takes the
+    /// colour nearest to Mica's.
+    static func dressSmall(_ window: NativeWindow, isDark: Bool) {
+      showBackdrop(of: window, isDark: isDark)
+      guard let bar = window.appWindow?.titleBar else { return }
+      let behind = color(.window, isDark: isDark)
+      let text = textColor(isDark: isDark)
+      let faded = NativePalette.color(.secondary, isDark: isDark)
+      bar.backgroundColor = behind
+      bar.foregroundColor = text
+      bar.inactiveBackgroundColor = behind
+      bar.inactiveForegroundColor = faded
+      bar.buttonBackgroundColor = behind
+      bar.buttonForegroundColor = text
+      bar.buttonInactiveBackgroundColor = behind
+      bar.buttonInactiveForegroundColor = faded
     }
 
     /// The text's colour, faint: a shade over whatever is behind.

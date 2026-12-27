@@ -114,7 +114,9 @@
           return
         }
         // Another tab shows its address, whatever was half typed; the same one lets it be.
-        if shown.tab != last || !self.address.isFocused { self.address.set(shown.address) }
+        if shown.tab != last || !self.address.isFocused {
+          self.address.set(self.address.isFocused ? shown.address : Self.short(shown.address))
+        }
         last = shown.tab
         guard shown.request > self.addressRequest else { return }
         self.addressRequest = shown.request
@@ -128,8 +130,25 @@
 
     private func addressFocusChanged(_ isFocused: Bool) {
       desktop.model.isAddressBarFocused = isFocused
-      // Left half typed: it shows the page again.
-      if !isFocused { address.set(desktop.content.address) }
+      // Left half typed: it shows the page again. Whole while it is edited.
+      let whole = desktop.content.address
+      if !isFocused {
+        address.set(Self.short(whole))
+      } else if address.text == Self.short(whole) {
+        address.set(whole)
+        address.selectAll()
+      }
+    }
+
+    /// Whole, as on the Mac: a distant page read without encryption says `http://`. A server of this
+    /// computer goes without it: beside a session, the field has room for the host and its port only.
+    /// The host is read, not looked for in the text: `localhost.example.com` is not this computer.
+    private static func short(_ address: String) -> String {
+      let scheme = "http://"
+      guard address.hasPrefix(scheme), let url = URL(string: address), url.user == nil,
+        ["localhost", "127.0.0.1"].contains(url.host)
+      else { return address }
+      return String(address.dropFirst(scheme.count))
     }
 
     func resize(by offset: Double, from start: Double) {
@@ -158,13 +177,16 @@
     let panel: WebPanel
     /// In turn with the session, it takes all the room; beside it, the width the user gave it.
     let fills: Bool
+    /// What the session and the panel are given: above the drawer when it is shown.
+    let height: Double
     @State var content: ModelMirror<WebPanelContent>
     @State var width: ModelMirror<Double>
     @State var editing: WebPanelEditing
 
-    init(panel: WebPanel, fills: Bool) {
+    init(panel: WebPanel, fills: Bool, height: Double) {
       self.panel = panel
       self.fills = fills
+      self.height = height
       _content = State(wrappedValue: panel.content)
       _width = State(wrappedValue: panel.width)
       _editing = State(wrappedValue: panel.editing)
@@ -176,26 +198,29 @@
           if !fills { WebPanelEdge(panel: panel).frame(width: DesktopWebPanel.handleWidth) }
           VStack(spacing: 0) {
             WebAddressBar(panel: panel, content: content.value)
-            Divider()
+            Hairline()
             if let question = content.value.question {
               WebQuestionBar(panel: panel, question: question)
-              Divider()
+              Hairline()
             }
             if let trace = content.value.trace {
               WebTraceView(panel: panel, trace: trace).frame(height: 220)
-              Divider()
+              Hairline()
             }
             if let current = editing.current {
               editingBar(current)
-              Divider()
+              Hairline()
             }
             HStack(spacing: 0) {
               if content.value.showsTabs {
                 WebTabList(panel: panel, rows: content.value.rows).frame(width: 220)
-                Divider()
+                VerticalHairline()
               }
               if let notice = content.value.notice {
-                WebNotice(panel: panel, notice: notice)
+                WebNotice(
+                  panel: panel, notice: notice,
+                  showsSymbol: height > 320 * DesktopDisplay.shared.textScale
+                    && content.value.trace == nil)
               } else {
                 WebPageView(panel: panel)
               }
@@ -211,11 +236,12 @@
     private var besideWidth: Double { width.value + DesktopWebPanel.handleWidth }
 
     private func editingBar(_ current: DesktopWebPanel.Editing) -> some View {
-      HStack(spacing: 6) {
+      HStack(spacing: Look.small) {
         TextField(current.title, text: $editing.text).spoken(current.title)
           .onSubmit { finish(current) }
-        Button(DesktopWebPanel.label(.save)) { finish(current) }
-        Button(DesktopWebPanel.label(.cancel)) { editing.current = nil }
+        SymbolButton(DesktopWebPanel.label(.cancel)) { [editing] in editing.current = nil }
+          .fixedSize()
+        SymbolButton(DesktopWebPanel.label(.save), look: .accent) { finish(current) }.fixedSize()
       }
       .padding(8)
     }
@@ -232,57 +258,54 @@
     let content: WebPanelContent
 
     var body: some View {
-      HStack(spacing: 4) {
-        button(
-          tabsSign + String(content.tabCount),
-          content.showsTabs ? .hideTabs : .showTabs, .toggleTabs)
-        button("←", .back, .back, isEnabled: content.canGoBack)
-        button("→", .forward, .forward, isEnabled: content.canGoForward)
+      HStack(spacing: 2) {
+        let tabs = DesktopWebPanel.label(content.showsTabs ? .hideTabs : .showTabs)
+        IconButton(
+          // An agent acting in a tab behind is seen without opening the list.
+          name: tabs, symbol: content.isAgentActingBehind ? .spark : .list,
+          text: String(content.tabCount), isMarked: content.hasUnseenTabs, isOn: content.showsTabs
+        ) { panel.desktop.perform(.toggleTabs) }
+        button(.previous, .back, .back, isEnabled: content.canGoBack)
+        button(.next, .forward, .forward, isEnabled: content.canGoForward)
         if content.isLoading {
-          button("✕", .stop, .stop)
+          button(.dismiss, .stop, .stop)
         } else {
-          button("⟳", .reload, .reload, isEnabled: content.tab != nil)
+          button(.refresh, .reload, .reload, isEnabled: content.tab != nil)
         }
-        switch content.badge {
-        case .local:
-          Text(DesktopWebPanel.label(.local)).font(.ui(.caption)).foregroundColor(.secondaryText)
-            .help(DesktopWebPanel.label(.localDetail))
-        case .secure:
-          Text("🔒").font(.ui(.caption)).help(DesktopWebPanel.label(.secure))
-        case nil:
-          EmptyView()
+        HStack(spacing: 6) {
+          switch content.badge {
+          case .local:
+            Text(DesktopWebPanel.label(.local)).font(.ui(.caption)).foregroundColor(.secondaryText)
+              .fixedSize()
+              .help(DesktopWebPanel.label(.localDetail))
+          case .secure:
+            SymbolView(.lock, size: 14, tone: .secondary).help(DesktopWebPanel.label(.secure))
+          case nil:
+            EmptyView()
+          }
+          WebAddressView(panel: panel)
         }
-        WebAddressView(panel: panel)
-        button("+", .newTab, .newTab)
-        Button(
-          content.unseenActions > 0 ? "✦ \(min(content.unseenActions, 99))" : "✦",
-          spoken: DesktopWebPanel.traceLabel(unseen: content.unseenActions)
-        ) {
-          panel.desktop.perform(.toggleTrace)
-        }
-        .fixedSize()
-        .help(DesktopWebPanel.traceLabel(unseen: content.unseenActions))
-        WebMenu.make("⋯", content.more, panel: panel).spoken(DesktopWebPanel.label(.more))
+        .padding(.horizontal, 4)
+        button(.add, .newTab, .newTab)
+        IconButton(
+          name: DesktopWebPanel.traceLabel(unseen: content.unseenActions), symbol: .spark,
+          text: content.unseenActions > 0 ? String(min(content.unseenActions, 99)) : "",
+          isOn: content.trace != nil
+        ) { panel.desktop.perform(.toggleTrace) }
+        WebMenu.make("⋯", content.more, panel: panel).icon(name: DesktopWebPanel.label(.more))
       }
       .padding(6)
     }
 
-    /// An agent acting in a tab behind is seen without opening the list.
-    private var tabsSign: String {
-      if content.isAgentActingBehind { return "☰✦ " }
-      return content.hasUnseenTabs ? "☰• " : "☰ "
-    }
-
-    /// A button drawn as a sign: what it does is its tooltip, and its name.
+    /// What it does is its tooltip, and its name.
     private func button(
-      _ sign: String, _ label: DesktopWebPanel.Label, _ action: WebPanelAction,
+      _ symbol: Symbol, _ label: DesktopWebPanel.Label, _ action: WebPanelAction,
       isEnabled: Bool = true
     ) -> some View {
-      Button(sign, spoken: DesktopWebPanel.label(label)) { panel.desktop.perform(action) }
-        .disabled(!isEnabled)
-        // On one line: the address gives way, not the number of tabs.
-        .fixedSize()
-        .help(DesktopWebPanel.label(label))
+      IconButton(name: DesktopWebPanel.label(label), symbol: symbol) {
+        panel.desktop.perform(action)
+      }
+      .disabled(!isEnabled)
     }
   }
 
@@ -292,20 +315,25 @@
     let question: WebPanelContent.Question
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 8) {
-        Text(question.text).font(.ui(.headline))
-        Text(question.detail).font(.ui(.caption)).foregroundColor(.secondaryText)
-        HStack(spacing: 8) {
-          Button(question.deny) { panel.desktop.answer(question.id, with: .deny) }
-          Button(question.allow) { panel.desktop.answer(question.id, with: .allowOnce) }
-          Spacer()
-        }
-        // On a line of its own: it names the site, which may be long.
-        if let always = question.always {
-          Button(always) { panel.desktop.answer(question.id, with: .alwaysAllow) }
+      HStack(alignment: .top, spacing: Look.medium) {
+        SymbolView(question.isThePagesOwn ? .web : .spark, size: 20, tone: .accent)
+        VStack(alignment: .leading, spacing: Look.small) {
+          Text(question.text).font(.ui(.headline))
+          Text(question.detail).font(.ui(.caption)).foregroundColor(.secondaryText)
+          HStack(spacing: Look.small) {
+            SymbolButton(question.deny) { panel.desktop.answer(question.id, with: .deny) }
+            SymbolButton(question.allow, look: .accent) {
+              panel.desktop.answer(question.id, with: .allowOnce)
+            }
+            Spacer()
+          }
+          // On a line of its own: it names the site, which may be long.
+          if let always = question.always {
+            SymbolButton(always) { panel.desktop.answer(question.id, with: .alwaysAllow) }
+          }
         }
       }
-      .padding(10)
+      .padding(Look.medium)
     }
   }
 
@@ -316,43 +344,52 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 8) {
+        HStack(spacing: Look.small) {
           Text(DesktopWebPanel.label(.agentActions)).font(.ui(.headline))
           Spacer()
-          Button(DesktopWebPanel.label(.clear)) { panel.desktop.perform(.clearTrace) }
-            .disabled(trace.lines.isEmpty)
+          SymbolButton(DesktopWebPanel.label(.clear), look: .subtle) {
+            panel.desktop.perform(.clearTrace)
+          }
+          .disabled(trace.lines.isEmpty)
         }
         ScrollView {
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading, spacing: 10) {
             ForEach(trace.sites) { site in
-              HStack(spacing: 8) {
+              HStack(spacing: Look.small) {
+                SymbolView(.web, size: 14, tone: .secondary)
                 Text(site.id)
                 Text(site.status).foregroundColor(.secondaryText)
-                Button(DesktopWebPanel.label(.remove), spoken: site.removeLabel) {
-                  panel.desktop.perform(.forgetReading(site.id))
-                }
-                .help(site.removeLabel)
                 Spacer()
+                IconButton(
+                  name: site.removeLabel, symbol: .dismiss, side: Look.rowButton
+                ) { panel.desktop.perform(.forgetReading(site.id)) }
               }
             }
             if trace.lines.isEmpty {
               Text(DesktopWebPanel.label(.noAction)).foregroundColor(.secondaryText)
             }
             ForEach(trace.lines) { line in
-              HStack(alignment: .top, spacing: 8) {
-                Text("\(line.time)  \(line.tool)")
-                  .font(.ui(.fixed(size: 12, design: .monospaced)))
-                Text(line.decision).foregroundColor(Self.color(line.tone))
-                Text(line.target)
-                Spacer()
+              VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: Look.small) {
+                  Text(line.time).font(.ui(.caption)).foregroundColor(.secondaryText)
+                  Text(line.tool).font(.ui(.fixed(size: 13, design: .monospaced)))
+                  Spacer()
+                  Text(line.decision).font(.ui(.caption)).foregroundColor(Self.color(line.tone))
+                }
+                if !line.target.isEmpty {
+                  Text(line.target).font(.ui(.caption)).foregroundColor(.secondaryText)
+                }
               }
             }
           }
         }
+        // Tells the list goes on under it, and this line from the last action.
+        Hairline()
         Text(DesktopWebPanel.label(.traceKept)).font(.ui(.caption))
           .foregroundColor(.secondaryText)
       }
-      .padding(10)
+      .padding(.horizontal, Look.medium)
+      .padding(.vertical, Look.small)
     }
 
     private static func color(_ tone: WebPanelContent.Trace.Line.Tone) -> Color {
@@ -375,56 +412,97 @@
           ForEach(rows) { row in
             switch row.kind {
             case .heading:
-              Text(row.title).font(.ui(.caption)).foregroundColor(.secondaryText)
+              HStack(spacing: 6) {
+                SymbolView(.pin, size: 12, tone: .secondary)
+                Text(row.title).font(.ui(.caption)).foregroundColor(.secondaryText)
+              }
+              .padding(.horizontal, Look.small)
+              .padding(.vertical, 4)
             case .group(let isCollapsed):
-              line(
-                row, title: (isCollapsed ? "▸ " : "▾ ") + row.title,
-                spoken: SpokenState.expanded(row.title, !isCollapsed))
+              WebTabRow(
+                title: row.title, symbol: isCollapsed ? .closed : .open, isGroup: true,
+                help: row.title, spoken: SpokenState.expanded(row.title, !isCollapsed),
+                menu: menu(of: row)
+              ) { press(row) }
             case .tab(let isActive, let isUnseen, let agent):
-              line(
-                row,
-                title: Self.mark(isActive: isActive, isUnseen: isUnseen, agent: agent) + row.title,
-                spoken: SpokenState.selected(row.description, isActive))
+              WebTabRow(
+                title: row.title, symbol: agent == .none ? .web : .spark,
+                tone: agent == .acting ? .accent : .secondary, isActive: isActive,
+                isMarked: isUnseen,
+                help: row.description.isEmpty ? row.title : row.description,
+                spoken: SpokenState.selected(row.description, isActive), menu: menu(of: row)
+              ) { press(row) }
+              .padding(.leading, row.isIndented ? Look.medium : 0)
             }
           }
-          Button("+ " + DesktopWebPanel.label(.newTab), spoken: DesktopWebPanel.label(.newTab)) {
-            panel.desktop.perform(.newTab)
-          }
+          WebTabRow(
+            title: DesktopWebPanel.label(.newTab), symbol: .add,
+            help: DesktopWebPanel.label(.newTab), spoken: DesktopWebPanel.label(.newTab), menu: nil
+          ) { panel.desktop.perform(.newTab) }
         }
         .padding(6)
       }
     }
 
-    private static func mark(
-      isActive: Bool, isUnseen: Bool, agent: WebPanelContent.Row.Agent
-    ) -> String {
-      var place = isUnseen ? "• " : ""
-      if isActive { place = "● " }
-      switch agent {
-      case .none: return place
-      case .opened: return place + "✧ "
-      case .acting: return place + "✦ "
-      }
+    private func press(_ row: WebPanelContent.Row) {
+      if let action = row.action { panel.desktop.perform(action) }
     }
 
-    private func line(
-      _ row: WebPanelContent.Row, title: String, spoken: String
-    ) -> some View {
-      HStack(spacing: 2) {
-        Button(Self.shortened(title), spoken: spoken) {
-          if let action = row.action { panel.desktop.perform(action) }
+    private func menu(of row: WebPanelContent.Row) -> WebTabRow.RowMenu {
+      WebTabRow.RowMenu(
+        menu: WebMenu.make("⋯", row.menu, panel: panel),
+        name: "\(DesktopWebPanel.label(.more)), \(row.title)")
+    }
+  }
+
+  /// A line of the list, across it: its icon, its title cut where the list ends, its menu.
+  private struct WebTabRow: View {
+    struct RowMenu {
+      let menu: Menu
+      let name: String
+    }
+
+    let title: String
+    let symbol: Symbol
+    var tone = SymbolTone.secondary
+    var isGroup = false
+    var isActive = false
+    var isMarked = false
+    let help: String
+    let spoken: String
+    let menu: RowMenu?
+    let action: @MainActor @Sendable () -> Void
+
+    var body: some View {
+      let (title, symbol, tone, isGroup) = (title, symbol, tone, isGroup)
+      let (isMarked, spoken) = (isMarked, spoken)
+      HStack(spacing: 0) {
+        FiniteWidth {
+          SwiftCrossUI.Button(action: action) {
+            HStack(spacing: Look.small) {
+              SymbolView(symbol, size: isGroup ? 12 : 14, tone: tone)
+              Text(title).font(.ui(isGroup ? .caption : .body)).lineLimit(1)
+              Spacer(minLength: 0)
+              if isMarked { NewMark() }
+            }
+            .padding(.horizontal, Look.small)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .fillsBareButton()
+          }
+          .inspect([.onCreate, .afterUpdate]) { button in
+            NativeLook.makeBare(button)
+            NativeAccessibility.setLabel(spoken, of: button)
+          }
+          .bareButton()
+          .help(help)
         }
-        .help(row.description.isEmpty ? row.title : row.description)
-        Spacer()
-        WebMenu.make("⋯", row.menu, panel: panel)
-          .spoken("\(DesktopWebPanel.label(.more)), \(row.title)")
+        if let menu {
+          menu.menu.icon(side: Look.rowButton, name: menu.name).padding(.trailing, 2)
+        }
       }
-      .padding(.leading, row.isIndented ? 12 : 0)
-    }
-
-    /// A button is as wide as its title: a long one is cut, and whole in the tooltip.
-    private static func shortened(_ title: String) -> String {
-      title.count > 22 ? title.prefix(21) + "…" : title
+      .background(
+        RoundedRectangle(cornerRadius: Double(Look.chosenRowRadius))
+          .fill(isActive ? Color.chosenRow : Color.clear))
     }
   }
 
@@ -445,22 +523,37 @@
   private struct WebNotice: View {
     let panel: WebPanel
     let notice: WebPanelContent.Notice
+    /// Under a drawer at its highest there is room for the words and the button only.
+    let showsSymbol: Bool
 
     var body: some View {
       // Centred by its frame and not between two spacers: their spacing and a wide margin made it
       // taller than what the drawer at its highest leaves, and pushed the drawer over the bar under
       // the session (#857).
-      VStack(spacing: 12) {
-        Text(notice.title).font(.ui(.title2))
-        Text(notice.message).foregroundColor(.secondaryText)
+      VStack(spacing: Look.medium) {
+        if showsSymbol {
+          SymbolView(notice.isProblem ? .warning : .web, size: 48, tone: .secondary)
+        }
+        VStack(spacing: 4) {
+          Text(notice.title).font(.ui(.title2)).multilineTextAlignment(.center)
+          Text(notice.message).foregroundColor(.secondaryText).multilineTextAlignment(.center)
+        }
         if let command = notice.command {
           Text(command).font(.ui(.fixed(size: 13, design: .monospaced)))
+            .padding(.horizontal, Look.medium)
+            .padding(.vertical, Look.small)
+            .card()
         }
-        HStack(spacing: 8) {
+        HStack(spacing: Look.small) {
           ForEach(Array(notice.actions.enumerated()), id: \.offset) { entry in
-            Button(entry.element.title) {
+            // Naming a ticket is not what an empty web view is there for.
+            SymbolButton(
+              entry.element.title,
+              look: entry.offset == 0 && notice.isProblem ? .accent : .standard
+            ) {
               if let action = entry.element.action { panel.desktop.perform(action) }
             }
+            .fixedSize()
           }
         }
       }

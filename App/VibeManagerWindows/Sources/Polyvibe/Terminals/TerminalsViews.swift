@@ -4,6 +4,7 @@
   import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
+  import VibeTerminalScreen
 
   #if os(Windows)
     import WinUIBackend
@@ -53,7 +54,9 @@
         let _ = screen.drawerRoom = (total, reserved(shown))
         VStack(alignment: .leading, spacing: 0) {
           if let web {
-            WebArrangementView(panel: web) { session(shown, height: total - height) }
+            WebArrangementView(panel: web, height: total - height) {
+              session(shown, height: total - height)
+            }
           } else {
             session(shown, height: total - height)
           }
@@ -96,13 +99,16 @@
         }
         ZStack {
           SessionContent(screen: screen, conversation: conversation)
+            .padding(shown?.agentTerminal == nil ? 0 : 8)
+            .background(shown?.agentTerminal == nil ? Color.clear : Color.terminal)
           if shown?.agentTerminal?.isCatchingUp == true { CatchUpNotice() }
         }
         if let messages = shown?.dropMessages, !messages.isEmpty {
           VStack(alignment: .leading, spacing: 2) {
             ForEach(messages, id: \.self) { Text($0).foregroundColor(.warningText) }
           }
-          .padding(4)
+          .padding(.horizontal, Look.medium)
+          .padding(.vertical, 4)
         }
         if let shown, let block = shown.block {
           TerminalBlock(
@@ -119,8 +125,30 @@
   private struct CatchUpNotice: View {
     var body: some View {
       Text(TerminalWords.updating)
-        .padding(8)
-        .background(Color.adaptive(light: .white, dark: .black))
+        .foregroundColor(.secondaryText)
+        .padding(.horizontal, Look.medium)
+        .padding(.vertical, Look.small)
+        .card()
+    }
+  }
+
+  extension Color {
+    /// Behind the letters of a terminal, and around them.
+    @MainActor static var terminal: Color {
+      func color(_ rgb: TerminalRGB) -> Color {
+        Color(
+          red: Double(rgb.red) / 255, green: Double(rgb.green) / 255, blue: Double(rgb.blue) / 255)
+      }
+      return .adaptive(
+        light: color(TerminalPalette.light.background),
+        dark: color(TerminalPalette.dark.background))
+    }
+  }
+
+  extension TerminalSlot {
+    /// The terminal with a margin of its own colour: its first column does not touch what is beside.
+    fileprivate var framed: some View {
+      padding(.horizontal, Look.medium).padding(.vertical, 4).background(Color.terminal)
     }
   }
 
@@ -140,23 +168,28 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: 0) {
-        Divider()
-        HStack(spacing: 8) {
-          if let command = block.command { Text(command).fontWeight(.bold) }
-          Text(TerminalWords.block(block)).lineLimit(1)
+        Hairline()
+        HStack(spacing: Look.small) {
+          SymbolView(.terminal, tone: .secondary)
+          if let command = block.command { Text(command).font(.ui(.headline)) }
+          Text(TerminalWords.block(block)).foregroundColor(.secondaryText).lineLimit(1)
           Spacer()
-          Button(TerminalWords.openInTerminal) {
+          SymbolButton(TerminalWords.openInTerminal, look: .subtle) {
             screen.model.setPresentation(.terminal, of: sessionID)
           }
-          Button(TerminalWords.closeBlock) {
+          .fixedSize()
+          SymbolButton(TerminalWords.closeBlock) {
             let conversation = screen.model.conversations.existingModel(for: sessionID)
             Task { await conversation?.closeTerminalPanel() }
           }
+          .fixedSize()
           .help(TerminalWords.closeBlockHelp)
         }
-        .padding(8)
-        TerminalSlot(screen: screen, place: .block)
+        .padding(.horizontal, Look.medium)
+        .padding(.vertical, Look.small)
+        TerminalSlot(screen: screen, place: .block).framed
           .frame(height: height)
+        Hairline()
       }
     }
   }
@@ -188,9 +221,9 @@
           .frame(height: 8)
         HStack(spacing: 4) {
           ScrollView(.horizontal) {
-            HStack(spacing: 1) {
+            HStack(spacing: 2) {
               ForEach(drawer.tabs) { tab in
-                HStack(spacing: 1) {
+                HStack(spacing: 2) {
                   LandingMark(isShown: landing.value == drawer.tabs.firstIndex(of: tab))
                   DrawerTabButtons(screen: screen, tab: tab, isActive: tab.id == drawer.activeID) {
                     startRenaming(tab.id)
@@ -201,16 +234,15 @@
             }
           }
           .frame(height: 36 * DesktopDisplay.shared.textScale)
-          Button("+", spoken: TerminalWords.newTerminal) { screen.model.newDrawerTerminal() }
-            .help(TerminalWords.newTerminal)
-            .disabled(!drawer.canAddTerminal)
-            .fixedSize()
+          IconButton(name: TerminalWords.newTerminal, symbol: .add) {
+            screen.model.newDrawerTerminal()
+          }
+          .disabled(!drawer.canAddTerminal)
           if let tab = drawer.activeTab { menu(of: tab) }
-          Button("▾", spoken: TerminalWords.hide) { screen.toggleDrawer() }
-            .help(TerminalWords.hide)
-            .fixedSize()
+          IconButton(name: TerminalWords.hide, symbol: .fold) { screen.toggleDrawer() }
         }
-        .padding(4)
+        .padding(.horizontal, Look.small)
+        .padding(.vertical, 2)
         if let renaming, drawer.tabs.contains(where: { $0.id == renaming }) {
           HStack(spacing: 8) {
             TextField(TerminalWords.name, text: $name) { field in
@@ -224,28 +256,35 @@
             .help(TerminalWords.renameHelp)
             .onAppear { [screen] in screen.isRenamingTab = true }
             .onDisappear { [screen] in screen.isRenamingTab = false }
-            Button(TerminalWords.renameNow) { rename(renaming) }
-            Button(TerminalWords.cancel) { endRenaming() }
+            SymbolButton(TerminalWords.cancel) { endRenaming() }.fixedSize()
+            SymbolButton(TerminalWords.renameNow, look: .accent) { rename(renaming) }.fixedSize()
           }
-          .padding(4)
+          .padding(.horizontal, Look.medium)
+          .padding(.vertical, Look.small)
         }
         if let tab = drawer.activeTab {
           if case .ended(let status) = tab.state {
             HStack(spacing: 8) {
+              SymbolView(status == .exited(code: 0) ? .terminal : .warning, tone: .secondary)
               Text(TerminalWords.ended(status))
               Spacer()
-              Button(TerminalWords.restart) { [native] in
+              SymbolButton(TerminalWords.close, look: .subtle) {
+                screen.model.requestCloseDrawerTerminal(tab.id)
+              }
+              .fixedSize()
+              SymbolButton(TerminalWords.restart, symbol: .refresh) { [native] in
                 Task { await native?.relaunch(tab.id) }
               }
-              Button(TerminalWords.close) { screen.model.requestCloseDrawerTerminal(tab.id) }
+              .fixedSize()
             }
-            .padding(4)
+            .padding(.horizontal, Look.medium)
+            .padding(.vertical, 4)
           }
           TerminalStateRow(
             screen: screen, terminal: .side(tab.id), failure: tab.failure,
             isStarting: tab.isStarting)
           ZStack {
-            TerminalSlot(screen: screen, place: .drawer)
+            TerminalSlot(screen: screen, place: .drawer).framed
             if tab.isCatchingUp { CatchUpNotice() }
           }
         }
@@ -277,8 +316,7 @@
           SwiftCrossUI.Button(TerminalWords.closeTerminal) { [model = screen.model] in
             model.requestCloseDrawerTerminal(tab.id)
           }))
-      return menu.spoken([DesktopWebPanel.label(.more), tab.title].joined(separator: ", "))
-        .help(tab.title)
+      return menu.icon(name: [DesktopWebPanel.label(.more), tab.title].joined(separator: ", "))
     }
 
     /// The tab is read as it is now: the first of the two clicks may have changed it.
@@ -354,13 +392,18 @@
           }
           .help(tab.title)
         #endif
-        Button("×", spoken: TerminalWords.close(tab.title)) {
+        IconButton(
+          name: TerminalWords.closeTerminal, symbol: .dismiss, side: Look.rowButton,
+          spoken: TerminalWords.close(tab.title)
+        ) {
           screen.model.requestCloseDrawerTerminal(tab.id)
         }
-        .help(TerminalWords.closeTerminal)
-        // Its own width, whatever is left in the row: its label is cut to nothing otherwise.
-        .fixedSize()
+        .padding(.trailing, 3)
       }
+      // One shape for the tab and its cross.
+      .background(
+        RoundedRectangle(cornerRadius: Double(Look.chosenRowRadius))
+          .fill(isActive ? Color.chosenTab : Color.clear))
     }
   }
 
@@ -385,19 +428,21 @@
     var body: some View {
       if let failure {
         HStack(spacing: 8) {
+          SymbolView(.warning, tone: .warning)
           VStack(alignment: .leading, spacing: 2) {
-            Text(TerminalWords.unavailable).fontWeight(.bold)
+            Text(TerminalWords.unavailable).font(.ui(.headline))
             Text(failure.message)
             if let suggestion = failure.suggestion {
               Text(suggestion).foregroundColor(.secondaryText)
             }
           }
           Spacer()
-          Button(TerminalWords.tryAgain) { screen.retry(terminal) }
+          SymbolButton(TerminalWords.tryAgain, look: .accent) { screen.retry(terminal) }.fixedSize()
         }
-        .padding(8)
+        .padding(Look.medium)
       } else if isStarting {
-        Text(TerminalWords.starting).foregroundColor(.secondaryText).padding(4)
+        Text(TerminalWords.starting).foregroundColor(.secondaryText)
+          .padding(.horizontal, Look.medium).padding(.vertical, 4)
       }
     }
   }

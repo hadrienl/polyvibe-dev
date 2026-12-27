@@ -24,6 +24,9 @@
     private weak var window: NativeWindow?
     /// What `keepBottom(of:)` was given, before the window or after it.
     private weak var content: WinUI.FrameworkElement?
+    /// The width at which the window was last laid out again to fill it, and whether it is about to.
+    private var filledWidth: Double?
+    private var isFilling = false
 
     /// The columns before the part that moves the window, and those after it.
     func arrange(leading: [WinUI.FrameworkElement], trailing: [WinUI.FrameworkElement]) {
@@ -93,10 +96,34 @@
     private func alignBottom() {
       guard let content, let root = content.xamlRoot else { return }
       let excess = content.actualHeight - Double(root.size.height)
+      if filledWidth != Double(root.size.width) { filledWidth = nil }
+      if excess < -2 { fillLater() }
       // More than the border: a window narrower than its content, cut as it always was.
       let top = excess > 0 && excess <= 2 ? -excess : 0
       guard content.margin.top != top else { return }
       content.margin = WinUI.Thickness(left: 0, top: top, right: 0, bottom: 0)
+    }
+
+    /// A window made narrower than its content is widened by SwiftCrossUI, which counts a title bar
+    /// of the system's: the window ends that much higher than what was laid out in it, a bare band
+    /// at the bottom. Seen when the web view beside the session leaves its place to one in turn.
+    /// Once by width: a window widened again each time would grow without end.
+    private func fillLater() {
+      guard !isFilling, filledWidth == nil, let window else { return }
+      isFilling = true
+      // Run on the window's own thread, the main one.
+      nonisolated(unsafe) let target = window
+      let isQueued = try? window.dispatcherQueue.tryEnqueue(.low) { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.isFilling = false
+          guard let content = self.content, let root = content.xamlRoot else { return }
+          guard content.actualHeight < Double(root.size.height) - 2 else { return }
+          self.filledWidth = Double(root.size.width)
+          Self.layOutAgain(target)
+        }
+      }
+      if isQueued != true { isFilling = false }
     }
 
     private func fitButtons() {

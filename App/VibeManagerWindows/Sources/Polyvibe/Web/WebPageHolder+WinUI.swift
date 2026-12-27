@@ -94,6 +94,8 @@
       }
     }
 
+    var text: String { box.text }
+
     func set(_ text: String) {
       if box.text != text { box.text = text }
     }
@@ -101,8 +103,10 @@
     /// Takes the keyboard, its text selected.
     func focus() {
       _ = try? box.focus(.programmatic)
-      try? box.selectAll()
+      selectAll()
     }
+
+    func selectAll() { try? box.selectAll() }
   }
 
   struct WebAddressView: WinUIElementRepresentable {
@@ -179,7 +183,14 @@
 
     func makeWinUIElement(context _: Context) -> WinUI.Border {
       let edge = WinUI.Border()
-      edge.background = WinUI.SolidColorBrush(UWP.Color(a: 40, r: 128, g: 128, b: 128))
+      // Seen by the pointer over its whole width, its line on the panel's side, where the panel's own
+      // lines start.
+      edge.background = WinUI.SolidColorBrush(UWP.Color(a: 1, r: 128, g: 128, b: 128))
+      let line = WinUI.Border()
+      line.width = 1
+      line.horizontalAlignment = .right
+      line.background = WinUI.SolidColorBrush(UWP.Color(a: 56, r: 128, g: 128, b: 128))
+      edge.child = line
       edge.manipulationMode = .translateX
       let panel = panel
       var start = 0.0

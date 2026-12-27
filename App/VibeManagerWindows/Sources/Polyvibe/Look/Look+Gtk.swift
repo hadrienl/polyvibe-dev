@@ -59,6 +59,20 @@
       5.500s-1 5.500-2 5.500S6 11 6 8s1-5.500 2-5.500z"/><path fill="#2e3436" \
       d="M2 7.250h12v1.500H2z"/></svg>
       """,
+      "lock": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M4 7V5a4 4 0 0 1 8 0v2h1v7H3V7zm1.500 0h5V5a2.500 2.500 0 0 0-5 \
+      0z"/></svg>
+      """,
+      "pin": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M5 1h6v1.500h-1V6l2 2.500V10H8.750v5h-1.500v-5H4V8.500L6 6V2.500H5z"/></svg>
+      """,
+      "spark": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M6.500 2 8 6.500 12.500 8 8 9.500 6.500 14 5 9.500.5 8 5 6.500z"/><path fill="#2e3436" \
+      d="M12.500 1l.7 2.300 2.300.7-2.300.7-.7 2.300-.7-2.300L9.500 4l2.300-.7z"/></svg>
+      """,
       "branch": """
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
       d="M4 1a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
@@ -115,6 +129,19 @@
 
     static func makeSubtle(firstButtonIn widget: Gtk.Widget) {
       if let button = button(in: widget.widgetPointer) { add("polyvibe-subtle", to: button) }
+    }
+
+    /// Bare, for a button SwiftCrossUI drew plain.
+    static func makeBare(_ button: Gtk.Widget) { add("polyvibe-subtle", to: button.widgetPointer) }
+
+    static func makeIcon(
+      _ symbol: Symbol, side: Int, name: String, firstButtonIn widget: Gtk.Widget
+    ) {
+      guard let button = button(in: widget.widgetPointer) else { return }
+      add("polyvibe-subtle", to: button)
+      add(side > Look.rowButton ? "polyvibe-tool" : "polyvibe-row-tool", to: button)
+      gtk_button_set_child(button.cast(GtkButton.self), image(symbol))
+      NativeAccessibility.setLabel(name, of: button)
     }
 
     private static func button(in widget: WidgetPointer) -> WidgetPointer? {

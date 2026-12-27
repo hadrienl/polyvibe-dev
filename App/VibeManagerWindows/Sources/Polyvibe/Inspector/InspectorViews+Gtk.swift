@@ -2,6 +2,7 @@
   import CGtk
   import Foundation
   import Gtk
+  import VibeDesktopComposition
   import VibePresentation
 
   typealias WidgetPointer = UnsafeMutablePointer<GtkWidget>
@@ -315,7 +316,7 @@
         return button
       case .disclosure(let title, let summary, let isExpanded, let command):
         let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6)
-        gtk_box_append(row.cast(GtkBox.self), Self.label(isExpanded ? "▾" : "▸"))
+        gtk_box_append(row.cast(GtkBox.self), NativeLook.image(isExpanded ? .open : .closed))
         let name = Self.label(title)
         gtk_widget_set_hexpand(name, 1)
         gtk_box_append(row.cast(GtkBox.self), name)
@@ -390,6 +391,9 @@
     /// The model is writing the text: it is not the user's.
     private var applying = false
 
+    /// What its window's title bar holds: what the notes say, their links and the way back.
+    nonisolated(unsafe) let tools: WidgetPointer?
+
     init(
       editing: NotesEditing, isDetached: Bool, move: @escaping @MainActor () -> Void,
       leave: @escaping @MainActor () -> Void
@@ -414,15 +418,26 @@
       gtk_widget_add_css_class(state, "dim-label")
       links = gtk_menu_button_new()
       gtk_menu_button_set_label(OpaquePointer(links), NotesPane.linksTitle)
-      let moveButton: WidgetPointer = gtk_button_new_from_icon_name(
-        isDetached ? "view-restore-symbolic" : "window-new-symbolic")
+      gtk_menu_button_set_has_frame(OpaquePointer(links), 0)
+      let moveButton: WidgetPointer = gtk_button_new()
+      gtk_button_set_child(
+        moveButton.cast(GtkButton.self), NativeLook.image(isDetached ? .reattach : .detach))
+      gtk_widget_add_css_class(moveButton, "flat")
       let moveTitle = isDetached ? NotesPane.attachTitle : NotesPane.detachTitle
       gtk_widget_set_tooltip_text(moveButton, moveTitle)
       NativeAccessibility.setLabel(moveTitle, of: moveButton)
       for widget in [title, state, links, moveButton] {
         gtk_box_append(top.cast(GtkBox.self), widget)
       }
-      gtk_box_append(element.cast(GtkBox.self), top)
+      if isDetached {
+        // In its window's title bar, which says the title.
+        gtk_widget_set_visible(title, 0)
+        g_object_ref_sink(UnsafeMutableRawPointer(top))
+        tools = top
+      } else {
+        gtk_box_append(element.cast(GtkBox.self), top)
+        tools = nil
+      }
 
       lines = GtkLinesView(scrolls: false) { [weak editing] in editing?.perform($0) }
       gtk_box_append(element.cast(GtkBox.self), lines.element)
@@ -440,7 +455,9 @@
       NativeAccessibility.setLabel(editing.accessibilityLabel, of: text)
       let scrolled: WidgetPointer = gtk_scrolled_window_new()
       gtk_scrolled_window_set_child(OpaquePointer(scrolled), text)
-      gtk_scrolled_window_set_has_frame(OpaquePointer(scrolled), 1)
+      // Its frame is the sheet's, rounded: the text does not go past its corners.
+      gtk_widget_add_css_class(scrolled, "polyvibe-field")
+      gtk_widget_set_overflow(scrolled, GTK_OVERFLOW_HIDDEN)
       gtk_widget_set_vexpand(scrolled, 1)
       let overlay: WidgetPointer = gtk_overlay_new()
       gtk_overlay_set_child(OpaquePointer(overlay), scrolled)
@@ -458,7 +475,7 @@
       gtk_box_append(element.cast(GtkBox.self), overlay)
 
       let tag = gtk_text_tag_new("link")
-      Self.styleLink(tag)
+      Self.styleLink(tag, isDark: false)
       gtk_text_tag_table_add(gtk_text_buffer_get_tag_table(buffer), tag)
       linkTag = tag
 
@@ -467,6 +484,7 @@
       Signal.onNotify(UnsafeMutableRawPointer(buffer), "cursor-position") { [weak self] in
         self?.keepSelection()
       }
+      GtkSignals.onVoid(raw(text), "map") { [weak self] in self?.followTheme() }
       if let focus = gtk_event_controller_focus_new() {
         Signal.on(UnsafeMutableRawPointer(focus), "leave") { [weak editing] in editing?.save() }
         gtk_widget_add_controller(text, focus)
@@ -492,15 +510,21 @@
       restoreSelection()
     }
 
-    deinit { g_object_unref(UnsafeMutableRawPointer(element)) }
+    deinit {
+      if let tools { g_object_unref(UnsafeMutableRawPointer(tools)) }
+      g_object_unref(UnsafeMutableRawPointer(element))
+    }
 
     /// GTK sets a tag's properties through a variadic function: one at a time, by value.
-    private static func styleLink(_ tag: UnsafeMutablePointer<GtkTextTag>?) {
+    private static func styleLink(_ tag: UnsafeMutablePointer<GtkTextTag>?, isDark: Bool) {
       guard let tag else { return }
       let object = UnsafeMutableRawPointer(tag).assumingMemoryBound(to: CGtk.GObject.self)
       var colour = GValue()
       g_value_init(&colour, GType(16 << 2))
-      g_value_set_string(&colour, "#3584e4")
+      let accent = DesktopPalette.color(
+        .accent, isDark: isDark,
+        increasedContrast: DesktopDisplay.shared.increasedContrast)
+      g_value_set_string(&colour, accent.hex)
       g_object_set_property(object, "foreground", &colour)
       g_value_unset(&colour)
       var underline = GValue()
@@ -609,8 +633,16 @@
       textShown()
     }
 
+    /// A tag has no style of its own: it takes the theme's from the colour of the text around it.
+    private func followTheme() {
+      var colour = GdkRGBA()
+      gtk_style_context_get_color(gtk_widget_get_style_context(text), &colour)
+      Self.styleLink(linkTag, isDark: colour.red + colour.green + colour.blue > 1.5)
+    }
+
     /// The placeholder and the links, after the text.
     private func textShown() {
+      followTheme()
       gtk_widget_set_visible(placeholder, gtk_text_buffer_get_char_count(buffer) == 0 ? 1 : 0)
       let found = editing.links()
       let units = Array(editing.text.utf16)
@@ -724,11 +756,29 @@
     var onClosed: (@MainActor () -> Void)?
     var onActive: (@MainActor (Bool) -> Void)?
     private var window: WidgetPointer?
+    private var bar: WidgetPointer?
+    private var tools: WidgetPointer?
+    private let heading: WidgetPointer = gtk_label_new("")
+    private let session: WidgetPointer = gtk_label_new("")
 
     init(size: (width: Double, height: Double), above main: Gtk.ApplicationWindow?) {
       guard let window = gtk_window_new() else { return }
       self.window = window
       let native = window.cast(GtkWindow.self)
+      // GTK's own title bar, as the main window's: one drawn by the window manager would not follow
+      // the application's theme.
+      if let bar: WidgetPointer = gtk_header_bar_new() {
+        let words: WidgetPointer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)
+        gtk_widget_set_valign(words, GTK_ALIGN_CENTER)
+        for (label, style) in [(heading, "title"), (session, "subtitle")] {
+          gtk_label_set_ellipsize(OpaquePointer(label), PANGO_ELLIPSIZE_END)
+          gtk_widget_add_css_class(label, style)
+          gtk_box_append(words.cast(GtkBox.self), label)
+        }
+        gtk_header_bar_set_title_widget(OpaquePointer(bar), words)
+        gtk_window_set_titlebar(native, bar)
+        self.bar = bar
+      }
       gtk_window_set_default_size(native, gint(size.width), gint(size.height))
       if let main {
         gtk_window_set_transient_for(native, main.widgetPointer.cast(GtkWindow.self))
@@ -750,7 +800,21 @@
     }
 
     func setTitle(_ title: String) {
-      if let window { gtk_window_set_title(window.cast(GtkWindow.self), title) }
+      guard let window else { return }
+      gtk_window_set_title(window.cast(GtkWindow.self), title)
+      // “Notes · Payment”, on two lines: the session's name does not fit beside the buttons.
+      let parts = title.components(separatedBy: " · ")
+      gtk_label_set_text(OpaquePointer(heading), parts[0])
+      gtk_label_set_text(OpaquePointer(session), parts.dropFirst().joined(separator: " · "))
+      gtk_widget_set_visible(session, parts.count > 1 ? 1 : 0)
+    }
+
+    /// The buttons of the notes shown, in the title bar: those of the notes before leave it.
+    func show(tools new: WidgetPointer?) {
+      guard window != nil, let bar else { return }
+      if let tools { gtk_header_bar_remove(OpaquePointer(bar), tools) }
+      tools = new
+      if let new { gtk_header_bar_pack_end(OpaquePointer(bar), new) }
     }
 
     func open(_ content: WidgetPointer, takesKeyboard: Bool) {
@@ -766,6 +830,7 @@
 
     func close() {
       guard let window else { return }
+      show(tools: nil)
       self.window = nil
       onClosed = nil
       onActive = nil
