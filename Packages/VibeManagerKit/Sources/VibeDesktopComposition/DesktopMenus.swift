@@ -106,13 +106,15 @@ public final class DesktopMenus {
   private let copyAsMarkdown: @MainActor () -> Void
   private let quit: (@MainActor () -> Void)?
   private let openSettings: @MainActor () -> Void
+  public let diagnostics: Diagnostics
   private var actions: [String: @MainActor () -> Void] = [:]
 
   public init(
     model: AppModel, surfaces: DesktopSurfaces, openURL: @escaping @MainActor (URL) -> Void,
     copyAsMarkdown: @escaping @MainActor () -> Void = {}, quit: (@MainActor () -> Void)? = nil,
-    openSettings: @escaping @MainActor () -> Void = {}
+    openSettings: @escaping @MainActor () -> Void = {}, diagnostics: Diagnostics = .disabled
   ) {
+    self.diagnostics = diagnostics
     self.model = model
     self.surfaces = surfaces
     self.openURL = openURL
@@ -141,7 +143,8 @@ public final class DesktopMenus {
 
   /// Runs the item `id` of the last reading, if it was enabled.
   public func perform(_ id: String) {
-    actions[id]?()
+    guard let action = actions[id] else { return }
+    diagnostics.step("ui.command", of: DetailedLog.command(id), action)
   }
 
   /// The menus, in the order of the Mac's menu bar: File, Edit, View, Session, Web, Help.

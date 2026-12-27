@@ -37,7 +37,7 @@ struct DesktopDiagnostics: Sendable {
       settings: DiagnosticSnapshot.Settings(
         quitBehavior: model.quitBehavior.diagnosticToken,
         confirmsStoppingRunningAgent: model.confirmsStoppingRunningAgent,
-        verboseDiagnostics: DiagnosticsVerbosity.minimumLevel() == .debug,
+        verboseDiagnostics: model.detailedLog?.isOn ?? false,
         isolatedData: data.defaultsSuite != nil, terminalHost: hostEnabled),
       agents: model.agentDiagnostics.map(DiagnosticSnapshot.Agent.init),
       store: store,

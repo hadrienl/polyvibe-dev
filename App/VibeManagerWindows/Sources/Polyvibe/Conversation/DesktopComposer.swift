@@ -237,6 +237,7 @@
           String(localized: "Send", bundle: .target("VibeUI")), symbol: .send, look: .accent,
           showsTitle: false
         ) {
+          Shell.shared.environment.diagnostics.record(.interface, .debug, "ui.send")
           Task { await model.send() }
         }
         .disabled(!snapshot.canSend)

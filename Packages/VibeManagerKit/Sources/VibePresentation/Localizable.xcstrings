@@ -1609,6 +1609,107 @@
         }
       }
     },
+    "Detailed log" : {
+      "comment" : "A setting, off by default.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سجل مفصّل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausführliches Protokoll"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registro detallado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Journal détaillé"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "विस्तृत लॉग"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registro dettagliato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "詳細ログ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상세 로그"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uitgebreid logboek"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szczegółowy dziennik"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registro detalhado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подробный журнал"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrıntılı günlük"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Докладний журнал"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "详细日志"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "詳細記錄"
+          }
+        }
+      }
+    },
     "Dictation runs on this computer, with Whisper: what you say is never sent anywhere. A model is downloaded once, from Hugging Face, the first time you dictate." : {
       "comment" : "Under the speech models in Settings › Voice, on Windows and Linux.",
       "localizations" : {
@@ -3621,6 +3722,107 @@
         }
       }
     },
+    "Records each command used and each change of state of the sessions and agents, on this computer only. Never what you or the agents write, nor any name. Export it from the Help menu." : {
+      "comment" : "Under the setting that turns the detailed log on.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يسجّل كل أمر مستخدَم وكل تغيّر في حالة الجلسات والوكلاء، على هذا الكمبيوتر فقط. لا يسجّل أبدًا ما تكتبه أنت أو الوكلاء، ولا أي اسم. صدّره من قائمة «مساعدة»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeichnet jeden verwendeten Befehl und jede Statusänderung der Sitzungen und Agents auf, nur auf diesem Computer. Nie, was du oder die Agents schreiben, und keine Namen. Exportiere es über das Menü „Hilfe“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra cada comando usado y cada cambio de estado de las sesiones y los agentes, solo en este ordenador. Nunca lo que escribís tú o los agentes, ni ningún nombre. Expórtalo desde el menú Ayuda."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note chaque commande utilisée et chaque changement d’état des sessions et des agents, sur cet ordinateur uniquement. Jamais ce que vous ou les agents écrivez, ni aucun nom. Exportez-le depuis le menu Aide."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस्तेमाल किए गए हर कमांड और सत्रों व एजेंट की स्थिति में हर बदलाव को केवल इसी कंप्यूटर पर दर्ज करता है। आप या एजेंट जो लिखते हैं वह कभी नहीं, न ही कोई नाम। इसे सहायता मेनू से निर्यात करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra ogni comando usato e ogni cambio di stato delle sessioni e degli agenti, solo su questo computer. Mai ciò che scrivete tu o gli agenti, né alcun nome. Esportalo dal menu Aiuto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用した各コマンドと、セッションやエージェントの状態の変化を、このコンピュータにのみ記録します。あなたやエージェントが書いた内容や名前は記録しません。ヘルプメニューから書き出せます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용한 각 명령과 세션 및 에이전트의 상태 변화를 이 컴퓨터에만 기록합니다. 사용자나 에이전트가 쓴 내용과 이름은 기록하지 않습니다. 도움말 메뉴에서 내보내세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legt elke gebruikte opdracht en elke statuswijziging van de sessies en agents vast, alleen op deze computer. Nooit wat jij of de agents schrijven, en geen namen. Exporteer het via het menu Help."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisuje każde użyte polecenie i każdą zmianę stanu sesji oraz agentów, tylko na tym komputerze. Nigdy tego, co piszesz Ty lub agenci, ani żadnych nazw. Wyeksportuj go z menu Pomoc."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra cada comando usado e cada mudança de estado das sessões e dos agentes, somente neste computador. Nunca o que você ou os agentes escrevem, nem nenhum nome. Exporte-o pelo menu Ajuda."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записывает каждую использованную команду и каждое изменение состояния сеансов и агентов только на этом компьютере. Никогда не записывает то, что пишете вы или агенты, и никаких имён. Экспортируйте его из меню «Справка»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılan her komutu ve oturumlar ile ajanların her durum değişikliğini yalnızca bu bilgisayarda kaydeder. Sizin veya ajanların yazdıklarını ve hiçbir adı asla kaydetmez. Yardım menüsünden dışa aktarın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записує кожну використану команду й кожну зміну стану сеансів та агентів лише на цьому комп’ютері. Ніколи не записує те, що пишете ви чи агенти, і жодних імен. Експортуйте його з меню «Довідка»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在这台电脑上记录使用的每个命令以及会话和代理的每次状态变化。绝不记录你或代理撰写的内容，也不记录任何名称。可从“帮助”菜单导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在這部電腦上記錄使用的每個指令，以及工作階段和代理的每次狀態變化。絕不記錄你或代理撰寫的內容，也不記錄任何名稱。可從「說明」選單匯出。"
+          }
+        }
+      }
+    },
     "Save and Apply the Theme" : {
       "localizations" : {
         "ar" : {
@@ -5523,6 +5725,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新代理將讀取可用對話記錄的副本，包括工具呼叫和結果。副本保存在這台電腦上，可能包含敏感資訊。內部狀態和正在進行的操作不會還原。"
+          }
+        }
+      }
+    },
+    "Troubleshooting" : {
+      "comment" : "A section of Settings › Privacy: the detailed log.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استكشاف الأخطاء وإصلاحها"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fehlerbehebung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solución de problemas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dépannage"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "समस्या निवारण"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Risoluzione dei problemi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トラブルシューティング"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문제 해결"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probleemoplossing"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozwiązywanie problemów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solução de Problemas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Устранение неполадок"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorun Giderme"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Усунення проблем"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "故障排除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "疑難排解"
           }
         }
       }

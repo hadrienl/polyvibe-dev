@@ -140,7 +140,9 @@ address, and an update Windows could not install leaves its log in `%TEMP%` (`Se
 Help → Export Diagnostics…, then open an issue with the file. On Windows and Linux the file is
 saved without a preview: open it and read it before attaching it. On Windows it also holds
 `crashes/windows-errors.txt`: the module, the exception code and the offset of the crashes and hangs
-of Polyvibe that Windows recorded in the last 30 days, without any path or account (#905).
+of Polyvibe that Windows recorded in the last 30 days, without any path or account (#905). For a
+problem that comes back, turn on Settings → Privacy → Detailed log first: it records the commands
+used and the states of the sessions, never a text or a name.
 
 On the Mac, `defaults write
 eu.hadrien.VibeManager DiagnosticsVerbose -bool YES` adds debug events to the log — made of the

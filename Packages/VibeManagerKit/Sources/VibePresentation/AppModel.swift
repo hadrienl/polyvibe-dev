@@ -203,6 +203,8 @@ public final class AppModel {
   /// The automatic archive's rules (#405). Set by the composition: a workspace assembled without
   /// it archives nothing on its own and has no tab.
   public var archiveRules: ArchiveRulesModel?
+  /// The detailed log (#905), where the application offers it.
+  public var detailedLog: DetailedLogSetting?
   /// The archive's reports (#408). Set by the composition: a workspace assembled without it forms
   /// no batch.
   public var archiveReports: ArchiveReportsModel?

@@ -1,4 +1,5 @@
 #if os(Linux) || os(Windows)
+  import VibeApplication
   import VibeDesktopComposition
 
   #if os(Windows)
@@ -16,7 +17,10 @@
     private var watch: InspectorWatch<WindowQuestion?>?
     private var shown: (question: WindowQuestion, dialog: NativeQuestionDialog)?
 
-    init(questions: WindowQuestions, window: NativeWindow) {
+    private let diagnostics: Diagnostics
+
+    init(questions: WindowQuestions, window: NativeWindow, diagnostics: Diagnostics) {
+      self.diagnostics = diagnostics
       self.questions = questions
       self.window = window
       watch = InspectorWatch({ questions.current }) { [weak self] in self?.show($0) }
@@ -43,10 +47,12 @@
       let dialog = NativeQuestionDialog(question) { [weak self] answer, dontAskAgain in
         guard let self, self.shown?.question.id == question.id else { return }
         self.shown = nil
+        self.diagnostics.record(
+          .interface, .debug, "ui.questionAnswered", ["answer": .count(answer)])
         self.questions.answer(answer, to: question, dontAskAgain: dontAskAgain)
       }
       shown = (question, dialog)
-      dialog.open(over: window)
+      diagnostics.step("ui.questionShown") { dialog.open(over: window) }
     }
   }
 #endif

@@ -69,6 +69,7 @@ public final class DesktopEnvironment {
   /// The dictation's microphone, which may go while it is heard (#511).
   public internal(set) var microphone: (any InterruptibleRecording)?
   public let diagnostics: Diagnostics
+  private let detailedLog: DetailedLog
   /// Where this copy keeps what it writes.
   public let dataDirectory: URL
   /// The user defaults suite of an isolated copy, `nil` for the application's own defaults.
@@ -113,8 +114,11 @@ public final class DesktopEnvironment {
       data.terminals, data.bookmarks,
     ])
     let diagnosticsLocation = DiagnosticsLocation(directory: data.logs)
-    let (diagnostics, _) = Diagnostics.standard(
+    let defaults = data.defaultsSuite.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    let isDetailed = DiagnosticsVerbosity.minimumLevel(defaults: defaults) == .debug
+    let (diagnostics, diagnosticsFile) = Diagnostics.standard(
       location: diagnosticsLocation, origin: .app)
+    diagnosticsFile.setDetailed(isDetailed)
     self.diagnostics = diagnostics
     diagnostics.log.record(
       DiagnosticEvent(
@@ -446,6 +450,15 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    // The detailed log (#905): at once, and again at the next launch.
+    let detailedLog = DetailedLog(model: appModel, diagnostics: diagnostics)
+    self.detailedLog = detailedLog
+    appModel.detailedLog = DetailedLogSetting(isOn: isDetailed) { isOn in
+      defaults.set(isOn, forKey: DiagnosticsVerbosity.defaultsKey)
+      diagnosticsFile.setDetailed(isOn)
+      detailedLog.set(isOn)
+    }
+    detailedLog.set(isDetailed)
     appModel.agentExecutables = AgentExecutablesModel(paths: executablePaths)
     // The automatic archive (#405), as on the Mac: its rules in the data folder, translated by the
     // agents that answer to a schema. Its reports (#408) have no window here: none is kept. The
@@ -513,7 +526,8 @@ public final class DesktopEnvironment {
     if let notifications {
       appModel.openNotificationSettings = hooks.openNotificationSettings
       let notifier = DesktopRequestNotifier(
-        model: appModel, center: notifications, activate: hooks.activate)
+        model: appModel, center: notifications, activate: hooks.activate,
+        diagnostics: diagnostics)
       self.notifier = notifier
       appModel.requestNotifier = notifier
     }
