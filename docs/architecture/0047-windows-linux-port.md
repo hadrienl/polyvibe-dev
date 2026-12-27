@@ -2253,6 +2253,7 @@ icons and the frame are (`OverviewGeometry`, taken out of the Mac's view) are th
   the overview beside the conversation*, which was already in the settings, or in an empty conversation.
 - **Bookmarks** are set from the tag that shows left of a message under the pointer, from the message's
   menu on Windows, or with Ctrl+Shift+B, on the message whose text is selected or the one at the top.
+  Their commands are in the menus with a surface of their own, `DesktopSurfaces.moments`.
   They mark a whole message: the paragraphs of a long one, which the Mac marks one by one, are not
   measured there. The moments are gone through with Alt+Shift+J and K, or clicked in the band; the
   pointer on an icon shows them. The kinds shown are a menu over the band, the Mac's form when it is

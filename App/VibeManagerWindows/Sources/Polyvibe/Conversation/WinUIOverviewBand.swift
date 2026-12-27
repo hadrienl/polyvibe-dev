@@ -28,7 +28,7 @@
     private let filterGlyph = NativeLook.glyph(.filter, size: 13)
     private let flyout = WinUI.MenuFlyout()
     private var kinds: [WinUI.ToggleMenuFlyoutItem] = []
-    var kindCount: Int { kinds.count }
+    var kindCount: Int { flyout.isOpen ? kinds.count : 0 }
     private let showAll = WinUI.MenuFlyoutItem()
     /// What the pointer is on: the picture, the icons and the frame.
     private let surface = WinUI.Grid()

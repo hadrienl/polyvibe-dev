@@ -354,8 +354,9 @@
       showLook()
     }
 
-    /// The boxes of the menu, "Show All" left out: for the interface's proof.
+    /// The boxes of the menu while it is open, "Show All" left out: for the interface's proof.
     var kindCount: Int {
+      guard gtk_widget_get_mapped(kinds) != 0 else { return 0 }
       var (count, child) = (0, gtk_widget_get_first_child(kinds))
       while let one = child {
         count += 1
