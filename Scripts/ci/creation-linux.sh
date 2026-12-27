@@ -192,11 +192,16 @@ xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
 expect "a click opens it" "r['agentMenuOpen']"
 sleep 1
 shot agent-menu
-# "Switch To", its only entry to press; then, under the way back, "Mock Fast" and "Mock Deep".
-xdotool key Down Return
+# "Switch To", its only entry to press, has the focus as it opens: Down would take it away. Then, under
+# the way back, "Mock Fast" and "Mock Deep".
+xdotool key Return
 sleep 1
 shot agent-models
-xdotool key Down Down Return
+xdotool key Down
+xdotool key Down
+sleep 1
+shot agent-model-chosen
+xdotool key Return
 expect "the switch opens on the model chosen" \
   "r['stage'] == 'switching' and r['switch'] == {'model': 'mock-deep', 'ready': True}"
 sleep 1
