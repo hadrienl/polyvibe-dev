@@ -2213,7 +2213,8 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
 - **Not ported, as the ticket's view goes:** tables are aligned columns of monospaced text on Linux,
   a grid on Windows only (#881); message dates and day separators, the button
   that runs a command link (shown as its path), the answers to a request under a tool (#496 and
-  later), images, the count on the jump to the bottom, bookmarks and the overview band.
+  later), images, the count on the jump to the bottom. The overview, the bookmarks and the moments came
+  with #903, below.
 - **The interface proof:** `POLYVIBE_CONVERSATION_REPORT` has the window show a made-up conversation
   of 2,000 entries (`ConversationSample`: every kind of block) instead of the session selected, and
   write the time to read it, to write its page, until the view is idle again, and to add a page of
@@ -2225,6 +2226,42 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   character off would show it); that a `Run` holding `\n` breaks the line in a `TextBlock` on every
   Windows 10 1809+ build; selection by keyboard and Narrator's and Orca's reading of the view;
   GNOME's monospaced font on a desktop that sets one.
+
+### The overview, bookmarks and moments (#903)
+
+The band beside the messages is the conversation drawn small and its scroll bar, as on the Mac (#567,
+#572): `ConversationModel`, `ConversationOverviewLayout`, the tracker of what is read, and now where the
+icons and the frame are (`OverviewGeometry`, taken out of the Mac's view) are the same code.
+
+- **A page anywhere in the conversation:** the view holds a page of blocks, which was always the last
+  one. `ConversationReader.show(blocks:)` writes the blocks around the place asked — a screen before, two
+  after — with a line for the messages before and one for those after; reading on to the end of the page
+  adds the next ones, and the end reached is followed again. A message sent goes back to it.
+- **`ConversationOverviewDriver`** (`VibeConversationDocument`, tested on the three platforms) follows the
+  model, lays the overview out and turns clicks, drags and keys into places; each system only gives the
+  heights of its blocks, scrolls, and shows what it is told. A drag is followed at the last place of the
+  pointer, not at each.
+- **A picture, not elements:** SwiftCrossUI has no canvas, and thousands of shapes would each be an
+  element of WinUI's. `OverviewDrawing` paints rectangles into pixels, the same for both: a
+  `WriteableBitmap` on Windows, a `GdkTexture` in a small widget in C on Linux (`overview.c`). It is made
+  again when the conversation, its moments or the theme change, five times a second at most while the
+  agent writes, and never while scrolling, which only moves the frame. The icons are the system's own.
+- **The system's scroll bar** is hidden while the band is there, and comes back with the setting *Show
+  the overview beside the conversation*, which was already in the settings, or in an empty conversation.
+- **Bookmarks** are set from the tag that shows left of a message under the pointer, from the message's
+  menu on Windows, or with Ctrl+Shift+B, on the message whose text is selected or the one at the top.
+  They mark a whole message: the paragraphs of a long one, which the Mac marks one by one, are not
+  measured there. The moments are gone through with Alt+Shift+J and K, or clicked in the band; the
+  pointer on an icon shows them. The kinds shown are a menu over the band, the Mac's form when it is
+  narrow.
+- **Keyboard and screen readers:** a native slider (`Slider`, `GtkScale`) lies over the band, not drawn and
+  not under the pointer: Tab stops at it, the arrows, Page Up and Down, Home and End scroll the messages,
+  and Narrator and Orca read and set how far one is. The band draws the outline that says it has the
+  keyboard. A moment brought up and a bookmark set are said (`Announcer`).
+- **The interface proof:** `overview-linux.sh` and `overview-windows.ps1` click, drag, turn the wheel and
+  press the keys for real on 300 exchanges in French (`overview_conversation.py`), in light and dark, in a
+  usual and in a narrow window, and fail past 100 ms for a drawing of 2,000 messages. The typing latency
+  is now measured under 300 exchanges as well as in a new session.
 
 ## Icons, themes and fonts (#509)
 
