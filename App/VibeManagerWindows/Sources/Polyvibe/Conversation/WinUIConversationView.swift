@@ -154,7 +154,8 @@
     /// typed under it has taken some of its height.
     private func sizeChanged(heightLost: Double) {
       let end = scrollViewer.scrollableHeight - heightLost - 8
-      let (wasAtEnd, width) = (scrollViewer.verticalOffset >= end, stack.width)
+      // On its way there counts: the overview takes its place as a conversation opens.
+      let (wasAtEnd, width) = (currentOffset >= end, stack.width)
       fitColumn()
       guard wasAtEnd, stack.width != width || heightLost > 0 else { return }
       NativeHooks.afterIdle { [weak self] in
