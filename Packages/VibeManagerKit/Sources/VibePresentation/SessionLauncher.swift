@@ -547,7 +547,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Whether a session's agent shows its prompt with nothing typed in it, and no panel over it.
   private func showsEmptyPrompt(of id: SessionID) async -> Bool {
     guard let screens = await screens(of: id),
-      !AgentPanelRecognition.showsPanel(screen: screens.shown)
+      !AgentPanelRecognition.waitsForUser(screen: screens.shown)
     else { return false }
     if let input = PromptInputRecognition.input(screen: screens.undimmed) {
       return !PromptInputRecognition.holdsText(input)
@@ -561,7 +561,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// the agent waits for no answer and shows no panel: keys typed into a dialog would answer it.
   /// `state` is asked again before each write and before Return: an agent gone to work meanwhile
   /// is given the message queued, as its composer queues one; one gone to wait for the user is
-  /// typed no further, and never given Return.
+  /// typed no further, and never given Return. No more is one whose screen shows a dialog by then:
+  /// no hook speaks of those of its start.
   public func typeMessage(
     _ text: String, into id: SessionID, state: @MainActor () -> TypingState
   ) async -> TypingOutcome {
@@ -586,6 +587,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// An agent whose prompt the screen shows is given Return once the text is in it, and again if
   /// the text is still there once it was written (#370): one written too soon was lost, and the
   /// message stayed unsent in its prompt (#435). Still there after that, it was not taken.
+  /// Nothing is pressed over a dialog the screen shows in the prompt's place.
   package static func submit(
     _ text: String, keys: [UInt8], format: AgentPromptFormat, promptReturn: PromptReturn,
     readScreen: @escaping () async -> String?, write: ([UInt8]) async -> Bool,
@@ -593,6 +595,9 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) async -> TypingOutcome {
     let watched = format.readsInputOnScreen && !text.isEmpty
     if watched { await promptReturn.waitForInput(holding: text, readScreen) }
+    if let screen = await readScreen(), AgentPanelRecognition.waitsForUser(screen: screen) {
+      return .leftInInput
+    }
     switch state() {
     case .awaitingUser:
       return .leftInInput
@@ -618,7 +623,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) async -> LeftMessageOutcome {
     let text = PromptEncoding.sanitized(text)
     guard let agentInput = await agentInput(of: id), let screen = await screen(of: id),
-      !AgentPanelRecognition.showsPanel(screen: screen),
+      !AgentPanelRecognition.waitsForUser(screen: screen),
       let input = PromptInputRecognition.input(screen: screen)
     else { return .notYet }
     guard PromptInputRecognition.holds(text, in: input) else { return .gone }

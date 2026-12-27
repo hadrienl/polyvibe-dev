@@ -395,6 +395,57 @@ struct DesktopAgentsTests {
     }
   }
 
+  @Test("Nothing is typed into the update Codex offers, nor Return pressed on one just opened")
+  func codexUpdateOffer() async throws {
+    let workspace = try Workspace()
+    let model = workspace.model
+    let marker = workspace.root.appendingPathComponent("codex/update")
+    let isOffered = { !FileManager.default.fileExists(atPath: marker.path) }
+    let returns = { workspace.notes("keys", of: "codex").count }
+    try Data().write(to: marker)
+    await model.load()
+    let id = try await start("codex", "Update", prompt: "remember this", in: workspace)
+    let pane = try #require(model.pane(for: id))
+    let showsOffer = {
+      await workspace.environment.launcher.screen(of: id)?.contains("Skip until next") == true
+    }
+
+    // As it starts.
+    #expect(await eventually { await showsOffer() })
+    // The application may have told by then that the session waits (#886).
+    let block = await model.typingBlock(of: id)
+    #expect(block == .panel || block == .awaitingUser)
+    #expect(await !model.typeCoordinationMessage("Later", into: id))
+    #expect(returns() == 0)
+    await pane.write([0x0D])
+    #expect(await eventually { workspace.messages(of: "codex") == ["remember this"] })
+    #expect(returns() == 1)
+
+    // Opened under the command of the effort, given time to be drawn on a slow machine.
+    let settle = AppModel.effortCommandSettle
+    AppModel.effortCommandSettle = .seconds(3)
+    defer { AppModel.effortCommandSettle = settle }
+    #expect(
+      await eventually {
+        guard await model.typingBlock(of: id) == nil else { return false }
+        let state = model.activity(for: id)
+        return state?.source == .structured && state?.activity == .idle
+      })
+    await model.refreshEffort(of: id)
+    #expect(model.effortMenu(for: id)?.levels.contains("high") == true)
+    #expect(model.canChangeEffort(of: id))
+    try Data().write(to: marker)
+    model.setEffort("high", for: id)
+    #expect(await eventually { model.effortMenu(for: id)?.isApplying == false })
+    #expect(isOffered())
+    #expect(model.effortMenu(for: id)?.current != "high")
+    // Longer than a Return on its way takes.
+    try await Task.sleep(for: .seconds(1))
+    #expect(returns() == 1)
+    #expect(workspace.messages(of: "codex") == ["remember this"])
+    await workspace.tearDown()
+  }
+
   @Test("The menu of the effort says why no level can be chosen (#901)")
   func effortMenuReason() async throws {
     for agent in Self.agents {

@@ -62,6 +62,29 @@ struct CoordinationReturnTests {
     #expect(agent.prompt.isEmpty)
   }
 
+  @Test("Return is not pressed on a dialog opened while the message was typed")
+  func dialogIsNotAnswered() async {
+    let update = """
+        Update available · 0.159.2 → 0.162.1
+
+      › 1. Update now
+        2. Skip
+        3. Skip until next version
+
+        enter continue · esc skip
+      """
+    var written: [[UInt8]] = []
+    let outcome = await SessionLauncher.submit(
+      text, keys: [0x0D], format: AgentPromptFormat(), promptReturn: PromptReturn(),
+      readScreen: { update },
+      write: {
+        written.append($0)
+        return true
+      }, state: { .atRest })
+    #expect(outcome == .leftInInput)
+    #expect(written.isEmpty)
+  }
+
   @Test("A message the agent never takes is said not taken, not sent")
   func neverTakenIsLeftInInput() async {
     let agent = Agent()
