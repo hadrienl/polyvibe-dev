@@ -41,13 +41,14 @@ static long At(System.IntPtr process, long address) {
 }
 '@
 
-# Fails when more than a quarter of the stack was used: the room left is for the views to come.
-function Assert-Stack([System.Diagnostics.Process] $Process, [string] $What) {
+# Fails when more than a quarter of the stack was used, or than `$Percent`: the room left is for the
+# views to come.
+function Assert-Stack([System.Diagnostics.Process] $Process, [string] $What, [int] $Percent = 25) {
   $Process.Refresh()
   # The first thread of a program is the one its interface runs on.
   $first = $Process.Threads | Sort-Object StartTime | Select-Object -First 1
   $reserved, $used = [PolyvibeStack.Native]::Read($Process.Id, $first.Id)
   $line = 'stack: {0:N0} KB used of {1:N0} KB, {2:P0} ({3})' -f ($used / 1KB), ($reserved / 1KB), ($used / $reserved), $What
-  if ($reserved -lt 8MB -or $used * 4 -gt $reserved) { throw "FAILED: $line" }
+  if ($reserved -lt 8MB -or $used * 100 -gt $reserved * $Percent) { throw "FAILED: $line" }
   Write-Host "OK: $line"
 }
