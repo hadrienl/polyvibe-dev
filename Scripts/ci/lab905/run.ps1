@@ -202,7 +202,7 @@ while ((Get-Date) -lt $end -and -not $process.HasExited) {
         if ($b) { $r = $b.Current.BoundingRectangle; [Lab]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2); $script:answers += 1 } elseif ($round -le 2) { Write-Host 'no usage button' }
       } catch { Write-Host "usage: $($_.Exception.Message)" }
       Start-Sleep -Milliseconds 1200
-      if ($round -le 4 -or $round % 6 -eq 0) { Save-Screen "usage-$round" }
+      if ($round -le 4 -or $round % 6 -eq 5) { Save-Screen "usage-$round" }
       Start-Sleep -Seconds 5
       if ($round % 2 -eq 0) { Send '{ESC}' 300; [void](Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) }
     }
@@ -251,6 +251,7 @@ while ((Get-Date) -lt $end -and -not $process.HasExited) {
 }
 $crashed = $process.HasExited
 Write-Host "cards clicked: $($script:answers)"
+foreach ($name in 'quotaWait', 'quotaResumed') { Write-Host "${name}: $(@(Select-String -Path "$data\Logs\app.jsonl" -Pattern "session.$name`"" -ErrorAction SilentlyContinue).Count)" }
 if ($crashed) {
   Write-Host ('CRASHED after round {0}, exit code 0x{1:X8}, {2:N0} s after launch' -f $round, $process.ExitCode, ((Get-Date) - $since).TotalSeconds)
   Start-Sleep -Seconds 6

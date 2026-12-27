@@ -140,7 +140,7 @@ def interactive():
     out = open(rollout, "a", encoding="utf-8", newline="\n", buffering=1)
 
     def write(kind, payload):
-        out.write(json.dumps({"timestamp": stamp(), "type": kind, "payload": payload}, ensure_ascii=False) + "\n")
+        out.write(json.dumps({"timestamp": stamp(), "type": kind, "payload": payload}, ensure_ascii=False, separators=(",", ":")) + "\n")
         out.flush()
 
     def hook(event, payload=""):
