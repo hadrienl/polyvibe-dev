@@ -102,12 +102,16 @@
         let avatar = panel.avatarPoint
         #if os(Windows)
           let columns = ColumnTabsProof.reading
+          let bareBand = TitleBarParts.bareBand() ?? 1_000
         #else
           let columns: [String: Any] = [:]
+          let bareBand = 0.0
         #endif
         write(
           [
             "columns": columns,
+            "bareBand": bareBand,
+            "webInTurn": Shell.shared.web?.arrangement.value == .inTurn(showsWeb: true),
             "stage": screen.showsQuickOpen.value ? "quickOpen" : name(of: screen.stage.value),
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",

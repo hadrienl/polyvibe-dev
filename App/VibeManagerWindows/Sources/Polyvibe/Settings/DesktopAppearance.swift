@@ -142,7 +142,15 @@
           increasedContrast: DesktopDisplay.asksForContrast(portal: contrast, themeName: theme),
           textScale: DesktopDisplay.textScale(xftDPI: dpi))
         style(isDark: isDark, increasedContrast: display.increasedContrast)
+        followers.removeAll { !$0(isDark) }
       }
+
+      /// What the style sheet does not reach, painted again with it; until `follow` says that what it
+      /// paints is gone.
+      func onStyle(_ follow: @escaping @MainActor (_ isDark: Bool) -> Bool) {
+        followers.append(follow)
+      }
+      private var followers: [@MainActor (Bool) -> Bool] = []
 
       private func style(isDark: Bool, increasedContrast: Bool) {
         guard let screen = gdk_display_get_default() else { return }

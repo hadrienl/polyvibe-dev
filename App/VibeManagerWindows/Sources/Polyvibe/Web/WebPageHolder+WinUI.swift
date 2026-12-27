@@ -96,6 +96,11 @@
 
     var text: String { box.text }
 
+    /// Its own menu has the keyboard: a text changed under it leaves nothing selected to copy.
+    var isMenuOpen: Bool {
+      box.contextFlyout?.isOpen == true || box.selectionFlyout?.isOpen == true
+    }
+
     func set(_ text: String) {
       if box.text != text { box.text = text }
     }

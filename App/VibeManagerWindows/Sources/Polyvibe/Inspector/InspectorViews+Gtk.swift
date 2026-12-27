@@ -485,6 +485,11 @@
         self?.keepSelection()
       }
       GtkSignals.onVoid(raw(text), "map") { [weak self] in self?.followTheme() }
+      DesktopAppearance.shared.onStyle { [weak self] isDark in
+        guard let self else { return false }
+        Self.styleLink(self.linkTag, isDark: isDark)
+        return true
+      }
       if let focus = gtk_event_controller_focus_new() {
         Signal.on(UnsafeMutableRawPointer(focus), "leave") { [weak editing] in editing?.save() }
         gtk_widget_add_controller(text, focus)

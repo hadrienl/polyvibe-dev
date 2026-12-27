@@ -15,6 +15,8 @@
   @MainActor
   final class TitleBarParts {
     static let height = 48.0
+    /// What the window's content leaves bare at the bottom, for the interface proof (#896).
+    static var bareBand: () -> Double? = { nil }
 
     private(set) lazy var root = WinUI.Grid()
     /// Beside the bar's controls, not under them: WinUI keeps the pointer from what is in it.
@@ -88,6 +90,10 @@
     /// the top instead, where the title bar is empty.
     func keepBottom(of content: WinUI.FrameworkElement) {
       self.content = content
+      Self.bareBand = { [weak content] in
+        guard let content, let root = content.xamlRoot else { return nil }
+        return Double(root.size.height) - content.actualHeight
+      }
       content.sizeChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.alignBottom() }
       }

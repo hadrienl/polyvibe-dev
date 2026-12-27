@@ -37,7 +37,7 @@ pids+=($!)
 
 fail() {
   import -window root "$output/failed.png"
-  tail -40 "$output/app.log"
+  tail -40 "$output/app.log" "$output"/app-session-*.log 2>/dev/null
   echo "FAILED: $1"
   exit 1
 }
@@ -97,6 +97,9 @@ session_screens() {
   ask "size 900x760"
   sleep 3
   import -window root "$output/linux-screen-webTurn-$mode.png"
+  # Read after the picture: the application is still there to answer.
+  rm -f "$POLYVIBE_CREATION_REPORT"
+  expect "r['webInTurn']"
   kill "$app" && wait "$app" 2>/dev/null || true
   app=
 }

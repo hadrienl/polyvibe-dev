@@ -57,7 +57,7 @@ $fixture = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePers
 $python = (Get-Command python -ErrorAction Stop).Source
 $process = $null
 $reportPath = $null
-$pages = $null
+$server = $null
 $problems = @()
 
 # What Windows wrote of the last programs that stopped: where, and on what exception.
@@ -241,6 +241,7 @@ function Save-SessionScreens([string] $Mode) {
   [PolyvibeLook.Native]::MoveWindow($process.MainWindowHandle, 40, 40, 916, 800, $true) | Out-Null
   Start-Sleep -Seconds 3
   Save-Screen "screen-webTurn-$Mode"
+  Expect 'the web view in turn, down to the bottom of the window' { param($r) $r.webInTurn -and [Math]::Abs($r.bareBand) -le 2 } 5
 }
 # The whole screen: a popover and the notes' window are windows of their own.
 function Save-Screen([string] $Name) {
