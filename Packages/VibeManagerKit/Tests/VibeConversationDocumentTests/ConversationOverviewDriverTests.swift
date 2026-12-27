@@ -83,8 +83,11 @@ struct ConversationOverviewDriverTests {
     let driver: ConversationOverviewDriver
     let model: ConversationModel
 
-    init(messages count: Int = 1_000, width: Double = 1_100) {
+    /// - Parameter compresses: the older messages drawn closer, as they are unless the setting says
+    ///   otherwise; without, a place in the drawing is the same part of the conversation.
+    init(messages count: Int = 1_000, width: Double = 1_100, compresses: Bool = false) {
       model = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
+      model.appearance.compressesOlderOverview = compresses
       driver = ConversationOverviewDriver(reader: reader)
       reader.view = page
       page.driver = driver
@@ -137,6 +140,19 @@ struct ConversationOverviewDriverTests {
     #expect((400..<600).contains(top))
     #expect(abs(bench.band.progress - 0.5) < 0.05)
     #expect(!bench.band.isDragged)
+  }
+
+  @Test("Older messages drawn closer, the frame still goes where the click is")
+  func clickCompressed() throws {
+    let bench = Bench(compresses: true)
+    for y in [60.0, 300] {
+      bench.driver.pressed(at: CGPoint(x: 70, y: y))
+      bench.driver.released()
+      let frame = try #require(bench.band.frame)
+      #expect(abs(frame.top + frame.height / 2 - y) < 8)
+    }
+    // The half drawn last is of the last messages: far less than a half of them.
+    #expect(bench.band.progress > 0.6)
   }
 
   @Test("Dragged from end to end, the frame reaches the first message and the last")

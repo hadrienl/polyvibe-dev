@@ -139,6 +139,8 @@ public final class ConversationOverviewDriver {
   public func connect(page: any ConversationOverviewPage, band: any ConversationOverviewBand) {
     self.page = page
     self.band = band
+    // Its place may be known already, by what was told of the page before.
+    band.place(placement)
     modelChanged()
   }
 

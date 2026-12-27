@@ -73,6 +73,10 @@ function Send-Mouse([uint32] $Flags, [int] $Data = 0) {
   [PolyvibeOverview.Native]::mouse_event($Flags, 0, 0, $Data, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 60
 }
+# Whether the frame is centred there, a part of the overview's height.
+function Test-Framed($Overview, [double] $Part) {
+  [Math]::Abs($Overview.frame[0] + $Overview.frame[1] / 2 - $Part * $Overview.height) -lt 8
+}
 function Send-Click { Send-Mouse 2; Send-Mouse 4 }
 
 function Test-Overview {
@@ -104,9 +108,13 @@ function Test-Overview {
     param($r, $o) $o.shown -and $o.progress -gt 99 -and $o.frame.Count -eq 2 -and $o.icons.Count -gt 5 -and -not $o.scrollBar }
   Save-Screen 'end'
 
+  # The older messages are drawn closer: the middle of the drawing is not that of the conversation.
+  Move-Pointer 40 0.1
+  Send-Click
+  $null = Expect 'a click far up goes there, the messages around it written' { param($r, $o) (Test-Framed $o 0.1) -and -not $o.atEnd }
   Move-Pointer 40 0.5
   Send-Click
-  $null = Expect 'a click in the middle goes there' { param($r, $o) $o.progress -gt 35 -and $o.progress -lt 65 -and -not $o.atEnd }
+  $null = Expect 'a click in the middle goes there' { param($r, $o) (Test-Framed $o 0.5) -and $o.progress -lt 99 }
   Save-Screen 'middle'
   Send-Mouse 2
   foreach ($part in 0.4, 0.3, 0.2, 0.1, 0.05, 0) { Move-Pointer 40 $part }
@@ -136,7 +144,7 @@ function Test-Overview {
   Ask 'focus composer'
   Move-Pointer 40 0.3
   Send-Click
-  $before = Expect 'a click brings a message up' { param($r, $o) $o.progress -gt 20 -and $o.progress -lt 40 }
+  $before = Expect 'a click brings a message up' { param($r, $o) Test-Framed $o 0.3 }
   Send '^+b'
   $set = Expect 'Ctrl+Shift+B sets a bookmark, and says so' {
     param($r, $o) $o.bookmarks -eq 1 -and $o.drawings -gt $before.drawings -and $r.announced }

@@ -86,6 +86,8 @@ ask() {
   mv "$POLYVIBE_CREATION_REPORT.part" "$POLYVIBE_CREATION_REPORT.command"
   sleep 0.6
 }
+# framed <y>: whether the frame is centred there, a part of the overview's height.
+framed() { echo "abs(o['frame'][0] + o['frame'][1] / 2 - $1 * o['height']) < 8"; }
 # point <x> <y>: over the overview, from its left and as a part of its height.
 point() {
   local x y
@@ -111,9 +113,13 @@ expect "the overview is beside the conversation, framed at its end, the scroll b
 sleep 1
 shot end
 
+# The older messages are drawn closer: the middle of the drawing is not that of the conversation.
+point 40 0.1
+xdotool click 1
+expect "a click far up goes there, the messages around it written" "$(framed 0.1) and not o['atEnd']"
 point 40 0.5
 xdotool click 1
-expect "a click in the middle goes there" "35 < o['progress'] < 65 and not o['atEnd']"
+expect "a click in the middle goes there" "$(framed 0.5) and o['progress'] < 99"
 shot middle
 xdotool mousedown 1
 for part in 0.4 0.3 0.2 0.1 0.05 0; do point 40 "$part"; done
@@ -137,7 +143,7 @@ shot keyboard
 ask "focus composer"
 point 40 0.3
 xdotool click 1
-expect "a click brings a message up" "20 < o['progress'] < 40"
+expect "a click brings a message up" "$(framed 0.3)"
 drawn=$(value "o['drawings']")
 xdotool key ctrl+shift+b
 expect "Ctrl+Shift+B sets a bookmark, and says so in French" \
