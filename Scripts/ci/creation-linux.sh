@@ -190,8 +190,10 @@ read -r x y < <(/usr/bin/python3 -c 'import json, sys
 print(*[round(x) for x in json.load(open(sys.argv[1]))["agentMenuPoint"]])' "$POLYVIBE_CREATION_REPORT")
 xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
 expect "a click opens it" "r['agentMenuOpen']"
-sleep 1
+# Longer than the composer goes on asking for the keyboard, once the conversation is back.
+sleep 2
 shot agent-menu
+expect "it keeps the keyboard" "r['agentMenuKeyboard'] and not r['composerFocused']"
 # "Switch To", its only entry to press, has the focus as it opens: Down would take it away. Then, under
 # the way back, "Mock Fast" and "Mock Deep".
 xdotool key Return

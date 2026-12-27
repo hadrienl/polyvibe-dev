@@ -5,6 +5,7 @@
   #if os(Windows)
     import WinUI
   #else
+    import CGtk
     import CSidebarGtk
     import Gtk
   #endif
@@ -40,6 +41,17 @@
         choose(kinds[identifier])
       }
     }
+
+    #if os(Linux)
+      /// Whether the menu open has the keyboard, for the proof: a menu is its button's child, so the
+      /// focus is then in the button, but not on it.
+      var hasKeyboard: Bool {
+        guard isOpen else { return false }
+        return elements.values.contains {
+          NativeInput.hasFocus($0) && gtk_widget_is_focus($0.widgetPointer) == 0
+        }
+      }
+    #endif
 
     private func ended() {
       isOpen = false

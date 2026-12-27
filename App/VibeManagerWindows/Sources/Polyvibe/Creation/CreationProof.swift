@@ -146,6 +146,7 @@
             // model the mock agent says it was started with.
             "agentMenuPoint": agentMenuPoint(in: screen.window),
             "agentMenuOpen": Shell.shared.inspector.barMenus.isOpen,
+            "agentMenuKeyboard": agentMenuHasKeyboard,
             "agentMenu": Shell.shared.inspector.bar.value.map { titles($0.agent.items) } ?? [],
             "switch": model.pendingSwitch.map {
               ["model": $0.modelID ?? "", "ready": $0.canSwitch] as [String: Any]
@@ -188,6 +189,15 @@
         guard case .submenu(let children) = item.kind else { return [item.title] }
         return [item.title] + titles(children)
       }
+    }
+
+    /// Read under GTK alone, whose menu takes the focus of the window it opens in.
+    private static var agentMenuHasKeyboard: Bool {
+      #if os(Linux)
+        Shell.shared.inspector.barMenus.hasKeyboard
+      #else
+        false
+      #endif
     }
 
     /// Where a script clicks to open the menu of the agent.
