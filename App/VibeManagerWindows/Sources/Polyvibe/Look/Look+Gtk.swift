@@ -15,7 +15,8 @@
     }
 
     /// Those Adwaita has not, or draws as something else: an arrow with its shaft, which reads as
-    /// "send" and not as "unfold", an insect, a network, a box to file things in, a label.
+    /// "send" and not as "unfold", an insect, a network, a box to file things in, a label, a
+    /// conversation without the "+" of a new one, a globe without a pointer over it, a branch.
     private static let own: [String: String] = [
       "send": """
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
@@ -43,6 +44,28 @@
       fill-rule="evenodd" d="M1 1h6.600L15 8.400 8.400 15 1 7.600zm1.500 1.500V7l5.900 \
       5.900 4.500-4.500L7 2.500zM5 3.700a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 \
       0-2.600z"/></svg>
+      """,
+      "conversation": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M3 1.500h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8L4.500 \
+      15v-3.500H3a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM2.500 3v7h11V3zM4.500 \
+      4.500h7V6h-7zM4.500 7.250h5v1.500h-5z"/></svg>
+      """,
+      "web": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.500a5.500 5.500 0 1 1 0 11 \
+      5.500 5.500 0 0 1 0-11z"/><path fill="#2e3436" fill-rule="evenodd" d="M8 1C5.500 1 4.500 \
+      4.500 4.500 8s1 7 3.500 7 3.500-3.500 3.500-7S10.500 1 8 1zm0 1.500c1 0 2 2.500 2 \
+      5.500s-1 5.500-2 5.500S6 11 6 8s1-5.500 2-5.500z"/><path fill="#2e3436" \
+      d="M2 7.250h12v1.500H2z"/></svg>
+      """,
+      "branch": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M4 1a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
+      d="M4 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
+      d="M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
+      d="M3.250 4.500h1.500v7h-1.500z"/><path fill="#2e3436" \
+      d="M11.250 6.500h1.500v1a3 3 0 0 1-3 3H4.500V9h5.250a1.500 1.500 0 0 0 1.500-1.500z"/></svg>
       """,
     ]
     private static var hasOwnIcons = false

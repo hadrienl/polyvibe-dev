@@ -82,7 +82,10 @@
               SymbolButton(
                 String(
                   localized: "Generate with \(name)", bundle: .target("VibeConversationUI")),
-                symbol: .agent
+                symbol: .agent,
+                // What the page is there for, until a theme is there to be saved. One button alone:
+                // between several agents, none comes first.
+                look: value.agents.count == 1 && !value.canSave ? .accent : .standard
               ) {
                 if let option = model.options.first(where: { $0.descriptor.displayName == name }) {
                   model.generate(with: option)

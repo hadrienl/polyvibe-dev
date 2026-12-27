@@ -103,6 +103,15 @@
         _ = box.resources.insert("TextControlBackground" + state, clear)
         _ = box.resources.insert("TextControlBorderBrush" + state, clear)
       }
+      // While it is closed, its words say why: WinUI's own grey for them, 2.5 to 1, is for a label
+      // nobody has to read. By theme, not to stay as it was when light turns to dark.
+      for (theme, isDark) in [("Light", false), ("Dark", true)] {
+        let words = WinUI.ResourceDictionary()
+        _ = words.insert(
+          "TextControlPlaceholderForegroundDisabled",
+          WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark)))
+        _ = box.resources.themeDictionaries.insert(theme, words)
+      }
       // SwiftCrossUI clears it too: WinUI's own comes back.
       box.resources.remove("TextControlBorderBrushFocused")
       box.background = clear
