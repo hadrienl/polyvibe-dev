@@ -167,6 +167,45 @@ function Save-Window([string] $Name, [string] $Title) {
   "OK: $Name"
 }
 
+# The names of the sidebar's columns, whole: in the height asked for before anything was drawn, and as
+# drawn. The application is started at each scale, as a user has it: resized, it lays them out again.
+# 175 % is the most Windows gives a screen of 1920 by 1080.
+function Test-Columns {
+  $french = Join-Path $work 'Polyvibe-fr'
+  Copy-Item -Recurse (Split-Path $Executable) $french
+  # The languages of a runner cannot be changed: its English is replaced.
+  Get-ChildItem $french -Filter 'Vibe*.fr.json' | ForEach-Object {
+    Copy-Item -Force $_.FullName ($_.FullName -replace '\.fr\.json$', '.en.json')
+  }
+  $executables = [ordered]@{ en = $Executable; fr = (Join-Path $french (Split-Path -Leaf $Executable)) }
+  $expected = @{ en = 'In Progress'; fr = 'En cours' }
+  $env:VIBE_DATA_DIRECTORY = Join-Path $work 'light-6'
+  foreach ($step in 0..3) {
+    $scale = 100 + 25 * $step
+    $answer = [PolyvibeLook.Native]::SetScale($step)
+    if ($answer) { throw "FAILED: the scale of $scale % was refused, $answer" }
+    Start-Sleep -Seconds 2
+    foreach ($language in $executables.Keys) {
+      $script:reportPath = Join-Path $work "report-columns-$language-$scale.json"
+      $env:POLYVIBE_CREATION_REPORT = $reportPath
+      $script:process = Start-Process $executables[$language] -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
+      $null = $process.Handle
+      Expect "the columns in $language at $scale %" { param($r) $r.sessions -eq 6 -and $r.columns.titles -contains $expected[$language] } 240
+      Save-Window "columns-$language-$scale"
+      $columns = (Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).columns
+      $said = "the columns in $language at $scale %: asked $($columns.asked), needed $($columns.needed), $($columns.room) under the names"
+      if ($columns.asked -lt $columns.needed - 0.5 -or $columns.room -lt 4) {
+        $script:problems += "FAILED: cut, $said"
+        $script:problems[-1]
+      } else { "OK: $said" }
+      Stop-Process -Id $process.Id -Force
+      $process.WaitForExit()
+    }
+  }
+  [PolyvibeLook.Native]::SetScale(0) | Out-Null
+  Start-Sleep -Seconds 2
+}
+
 # An open session, its agent the stand-in of the terminals' proof, its pages served on this machine.
 function Save-SessionScreens([string] $Mode) {
   $data = Join-Path $work "session-$Mode"
@@ -308,6 +347,8 @@ try {
     Stop-Process -Id $process.Id -Force
     $process.WaitForExit()
   }
+  Set-Mode 1
+  Test-Columns
   if ($problems) { throw ($problems -join "`n") }
 } catch {
   Write-Crash

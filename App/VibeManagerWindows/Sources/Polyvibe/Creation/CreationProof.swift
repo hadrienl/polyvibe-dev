@@ -100,8 +100,14 @@
         let form = QuickOpenForm(model)
         let point = panel.answerPoint
         let avatar = panel.avatarPoint
+        #if os(Windows)
+          let columns = ColumnTabsProof.reading
+        #else
+          let columns: [String: Any] = [:]
+        #endif
         write(
           [
+            "columns": columns,
             "stage": screen.showsQuickOpen.value ? "quickOpen" : name(of: screen.stage.value),
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
