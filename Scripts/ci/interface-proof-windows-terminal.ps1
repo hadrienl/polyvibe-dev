@@ -158,11 +158,17 @@ if (Invoke-Run 'windows-dark' $sample 60) {
 }
 Set-AppTheme $true
 
-# vim has no end to wait for: its screen is taken after a few seconds. From the script's folder,
-# the file's name short: a message wider than the screen makes vim ask for Enter.
+# vim prints no marker: its screen is taken once it shows the last line checked, which the typed
+# command does not hold. A fixed delay took the screen before a slow start of vim had drawn it.
+# From the script's folder, the file's name short: a message wider than the screen makes vim ask
+# for Enter.
 $vimInput = "cd '$scripts'; & '$vim' -u NONE -c 'syntax on' interface-proof-linux-terminal.sh"
-if (Invoke-Run 'windows-vim' $vimInput 8) {
+$env:POLYVIBE_PROOF_TERMINAL_END = 'set -u'
+$vimShown = Invoke-Run 'windows-vim' $vimInput 60
+Remove-Item Env:POLYVIBE_PROOF_TERMINAL_END
+if ($vimShown) {
   Test-Run 'windows-vim' @(
+    { $m.reason -eq 'marker' },
     { $screen.Contains('#!/usr/bin/env bash') },
     { $screen.Contains('set -u') }
   )

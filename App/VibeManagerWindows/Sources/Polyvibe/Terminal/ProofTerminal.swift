@@ -23,7 +23,8 @@
   /// `POLYVIBE_PROOF_TERMINAL_INPUT` is typed into the shell, and the measures go to
   /// `POLYVIBE_PROOF_TERMINAL_MEASURE` once the screen shows `POLYVIBE-END-OK` — which the input
   /// prints, computed, so that its echo does not count — or after `POLYVIBE_PROOF_TERMINAL_WAIT`
-  /// seconds.
+  /// seconds. `POLYVIBE_PROOF_TERMINAL_END` names another text to wait for, for a program that
+  /// fills the screen and prints no marker, as vim does.
   ///
   /// For the view's speed (#763), `POLYVIBE_PROOF_TERMINAL_SYNTHETIC` makes that many bytes of the
   /// flood's lines in the process instead of starting a shell, and, on Windows,
@@ -39,7 +40,8 @@
     private static let wait =
       ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL_WAIT"].flatMap(Double.init)
       ?? 120
-    static let endMarker = "POLYVIBE-END-OK"
+    static let endMarker =
+      ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL_END"] ?? "POLYVIBE-END-OK"
     private static let syntheticBytes =
       ProcessInfo.processInfo.environment["POLYVIBE_PROOF_TERMINAL_SYNTHETIC"].flatMap(Int.init)
 

@@ -85,12 +85,15 @@ run x11-100 x11_shot "$sample" 30 DISPLAY=:99 GDK_BACKEND=x11 &&
   check x11-100 "${sample_checks[@]}" 'm["scale"] == 1' 'm["background"] == "#ffffff"'
 run x11-dark x11_shot "$sample" 30 DISPLAY=:99 GDK_BACKEND=x11 GTK_THEME=Adwaita:dark &&
   check x11-dark "${sample_checks[@]}" 'm["background"] == "#1e1e1e"'
-# vim and htop have no end to wait for: their screen is taken after a few seconds.
+# vim and htop print no marker: their screen is taken once it shows the last text checked, which the
+# typed command does not hold, rather than after a fixed delay a slow start can outlast.
 # From its folder, the file's name short: a message wider than the screen makes vim ask for Enter.
-run x11-vim x11_shot "cd $script_folder && vim -u NONE -c 'syntax on' interface-proof-linux-terminal.sh" 4 \
-  DISPLAY=:99 GDK_BACKEND=x11 &&
-  check x11-vim '"#!/usr/bin/env bash" in screen' '"set -u" in screen'
-run x11-htop x11_shot "htop" 4 DISPLAY=:99 GDK_BACKEND=x11 && check x11-htop '"PID USER" in screen'
+run x11-vim x11_shot "cd $script_folder && vim -u NONE -c 'syntax on' interface-proof-linux-terminal.sh" 60 \
+  DISPLAY=:99 GDK_BACKEND=x11 POLYVIBE_PROOF_TERMINAL_END='set -u' &&
+  check x11-vim 'm["reason"] == "marker"' '"#!/usr/bin/env bash" in screen' '"set -u" in screen'
+run x11-htop x11_shot "htop" 60 DISPLAY=:99 GDK_BACKEND=x11 \
+  POLYVIBE_PROOF_TERMINAL_END='PID USER' &&
+  check x11-htop 'm["reason"] == "marker"' '"PID USER" in screen'
 
 # The terminal's text over AT-SPI, as Orca reads it (#744): a client listens while the shell
 # writes a line a few seconds after the start, then reads the text and the caret's line.
