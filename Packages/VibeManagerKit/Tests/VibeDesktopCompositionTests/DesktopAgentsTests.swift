@@ -22,6 +22,7 @@ struct DesktopAgentsTests {
     private(set) var environment: DesktopEnvironment
     private let configuration: DesktopEnvironment.Configuration
     var model: AppModel { environment.appModel }
+    var variables: [String: String] { configuration.environment }
 
     init() throws {
       let manager = FileManager.default
@@ -526,6 +527,95 @@ struct DesktopAgentsTests {
       #expect(list.contains(child.id.rawValue.uuidString), "\(agent): \(list)")
       await workspace.tearDown()
     }
+  }
+
+  private static let description =
+    "Un hiver \"tropical\" & des fougères,\ndes « volcans » à 100% : %PATH% | <braises> ^ !\n\nété"
+
+  /// What the stand-ins answer: `data` with the line ends of Windows.
+  private func answer(_ data: Data, in workspace: Workspace) throws {
+    let text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\n", with: "\r\n")
+    for name in ["claude", "codex"] {
+      try Data(text.utf8).write(to: workspace.root.appendingPathComponent("\(name)/answer.json"))
+    }
+  }
+
+  @Test("A theme is asked of each agent whole, and its answer is on trial (#900)")
+  func theme() async throws {
+    let workspace = try Workspace()
+    try answer(ConversationThemeFile.encode(.night), in: workspace)
+    await workspace.model.load()
+    let themes = workspace.model.conversations.themes
+    for agent in Self.agents {
+      themes.open(systemIsDark: true)
+      #expect(await eventually { themes.optionsLoaded }, "\(agent)")
+      let option = try #require(themes.options.first { $0.id.rawValue == agent }, "\(agent)")
+      themes.prompt = Self.description
+      themes.generate(with: option)
+      #expect(await eventually { !themes.isGenerating }, "\(agent)")
+      #expect(themes.problem == nil, "\(agent)")
+      #expect(themes.versions.last?.theme.colors == ConversationTheme.night.colors, "\(agent)")
+
+      let asked = workspace.notes("generations", of: agent)
+      #expect(asked.count == 1, "\(agent)")
+      let input = asked.first?["input"] as? String ?? ""
+      #expect(input.contains("<description>\n\(Self.description)\n</description>"), "\(agent)")
+      let instructions = asked.first?["systemPrompt"] as? String ?? input
+      #expect(instructions.hasPrefix("You design themes"), "\(agent)")
+      #expect(instructions.contains("- keyword on codeBackground: at least 4.5:1"), "\(agent)")
+      #expect(instructions.contains("Answer with the JSON object of the schema only."), "\(agent)")
+      try expectSchema(asked.first, naming: "colors")
+      themes.close()
+    }
+    await workspace.tearDown()
+  }
+
+  @Test("Sounds, archive rules, reports and pictures reach each agent whole (#900)")
+  func otherGenerations() async throws {
+    let workspace = try Workspace()
+    try answer(Data("{\n\"summary\": \"été\"\n}".utf8), in: workspace)
+    let claude = ClaudeCodeAgentProvider.make(environment: workspace.variables)
+    let codex = CodexAgentProvider.make(environment: workspace.variables)
+    let sound = AlertSoundGenerationRequest(description: Self.description, language: "fr")
+    let rules = ArchiveRuleGenerationRequest(sentence: Self.description, context: .sample)
+    let report = ArchiveSynthesisRequest(
+      report: ArchiveReport(
+        batches: [], interval: DateInterval(start: Date(timeIntervalSince1970: 0), duration: 1)),
+      language: "fr")
+    let answers = [
+      try await claude.alertSoundGenerator().generate(sound),
+      try await claude.archiveRuleGenerator().generate(rules),
+      try await claude.archiveSynthesizer().synthesize(report),
+      try await codex.alertSoundGenerator().generate(sound),
+      try await codex.archiveRuleGenerator().generate(rules),
+      try await codex.archiveSynthesizer().synthesize(report),
+      try await codex.avatarGenerator().generate(AvatarGenerationRequest(prompt: Self.description)),
+    ]
+    for answer in answers {
+      let object = try JSONSerialization.jsonObject(with: answer) as? [String: Any]
+      #expect(object?["summary"] as? String == "été")
+    }
+    for agent in Self.agents {
+      let asked = workspace.notes("generations", of: agent)
+      #expect(asked.count == (agent == "codex" ? 4 : 3))
+      for (request, key) in zip(asked, ["voices", "rules", "summary"]) {
+        try expectSchema(request, naming: key)
+        let prompt = (request["systemPrompt"] ?? request["input"]) as? String ?? ""
+        #expect(prompt.contains("\n"), "\(key)")
+      }
+      for request in asked.prefix(2) {
+        #expect((request["input"] as? String)?.contains(Self.description) == true, "\(agent)")
+      }
+    }
+    let picture = workspace.notes("generations", of: "codex").last
+    #expect(picture?["input"] as? String == Self.description)
+    await workspace.tearDown()
+  }
+
+  private func expectSchema(_ asked: [String: Any]?, naming key: String) throws {
+    let text = try #require(asked?["schema"] as? String)
+    let schema = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+    #expect((schema?["properties"] as? [String: Any])?[key] != nil, "\(key)")
   }
 
   @Test("Codex's hooks are asked about once; declined, the session starts without them")

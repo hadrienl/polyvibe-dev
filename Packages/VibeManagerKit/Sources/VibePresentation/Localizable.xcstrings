@@ -6031,6 +6031,206 @@
         }
       }
     },
+    "%@ could not be started. The theme on screen is unchanged." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر تشغيل %@. لم تتغير السمة المعروضة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konnte nicht gestartet werden. Das angezeigte Design bleibt unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido iniciar %@. El tema en pantalla no cambia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’a pas pu démarrer. Le thème affiché ne change pas."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ शुरू नहीं हो सका। स्क्रीन पर दिख रही थीम नहीं बदली।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile avviare %@. Il tema sullo schermo non cambia."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を起動できませんでした。表示中のテーマは変更されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@을(를) 시작하지 못했습니다. 화면의 테마는 변경되지 않습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kon niet worden gestart. Het thema op het scherm blijft ongewijzigd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się uruchomić %@. Motyw na ekranie pozostaje bez zmian."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível iniciar o %@. O tema na tela não foi alterado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось запустить %@. Тема на экране не изменилась."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ başlatılamadı. Ekrandaki tema değişmedi."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося запустити %@. Тема на екрані не змінилася."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动 %@。屏幕上的主题保持不变。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法啟動 %@。畫面上的主題維持不變。"
+          }
+        }
+      }
+    },
+    "%@ ended without an answer. The theme on screen is unchanged: try again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انتهى %@ دون تقديم إجابة. لم تتغير السمة المعروضة: حاول مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wurde ohne Antwort beendet. Das angezeigte Design bleibt unverändert: Versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha terminado sin dar una respuesta. El tema en pantalla no cambia: vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s’est terminé sans donner de réponse. Le thème affiché ne change pas : réessayez."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ बिना उत्तर दिए समाप्त हो गया। स्क्रीन पर दिख रही थीम नहीं बदली: फिर से कोशिश करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ è terminato senza dare una risposta. Il tema sullo schermo non cambia: riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@は回答せずに終了しました。表示中のテーマは変更されません。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 응답 없이 종료되었습니다. 화면의 테마는 변경되지 않습니다. 다시 시도하십시오."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is gestopt zonder antwoord te geven. Het thema op het scherm blijft ongewijzigd: probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ zakończył działanie bez odpowiedzi. Motyw na ekranie pozostaje bez zmian: spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ terminou sem dar uma resposta. O tema na tela não foi alterado: tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ завершил работу, не дав ответа. Тема на экране не изменилась: повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ yanıt vermeden sonlandı. Ekrandaki tema değişmedi: yeniden deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ завершив роботу без відповіді. Тема на екрані не змінилася: спробуйте ще раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未给出回答就结束了。屏幕上的主题保持不变：请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未提供回答就結束了。畫面上的主題維持不變：請再試一次。"
+          }
+        }
+      }
+    },
     "%@ in" : {
       "comment" : "Input tokens, abbreviated: “12.3 k in”.",
       "localizations" : {
@@ -20037,6 +20237,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 已設為提示聲。"
+          }
+        }
+      }
+    },
+    "%@ twice gave an answer that is not a complete theme. The theme on screen is unchanged: try again, or say it differently." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قدّم %@ مرتين إجابة لا تشكّل سمة كاملة. لم تتغير السمة المعروضة: حاول مرة أخرى، أو صِغ طلبك بشكل مختلف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat zweimal eine Antwort geliefert, die kein vollständiges Design ist. Das angezeigte Design bleibt unverändert: Versuche es erneut oder formuliere es anders."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha dado dos veces una respuesta que no es un tema completo. El tema en pantalla no cambia: vuelve a intentarlo o descríbelo de otra forma."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a donné deux fois une réponse qui n’est pas un thème complet. Le thème affiché ne change pas : réessayez, ou formulez la demande autrement."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ने दो बार ऐसा उत्तर दिया जो पूरी थीम नहीं है। स्क्रीन पर दिख रही थीम नहीं बदली: फिर से कोशिश करें, या अलग तरीके से कहें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha dato due volte una risposta che non è un tema completo. Il tema sullo schermo non cambia: riprova o formula la richiesta in un altro modo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@の回答は2回とも完全なテーマではありませんでした。表示中のテーマは変更されません。もう一度試すか、別の言い方でお試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 두 번 연속 완전한 테마가 아닌 응답을 보냈습니다. 화면의 테마는 변경되지 않습니다. 다시 시도하거나 다르게 표현해 보십시오."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ gaf twee keer een antwoord dat geen volledig thema is. Het thema op het scherm blijft ongewijzigd: probeer het opnieuw of formuleer het anders."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ dwukrotnie podał odpowiedź, która nie jest kompletnym motywem. Motyw na ekranie pozostaje bez zmian: spróbuj ponownie lub sformułuj prośbę inaczej."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ deu duas vezes uma resposta que não é um tema completo. O tema na tela não foi alterado: tente novamente, ou descreva de outra forma."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ дважды дал ответ, который не является полной темой. Тема на экране не изменилась: повторите попытку или сформулируйте иначе."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ iki kez eksiksiz bir tema olmayan bir yanıt verdi. Ekrandaki tema değişmedi: yeniden deneyin ya da farklı biçimde ifade edin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ двічі дав відповідь, яка не є повною темою. Тема на екрані не змінилася: спробуйте ще раз або сформулюйте інакше."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 两次给出的回答都不是完整的主题。屏幕上的主题保持不变：请重试，或换一种说法。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 兩次給出的回答都不是完整的主題。畫面上的主題維持不變：請再試一次，或換個方式描述。"
           }
         }
       }

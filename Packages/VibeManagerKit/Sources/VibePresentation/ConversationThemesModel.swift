@@ -25,8 +25,16 @@ public final class ConversationThemesModel {
   public enum Problem: Hashable, Sendable {
     case unavailable(agent: String, ThemeGenerationError.Unavailability)
     case timedOut(agent: String)
+    /// The agent's process could not run at all.
+    case couldNotStart(agent: String)
+    /// The agent ran, and ended in error.
     case failed(agent: String)
+    /// The agent ended well, without an answer.
+    case noAnswer(agent: String)
+    /// Twice colours that cannot be read on each other.
     case invalid(agent: String)
+    /// Twice an answer that does not have the form of a theme.
+    case malformed(agent: String)
     case couldNotSave
     case couldNotDelete
     case couldNotExport
@@ -56,6 +64,17 @@ public final class ConversationThemesModel {
       case .failed(let agent):
         LocalizedStringResource(
           "\(agent) could not make the theme. The theme on screen is unchanged.", bundle: .module)
+      case .couldNotStart(let agent):
+        LocalizedStringResource(
+          "\(agent) could not be started. The theme on screen is unchanged.", bundle: .module)
+      case .noAnswer(let agent):
+        LocalizedStringResource(
+          "\(agent) ended without an answer. The theme on screen is unchanged: try again.",
+          bundle: .module)
+      case .malformed(let agent):
+        LocalizedStringResource(
+          "\(agent) twice gave an answer that is not a complete theme. The theme on screen is unchanged: try again, or say it differently.",
+          bundle: .module)
       case .invalid(let agent):
         LocalizedStringResource(
           "\(agent) twice gave a theme that could not be read. The theme on screen is unchanged: try again, or say it differently.",
@@ -376,7 +395,7 @@ public final class ConversationThemesModel {
         : LocalizedStringResource("\(agent) is changing the theme.", bundle: .module))
     let generate = GenerateConversationTheme(generator: option.generator, fonts: fonts)
     let started = ContinuousClock.now
-    let attempts = AttemptCounter()
+    let attempts = GenerationRecord()
     // Held for the generation only: the model is not let go of while an agent works for it.
     let listen: @Sendable (GenerateConversationTheme.Event) -> Void = { [self] event in
       attempts.hear(event)
@@ -394,7 +413,7 @@ public final class ConversationThemesModel {
       let picture = self.needsPicture(result)
       self.finish(
         run: run, description: description, agent: agent, result: result,
-        attempts: attempts.count, duration: ContinuousClock.now - started, continues: picture)
+        attempts: attempts, duration: ContinuousClock.now - started, continues: picture)
       if picture, case .success(let theme) = result { await self.makePicture(of: theme, run: run) }
     }
   }
@@ -465,7 +484,7 @@ public final class ConversationThemesModel {
 
   private func finish(
     run: UUID, description: String, agent: String, result: Result<ConversationTheme, any Error>,
-    attempts: Int, duration: Duration, continues: Bool = false
+    attempts: GenerationRecord, duration: Duration, continues: Bool = false
   ) {
     let outcome: Outcome
     switch result {
@@ -493,12 +512,16 @@ public final class ConversationThemesModel {
         if let problem { announce(problem.message) }
       }
     }
-    diagnostics.record(
-      .session, .info, "theme.generation",
-      [
-        "outcome": .token(outcome.diagnosticToken), "attempts": .count(attempts),
-        "duration": .duration(duration), "descriptionLength": .count(description.count),
-      ])
+    var fields: [(name: StaticString, value: DiagnosticValue)] = [
+      ("outcome", .token(outcome.diagnosticToken)), ("attempts", .count(attempts.count)),
+      ("duration", .duration(duration)), ("descriptionLength", .count(description.count)),
+    ]
+    fields += attempts.fields
+    if case .failure(ThemeGenerationError.failed(let failure)) = result {
+      fields.append(("failure", .token(Self.token(of: failure))))
+      if case .exit(let code) = failure { fields.append(("exitCode", .code(code))) }
+    }
+    diagnostics.log.record(DiagnosticEvent(.session, .info, "theme.generation", fields: fields))
     guard currentRun == run else { return }
     isRetrying = false
     // The picture comes next: the generation is not over, and nothing is saved meanwhile.
@@ -512,8 +535,27 @@ public final class ConversationThemesModel {
     switch error {
     case ThemeGenerationError.unavailable(let why): .unavailable(agent: agent, why)
     case ThemeGenerationError.timedOut: .timedOut(agent: agent)
-    case ThemeGenerationError.invalid: .invalid(agent: agent)
+    case ThemeGenerationError.invalid(.illegible, _): .invalid(agent: agent)
+    case ThemeGenerationError.invalid: .malformed(agent: agent)
+    case ThemeGenerationError.failed(let failure):
+      switch failure {
+      case .noWorkspace, .noSchemaFile, .noLaunchPlan, .couldNotStart: .couldNotStart(agent: agent)
+      case .exit: .failed(agent: agent)
+      case .noAnswer, .unstructured: .noAnswer(agent: agent)
+      }
     default: .failed(agent: agent)
+    }
+  }
+
+  private static func token(of failure: ThemeGenerationError.Failure) -> DiagnosticToken {
+    switch failure {
+    case .noWorkspace: "noWorkspace"
+    case .noSchemaFile: "noSchemaFile"
+    case .noLaunchPlan: "noLaunchPlan"
+    case .couldNotStart: "couldNotStart"
+    case .exit: "exit"
+    case .noAnswer: "noAnswer"
+    case .unstructured: "unstructured"
     }
   }
 
@@ -726,15 +768,38 @@ public final class ConversationThemesModel {
   }
 }
 
-/// How many times the agent was asked, heard from wherever the generation runs.
-private final class AttemptCounter: @unchecked Sendable {
+/// How many times the agent was asked and why its answers were refused, heard from wherever the
+/// generation runs.
+private final class GenerationRecord: @unchecked Sendable {
   private let lock = NSLock()
   private var attempts = 0
+  private var rejections: [Int: ThemeFileProblem.Code] = [:]
+  private var fontsLeftOut = 0
 
   func hear(_ event: GenerateConversationTheme.Event) {
-    guard case .attempt(let number) = event else { return }
-    lock.withLock { attempts = number }
+    lock.withLock {
+      switch event {
+      case .attempt(let number): attempts = number
+      case .rejected(let attempt, let code): rejections[attempt] = code
+      case .fontLeftOut: fontsLeftOut += 1
+      }
+    }
   }
 
   var count: Int { lock.withLock { attempts } }
+
+  /// Codes and counts: never a word of the answers.
+  var fields: [(name: StaticString, value: DiagnosticValue)] {
+    lock.withLock {
+      var fields: [(name: StaticString, value: DiagnosticValue)] = []
+      if let code = rejections[1] {
+        fields.append(("firstRejection", .token(code.diagnosticToken)))
+      }
+      if let code = rejections[2] {
+        fields.append(("secondRejection", .token(code.diagnosticToken)))
+      }
+      if fontsLeftOut > 0 { fields.append(("fontsLeftOut", .count(fontsLeftOut))) }
+      return fields
+    }
+  }
 }

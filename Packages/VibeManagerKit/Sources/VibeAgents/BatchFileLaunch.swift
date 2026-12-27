@@ -26,6 +26,49 @@ enum BatchFileLaunch {
     (try? BatchFileCommandLine.make(script: plan.executablePath, arguments: plan.arguments)) != nil
   }
 
+  /// Room left on the line for what the script adds to it: the path of the program behind it.
+  static let scriptAllowance = 1_024
+
+  /// The arguments of a one-shot run (`StructuredAnswerCommand.claude`) as `cmd.exe` passes them on
+  /// (#900): the system prompt, of several paragraphs, in a file of `directory`; the schema on one
+  /// line, and without its descriptions — the system prompt says the same — when it is still too
+  /// long. As they are for an agent that is a program.
+  static func fittingAnswer(
+    _ arguments: [String], to executablePath: String, filesIn directory: URL
+  ) throws -> [String] {
+    guard BatchFileCommandLine.isBatchFile(executablePath) else { return arguments }
+    var fitted = arguments
+    if let option = fitted.firstIndex(of: "--system-prompt"), option + 1 < fitted.endIndex {
+      let file = try write(fitted[option + 1], named: "system-prompt.md", in: directory)
+      fitted.replaceSubrange(option...(option + 1), with: ["--system-prompt-file", file])
+    }
+    if let option = fitted.firstIndex(of: "--json-schema"), option + 1 < fitted.endIndex,
+      let schema = try? JSONSerialization.jsonObject(with: Data(fitted[option + 1].utf8))
+    {
+      fitted[option + 1] = try singleLine(schema)
+      let line = try? BatchFileCommandLine.make(script: executablePath, arguments: fitted)
+      if (line?.utf16.count ?? .max) > BatchFileCommandLine.maximumLength - scriptAllowance {
+        fitted[option + 1] = try singleLine(withoutDescriptions(schema))
+      }
+    }
+    return fitted
+  }
+
+  private static func singleLine(_ schema: Any) throws -> String {
+    String(
+      decoding: try JSONSerialization.data(
+        withJSONObject: schema, options: [.sortedKeys, .withoutEscapingSlashes]),
+      as: UTF8.self)
+  }
+
+  /// A property may be called "description" too: only the words of a schema are dropped.
+  private static func withoutDescriptions(_ schema: Any) -> Any {
+    if let list = schema as? [Any] { return list.map(withoutDescriptions) }
+    guard let object = schema as? [String: Any] else { return schema }
+    return object.filter { !($0.key == "description" && $0.value is String) }
+      .mapValues(withoutDescriptions)
+  }
+
   /// Writes one of a launch's files, for the user alone, and gives the path to hand the agent.
   static func write(_ text: String, named name: String, in directory: URL) throws -> String {
     try FileManager.default.createDirectory(

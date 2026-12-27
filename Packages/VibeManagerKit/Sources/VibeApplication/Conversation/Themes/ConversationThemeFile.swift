@@ -20,7 +20,7 @@ public enum ThemeFileProblem: Error, Hashable, Sendable {
   case illegible([ThemeContrastFailure])
   /// A number of the layout outside what it may be.
   case outOfRange(String, ClosedRange<Double>)
-  /// A font family neither installed on the Mac nor on Google Fonts.
+  /// A font family neither installed on this computer nor on Google Fonts.
   case unknownFont(String, family: String)
   /// An address of a picture the user never wrote.
   case inventedImageURL(String)
@@ -80,8 +80,8 @@ public enum ThemeFileProblem: Error, Hashable, Sendable {
       ]
     case .unknownFont(let key, let family):
       [
-        "\"\(key)\": \"\(family)\" is neither a font installed on every Mac nor a family of Google "
-          + "Fonts. Give the exact name of a Google Fonts family, or null."
+        "\"\(key)\": \"\(family)\" is neither a font installed on this computer nor a family of "
+          + "Google Fonts. Give the exact name of a Google Fonts family, or null."
       ]
     case .inventedImageURL(let url):
       [
@@ -178,11 +178,12 @@ public enum ConversationThemeFile {
   }
 
   /// The theme `data` defines, checked whole: its form, then its contrasts. `expectedDark`, when
-  /// given, is the mode the theme was asked for.
+  /// given, is the mode the theme was asked for. `shorteningImagePrompt` cuts a description of the
+  /// picture that is too long rather than refusing the theme: an agent does not count characters.
   public static func theme(
-    from data: Data, id: String, expectedDark: Bool? = nil
+    from data: Data, id: String, expectedDark: Bool? = nil, shorteningImagePrompt: Bool = false
   ) throws(ThemeFileProblem) -> ConversationTheme {
-    let theme = try decode(data, id: id)
+    let theme = try decode(data, id: id, shorteningImagePrompt: shorteningImagePrompt)
     if let expectedDark, theme.isDark != expectedDark {
       throw .wrongMode(expectedDark: expectedDark)
     }
@@ -192,9 +193,9 @@ public enum ConversationThemeFile {
   }
 
   /// The theme `data` defines, its form checked, its contrasts not yet.
-  public static func decode(_ data: Data, id: String) throws(ThemeFileProblem)
-    -> ConversationTheme
-  {
+  public static func decode(
+    _ data: Data, id: String, shorteningImagePrompt: Bool = false
+  ) throws(ThemeFileProblem) -> ConversationTheme {
     guard data.count <= maximumSize else { throw .tooLarge }
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw .notJSON
@@ -242,14 +243,23 @@ public enum ConversationThemeFile {
     if let fonts = object[Key.fonts.rawValue] { theme.fonts = try decodeFonts(fonts) }
     if let layout = object[Key.layout.rawValue] { theme.layout = try decodeLayout(layout) }
     if let backdrop = object[Key.backdrop.rawValue] {
-      theme.backdrop = try decodeBackdrop(backdrop)
+      theme.backdrop = try decodeBackdrop(
+        backdrop, shorteningImagePrompt: shorteningImagePrompt)
     }
     return theme
   }
 
-  private static func decodeBackdrop(_ value: Any) throws(ThemeFileProblem)
-    -> ConversationTheme.Backdrop
-  {
+  /// `prompt` within `maximumImagePromptLength`, cut between two words.
+  static func shortened(_ prompt: String) -> String {
+    guard prompt.count > maximumImagePromptLength else { return prompt }
+    let head = prompt.prefix(maximumImagePromptLength)
+    let end = head.lastIndex(where: \.isWhitespace) ?? head.endIndex
+    return head[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private static func decodeBackdrop(
+    _ value: Any, shorteningImagePrompt: Bool
+  ) throws(ThemeFileProblem) -> ConversationTheme.Backdrop {
     guard let values = value as? [String: Any] else { throw .invalidValue(Key.backdrop.rawValue) }
     for key in values.keys.sorted() where BackdropKey(rawValue: key) == nil {
       throw .unknownKey("backdrop.\(key)")
@@ -285,7 +295,8 @@ public enum ConversationThemeFile {
       backdrop.imageURL = address
     }
     if let prompt = try text(.imagePrompt) {
-      let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+      var trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+      if shorteningImagePrompt { trimmed = shortened(trimmed) }
       guard !trimmed.isEmpty, trimmed.count <= maximumImagePromptLength,
         trimmed.unicodeScalars.allSatisfy({
           !CharacterSet.controlCharacters.contains($0) || $0 == "\n"

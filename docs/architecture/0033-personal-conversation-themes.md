@@ -80,14 +80,16 @@ A theme may ask for a family for the messages and one for the code. The user's o
 in the settings still wins; a family that cannot be drawn gives way to the system's family of the
 theme's `fontStyle`.
 
-- **Installed or from Google Fonts.** A family every Mac has is used as it is. Any other is looked
-  up on Google Fonts (`GoogleThemeFonts`): the style sheet of `fonts.googleapis.com` lists its
+- **Installed or from Google Fonts.** A family the system has is used as it is; the agent is told
+  those of the system it draws for (`ThemePlatform`, #900). Any other is looked up on
+  Google Fonts (`GoogleThemeFonts`): the style sheet of `fonts.googleapis.com` lists its
   regular, bold and italic faces — TrueType, since the request names no browser —, the files are
   fetched from `fonts.gstatic.com` only, each checked to be a font CoreText reads, kept in
   `Themes/Fonts/<Family>/` and activated for the application alone: nothing is installed for the
   rest of the system. The fonts kept are activated again when the library is read, at launch.
 - **A family that exists nowhere is the agent's mistake**: its answer is sent back, like an
-  illegible one, with "neither a font installed on every Mac nor a family of Google Fonts".
+  illegible one, with "neither a font installed on this computer nor a family of Google
+  Fonts". Asked for again in the second answer, it is left out and the theme kept (#900).
   Google out of reach is not: the theme is kept, and drawn with its system family meanwhile.
 - **An export carries the families it fetched**, under `fonts/<Family>/`: Google Fonts families
   are under the SIL Open Font License, which allows it, and whoever imports the theme will not

@@ -393,6 +393,31 @@ struct ThemeInstructionsTests {
     #expect(prompt.contains("fr-FR"))
   }
 
+  @Test("The agent is told the fonts of the system it draws for, never another's (#900)")
+  func fontsOfThePlatform() {
+    let ofTheMac = ["SF Pro", "SF Mono", "New York", "Avenir Next", "Iowan Old Style", "Menlo"]
+    for platform in [ThemePlatform.windows, .linux] {
+      let told =
+        ThemeInstructions.systemPrompt(language: "fr", platform: platform)
+        + ConversationThemeSchema.forAgent(isDark: true, platform: platform)
+      for name in ofTheMac + ["Mac", "macOS"] { #expect(!told.contains(name), "\(name)") }
+      #expect(told.contains("Google Fonts"))
+    }
+    let mac = ThemeInstructions.systemPrompt(language: "fr", platform: .macOS)
+    for name in ofTheMac { #expect(mac.contains(name), "\(name)") }
+    #if os(Windows)
+      #expect(ThemePlatform.current == .windows)
+    #elseif os(Linux)
+      #expect(ThemePlatform.current == .linux)
+    #endif
+  }
+
+  @Test("The agent is told how long the description of the picture may be (#900)")
+  func imagePromptLimit() {
+    let limit = "in \(ConversationThemeFile.maximumImagePromptLength) characters at most"
+    #expect(ThemeInstructions.systemPrompt(language: "fr").contains(limit))
+  }
+
   @Test("The first pass has no theme to change")
   func firstPass() {
     let input = ThemeInstructions.input(
@@ -492,7 +517,8 @@ struct GenerateConversationThemeTests {
       .success(illegible), .success(themeFile(.systemLight)),
     ])
     await #expect(
-      throws: ThemeGenerationError.invalid(["\"isDark\" must be true: a dark theme is asked for."])
+      throws: ThemeGenerationError.invalid(
+        .wrongMode, ["\"isDark\" must be true: a dark theme is asked for."])
     ) {
       try await GenerateConversationTheme(generator: generator)(request)
     }
@@ -524,6 +550,36 @@ struct GenerateConversationThemeTests {
       generator: offline, fonts: Families(["Inter": .unreachable]))(request)
     #expect(kept.fonts.message == "Inter")
     #expect(await offline.requests.count == 1)
+  }
+
+  /// What Codex answered on Windows, twice refused: a picture described in more than 600
+  /// characters, and a font of the Mac.
+  @Test("A long picture is cut, and a font asked for twice in vain is left out (#900)")
+  func keptWithoutItsFont() async throws {
+    let words = String(repeating: "fougères givrées, ", count: 41)
+    let answer = themeFile {
+      $0["fonts"] = ["message": "Avenir Next", "code": "JetBrains Mono"]
+      $0["backdrop"] = [
+        "imageURL": NSNull(), "imagePrompt": words, "veil": 0.68, "blur": 3,
+        "area": "conversation",
+      ]
+    }
+    #expect(problem(answer) == .invalidValue("backdrop.imagePrompt"))
+    let generator = ScriptedThemeGenerator([.success(answer), .success(answer)])
+    let events = Events()
+    let theme = try await GenerateConversationTheme(
+      generator: generator, fonts: Families(["JetBrains Mono": .available]))(request) {
+        events.append($0)
+      }
+    #expect(theme.fonts == ConversationTheme.Fonts(message: nil, code: "JetBrains Mono"))
+    let prompt = try #require(theme.backdrop.imagePrompt)
+    #expect(prompt.count <= ConversationThemeFile.maximumImagePromptLength)
+    #expect(prompt.count > 550)
+    #expect(prompt.hasSuffix("givrées,") || prompt.hasSuffix("fougères"))
+    #expect(
+      events.all == [
+        .attempt(1), .rejected(attempt: 1, code: .unknownFont), .attempt(2), .fontLeftOut,
+      ])
   }
 
   @Test("An address the user never wrote is sent back; one they wrote is kept")
