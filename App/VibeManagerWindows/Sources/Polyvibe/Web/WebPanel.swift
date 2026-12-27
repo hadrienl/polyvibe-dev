@@ -140,8 +140,9 @@
 
   /// The field over the page while a group or the ticket is named.
   final class WebPanelEditing: SwiftCrossUI.ObservableObject {
-    @SwiftCrossUI.Published var current: DesktopWebPanel.Editing?
-    @SwiftCrossUI.Published var text = ""
+    let didChange = SwiftCrossUI.Publisher()
+    var current: DesktopWebPanel.Editing? { didSet { didChange.send() } }
+    var text = "" { didSet { didChange.send() } }
 
     func start(_ editing: DesktopWebPanel.Editing) {
       text = editing.text

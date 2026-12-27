@@ -61,7 +61,8 @@
   /// What a field that grows takes past its least height, for a view that shares the room with it.
   @MainActor
   final class EditorRoom: SwiftCrossUI.ObservableObject {
-    @SwiftCrossUI.Published private(set) var extra = 0.0
+    nonisolated(unsafe) let didChange = SwiftCrossUI.Publisher()
+    private(set) var extra = 0.0 { didSet { didChange.send() } }
 
     func show(_ extra: Double) {
       let extra = max(0, extra)
@@ -72,7 +73,8 @@
   /// The height a field's text needs, up to the most it is given.
   @MainActor
   final class EditorGrowth: SwiftCrossUI.ObservableObject {
-    @SwiftCrossUI.Published private(set) var needed = 0.0
+    nonisolated(unsafe) let didChange = SwiftCrossUI.Publisher()
+    private(set) var needed = 0.0 { didSet { didChange.send() } }
     var most = 0.0
     var told: (@MainActor (Double) -> Void)?
     private weak var field: NativeInput.Element?
