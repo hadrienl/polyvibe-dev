@@ -544,10 +544,14 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     return await showsEmptyPrompt(of: id)
   }
 
+  /// Whether `screen`, a session's, shows a dialog of its agent, as far as its dialogs are known.
+  package func showsDialog(_ screen: String, of id: SessionID) async -> Bool {
+    (await agentInput(of: id)?.format ?? AgentPromptFormat()).showsDialog(on: screen)
+  }
+
   /// Whether a session's agent shows its prompt with nothing typed in it, and no panel over it.
   private func showsEmptyPrompt(of id: SessionID) async -> Bool {
-    guard let screens = await screens(of: id),
-      !AgentPanelRecognition.waitsForUser(screen: screens.shown)
+    guard let screens = await screens(of: id), await !showsDialog(screens.shown, of: id)
     else { return false }
     if let input = PromptInputRecognition.input(screen: screens.undimmed) {
       return !PromptInputRecognition.holdsText(input)
@@ -587,7 +591,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// An agent whose prompt the screen shows is given Return once the text is in it, and again if
   /// the text is still there once it was written (#370): one written too soon was lost, and the
   /// message stayed unsent in its prompt (#435). Still there after that, it was not taken.
-  /// Nothing is pressed over a dialog the screen shows in the prompt's place.
+  /// Nothing is pressed over a dialog the screen shows in the prompt's place, for an agent whose
+  /// dialogs can be read there.
   package static func submit(
     _ text: String, keys: [UInt8], format: AgentPromptFormat, promptReturn: PromptReturn,
     readScreen: @escaping () async -> String?, write: ([UInt8]) async -> Bool,
@@ -595,7 +600,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) async -> TypingOutcome {
     let watched = format.readsInputOnScreen && !text.isEmpty
     if watched { await promptReturn.waitForInput(holding: text, readScreen) }
-    if let screen = await readScreen(),
+    if format.readsDialogsOnScreen, let screen = await readScreen(),
       AgentPanelRecognition.dialogReplacesPrompt(holding: text, screen: screen)
     {
       // Where the prompt can be read, Return is given once the dialog is gone, if the text is there.
@@ -626,7 +631,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) async -> LeftMessageOutcome {
     let text = PromptEncoding.sanitized(text)
     guard let agentInput = await agentInput(of: id), let screen = await screen(of: id),
-      !AgentPanelRecognition.waitsForUser(screen: screen),
+      !agentInput.format.showsDialog(on: screen),
       let input = PromptInputRecognition.input(screen: screen)
     else { return .notYet }
     guard PromptInputRecognition.holds(text, in: input) else { return .gone }

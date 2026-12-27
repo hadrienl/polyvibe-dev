@@ -36,7 +36,7 @@ struct CoordinationReturnTests {
     var promptReturn = PromptReturn()
     promptReturn.sendWaitLimit = .milliseconds(200)
     promptReturn.sendSettleDelay = .zero
-    let format = AgentPromptFormat(readsInputOnScreen: true)
+    let format = AgentPromptFormat(readsInputOnScreen: true, readsDialogsOnScreen: true)
     return await SessionLauncher.submit(
       message ?? text, keys: [0x0D], format: format, promptReturn: promptReturn,
       readScreen: { agent.screen() }, write: { agent.write($0) }, state: { .atRest })
@@ -78,7 +78,9 @@ struct CoordinationReturnTests {
     for isRead in [false, true] {
       var written: [[UInt8]] = []
       let outcome = await SessionLauncher.submit(
-        text, keys: [0x0D], format: AgentPromptFormat(readsInputOnScreen: isRead),
+        text, keys: [0x0D],
+        format: AgentPromptFormat(
+          readsInputOnScreen: isRead, readsDialogsOnScreen: true),
         promptReturn: promptReturn, readScreen: { update },
         write: {
           written.append($0)
@@ -87,6 +89,20 @@ struct CoordinationReturnTests {
       #expect(outcome == (isRead ? .notTaken : .leftInInput))
       #expect(written.isEmpty)
     }
+  }
+
+  @Test("An agent whose dialogs are not read on screen is given Return as before")
+  func unreadDialogs() async {
+    var written: [[UInt8]] = []
+    let outcome = await SessionLauncher.submit(
+      text, keys: [0x0D], format: AgentPromptFormat(), promptReturn: PromptReturn(),
+      readScreen: { "Working\n\nesc to cancel" },
+      write: {
+        written.append($0)
+        return true
+      }, state: { .atRest })
+    #expect(outcome == .submitted)
+    #expect(written == [[0x0D]])
   }
 
   @Test("A message that names the keys of a dialog is sent")
@@ -101,7 +117,8 @@ struct CoordinationReturnTests {
     let codex = "• Done.\n\n› Translate the label\n  Esc to cancel\n\n  GPT-6-Astra default · /tmp"
     var written: [[UInt8]] = []
     let outcome = await SessionLauncher.submit(
-      message, keys: [0x0D], format: AgentPromptFormat(), promptReturn: PromptReturn(),
+      message, keys: [0x0D], format: AgentPromptFormat(readsDialogsOnScreen: true),
+      promptReturn: PromptReturn(),
       readScreen: { codex },
       write: {
         written.append($0)

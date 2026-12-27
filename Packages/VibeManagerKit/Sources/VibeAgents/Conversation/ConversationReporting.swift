@@ -66,7 +66,7 @@ extension ClaudeCodeAgentProvider: AgentConversationReporting {
       textEntry: .typed(chunkSize: 256, chunkDelay: .milliseconds(20)),
       sendNowKey: [0x18, 0x13],
       shellEntry: ShellEntry(queuesWhileWorking: true),
-      readsInputOnScreen: true)
+      readsInputOnScreen: true, readsDialogsOnScreen: true)
   }
 }
 
@@ -108,6 +108,7 @@ extension CodexAgentProvider: AgentConversationReporting {
     AgentPromptFormat(
       queueKey: [0x09], workingMessageKey: [0x0D],
       shellEntry: ShellEntry(
-        isRecordedAtStart: false, messageGuard: CodexConversationDecoder.messageGuard))
+        isRecordedAtStart: false, messageGuard: CodexConversationDecoder.messageGuard),
+      readsDialogsOnScreen: true)
   }
 }

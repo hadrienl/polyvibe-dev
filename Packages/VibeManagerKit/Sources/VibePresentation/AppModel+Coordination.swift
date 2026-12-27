@@ -340,8 +340,8 @@ extension AppModel {
     if let typed = pane(for: id)?.lastKeyboardInputAt, ContinuousClock.now - typed < .seconds(2) {
       return .recentKeyboard
     }
-    if let screens = await launcher?.screens(of: id) {
-      if AgentPanelRecognition.waitsForUser(screen: screens.shown) { return .panel }
+    if let launcher, let screens = await launcher.screens(of: id) {
+      if await launcher.showsDialog(screens.shown, of: id) { return .panel }
       // Text the user left in the prompt would be sent with the message: it waits for them. What
       // the agent shows greyed there — a hint, a suggested answer — is no text (#464).
       if let input = PromptInputRecognition.input(screen: screens.undimmed),

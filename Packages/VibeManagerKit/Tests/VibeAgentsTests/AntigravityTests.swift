@@ -214,6 +214,8 @@ struct AntigravityTests {
       catalog: AntigravityModelCatalog(
         availability: availability, probe: StubProcessProbe(), environment: [:]),
       approvalPreferences: preferences)
+    // Its screen at work is not known: no dialog is told on it.
+    #expect(!provider.promptFormat.readsDialogsOnScreen)
     let request = AgentLaunchRequest(workingDirectoryPath: "/tmp", resume: .identifier(identifier))
     let unset = try await provider.launchPlan(for: request)
     #expect(!unset.arguments.contains("--settings"))
