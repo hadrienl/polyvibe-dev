@@ -595,8 +595,11 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   ) async -> TypingOutcome {
     let watched = format.readsInputOnScreen && !text.isEmpty
     if watched { await promptReturn.waitForInput(holding: text, readScreen) }
-    if let screen = await readScreen(), AgentPanelRecognition.waitsForUser(screen: screen) {
-      return .leftInInput
+    if let screen = await readScreen(),
+      AgentPanelRecognition.dialogReplacesPrompt(holding: text, screen: screen)
+    {
+      // Where the prompt can be read, Return is given once the dialog is gone, if the text is there.
+      return watched ? .notTaken : .leftInInput
     }
     switch state() {
     case .awaitingUser:
@@ -1547,8 +1550,9 @@ public enum TypingOutcome: Equatable, Sendable {
   /// The agent went to wait for the user while it was typed: what was typed stays in its input,
   /// unsent, for the user to see. Typing it again would put it there twice.
   case leftInInput
-  /// Typed into an agent at rest, given Return twice, and still in its prompt (#435): Return is
-  /// written again once the agent is at rest, before anything else is typed.
+  /// Typed into an agent at rest, given Return twice, and still in its prompt (#435), or not
+  /// given it, a dialog open: Return is written again once the agent is at rest, before anything
+  /// else is typed.
   case notTaken
 
   /// Whether the message reached the agent, or at least its input, and is not to be typed again.

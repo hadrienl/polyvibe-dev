@@ -32,13 +32,13 @@ struct CoordinationReturnTests {
 
   private let text = "[From coordinator “Ajout de tickets”] Le ticket #411 est prêt à reprendre."
 
-  private func submit(_ agent: Agent) async -> TypingOutcome {
+  private func submit(_ agent: Agent, _ message: String? = nil) async -> TypingOutcome {
     var promptReturn = PromptReturn()
     promptReturn.sendWaitLimit = .milliseconds(200)
     promptReturn.sendSettleDelay = .zero
     let format = AgentPromptFormat(readsInputOnScreen: true)
     return await SessionLauncher.submit(
-      text, keys: [0x0D], format: format, promptReturn: promptReturn,
+      message ?? text, keys: [0x0D], format: format, promptReturn: promptReturn,
       readScreen: { agent.screen() }, write: { agent.write($0) }, state: { .atRest })
   }
 
@@ -73,16 +73,42 @@ struct CoordinationReturnTests {
 
         enter continue · esc skip
       """
+    var promptReturn = PromptReturn()
+    promptReturn.sendWaitLimit = .milliseconds(200)
+    for isRead in [false, true] {
+      var written: [[UInt8]] = []
+      let outcome = await SessionLauncher.submit(
+        text, keys: [0x0D], format: AgentPromptFormat(readsInputOnScreen: isRead),
+        promptReturn: promptReturn, readScreen: { update },
+        write: {
+          written.append($0)
+          return true
+        }, state: { .atRest })
+      #expect(outcome == (isRead ? .notTaken : .leftInInput))
+      #expect(written.isEmpty)
+    }
+  }
+
+  @Test("A message that names the keys of a dialog is sent")
+  func messageNamingKeys() async {
+    let message = "Translate the label Esc to cancel"
+    let agent = Agent()
+    agent.prompt = message
+    #expect(await submit(agent, message) == .submitted)
+    #expect(agent.prompt.isEmpty)
+
+    // Codex's prompt, wrapped.
+    let codex = "• Done.\n\n› Translate the label\n  Esc to cancel\n\n  GPT-6-Astra default · /tmp"
     var written: [[UInt8]] = []
     let outcome = await SessionLauncher.submit(
-      text, keys: [0x0D], format: AgentPromptFormat(), promptReturn: PromptReturn(),
-      readScreen: { update },
+      message, keys: [0x0D], format: AgentPromptFormat(), promptReturn: PromptReturn(),
+      readScreen: { codex },
       write: {
         written.append($0)
         return true
       }, state: { .atRest })
-    #expect(outcome == .leftInInput)
-    #expect(written.isEmpty)
+    #expect(outcome == .submitted)
+    #expect(written == [[0x0D]])
   }
 
   @Test("A message the agent never takes is said not taken, not sent")

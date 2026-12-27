@@ -37,6 +37,12 @@ public enum PromptInputRecognition {
     return shown.hasSuffix(expected.suffix(tailLength))
   }
 
+  /// Whether the end of `text` is anywhere on the screen, compared as `holds` does.
+  static func shows(_ text: String, on screen: String) -> Bool {
+    let end = comparable(text).suffix(tailLength)
+    return !end.isEmpty && comparable(screen).contains(end)
+  }
+
   /// Whether the prompt holds text: a hint shown in an empty one — `Try "fix lint errors"` — is
   /// none.
   public static func holdsText(_ input: [String]) -> Bool {
