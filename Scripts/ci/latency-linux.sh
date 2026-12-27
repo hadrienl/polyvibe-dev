@@ -39,6 +39,13 @@ rm -f "$LATENCY_MEASURES"
 expect() {
   for _ in $(seq 1 300); do
     if /usr/bin/python3 -c 'import json, sys
+def typed_alone(text, measures):
+    text = text.replace("A long request, with what was tried and what is expected of the change. ", "")
+    text = text.replace("\n", "")
+    for _ in range(measures):
+        if "thequickbrownfoxjump" * 2 not in text: return None
+        text = text.replace("thequickbrownfoxjump" * 2, "", 1)
+    return text
 r = json.load(open(sys.argv[1]))
 sys.exit(0 if eval(sys.argv[2]) else 1)' "$POLYVIBE_CREATION_REPORT" "$1" 2>/dev/null; then return; fi
     kill -0 "$app" 2>/dev/null || break
@@ -65,8 +72,10 @@ measure() {
   fi
   /usr/bin/python3 "$scripts/latency_linux.py" "$app" "$1" "${@:3}"
   import -window root "$output/latency-$2.png"
-  # Seen late or not, none is lost: the forty letters typed are in the text, where the caret was.
-  expect "'thequickbrownfoxjump' * 2 in r['composerText']"
+  # Seen late or not, none is lost: without the forty letters of each measure so far, wherever the
+  # caret was, and the long text pasted, there are only the two that found the line.
+  typed=$((typed + 1))
+  expect "typed_alone(r['composerText'], $typed) == 'ab'"
   echo "OK: $1, every letter typed is in the text"
   if [[ -n "$recorder" ]]; then
     kill -INT "$recorder" && wait "$recorder" || true
@@ -82,6 +91,7 @@ for exchanges in ${LATENCY_EXCHANGES:-0 300}; do
   /usr/bin/python3 "$scripts/latency_conversation.py" write "$exchanges"
   "$executable" >"$output/app.log" 2>&1 &
   app=$!
+  typed=0
   expect "r['sessions'] == 0 and r['active']"
   xdotool key ctrl+shift+n
   expect "r['stage'] == 'draft' and r['promptFocused']"
