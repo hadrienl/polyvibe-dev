@@ -186,6 +186,8 @@ function Test-Overview {
   $process.WaitForExit()
 }
 
+# Beside the screenshots, so that both are read before the job is over.
+Start-Transcript (Join-Path $Output 'journey.log') | Out-Null
 try {
   if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }
   # The languages of a runner cannot be changed: in a copy, its English is replaced, as
@@ -207,7 +209,11 @@ try {
     Write-Host "In ${mode}:"
     Test-Overview
   }
+} catch {
+  Write-Host $_
+  throw
 } finally {
+  Stop-Transcript | Out-Null
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
   if ($null -ne $light) { Set-ItemProperty $themes AppsUseLightTheme $light -Type DWord } else { Remove-ItemProperty $themes AppsUseLightTheme -ErrorAction SilentlyContinue }
   Remove-Item Env:POLYVIBE_CREATION_REPORT, Env:VIBE_DATA_DIRECTORY, Env:VIBE_TERMINAL_HOST, Env:VIBE_ENABLE_MOCK_AGENT, Env:VIBE_MOCK_BEHAVIOUR, Env:VIBE_MOCK_TRANSCRIPT_DIRECTORY -ErrorAction SilentlyContinue

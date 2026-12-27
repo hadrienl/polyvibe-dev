@@ -128,6 +128,13 @@ jobs:
       - name: Overview, bookmarks and moments
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/overview-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\overview"
+      # At once, as the look: read while the rest runs.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: overview-windows
+          path: ${{ runner.temp }}/proof/overview
+          if-no-files-found: ignore
       # The web view (#506), on the runner's WebView2: tabs, back and forward, a sign-in window, the
       # microphone and the camera asked, cookies kept over a restart and apart for each project,
       # and what is said when WebView2 is missing. Its checks fail the job.
@@ -432,6 +439,13 @@ jobs:
       - name: Overview, bookmarks and moments
         if: ${{ !cancelled() }}
         run: Scripts/ci/overview-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/overview"
+      # At once, as the look: read while the rest runs.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: overview-linux
+          path: ${{ runner.temp }}/proof/overview
+          if-no-files-found: ignore
       # The web view (#506), on WebKitGTK under sway: the same run as on Windows. Its checks fail
       # the job.
       - name: Web view
