@@ -29,6 +29,7 @@
   /// Where a picture is drawn, and what is drawn there.
   @MainActor
   final class AvatarSlot: SwiftCrossUI.ObservableObject {
+    nonisolated(unsafe) let didChange = SwiftCrossUI.Publisher()
     #if os(Windows)
       typealias Element = WinUI.Image
     #else

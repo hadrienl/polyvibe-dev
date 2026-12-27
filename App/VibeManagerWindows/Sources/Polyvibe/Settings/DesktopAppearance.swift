@@ -10,8 +10,9 @@
     /// interface here, without changing the dependency or inferring appearance from a GTK theme.
     @MainActor
     final class DesktopAppearance: SwiftCrossUI.ObservableObject {
+      nonisolated(unsafe) let didChange = SwiftCrossUI.Publisher()
       static let shared = DesktopAppearance()
-      @SwiftCrossUI.Published private(set) var scheme: ColorScheme = .light
+      private(set) var scheme: ColorScheme = .light { didSet { didChange.send() } }
       private var proxy: UnsafeMutablePointer<GDBusProxy>?
       /// The portal's `color-scheme`; `nil` without a portal that tells it.
       private var portalScheme: UInt32?

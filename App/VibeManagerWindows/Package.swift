@@ -94,6 +94,7 @@ let package = Package(
       name: "DesktopThemeTests",
       dependencies: [
         "Polyvibe", .product(name: "VibeApplication", package: "VibeManagerKit"),
+        .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
         .product(name: "VibePersistence", package: "VibeManagerKit"),
       ]))
   #if os(Linux)
