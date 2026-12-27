@@ -75,6 +75,11 @@
       stack.sizeChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.driver?.rowsChanged() }
       }
+      // The reader takes the page from where it was being sent: before the scroll viewer, which
+      // keeps the wheel for itself.
+      stack.pointerWheelChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.sent = nil }
+      }
       page.sizeChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.paneChanged() }
       }
@@ -88,6 +93,8 @@
 
     func apply(_ change: ConversationTextChange) {
       // Not the end of a page that stops before the conversation's: nobody follows that one.
+      // The whole page: what stood for a conversation being read, or an earlier part of it.
+      let opens = change.range == 0..<blocks.count
       let wasAtEnd = staysAtEnd && change.kind != .later && change.kind != .jumped
       if change.kind == .jumped || change.kind == .later {
         // The page is somewhere else until it is told where to go: neither end is a request.
@@ -100,8 +107,11 @@
       try? scrollViewer.updateLayout()
       // Another conversation opens on its end, wherever the reader was in the one before. A title
       // unfolded stays under the pointer.
-      if change.kind == .replaced || (wasAtEnd && change.kind != .start && clicked == nil) {
+      if change.kind == .replaced || (wasAtEnd && opens && clicked == nil) {
         send(to: .end)
+      } else if wasAtEnd, change.kind != .start, clicked == nil {
+        // Not held there: the reader may go up between two changes of an answer.
+        go(to: Double(Int32.max))
       } else if change.kind == .start {
         sent = nil
         // What was added above the reader moves what they read down by as much.
@@ -217,8 +227,6 @@
     /// opens, the overview takes its place beside the page then.
     private var sent: (to: Destination, until: ContinuousClock.Instant)?
     private var settles = false
-    /// The page's place and height when it last moved.
-    private var seen = (offset: 0.0, height: 0.0)
 
     private var destination: Destination? {
       guard let sent, ContinuousClock.now < sent.until else { return nil }
@@ -231,7 +239,6 @@
 
     private func send(to destination: Destination) {
       sent = (destination, ContinuousClock.now + .milliseconds(500))
-      seen = (scrollViewer.verticalOffset, scrollViewer.scrollableHeight)
       if let wanted = place(of: destination) { go(to: wanted) }
       settle()
     }
@@ -247,7 +254,6 @@
 
     /// Asks again for the place the page was sent to, unless it is there; `false` once it is over.
     private func bringsBack() -> Bool {
-      noticeReader()
       guard let destination, let wanted = place(of: destination) else {
         sent = nil
         pending = nil
@@ -259,16 +265,6 @@
         go(to: wanted)
       }
       return true
-    }
-
-    /// The reader went up while the page was on its way to its end: it is theirs again. Only they
-    /// take it up without its height changing.
-    private func noticeReader() {
-      let (offset, height) = (scrollViewer.verticalOffset, scrollViewer.scrollableHeight)
-      if destination == .end, offset < seen.offset - 0.5, height >= seen.height - 0.5 {
-        sent = nil
-      }
-      seen = (offset, height)
     }
 
     private func place(of destination: Destination) -> Double? {
@@ -287,10 +283,10 @@
 
     private func viewChanged() {
       pending = nil
-      noticeReader()
       driver?.scrolled()
       moveOffer(to: nil)
-      guard !isLoadingEarlier, scrollViewer.scrollableHeight > 0 else { return }
+      // On its way somewhere, it may pass by an end: nobody asked for what is past it.
+      guard !isLoadingEarlier, destination == nil, scrollViewer.scrollableHeight > 0 else { return }
       if scrollViewer.verticalOffset <= 1, blocks.first?.id == ConversationTextBlock.earlierID {
         isLoadingEarlier = true
         reachedTop()

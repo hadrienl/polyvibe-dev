@@ -2239,7 +2239,7 @@ icons and the frame are (`OverviewGeometry`, taken out of the Mac's view) are th
   adds the next ones, and the end reached is followed again. A message sent goes back to it.
 - **Where the page is sent is held** for half a second: both systems lay the text out after they were
   asked to scroll, and forget the request when the band takes its place beside the page meanwhile. A
-  long conversation then opened on the top of its last page. A reader who goes up is let go at once.
+  long conversation then opened on the top of its last page. The wheel or a key lets it go at once.
 - **`ConversationOverviewDriver`** (`VibeConversationDocument`, tested on the three platforms) follows the
   model, lays the overview out and turns clicks, drags and keys into places; each system only gives the
   heights of its blocks, scrolls, and shows what it is told. A drag is followed at the last place of the

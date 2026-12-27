@@ -45,8 +45,6 @@
     /// short of the one wanted.
     private var sent: (to: Destination, until: ContinuousClock.Instant)?
     private static let settlingTime = Duration.milliseconds(500)
-    /// The page's place and height when it last moved.
-    private var seen = (value: 0.0, upper: 0.0)
     private var tellsRows = false
 
     private let text: Gtk.TextView
@@ -118,6 +116,8 @@
     func apply(_ change: ConversationTextChange) {
       // Not the end of a page that stops before the conversation's: nobody follows that one.
       // Nor while the overview's place is still being reached, by the first heights GTK gives.
+      // The whole page: what stood for a conversation being read, or an earlier part of it.
+      let opens = change.range == 0..<blocks.count
       let wasAtEnd =
         staysAtEnd && change.kind != .later && change.kind != .jumped
       if change.kind == .jumped || change.kind == .later {
@@ -138,8 +138,11 @@
           caret.insert?.moved(by: change, lengths: lengths),
           caret.bound?.moved(by: change, lengths: lengths))
       }
-      if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
+      if change.kind == .replaced || (wasAtEnd && opens) {
         send(to: .end)
+      } else if wasAtEnd, change.kind != .start {
+        // Not held there: the reader may go up between two changes of an answer.
+        showEndMark()
       } else if let anchor {
         scroll(to: anchor.moved(by: change, lengths: lengths))
       }
@@ -774,16 +777,6 @@
     /// its way.
     private var staysAtEnd: Bool { destination.map { $0 == .end } ?? isAtEnd }
 
-    /// The reader went up while the page was on its way to its end: it is theirs again. Only they
-    /// take it up without its height changing.
-    private func noticeReader() {
-      let (value, upper) = (
-        gtk_adjustment_get_value(adjustment), gtk_adjustment_get_upper(adjustment)
-      )
-      if destination == .end, value < seen.value - 0.5, upper >= seen.upper - 0.5 { sent = nil }
-      seen = (value, upper)
-    }
-
     private func send(to destination: Destination) {
       sent = (destination, ContinuousClock.now + Self.settlingTime)
       reachDestination()
@@ -943,7 +936,17 @@
         }
         gtk_widget_add_controller(widget, motion)
       }
+      // The reader takes the page from where it was being sent.
+      if let wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL) {
+        gtk_event_controller_set_propagation_phase(wheel, GTK_PHASE_CAPTURE)
+        GtkSignals.onScroll(UnsafeMutableRawPointer(wheel), "scroll") { [weak self] _, _ in
+          self?.sent = nil
+          return false
+        }
+        gtk_widget_add_controller(scrolled.widgetPointer, wheel)
+      }
       NativeInput.observeKeys(of: text) { [weak self] key in
+        self?.sent = nil
         guard let self, key.name == .enter, key.isPlain, let action = self.actionAtCaret() else {
           return false
         }
@@ -966,9 +969,9 @@
       }
       polyvibe_text_keeps_page(text.widgetPointer)
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "value-changed") { [unowned self] in
-        noticeReader()
         driver?.scrolled()
-        guard !isLoadingEarlier,
+        // On its way somewhere, it may pass by an end: nobody asked for what is past it.
+        guard !isLoadingEarlier, destination == nil,
           gtk_adjustment_get_upper(adjustment) > gtk_adjustment_get_page_size(adjustment)
         else { return }
         if gtk_adjustment_get_value(adjustment) <= 0,
