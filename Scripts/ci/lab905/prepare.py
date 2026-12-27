@@ -25,5 +25,5 @@ for index in range(6):
 fixture["sessions"] = sessions
 data.mkdir(parents=True, exist_ok=True)
 (data / "sessions.json").write_text(json.dumps(fixture), "utf-8")
-(binaries / "config.json").write_text(json.dumps({"coordinator": coordinator, "asks": os.environ.get("LAB_ASKS") == "1", "resets": (int(time.time() + 110) // 60 + 1) * 60 if os.environ.get("LAB_QUOTA") == "1" else 0, "steps": 6, "pause": 1.0 if os.environ.get("LAB_ASKS") == "1" else 0.25, "rest": 2.0, "work": str(work)}), "utf-8")
+(binaries / "config.json").write_text(json.dumps({"coordinator": coordinator, "asks": os.environ.get("LAB_ASKS") == "1", "resets": (int(time.time() + int(os.environ.get("LAB_RESET", "110"))) // 60 + 1) * 60 if os.environ.get("LAB_QUOTA") == "1" else 0, "steps": 6, "pause": 1.0 if os.environ.get("LAB_ASKS") == "1" else 0.25, "rest": 2.0, "work": str(work)}), "utf-8")
 (binaries / "python.txt").write_text(sys.executable, "utf-8")

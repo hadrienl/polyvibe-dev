@@ -1,8 +1,8 @@
 # Lab #905: drives the published beta while fake Codex sessions reach their limit.
 param([string] $Executable, [string] $Output, [string] $Scenario, [int] $Seconds = 100)
 $ErrorActionPreference = 'Stop'
-$heap = if ($Scenario -like '*-full') { 3 } elseif ($Scenario -like '*-light') { 2 } else { -1 }
-$Scenario = $Scenario -replace '-(full|light)$', ''
+$heap = if ($Scenario -like '*-full') { 3 } elseif ($Scenario -like '*-light') { 2 } elseif ($Scenario -like '*-dll') { 0x23 } else { -1 }
+$Scenario = $Scenario -replace '-(full|light|dll)$', ''
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
@@ -11,7 +11,7 @@ $bin = Join-Path $root 'bin'; $data = Join-Path $root 'data'; $home905 = Join-Pa
 New-Item -ItemType Directory -Force $bin, $home905, $work | Out-Null
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$bin\codex.exe" (Join-Path $PSScriptRoot 'codex.cs')
 Copy-Item (Join-Path $PSScriptRoot 'fake_codex.py') $bin
-if ($Scenario -like '*quota*') { $env:LAB_QUOTA = '1'; $Seconds = 130 }
+if ($Scenario -like '*quota*') { $env:LAB_QUOTA = '1'; $env:LAB_RESET = if ($Scenario -like '*relaunch*') { '1200' } else { '150' }; $Seconds = 400 }
 if ($Scenario -like 'ask*') { $env:LAB_ASKS = '1' }
 python (Join-Path $PSScriptRoot 'prepare.py') $data $home905 $bin $work
 if ($LASTEXITCODE) { throw 'prepare failed' }
@@ -25,6 +25,8 @@ if ($heap -ge 0) {
   New-Item -Force $options | Out-Null
   Set-ItemProperty $options GlobalFlag 0x02000000 -Type DWord
   Set-ItemProperty $options PageHeapFlags $heap -Type DWord
+  # Its own allocations alone: checked for all, the application is too slow to reach the limit.
+  if ($heap -band 0x20) { Set-ItemProperty $options PageHeapTargetDlls 'Microsoft.UI.Xaml.dll' -Type String }
 }
 $env:PATH = "$bin;$env:PATH"; $env:CODEX_HOME = $home905; $env:VIBE_DATA_DIRECTORY = $data
 $env:LAB_PYTHON = (Get-Command python).Source
