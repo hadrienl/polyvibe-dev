@@ -70,19 +70,17 @@ if ($Scenario -like 'trace*' -and -not $process.HasExited) {
   Save-Screen 'traced'
   $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
   if (-not (Test-Path $cdb)) { throw 'no cdb' }
-  function Debug([string] $Name, [string] $Commands, [int] $Limit) {
-    $d = Start-Process $cdb -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Output\$Name.txt" -ArgumentList '-p', $process.Id, '-y', "`"srv*$root\symbols*https://msdl.microsoft.com/download/symbols`"", '-c', "`"$Commands`""
-    if (-not $d.WaitForExit($Limit * 1000)) { Write-Host "$Name too long"; $d.Kill() }
-  }
+  Add-Type -Namespace Lab -Name Break -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool DebugBreakProcess(IntPtr h);'
+  # The debugger stays attached: it forgets the first snapshot when it leaves. It reads its next
+  # commands from the file each time the application is stopped.
+  Set-Content "$root\commands.txt" ".symopt+ 0x4`n!htrace -enable`n!htrace -snapshot`ng`n!handle 0 0`n!htrace -diff`nlm`nqd`n" -Encoding ascii
   Say 'before'
-  Debug 'handles-1' '.symopt+ 0x4; !handle 0 0; !htrace -enable; !htrace -snapshot; qd' 60
-  Say 'traced from'
-  Start-Sleep -Seconds 12
+  $d = Start-Process $cdb -PassThru -WindowStyle Hidden -RedirectStandardInput "$root\commands.txt" -RedirectStandardOutput "$Output\handles-2.txt" -ArgumentList '-p', $process.Id, '-y', "`"srv*$root\symbols*https://msdl.microsoft.com/download/symbols`""
+  Start-Sleep -Seconds 11
   Say 'traced to'
-  Debug 'handles-2' '!handle 0 0; !htrace -diff; lm; qd' 240
+  [void][Lab.Break]::DebugBreakProcess($process.Handle)
+  if (-not $d.WaitForExit(240000)) { Write-Host 'too long'; $d.Kill() }
   Say 'after'
-  Get-Content "$Output\handles-1.txt" | Select-String -Pattern '^\s*\d+ Handles|^\w+\s+\d+$|^Type' | ForEach-Object { Write-Host "1: $_" }
-  Get-Content "$Output\handles-2.txt" | Select-String -Pattern '^\s*\d+ Handles|^\w+\s+\d+$|^Type' | ForEach-Object { Write-Host "2: $_" }
   python (Join-Path $PSScriptRoot 'stacks.py') "$Output\handles-2.txt"
   $Seconds = 1
 }

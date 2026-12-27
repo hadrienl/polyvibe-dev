@@ -10,4 +10,4 @@ print("handles left open:", sum(stacks.values()), "in", len(stacks), "stacks")
 for stack, count in stacks.most_common(12):
     print(f"--- {count}")
     print("\n".join(stack[:40]))
-if not stacks: print(text[:6000])
+if not stacks: print(text[-6000:])
