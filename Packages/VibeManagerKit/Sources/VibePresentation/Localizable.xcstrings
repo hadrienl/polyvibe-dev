@@ -6154,7 +6154,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ s’est terminé sans donner de réponse. Le thème affiché ne change pas : réessayez."
+            "value" : "%@ s’est terminé sans donner de réponse. Le thème affiché ne change pas : réessayez."
           }
         },
         "hi" : {
@@ -20264,7 +20264,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ a donné deux fois une réponse qui n’est pas un thème complet. Le thème affiché ne change pas : réessayez, ou formulez la demande autrement."
+            "value" : "%@ a donné deux fois une réponse qui n’est pas un thème complet. Le thème affiché ne change pas : réessayez, ou formulez la demande autrement."
           }
         },
         "hi" : {
