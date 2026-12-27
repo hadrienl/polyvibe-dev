@@ -151,7 +151,10 @@ function Measure-Keys([string] $Name, [string] $File, $Of, [bool] $Control) {
   if (-not $script:area) {
     $line = [PolyvibeLatency]::LineTyped(-not $Control)
     # The whole field: a line added, or a long text, shows its letters elsewhere. Not its scroll bar.
-    $script:area = New-Object System.Drawing.Rectangle $line.X, ($line.Y - 4), ($line.Width - 40), ($line.Height + 40)
+    # From before the line's start: it was found by its second letter, and the first of a new line is
+    # on its left.
+    $left = [Math]::Max(0, $line.X - 14)
+    $script:area = New-Object System.Drawing.Rectangle $left, ($line.Y - 4), ($line.Right - 40 - $left), ($line.Height + 40)
   }
   $area = $script:area
   Write-Host "${Name}: letters seen in $area"
