@@ -89,8 +89,8 @@ class Bridge:
                 LOG.write(f"{method} {json.dumps(params)[:160]} -> {line[:400]}\n")
                 return message
 
-    def call(self, name, **arguments):
-        answer = self.ask("tools/call", {"name": name, "arguments": arguments})
+    def call(self, tool, **arguments):
+        answer = self.ask("tools/call", {"name": tool, "arguments": arguments})
         return " ".join(c.get("text", "") for c in answer.get("result", {}).get("content", []))
 
 
@@ -130,6 +130,7 @@ def interactive():
         write("session_meta", {"session_id": identifier, "id": identifier, "timestamp": stamp(), "cwd": cwd,
                                "originator": "codex-tui", "cli_version": "0.180.0"})
     hook("SessionStart", json.dumps({"session_id": identifier}))
+    (HERE / f"running-{identifier}").write_text(str(os.getpid()))
     is_coordinator = identifier == CONFIG["coordinator"]
     print("OpenAI Codex (v0.180.0)\r\n\r\n\u203a Ask Codex to do anything\r\n", flush=True)
     bridge, children, number = None, [], 0

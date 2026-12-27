@@ -1,5 +1,5 @@
 # Lab #905: drives the published beta while fake Codex sessions reach their limit.
-param([string] $Executable, [string] $Output, [string] $Scenario, [int] $Seconds = 150)
+param([string] $Executable, [string] $Output, [string] $Scenario, [int] $Seconds = 100)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes
 New-Item -ItemType Directory -Force $Output | Out-Null
@@ -30,12 +30,22 @@ function Send([string] $Keys, [int] $Wait = 250) {
   Start-Sleep -Milliseconds $Wait
 }
 function Front { try { [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null } catch { } }
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Lab { [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p, int f); }
+'@
 $A = [System.Windows.Automation.AutomationElement]
-function Menus {
-  $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))
-  if (-not $window) { return @() }
-  # The bar's own items only.
-  @($window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem))))
+function Find([string] $Name, $Type) {
+  foreach ($window in $A::RootElement.FindAll('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))) {
+    $found = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition(
+      (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Name)),
+      (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $Type)))))
+    if ($found) { return $found }
+  }
+}
+function Say([string] $What) {
+  $process.Refresh()
+  if (-not $process.HasExited) { Write-Host ("{0,4:N0} s {1}: {2} MB, {3} handles, {4} threads, {5} gdi, {6} user" -f ((Get-Date) - $since).TotalSeconds, $What, [int]($process.WorkingSet64/1MB), $process.HandleCount, $process.Threads.Count, [Lab]::GetGuiResources($process.Handle, 0), [Lab]::GetGuiResources($process.Handle, 1)) }
 }
 $since = Get-Date
 $process = Start-Process $Executable -PassThru -RedirectStandardOutput "$Output\app.log" -RedirectStandardError "$Output\app.err.log"
@@ -44,44 +54,73 @@ $deadline = (Get-Date).AddSeconds(90)
 while ((Get-Date) -lt $deadline -and -not $process.HasExited) { $process.Refresh(); if ($process.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 300 }
 Start-Sleep -Seconds 5
 Front; Save-Screen 'started'
-foreach ($n in 1..6) { Send "^$n" 700; Send '^+r' 1500 }
+# Until the six agents run: a key sent too early is lost.
+$until = (Get-Date).AddSeconds(90)
+while (@(Get-ChildItem $bin -Filter 'running-*').Count -lt 6 -and (Get-Date) -lt $until -and -not $process.HasExited) {
+  Front
+  foreach ($n in 1..6) { Send "^$n" 500; Send '^+r' 1200 }
+}
+Write-Host "agents running: $(@(Get-ChildItem $bin -Filter 'running-*').Count)"
+Say 'launched'
 Save-Screen 'launched'
 Send '^1' 500
-$end = (Get-Date).AddSeconds($Seconds); $round = 0
+$end = (Get-Date).AddSeconds($Seconds); $round = 0; $said = Get-Date
 while ((Get-Date) -lt $end -and -not $process.HasExited) {
   $round += 1
   switch ($Scenario) {
     'menus' {
       Front
-      try {
-        $items = Menus
-        if ($round -eq 1) { Write-Host "menus: $(($items | ForEach-Object { $_.Current.Name }) -join ', ')" }
-        foreach ($item in ($items | Select-Object -First 6)) {
-          if ($process.HasExited) { break }
-          $pattern = $item.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-          $pattern.Expand()
-          Start-Sleep -Milliseconds 1200
-          if ($round -le 2) { Save-Screen "menu-$round-$($item.Current.Name)" }
-          Send '{DOWN}{DOWN}{DOWN}' 600
-          Send '{ESC}{ESC}' 200
-        }
-      } catch { Write-Host "menus: $($_.Exception.Message)" ; Send '{ESC}{ESC}' }
+      foreach ($name in 'File', 'View', 'Session', 'Web', 'Help') {
+        if ($process.HasExited) { break }
+        try {
+          $item = Find $name ([System.Windows.Automation.ControlType]::MenuItem)
+          if (-not $item) { Write-Host "no menu $name"; continue }
+          $item.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+          # Left open while the coordinator creates sessions: the bar is built again under it.
+          Start-Sleep -Milliseconds 1500
+          if ($round -le 3) { Save-Screen "menu-$round-$name" }
+          if ($name -eq 'View') { Send '{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}' 500 } else { Send '{DOWN}{DOWN}' 300 }
+        } catch { Write-Host "menu ${name}: $($_.Exception.Message)" }
+        Send '{ESC}' 100; Send '{ESC}' 100
+      }
     }
     'settings' {
-      Front; Send '^,' 1500
-      foreach ($i in 1..14) { Send '{DOWN}' 400 }
-      foreach ($i in 1..14) { Send '{UP}' 250 }
-      if ($round -le 2) { Save-Screen "settings-$round" }
-      Send '%{F4}' 700
-    }
-    'conversation' {
       Front
-      foreach ($n in 1..9) { Send "^$n" 500; if ($n % 3 -eq 0) { Send '%+t' 400; Send '%+t' 300 }; if ($n % 4 -eq 0) { Send '^+j' 500; Send '^+j' 300 } }
-      Send '^+g' 400
+      try {
+        $button = Find 'Settings' ([System.Windows.Automation.ControlType]::Button)
+        if ($button) { $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } else { Write-Host 'no Settings button' }
+      } catch { Write-Host "settings: $($_.Exception.Message)" }
+      Start-Sleep -Milliseconds 1500
+      foreach ($page in 'General', 'Conversation', 'Requests', 'Codex', 'Prompt Templates', 'Privacy', 'Coordination', 'Worktrees', 'Voice') {
+        if ($process.HasExited) { break }
+        try {
+          foreach ($type in 'ListItem', 'Button', 'Text') {
+            $row = Find $page ([System.Windows.Automation.ControlType]::$type)
+            if ($row) { break }
+          }
+          if (-not $row) { if ($round -eq 1) { Write-Host "no page $page" }; continue }
+          $pattern = $null
+          if ($row.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref] $pattern)) { $pattern.Select() }
+          elseif ($row.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $pattern)) { $pattern.Invoke() }
+          elseif ($round -eq 1) { Write-Host "page ${page}: no pattern" }
+          Start-Sleep -Milliseconds 500
+          if ($round -eq 1) { Save-Screen "settings-$page" }
+        } catch { Write-Host "page ${page}: $($_.Exception.Message)" }
+      }
+      # Its window alone is closed, and only when there are two.
+      $all = $A::RootElement.FindAll('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))
+      foreach ($window in $all) {
+        if ($all.Count -gt 1 -and $window.Current.Name -like '*Settings*') { try { $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { Write-Host "close: $($_.Exception.Message)" } }
+      }
+      Start-Sleep -Milliseconds 500
     }
+    'select' { Front; foreach ($n in 1..9) { Send "^$n" 500 } }
+    'terminal' { Front; foreach ($n in 1..4) { Send '%+t' 1200 } }
+    'drawer' { Front; foreach ($n in 1..4) { Send '^+j' 1200 } }
     default { Start-Sleep -Seconds 3; if ($round % 3 -eq 0) { Send "^$(1 + $round % 6)" } }
   }
-  if ($round % 8 -eq 1) { Save-Screen "round-$round"; $process.Refresh(); if (-not $process.HasExited) { Write-Host "round ${round}: $([int]($process.WorkingSet64/1MB)) MB, $($process.HandleCount) handles, $($process.Threads.Count) threads" } }
+  if ($round -eq 1) { Save-Screen 'round-1' }
+  if (((Get-Date) - $said).TotalSeconds -ge 10) { $said = Get-Date; Say "round $round" }
 }
 $crashed = $process.HasExited
 if ($crashed) {
