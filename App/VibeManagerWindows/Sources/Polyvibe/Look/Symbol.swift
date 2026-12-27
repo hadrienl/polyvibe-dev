@@ -2,6 +2,10 @@
   import VibeDomain
   import VibePresentation
 
+  #if os(Windows)
+    import WinSDK
+  #endif
+
   /// The icons of the interface (#881), as each system draws its own: a glyph of Segoe Fluent
   /// Icons on Windows, a symbolic icon of the desktop's theme on Linux.
   enum Symbol: Hashable, Sendable {
@@ -40,7 +44,7 @@
         case .web: "\u{E774}"
         case .people: "\u{E716}"
         case .swap: "\u{E8AB}"
-        case .branch: "\u{E9D5}"
+        case .branch: "\u{E8F4}"
         case .attach: "\u{E723}"
         case .send: "\u{E74A}"
         case .stop: "\u{E71A}"
@@ -59,7 +63,7 @@
         case .document: "\u{E8A5}"
         case .bolt: "\u{E945}"
         case .bug: "\u{EBE8}"
-        case .experiment: "\u{E9D9}"
+        case .experiment: Self.hasBeaker ? "\u{F196}" : "\u{E9D9}"
         case .network: "\u{E968}"
         case .open: "\u{E70D}"
         case .closed: "\u{E76C}"
@@ -75,6 +79,24 @@
         case .dismiss: "\u{E711}"
         }
       }
+
+      /// Segoe Fluent Icons' beaker came after its first version: an empty box where it is missing.
+      private static let hasBeaker: Bool = {
+        guard let screen = GetDC(nil) else { return false }
+        defer { ReleaseDC(nil, screen) }
+        let font = "Segoe Fluent Icons".withCString(encodedAs: UTF16.self) {
+          CreateFontW(16, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, $0)
+        }
+        guard let font else { return false }
+        defer { DeleteObject(font) }
+        let previous = SelectObject(screen, font)
+        defer { SelectObject(screen, previous) }
+        let beaker: [WCHAR] = [0xF196]
+        var index: WORD = 0xFFFF
+        // Marked 0xFFFF where the font has none.
+        let count = GetGlyphIndicesW(screen, beaker, 1, &index, DWORD(GGI_MARK_NONEXISTING_GLYPHS))
+        return count == 1 && index != 0xFFFF
+      }()
     #else
       /// The first one the theme has: Adwaita's names change with its versions, and other desktops
       /// bring themes of their own. The last one is among those GTK carries itself, where it can be.

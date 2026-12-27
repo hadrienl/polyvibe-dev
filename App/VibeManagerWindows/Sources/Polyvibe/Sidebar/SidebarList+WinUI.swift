@@ -298,8 +298,11 @@
       row.words.fontSize = 12
       row.trailing.fontSize = 11
       row.trailing.verticalAlignment = .center
+      // Fluent's own line heights. Left to the font, a row was a fraction of a point short, and the
+      // state's descenders were cut.
+      row.title.lineHeight = 20
+      row.words.lineHeight = 16
       row.texts.orientation = .vertical
-      row.texts.spacing = 1
       row.texts.children.append(row.title)
       row.texts.children.append(row.words)
       row.panel.columnSpacing = 10

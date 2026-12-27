@@ -115,8 +115,13 @@
       func color(_ color: ThemeColor) -> Color {
         Color(red: color.red, green: color.green, blue: color.blue)
       }
+      #if os(Windows)
+        let margin = Int(themes.light.layout.sideMargin)
+      #else
+        let margin = 24
+      #endif
       return frame(maxWidth: themes.light.layout.contentWidth)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, margin)
         .padding(.top, 4)
         .padding(.bottom, bottom)
         .frame(maxWidth: .infinity)

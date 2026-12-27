@@ -63,13 +63,15 @@
           VStack(alignment: .leading, spacing: Look.medium) {
             description(changes: value.changes, isBusy: value.busy)
             HStack {
-              Text(DesktopThemeLabels.dark.string)
+              let (light, dark) = (Self.words("Light"), DesktopThemeLabels.dark.string)
+              Text(Self.words("For"))
               Spacer()
-              Toggle(
-                DesktopThemeLabels.dark.string,
-                isOn: Binding(get: { value.dark }, set: { model.targetDark = $0 })
+              Picker(
+                of: [light, dark],
+                selection: Binding(
+                  get: { value.dark ? dark : light }, set: { model.targetDark = $0 == dark })
               )
-              .toggleStyle(.switch).labelsHidden()
+              .spoken(Self.words("The mode the theme is made for"))
               .disabled(value.busy || value.canSave)
             }
             if value.ready && value.agents.isEmpty {
@@ -77,7 +79,11 @@
               Button(DesktopThemeLabels.retry.string) { Task { await model.refreshOptions() } }
             }
             ForEach(value.agents, id: \.self) { name in
-              SymbolButton(name, symbol: .agent) {
+              SymbolButton(
+                String(
+                  localized: "Generate with \(name)", bundle: .target("VibeConversationUI")),
+                symbol: .agent
+              ) {
                 if let option = model.options.first(where: { $0.descriptor.displayName == name }) {
                   model.generate(with: option)
                 }
@@ -110,6 +116,11 @@
       }
       // Leaving the page, or closing the window, drops the theme on trial, as on the Mac.
       .onDisappear { [workspace] in workspace.themes.close() }
+    }
+
+    /// The Mac's own words for it.
+    private static func words(_ key: String.LocalizationValue) -> String {
+      String(localized: key, bundle: .target("VibeConversationUI"))
     }
 
     /// Several lines, as on the Mac, under what they are for.
