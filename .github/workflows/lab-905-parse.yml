@@ -1,0 +1,26 @@
+name: Lab 905 scripts (temporary)
+on:
+  push:
+    branches: [lab/905-parse]
+permissions:
+  contents: read
+jobs:
+  parse:
+    name: The scripts can be read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: pwsh
+        run: |
+          $files = @(Get-ChildItem Scripts/ci/lab905 -Recurse -Filter *.ps1)
+          if ($files.Count -eq 0) { throw 'no script found' }
+          $failed = 0
+          foreach ($file in $files) {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref] $tokens, [ref] $errors)
+            Write-Host "$($file.Name): $($errors.Count) error(s)"
+            foreach ($e in $errors) { Write-Host "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)" }
+            $failed += $errors.Count
+          }
+          if ($failed) { exit 1 }
