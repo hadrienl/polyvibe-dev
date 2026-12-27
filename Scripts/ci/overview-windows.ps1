@@ -56,7 +56,7 @@ function Expect([string] $What, [scriptblock] $Condition, [int] $Seconds = 20) {
     Start-Sleep -Milliseconds 100
   }
   Save-Screen 'failed'
-  try { Write-Host (ConvertTo-Json (Get-Report).overview -Compress) } catch { }
+  try { Write-Host (ConvertTo-Json (Get-Report).overview -Compress) } catch { Write-Host 'No report to show' }
   throw "FAILED: $What"
 }
 function Ask([string] $Line) {
@@ -82,8 +82,10 @@ function Test-Overview {
   $env:VIBE_DATA_DIRECTORY = Join-Path $work "data-$mode"
   $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY = Join-Path $work "transcripts-$mode"
   New-Item -ItemType Directory $env:VIBE_DATA_DIRECTORY, $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY | Out-Null
-  & $python (Join-Path $PSScriptRoot 'overview_conversation.py') (Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-overview.jsonl') 300
-  if ($LASTEXITCODE -ne 0) { throw 'The conversation was not written' }
+  $made = Start-Process $python -NoNewWindow -Wait -PassThru `
+    -ArgumentList ('"' + (Join-Path $PSScriptRoot 'overview_conversation.py') + '"'), '300' `
+    -RedirectStandardOutput (Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-overview.jsonl')
+  if ($made.ExitCode -ne 0) { throw 'The conversation was not written' }
   $script:reportPath = Join-Path $work "report-$mode.json"
   $env:POLYVIBE_CREATION_REPORT = $reportPath
   $script:process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output "app-$mode.log") -RedirectStandardError (Join-Path $Output "app-$mode.err.log")

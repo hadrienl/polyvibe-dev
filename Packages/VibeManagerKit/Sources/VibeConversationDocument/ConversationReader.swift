@@ -271,9 +271,13 @@ public final class ConversationReader {
         text = builder.block(block)
       }
       // Not in what is kept: a bookmark set or taken away writes its block alone.
-      text.mark =
-        !usesMarks
-        ? nil : model.isBookmarked(block) ? .set : block.bookmarkMarkdown == nil ? nil : .offered
+      if !usesMarks {
+        text.mark = nil
+      } else if model.isBookmarked(block) {
+        text.mark = .set
+      } else {
+        text.mark = block.bookmarkMarkdown == nil ? nil : .offered
+      }
       kept[block.id] = (block, context, text)
       page.append(text)
     }

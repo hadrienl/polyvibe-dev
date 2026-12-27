@@ -45,15 +45,20 @@ pids+=($!)
 sleep 2
 metacity --display="$DISPLAY" >"$output/metacity-$mode.log" 2>&1 &
 pids+=($!)
-/usr/bin/python3 "$scripts/overview_conversation.py" "$work/transcripts/mock-overview.jsonl" 300
+/usr/bin/python3 "$scripts/overview_conversation.py" 300 >"$work/transcripts/mock-overview.jsonl"
 
-shot() { sleep 1; import -window root "$output/overview-linux-$1-$mode.png"; }
+shot() {
+  local name=$1
+  sleep 1
+  import -window root "$output/overview-linux-$name-$mode.png"
+}
 fail() {
+  local what=$1
   shot failed
   /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["overview"])' \
     "$POLYVIBE_CREATION_REPORT" || true
   tail -40 "$output/app-$mode.log"
-  echo "FAILED: $1"
+  echo "FAILED: $what"
   exit 1
 }
 # Waits for `$2`, a Python expression over the report `r` and its overview `o`, twenty seconds at most.

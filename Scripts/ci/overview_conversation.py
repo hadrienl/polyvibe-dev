@@ -2,7 +2,7 @@
 which the mock agent reads as its own, with what the overview marks — commits, tests that pass and
 fail, a push, messages.
 
-Usage: overview_conversation.py <file> <exchanges>
+Usage: overview_conversation.py <exchanges>, written to the standard output
 """
 
 import json
@@ -40,7 +40,10 @@ COMMANDS = [
 
 
 def main():
-    path, exchanges = sys.argv[1], int(sys.argv[2])
+    exchanges = int(sys.argv[1])
+    # Windows' own encoding has no "✔", and its lines end otherwise.
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    file = sys.stdout
     start = time.time() - exchanges * 60
     number = 0
 
@@ -52,21 +55,20 @@ def main():
             "type": kind, "uuid": f"o-{number}", "timestamp": stamp,
             "message": {"role": kind, "content": content}, **more}, ensure_ascii=False) + "\n"
 
-    with open(path, "w", encoding="utf-8", newline="\n") as file:
-        for index in range(exchanges):
-            when = start + index * 60
-            file.write(line("user", QUESTIONS[index % len(QUESTIONS)], when))
-            if index % 5 == 2:
-                command, output, failed = COMMANDS[index // 5 % len(COMMANDS)]
-                call = f"call-{index}"
-                file.write(line("assistant", [{
-                    "type": "tool_use", "id": call, "name": "Bash",
-                    "input": {"command": command}}], when + 5))
-                file.write(line("user", [{
-                    "type": "tool_result", "tool_use_id": call, "content": output,
-                    "is_error": failed}], when + 9,
-                    toolUseResult={"stdout": output, "stderr": "", "interrupted": False}))
-            file.write(line("assistant", [{"type": "text", "text": ANSWER}], when + 20))
+    for index in range(exchanges):
+        when = start + index * 60
+        file.write(line("user", QUESTIONS[index % len(QUESTIONS)], when))
+        if index % 5 == 2:
+            command, output, failed = COMMANDS[index // 5 % len(COMMANDS)]
+            call = f"call-{index}"
+            file.write(line("assistant", [{
+                "type": "tool_use", "id": call, "name": "Bash",
+                "input": {"command": command}}], when + 5))
+            file.write(line("user", [{
+                "type": "tool_result", "tool_use_id": call, "content": output,
+                "is_error": failed}], when + 9,
+                toolUseResult={"stdout": output, "stderr": "", "interrupted": False}))
+        file.write(line("assistant", [{"type": "text", "text": ANSWER}], when + 20))
 
 
 if __name__ == "__main__":
