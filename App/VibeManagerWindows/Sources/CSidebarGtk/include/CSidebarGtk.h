@@ -96,10 +96,12 @@ void polyvibe_sidebar_show_menu(void *sidebar, const PolyvibeMenuEntry *entries,
                                 double x, double y, const char *at_row);
 
 /// A menu over a widget, made for this opening alone. `chosen` is told the entry pressed; `closed` is
-/// called once, last, when the menu closes or the widget goes.
-void polyvibe_menu_show(void *widget, const PolyvibeMenuEntry *entries, size_t count,
-                        void (*chosen)(void *context, int identifier),
-                        void (*closed)(void *context), void *context);
+/// called once, last, when the menu closes, its widget is hidden or goes. Returns the menu, for
+/// `polyvibe_menu_close`: valid until `closed` is called.
+void *polyvibe_menu_show(void *widget, const PolyvibeMenuEntry *entries, size_t count,
+                         void (*chosen)(void *context, int identifier),
+                         void (*closed)(void *context), void *context);
+void polyvibe_menu_close(void *menu);
 
 /// Paints a label or an image as the badge of a session of that colour, `#RRGGBB`.
 void polyvibe_sidebar_paint_badge(void *widget, const char *color_hex);

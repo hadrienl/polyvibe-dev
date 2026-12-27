@@ -271,6 +271,16 @@ try {
   $null = Expect 'the menu says so' {
     param($r) @($r.agentMenu -like '? Mock Deep').Count -eq 1 -and -not $r.agentMenuOpen }
 
+  # Left open, it goes with its session.
+  Start-Sleep -Seconds 1
+  Invoke-PanelClick 'agentMenuPoint'
+  $null = Expect 'a click opens it again' { param($r) $r.agentMenuOpen }
+  Ask 'select Background'
+  $null = Expect 'another session closes it' {
+    param($r) $r.selected -eq 'Background' -and -not $r.agentMenuOpen }
+  Ask 'select Front'
+  $null = Expect 'the session is back' { param($r) $r.selected -eq 'Front' }
+
   # Off by default, as on the Mac.
   Ask 'panel on'
   # Another application in front: the panel shows over it and leaves it the keyboard.

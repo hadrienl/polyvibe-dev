@@ -14,6 +14,8 @@
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
   ///   menu <session>  its terminal ends on a menu no hook reports (#886)
+  ///   select <session>  shows the session named
+  ///   button <state>  takes the button of the agent's menu off the bar when "hidden" (GTK)
   ///   present <form>  shows the session selected as "conversation" or as "terminal"
   ///   askfor <session>  the same, for a command that reads as markup
   ///   content detail  shows the command in the notifications, as its setting does
@@ -269,6 +271,13 @@
           _ = await launcher.writeAnswer(
             Array("Enter to confirm · Esc to cancel\r".utf8), to: id)
         }
+      case "select":
+        guard let id = model.sessions.first(where: { $0.name == argument })?.id else { return }
+        model.select(id)
+      case "button":
+        #if os(Linux)
+          Shell.shared.inspector.barMenus.showForProof(.agent, argument != "hidden")
+        #endif
       case "present":
         guard let id = model.selectedSessionID else { return }
         model.setPresentation(argument == "terminal" ? .terminal : .conversation, of: id)
