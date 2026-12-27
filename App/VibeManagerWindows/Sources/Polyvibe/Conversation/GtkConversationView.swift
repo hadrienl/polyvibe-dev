@@ -35,9 +35,16 @@
     /// The block a moment brought up, and the one under the pointer.
     private var litBlock: String?
     private var pointedBlock: String?
-    /// Where the overview sends the page, until GTK has laid its lines out: they have no height
-    /// before.
-    private var target: (block: String, offset: Double, tries: Int)?
+    /// Where the page is sent: a point of a block, or its end.
+    private enum Destination: Equatable {
+      case block(String, offset: Double)
+      case end
+    }
+    /// Where the page was just sent, and until when it is brought there again: GTK lays the lines
+    /// out after, and the page's height follows at the next frame only. Asked before, the place is
+    /// short of the one wanted.
+    private var sent: (to: Destination, until: ContinuousClock.Instant)?
+    private static let settlingTime = Duration.milliseconds(500)
     private var tellsRows = false
 
     private let text: Gtk.TextView
@@ -110,7 +117,7 @@
       // Not the end of a page that stops before the conversation's: nobody follows that one.
       // Nor while the overview's place is still being reached, by the first heights GTK gives.
       let wasAtEnd =
-        target == nil && isAtEnd && change.kind != .later && change.kind != .jumped
+        staysAtEnd && change.kind != .later && change.kind != .jumped
       if change.kind == .jumped || change.kind == .later {
         // The page is somewhere else until it is told where to go: neither end is a request.
         isLoadingEarlier = true
@@ -129,15 +136,19 @@
           caret.insert?.moved(by: change, lengths: lengths),
           caret.bound?.moved(by: change, lengths: lengths))
       }
-      if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
-        gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
+      if change.kind == .replaced {
+        send(to: .end)
+      } else if wasAtEnd, change.kind != .start {
+        // Not sent there: the reader may scroll away between two changes of an answer.
+        showEndMark()
       } else if let anchor {
         scroll(to: anchor.moved(by: change, lengths: lengths))
       }
-      // What is written after the place the overview sent the page to leaves it there.
+      // What is written after the place the page was sent to leaves it there.
       switch change.kind {
-      case .jumped, .later, .end: break
-      default: target = nil
+      case .jumped, .later, .end, .replaced: break
+      case .middle where destination == .end: break
+      default: sent = nil
       }
       tellRows()
       if change.kind == .start || change.kind == .later || change.kind == .jumped {
@@ -153,7 +164,7 @@
       self.theme = theme
       // Taken while the text is still laid out with its tags: without them the lines wrap
       // otherwise, and the line at the top would be another.
-      let anchor = blocks.isEmpty || isAtEnd ? nil : topAnchor()
+      let anchor = blocks.isEmpty || destination != nil || isAtEnd ? nil : topAnchor()
       for tag in tags.values { gtk_text_tag_table_remove(table, tag) }
       for tag in paragraphTags.values { gtk_text_tag_table_remove(table, tag) }
       tags.removeAll()
@@ -174,6 +185,7 @@
       select(caret.insert, caret.bound)
       // The same blocks, of the same lengths: the line at the top is where it was.
       if let anchor { scroll(to: anchor) }
+      tellRows()
     }
 
     /// `Swift.Range`: the Gtk module's own `Range` (GtkRange, a widget) hides the standard one.
@@ -541,18 +553,18 @@
     private func widthChanged() {
       let width = Int(gtk_widget_get_width(text.widgetPointer))
       guard width > 0, width != self.width else { return }
-      let wasAtEnd = self.width == 0 || isAtEnd
+      let wasAtEnd = self.width == 0 || staysAtEnd
       self.width = width
       layOutColumn(staysAtEnd: wasAtEnd)
     }
 
     private func layOutColumn(staysAtEnd wasAtEnd: Bool) {
-      let anchor = wasAtEnd || blocks.isEmpty ? nil : topAnchor()
+      let anchor = wasAtEnd || destination != nil || blocks.isEmpty ? nil : topAnchor()
       for (layout, tag) in paragraphTags { setMargins(of: tag, layout) }
       showBands()
       if wasAtEnd {
-        gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
-      } else if let anchor, target == nil {
+        send(to: .end)
+      } else if let anchor {
         scroll(to: anchor)
       }
       tellRows()
@@ -570,7 +582,7 @@
       // After the layout under way.
       NativeHooks.afterIdle { [weak self] in
         guard let self else { return }
-        gtk_text_view_scroll_to_mark(self.view, self.endMark, 0, 1, 0, 1)
+        self.showEndMark()
       }
     }
 
@@ -711,7 +723,7 @@
         placement == nil ? GTK_POLICY_AUTOMATIC : GTK_POLICY_EXTERNAL)
       let reserved = Int(placement?.reserved ?? 0)
       guard reserved != self.reserved else { return }
-      let wasAtEnd = isAtEnd
+      let wasAtEnd = staysAtEnd
       self.reserved = reserved
       if width > 0 { layOutColumn(staysAtEnd: wasAtEnd) }
     }
@@ -737,7 +749,7 @@
       NativeHooks.afterIdle { [weak self] in
         guard let self else { return }
         self.tellsRows = false
-        self.reachTarget()
+        self.reachDestination()
         self.driver?.rowsChanged()
       }
     }
@@ -754,21 +766,39 @@
       return (Double(top), height > 0 ? Double(last + lastHeight - top) : 0)
     }
 
-    private func reachTarget() {
-      guard var target else { return }
-      guard let index = blocks.firstIndex(where: { $0.id == target.block }) else {
-        self.target = nil
-        return
+    private var destination: Destination? {
+      guard let sent, ContinuousClock.now < sent.until else { return nil }
+      return sent.to
+    }
+
+    /// Whether what is written, or laid out again, keeps the page at its end: it is there, or on
+    /// its way.
+    private var staysAtEnd: Bool { destination.map { $0 == .end } ?? isAtEnd }
+
+    private func send(to destination: Destination) {
+      sent = (destination, ContinuousClock.now + Self.settlingTime)
+      reachDestination()
+      // Again once the lines are laid out, then each time the page's height changes.
+      tellRows()
+    }
+
+    private func showEndMark() { gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1) }
+
+    private func reachDestination() {
+      switch destination {
+      case nil: sent = nil
+      case .end: showEndMark()
+      case .block(let id, let offset):
+        guard let index = blocks.firstIndex(where: { $0.id == id }) else {
+          sent = nil
+          return
+        }
+        let start = lengths[..<index].reduce(0, +)
+        let place = place(ofBlockAt: start, length: lengths[index])
+        let wanted = place.top + min(offset, max(place.height - 1, 0)) + topMargin
+        let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
+        gtk_adjustment_set_value(adjustment, min(wanted, max(end, 0)))
       }
-      let start = lengths[..<index].reduce(0, +)
-      let place = place(ofBlockAt: start, length: lengths[index])
-      let wanted = place.top + min(target.offset, max(place.height - 1, 0)) + topMargin
-      let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
-      gtk_adjustment_set_value(adjustment, min(wanted, max(end, 0)))
-      target.tries -= 1
-      // Until the lines around it keep their place.
-      self.target = target.tries > 0 ? target : nil
-      if target.tries > 0 { tellRows() }
     }
 
     private var topMargin: Double { Double(gtk_text_view_get_top_margin(view)) }
@@ -997,18 +1027,16 @@
     }
 
     func scroll(to blockID: String, offset: Double) {
-      target = (blockID, offset, 3)
-      reachTarget()
+      send(to: .block(blockID, offset: offset))
     }
 
     func scroll(by distance: Double) {
-      target = nil
+      sent = nil
       gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + distance)
     }
 
     func scrollToEnd() {
-      target = nil
-      gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
+      send(to: .end)
     }
 
     func selectedBlockID() -> String? {
