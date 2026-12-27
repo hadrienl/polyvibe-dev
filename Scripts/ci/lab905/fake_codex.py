@@ -209,6 +209,7 @@ def interactive():
         write("event_msg", {"type": "task_complete", "turn_id": turn, "root_turn_id": turn, "last_agent_message": None,
                             "error": {"message": REFUSAL, "codex_error_info": "usage_limit_exceeded"}})
         print("\u25a0 " + REFUSAL + "\r\n\r\n\u203a Ask Codex to do anything\r\n", flush=True)
+        hook("Stop")
         LOG.write(f"turn {number} refused\n")
         # Stopped at the limit, as Codex is, until it is back; the coordinator goes on creating.
         until = time.time() + (2 if is_coordinator or not CONFIG["resets"] else 60)

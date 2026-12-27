@@ -11,11 +11,11 @@ jobs:
   beta3:
     name: ${{ matrix.scenario }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        scenario: [ask-quota-usage, ask-quota-hover, ask-quota-relaunch]
+        scenario: [ask-quota-usage-full, ask-quota-mixed-full, ask-quota-mixed-light, ask-quota-relaunch-full]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The published beta 3 and the Windows App Runtime

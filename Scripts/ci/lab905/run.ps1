@@ -1,6 +1,8 @@
 # Lab #905: drives the published beta while fake Codex sessions reach their limit.
 param([string] $Executable, [string] $Output, [string] $Scenario, [int] $Seconds = 100)
 $ErrorActionPreference = 'Stop'
+$heap = if ($Scenario -like '*-full') { 3 } elseif ($Scenario -like '*-light') { 2 } else { -1 }
+$Scenario = $Scenario -replace '-(full|light)$', ''
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, UIAutomationClient, UIAutomationTypes
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
@@ -17,6 +19,13 @@ $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Poly
 $dumps = Join-Path $root 'dumps'; New-Item -ItemType Directory -Force $dumps | Out-Null
 New-Item -Force $key | Out-Null
 Set-ItemProperty $key DumpFolder $dumps; Set-ItemProperty $key DumpType 1
+if ($heap -ge 0) {
+  # The heap that stops the application at the use of what was freed, for this one program.
+  $options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Polyvibe.exe'
+  New-Item -Force $options | Out-Null
+  Set-ItemProperty $options GlobalFlag 0x02000000 -Type DWord
+  Set-ItemProperty $options PageHeapFlags $heap -Type DWord
+}
 $env:PATH = "$bin;$env:PATH"; $env:CODEX_HOME = $home905; $env:VIBE_DATA_DIRECTORY = $data
 $env:LAB_PYTHON = (Get-Command python).Source
 if ($Scenario -notlike '*host') { $env:VIBE_TERMINAL_HOST = 'off' }
@@ -62,6 +71,7 @@ function Usage-Button {
   $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))
   if (-not $window) { return }
   foreach ($b in $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) {
+    if ($script:named -lt 25) { $script:named += 1; Write-Host "button: $($b.Current.Name)" }
     if ($b.Current.Name -match '%|[Uu]sage|token|[Cc]ontext' -and -not $b.Current.IsOffscreen) { return $b }
   }
 }
@@ -88,6 +98,12 @@ $null = $process.Handle
 $deadline = (Get-Date).AddSeconds(90)
 while ((Get-Date) -lt $deadline -and -not $process.HasExited) { $process.Refresh(); if ($process.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 300 }
 Start-Sleep -Seconds 5
+function Maximize {
+  foreach ($window in $A::RootElement.FindAll('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))) {
+    try { $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Maximized') } catch { Write-Host "maximize: $($_.Exception.Message)" }
+  }
+}
+Maximize
 Front; Save-Screen 'started'
 # Until the six agents run: a key sent too early is lost.
 $until = (Get-Date).AddSeconds(90)
@@ -190,6 +206,17 @@ while ((Get-Date) -lt $end -and -not $process.HasExited) {
       Start-Sleep -Seconds 5
       if ($round % 2 -eq 0) { Send '{ESC}' 300; [void](Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) }
     }
+    'ask-quota-mixed' {
+      # What the tester did about the same time: the cards answered, the rows, the usage.
+      Front
+      try {
+        $skip = Find 'Skip' ([System.Windows.Automation.ControlType]::Button)
+        if ($skip) { Point-At $skip; Start-Sleep -Milliseconds (200 + 500 * ($round % 3)); if (Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) { $script:answers += 1 } }
+      } catch { Write-Host "mixed: $($_.Exception.Message)" }
+      if ($round % 2) { Click-Row $round } else { Send '%+p' 200; Send '{ENTER}' 200 }
+      if ($round % 4 -eq 0) { try { $b = Usage-Button; if ($b) { $r = $b.Current.BoundingRectangle; [Lab]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2); Start-Sleep -Milliseconds 900; if ($round -le 12) { Save-Screen "mixed-$round" }; Send '{ESC}' 100 } } catch { Write-Host "mixed: $($_.Exception.Message)" } }
+      Start-Sleep -Milliseconds 200
+    }
     'ask-quota-hover' {
       # The pointer rests on what has a tooltip while it is drawn again, and on the rows.
       Front
@@ -209,7 +236,7 @@ while ((Get-Date) -lt $end -and -not $process.HasExited) {
         Get-Process codex, python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$bin*" -or $_.Name -eq 'codex' } | Stop-Process -Force -ErrorAction SilentlyContinue
         $process = Start-Process $Executable -PassThru -RedirectStandardOutput "$Output\app-$round.log" -RedirectStandardError "$Output\app-$round.err.log"
         $null = $process.Handle; Start-Sleep -Seconds 6
-        Say "launched again $round"; Save-Screen "again-$round"
+        Maximize; Say "launched again $round"; Save-Screen "again-$round"
       }
     }
     'ask-rows' {
@@ -232,7 +259,7 @@ if ($crashed) {
   $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
   if ($dump -and (Test-Path $cdb)) {
     $text = "$Output\cdb.txt"
-    $d = Start-Process $cdb -PassThru -WindowStyle Hidden -RedirectStandardOutput $text -ArgumentList '-z', "`"$($dump.FullName)`"", '-y', "`"srv*$root\symbols*https://msdl.microsoft.com/download/symbols`"", '-c', '"~.; .ecxr; kc 60; !pde.dse; ~0s; kc 60; q"'
+    $d = Start-Process $cdb -PassThru -WindowStyle Hidden -RedirectStandardOutput $text -ArgumentList '-z', "`"$($dump.FullName)`"", '-y', "`"srv*$root\symbols*https://msdl.microsoft.com/download/symbols`"", '-c', '"~.; .ecxr; r; kc 60; !heap -p -a @rcx; !heap -p -a @rsi; !pde.dse; ~0s; kc 60; q"'
     if (-not $d.WaitForExit(150000)) { $d.Kill() }
     Get-Content $text | Select-Object -Last 170
   }
