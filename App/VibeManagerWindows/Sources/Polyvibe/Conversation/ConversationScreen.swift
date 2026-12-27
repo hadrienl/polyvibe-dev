@@ -28,7 +28,9 @@
   /// same whichever session is shown, the reader changes its model.
   @MainActor
   final class ConversationScreen {
-    let reader = ConversationReader()
+    let reader: ConversationReader
+    /// The overview beside it (#903).
+    let overview: ConversationOverviewDriver
     /// What is typed in the composer.
     let composer = FieldText()
     let composerFocus = ComposerFocus()
@@ -44,14 +46,23 @@
       let native = NativeConversationView()
       native.perform = { [weak reader] action in reader?.perform(action) }
       native.reachedTop = { [weak reader] in reader?.showEarlier() }
+      native.reachedEnd = { [weak reader] in reader?.showLater() }
       reader.view = native
       if !reader.shown.isEmpty {
         native.apply(ConversationTextChange(range: 0..<0, blocks: reader.shown, kind: .replaced))
       }
+      native.connect(overview)
       return native
     }()
 
     init() {
+      reader = ConversationReader()
+      overview = ConversationOverviewDriver(reader: reader)
+      overview.revealed = { Announcer.announce(MomentLook.description(of: $0)) }
+      // The shortcut moves nothing: it says what it did.
+      overview.bookmarked = {
+        Announcer.announce(ConversationOverviewDriver.said(bookmarked: $0))
+      }
       reader.openURL = { Self.open($0) }
       reader.reveal = { NativeHooks.reveal(path: $0) }
     }

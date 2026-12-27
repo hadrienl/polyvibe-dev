@@ -199,12 +199,15 @@ struct ConversationOverviewDriverTests {
   func moments() async {
     let bench = Bench()
     var said: [String] = []
-    bench.driver.revealed = { said.append($1.id) }
+    var bookmarks: [Bool] = []
+    bench.driver.bookmarked = { bookmarks.append($0) }
+    bench.driver.revealed = { said.append($0.excerpt) }
     bench.model.toggleBookmark(bench.model.blocks[101])
+    #expect(bookmarks == [true])
     bench.model.revealMoment("m101", bookmark: true)
-    await bench.settle { said == ["m101"] }
+    await bench.settle { said == ["Answer 101"] }
 
-    #expect(said == ["m101"])
+    #expect(said == ["Answer 101"])
     #expect(bench.page.first == "m101")
     #expect(bench.page.kinds.last == .jumped || bench.page.kinds.contains(.jumped))
     await bench.settle { bench.page.lit == "m101" }
@@ -232,6 +235,8 @@ struct ConversationOverviewDriverTests {
     #expect(bench.driver.hovered(at: CGPoint(x: 9, y: icon.y)))
     let preview = try #require(bench.band.preview)
     #expect(preview.items.count <= OverviewPreview.limit)
+    #expect(preview.items.first?.author == .user)
+    #expect(preview.items.first?.excerpt == "Question 0")
     #expect(preview.items.count + preview.more == icon.count)
     #expect(!bench.driver.hovered(at: nil))
     #expect(bench.band.preview == nil)

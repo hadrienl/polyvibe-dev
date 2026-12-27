@@ -50,6 +50,32 @@ typedef struct {
 /// Those drawn beside the text, in place of those before.
 void polyvibe_text_icons(void *view, const PolyvibeTextIcon *icons, unsigned long count);
 
+/// The overview beside the conversation (#903): a `GtkWidget *` that shows a picture of the
+/// conversation, the icons of its moments and the frame of what is read, each kept until it is given
+/// again. Colours are 0xRRGGBBAA.
+void *polyvibe_overview_new(void);
+/// `width` by `height` pixels, premultiplied, blue in the lowest byte: copied. They fill the widget.
+void polyvibe_overview_picture(void *overview, const unsigned int *pixels, int width, int height);
+typedef struct {
+  /// Its middle, from the top.
+  double y;
+  const char *name;
+  /// How many it stands for: told beside it from two.
+  int count;
+  unsigned int color;
+} PolyvibeOverviewIcon;
+void polyvibe_overview_icons(void *overview, const PolyvibeOverviewIcon *icons, unsigned long count);
+/// The part read; none without a height.
+void polyvibe_overview_frame(void *overview, double top, double height, unsigned int color);
+/// The line on its left, the colour of the counts, how opaque the picture is, and the outline that
+/// says it has the keyboard, with no alpha for none.
+void polyvibe_overview_look(void *overview, unsigned int border, unsigned int text, double opacity,
+                            unsigned int outline);
+/// The style sheet of what is around it, in place of the one before.
+void polyvibe_overview_style(const char *css);
+/// A scale that goes from 0 to 100, down.
+void *polyvibe_overview_scale_new(void);
+
 /// The family of the monospaced font the desktop chose (`org.gnome.desktop.interface
 /// monospace-font-name`, Adwaita Mono on GNOME 47+), or NULL when no desktop says: to free with
 /// `g_free`.

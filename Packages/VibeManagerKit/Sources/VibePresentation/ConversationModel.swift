@@ -1136,6 +1136,8 @@ public final class ConversationModel {
   @ObservationIgnored private var lastRevealedUnit = 0
   @ObservationIgnored private var lastRevealedWasBookmark = false
   @ObservationIgnored package var selectedBlockID: () -> String? = { nil }
+  /// The user set a bookmark or took it away, by any means: what Windows and Linux say (#903).
+  @ObservationIgnored package var bookmarkToggled: ((ConversationBlock, Bool) -> Void)?
   /// Where the rows are as they are built: what the overview and the commands start from.
   @ObservationIgnored public let overview = ConversationOverviewTracker()
   /// The icon of the margin the pointer is on, which the preview over the messages shows (#608).
@@ -1196,6 +1198,7 @@ public final class ConversationModel {
     bookmarks = ConversationBookmarks.toggled(bookmarks, on: block, unit: unit)
     updateMoments(from: blocks.count, bookmarksChanged: true)
     saveBookmarks?(bookmarks)
+    bookmarkToggled?(block, isBookmarked(block))
   }
 
   /// The marked blocks and the moments of the blocks laid out again from `start`, those before

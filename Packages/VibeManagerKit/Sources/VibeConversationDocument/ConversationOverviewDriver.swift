@@ -34,22 +34,6 @@ public protocol ConversationOverviewBand: AnyObject {
   func filtersChanged()
 }
 
-/// The moments under the pointer, level with their icon.
-public struct OverviewPreview: Equatable, Sendable {
-  public struct Item: Equatable, Sendable {
-    public var moment: ConversationMoment
-    public var block: ConversationBlock?
-  }
-  public var y: Double
-  public var items: [Item]
-  /// Those of the icon left out.
-  public var more: Int
-  public var agentName: String
-
-  /// As the Mac's preview: an icon may stand for hundreds.
-  public static let limit = 8
-}
-
 /// The overview of the conversation on Windows and Linux (#903), as `ConversationOverview` is on
 /// the Mac: it follows the model and what the page tells of its rows, and asks both views for what
 /// changed. The page holds a part of the conversation only (`ConversationReader`): going anywhere
@@ -68,7 +52,20 @@ public final class ConversationOverviewDriver {
   public weak var page: (any ConversationOverviewPage)?
   public weak var band: (any ConversationOverviewBand)?
   /// A moment was brought up: said to a screen reader, whose focus stays where it is.
-  public var revealed: (ConversationMoment, ConversationBlock) -> Void = { _, _ in }
+  public var revealed: (OverviewPreview.Item) -> Void = { _ in }
+  /// A bookmark was set, or taken away.
+  public var bookmarked: (Bool) -> Void = { _ in }
+
+  /// What a screen reader calls the overview.
+  public static var accessibleName: String {
+    String(localized: "Conversation overview", bundle: .module)
+  }
+  /// Said once a bookmark is set or taken away.
+  public static func said(bookmarked isSet: Bool) -> String {
+    isSet
+      ? String(localized: "Bookmark added", bundle: .module)
+      : String(localized: "Bookmark removed", bundle: .module)
+  }
 
   /// Over the drawing, where the filters are.
   public static let filterHeight = 28.0
@@ -152,6 +149,7 @@ public final class ConversationOverviewDriver {
   private func modelChanged() {
     model = reader.model
     model?.selectedBlockID = { [weak self] in self?.page?.selectedBlockID() }
+    model?.bookmarkToggled = { [weak self] _, isSet in self?.bookmarked(isSet) }
     layout = ConversationOverviewLayout()
     blocksRevision = -1
     grab = nil
@@ -411,12 +409,12 @@ public final class ConversationOverviewDriver {
     let items = model.shownMoments[cluster.moments].prefix(OverviewPreview.limit).map {
       OverviewPreview.Item(
         moment: $0.moment,
-        block: blocks.indices.contains($0.blockIndex) ? blocks[$0.blockIndex] : nil)
+        block: blocks.indices.contains($0.blockIndex) ? blocks[$0.blockIndex] : nil,
+        agentName: model.agentName)
     }
     setPreview(
       OverviewPreview(
-        y: cluster.y, items: items, more: cluster.moments.count - items.count,
-        agentName: model.agentName))
+        y: cluster.y, items: items, more: cluster.moments.count - items.count))
     return true
   }
 
@@ -474,7 +472,9 @@ public final class ConversationOverviewDriver {
     write(around: layout.tops[index])
     page?.scroll(to: blockID, offset: 0)
     if let placed = model.shownMoments.first(where: { $0.blockIndex == index }) {
-      revealed(placed.moment, model.blocks[index])
+      revealed(
+        OverviewPreview.Item(
+          moment: placed.moment, block: model.blocks[index], agentName: model.agentName))
     }
   }
 
