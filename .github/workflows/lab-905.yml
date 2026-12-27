@@ -1,11 +1,11 @@
 name: Lab 905 (temporary)
 on:
   push:
-    branches: [lab/905]
+    branches: [lab/905-quota]
 permissions:
   contents: read
 concurrency:
-  group: lab-905
+  group: lab-905-quota
   cancel-in-progress: true
 jobs:
   beta3:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [ask-click, ask-keyboard, ask-rows, ask-host]
+        scenario: [ask-quota-usage, ask-quota-hover, ask-quota-relaunch]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The published beta 3 and the Windows App Runtime
@@ -37,6 +37,6 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
-          name: lab-${{ matrix.scenario }}
+          name: quota-${{ matrix.scenario }}
           path: ${{ runner.temp }}/lab
           retention-days: 2

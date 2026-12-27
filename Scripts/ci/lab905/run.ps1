@@ -9,6 +9,7 @@ $bin = Join-Path $root 'bin'; $data = Join-Path $root 'data'; $home905 = Join-Pa
 New-Item -ItemType Directory -Force $bin, $home905, $work | Out-Null
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$bin\codex.exe" (Join-Path $PSScriptRoot 'codex.cs')
 Copy-Item (Join-Path $PSScriptRoot 'fake_codex.py') $bin
+if ($Scenario -like '*quota*') { $env:LAB_QUOTA = '1'; $Seconds = 130 }
 if ($Scenario -like 'ask*') { $env:LAB_ASKS = '1' }
 python (Join-Path $PSScriptRoot 'prepare.py') $data $home905 $bin $work
 if ($LASTEXITCODE) { throw 'prepare failed' }
@@ -56,6 +57,17 @@ function Click-One([string] $Name, $Type) {
     if ($r.IsEmpty) { return $false }
     [Lab]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2); return $true
   } catch { Write-Host "click ${Name}: $($_.Exception.Message)"; return $false }
+}
+function Usage-Button {
+  $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))
+  if (-not $window) { return }
+  foreach ($b in $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) {
+    if ($b.Current.Name -match '%|[Uu]sage|token|[Cc]ontext' -and -not $b.Current.IsOffscreen) { return $b }
+  }
+}
+function Point-At($Element) {
+  $r = $Element.Current.BoundingRectangle
+  if (-not $r.IsEmpty) { [void][Lab]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
 }
 function Click-Row([int] $Index) {
   try {
@@ -166,6 +178,40 @@ while ((Get-Date) -lt $end -and -not $process.HasExited) {
       if (Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) { $script:answers += 1; if ($script:answers -le 3) { Save-Screen "answered-$($script:answers)" } }
       Start-Sleep -Milliseconds 700
     }
+    'ask-quota-usage' {
+      # The usage stays open while the figures change; closed and opened again from time to time.
+      Front
+      try {
+        $b = Usage-Button
+        if ($b) { $r = $b.Current.BoundingRectangle; [Lab]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2); $script:answers += 1 } elseif ($round -le 2) { Write-Host 'no usage button' }
+      } catch { Write-Host "usage: $($_.Exception.Message)" }
+      Start-Sleep -Milliseconds 1200
+      if ($round -le 4 -or $round % 6 -eq 0) { Save-Screen "usage-$round" }
+      Start-Sleep -Seconds 5
+      if ($round % 2 -eq 0) { Send '{ESC}' 300; [void](Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) }
+    }
+    'ask-quota-hover' {
+      # The pointer rests on what has a tooltip while it is drawn again, and on the rows.
+      Front
+      try { $b = Usage-Button; if ($b) { Point-At $b; Start-Sleep -Milliseconds 1500; if ($round -le 3) { Save-Screen "hover-$round" } } } catch { Write-Host "hover: $($_.Exception.Message)" }
+      try {
+        $skip = Find 'Skip' ([System.Windows.Automation.ControlType]::Button)
+        if ($skip) { Point-At $skip; Start-Sleep -Milliseconds 1300; if (Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) { $script:answers += 1 } }
+      } catch { Write-Host "hover: $($_.Exception.Message)" }
+      Click-Row $round; Start-Sleep -Milliseconds 400
+    }
+    'ask-quota-relaunch' {
+      # Ended at once, as a crash does, and launched again while the limit still holds.
+      Front
+      for ($i = 0; $i -lt 14 -and -not $process.HasExited; $i++) { if (Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button)) { $script:answers += 1 }; if ($i % 4 -eq 0) { Send "^$(1 + $i / 4)" 200; Send '^+r' 300 }; Start-Sleep -Milliseconds 800 }
+      if (-not $process.HasExited -and $round -lt 5) {
+        $process.Kill(); $process.WaitForExit()
+        Get-Process codex, python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$bin*" -or $_.Name -eq 'codex' } | Stop-Process -Force -ErrorAction SilentlyContinue
+        $process = Start-Process $Executable -PassThru -RedirectStandardOutput "$Output\app-$round.log" -RedirectStandardError "$Output\app-$round.err.log"
+        $null = $process.Handle; Start-Sleep -Seconds 6
+        Say "launched again $round"; Save-Screen "again-$round"
+      }
+    }
     'ask-rows' {
       Front; Click-Row $round
       if ($round % 3 -eq 0 -and (Click-One 'Skip' ([System.Windows.Automation.ControlType]::Button))) { $script:answers += 1 }
@@ -193,6 +239,7 @@ if ($crashed) {
 } else { Write-Host "ALIVE after $round rounds" }
 Save-Screen 'end'
 Get-Content "$Output\app.err.log" -Tail 30
+Write-Host '== quota'; Select-String -Path "$data\Logs\app.jsonl" -Pattern 'quota|request.answered|limitReached' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length)) } | Select-Object -Last 40
 Write-Host '== app.jsonl'; Get-Content "$data\Logs\app.jsonl" -Tail 25 -ErrorAction SilentlyContinue
 Write-Host '== agents'; Get-ChildItem $bin -Filter 'agent-*.log' | ForEach-Object { Write-Host "-- $($_.Name)"; Get-Content $_.FullName -Tail 6 | ForEach-Object { $_.Substring(0, [Math]::Min(500, $_.Length)) } }
 Stop-Process -Name Polyvibe, codex -Force -ErrorAction SilentlyContinue

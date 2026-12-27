@@ -8,6 +8,8 @@ CONFIG = json.loads((HERE / "config.json").read_text("utf-8"))
 LOG = open(HERE / f"agent-{os.getpid()}.log", "a", encoding="utf-8", buffering=1)
 REFUSAL = ("You\u2019ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
            "https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 11:42 PM.")
+if CONFIG["resets"]:
+    REFUSAL = REFUSAL.replace("11:42 PM", datetime.datetime.fromtimestamp(CONFIG["resets"]).strftime("%I:%M %p").lstrip("0"))
 ANSWER = """## Result\n\nLooked at `Sources/App/Model.swift` and [the file](C:\\\\work\\\\a b\\\\Model.swift#L12).\n
 | File | State |\n|---|---|\n| `a.swift` | **done** |\n| b.swift | see https://example.com/x), |\n
 1. One\n2. Two\n   - nested\n\n> quoted\n\n```swift\nlet x = 1\n```\n"""
@@ -21,8 +23,17 @@ def stamp():
     return now().strftime("%Y-%m-%dT%H:%M:%S.") + f"{now().microsecond // 1000:03d}Z"
 
 
+def is_back():
+    return bool(CONFIG["resets"]) and time.time() >= CONFIG["resets"]
+
+
+def resets():
+    return CONFIG["resets"] + (18000 if is_back() else 0) if CONFIG["resets"] else int(time.time()) + 7200
+
+
 def limits(percent=100):
-    reset = int(time.time()) + 7200
+    reset = resets()
+    if is_back(): percent = 3
     return {"limitId": "codex", "planType": "plus",
             "primary": {"usedPercent": percent, "windowDurationMins": 300, "resetsAt": reset},
             "secondary": {"usedPercent": 63, "windowDurationMins": 10080, "resetsAt": reset + 400000}}
@@ -43,7 +54,7 @@ def app_server():
             reply["result"] = {"userAgent": "codex/0.180.0", "codexHome": os.environ.get("CODEX_HOME", "")}
         elif method == "account/rateLimits/read":
             # Refused, empty or full, in turn.
-            kind = random.choice(["full", "full", "empty", "refused"])
+            kind = "full" if CONFIG["resets"] else random.choice(["full", "full", "empty", "refused"])
             if kind == "full": reply["result"] = {"rateLimits": limits()}
             elif kind == "empty": reply["result"] = {"rateLimits": {"primary": None, "secondary": None}}
             else: reply["error"] = {"code": -32000, "message": "usage limit reached (429)"}
@@ -186,14 +197,22 @@ def interactive():
                     LOG.write(traceback.format_exc())
                     bridge = None
         write("event_msg", {"type": "token_count", "info": None, "rate_limits": {
-            "limit_id": "codex", "primary": {"used_percent": 100.0, "window_minutes": 300, "resets_at": int(time.time()) + 7200},
+            "limit_id": "codex", "primary": {"used_percent": 3.0 if is_back() else 100.0, "window_minutes": 300, "resets_at": resets()},
             "secondary": {"used_percent": 63.0, "window_minutes": 10080, "resets_at": int(time.time()) + 400000}}})
+        if is_back():
+            message("assistant", ANSWER)
+            write("event_msg", {"type": "task_complete", "turn_id": turn, "root_turn_id": turn, "last_agent_message": ANSWER})
+            hook("Stop")
+            time.sleep(CONFIG["rest"])
+            continue
         write("event_msg", {"type": "error", "message": REFUSAL, "codex_error_info": "usage_limit_exceeded"})
         write("event_msg", {"type": "task_complete", "turn_id": turn, "root_turn_id": turn, "last_agent_message": None,
                             "error": {"message": REFUSAL, "codex_error_info": "usage_limit_exceeded"}})
         print("\u25a0 " + REFUSAL + "\r\n\r\n\u203a Ask Codex to do anything\r\n", flush=True)
         LOG.write(f"turn {number} refused\n")
-        time.sleep(CONFIG["rest"])
+        # Stopped at the limit, as Codex is, until it is back; the coordinator goes on creating.
+        until = time.time() + (2 if is_coordinator or not CONFIG["resets"] else 60)
+        while time.time() < until and not is_back(): time.sleep(0.5)
         # A child whose agent stops for good at the limit.
         if not is_coordinator and not resumed and number == (2 if CONFIG["asks"] else 3):
             hook("SessionEnd")
