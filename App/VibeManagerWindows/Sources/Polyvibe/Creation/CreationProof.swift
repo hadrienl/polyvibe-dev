@@ -132,7 +132,7 @@
               ?? false,
             "outcome": requests.outcome?.text ?? "",
             "composerFocused": composer.map(NativeInput.hasFocus) ?? false,
-            "composerText": composer.flatMap(NativeInput.text) ?? "",
+            "composerText": composer.flatMap(NativeInput.editorText) ?? "",
             "composerDraft": conversation.reader.model?.draft ?? "",
             "composerHeight": place?.height ?? 0,
             "composerRoom": place?.room ?? -1,
@@ -181,7 +181,15 @@
         let window = NativeDrawerTab.windowHeight(of: field),
         let bar = Shell.shared.terminals.barEdges?()
       else { return nil }
-      return (bottom - top, window - bar.under - bar.height - bottom)
+      #if os(Linux)
+        // GTK measures a widget inside its padding and its border: three points on each side.
+        let frame = 3.0
+      #else
+        let frame = 0.0
+      #endif
+      return (
+        bottom - top + 2 * frame, window - bar.under - bar.height - bottom - frame
+      )
     }
 
     private static func perform(

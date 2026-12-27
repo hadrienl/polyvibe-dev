@@ -79,7 +79,16 @@ static void scrolls_a_long_text(void) {
     g_assert_true(polyvibe_editor_shows_caret(view));
     g_free(words);
   }
-  g_assert_cmpint(needed, >, 100);
+  g_assert_cmpint(needed, >, 400);
+  // Higher, its text ends at its foot: no empty room under the last line.
+  GtkAdjustment *place = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(slot));
+  g_assert_cmpfloat(gtk_adjustment_get_value(place), >, 0);
+  gtk_widget_set_size_request(slot, 300, 300);
+  for (gint64 until = g_get_monotonic_time() + 500000; g_get_monotonic_time() < until;)
+    if (!g_main_context_iteration(NULL, FALSE)) g_usleep(5000);
+  g_assert_cmpfloat(gtk_adjustment_get_page_size(place), >, 200);
+  g_assert_cmpfloat(gtk_adjustment_get_value(place), <=,
+                    gtk_adjustment_get_upper(place) - gtk_adjustment_get_page_size(place) + 1);
   gtk_window_destroy(GTK_WINDOW(window));
 }
 
