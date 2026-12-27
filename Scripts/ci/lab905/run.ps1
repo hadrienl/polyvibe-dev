@@ -64,6 +64,28 @@ Write-Host "agents running: $(@(Get-ChildItem $bin -Filter 'running-*').Count)"
 Say 'launched'
 Save-Screen 'launched'
 Send '^1' 500
+if ($Scenario -like 'trace*' -and -not $process.HasExited) {
+  if ($Scenario -eq 'trace-terminal') { Front; Send '%+t' 1500 }
+  if ($Scenario -eq 'trace-quiet') { Get-Process python*, codex -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 5 }
+  Save-Screen 'traced'
+  $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+  if (-not (Test-Path $cdb)) { throw 'no cdb' }
+  function Debug([string] $Name, [string] $Commands, [int] $Limit) {
+    $d = Start-Process $cdb -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Output\$Name.txt" -ArgumentList '-p', $process.Id, '-y', "`"srv*$root\symbols*https://msdl.microsoft.com/download/symbols`"", '-c', "`"$Commands`""
+    if (-not $d.WaitForExit($Limit * 1000)) { Write-Host "$Name too long"; $d.Kill() }
+  }
+  Say 'before'
+  Debug 'handles-1' '.symopt+ 0x4; !handle 0 0; !htrace -enable; !htrace -snapshot; qd' 60
+  Say 'traced from'
+  Start-Sleep -Seconds 12
+  Say 'traced to'
+  Debug 'handles-2' '!handle 0 0; !htrace -diff; lm; qd' 240
+  Say 'after'
+  Get-Content "$Output\handles-1.txt" | Select-String -Pattern '^\s*\d+ Handles|^\w+\s+\d+$|^Type' | ForEach-Object { Write-Host "1: $_" }
+  Get-Content "$Output\handles-2.txt" | Select-String -Pattern '^\s*\d+ Handles|^\w+\s+\d+$|^Type' | ForEach-Object { Write-Host "2: $_" }
+  python (Join-Path $PSScriptRoot 'stacks.py') "$Output\handles-2.txt"
+  $Seconds = 1
+}
 $end = (Get-Date).AddSeconds($Seconds); $round = 0; $said = Get-Date
 while ((Get-Date) -lt $end -and -not $process.HasExited) {
   $round += 1
