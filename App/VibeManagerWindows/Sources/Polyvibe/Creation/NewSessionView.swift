@@ -445,7 +445,7 @@
           message
           buttons
         }
-        .padding(6)
+        .padding(8)
         .card()
         ForEach(form.promptIssues, id: \.self) { IssueText($0) }
         if let status = form.status {
@@ -501,7 +501,7 @@
           Text(summary).font(.ui(.caption)).foregroundColor(.secondaryText).lineLimit(1)
         }
         Spacer()
-        Button(CreationWording.addToToDo) { screen.send(launching: false) }
+        SymbolButton(CreationWording.addToToDo) { screen.send(launching: false) }
           .disabled(!form.canSubmit)
         SymbolButton(CreationWording.createAndLaunch, symbol: .send, look: .accent) {
           screen.send(launching: true)

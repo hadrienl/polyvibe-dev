@@ -24,6 +24,8 @@
       static let rowPadding = (horizontal: 16, vertical: 13)
       /// From a button's edge to its icon.
       static let buttonInset = 12
+      /// A button's own.
+      static let chosenRowRadius = 4
       static let sidebarWidth = 280
       static let settingsSidebarWidth = 260
       static let pageWidth = 1_000.0
@@ -33,6 +35,7 @@
       static let rowSpacing = 0
       static let rowPadding = (horizontal: 14, vertical: 11)
       static let buttonInset = 16
+      static let chosenRowRadius = 9
       static let sidebarWidth = 280
       static let settingsSidebarWidth = 240
       static let pageWidth = 720.0
@@ -183,6 +186,8 @@
               [title, detail].filter { !$0.isEmpty }.joined(separator: ", "), isSelected),
             of: button)
         }
+        .background(isSelected ? Color.chosenRow : Color.clear)
+        .cornerRadius(Look.chosenRowRadius)
       }
     }
   }
@@ -312,6 +317,13 @@
   }
 
   extension Color {
+    /// Behind the one chosen of a list, under its words.
+    @MainActor static var chosenRow: Color {
+      .adaptive(
+        light: Color(red: 0, green: 0, blue: 0, opacity: 0.06),
+        dark: Color(red: 1, green: 1, blue: 1, opacity: 0.08))
+    }
+
     /// The words of an accent button: WinUI's accent is light in the dark, GNOME's is not.
     @MainActor static var onAccent: Color {
       #if os(Windows)

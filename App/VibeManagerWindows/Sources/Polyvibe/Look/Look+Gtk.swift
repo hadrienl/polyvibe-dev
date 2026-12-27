@@ -14,11 +14,37 @@
       if gtk_widget_has_css_class(widget, name) == 0 { gtk_widget_add_css_class(widget, name) }
     }
 
-    /// An arrow up: Adwaita's points up without its shaft, which reads as "unfold".
-    private static let send = """
+    /// Those Adwaita has not, or draws as something else: an arrow with its shaft, which reads as
+    /// "send" and not as "unfold", an insect, a network, a box to file things in, a label.
+    private static let own: [String: String] = [
+      "send": """
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
       d="M8 1.6 2.3 7.3l1.4 1.4L7 5.4V14h2V5.4l3.3 3.3 1.4-1.4z"/></svg>
-      """
+      """,
+      "bug": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M5.2 4.6a2.8 2.8 0 0 1 5.6 0zM4 6h3.4v8.4A4 4 0 0 1 4 10.500zM8.600 6H12v4.500a4 4 \
+      0 0 1-3.400 3.900zM.8 8.300h2.400v1.400H.8zM12.800 8.300h2.400v1.400h-2.400zM1.300 \
+      4.200l1-1 1.900 1.900-1 1zM14.700 4.200l-1-1-1.900 1.900 1 1zM1.300 13.300l1 1 \
+      2-2-1-1zM14.700 13.300l-1 1-2-2 1-1z"/></svg>
+      """,
+      "network": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M5.500 \
+      1h5v4.500H8.800v2H14V10.500h1.500V15h-5v-4.500h2V9h-9v1.500h2V15h-5v-4.500H2V7.500h5.200v-2H5.500z"/></svg>
+      """,
+      "archive": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M1 2h14v4h-1v8H2V6H1zm1.500 1.500v1h11v-1zM3.500 \
+      6v6.500h9V6zM6 7.500h4V9H6z"/></svg>
+      """,
+      "badges": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M1 1h6.600L15 8.400 8.400 15 1 7.600zm1.500 1.500V7l5.900 \
+      5.900 4.500-4.500L7 2.500zM5 3.700a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 \
+      0-2.600z"/></svg>
+      """,
+    ]
     private static var hasOwnIcons = false
 
     /// Gives the icon theme those of ours: it reads files alone. Without them, the theme's own.
@@ -31,8 +57,10 @@
       // In a theme's folder: GTK draws an icon outside of one in its file's colour, black in the dark.
       let actions = folder.appendingPathComponent("hicolor/scalable/actions", isDirectory: true)
       try? FileManager.default.createDirectory(at: actions, withIntermediateDirectories: true)
-      try? Data(send.utf8).write(
-        to: actions.appendingPathComponent("polyvibe-send-symbolic.svg"), options: .atomic)
+      for (name, picture) in own {
+        try? Data(picture.utf8).write(
+          to: actions.appendingPathComponent("polyvibe-\(name)-symbolic.svg"), options: .atomic)
+      }
       gtk_icon_theme_add_search_path(theme, folder.path)
     }
 

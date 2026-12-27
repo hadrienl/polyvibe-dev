@@ -253,7 +253,7 @@
     /// The one button of a row that says nothing more than it does.
     fileprivate var command: SettingsButton? {
       guard case .text = control, detail == nil, buttons.count == 1,
-        buttons[0].title.string == title.string
+        title.string.isEmpty || buttons[0].title.string == title.string
       else { return nil }
       return buttons[0]
     }
@@ -290,7 +290,7 @@
         Button(button.title.string) { SettingsQuestion.press(button) }
           .disabled(!button.isEnabled || !row.isEnabled)
       } else {
-        Text(row.title.string)
+        Text(row.title.string).font(.ui(.caption))
           .foregroundColor(row.tone == .warning ? .warningText : .secondaryText)
       }
     }
@@ -390,6 +390,8 @@
       if !row.title.string.isEmpty {
         if row.tone == .warning {
           Text(row.title.string).foregroundColor(.warningText)
+        } else if !row.isEnabled {
+          Text(row.title.string).foregroundColor(.secondaryText)
         } else {
           Text(row.title.string)
         }
