@@ -49,6 +49,7 @@
             CreationStage(shell.creation) {
               ShellDetail(
                 model: shell.environment.appModel, session: shell.selectedSession,
+                composer: shell.composer,
                 conversation: shell.conversation,
                 requests: shell.creation, themes: shell.themePair, inspector: shell.inspector,
                 terminals: shell.terminals,
@@ -90,6 +91,8 @@
     @State private var welcome: ModelMirror<WelcomeState?>
     @State private var requestCard: ModelMirror<RequestCardForm?>
     let model: AppModel
+    /// Handed to the composer, which alone observes it.
+    let composer: ModelMirror<ComposerSnapshot?>
     let conversation: ConversationScreen
     let requests: CreationShell
     let inspector: InspectorScreen
@@ -97,12 +100,14 @@
     let web: WebPanel?
 
     init(
-      model: AppModel, session: ModelMirror<ShellSessionRow?>, conversation: ConversationScreen,
+      model: AppModel, session: ModelMirror<ShellSessionRow?>,
+      composer: ModelMirror<ComposerSnapshot?>, conversation: ConversationScreen,
       requests: CreationShell, themes: ModelMirror<DesktopConversationThemes>,
       inspector: InspectorScreen,
       terminals: TerminalsScreen, web: WebPanel?
     ) {
       self.model = model
+      self.composer = composer
       _welcome = State(wrappedValue: ModelMirror { WelcomeState(model) })
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
@@ -153,9 +158,7 @@
           {
             ConversationRequestView(
               requests: requests.requests, card: requests.conversationCard)
-            if let snapshot = selected.composer {
-              DesktopComposer(model: model, snapshot: snapshot, screen: conversation)
-            }
+            DesktopComposer(model: model, snapshot: composer, screen: conversation)
           }
         }
         HStack(spacing: 0) {

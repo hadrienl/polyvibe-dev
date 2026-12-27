@@ -42,6 +42,7 @@
       static func connectOnce(_ widget: Gtk.Widget, screen: ConversationScreen) -> Bool {
         guard connected !== widget else { return false }
         connected = widget
+        screen.composer.attach(widget)
         connect(widget, screen: screen)
         return true
       }
@@ -51,6 +52,7 @@
       {
         guard connected !== widget else { return false }
         connected = widget
+        screen.composer.attach(widget)
         connect(widget, screen: screen)
         return true
       }
@@ -171,7 +173,6 @@
     #else
       private static func connect(_ widget: WinUI.FrameworkElement, screen: ConversationScreen) {
         guard let box = widget as? WinUI.TextBox else { return }
-        screen.composer.attach(box)
         NativeLook.makeFrameless(box)
         var composing = false
         box.textCompositionStarted.addHandler { _, _ in composing = true }

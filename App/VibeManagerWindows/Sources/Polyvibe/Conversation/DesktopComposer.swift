@@ -10,8 +10,8 @@
     import GtkBackend
   #endif
 
+  /// What is around the composer's text. Not the text: each key would lay the window out (#890).
   struct ComposerSnapshot: Equatable {
-    let draft: String
     let attachments: [URL]
     let suggestions: [AgentCommandMatch]
     let selectedCommand: String?
@@ -25,7 +25,6 @@
     let canChangeEffort: Bool
 
     @MainActor init(_ model: ConversationModel, app: AppModel) {
-      draft = model.draft
       attachments = model.attachments
       suggestions = model.showsCommandSuggestions ? model.commandSuggestions ?? [] : []
       selectedCommand =
@@ -61,11 +60,25 @@
 
   struct DesktopComposer: View {
     let model: ConversationModel
-    let snapshot: ComposerSnapshot
     let screen: ConversationScreen
+    /// Observed here, and not by what shows the session: a first letter, which lets the message be
+    /// sent, draws the composer again and nothing else.
+    @State var snapshot: ModelMirror<ComposerSnapshot?>
     @Environment(\.chooseFile) private var chooseFile
 
+    init(
+      model: ConversationModel, snapshot: ModelMirror<ComposerSnapshot?>, screen: ConversationScreen
+    ) {
+      self.model = model
+      self.screen = screen
+      _snapshot = State(wrappedValue: snapshot)
+    }
+
     var body: some View {
+      if let snapshot = snapshot.value { composer(snapshot) }
+    }
+
+    private func composer(_ snapshot: ComposerSnapshot) -> some View {
       VStack(alignment: .leading) {
         SpeechNotices()
         ForEach(snapshot.suggestions) { match in
@@ -84,8 +97,8 @@
               model.removeAttachment(file)
             }
           }
-          field
-          buttons
+          field(snapshot)
+          buttons(snapshot)
         }
         .padding(6)
         .card()
@@ -93,7 +106,7 @@
       .padding(8)
     }
 
-    private var field: some View {
+    private func field(_ snapshot: ComposerSnapshot) -> some View {
       SwiftCrossUI.TextEditor(text: screen.draft(of: model))
         // One inspection for both: a second one is handed the first one's container, not the
         // field.
@@ -101,6 +114,10 @@
           if ComposerInput.connectOnce($0, screen: screen) {
             screen.composerFocus.connect($0)
             SpeechScreen.shared.field.connect($0)
+          } else {
+            // Another session's, in the field that stays. Not as the field is made: the draft read
+            // there would be observed. It is drawn just after.
+            screen.showDraft()
           }
           ComposerInput.show(
             $0, placeholder: snapshot.placeholder, isEditable: snapshot.editable)
@@ -110,7 +127,7 @@
         .disabled(!snapshot.editable)
     }
 
-    private var buttons: some View {
+    private func buttons(_ snapshot: ComposerSnapshot) -> some View {
       HStack(spacing: 4) {
         let attach = String(localized: "Attach Files…", bundle: .target("VibeUI"))
         SymbolButton(attach, symbol: .attach, look: .subtle, showsTitle: false) {
