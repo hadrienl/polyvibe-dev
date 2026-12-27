@@ -109,6 +109,23 @@
     }
   }
 
+  extension View {
+    /// As wide as the conversation's column, on its background: what stands under it.
+    func underConversation(_ themes: DesktopConversationThemes, bottom: Int) -> some View {
+      func color(_ color: ThemeColor) -> Color {
+        Color(red: color.red, green: color.green, blue: color.blue)
+      }
+      return frame(maxWidth: themes.light.layout.contentWidth)
+        .padding(.horizontal, 24)
+        .padding(.top, 4)
+        .padding(.bottom, bottom)
+        .frame(maxWidth: .infinity)
+        .background(
+          Color.adaptive(
+            light: color(themes.light.background), dark: color(themes.dark.background)))
+    }
+  }
+
   struct DesktopComposer: View {
     let model: ConversationModel
     let screen: ConversationScreen
@@ -148,18 +165,7 @@
         .padding(6)
         .card()
       }
-      .frame(maxWidth: themes.light.layout.contentWidth)
-      .padding(.horizontal, 24)
-      .padding(.top, 4)
-      .padding(.bottom, 12)
-      .frame(maxWidth: .infinity)
-      .background(
-        Color.adaptive(
-          light: Self.color(themes.light.background), dark: Self.color(themes.dark.background)))
-    }
-
-    private static func color(_ color: ThemeColor) -> Color {
-      Color(red: color.red, green: color.green, blue: color.blue)
+      .underConversation(themes, bottom: 12)
     }
 
     private func field(_ snapshot: ComposerSnapshot) -> some View {

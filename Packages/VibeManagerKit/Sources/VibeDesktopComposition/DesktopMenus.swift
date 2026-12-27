@@ -420,7 +420,8 @@ public final class DesktopMenus {
       ) { [model] in model.focusDrawer() },
       button(
         "focus-pending-requests", String(localized: "Focus Pending Requests", bundle: .module),
-        .option("p"), needs: .requests, enabled: model.pendingRequestCount > 0
+        .option("p"), needs: .requests,
+        enabled: model.pendingRequestCount > 0 || model.isConversationRequestOnScreen
       ) { [model] in model.focusRequestPalette() },
       button(
         "read-last-output", String(localized: "Read Last Output", bundle: .module),

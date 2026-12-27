@@ -67,6 +67,18 @@ extension AppModel {
     allPendingRequests.filter { $0.session.id != selectedSessionID }
   }
 
+  /// The request the session on screen is held by, which its conversation shows (#886).
+  public var conversationRequest: PendingRequest? {
+    guard let id = selectedSessionID else { return nil }
+    return allPendingRequests.first { $0.session.id == id && $0.position == 0 }
+  }
+
+  /// Whether its card is on screen: not in place of the agent's terminal.
+  package var isConversationRequestOnScreen: Bool {
+    guard conversationRequest != nil, let session = selectedSession else { return false }
+    return presentation(of: session) == .conversation
+  }
+
   /// Every request waiting, the session on screen's included: the Dock counts them all, the user
   /// may be in another application.
   /// A dialog of a start shows once its screen was read and showed a dialog — a guess only, the
@@ -101,7 +113,19 @@ extension AppModel {
   /// A session's activity as the user is told of it, in the sidebar and on the phone: a dialog of
   /// the start no card shows — only guessed, or held back while sessions are restored — is an agent
   /// still starting, not one waiting for the user (#474).
+  /// A dialog on its screen that nothing reports stands as a request of its own, for want of any
+  /// other (#886).
   public func shownActivity(for id: SessionID) -> AgentActivityState? {
+    let state = reportedActivity(for: id)
+    guard let dialog = waitingDialogs[id], state?.requests.isEmpty ?? true else { return state }
+    var shown = state ?? AgentActivityState()
+    shown.requests = [dialog]
+    shown.activity = .awaitingUser(dialog.kind)
+    return shown
+  }
+
+  /// `shownActivity`, less what the screen alone says.
+  func reportedActivity(for id: SessionID) -> AgentActivityState? {
     guard var state = activity(for: id).map(Self.withoutPendingReviews) else { return nil }
     guard state.requests.contains(where: { !showsStartupDialog($0) }) else { return state }
     state.requests.removeAll { !showsStartupDialog($0) }

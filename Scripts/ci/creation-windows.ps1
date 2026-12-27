@@ -202,6 +202,38 @@ try {
   $null = Expect 'the session on screen is the same, the panel hidden' {
     param($r) $r.selected -eq 'Front' -and -not $r.panel }
 
+  # The request of the session on screen: in its conversation, answered there (#886).
+  Ask 'ask Front'
+  $null = Expect 'the conversation shows its session''s request, and the sidebar that it waits' {
+    param($r) $r.conversationCard.answers -ge 2 -and (@($r.waiting) -join ',') -eq 'Front' -and
+      @($r.cards).Count -eq 0 }
+  Start-Sleep -Seconds 1
+  Save-Screen 'conversation-request'
+  Send '%+p'
+  Start-Sleep -Seconds 1
+  Send '{TAB}'
+  Send ' '
+  $null = Expect 'Alt+Shift+P, Tab then Space answers it in the conversation' {
+    param($r) -not $r.conversationCard.title -and $r.outcome -like 'Allowed*' -and @($r.waiting).Count -eq 0 }
+  # A menu no hook reports: said all the same, its terminal a button away.
+  Ask 'menu Front'
+  $null = Expect 'a menu nobody knows is said to wait' {
+    param($r) $r.conversationCard.terminalOnly -and (@($r.waiting) -join ',') -eq 'Front' }
+  Start-Sleep -Seconds 1
+  Save-Screen 'conversation-menu'
+  Send '%+p'
+  Start-Sleep -Seconds 1
+  Send ' '
+  $null = Expect 'its button shows the agent''s terminal' { param($r) $r.showsTerminal }
+  Start-Sleep -Seconds 1
+  Save-Screen 'conversation-terminal'
+  # Enough lines for the menu to leave the foot of the screen.
+  foreach ($line in 1..4) { Send 'Vanilla{ENTER}' }
+  $null = Expect 'answered in the terminal, it waits no more' {
+    param($r) -not $r.conversationCard.title -and @($r.waiting).Count -eq 0 }
+  Ask 'present conversation'
+  $null = Expect 'the conversation is back' { param($r) -not $r.showsTerminal }
+
   # Off by default, as on the Mac.
   Ask 'panel on'
   # Another application in front: the panel shows over it and leaves it the keyboard.

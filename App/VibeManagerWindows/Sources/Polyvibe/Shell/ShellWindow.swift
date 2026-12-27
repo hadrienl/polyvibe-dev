@@ -68,7 +68,8 @@
                 model: shell.environment.appModel, session: shell.selectedSession,
                 composer: shell.composer,
                 conversation: shell.conversation,
-                themes: shell.themePair, inspector: shell.inspector, terminals: shell.terminals,
+                requests: shell.creation, themes: shell.themePair, inspector: shell.inspector,
+                terminals: shell.terminals,
                 web: shell.web)
             }
           }
@@ -110,10 +111,12 @@
     @State var session: ModelMirror<ShellSessionRow?>
     @State var themes: ModelMirror<DesktopConversationThemes>
     @State private var welcome: ModelMirror<WelcomeState?>
+    @State private var requestCard: ModelMirror<RequestCardForm?>
     let model: AppModel
     /// Handed to the composer, which alone observes it.
     let composer: ModelMirror<ComposerSnapshot?>
     let conversation: ConversationScreen
+    let requests: CreationShell
     let inspector: InspectorScreen
     let terminals: TerminalsScreen
     let web: WebPanel?
@@ -121,7 +124,8 @@
     init(
       model: AppModel, session: ModelMirror<ShellSessionRow?>,
       composer: ModelMirror<ComposerSnapshot?>, conversation: ConversationScreen,
-      themes: ModelMirror<DesktopConversationThemes>, inspector: InspectorScreen,
+      requests: CreationShell, themes: ModelMirror<DesktopConversationThemes>,
+      inspector: InspectorScreen,
       terminals: TerminalsScreen, web: WebPanel?
     ) {
       self.model = model
@@ -130,6 +134,8 @@
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
+      self.requests = requests
+      _requestCard = State(wrappedValue: requests.conversationCard)
       self.inspector = inspector
       self.terminals = terminals
       self.web = web
@@ -168,11 +174,15 @@
         .padding(.vertical, 10)
         Hairline()
         SessionArea(
-          screen: terminals, conversation: conversation, themes: themes.value, web: web
+          screen: terminals, conversation: conversation, themes: themes.value, web: web,
+          requestHeight: ConversationRequestView.height(of: requestCard.value)
         ) {
           if let selected = session.value, let model = conversation.reader.model,
             model.sessionID == selected.id
           {
+            ConversationRequestView(
+              requests: requests.requests, card: requests.conversationCard,
+              themes: themes.value)
             DesktopComposer(
               model: model, snapshot: composer, screen: conversation, themes: themes.value)
           }

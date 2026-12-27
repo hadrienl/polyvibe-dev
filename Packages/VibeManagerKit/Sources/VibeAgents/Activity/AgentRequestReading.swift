@@ -14,8 +14,6 @@ enum AgentRequestReading {
   static let resolutionFields = ["agent_id", "tool_name"] + subjectKeys
   /// The most of a plan a card shows; the rest is read in the session.
   static let planExcerptLineLimit = 40
-  /// The most of a tool's input kept for "Show all".
-  static let detailsByteLimit = 16 * 1024
 
   /// The call a report is about, read the same way from a request and from the tool that settles
   /// it: the first value of each key, wherever it sits in the JSON text.
@@ -165,14 +163,16 @@ enum AgentRequestReading {
     )
   }
 
-  /// Everything the tool was handed, laid out for reading. A patch is shown as it is.
+  /// Everything the tool was handed, laid out for reading: whole, a cut here would let the user
+  /// allow what they do not see (#886). The hook's own limit bounds it, past which nothing is read.
+  /// A patch is shown as it is.
   static func details(of input: [String: Any], toolName: String) -> String? {
     if toolName == "apply_patch", let patch = input["command"] as? String { return patch }
     guard !input.isEmpty,
       let data = try? JSONSerialization.data(
         withJSONObject: input, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     else { return nil }
-    return String(decoding: data.prefix(detailsByteLimit), as: UTF8.self)
+    return String(decoding: data, as: UTF8.self)
   }
 
   /// The files an `apply_patch` touches, one per line, as its headers name them.

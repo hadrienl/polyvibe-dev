@@ -348,6 +348,35 @@ struct DialogOnScreenTests {
     #expect(!dialog.matches(permission(.patch, "notes.txt\nApp/Model.swift", in: "/other")))
   }
 
+  @Test("On Windows, a patch's paths are the same written with either separator (#886)")
+  func windowsPatch() {
+    let folder = #"C:\Users\a\vibe project"#
+    let dialog = AgentDrawnDialog(
+      .patch([folder + #"\notes.txt"#, "C:\\Users\\a\\vibe\nproject\\App\\Model.swift"]))
+    #expect(dialog.matches(permission(.patch, "notes.txt\nApp/Model.swift", in: folder)))
+    #expect(dialog.matches(permission(.patch, "x/../notes.txt\n.\\App\\Model.swift", in: folder)))
+    #expect(
+      dialog.matches(
+        permission(.patch, "C:/Users/a/vibe project/notes.txt\nApp/Model.swift", in: folder)))
+    // One file more, or less, or another folder's, is another patch.
+    #expect(!dialog.matches(permission(.patch, "notes.txt", in: folder)))
+    #expect(!dialog.matches(permission(.patch, "notes.txt\nApp/Model.swift\nb", in: folder)))
+    #expect(!dialog.matches(permission(.patch, "notes.txt\nApp/Model.swift", in: #"C:\other"#)))
+    #expect(!dialog.matches(permission(.patch, "../notes.txt\nApp/Model.swift", in: folder)))
+    let share = AgentDrawnDialog(.patch([#"\\server\proj\notes.txt"#]))
+    #expect(share.matches(permission(.patch, "notes.txt", in: #"\\server\proj"#)))
+    // The file Codex's notification names.
+    let file = AgentDrawnDialog(.file(#"App\Model.swift"#))
+    #expect(file.matches(permission(.patch, "App/Model.swift", in: folder)))
+    #expect(!file.matches(permission(.patch, "App/SubModel.swift", in: folder)))
+    #if !os(Windows)
+      // Elsewhere, the character is one of the name's.
+      let name = AgentDrawnDialog(.patch([#"/proj/a\b"#]))
+      #expect(name.matches(permission(.patch, #"a\b"#, in: "/proj")))
+      #expect(!name.matches(permission(.patch, "a/b", in: "/proj")))
+    #endif
+  }
+
   @Test("Within a line, a command is read blank for blank")
   func blanksWithinALine() {
     let dialog = AgentDrawnDialog(.shownCommand("rm -rf / tmp/x"))

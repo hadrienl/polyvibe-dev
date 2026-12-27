@@ -16,17 +16,28 @@
       RequestPaletteFocus.shared.cards = element
       RequestPaletteFocus.shared.follow(model)
     }
+
+    /// The same for the card of the conversation, when the palette has none (#886). An ask made
+    /// before it came is not for it: a request that arrives never takes the keyboard.
+    fileprivate func takesKeyboardInConversation(_ element: NativeInput.Element) {
+      RequestPaletteFocus.shared.conversation = element
+      RequestPaletteFocus.shared.follow(model, sinceNow: true)
+    }
   }
 
   @MainActor
   private final class RequestPaletteFocus {
     static let shared = RequestPaletteFocus()
     weak var cards: NativeInput.Element?
+    weak var conversation: NativeInput.Element?
+    private weak var model: AppModel?
     private var watch: ModelWatch<Int>?
     /// The last ask answered; the launch's own value is not one.
     private var answered = 0
 
-    func follow(_ model: AppModel) {
+    func follow(_ model: AppModel, sinceNow: Bool = false) {
+      self.model = model
+      if sinceNow { answered = max(answered, model.requestPaletteFocusRequest) }
       if watch != nil {
         take(model.requestPaletteFocusRequest)
         return
@@ -34,10 +45,20 @@
       watch = ModelWatch({ model.requestPaletteFocusRequest }) { [weak self] in self?.take($0) }
     }
 
-    private func take(_ request: Int) {
+    /// The cards unfolded by the ask are made just after it. With none by then, it is over: kept,
+    /// it would give a request that comes later the keyboard, and its next key an answer (#886).
+    private func take(_ request: Int, attempts: Int = 5) {
       guard request > answered else { return }
       NativeHooks.afterDelay(seconds: 0.1) { [weak self] in
-        guard let self, let cards = self.cards else { return }
+        guard let self, let model = self.model, request > self.answered else { return }
+        guard let cards = model.pendingRequests.isEmpty ? self.conversation : self.cards else {
+          if attempts > 1 {
+            self.take(request, attempts: attempts - 1)
+          } else {
+            self.answered = request
+          }
+          return
+        }
         self.answered = request
         NativeInput.focusFirst(in: cards)
       }
@@ -111,21 +132,88 @@
     }
   }
 
+  /// The request of the session on screen, above its composer (#886), as the Mac's conversation
+  /// shows it: answered here, or in the agent's terminal, a button away.
+  struct ConversationRequestView: View {
+    let requests: RequestPalettePresentation
+    let themes: DesktopConversationThemes
+    @State var card: ModelMirror<RequestCardForm?>
+
+    init(
+      requests: RequestPalettePresentation, card: ModelMirror<RequestCardForm?>,
+      themes: DesktopConversationThemes
+    ) {
+      self.requests = requests
+      self.themes = themes
+      _card = State(wrappedValue: card)
+    }
+
+    var body: some View {
+      // Made anew for each request: a button that has the keyboard must never answer the next one.
+      ForEach([card.value].compactMap { $0 }) { card in
+        VStack(alignment: .leading, spacing: 0) {
+          if Self.isLong(card) {
+            ScrollView { content(card) }.frame(height: Self.longHeight)
+          } else {
+            content(card)
+          }
+        }
+        .underConversation(themes, bottom: 4)
+        .inspect(.onCreate) { requests.takesKeyboardInConversation($0) }
+      }
+    }
+
+    private func content(_ card: RequestCardForm) -> some View {
+      RequestCardView(requests: requests, card: card, isInConversation: true)
+    }
+
+    private static let longHeight = 280
+
+    /// The room it takes over the composer, about: the drawer of terminals leaves it.
+    static func height(of card: RequestCardForm?) -> Double {
+      guard let card else { return 0 }
+      return isLong(card) ? Double(longHeight) : 140 + 22 * Double(lines(of: card))
+    }
+
+    /// Whether it would leave no room for the conversation: it scrolls then, whole.
+    private static func isLong(_ card: RequestCardForm) -> Bool { lines(of: card) > 8 }
+
+    private static func lines(of card: RequestCardForm) -> Int {
+      let texts = [card.subject].compactMap { $0 } + card.notes + card.questions.map(\.text)
+      let options = card.questions.reduce(0) { count, question in
+        count + question.options.reduce(0) { $0 + ($1.detail == nil ? 2 : 3) }
+          + (question.preview == nil ? 0 : 6)
+      }
+      return texts.reduce(options) { $0 + $1.drawnLines }
+    }
+  }
+
+  extension String {
+    /// How many lines it takes, about, in the conversation's width.
+    fileprivate var drawnLines: Int {
+      split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + 1 + $1.count / 80 }
+    }
+  }
+
   /// One request: whose it is, what it asks, and the answers its CLI lets be given from here.
   struct RequestCardView: View {
     let requests: RequestPalettePresentation
     let card: RequestCardForm
+    /// In its own conversation, it does not say whose it is, and the terminal is next door.
+    var isInConversation = false
     @State private var showsDetails = false
     @State private var draft = ""
 
     var body: some View {
       VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 6) {
-          Text(card.sessionName).font(.ui(.headline))
-          Spacer()
-          Text(card.received).font(.ui(.caption)).foregroundColor(.secondaryText)
+        if !isInConversation {
+          HStack(spacing: 6) {
+            Text(card.sessionName).font(.ui(.headline))
+            Spacer()
+            Text(card.received).font(.ui(.caption)).foregroundColor(.secondaryText)
+          }
+          caption(card.identity)
         }
-        caption(card.identity)
         if let subagent = card.subagent { caption(subagent) }
         Text(card.title)
         if let subject = card.subject {
@@ -147,7 +235,12 @@
             showsDetails.toggle()
           }
           if showsDetails {
-            Text(details).font(.ui(.scaled(.caption, design: .monospaced)))
+            // In the conversation, the answers under it stay in the window.
+            if isInConversation, details.drawnLines > 8 {
+              ScrollView { self.details(details) }.frame(height: 150)
+            } else {
+              self.details(details)
+            }
           }
         }
         ForEach(card.questions) { question($0) }
@@ -162,21 +255,44 @@
             Spacer()
           }
         }
-        if let reason = card.reason { caption(reason) }
-        // Two by two: side by side where they are short, and never past the sidebar's edge.
-        let answers = card.answers
-        ForEach(Array(stride(from: 0, to: answers.count, by: 2)), id: \.self) { first in
-          HStack(spacing: 6) {
-            answerButton(answers[first], isFirst: first == 0)
-            if first + 1 < answers.count { answerButton(answers[first + 1], isFirst: false) }
-            Spacer()
+        if isInConversation {
+          if card.isTerminalOnly {
+            caption(TerminalWords.answeredInTerminalOnly)
+          } else if let reason = card.reason {
+            caption(reason)
           }
+          // Side by side, but for the long titles of a plan.
+          answers(aLine: card.answers.count > 3 ? 1 : 3)
+          SymbolButton(
+            TerminalWords.answerInTerminal, symbol: .terminal,
+            look: card.isTerminalOnly ? .accent : .subtle
+          ) { requests.openTerminal(for: card.id) }
+        } else {
+          if let reason = card.reason { caption(reason) }
+          // Two by two: side by side where they are short, and never past the sidebar's edge.
+          answers(aLine: 2)
+          SymbolButton(card.openTitle, look: .subtle) { requests.model.openSession(for: card.id) }
         }
-        SymbolButton(card.openTitle, look: .subtle) { requests.model.openSession(for: card.id) }
       }
       .padding(10)
       .card()
       .inspect(.onCreate) { NativeAccessibility.setLabel(card.accessibilityLabel, of: $0) }
+    }
+
+    private func details(_ text: String) -> some View {
+      Text(text).font(.ui(.scaled(.caption, design: .monospaced)))
+    }
+
+    private func answers(aLine count: Int) -> some View {
+      let answers = card.answers
+      return ForEach(Array(stride(from: 0, to: answers.count, by: count)), id: \.self) { first in
+        HStack(spacing: 8) {
+          ForEach(Array(answers[first..<min(first + count, answers.count)])) { answer in
+            answerButton(answer, isFirst: answer.id == answers[0].id)
+          }
+          Spacer()
+        }
+      }
     }
 
     private func answerButton(_ answer: RequestCardForm.Answer, isFirst: Bool) -> some View {

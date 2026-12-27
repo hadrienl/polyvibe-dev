@@ -2684,6 +2684,42 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   application and on several screens; the folder picker of each desktop; files dropped on the draft;
   an input method in the prompt; Narrator and Orca on the draft, the palette and the panel.
 
+### The request of the session on screen (#886)
+
+The palette leaves out the session on screen, which answers its own request in its conversation. The
+Mac draws it there, under the call it is about; the conversation of Windows and Linux is a text, and
+drew nothing: the composer said "Answer the request first" and nothing else did.
+
+- **A card above the composer** (`ConversationRequestView`) shows the request the session is held by,
+  whichever it is: the palette's own card (`RequestCardForm`), less the session's name, answered
+  through the same `AppModel.answer(_:to:)`. "Answer in the Terminal" is always there. A long one
+  scrolls. It never takes the keyboard by itself, so that a key typed as it comes allows nothing;
+  Focus Pending Requests (Alt+Shift+P) gives it the keyboard when the palette has no card.
+- **A dialog nobody reports** is said all the same (`AppModel.watchDialogs`): the screens of Claude
+  Code and Codex are read each second while they write, and one that ends on a dialog three readings
+  in a row (`AgentPanelRecognition.waitsForUser`), with no request known, stands as a request answered
+  in the terminal only. The sidebar, the notifications and the card follow it as any other. It goes
+  with the dialog, or as soon as the hooks report a request. Nothing is typed. A panel
+  that came while the user looked at the agent's terminal is said in the conversation only. The Mac
+  does not run this watch.
+- **The size a hidden terminal is read at.** An agent whose terminal was never shown was read at
+  300 × 120, wider than its pseudoterminal. ConPTY ends a line by filling the last column: read
+  wider, `1. Yes` and `2. No` ran into one line, no dialog of the real Codex 0.180 and Claude Code
+  2.1.358 was recognised, and an answer other than a refusal was never typed. Under Windows the
+  screen is read at the size its history was written for. The card's words
+  come from the agent's report, whole, never from that screen, which only tells whose dialog is
+  drawn: one taller than the terminal is read cut, names no Codex request, and no key is typed. It
+  is then answered in the terminal. A report cut short may only be refused, and the card says so.
+- **A patch's paths on Windows.** Codex's dialog names the files with `\`, where the reading
+  expected `/`: no edit could be allowed. In a Windows folder, told by its path, the two are one.
+- **Not covered:** Antigravity's dialogs nobody reports, whose screens this reading does not know,
+  and a dialog that names no key at its foot.
+- **Proof:** `RealAgentRequestTests` has the published Codex and Claude Code draw their own dialogs —
+  a command, an edit, a question, the folder's trust — in ConPTY and in a Linux terminal, against a
+  stand-in of the model on 127.0.0.1, and answers them from the conversation. What each drew is an
+  artifact of the workflow (`agent-requests-windows`, `agent-requests-linux`). The windows' own
+  journey (`creation-windows.ps1`, `creation-linux.sh`) runs on the mock agent.
+
 ## Agents end to end (#505)
 
 - **Agents npm installed (`claude.cmd`, `codex.cmd`):** `cmd.exe` runs them, ends a command at its

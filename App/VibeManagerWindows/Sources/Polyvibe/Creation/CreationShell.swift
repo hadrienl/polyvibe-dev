@@ -22,6 +22,8 @@
     let screen: CreationScreen
     let requests: RequestPalettePresentation
     let palette: ModelMirror<RequestPaletteSnapshot>
+    /// The request of the session on screen, for its conversation (#886).
+    let conversationCard: ModelMirror<RequestCardForm?>
     let failure: ModelMirror<FailureNotice?>
     private let floatingPanel: FloatingPanelController
     private var outcomeWatch: ModelWatch<Foundation.UUID?>?
@@ -32,6 +34,7 @@
       self.requests = requests
       floatingPanel = FloatingPanelController(requests: requests)
       palette = ModelMirror { RequestPaletteSnapshot(requests) }
+      conversationCard = ModelMirror { requests.conversationCard }
       failure = ModelMirror { FailureNotice(model) }
     }
 

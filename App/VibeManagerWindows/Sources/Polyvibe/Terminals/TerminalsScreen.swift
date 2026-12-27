@@ -553,6 +553,15 @@
           localized: "waits for your choice in \(block.agentName)’s terminal",
           bundle: .target("VibeConversationUI"))
     }
+    /// Under a request of the conversation (#886), in the Mac's words.
+    static var answerInTerminal: String {
+      String(localized: "Answer in the Terminal", bundle: .target("VibeConversationUI"))
+    }
+    static var answeredInTerminalOnly: String {
+      String(
+        localized: "This request can only be answered in the terminal.",
+        bundle: .target("VibeConversationUI"))
+    }
     static var openInTerminal: String {
       String(localized: "Open in the Terminal", bundle: .target("VibeConversationUI"))
     }

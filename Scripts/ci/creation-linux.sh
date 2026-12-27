@@ -141,6 +141,38 @@ xdotool key Tab space
 expect "Alt+Shift+P, Tab then Space answers it" "not r['cards'] and r['outcome']"
 expect "the session on screen is the same, the panel hidden" "r['selected'] == 'Front' and not r['panel']"
 
+# The request of the session on screen: in its conversation, answered there (#886).
+ask "ask Front"
+expect "the conversation shows its session's request, and the sidebar that it waits" \
+  "r['conversationCard'].get('answers', 0) >= 2 and r['waiting'] == ['Front'] and not r['cards']"
+sleep 1
+shot conversation-request
+xdotool key alt+shift+p
+sleep 1
+xdotool key Tab space
+expect "Alt+Shift+P, Tab then Space answers it in the conversation" \
+  "not r['conversationCard'] and r['outcome'].startswith('Allowed') and not r['waiting']"
+# A menu no hook reports: said all the same, its terminal a button away.
+ask "menu Front"
+expect "a menu nobody knows is said to wait" \
+  "r['conversationCard'].get('terminalOnly') and r['waiting'] == ['Front']"
+sleep 1
+shot conversation-menu
+xdotool key alt+shift+p
+sleep 1
+xdotool key space
+expect "its button shows the agent's terminal" "r['showsTerminal']"
+sleep 1
+shot conversation-terminal
+# Enough lines for the menu to leave the foot of the screen.
+for _ in 1 2 3 4; do
+  xdotool type --delay 30 "Vanilla"
+  xdotool key Return
+done
+expect "answered in the terminal, it waits no more" "not r['conversationCard'] and not r['waiting']"
+ask "present conversation"
+expect "the conversation is back" "not r['showsTerminal']"
+
 # Off by default, as on the Mac.
 ask "panel on"
 # Another application in front: the panel shows over it and leaves it the keyboard.

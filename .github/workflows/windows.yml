@@ -347,6 +347,22 @@ jobs:
         shell: pwsh
         timeout-minutes: 20
         run: ../../Scripts/ci/agent-installations-windows.ps1
+      # What the two agents ask of their user, drawn by ConPTY, shown and answered in the conversation
+      # (#886): the versions a user installs today, over the ones the tests above are written for.
+      - name: Requests of the real agents
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          npm install -g --ignore-scripts --prefix "$env:APPDATA\npm" @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0
+          Push-Location "$env:APPDATA\npm\node_modules\@anthropic-ai\claude-code"; node install.cjs; Pop-Location
+          python Scripts/ci/agent-requests.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: agent-requests-windows
+          path: requests
       - name: Tests not ended, and issues
         if: ${{ !cancelled() && failure() }}
         shell: pwsh
