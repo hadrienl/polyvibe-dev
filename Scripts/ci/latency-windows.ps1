@@ -176,7 +176,7 @@ function Measure-Keys([string] $Name, [string] $File, $Of, [bool] $Control) {
     cpu = $used / (2 * $letters.Length); rest = $rest
   }
   $unseen = @(0..39 | Where-Object { (@($alone) + @($row))[$_] -lt 0 })
-  if ($unseen) { Write-Host "${Name}: not seen in five seconds, the letters of index $unseen" }
+  if ($unseen.Count) { Write-Host "${Name}: not seen in five seconds, the letters of index $unseen" }
 }
 function Measure-Composer([string] $Name, [string] $File) {
   Ask 'focus composer'
