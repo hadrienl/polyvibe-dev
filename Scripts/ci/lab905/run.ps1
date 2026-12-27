@@ -44,12 +44,30 @@ function Send([string] $Keys, [int] $Wait = 250) {
 function Front { try { [Microsoft.VisualBasic.Interaction]::AppActivate($process.Id) | Out-Null } catch { } }
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class Lab { [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p, int f);
+public static class Lab { [DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfoW(uint a, uint p, ref int v, uint f);
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfoW(uint a, uint p, IntPtr v, uint f);
+  [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p, int f);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
   public static void Click(double x, double y) { SetCursorPos((int)x, (int)y); System.Threading.Thread.Sleep(60); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, IntPtr.Zero); } }
 '@
 $A = [System.Windows.Automation.AutomationElement]
+# Windows Server has its animations off, a tester's PC has them on: the list then animates its rows.
+$animated = 0; [void][Lab]::SystemParametersInfoW(0x1042, 0, [ref] $animated, 0)
+[void][Lab]::SystemParametersInfoW(0x1043, 0, [IntPtr] 1, 2)
+$now = 0; [void][Lab]::SystemParametersInfoW(0x1042, 0, [ref] $now, 0)
+Write-Host "animations: $animated, then $now"
+$slow = if ($heap -ge 0) { 4 } else { 1 }
+# The first card of the sidebar's panel, not the one of the conversation.
+function Card-Spot {
+  try {
+    $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))
+    foreach ($b in $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Skip')))) {
+      $r = $b.Current.BoundingRectangle
+      if (-not $r.IsEmpty -and $r.X -lt 270 -and -not $b.Current.IsOffscreen) { return @(($r.X + $r.Width / 2), ($r.Y + $r.Height / 2)) }
+    }
+  } catch { Write-Host "spot: $($_.Exception.Message)" }
+}
 function Find([string] $Name, $Type) {
   foreach ($window in $A::RootElement.FindAll('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)))) {
     $found = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition(
@@ -155,22 +173,21 @@ if ($env:LAB_MODE) {
     $at = Get-Date
     if ($env:LAB_MODE -eq 'replay') {
       $n = 0
-      foreach ($name in 'Coordinator', 'Codex 1', 'Codex 2') { $n += 1; [void](Open-Session $name); Send '^+r' 300; Wait-Running $n 15; Start-Sleep -Milliseconds 800 }
+      foreach ($name in 'Coordinator', 'Codex 1', 'Codex 2') { $n += 1; [void](Open-Session $name); Start-Sleep -Milliseconds (400 * $slow); Send '^+r' 300; Wait-Running $n (15 * $slow); Start-Sleep -Milliseconds 800 }
       # Its question is known ten seconds after the start: the cards of the first three alone.
       Start-Sleep -Seconds 9
-      [void](Open-Session 'Codex 3'); Send '^+r' 300
+      [void](Open-Session 'Codex 3'); Start-Sleep -Milliseconds (400 * $slow); Send '^+r' 300
       Start-Sleep -Milliseconds 2500
       if ($cycle -le 3) { Save-Screen "cards-$cycle" }
       $spot = $null
-      if ($true) {
-        try { $skip = Find 'Skip' ([System.Windows.Automation.ControlType]::Button); if ($skip) { $r = $skip.Current.BoundingRectangle; $spot = @(($r.X + $r.Width / 2), ($r.Y + $r.Height / 2)) } } catch { Write-Host "spot: $($_.Exception.Message)" }
-      }
+      $spot = Card-Spot
       if ($spot) {
-        foreach ($n in 1..9) {
+        foreach ($n in 1..14) {
           $before = Logged 'request.answered'
           if ($process.HasExited -or $before -ge 3) { break }
+          if ($n % 4 -eq 0) { $found = Card-Spot; if ($found) { $spot = $found } }
           # A click lost, the pointer moves a little and tries again, as a hand does.
-          [Lab]::Click($spot[0] + 2 * ($n % 3), $spot[1] + ($n % 2)); Watch (850 + 100 * ($cycle % 4))
+          [Lab]::Click($spot[0] + 2 * ($n % 3), $spot[1] + ($n % 2)); Watch ($slow * (850 + 100 * ($cycle % 4)))
         }
         if ((Logged 'request.answered') -ge 3) { $emptied += 1 }
         # The pointer stays, goes over the rows, or leaves.
