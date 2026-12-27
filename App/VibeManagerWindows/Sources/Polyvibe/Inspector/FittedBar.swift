@@ -5,8 +5,9 @@
   /// The step the bar under the session is drawn at, kept from what it was measured to take.
   @MainActor
   final class BarFitting: SwiftCrossUI.ObservableObject {
+    nonisolated(unsafe) let didChange = SwiftCrossUI.Publisher()
     /// Drawn again when the step changes, and only then.
-    @SwiftCrossUI.Published private var drawings = 0
+    private var drawings = 0 { didSet { didChange.send() } }
     private var fit = StatusBarFit()
     private var isDrawingAgain = false
     /// How the bar was last drawn: read by the proof.

@@ -12,7 +12,8 @@ enum ProofModels {
 /// The sessions of the sidebar. Only the sidebar observes it: a session added redraws the sidebar,
 /// nothing else.
 final class ProofSessions: SwiftCrossUI.ObservableObject {
-  @SwiftCrossUI.Published var all: [ProofContent.Session] = ProofContent.sessions
+  let didChange = SwiftCrossUI.Publisher()
+  var all: [ProofContent.Session] = ProofContent.sessions { didSet { didChange.send() } }
 
   /// « New session »: a session at the top of the list, as the Mac adds one.
   func add() -> ProofContent.Session {
@@ -35,11 +36,12 @@ final class ProofSessions: SwiftCrossUI.ObservableObject {
 /// SwiftCrossUI has no lazy stack: every row in the conversation is laid out at every update of
 /// the detail, so the rows are kept to what was asked for.
 final class ProofSelection: SwiftCrossUI.ObservableObject {
-  @SwiftCrossUI.Published private(set) var session: ProofContent.Session?
+  let didChange = SwiftCrossUI.Publisher()
+  private(set) var session: ProofContent.Session? { didSet { didChange.send() } }
   /// The index of the first message laid out.
-  @SwiftCrossUI.Published private(set) var firstShown = 0
+  private(set) var firstShown = 0 { didSet { didChange.send() } }
   /// Messages sent from the field, after the session's own.
-  @SwiftCrossUI.Published private(set) var sent: [Int: [String]] = [:]
+  private(set) var sent: [Int: [String]] = [:] { didSet { didChange.send() } }
 
   init(session: ProofContent.Session?) {
     self.session = session

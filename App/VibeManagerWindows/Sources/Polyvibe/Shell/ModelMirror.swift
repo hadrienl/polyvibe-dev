@@ -10,8 +10,15 @@
   /// the value under Swift's observation tracking, reads it again on the main actor after each
   /// change, and publishes it only when it differs — so that a view lays out again for what it
   /// shows, and for nothing else (the proof measured what an update costs, #491).
+  ///
+  /// Like each `ObservableObject` here, it keeps one publisher, and has no `@Published`: the
+  /// `didChange` SwiftCrossUI gives by default makes a publisher each time it is read, and ties it
+  /// to the object for good. A view that holds the object in a `@State` reads it each time it is
+  /// made, so that each layout left a publisher behind, with its semaphore: a handle on Windows
+  /// (#905).
   final class ModelMirror<Value: Equatable>: SwiftCrossUI.ObservableObject, @unchecked Sendable {
-    @SwiftCrossUI.Published private(set) var value: Value
+    let didChange = SwiftCrossUI.Publisher()
+    private(set) var value: Value { didSet { didChange.send() } }
     private let read: @MainActor () -> Value
 
     @MainActor
