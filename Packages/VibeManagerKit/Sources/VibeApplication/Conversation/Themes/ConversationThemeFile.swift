@@ -249,11 +249,12 @@ public enum ConversationThemeFile {
     return theme
   }
 
-  /// `prompt` within `maximumImagePromptLength`, cut between two words.
+  /// `prompt` within `maximumImagePromptLength`, cut between two words — unless the last space is
+  /// far from the end, as in a language written without any.
   static func shortened(_ prompt: String) -> String {
     guard prompt.count > maximumImagePromptLength else { return prompt }
     let head = prompt.prefix(maximumImagePromptLength)
-    let end = head.lastIndex(where: \.isWhitespace) ?? head.endIndex
+    let end = head.suffix(100).lastIndex(where: \.isWhitespace) ?? head.endIndex
     return head[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
   }
 

@@ -176,7 +176,9 @@ with what is wrong with it. A failure of the agent itself — signed out, too ol
 tried again: it would only double the wait.
 
 The diagnostics hear `theme.generation`: how it ended, how many attempts, how long, and how many
-characters the description had — never the description, the name nor the answer.
+characters the description had, why each answer was refused (a code), how many fonts were left out,
+and where the agent failed, with its exit code (#900) — never the description, the name nor the
+answer.
 
 ### The trial
 

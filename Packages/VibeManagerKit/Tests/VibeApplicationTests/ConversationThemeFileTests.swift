@@ -412,10 +412,21 @@ struct ThemeInstructionsTests {
     #endif
   }
 
-  @Test("The agent is told how long the description of the picture may be (#900)")
-  func imagePromptLimit() {
-    let limit = "in \(ConversationThemeFile.maximumImagePromptLength) characters at most"
-    #expect(ThemeInstructions.systemPrompt(language: "fr").contains(limit))
+  /// In the instructions, not in the schema alone: its descriptions do not always reach the agent.
+  @Test("The agent is told how long the name and the description of the picture may be (#900)")
+  func lengthLimits() {
+    let prompt = ThemeInstructions.systemPrompt(language: "fr")
+    let picture = ConversationThemeFile.maximumImagePromptLength
+    #expect(prompt.contains("in \(picture) characters at most"))
+    #expect(prompt.contains("name, \(ConversationThemeFile.maximumNameLength) characters at most"))
+  }
+
+  @Test("A description of the picture without spaces is cut at its limit, not at its start")
+  func cutWithoutSpaces() {
+    let limit = ConversationThemeFile.maximumImagePromptLength
+    let text = "冬の森 " + String(repeating: "雪", count: limit)
+    #expect(ConversationThemeFile.shortened(text) == String(text.prefix(limit)))
+    #expect(ConversationThemeFile.shortened("pines at dusk") == "pines at dusk")
   }
 
   @Test("The first pass has no theme to change")

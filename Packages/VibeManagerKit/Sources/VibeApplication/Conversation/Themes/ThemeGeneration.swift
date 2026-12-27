@@ -300,7 +300,8 @@ public enum ThemeInstructions {
       description does not change, keep its imageURL or imagePrompt exactly as it is:
       \(backdrop.joined(separator: "\n"))
 
-      Give the theme a short evocative name in the language whose BCP 47 tag is \(language). \
+      Give the theme a short evocative name, \(ConversationThemeFile.maximumNameLength) characters \
+      at most, in the language whose BCP 47 tag is \(language). \
       Answer with the JSON object of the schema only.
       """
   }
