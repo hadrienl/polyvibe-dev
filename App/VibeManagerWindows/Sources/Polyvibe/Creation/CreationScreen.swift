@@ -224,7 +224,17 @@
         leaveSwitch()
         focus(.quickOpen)
       } else if wasQuickOpen {
-        if model.isPresentingNewSession { placeCaret() } else { _ = model.focusSession() }
+        if model.isPresentingNewSession {
+          placeCaret()
+        } else if !model.focusSession() {
+          #if os(Windows)
+            // Its field gone, WinUI gives the keyboard to the first button of the window, whose
+            // tooltip opens: a session nobody can write to leaves it to its row.
+            NativeHooks.afterIdle { [model] in
+              if model.canClaimKeyboard { Shell.shared.sidebarDriver.takeKeyboard() }
+            }
+          #endif
+        }
       }
     }
 

@@ -188,7 +188,10 @@
     /// For the interface proof: whether the caret is in the part of the field on screen.
     static func showsCaret(in field: Element) -> Bool {
       #if os(Windows)
-        guard let box = field as? WinUI.TextBox,
+        guard let box = field as? WinUI.TextBox else { return false }
+        // WinUI gives no character of an empty text a place.
+        guard !box.text.isEmpty else { return box.actualHeight > 0 }
+        guard
           let caret = try? box.getRectFromCharacterIndex(
             max(0, box.selectionStart - 1), box.selectionStart > 0)
         else { return false }

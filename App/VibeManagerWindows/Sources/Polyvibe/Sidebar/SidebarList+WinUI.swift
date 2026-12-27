@@ -146,6 +146,15 @@
       PopoverAnchor(element: rows[token]?.item ?? list)
     }
 
+    /// The keyboard goes to the line selected, without moving the selection.
+    func takeKeyboard() {
+      let selected = tokens.first { selection.contains($0) }
+      guard let item = selected.flatMap({ rows[$0]?.item }) else { return }
+      applying = true
+      defer { applying = false }
+      _ = try? item.focus(.programmatic)
+    }
+
     func setSelection(_ wanted: Set<String>) {
       let changed = wanted != selection
       selection = wanted

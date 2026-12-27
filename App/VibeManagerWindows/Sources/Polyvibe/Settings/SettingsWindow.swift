@@ -401,6 +401,8 @@
     /// A button of a row that names something says what it acts on: a list has one "Remove" a row.
     private func spokenTitle(of button: SettingsButton) -> String {
       let (title, subject) = (button.title.string, row.title.string)
+      // "No templates yet." names nothing.
+      if let last = subject.last, ".。।".contains(last) { return title }
       return subject.isEmpty || title.contains(subject) ? title : "\(title), \(subject)"
     }
 

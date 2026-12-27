@@ -190,6 +190,10 @@
       refresh()
     }
 
+    #if os(Windows)
+      func takeKeyboard() { (native as? WinUISidebarList)?.takeKeyboard() }
+    #endif
+
     func show(_ source: Source) {
       guard source != self.source else { return }
       self.source = source
