@@ -65,6 +65,9 @@ measure() {
   fi
   /usr/bin/python3 "$scripts/latency_linux.py" "$app" "$1" "${@:3}"
   import -window root "$output/latency-$2.png"
+  # Seen late or not, none is lost: the forty letters typed are in the text, where the caret was.
+  expect "'thequickbrownfoxjump' * 2 in r['composerText']"
+  echo "OK: $1, every letter typed is in the text"
   if [[ -n "$recorder" ]]; then
     kill -INT "$recorder" && wait "$recorder" || true
     perf report -i "$work/perf.data" --children --no-demangle -g none --percent-limit 1 --stdio \
