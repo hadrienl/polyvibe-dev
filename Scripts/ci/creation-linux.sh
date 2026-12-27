@@ -208,6 +208,7 @@ expect "the switch opens on the model chosen" \
   "r['stage'] == 'switching' and r['switch'] == {'model': 'mock-deep', 'ready': True}"
 sleep 1
 shot agent-switch
+expect "it has the keyboard" "r['switchFocused']"
 xdotool key ctrl+Return
 expect "Ctrl+Enter starts the agent again with that model" \
   "r['stage'] == 'none' and r['selected'] == 'Front' and 'Front' in r['running'] and r['agentModel'] == 'mock-deep'"

@@ -104,6 +104,7 @@
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
             "promptFocused": screen.isFocused(.prompt),
+            "switchFocused": screen.isFocused(.agentSwitch),
             "sessions": model.sessions.count,
             "running": model.sessions.filter { launcher.isRunning($0.id) }.map(\.name),
             "listening": model.sessions.filter {
