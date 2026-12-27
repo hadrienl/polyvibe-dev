@@ -114,8 +114,8 @@ public final class DesktopEnvironment {
       data.terminals, data.bookmarks,
     ])
     let diagnosticsLocation = DiagnosticsLocation(directory: data.logs)
-    let defaults = data.defaultsSuite.flatMap { UserDefaults(suiteName: $0) } ?? .standard
-    let isDetailed = DiagnosticsVerbosity.minimumLevel(defaults: defaults) == .debug
+    let logDefaults = data.defaultsSuite.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    let isDetailed = DiagnosticsVerbosity.minimumLevel(defaults: logDefaults) == .debug
     let (diagnostics, diagnosticsFile) = Diagnostics.standard(
       location: diagnosticsLocation, origin: .app)
     diagnosticsFile.setDetailed(isDetailed)
@@ -454,9 +454,9 @@ public final class DesktopEnvironment {
     let detailedLog = DetailedLog(model: appModel, diagnostics: diagnostics)
     self.detailedLog = detailedLog
     appModel.detailedLog = DetailedLogSetting(isOn: isDetailed) { isOn in
-      defaults.set(isOn, forKey: DiagnosticsVerbosity.defaultsKey)
+      logDefaults.set(isOn, forKey: DiagnosticsVerbosity.defaultsKey)
       // In the file now: the crash it is turned on for would lose it (`synchronizeDefaults`).
-      defaults.synchronize()
+      logDefaults.synchronize()
       diagnosticsFile.setDetailed(isOn)
       detailedLog.set(isOn)
     }
