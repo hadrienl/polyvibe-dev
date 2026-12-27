@@ -251,7 +251,10 @@ while ((Get-Date) -lt $end -and -not $process.HasExited) {
 }
 $crashed = $process.HasExited
 Write-Host "cards clicked: $($script:answers)"
-foreach ($name in 'quotaWait', 'quotaResumed') { Write-Host "${name}: $(@(Select-String -Path "$data\Logs\app.jsonl" -Pattern "session.$name`"" -ErrorAction SilentlyContinue).Count)" }
+foreach ($name in 'quotaWait', 'quotaResumed') {
+  $lines = @(Select-String -Path "$data\Logs\app.jsonl" -Pattern ('session.' + $name + '"') -SimpleMatch -ErrorAction SilentlyContinue)
+  Write-Host ($name + ': ' + $lines.Count)
+}
 if ($crashed) {
   Write-Host ('CRASHED after round {0}, exit code 0x{1:X8}, {2:N0} s after launch' -f $round, $process.ExitCode, ((Get-Date) - $since).TotalSeconds)
   Start-Sleep -Seconds 6
