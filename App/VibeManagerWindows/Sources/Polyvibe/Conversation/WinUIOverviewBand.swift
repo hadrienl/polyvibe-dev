@@ -45,13 +45,14 @@
     private var width = 0.0
     private var isHovered = false
     private var isDragged = false
-    private var isFocused = false
+    private(set) var isFocused = false
     private var isPressed = false
     private var isSettingValue = false
     private var isLink = false
     private(set) var frame: (top: Double, height: Double)?
     private(set) var progress = 1.0
-    private(set) var iconCount = 0
+    private(set) var iconPlaces: [Double] = []
+    private(set) var previewCount = 0
     private(set) var drawingCount = 0
 
     init(driver: ConversationOverviewDriver) {
@@ -185,7 +186,7 @@
 
     /// Glyphs made once and moved: an element costs more than what it shows (#763).
     private func showIcons(_ shown: [OverviewDrawing.Icon]) {
-      iconCount = shown.count
+      iconPlaces = shown.map(\.y)
       while glyphs.count < shown.count {
         let symbol = NativeLook.glyph(.bookmark, size: 11)
         let count = WinUI.TextBlock()
@@ -244,6 +245,7 @@
     }
 
     func showPreview(_ shown: OverviewPreview?) {
+      previewCount = shown?.items.count ?? 0
       guard let shown else {
         preview.visibility = .collapsed
         preview.child = nil

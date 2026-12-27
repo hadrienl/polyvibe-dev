@@ -21,6 +21,7 @@
 
     private unowned let driver: ConversationOverviewDriver
     private let drawing: WidgetPointer
+    let target: Gtk.Widget
     private let scale: WidgetPointer
     private let filterButton: WidgetPointer
     private let kinds: WidgetPointer
@@ -28,18 +29,20 @@
     private var width = 0.0
     private var isHovered = false
     private var isDragged = false
-    private var isFocused = false
+    private(set) var isFocused = false
     private var isSettingValue = false
     private var isFillingKinds = false
     private var press = (x: 0.0, y: 0.0)
     private(set) var frame: (top: Double, height: Double)?
     private(set) var progress = 1.0
-    private(set) var iconCount = 0
+    private(set) var iconPlaces: [Double] = []
+    private(set) var previewCount = 0
     private(set) var drawingCount = 0
 
     init(driver: ConversationOverviewDriver) {
       self.driver = driver
       drawing = polyvibe_overview_new().assumingMemoryBound(to: GtkWidget.self)
+      target = Gtk.Widget(drawing)
       scale = polyvibe_overview_scale_new().assumingMemoryBound(to: GtkWidget.self)
       widget = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)
       filterButton = gtk_menu_button_new()
@@ -113,7 +116,7 @@
         polyvibe_overview_picture(
           UnsafeMutableRawPointer(drawing), $0.baseAddress, Int32(size.width), Int32(size.height))
       }
-      iconCount = picture.icons.count
+      iconPlaces = picture.icons.map(\.y)
       var names: [UnsafeMutablePointer<CChar>?] = []
       defer { names.forEach { free($0) } }
       let icons = picture.icons.map { icon in
@@ -158,6 +161,7 @@
       while let child = gtk_widget_get_first_child(preview) {
         gtk_box_remove(preview.cast(GtkBox.self), child)
       }
+      previewCount = shown?.items.count ?? 0
       guard let shown else { return gtk_widget_set_visible(preview, 0) }
       for item in shown.items {
         let lines: WidgetPointer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2)
@@ -346,7 +350,6 @@
 
     /// For the interface's proof.
     func takeKeyboard() { gtk_widget_grab_focus(scale) }
-    var element: WidgetPointer { drawing }
   }
 
   extension ThemeColor {

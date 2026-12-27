@@ -244,6 +244,8 @@
       scrollViewer.margin = WinUI.Thickness(left: 0, top: 0, right: reserved, bottom: 0)
     }
 
+    var hasScrollBar: Bool { scrollViewer.verticalScrollBarVisibility == .auto }
+
     private func paneChanged() {
       driver?.resized(width: page.actualWidth, height: page.actualHeight)
     }

@@ -710,6 +710,12 @@
       if width > 0 { layOutColumn(staysAtEnd: wasAtEnd) }
     }
 
+    var hasScrollBar: Bool {
+      var policy = GTK_POLICY_NEVER
+      gtk_scrolled_window_get_policy(scrolled.opaquePointer, nil, &policy)
+      return policy == GTK_POLICY_AUTOMATIC
+    }
+
     private func paneChanged() {
       driver?.resized(
         width: Double(gtk_widget_get_width(scrolled.widgetPointer)),

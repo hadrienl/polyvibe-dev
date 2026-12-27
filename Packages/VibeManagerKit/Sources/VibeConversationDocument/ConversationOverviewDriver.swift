@@ -143,6 +143,10 @@ public final class ConversationOverviewDriver {
   }
 
   public var isShown: Bool { placement != nil }
+  /// The milliseconds the longest drawing took, and the block read at the top: for the interface's
+  /// proof.
+  public private(set) var slowestDrawing = 0.0
+  public var topBlockID: String? { model?.overview.top?.blockID }
 
   // MARK: - The model
 
@@ -267,7 +271,7 @@ public final class ConversationOverviewDriver {
       paragraphSpacing: theme.layout.paragraphSpacing)
   }
 
-  private var drawingHeight: Double { max(pane.height - Self.filterHeight, 0) }
+  public var drawingHeight: Double { max(pane.height - Self.filterHeight, 0) }
 
   private func scheduleDrawing() {
     guard !waitsToDraw else { return }
@@ -284,7 +288,12 @@ public final class ConversationOverviewDriver {
 
   private func draw() {
     guard let model, let placement, let band, drawingHeight > 0 else { return }
-    lastDrawing = .now
+    let started = ContinuousClock.now
+    lastDrawing = started
+    defer {
+      let taken = (ContinuousClock.now - started) / .milliseconds(1)
+      slowestDrawing = max(slowestDrawing, taken)
+    }
     layOut(model)
     scale = layout.scale(forHeight: drawingHeight, logarithmic: state.compresses)
     band.show(
