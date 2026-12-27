@@ -166,7 +166,7 @@
           model: model,
           surfaces: CreationShell.surfaces.union([
             .sessionList, .notes, .sideTerminals, .agentTerminal, .webView, .sessionCommands,
-            .sidebarFold,
+            .sidebarFold, .diagnostics,
           ]),
           openURL: hooks.openURL, quit: { Shell.shared.quit() },
           openSettings: { Shell.shared.openSettings?() }))
@@ -287,6 +287,9 @@
       notifications.start(in: window)
       SystemAnnouncer.install(on: window)
       inspector.start(in: window)
+      questions.chooseDestination = { [weak window] name, chosen in
+        ArchiveDestination.choose(over: window, named: name, chosen)
+      }
       dialogs = QuestionDialogs(questions: questions, window: window)
       let model = environment.appModel
       selection = InspectorWatch({

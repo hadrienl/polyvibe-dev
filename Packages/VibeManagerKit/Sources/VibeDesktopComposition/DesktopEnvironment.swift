@@ -166,6 +166,13 @@ public final class DesktopEnvironment {
     }
     let runtimeStore = FileSessionRuntimeStateStore(url: data.runtime)
     let recorder = SessionRuntimeRecorder(store: runtimeStore)
+    let exported = DesktopDiagnostics(
+      data: data, location: diagnosticsLocation, diagnostics: diagnostics, runtime: runtimeStore,
+      supervisor: supervisor,
+      hostEnabled: Self.hostLauncher(
+        configuration.hostLaunch, logDirectory: data.logs,
+        environment: configuration.environment) != nil,
+      environment: configuration.environment)
     let usageLedger = FileUsageLedger(directory: data.usage)
     let usageTracking = FileUsageTrackingStore(directory: data.usage)
     let usageRecorder = UsageRecorder(ledger: usageLedger, tracking: usageTracking)
@@ -414,6 +421,7 @@ public final class DesktopEnvironment {
       ticketResolvers: FileTicketResolverRepository(storeURL: data.ticketResolvers),
       ticketTitlePreferences: UserDefaultsTicketTitlePreferences(suiteName: data.defaultsSuite),
       diagnostics: diagnostics,
+      collectDiagnostics: { model in await exported.snapshot(of: model) },
       conversations: conversations,
       archiveDiagnostics: { files, date in ZipArchiveWriter.archive(files, at: date) },
       journal: journal,

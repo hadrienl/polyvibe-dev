@@ -275,13 +275,20 @@ public enum DiagnosticArchive {
   private static func summary(_ snapshot: DiagnosticSnapshot) -> String {
     let application = snapshot.application
     let settings = snapshot.settings
+    #if os(Windows)
+      let system = "Windows"
+    #elseif os(Linux)
+      let system = "Linux"
+    #else
+      let system = "macOS"
+    #endif
     return """
       Polyvibe diagnostics
       Created: \(date(snapshot.createdAt))
       \(exclusions)
 
       Version: \(application.version?.rawValue ?? "unknown") (\(application.build?.rawValue ?? "unknown"))
-      macOS: \(application.operatingSystem?.rawValue ?? "unknown")
+      \(system): \(application.operatingSystem?.rawValue ?? "unknown")
       Architecture: \(application.architecture.rawValue)
       Signature: \(application.signature.rawValue)
       Team: \(application.teamIdentifier?.rawValue ?? "none")

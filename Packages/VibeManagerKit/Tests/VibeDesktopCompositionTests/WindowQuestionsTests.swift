@@ -123,6 +123,55 @@ struct WindowQuestionsTests {
     await environment.shutdown(keepingAgentsRunning: false)
   }
 
+  @Test("The export of diagnostics is asked, saved where the user says, and holds no name (#905)")
+  func diagnosticsExport() async throws {
+    let (environment, sidebar, cleanUp) = try await SidebarPresentationTests.environment(count: 2)
+    defer { cleanUp() }
+    let model = environment.appModel
+    let menus = DesktopMenus(model: model, surfaces: .diagnostics, openURL: { _ in })
+    let item = DesktopMenusTests.flatten(menus.resolve()).first { $0.id == "export-diagnostics" }
+    #expect(try #require(item).isEnabled)
+    let questions = WindowQuestions(model: model, sidebar: sidebar)
+    let saved = environment.dataDirectory.appendingPathComponent("export.zip")
+    var offered: String?
+    questions.chooseDestination = { name, chosen in
+      offered = name
+      chosen(saved)
+    }
+
+    menus.perform("export-diagnostics")
+    try await wait { questions.current != nil }
+    let files = try #require(model.diagnosticsExport).files
+    let names = files.map(\.name)
+    #expect(names.contains("logs/app.jsonl"))
+    #expect(files.first { $0.name == "logs/app.jsonl" }?.text.contains("app.launched") == true)
+    #if os(Windows)
+      // Read from this computer's own log, which anybody may read.
+      let errors = try #require(files.first { $0.name == "crashes/windows-errors.txt" })
+      #expect(!errors.text.contains("could not be read"))
+    #endif
+    for name in model.sessions.map(\.name) {
+      #expect(!files.contains { $0.text.contains(name) }, "\(name) is exported")
+    }
+
+    questions.answer(0, to: try #require(questions.current))
+    try await wait { questions.current?.message.contains("export.zip") == true }
+    #expect(offered?.hasSuffix(".zip") == true)
+    #expect(model.diagnosticsExport == nil)
+    #expect(try Data(contentsOf: saved).starts(with: [0x50, 0x4B, 0x03, 0x04]))
+    questions.answer(0, to: try #require(questions.current))
+    #expect(questions.current == nil)
+
+    // Cancelled, nothing is asked any more, and it can be asked again.
+    menus.perform("export-diagnostics")
+    try await wait { questions.current != nil }
+    let again = try #require(questions.current)
+    questions.answer(again.cancelAnswer, to: again)
+    #expect(questions.current == nil)
+    #expect(model.diagnosticsExport == nil)
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
   @Test("A session's icon and theme are edited over it, and Cancel gives them back")
   func stages() async throws {
     let (environment, sidebar, cleanUp) = try await SidebarPresentationTests.environment(count: 2)

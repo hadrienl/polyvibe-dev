@@ -59,7 +59,7 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   public static let notes = DesktopSurfaces(rawValue: 1 << 3)
   public static let sideTerminals = DesktopSurfaces(rawValue: 1 << 4)
   public static let webView = DesktopSurfaces(rawValue: 1 << 5)
-  /// The other dialogs: import of conversations, diagnostics, attached files…
+  /// The other dialogs: import of conversations, attached files…
   public static let dialogs = DesktopSurfaces(rawValue: 1 << 6)
   public static let settings = DesktopSurfaces(rawValue: 1 << 7)
   public static let usage = DesktopSurfaces(rawValue: 1 << 8)
@@ -81,7 +81,10 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   /// The sidebar folded and shown again (#881).
   public static let sidebarFold = DesktopSurfaces(rawValue: 1 << 15)
 
-  public static let all = DesktopSurfaces(rawValue: (1 << 16) - 1)
+  /// The export of diagnostics, asked and answered in the window's questions (#905).
+  public static let diagnostics = DesktopSurfaces(rawValue: 1 << 16)
+
+  public static let all = DesktopSurfaces(rawValue: (1 << 17) - 1)
 }
 
 /// The Mac's menu bar (`VibeManagerApp`'s commands) on Windows and Linux (#493): the same commands,
@@ -724,7 +727,7 @@ public final class DesktopMenus {
       },
       button(
         "export-diagnostics", String(localized: "Export Diagnostics…", bundle: .module),
-        needs: .dialogs, enabled: model.canExportDiagnostics
+        needs: .diagnostics, enabled: model.canExportDiagnostics
       ) { [model] in model.beginDiagnosticsExport() },
       separator,
       update,

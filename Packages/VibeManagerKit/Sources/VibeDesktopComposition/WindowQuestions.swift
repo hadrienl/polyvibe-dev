@@ -76,6 +76,10 @@ public final class WindowQuestions {
   /// A question asked by the application itself, not by the model: before quitting.
   private var asked: Entry?
   @ObservationIgnored private var askedCount = 0
+  /// The system's panel that says where a file goes, given a name for it (#905). It may never
+  /// answer: a panel cancelled saves nothing.
+  @ObservationIgnored public var chooseDestination:
+    (@MainActor (String, @escaping @MainActor (URL?) -> Void) -> Void)?
 
   public init(model: AppModel, sidebar: SidebarPresentation) {
     self.model = model
@@ -169,7 +173,7 @@ public final class WindowQuestions {
       { $0.asked }, { $0.identityFailure }, { $0.close }, { $0.terminalClose }, { $0.setAside },
       { $0.coordinatorStop },
       { $0.archive }, { $0.statusRestart }, { $0.batch }, { $0.restartFailure },
-      { $0.detachWarning }, { $0.notice },
+      { $0.detachWarning }, { $0.notice }, { $0.diagnosticsExport },
     ]
     for reading in readings {
       if let entry = reading(self) { return entry }
@@ -358,6 +362,48 @@ public final class WindowQuestions {
       perform: [{ _ in sidebar.dismissNotice() }])
   }
 
+  // MARK: - Diagnostics
+
+  /// The Mac's sheet, without the text of the files (#905): they are read in the archive, before
+  /// the user attaches it to a report.
+  private var diagnosticsExport: Entry? {
+    guard let export = model.diagnosticsExport, export.state == .ready else { return nil }
+    let model = model
+    let size = ByteCountFormatter.string(
+      fromByteCount: Int64(export.totalBytes), countStyle: .file)
+    return Entry(
+      question: WindowQuestion(
+        id: "diagnostics-\(export.id)", title: QuestionWording.exportDiagnostics,
+        message: [
+          QuestionWording.diagnosticsExclusions, QuestionWording.nothingSent,
+          "\(QuestionWording.files(export.files.count)), \(size)",
+        ].joined(separator: "\n\n"),
+        answers: [QuestionWording.save, QuestionWording.cancel], defaultAnswer: 0),
+      perform: [
+        { [weak self] _ in
+          model.endDiagnosticsExport()
+          self?.chooseDestination?(export.suggestedFileName) { url in
+            self?.save(export, to: url)
+          }
+        },
+        { _ in model.endDiagnosticsExport() },
+      ])
+  }
+
+  private func save(_ export: DiagnosticsExportModel, to url: URL?) {
+    if let url { export.save(to: url) }
+    let message =
+      switch export.state {
+      case .saved(let name): QuestionWording.saved(name)
+      case .failed(let reason): reason
+      case .collecting, .ready: QuestionWording.notSaved
+      }
+    let said = WindowQuestion(
+      id: "diagnostics-end", title: QuestionWording.exportDiagnostics, message: message,
+      answers: [QuestionWording.done])
+    Task { _ = await ask(said) }
+  }
+
   // MARK: - What closing stops
 
   private func closeMessage(for session: WorkSession) -> String {
@@ -384,6 +430,32 @@ public final class WindowQuestions {
 
 /// The Mac's own sentences, from the catalog its views say them from.
 enum QuestionWording {
+  static var exportDiagnostics: String {
+    String(localized: "Export Diagnostics", bundle: .target("VibeUI"))
+  }
+  static var diagnosticsExclusions: String {
+    String(
+      localized:
+        "Not included: what the terminals showed, prompts, notes, and the names of sessions and folders.",
+      bundle: .target("VibeUI"))
+  }
+  static var nothingSent: String {
+    String(
+      localized: "Read the file, then attach it to a report yourself: nothing is sent.",
+      bundle: .module)
+  }
+  static func files(_ count: Int) -> String {
+    String(localized: "\(count) files", bundle: .target("VibeUI"))
+  }
+  static var save: String { String(localized: "Save…", bundle: .target("VibeUI")) }
+  static func saved(_ name: String) -> String {
+    String(localized: "Saved as \(name).", bundle: .target("VibeUI"))
+  }
+  static var notSaved: String {
+    String(localized: "The file could not be saved.", bundle: .target("VibePresentation"))
+  }
+  static var done: String { String(localized: "Done", bundle: .target("VibeUI")) }
+
   static func quitting(hosted: Int, inProcess: Int, hasSideTerminals: Bool) -> WindowQuestion {
     var message = [
       String(
