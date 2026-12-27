@@ -18,7 +18,8 @@ struct StatePublisherTests {
       AvatarSlot(), ProofSessions(), ProofSelection(session: nil),
     ]
     for object in objects {
-      #expect(object.didChange === object.didChange, "\(type(of: object))")
+      let (first, second) = (object.didChange, object.didChange)
+      #expect(first === second, "\(type(of: object))")
     }
   }
 
