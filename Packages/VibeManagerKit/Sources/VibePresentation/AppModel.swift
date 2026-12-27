@@ -249,6 +249,11 @@ public final class AppModel {
   /// The guesses of a dialog at a start whose screen showed one: shown only then, a banner or a
   /// resumed session's prompt being an agent still starting (#474).
   var readStartupGuesses: Set<AgentRequestID> = []
+  /// The sessions whose screen ends on a dialog nothing else reports, each with the request that
+  /// stands for it (#886). Followed on Windows and Linux.
+  var waitingDialogs: [SessionID: AgentRequest] = [:]
+  @ObservationIgnored var waitingDialogReads: [SessionID: WaitingDialogRead] = [:]
+  @ObservationIgnored var waitingDialogWatch: Task<Void, Never>?
   /// The screens followed for a permission under Codex's automatic review, until its dialog shows.
   @ObservationIgnored var permissionDialogReads:
     [AgentRequestID: (token: UUID, task: Task<Void, Never>)] = [:]
