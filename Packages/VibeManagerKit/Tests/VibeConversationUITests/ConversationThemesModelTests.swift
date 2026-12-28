@@ -461,6 +461,27 @@ struct ConversationThemesModelTests {
     let event = try #require(fixture.log.events(named: "theme.generation").first)
     #expect(event.value(of: "attempts") == .count(2))
     #expect(event.value(of: "outcome") == .token("invalid"))
+    #expect(event.value(of: "firstRejection") == .token("illegible"))
+    #expect(event.value(of: "secondRejection") == .token("illegible"))
+  }
+
+  @Test("Where the agent failed is said, and written in the diagnostics (#900)")
+  func whereItFailed() async throws {
+    let name = "Claude Code"
+    let cases: [(ThemeGenerationError, ConversationThemesModel.Problem, DiagnosticValue?)] = [
+      (.failed(.couldNotStart), .couldNotStart(agent: name), .token("couldNotStart")),
+      (.failed(.exit(3)), .failed(agent: name), .token("exit")),
+      (.failed(.noAnswer), .noAnswer(agent: name), .token("noAnswer")),
+      (.invalid(.missingKey, []), .malformed(agent: name), nil),
+    ]
+    for (error, problem, token) in cases {
+      let fixture = Fixture([.failure(error)])
+      try await fixture.generate("une forêt")
+      #expect(fixture.model.problem == problem)
+      let event = try #require(fixture.log.events(named: "theme.generation").first)
+      #expect(event.value(of: "failure") == token)
+      #expect(event.value(of: "exitCode") == (error == .failed(.exit(3)) ? .code(3) : nil))
+    }
   }
 
   @Test("A generation cancelled adds nothing, even if its answer comes later")

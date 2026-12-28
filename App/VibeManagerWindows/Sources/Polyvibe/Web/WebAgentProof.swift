@@ -176,7 +176,7 @@
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
       guard let data = try? encoder.encode(content) else { return }
-      try? data.write(to: report, options: .atomic)
+      ProofReport.write(data, step: content.waiting ?? "web", to: report)
     }
   }
 #endif

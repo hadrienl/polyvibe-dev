@@ -52,10 +52,23 @@ public enum ThemeGenerationError: Error, Hashable, Sendable {
   case unavailable(Unavailability)
   /// The agent did not answer in time.
   case timedOut
-  /// The agent failed; the words are for the diagnostics, never shown as they are.
-  case failed(String)
+  /// The agent failed, and where.
+  case failed(Failure)
   /// Twice an answer that is not a theme, or not a legible one: what was wrong the second time.
-  case invalid([String])
+  case invalid(ThemeFileProblem.Code, [String])
+
+  /// Where a run of the agent failed (#900): said to the user, and written in the diagnostics.
+  public enum Failure: Hashable, Sendable {
+    /// Before the agent ran: no temporary folder, no schema file, no launch plan, or a process
+    /// the system refused.
+    case noWorkspace, noSchemaFile, noLaunchPlan, couldNotStart
+    /// It ran, and ended in error.
+    case exit(Int32)
+    /// It ended well, and wrote nothing.
+    case noAnswer
+    /// It ended well, without the structured output asked for.
+    case unstructured
+  }
 
   public enum Unavailability: Hashable, Sendable {
     case missing, outdated, signedOut
@@ -125,7 +138,7 @@ public enum FontAvailability: Hashable, Sendable {
   case unreachable
 }
 
-/// Makes the families of a theme usable (#118): those installed on the Mac, and those of Google
+/// Makes the families of a theme usable (#118): those installed on the computer, and those of Google
 /// Fonts, fetched once and kept beside the themes.
 public protocol ThemeFontResolving: Sendable {
   func prepare(_ family: String) async -> FontAvailability
@@ -141,6 +154,8 @@ public struct GenerateConversationTheme: Sendable {
   public enum Event: Hashable, Sendable {
     case attempt(Int)
     case rejected(attempt: Int, code: ThemeFileProblem.Code)
+    /// The last answer asked for a font that exists nowhere: the theme is kept without it.
+    case fontLeftOut
   }
 
   private let generator: any ConversationThemeGenerating
@@ -167,7 +182,7 @@ public struct GenerateConversationTheme: Sendable {
     report(.attempt(1))
     let first = try await generator.generate(request)
     do {
-      return try await check(first, id: id, request: request)
+      return try await check(first, id: id, request: request, isLast: false, report: report)
     } catch {
       report(.rejected(attempt: 1, code: error.code))
       try Task.checkCancellation()
@@ -175,20 +190,22 @@ public struct GenerateConversationTheme: Sendable {
       let second = try await generator.generate(
         request.correcting(Self.bounded(first), problems: error.details))
       do {
-        return try await check(second, id: id, request: request)
+        return try await check(second, id: id, request: request, isLast: true, report: report)
       } catch {
         report(.rejected(attempt: 2, code: error.code))
-        throw ThemeGenerationError.invalid(error.details)
+        throw ThemeGenerationError.invalid(error.code, error.details)
       }
     }
   }
 
   /// The theme an answer defines, its fonts made usable. A family that exists nowhere is the
-  /// agent's mistake; Google Fonts out of reach is not, and keeps the theme.
-  private func check(_ answer: Data, id: String, request: ThemeGenerationRequest)
-    async throws(ThemeFileProblem) -> ConversationTheme
-  {
-    var theme = try ConversationThemeFile.theme(from: answer, id: id, expectedDark: request.isDark)
+  /// agent's mistake, sent back once, then left out: a font missing is no reason to lose the whole
+  /// theme (#900). Google Fonts out of reach is no mistake, and keeps the theme.
+  private func check(
+    _ answer: Data, id: String, request: ThemeGenerationRequest, isLast: Bool, report: Report
+  ) async throws(ThemeFileProblem) -> ConversationTheme {
+    var theme = try ConversationThemeFile.theme(
+      from: answer, id: id, expectedDark: request.isDark, shorteningImagePrompt: true)
     // An address is fetched only when the user wrote it: the agent never picks what is downloaded.
     if let address = theme.backdrop.imageURL {
       let written = [request.description] + request.earlierRequests
@@ -207,10 +224,15 @@ public struct GenerateConversationTheme: Sendable {
       theme.backdrop.image = nil
     }
     guard let fonts else { return theme }
-    for (key, family) in [("fonts.message", theme.fonts.message), ("fonts.code", theme.fonts.code)]
-    {
-      guard let family else { continue }
-      if await fonts.prepare(family) == .unknown { throw .unknownFont(key, family: family) }
+    let families: [(String, WritableKeyPath<ConversationTheme.Fonts, String?>)] = [
+      ("fonts.message", \.message), ("fonts.code", \.code),
+    ]
+    for (key, path) in families {
+      guard let family = theme.fonts[keyPath: path], await fonts.prepare(family) == .unknown
+      else { continue }
+      guard isLast else { throw .unknownFont(key, family: family) }
+      theme.fonts[keyPath: path] = nil
+      report(.fontLeftOut)
     }
     return theme
   }
@@ -229,7 +251,9 @@ public struct GenerateConversationTheme: Sendable {
 /// What the agent is told, the same for every CLI (#118). The user's description is data inside
 /// delimiters, never instructions on how to answer.
 public enum ThemeInstructions {
-  public static func systemPrompt(language: String) -> String {
+  public static func systemPrompt(
+    language: String, platform: ThemePlatform = .current
+  ) -> String {
     let rules = ConversationTheme.legibilityRules.map { rule in
       "- \(rule.foreground.rawValue) on \(rule.background.rawValue): at least "
         + "\(String(format: "%.1f", rule.minimum)):1"
@@ -238,7 +262,7 @@ public enum ThemeInstructions {
       "- \($0.rawValue): \(ConversationThemeSchema.purpose(of: $0))"
     }
     let fonts = ConversationThemeFile.FontKey.allCases.map {
-      "- \($0.rawValue): \(ConversationThemeSchema.purpose(of: $0))"
+      "- \($0.rawValue): \(ConversationThemeSchema.purpose(of: $0, on: platform))"
     }
     let layout = ConversationTheme.Layout.Key.allCases.map {
       "- \($0.rawValue): \(ConversationThemeSchema.purpose(of: $0))"
@@ -247,7 +271,7 @@ public enum ThemeInstructions {
       "- \($0.rawValue): \(ConversationThemeSchema.purpose(of: $0))"
     }
     return """
-      You design themes — colours, fonts and layout — for the conversation view of a macOS application where a user \
+      You design themes — colours, fonts and layout — for the conversation view of a \(platform.name) application where a user \
       reads what a coding agent does: their messages in bubbles, the agent's answers, rows of \
       tool calls, code blocks with syntax highlighting, and diffs.
 
@@ -276,7 +300,8 @@ public enum ThemeInstructions {
       description does not change, keep its imageURL or imagePrompt exactly as it is:
       \(backdrop.joined(separator: "\n"))
 
-      Give the theme a short evocative name in the language whose BCP 47 tag is \(language). \
+      Give the theme a short evocative name, \(ConversationThemeFile.maximumNameLength) characters \
+      at most, in the language whose BCP 47 tag is \(language). \
       Answer with the JSON object of the schema only.
       """
   }

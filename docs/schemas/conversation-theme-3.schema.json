@@ -28,7 +28,7 @@
           ]
         },
         "imagePrompt" : {
-          "description" : "When the user wants a picture behind the conversation and gave no address: what it shows, in English, for an image generation model — subject, mood, colours, blur, landscape 16:10, no text. null for no picture, or when imageURL is given.",
+          "description" : "When the user wants a picture behind the conversation and gave no address: what it shows, in English, for an image generation model — subject, mood, colours, blur, landscape 16:10, no text — in 600 characters at most. null for no picture, or when imageURL is given.",
           "type" : [
             "string",
             "null"

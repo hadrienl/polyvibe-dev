@@ -60,17 +60,14 @@ public enum ConversationThemeSchema {
       + "\(ConversationThemeFile.number(base))."
   }
 
-  /// What each font is, as the agent is told.
-  static func purpose(of key: ConversationThemeFile.FontKey) -> String {
+  /// What each font is, as the agent is told: the fonts it may name are those of `platform`.
+  static func purpose(of key: ConversationThemeFile.FontKey, on platform: ThemePlatform) -> String {
     switch key {
     case .message:
-      "The family of the messages: a font every Mac has (SF Pro, New York, Avenir Next, Charter, "
-        + "Iowan Old Style, Helvetica Neue, Georgia…) or the exact name of any Google Fonts family, "
-        + "which the application downloads. null keeps the system family of fontStyle."
+      "The family of the messages: \(platform.messageFonts). null keeps the system family of "
+        + "fontStyle."
     case .code:
-      "The monospaced family of the code: SF Mono, Menlo, Monaco, or the exact name of a "
-        + "monospaced Google Fonts family (JetBrains Mono, Fira Code, IBM Plex Mono…). null keeps "
-        + "SF Mono."
+      "The monospaced family of the code: \(platform.codeFonts)"
     }
   }
 
@@ -85,7 +82,8 @@ public enum ConversationThemeSchema {
     case .imagePrompt:
       "When the user wants a picture behind the conversation and gave no address: what it shows, "
         + "in English, for an image generation model — subject, mood, colours, blur, landscape "
-        + "16:10, no text. null for no picture, or when imageURL is given."
+        + "16:10, no text — in \(ConversationThemeFile.maximumImagePromptLength) characters at "
+        + "most. null for no picture, or when imageURL is given."
     case .veil:
       "How much of colors.background covers the picture, from 0 (the picture as it is) to 1 "
         + "(hidden). The text is read on colors.background: 0.6 to 0.9 keeps it readable, and "
@@ -98,10 +96,10 @@ public enum ConversationThemeSchema {
     }
   }
 
-  /// The schema of the file, as the repository documents it.
+  /// The schema of the file, as the repository documents it: the same text on every system.
   public static var document: String {
     render(
-      schema(forAgent: false, isDark: nil).merging(
+      schema(forAgent: false, isDark: nil, platform: .macOS).merging(
         [
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "title": "Polyvibe conversation theme, format \(ConversationThemeFile.format)",
@@ -115,11 +113,13 @@ public enum ConversationThemeSchema {
   /// The schema an agent's answer is held to: what `--json-schema` of Claude Code and
   /// `--output-schema` of Codex accept — every property required, no other allowed, and none of
   /// the keywords the strict mode of the latter refuses.
-  public static func forAgent(isDark: Bool) -> String {
-    render(schema(forAgent: true, isDark: isDark))
+  public static func forAgent(isDark: Bool, platform: ThemePlatform = .current) -> String {
+    render(schema(forAgent: true, isDark: isDark, platform: platform))
   }
 
-  private static func schema(forAgent: Bool, isDark: Bool?) -> [String: Any] {
+  private static func schema(
+    forAgent: Bool, isDark: Bool?, platform: ThemePlatform
+  ) -> [String: Any] {
     var colors: [String: Any] = [:]
     for role in ConversationTheme.ColorRole.allCases {
       var property: [String: Any] = [
@@ -143,7 +143,7 @@ public enum ConversationThemeSchema {
     var fonts: [String: Any] = [:]
     for key in ConversationThemeFile.FontKey.allCases {
       var property: [String: Any] = [
-        "type": ["string", "null"] as [Any], "description": purpose(of: key),
+        "type": ["string", "null"] as [Any], "description": purpose(of: key, on: platform),
       ]
       if !forAgent {
         property["pattern"] = "^[A-Za-z0-9-]([A-Za-z0-9 -]*[A-Za-z0-9-])?$"

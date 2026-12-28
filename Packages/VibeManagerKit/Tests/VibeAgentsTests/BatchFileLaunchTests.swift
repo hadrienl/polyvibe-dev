@@ -75,6 +75,49 @@ struct BatchFileLaunchTests {
     #expect(try provider.fittingLaunch(program, filesIn: directory) == program)
   }
 
+  @Test("What a one-shot run asks of Claude Code crosses cmd.exe whole (#900)")
+  func oneShot() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let asked = [
+      (
+        ThemeInstructions.systemPrompt(language: "fr"),
+        ConversationThemeSchema.forAgent(isDark: true)
+      ),
+      (AlertSoundInstructions.systemPrompt(language: "fr"), AlertSoundSchema.forAgent()),
+      (ArchiveRuleInstructions.systemPrompt(context: .sample), ArchiveRuleSchema.forAgent()),
+      (
+        ArchiveSynthesisInstructions.systemPrompt(language: "fr"),
+        ArchiveSynthesisSchema.forAgent()
+      ),
+    ]
+    let batch = Self.program + "claude.cmd"
+    for (prompt, schema) in asked {
+      let arguments = StructuredAnswerCommand.claude(
+        model: "sonnet", systemPrompt: prompt, schema: schema)
+      #expect(throws: BatchFileCommandLine.Failure.self) {
+        try BatchFileCommandLine.make(script: batch, arguments: arguments)
+      }
+      let fitted = try BatchFileLaunch.fittingAnswer(arguments, to: batch, filesIn: directory)
+      let line = try BatchFileCommandLine.make(script: batch, arguments: fitted)
+      #expect(line.utf16.count <= BatchFileCommandLine.maximumLength - 1_024)
+      #expect(!fitted.contains("--system-prompt"))
+      let file = try #require(fitted.firstIndex(of: "--system-prompt-file"))
+      #expect(try String(contentsOfFile: fitted[file + 1], encoding: .utf8) == prompt)
+      let option = try #require(fitted.firstIndex(of: "--json-schema"))
+      let whole = try #require(
+        try JSONSerialization.jsonObject(with: Data(schema.utf8)) as? [String: Any])
+      let sent = try #require(
+        try JSONSerialization.jsonObject(with: Data(fitted[option + 1].utf8)) as? [String: Any])
+      #expect(sent["required"] as? [String] == whole["required"] as? [String])
+      #expect(
+        (sent["properties"] as? [String: Any])?.keys.sorted()
+          == (whole["properties"] as? [String: Any])?.keys.sorted())
+      #expect(
+        try BatchFileLaunch.fittingAnswer(
+          arguments, to: "/usr/local/bin/claude", filesIn: directory) == arguments)
+    }
+  }
+
   @Test("Codex is told where its instructions are once they are too long for its command line")
   func codex() throws {
     defer { try? FileManager.default.removeItem(at: directory) }
