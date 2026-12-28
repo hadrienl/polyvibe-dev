@@ -99,6 +99,40 @@ struct ConversationPieceTests {
     #expect(code == ["cd app\nnpm install"])
   }
 
+  @Test(
+    "Two blocks of code in a row stay two, each copied alone",
+    arguments: ["", "> ", "  "])
+  func codeInARow(prefix: String) {
+    let lines = ["```", "a", "", "b", "```", "", "```", "c", "```"].map { prefix + $0 }
+    let text = (prefix == "  " ? "- item\n\n" : "") + lines.joined(separator: "\n")
+    let entry = ConversationEntry(id: "e", content: .agentText(text))
+    let builder = ConversationTextBuilder(
+      isExpanded: { _ in false }, isToggled: { $1 }, isSubagentExpanded: { _ in false })
+    let block = builder.block(.entry(entry))
+    func codes(_ pieces: [ConversationPiece]) -> [String] {
+      pieces.flatMap { piece -> [String] in
+        switch piece.content {
+        case .code(let lines): [lines.map(\.text).joined(separator: "\n")]
+        case .quote(let inner): codes(inner)
+        default: []
+        }
+      }
+    }
+    #expect(codes(ConversationPiece.pieces(of: block)) == ["a\n\nb", "c"])
+    let bands = ConversationBand.bands(of: block).filter { $0.kind == .code }
+    #expect(bands.map(\.paragraphs.count) == [3, 1])
+  }
+
+  @Test(
+    "A message says its first words whatever it starts with",
+    arguments: [
+      ("Fix *it*\n\nNow", "Fix it\nNow"), ("- one\n- two", "one"), ("> said", "said"),
+      ("```\ncd app\n```", "cd app"), ("---\n\nAfter", "After"),
+    ])
+  func firstWords(text: String, words: String) {
+    #expect(pieces(.agentText(text)).lazy.compactMap(\.firstWords).first == words)
+  }
+
   @Test("A tool's title holds its details once unfolded, without the signs a text view needs")
   func section() throws {
     let call = ToolCall(

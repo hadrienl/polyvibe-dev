@@ -56,6 +56,11 @@
       guard let root = window.getChild() as? Gtk.CustomRootWidget else { return }
       let widget = window.widgetPointer
       let content = root.widgetPointer
+      if gtk_widget_has_css_class(content, "polyvibe-root") == 0 {
+        // Cut to the window's round corners, which its own views would fill.
+        gtk_widget_add_css_class(content, "polyvibe-root")
+        gtk_widget_set_overflow(content, GTK_OVERFLOW_HIDDEN)
+      }
       let key = ObjectIdentifier(window)
       var fit = fits[key].flatMap { $0.window === window ? $0 : nil } ?? ContentFit(window: window)
       defer { fits[key] = fit }

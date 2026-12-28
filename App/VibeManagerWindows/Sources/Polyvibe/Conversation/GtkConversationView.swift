@@ -58,6 +58,12 @@
     private var lengths: [Int] = []
     private var tags: [String: UnsafeMutablePointer<GtkTextTag>] = [:]
     private var paragraphTags: [ParagraphLayout: UnsafeMutablePointer<GtkTextTag>] = [:]
+    private var paragraphTagsMade = 0
+    /// The buttons that copy a block of code: where each block starts, how far its right edge is from
+    /// the view's, and what it says.
+    private var copies: [(start: Int, right: Double, code: String)] = []
+    /// The code just copied, whose button says so for a moment: its place can change meanwhile.
+    private var copied: String?
     /// The layout of the paragraphs of each block, and what is behind them.
     private var layouts: [BlockLayout] = []
     /// The width the margins were computed for.
@@ -108,6 +114,8 @@
     /// The step of an indent, and the room between a ground and its text, in pixels.
     private static let indentStep = 18
     private static let inset = 12
+    /// Beside a block of code, for the button that copies it.
+    private static let copyRoom = 26
     /// Between two cells of a table, half on each side of where a line would be.
     private static let cellSpacing = 32
 
@@ -218,6 +226,18 @@
       lengths.replaceSubrange(range, with: written)
       blocks.replaceSubrange(range, with: replacement)
       layouts.replaceSubrange(range, with: laidOut)
+      dropUnusedTags()
+    }
+
+    /// Each width of a bubble has a tag of its own: a message that grows leaves one at each step.
+    private func dropUnusedTags() {
+      guard paragraphTags.count > 200 else { return }
+      let used = Set(layouts.flatMap(\.paragraphs))
+      guard used.count < paragraphTags.count / 2 else { return }
+      for (layout, tag) in paragraphTags where !used.contains(layout) {
+        gtk_text_tag_table_remove(table, tag)
+        paragraphTags[layout] = nil
+      }
     }
 
     /// Writes a block at `offset`, each paragraph ended by a line break; its length.
@@ -360,7 +380,8 @@
 
     private func tag(for layout: ParagraphLayout) -> UnsafeMutablePointer<GtkTextTag> {
       if let tag = paragraphTags[layout] { return tag }
-      let name = "paragraph-\(paragraphTags.count)"
+      paragraphTagsMade += 1
+      let name = "paragraph-\(paragraphTagsMade)"
       let tag = polyvibe_paragraph_tag_new(
         UnsafeMutableRawPointer(table), name, Int32(layout.above), Int32(layout.below)
       ).assumingMemoryBound(to: GtkTextTag.self)
@@ -410,6 +431,8 @@
       var top = 0
       var bottom = 0
       var hugged: Int?
+      /// Code with a button that copies it.
+      var isCopied = false
       /// A table is as wide as its words.
       var width: Int?
       var height = 0
@@ -472,8 +495,23 @@
       }
       var bands: [BandLayout] = []
       var table: BandLayout?
+      let all = ConversationBand.bands(of: block)
+      // What a tool printed is copied from its card, not from here: as on Windows.
+      let copied = all.filter { band in
+        band.kind == .code
+          && !all.contains {
+            if case .card = $0.kind {
+              $0.paragraphs.contains(band.paragraphs.lowerBound)
+            } else {
+              false
+            }
+          }
+      }
+      func copyRoom(at paragraph: Int) -> Int {
+        copied.contains { $0.paragraphs.contains(paragraph) } ? Self.copyRoom : 0
+      }
       // Each ground before those over it: the inner ones are inset by the outer ones.
-      for band in ConversationBand.bands(of: block) {
+      for band in all {
         guard let first = band.paragraphs.first, let last = band.paragraphs.last else { continue }
         var layout = BandLayout(band: band)
         // In a bubble already, or not.
@@ -506,7 +544,7 @@
         if band.kind == .lines {
           // As wide as the code it is in.
           layout.left -= Self.inset
-          layout.right -= Self.inset
+          layout.right -= Self.inset + copyRoom(at: first)
         }
         // The space asked over the first line stays outside its ground.
         if side > 0 { gap = max(gap, first > 0 ? places[first].above : 0) }
@@ -520,19 +558,24 @@
         places[last].below += room
         if band.kind == .message, band.background == .bubble {
           let widest = band.paragraphs.map { index in
-            places[index].left + block.paragraphs[index].spans.reduce(0) { $0 + measure($1) }
+            // Code has the margins of its own ground, inside the bubble's.
+            places[index].left + (block.paragraphs[index].isCode ? 2 * Self.inset : 0)
+              + copyRoom(at: index)
+              + block.paragraphs[index].spans.reduce(0) { $0 + measure($1) }
           }.max()
           layout.hugged = (widest ?? 0) + 2 * Self.inset + 8
         }
         for index in band.paragraphs {
           places[index].left += side
           places[index].right += side
+          if band.kind == .code { places[index].right += copyRoom(at: index) }
           if let hugged = layout.hugged { places[index].hugged = hugged }
         }
         if band.kind == .table {
           layout.width = tables[first]
           table = layout
         }
+        layout.isCopied = band.kind == .code && copyRoom(at: first) > 0
         bands.append(layout)
       }
       if !isCard, !isStatus {
@@ -655,6 +698,7 @@
       func packed(_ color: ThemeColor) -> UInt32 { color.packed }
       var shown: [PolyvibeTextBand] = []
       var icons: [PolyvibeTextIcon] = []
+      copies = []
       /// The names given to C, until it has read them.
       var names: [UnsafeMutablePointer<CChar>?] = []
       defer { names.forEach { free($0) } }
@@ -733,6 +777,19 @@
           case .code:
             band.radius = theme.layout.innerRadius
             band.border = packed(theme.border)
+            if place.isCopied {
+              let code = blocks[index].paragraphs[place.band.paragraphs]
+              let start = Int(band.start)
+              let written = code.map(\.text).joined(separator: "\n")
+              copies.append((start, band.right, written))
+              var icon = PolyvibeTextIcon()
+              icon.at = band.start
+              icon.x = -(band.right + 8)
+              names.append(strdup(NativeLook.name(of: copied == written ? .done : .copy)))
+              icon.name = names[names.count - 1].map { UnsafePointer($0) }
+              icon.color = packed(theme.secondaryText)
+              icons.append(icon)
+            }
           case .lines: break
           case .table:
             band.radius = theme.layout.innerRadius
@@ -965,6 +1022,35 @@
       gtk_text_buffer_delete_mark(buffer, mark)
     }
 
+    // MARK: - Copying code
+
+    /// The block whose button is there, in the view's coordinates.
+    private func copy(atX x: Double, y: Double) -> (start: Int, right: Double, code: String)? {
+      var (column, line): (gint, gint) = (0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, gint(x), gint(y), &column, &line)
+      return copies.first { copy in
+        let end = Double(width) - copy.right
+        guard x >= end - 32, x <= end else { return false }
+        var iter = GtkTextIter()
+        var place = GdkRectangle()
+        gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(copy.start))
+        gtk_text_view_get_iter_location(view, &iter, &place)
+        return line >= place.y - 8 && line <= place.y + place.height + 8
+      }
+    }
+
+    private func copy(_ code: String) {
+      SystemActions.hooks.copy(code)
+      copied = code
+      showBands()
+      NativeHooks.afterDelay(seconds: 1.5) { [weak self] in
+        guard let self, copied == code else { return }
+        copied = nil
+        showBands()
+      }
+    }
+
     // MARK: - Clicks and keys
 
     private func connectSignals() {
@@ -973,14 +1059,12 @@
         // As GTK's hypertext demo does: on release, unless the press selected text.
         GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") {
           [unowned self] count, x, y in
-          if count == 1, gtk_text_buffer_get_has_selection(buffer) == 0,
-            let block = markedBlock(atX: x, y: y)
-          {
-            perform(.toggleBookmark(block.id))
-            return
+          guard count == 1, gtk_text_buffer_get_has_selection(buffer) == 0 else { return }
+          if let copy = copy(atX: x, y: y) { return self.copy(copy.code) }
+          if let block = markedBlock(atX: x, y: y) {
+            return perform(.toggleBookmark(block.id))
           }
-          guard count == 1, gtk_text_buffer_get_has_selection(buffer) == 0,
-            let action = action(atX: x, y: y)
+          guard let action = action(atX: x, y: y)
           else { return }
           perform(action)
         }
@@ -988,10 +1072,17 @@
       }
       if let motion = gtk_event_controller_motion_new() {
         GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [unowned self] x, y in
-          let block = block(atY: y)
-          pointed(at: block)
-          let isLink = markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil
+          pointed(at: block(atY: y))
+          let isCopy = copy(atX: x, y: y) != nil
+          let isLink =
+            isCopy || markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil
           gtk_widget_set_cursor_from_name(widget, isLink ? "pointer" : "text")
+          if isCopy != (gtk_widget_get_has_tooltip(widget) != 0) {
+            gtk_widget_set_tooltip_text(
+              widget,
+              isCopy
+                ? String(localized: "Copy the code", bundle: .target("VibeConversationUI")) : nil)
+          }
         }
         GtkSignals.onVoid(UnsafeMutableRawPointer(motion), "leave") { [unowned self] in
           pointed(at: nil)

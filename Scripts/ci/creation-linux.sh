@@ -123,7 +123,7 @@ for size in 1100x760 760x600; do
   # GTK stops at the narrowest its content fits in: 893 with this machine's wide font, for the buttons
   # of a session at work.
   expect "the window is $size, or as narrow as it goes" \
-    "${size%x*} - 60 <= r['windowWidth'] <= max(${size%x*} + 60, 900)"
+    "${size%x*} - 60 <= r['windowWidth'] <= max(${size%x*} + 60, 893)"
   ask "compose 0"
   expect "an empty message, two lines high" "not r['composerText'] and 55 <= r['composerHeight'] <= 65 and $in_place"
   ask "compose 260"

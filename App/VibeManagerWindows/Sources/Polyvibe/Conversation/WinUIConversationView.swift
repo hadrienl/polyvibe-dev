@@ -103,6 +103,7 @@
       let offset = currentOffset
       let extent = scrollViewer.extentHeight
       let clicked = elements.takeClicked()
+      let held = clicked == nil ? keyboardTitle(in: change.range) : nil
       replace(change.range, with: change.blocks)
       try? scrollViewer.updateLayout()
       // Another conversation opens on its end, wherever the reader was in the one before. A title
@@ -121,6 +122,8 @@
       }
       if let clicked, let button = elements.title(of: clicked.target) {
         _ = try? button.focus(clicked.focus == .unfocused ? .programmatic : clicked.focus)
+      } else if let held, let button = elements.title(of: held) {
+        _ = try? button.focus(.keyboard)
       }
       moveOffer(to: nil)
       driver?.rowsChanged()
@@ -190,13 +193,26 @@
       if stack.width != width { stack.width = width }
     }
 
+    /// The title of these blocks the keyboard is on, if it is in sight: the focus given back to one
+    /// that is not would scroll the page to it.
+    private func keyboardTitle(in range: Range<Int>) -> ConversationElements.Target? {
+      guard let title = elements.titleWithKeyboard(in: blocks[range]),
+        let place = try? title.button.transformToVisual(scrollViewer)
+          .transformPoint(WindowsFoundation.Point(x: 0, y: 0)),
+        place.y >= 0, Double(place.y) < scrollViewer.viewportHeight
+      else { return nil }
+      return title.target
+    }
+
     private func drawAgain() {
       let shown = blocks
       guard !shown.isEmpty else { return }
+      let held = keyboardTitle(in: 0..<shown.count)
       let (wasAtEnd, offset) = (staysAtEnd, currentOffset)
       replace(0..<shown.count, with: shown)
       try? scrollViewer.updateLayout()
       if wasAtEnd { send(to: .end) } else { go(to: offset) }
+      if let held { _ = try? elements.title(of: held)?.focus(.keyboard) }
       driver?.rowsChanged()
     }
 

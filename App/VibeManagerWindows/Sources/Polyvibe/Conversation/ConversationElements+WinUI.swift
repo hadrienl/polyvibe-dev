@@ -96,6 +96,18 @@
       drawn.values.lazy.compactMap { $0.folds[target] }.first
     }
 
+    /// The title the keyboard is on in a block about to be drawn again.
+    func titleWithKeyboard(in blocks: ArraySlice<ConversationTextBlock>) -> (
+      target: Target, button: WinUI.Button
+    )? {
+      for block in blocks {
+        if let fold = drawn[block.id]?.folds.first(where: { $0.value.focusState == .keyboard }) {
+          return (fold.key, fold.value)
+        }
+      }
+      return nil
+    }
+
     func takeClicked() -> (target: Target, focus: WinUI.FocusState)? {
       defer { clicked = nil }
       return clicked
@@ -210,6 +222,8 @@
 
       @MainActor
       mutating func write(_ spans: [ConversationSpan], isInCode: Bool = false) {
+        // One link however many styles its words have: each would be a stop of Tab.
+        var last: (action: ConversationTextAction, link: WinUI.Hyperlink)?
         for span in spans where !span.text.isEmpty {
           let run = WinUI.Run()
           run.text = span.text
@@ -221,10 +235,16 @@
           }
           position += length
           guard let action = span.action else {
+            last = nil
             block.inlines.append(run)
             continue
           }
+          if let last, last.action == action {
+            last.link.inlines.append(run)
+            continue
+          }
           let link = WinUI.Hyperlink()
+          last = (action, link)
           link.inlines.append(run)
           link.underlineStyle = span.style.isUnderlined ? .single : .none
           link.foreground = elements.brush(elements.theme.color(span.style.color))
@@ -458,13 +478,27 @@
       bubble.horizontalAlignment = .right
       bubble.child = stack(pieces, in: message)
       // On the right without a word for the eye: said to a screen reader.
-      if let first = message.texts.first, case .text(let lines)? = pieces.first?.content {
-        let said = lines.map(\.text).joined(separator: "\n")
+      let said = Self.said(in: pieces)
+      if let first = message.texts.first, !said.isEmpty {
         WinUI.AutomationProperties.setName(
           first, String(localized: "You said: \(said)", bundle: .target("VibeConversationUI")))
         WinUI.AutomationProperties.setHeadingLevel(first, .level2)
       }
       return bubble
+    }
+
+    /// Its first words, after those it quotes, between marks: they are another's.
+    private static func said(in pieces: [ConversationPiece]) -> String {
+      var said: [String] = []
+      for piece in pieces {
+        guard let words = piece.firstWords else { continue }
+        guard case .quote = piece.content else {
+          said.append(words)
+          break
+        }
+        said.append("“\(words)”")
+      }
+      return said.joined(separator: " ")
     }
 
     private func attachment(_ line: ConversationParagraph) -> WinUI.FrameworkElement {

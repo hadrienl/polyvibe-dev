@@ -28,6 +28,7 @@
       static let buttonInset = 12
       /// A button's own.
       static let chosenRowRadius = 4
+      static let cardRadius = 4
       /// The side of a toolbar's button.
       static let toolButton = 32
       static let sidebarWidth = 280
@@ -40,6 +41,7 @@
       static let rowPadding = (horizontal: 14, vertical: 11)
       static let buttonInset = 16
       static let chosenRowRadius = 9
+      static let cardRadius = 12
       static let toolButton = 34
       static let sidebarWidth = 280
       static let settingsSidebarWidth = 240
@@ -156,6 +158,46 @@
         environment: environment, backend: backend)
       if isEndless { result.size.width = .infinity }
       return result
+    }
+  }
+
+  /// As tall as its content, up to a height past which the content scrolls.
+  struct UpToHeight<Content: View>: View {
+    private let most: Double
+    private let content: Content
+
+    init(_ most: Double, @ViewBuilder content: () -> Content) {
+      self.most = most
+      self.content = content()
+    }
+
+    var body: Content { return content }
+
+    func computeLayout<Backend: BaseAppBackend>(
+      _ widget: Backend.Widget, children: any ViewGraphNodeChildren, proposedSize: ProposedViewSize,
+      environment: EnvironmentValues, backend: Backend
+    ) -> ViewLayoutResult {
+      func layout(_ height: Double?) -> ViewLayoutResult {
+        defaultComputeLayout(
+          widget, children: children, proposedSize: ProposedViewSize(proposedSize.width, height),
+          environment: environment, backend: backend)
+      }
+      let whole = layout(nil)
+      return whole.size.height > most ? layout(most) : whole
+    }
+  }
+
+  /// A command, a path, a mockup: the terminal's letters, in a box of their own.
+  struct CodeBox: View {
+    let text: String
+
+    var body: some View {
+      CodeText(text)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.chosenRow)
+        .cornerRadius(6)
     }
   }
 

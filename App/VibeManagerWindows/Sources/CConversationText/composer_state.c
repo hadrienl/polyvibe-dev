@@ -204,10 +204,35 @@ static void scrolled(GtkAdjustment *place, GtkWidget *text) {
     gtk_widget_queue_allocate(text);
 }
 
+// Lines laid out above the page move the text, then its adjustment (`changed_handler` of
+// gtktextview.c, GTK 4.14). Text shorter than its page has nowhere to scroll: the adjustment stays
+// at 0 and says nothing, and the text stayed drawn above the page, out of sight. Told its value
+// again, the text goes back to it.
+static gboolean agree(gpointer text) {
+  GtkAdjustment *place = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(text));
+  GdkRectangle seen;
+  gtk_text_view_get_visible_rect(text, &seen);
+  if (place && gtk_widget_get_mapped(text) &&
+      seen.y != (int)gtk_adjustment_get_value(place) - gtk_text_view_get_top_margin(text))
+    g_signal_emit_by_name(place, "value-changed");
+  g_object_set_data(text, "polyvibe-agrees", NULL);
+  return G_SOURCE_REMOVE;
+}
+
+// Once the layout under way is over, before it is drawn.
+static void laid_out(GtkAdjustment *place, GtkWidget *text) {
+  (void)place;
+  if (g_object_get_data(G_OBJECT(text), "polyvibe-agrees")) return;
+  g_object_set_data(G_OBJECT(text), "polyvibe-agrees", text);
+  g_idle_add_full(G_PRIORITY_HIGH_IDLE, agree, g_object_ref(text), g_object_unref);
+}
+
 void polyvibe_text_keeps_page(void *widget) {
   if (!GTK_IS_TEXT_VIEW(widget)) return;
   GtkAdjustment *place = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(widget));
-  if (place) g_signal_connect_object(place, "value-changed", G_CALLBACK(scrolled), widget, 0);
+  if (!place) return;
+  g_signal_connect_object(place, "value-changed", G_CALLBACK(scrolled), widget, 0);
+  g_signal_connect_object(place, "changed", G_CALLBACK(laid_out), widget, 0);
 }
 
 void polyvibe_editor_slot(void *widget) {

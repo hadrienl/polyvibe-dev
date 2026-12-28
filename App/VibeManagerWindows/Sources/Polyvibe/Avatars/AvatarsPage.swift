@@ -13,10 +13,10 @@
     static let rowPoints = 44
     static let facePoints = 120
     static let tilePoints = 56
-    static let tileWidth = 76.0
+    static let tileWidth = 72.0
     /// The two sides: together, what the settings window has room for at its first size.
-    static let listWidth = 236.0
-    static let previewWidth = 412.0
+    static let listWidth = 220.0
+    static let previewWidth = 392.0
 
     private let screen: AvatarsScreen
     @SwiftCrossUI.State private var form: ModelMirror<Form>
@@ -44,12 +44,13 @@
     }
 
     private var content: some SwiftCrossUI.View {
-      HStack(alignment: .top, spacing: 20) {
+      HStack(alignment: .top, spacing: 24) {
         VStack(alignment: .leading, spacing: 12) {
           Text(form.value.summary).font(.ui(.caption)).foregroundColor(.secondaryText)
-          ForEach(form.value.rows) { row in AvatarRowView(row: row, perform: perform) }
+          VStack(alignment: .leading, spacing: 2) {
+            ForEach(form.value.rows) { row in AvatarRowView(row: row, perform: perform) }
+          }
           if form.value.isImporting { Text(AvatarPageWording.readingArchive) }
-          Divider()
           AvatarCreationView(
             screen: screen, creation: form.value.creation,
             revision: form.value.descriptionRevision, perform: perform)
@@ -93,13 +94,28 @@
     let perform: @MainActor (AvatarPageCommand) -> Void
 
     var body: some SwiftCrossUI.View {
-      HStack(spacing: 8) {
-        AvatarPicture(image: row.image, points: AvatarsPage.rowPoints)
-        VStack(alignment: .leading, spacing: 2) {
-          Button(row.name) { perform(row.id) }.disabled(row.isSelected)
-          Text(([row.detail] + row.badges).joined(separator: " · "))
-            .font(.ui(.caption)).foregroundColor(.secondaryText)
+      let row = row
+      let detail = ([row.detail] + row.badges).joined(separator: " · ")
+      FiniteWidth {
+        SwiftCrossUI.Button(action: { perform(row.id) }) {
+          HStack(spacing: 10) {
+            AvatarPicture(image: row.image, points: AvatarsPage.rowPoints)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(row.name).lineLimit(1)
+              Text(detail).font(.ui(.caption)).foregroundColor(.secondaryText)
+            }
+            Spacer()
+          }
+          .frame(maxWidth: .infinity)
         }
+        .inspect([.onCreate, .afterUpdate]) { button in
+          NativeLook.apply(.subtle, to: button)
+          NativeAccessibility.setLabel(
+            SpokenState.selected([row.name, detail].joined(separator: ", "), row.isSelected),
+            of: button)
+        }
+        .background(row.isSelected ? Color.chosenRow : Color.clear)
+        .cornerRadius(Look.chosenRowRadius)
       }
     }
   }
@@ -119,8 +135,12 @@
 
     var body: some SwiftCrossUI.View {
       VStack(alignment: .leading, spacing: 8) {
-        Button(AvatarPageWording.create) { perform(.toggleCreation) }
-          .disabled(!creation.isEnabled)
+        SymbolButton(
+          // Without a sign: beside one, its words take two lines in this narrow card.
+          AvatarPageWording.create,
+          spoken: SpokenState.expanded(AvatarPageWording.create, creation.isOpen)
+        ) { perform(.toggleCreation) }
+        .disabled(!creation.isEnabled)
         Text(creation.detail).font(.ui(.caption)).foregroundColor(.secondaryText)
         if creation.isOpen {
           Text(AvatarPageWording.description)
@@ -139,12 +159,16 @@
             }
             Text(AvatarPageWording.quota).font(.ui(.caption)).foregroundColor(.secondaryText)
           }
-          Button(AvatarPageWording.generate) { perform(.generate) }
+          SymbolButton(AvatarPageWording.generate, look: .accent) { perform(.generate) }
             .disabled(!creation.canGenerate)
         }
-        Button(AvatarPageWording.importArchive) { perform(.importArchive) }
+        SymbolButton(AvatarPageWording.importArchive, look: .subtle) { perform(.importArchive) }
           .disabled(!creation.isEnabled)
+          .padding(.leading, -Look.buttonInset)
       }
+      .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .card()
       .onChange(of: text) { screen.page.describe(text) }
       .onChange(of: revision, initial: true) { text = screen.page.library.description }
     }
@@ -194,22 +218,37 @@
         ForEach(Array(preview.buttons.enumerated()), id: \.offset) { _, line in
           HStack(spacing: 8) {
             ForEach(line) { button in
-              Button(button.title) { perform(button.id) }
-                .disabled(!button.isEnabled)
-                .fixedSize()
+              SymbolButton(button.title, look: isMain(button) ? .accent : .standard) {
+                perform(button.id)
+              }
+              .disabled(!button.isEnabled)
+              .fixedSize()
             }
           }
         }
         if let uses = preview.usesKeptDraft {
-          Toggle(
-            AvatarPageWording.useKept,
-            isOn: SwiftCrossUI.Binding(
-              get: { uses }, set: { screen.page.setUsesKeptDraft($0) })
-          )
-          .toggleStyle(.checkbox)
+          // The box before its words: SwiftCrossUI's puts them the other way round.
+          HStack(spacing: 8) {
+            Toggle(
+              "", spoken: AvatarPageWording.useKept,
+              isOn: SwiftCrossUI.Binding(
+                get: { uses }, set: { screen.page.setUsesKeptDraft($0) })
+            )
+            .toggleStyle(.checkbox)
+            Text(AvatarPageWording.useKept)
+          }
           .frame(width: AvatarsPage.previewWidth, alignment: .leading)
         }
         if !preview.tiles.isEmpty { expressions }
+      }
+    }
+
+    /// What the avatar shown is there for: used, or kept.
+    private func isMain(_ button: AvatarsPage.Form.Button) -> Bool {
+      guard button.id == preview.buttons.first?.first?.id else { return false }
+      switch button.id {
+      case .use, .keep, .complete, .saveAgain, .retry: return true
+      default: return false
       }
     }
 
@@ -259,12 +298,17 @@
     var body: some SwiftCrossUI.View {
       VStack(spacing: 2) {
         AvatarPicture(image: tile.image, points: AvatarsPage.tilePoints, label: tile.name)
-        Text(tile.name).font(.ui(.caption)).foregroundColor(
-          tile.isMissing ? .warningText : .secondaryText)
+        // On two lines or one, what is under the names is on one line.
+        Text(tile.name).centred().font(.ui(.caption)).foregroundColor(
+          tile.isMissing ? .warningText : .secondaryText
+        )
+        .frame(minHeight: 32, alignment: .top)
         if let button = tile.button {
           let help = button.help ?? button.title
-          Button(button.title, spoken: help) { perform(button.id) }
-            .disabled(!button.isEnabled)
+          IconButton(
+            name: help, symbol: tile.image == nil ? .add : .refresh, side: Look.rowButton
+          ) { perform(button.id) }
+          .disabled(!button.isEnabled)
         }
       }
       .frame(width: AvatarsPage.tileWidth)

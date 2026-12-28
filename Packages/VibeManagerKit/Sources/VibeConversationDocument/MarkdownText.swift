@@ -85,13 +85,15 @@ struct MarkdownText {
       var quoted = self
       quoted.isSecondary = true
       for child in blocks {
-        var inner: [ConversationParagraph] = []
-        quoted.append(child, indent: indent + 1, into: &inner)
-        for index in inner.indices { inner[index].style.isQuoted = true }
-        paragraphs += inner
+        let first = paragraphs.count
+        quoted.append(child, indent: indent + 1, into: &paragraphs)
+        for index in first..<paragraphs.count { paragraphs[index].style.isQuoted = true }
       }
     case .code(let language, let code):
-      paragraphs += Self.code(code, language: language, indent: indent)
+      var lines = Self.code(code, language: language, indent: indent)
+      // Two blocks in a row, in a list or a quote too: the space tells where the second starts.
+      if paragraphs.last?.isCode == true { lines[0].style.spaceAbove = Self.blockSpacing }
+      paragraphs += lines
     case .table(let header, let rows):
       paragraphs += table(header: header, rows: rows, indent: indent)
     case .rule:

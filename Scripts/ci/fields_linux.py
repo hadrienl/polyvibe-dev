@@ -148,7 +148,7 @@ def run(proof):
     proof.ask("page avatars")
     proof.expect("the avatars' page", lambda r: r["settingsPage"] == "avatars")
     time.sleep(1)
-    press("Create a New Avatar")
+    press("Create a New Avatar, collapsed")
     proof.reach("Description")
     field("an avatar's description", lines="Return")
 

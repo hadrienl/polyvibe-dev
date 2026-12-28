@@ -68,6 +68,8 @@
     private var selection: InspectorWatch<SessionID?>?
     /// Opens the settings' window, given by the main one.
     var openSettings: (@MainActor () -> Void)?
+    /// Opens the sidebar's list of archived sessions, and leaves it, for the interface proof.
+    var showArchivedForProof: (@MainActor (Bool) -> Void)?
     /// The new session, Open Quickly, the requests and the switch of agent (#497).
     let creation: CreationShell
     /// The drawer of side terminals, and the agent's terminal (#504).

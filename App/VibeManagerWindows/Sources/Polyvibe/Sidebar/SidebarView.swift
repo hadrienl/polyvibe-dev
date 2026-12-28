@@ -110,6 +110,7 @@
         }
       }
       .padding(Look.medium)
+      .onAppear { shell.showArchivedForProof = { showArchived($0) } }
     }
 
     // MARK: - The search

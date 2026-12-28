@@ -30,6 +30,19 @@ public struct ConversationPiece: Hashable, Sendable {
     self.content = content
   }
 
+  /// The words of its first text, if it has one.
+  public var firstWords: String? {
+    switch content {
+    case .text(let lines), .code(let lines): lines.map(\.text).joined(separator: "\n")
+    // Its marker is drawn apart.
+    case .item(let line): line.spans.dropFirst().map(\.text).joined()
+    case .table(let rows): rows.first?.text
+    case .quote(let pieces), .message(_, let pieces):
+      pieces.lazy.compactMap(\.firstWords).first
+    case .rule, .attachment, .section, .control: nil
+    }
+  }
+
   /// The pieces of a block, without the empty paragraph that ends it.
   public static func pieces(of block: ConversationTextBlock) -> [ConversationPiece] {
     var paragraphs = block.paragraphs[...]
@@ -95,7 +108,8 @@ public struct ConversationPiece: Hashable, Sendable {
         content = .control(first)
       case .prose, .line:
         if first.isCode {
-          content = .code(Array(take { $0.isCode && $0.style.indent == level }))
+          rest = rest.dropFirst()
+          content = .code([first] + take { $0.continuesCode && $0.style.indent == level })
         } else {
           content = .text(
             Array(
@@ -127,6 +141,9 @@ extension ConversationParagraph {
     default: return false
     }
   }
+
+  /// A line of the same block of code as the one above it: a block that follows another is apart.
+  var continuesCode: Bool { isCode && style.spaceAbove == 0 }
 
   /// The words of a title, without the signs a view with icons draws.
   public func words(of title: ConversationTitle) -> [ConversationSpan] {
@@ -209,14 +226,15 @@ public struct ConversationBand: Hashable, Sendable {
       default: break
       }
       guard paragraph.isCode else { continue }
-      if index >= codeEnd {
-        codeEnd = end(from: index) { $0.isCode && $0.style.indent == style.indent }
+      let startsCode = index >= codeEnd
+      if startsCode {
+        codeEnd = end(from: index + 1) { $0.continuesCode && $0.style.indent == style.indent }
         bands.append(
           ConversationBand(
             kind: .code, paragraphs: index..<codeEnd, background: .code, indent: style.indent))
       }
       if style.background != .code,
-        index == 0 || !paragraphs[index - 1].isCode
+        startsCode || !paragraphs[index - 1].isCode
           || paragraphs[index - 1].style.background != style.background
       {
         let last = end(from: index) { $0.isCode && $0.style.background == style.background }

@@ -16,13 +16,38 @@
     /// to its scene's default size after it is created (`resizeClient`), which would keep the
     /// place but not the size (measured in the CI).
     static func restore(_ frame: WindowFrame?, on window: NativeWindow) {
-      guard let frame, frame.x != nil, frame.y != nil else { return }
+      guard let frame, frame.x != nil, frame.y != nil else { return centre(window) }
       apply(frame, on: window)
       // Run on the window's own thread, the main one.
       nonisolated(unsafe) let target = window
       _ = try? window.dispatcherQueue.tryEnqueue(.low) {
         MainActor.assumeIsolated { apply(frame, on: target) }
       }
+    }
+
+    /// A first window: Windows opens each one a little further from the corner than the last, and one
+    /// nearly as large as the screen ended past its edges (#896). In the middle of the work area of
+    /// its screen, once it has its size.
+    private static func centre(_ window: NativeWindow) {
+      nonisolated(unsafe) let target = window
+      let place = { @MainActor in
+        guard let hwnd = target.getHWND() else { return }
+        var frame = RECT()
+        var monitor = MONITORINFO()
+        monitor.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+        guard GetWindowRect(hwnd, &frame),
+          GetMonitorInfoW(MonitorFromWindow(hwnd, DWORD(MONITOR_DEFAULTTONEAREST)), &monitor)
+        else { return }
+        let area = monitor.rcWork
+        let width = min(frame.right - frame.left, area.right - area.left)
+        let height = min(frame.bottom - frame.top, area.bottom - area.top)
+        SetWindowPos(
+          hwnd, nil, area.left + (area.right - area.left - width) / 2,
+          area.top + (area.bottom - area.top - height) / 2, width, height,
+          UINT(SWP_NOZORDER | SWP_NOACTIVATE))
+      }
+      place()
+      _ = try? window.dispatcherQueue.tryEnqueue(.low) { MainActor.assumeIsolated { place() } }
     }
 
     private static func apply(_ frame: WindowFrame, on window: NativeWindow) {

@@ -76,6 +76,7 @@
                 if snapshot.value.page == .conversation, section.id == "theme" {
                   // Another theme, under those there are: with them, as on the Mac.
                   VStack(alignment: .leading, spacing: Look.medium) {
+                    ConversationPreview(workspace: shell.environment.appModel.conversations)
                     SettingsSectionView(section: section)
                     DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
                   }
