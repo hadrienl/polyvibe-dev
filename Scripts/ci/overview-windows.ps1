@@ -211,13 +211,19 @@ function Test-Overview {
   Send-Click
   $before = Expect 'a click brings a message up' { param($r, $o) Test-Framed $o 0.3 }
   Send '^+b'
-  $set = Expect 'Ctrl+Shift+B sets a bookmark, and says so' {
+  $null = Expect 'Ctrl+Shift+B sets a bookmark, and says so' {
     param($r, $o) $o.bookmarks -eq 1 -and $o.drawings -gt $before.drawings -and $r.announced }
   $said = (Get-Report).announced
   Write-Host "Said: $said"
   if ($said -ne "Signet ajout$([char]0xE9)") { throw "FAILED: Polyvibe is not in French: '$said'" }
+  # The next one may be the bookmark, in the message at the top: the one after is in another.
   Send '%+j'
   $null = Expect 'Alt+Shift+J brings the next moment up, lights it, and says it' {
+    param($r, $o) $o.lit -and $r.announced.Contains([string][char]0xB7) }
+  Start-Sleep -Seconds 1
+  $set = (Get-Report).overview
+  Send '%+j'
+  $null = Expect 'Alt+Shift+J again goes on to another message' {
     param($r, $o) $o.top -ne $set.top -and $o.lit -and $r.announced.Contains([string][char]0xB7) }
   Send '%+k'
   $o = Expect 'Alt+Shift+K comes back' { param($r, $o) $o.top -eq $set.top }

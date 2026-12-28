@@ -216,9 +216,13 @@ drawn=$(value "o['drawings']")
 xdotool key ctrl+shift+b
 expect "Ctrl+Shift+B sets a bookmark, and says so in French" \
   "o['bookmarks'] == 1 and o['drawings'] > $drawn and r['announced'] == 'Signet ajouté'"
+# The next one may be the bookmark, in the message at the top: the one after is in another.
+xdotool key alt+shift+j
+expect "Alt+Shift+J brings the next moment up, lights it, and says it" "o['lit'] and '·' in r['announced']"
+sleep 1
 top=$(value "o['top']")
 xdotool key alt+shift+j
-expect "Alt+Shift+J brings the next moment up, lights it, and says it" \
+expect "Alt+Shift+J again goes on to another message" \
   "o['top'] != '$top' and o['lit'] and '·' in r['announced']"
 xdotool key alt+shift+k
 expect "Alt+Shift+K comes back" "o['top'] == '$top'"

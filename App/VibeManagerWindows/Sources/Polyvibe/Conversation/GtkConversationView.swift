@@ -160,6 +160,8 @@
         // Drawn beside the text: written again, it would lose the reader's place.
         blocks.replaceSubrange(change.range, with: change.blocks)
         showBands()
+        // Where a new bookmark is.
+        tellRows()
         return
       }
       // Not the end of a page that stops before the conversation's: nobody follows that one.
@@ -422,7 +424,8 @@
       paragraphTagsMade += 1
       let name = "paragraph-\(paragraphTagsMade)"
       let tag = polyvibe_paragraph_tag_new(
-        UnsafeMutableRawPointer(table), name, Int32(layout.above), Int32(layout.below)
+        UnsafeMutableRawPointer(table), name, Int32(layout.above),
+        Int32(layout.below + layout.cells)
       ).assumingMemoryBound(to: GtkTextTag.self)
       if !layout.tabs.isEmpty {
         polyvibe_paragraph_tag_tabs(
@@ -457,6 +460,8 @@
       var isFlat = false
       /// A row whose cells are drawn apart, their words wrapped.
       var isVeiled = false
+      /// The height of those cells, under the line of the row and inside its frame.
+      var cells = 0
     }
 
     /// A cell of a table too wide for the column: from the left of its row, and from its top.
@@ -584,7 +589,7 @@
                 polyvibe_text_cell_height(UnsafeMutableRawPointer(view), markup, Int32(width))))
             x += width + Self.cellSpacing
           }
-          places[row].below += height
+          places[row].cells = height
         }
       }
       var bands: [BandLayout] = []
@@ -1568,11 +1573,12 @@
     private func copySelection() -> Bool {
       var (start, end) = (GtkTextIter(), GtkTextIter())
       guard gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0 else { return false }
-      let range = Int(gtk_text_iter_get_offset(&start))..<Int(gtk_text_iter_get_offset(&end))
-      let kept = ConversationTextLookup.copied(range, in: blocks, lengths: lengths) {
+      let selected = Int(gtk_text_iter_get_offset(&start))..<Int(gtk_text_iter_get_offset(&end))
+      let range = wholeRows(selected)
+      let copied = ConversationTextLookup.copied(range, in: blocks, lengths: lengths) {
         Self.writable($0).unicodeScalars.count
       }
-      guard let kept else { return false }
+      guard let kept = copied ?? (range == selected ? nil : [range]) else { return false }
       let words = kept.map { part -> String in
         var (from, to) = (GtkTextIter(), GtkTextIter())
         gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(part.lowerBound))
@@ -1584,6 +1590,31 @@
       }.joined()
       if !words.isEmpty { SystemActions.hooks.copy(words) }
       return true
+    }
+
+    /// A selection, with the whole of the rows drawn as cells it touches: they are shown selected
+    /// whole, whatever part of their hidden words the pointer took.
+    private func wholeRows(_ range: Range<Int>) -> Range<Int> {
+      var (lower, upper) = (range.lowerBound, range.upperBound)
+      var start = 0
+      for (index, length) in lengths.enumerated() {
+        defer { start += length }
+        guard !layouts[index].cells.isEmpty, start < range.upperBound,
+          start + length > range.lowerBound
+        else { continue }
+        var position = start
+        for (place, paragraph) in zip(layouts[index].paragraphs, blocks[index].paragraphs) {
+          let end = paragraph.spans.reduce(position) {
+            $0 + Self.writable($1.text).unicodeScalars.count
+          }
+          if place.isVeiled, position < range.upperBound, end > range.lowerBound {
+            lower = min(lower, position)
+            upper = max(upper, end)
+          }
+          position = end + 1
+        }
+      }
+      return lower..<upper
     }
 
     private func copy(_ code: String) {

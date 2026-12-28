@@ -60,7 +60,7 @@ void polyvibe_paragraph_tag_flatten(void *tag) { g_object_set(tag, "size-points"
 
 void polyvibe_paragraph_tag_veil(void *tag) {
   const GdkRGBA none = {0, 0, 0, 0};
-  g_object_set(tag, "size-points", 1.0, "foreground-rgba", &none, "wrap-mode", GTK_WRAP_NONE, NULL);
+  g_object_set(tag, "size-points", 1.0, "foreground-rgba", &none, NULL);
 }
 
 void polyvibe_text_tag_background(void *tag, const char *color) {

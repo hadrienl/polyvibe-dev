@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeMarkdown
 import VibePresentation
 
 /// The passages of a message a bookmark is set on (#913), as the Mac's `MarkdownUnits` cuts them:
@@ -28,6 +29,60 @@ public enum ConversationPassages {
     }
   }
 
+  /// Numbers the passages of a message the user typed. The Mac shows it as it was typed and cuts it at
+  /// its blank lines alone; written here as Markdown, each paragraph is of the part it comes from.
+  ///
+  /// - Parameter render: the paragraphs a part of the message is written in.
+  static func number(
+    _ paragraphs: inout [ConversationParagraph], typed source: String,
+    render: (String) -> [ConversationParagraph]
+  ) {
+    var parts: [String] = []
+    var isApart = true
+    for line in source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+      if line.allSatisfy(\.isWhitespace) {
+        isApart = true
+      } else if isApart {
+        parts.append(String(line))
+        isApart = false
+      } else {
+        parts[parts.count - 1] += "\n" + line
+      }
+    }
+    // Code with a blank line in it is several parts, and one piece of Markdown.
+    var pieces: [(first: Int, last: Int, text: String)] = []
+    var isInCode = false
+    for (index, part) in parts.enumerated() {
+      if isInCode, let last = pieces.indices.last {
+        pieces[last].last = index
+        pieces[last].text += "\n\n" + part
+      } else {
+        pieces.append((index, index, part))
+      }
+      for line in part.split(separator: "\n") {
+        let words = line.drop(while: \.isWhitespace)
+        if words.hasPrefix("```") || words.hasPrefix("~~~") { isInCode.toggle() }
+      }
+    }
+    var numbers: [Int] = []
+    if pieces.count == 1, parts.count == 1 {
+      numbers = Array(repeating: 0, count: paragraphs.count)
+    } else {
+      for piece in pieces {
+        var part = piece.first
+        for paragraph in render(piece.text) {
+          if paragraph.text.isEmpty { part = min(part + 1, piece.last) }
+          numbers.append(part)
+        }
+      }
+    }
+    for index in paragraphs.indices where paragraphs[index].kind != .rule {
+      // Read otherwise in parts than whole: in the order of the parts, at least.
+      paragraphs[index].passage =
+        numbers.count == paragraphs.count ? numbers[index] : min(index, max(parts.count - 1, 0))
+    }
+  }
+
   /// The passages of a block unfolded, for the model: where each is in the message, and its words.
   @MainActor
   package static func units(in block: ConversationBlock) -> [MarkdownUnit] {
@@ -40,6 +95,13 @@ public enum ConversationPassages {
     for paragraph in builder.block(block).paragraphs {
       guard let passage = paragraph.passage else { continue }
       let words = paragraph.text
+      // A line across the page is a passage of a message typed, and has no words here.
+      while units.count < passage {
+        units.append(
+          MarkdownUnit(
+            index: units.count, segment: 0, range: NSRange(location: start, length: 0), text: ""))
+        start += 1
+      }
       if passage < units.count {
         units[passage].text += "\n" + words
         units[passage].range.length += (words as NSString).length + 1

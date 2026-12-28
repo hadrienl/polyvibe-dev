@@ -20,10 +20,10 @@ struct ConversationTableColumnsTests {
     #expect(widths([60, 250, 800], in: 700) == [60, 250, 350])
   }
 
-  @Test("However many there are, no column is narrower than a few letters")
+  @Test("Never wider than the page: too many columns are left to wrap as text")
   func minimum() {
-    #expect(
-      widths(Array(repeating: 200, count: 12), in: 300)
-        == Array(repeating: ConversationTableColumns.minimum, count: 12))
+    let many = Array(repeating: 200, count: 12)
+    #expect(widths(many, in: 300) == many)
+    #expect(widths(many, in: 12 * 48 + 11 * 20) == Array(repeating: 48, count: 12))
   }
 }

@@ -126,7 +126,8 @@ extension ConversationTextBuilder {
         paragraphs += MarkdownText(indent: indent).paragraphs(markdown(plan))
       }
     case .image:
-      paragraphs.append(producedImage(of: call, indent: indent))
+      // Read once it is whole.
+      if call.state == .succeeded { paragraphs.append(producedImage(of: call, indent: indent)) }
       paragraphs += parameters(of: call, indent: indent)
     default:
       paragraphs += parameters(of: call, indent: indent)
@@ -142,7 +143,10 @@ extension ConversationTextBuilder {
 
   /// The image a call made, as `ProducedImageView` shows it: a file that exists, of an image's type.
   private func producedImage(of call: ToolCall, indent: Int) -> ConversationParagraph {
-    guard let file = call.producedImage else {
+    // Looked for on another computer, the user's name and password would be sent to it.
+    guard !ConversationPictures.isOnNetwork(call.parameter(.path) ?? ""),
+      let file = call.producedImage
+    else {
       return ConversationParagraph(
         style: ConversationParagraphStyle(indent: indent),
         spans: [

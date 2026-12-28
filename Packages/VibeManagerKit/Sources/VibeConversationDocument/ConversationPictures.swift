@@ -48,11 +48,12 @@ public final class ConversationPictures {
   private var loading = 0
 
   /// - Parameters:
-  ///   - folder: where the copies are written; what a run before left there is removed.
+  ///   - folder: where the copies are written, the application's alone: what a run before left there
+  ///     is removed.
   ///   - writesFiles: whether each thumbnail is written too.
   public init(
     folder: URL = FileManager.default.temporaryDirectory
-      .appendingPathComponent("PolyvibePictures", isDirectory: true),
+      .appendingPathComponent("PolyvibePictures-\(UUID().uuidString)", isDirectory: true),
     writesFiles: Bool = false, encode: @escaping Encode
   ) {
     self.folder = folder
@@ -61,12 +62,13 @@ public final class ConversationPictures {
     try? FileManager.default.removeItem(at: folder)
   }
 
+  /// A file's is its message's too: an image made again at the same path is read again.
   public nonisolated static func key(of attachment: MessageAttachment) -> String {
     func embedded(_ image: EmbeddedImage) -> String {
       "embedded:\(image.line.file.path):\(image.line.offset):\(image.index)"
     }
     switch attachment.source {
-    case .file(let url): return "file:\(url.path)"
+    case .file(let url): return "file:\(attachment.id):\(url.path)"
     case .embedded(let image): return embedded(image)
     case .fileWithEmbedded(let url, let image): return "file:\(url.path)|\(embedded(image))"
     case .missing: return "missing"
@@ -141,7 +143,8 @@ public final class ConversationPictures {
     guard let file else { return picture }
     do {
       try FileManager.default.createDirectory(
-        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
       try png.write(to: file)
     } catch { return nil }
     picture.file = file
@@ -150,18 +153,35 @@ public final class ConversationPictures {
 
   /// The file's own bytes, or those the transcript holds when it is gone.
   private nonisolated static func bytes(of attachment: MessageAttachment) -> Data? {
-    if let file = attachment.file, AttachmentOpening.canPreview(file) {
-      let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber
-      if let size, size.intValue <= maximumBytes, let data = try? Data(contentsOf: file) {
-        return data
-      }
-    }
+    if let file = attachment.file, let data = contents(of: file) { return data }
     guard let image = attachment.embeddedImage, image.estimatedByteCount <= maximumBytes else {
       return nil
     }
     return image.readBase64().flatMap {
       Data(base64Encoded: $0, options: .ignoreUnknownCharacters)
     }
+  }
+
+  /// A regular file's bytes, a link followed first: neither a pipe, which would never end, nor more
+  /// than the limit, whatever the file says of its size.
+  nonisolated static func contents(of file: URL, limit: Int = maximumBytes) -> Data? {
+    guard !isOnNetwork(file.path) else { return nil }
+    let resolved = file.resolvingSymlinksInPath()
+    guard !isOnNetwork(resolved.path), AttachmentOpening.canPreview(resolved),
+      let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path),
+      attributes[.type] as? FileAttributeType == .typeRegular,
+      let handle = try? FileHandle(forReadingFrom: resolved)
+    else { return nil }
+    defer { try? handle.close() }
+    guard let data = try? handle.read(upToCount: limit + 1), data.count <= limit else {
+      return nil
+    }
+    return data
+  }
+
+  /// `\\server\share`: Windows signs in to the server to look at such a file.
+  nonisolated static func isOnNetwork(_ path: String) -> Bool {
+    path.replacingOccurrences(of: "\\", with: "/").hasPrefix("//")
   }
 
   /// The size a PNG says in its header.

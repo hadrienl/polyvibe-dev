@@ -44,7 +44,9 @@ public struct ConversationTextBuilder {
   /// - Parameter day: the words of the day it opens, over it.
   public func block(_ block: ConversationBlock, day: String? = nil) -> ConversationTextBlock {
     var paragraphs = self.paragraphs(block, indent: 0)
-    if block.bookmarkMarkdown != nil { ConversationPassages.number(&paragraphs) }
+    if block.bookmarkMarkdown != nil, !Self.isTyped(block) {
+      ConversationPassages.number(&paragraphs)
+    }
     if let day {
       paragraphs.insert(
         ConversationParagraph(
@@ -136,6 +138,14 @@ public struct ConversationTextBuilder {
 
   // MARK: - Messages
 
+  /// Whether the user typed the message: `userPrompt` numbers its passages, without the quote over it.
+  private static func isTyped(_ block: ConversationBlock) -> Bool {
+    guard case .entry(let entry) = block, case .userPrompt(let text, _) = entry.content else {
+      return false
+    }
+    return RelayedMessage(text) == nil
+  }
+
   private func userPrompt(
     _ text: String, attachments: [MessageAttachment], date: Date?, indent: Int
   ) -> [ConversationParagraph] {
@@ -168,7 +178,12 @@ public struct ConversationTextBuilder {
           ]))
     }
     if !shown.isEmpty {
-      paragraphs += MarkdownText(indent: indent, background: .bubble).paragraphs(markdown(shown))
+      let writer = MarkdownText(indent: indent, background: .bubble)
+      var body = writer.paragraphs(markdown(shown))
+      if indent == 0 {
+        ConversationPassages.number(&body, typed: shown) { writer.paragraphs(markdown($0)) }
+      }
+      paragraphs += body
     }
     paragraphs.insert(
       label(

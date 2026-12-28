@@ -60,6 +60,27 @@ struct ConversationPicturesTests {
     #expect(pictures.state(of: text) == .missing)
   }
 
+  @Test("A link is followed to a regular file, and no more than the limit is read")
+  func bounds() throws {
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pictures-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("large.png")
+    try Data(count: 1_000).write(to: file)
+    #expect(ConversationPictures.contents(of: file, limit: 1_000)?.count == 1_000)
+    #expect(ConversationPictures.contents(of: file, limit: 999) == nil)
+    #expect(ConversationPictures.contents(of: folder) == nil)
+    #if !os(Windows)
+      let link = folder.appendingPathComponent("link.png")
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+      #expect(ConversationPictures.contents(of: link, limit: 999) == nil)
+      #expect(ConversationPictures.contents(of: link, limit: 1_000)?.count == 1_000)
+    #endif
+    #expect(ConversationPictures.isOnNetwork(#"\\server\share\x.png"#))
+    #expect(!ConversationPictures.isOnNetwork(#"C:\x.png"#))
+  }
+
   @Test("An image keeps its shape: never taller than its room, nor made larger")
   func sizes() {
     func size(_ width: Int, _ height: Int) -> [Double] {

@@ -81,6 +81,19 @@ struct ConversationPassagesTests {
     #expect(open.passage(atParagraph: 0) == 0)
   }
 
+  private func passages(ofPrompt text: String) -> [Int] {
+    builder().block(
+      .entry(ConversationEntry(id: "p", content: .userPrompt(text, attachments: [])))
+    ).paragraphs.compactMap(\.passage)
+  }
+
+  @Test("A message typed is cut at its blank lines, as the Mac shows it")
+  func typed() {
+    #expect(passages(ofPrompt: "- a\n- b\n- c") == [0, 0, 0])
+    #expect(passages(ofPrompt: "One\n\n- a\n- b\n\nTwo") == [0, 1, 1, 2])
+    #expect(passages(ofPrompt: "See\n\n```\na\n\nb\n```\n\nEnd") == [0, 1, 2, 2, 3])
+  }
+
   @Test("A tool has no passage: its bookmark is its own")
   func tool() {
     let call = ToolCall(callID: "t", kind: .shell, state: .succeeded)

@@ -6,6 +6,7 @@
   import VibeDesktopComposition
   import VibePresentation
   import WinUI
+  import WindowsFoundation
 
   /// Draws the blocks of the conversation as WinUI elements (#881), as the Mac's views do: the
   /// user's messages in a bubble on the right, tools in cards that unfold, code on its own ground,
@@ -740,12 +741,16 @@
       room.content = image
     }
 
+    /// Makes a change to the height of images, and keeps what is read where it is.
+    var keepingPlace: (() -> Void) -> Void = { $0() }
+
     private func pictureChanged(_ key: String) {
-      for message in drawn.values {
-        for (attachment, room) in message.pictures
-        where ConversationPictures.key(of: attachment) == key {
-          fill(room, with: attachment)
-        }
+      let changed = drawn.values.flatMap(\.pictures).filter {
+        ConversationPictures.key(of: $0.attachment) == key
+      }
+      guard !changed.isEmpty else { return }
+      keepingPlace {
+        for (attachment, room) in changed { fill(room, with: attachment) }
       }
     }
 

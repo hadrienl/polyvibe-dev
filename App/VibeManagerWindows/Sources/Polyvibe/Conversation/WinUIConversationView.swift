@@ -72,6 +72,10 @@
       page.children.append(offer)
       page.children.append(wayToEnd)
       elements.perform = { [weak self] in self?.perform($0) }
+      elements.keepingPlace = { [weak self] change in
+        guard let self else { return change() }
+        self.keepPlace(during: change)
+      }
       // The first theme applied is often the one it starts with, which `applyTheme` skips.
       dressPage()
       // A theme of the user's is the same in high contrast: the grounds are not.
@@ -486,6 +490,18 @@
       return NativeDrawerTab.point(of: page, x: x / page.actualWidth, y: y / page.actualHeight)
     }
 
+    /// An image over the reader takes another height than the room kept for it: the first message
+    /// that starts in what is shown stays where it is. A page at its end stays there by itself.
+    private func keepPlace(during change: () -> Void) {
+      let offset = currentOffset
+      let first = staysAtEnd ? nil : rows().first { $0.top >= offset }
+      change()
+      guard let first else { return }
+      try? scrollViewer.updateLayout()
+      guard let now = rows().first(where: { $0.id == first.id }) else { return }
+      go(to: offset + now.top - first.top)
+    }
+
     // MARK: - Bookmarks
 
     private func dressOffer() {
@@ -516,7 +532,10 @@
         }
       }
       page.pointerExited.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.moveOffer(to: nil) }
+        MainActor.assumeIsolated {
+          self?.elements.pointed = nil
+          self?.moveOffer(to: nil)
+        }
       }
     }
 
@@ -526,6 +545,7 @@
     }
 
     private func pointed(x: Double, y: Double) {
+      elements.pointed = nil
       guard x < columnLeft + stack.actualWidth, x > columnLeft - 40 else {
         return moveOffer(to: nil)
       }

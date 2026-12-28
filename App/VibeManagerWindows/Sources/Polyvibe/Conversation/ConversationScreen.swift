@@ -36,16 +36,7 @@
     let composerFocus = ComposerFocus()
     let composerRoom = EditorRoom()
     /// The images of the messages (#913): WinUI reads them from files, GTK from memory.
-    private let pictures: ConversationPictures = {
-      let codec = DesktopImageCodec()
-      #if os(Windows)
-        let writesFiles = true
-      #else
-        let writesFiles = false
-      #endif
-      return ConversationPictures(
-        writesFiles: writesFiles, encode: { try codec.projectIcon($0, side: $1) })
-    }()
+    private let pictures: ConversationPictures
     private var shownID: SessionID?
     private var hasShown = false
     /// What the model puts in the composer itself: a message sent, a command chosen, a dictation.
@@ -67,7 +58,17 @@
       return native
     }()
 
-    init() {
+    /// - Parameter dataDirectory: the application's own folder, which one copy of it uses at a time.
+    init(dataDirectory: URL) {
+      let codec = DesktopImageCodec()
+      #if os(Windows)
+        let writesFiles = true
+      #else
+        let writesFiles = false
+      #endif
+      pictures = ConversationPictures(
+        folder: dataDirectory.appendingPathComponent("ConversationPictures", isDirectory: true),
+        writesFiles: writesFiles, encode: { try codec.conversationPicture($0, side: $1) })
       reader = ConversationReader()
       overview = ConversationOverviewDriver(reader: reader)
       overview.revealed = { Announcer.announce(MomentLook.description(of: $0)) }

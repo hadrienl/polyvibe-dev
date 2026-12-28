@@ -174,7 +174,9 @@ public final class ConversationOverviewDriver {
     model?.followEnd()
     model?.selectedBlockID = { [weak self] in self?.page?.selectedBlockID() }
     model?.selectedBookmarkPlace = { [weak self] in
-      self?.page?.selectedPassage().flatMap { self?.bookmarkPlace($0.passage, in: $0.blockID) }
+      self?.page?.selectedPassage().flatMap {
+        self?.bookmarkPlace(near: $0.passage, in: $0.blockID)
+      }
     }
     model?.visibleBookmarkPlace = { [weak self] in self?.visiblePassage() }
     model?.bookmarkToggled = { [weak self] _, isSet in self?.bookmarked(isSet) }
@@ -187,6 +189,13 @@ public final class ConversationOverviewDriver {
     setPreview(nil)
     state = State()
     follow(isNew: true)
+  }
+
+  /// The bookmark beside a passage, to take it away, or the passage: a message folded shows its
+  /// bookmarks as one.
+  private func bookmarkPlace(near passage: Int, in blockID: String) -> SelectionPlace? {
+    let marked = reader.shown.first { $0.id == blockID }?.bookmark(beside: passage)
+    return bookmarkPlace(marked ?? passage, in: blockID)
   }
 
   /// A passage as the model names a place of a message.
@@ -208,7 +217,7 @@ public final class ConversationOverviewDriver {
       passages.first { passage in
         page.place(ofPassage: passage, in: block.id).map { $0.top >= top.offset - 0.5 } ?? false
       } ?? passages.last
-    return first.flatMap { bookmarkPlace($0, in: block.id) }
+    return bookmarkPlace(near: first ?? 0, in: block.id)
   }
 
   private func follow(isNew: Bool = false) {

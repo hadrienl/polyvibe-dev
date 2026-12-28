@@ -16,6 +16,11 @@
       try encode(data, maximumSide: side, maximumPixels: 120_000_000, png: true)
     }
 
+    /// An image of the conversation: a phone's photograph at most, as two are decoded at a time.
+    func conversationPicture(_ data: Data, side: Int) throws -> Data {
+      try encode(data, maximumSide: side, maximumPixels: 50_000_000, png: true)
+    }
+
     private func encode(_ data: Data, maximumSide: Int, maximumPixels: Int, png: Bool) throws
       -> Data
     {

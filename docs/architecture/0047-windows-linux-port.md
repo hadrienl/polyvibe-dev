@@ -2266,9 +2266,9 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
 
 - **Images:** those joined to a message, pasted ones included, and the one a tool made. The file, or the
   copy in the transcript when it is gone, is decoded by the application's own codec (`DesktopImageCodec`)
-  away from the main actor, two at a time, to a bounded PNG (`ConversationPictures`); a file over 64 MB is
-  not read. The view keeps only those of the messages on the page. Windows reads the thumbnail from a
-  file of the application's temporary folder, emptied at each start; Linux draws a `GdkTexture` over the
+  away from the main actor, two at a time, to a bounded PNG (`ConversationPictures`); a file over 64 MB,
+  or on another computer, is not read. The view keeps only those of the messages on the page. Windows reads the thumbnail from a
+  file in the application's data folder, emptied at each start; Linux draws a `GdkTexture` over the
   image's name, in room kept above that line. A click opens a copy the application writes, never the file
   a transcript names (ADR 0025); the name shows the file in its folder.
 - **Tables on Linux:** the rows stay lines of the text, for the selection, a copy and Orca. When the
@@ -2276,7 +2276,8 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   the row's line then has no height nor colour, and its cells are drawn over it by Pango, wrapped. They are
   laid out again when the column changes width. Such a row is selected whole. A table that fits keeps its tabs.
 - **Bookmarks on a passage:** `ConversationPassages` numbers the paragraphs, items, blocks of code and
-  tables of a message as the Mac does, so that a bookmark set there is found again here. The tag is offered
+  tables of a message as the Mac does, and cuts a message the user typed at its blank lines, so that a
+  bookmark set there is found again here. The tag is offered
   beside the passage under the pointer. On Linux the message's menu has the bookmark too, and the command
   to run.
 - **The interface proof** pastes an image, shows a table too wide for the page, and marks the last
