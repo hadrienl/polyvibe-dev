@@ -35,7 +35,7 @@ jobs:
           $text = $text.Replace('"-c", ".ecxr;', '"-c", "!sym noisy; .ecxr;').Replace('.echo END; q"', '.echo END; lmvm Polyvibe; q"')
           $text = $text.Replace('shutil.copy(fresh[0], copy)', 'shutil.copy(fresh[0], copy); shutil.copy(copy, output / "read.dmp")')
           if ($text -notmatch 'sym noisy' -or $text -notmatch 'lmvm' -or $text -notmatch 'output / "read.dmp"') { throw 'not patched' }
-          Set-Content -NoNewline $path $text
+          [IO.File]::WriteAllText($path, $text)
           Set-Location (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\lab")
           python $path
       - name: Read again, alone
