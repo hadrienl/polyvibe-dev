@@ -246,13 +246,7 @@
     func showFrame(_ frame: (top: Double, height: Double)?, progress: Double, isDragged: Bool) {
       let wasDragged = self.isDragged
       (self.frame, self.progress, self.isDragged) = (frame, progress, isDragged)
-      if let frame {
-        frameMark.height = frame.height
-        frameMark.margin = WinUI.Thickness(left: 0, top: max(frame.top, 0), right: 0, bottom: 0)
-        frameMark.visibility = .visible
-      } else {
-        frameMark.visibility = .collapsed
-      }
+      placeFrame()
       if wasDragged != isDragged { showLook() }
       let value = (progress * 100).rounded()
       guard slider.value != value else { return }
@@ -261,11 +255,26 @@
       isSettingValue = false
     }
 
+    private func placeFrame() {
+      guard let frame else {
+        frameMark.visibility = .collapsed
+        return
+      }
+      // Inside the ring, which would hide the few points it is at an end of a long conversation.
+      let inset = isFocused ? 2.0 : 0
+      let lowest = max(driver.drawingHeight - inset - frame.height, inset)
+      frameMark.height = frame.height
+      frameMark.margin = WinUI.Thickness(
+        left: 0, top: min(max(frame.top, inset), lowest), right: 0, bottom: 0)
+      frameMark.visibility = .visible
+    }
+
     private func showLook() {
       let isLit = isHovered || isDragged || isFocused
       picture.opacity = isLit || DesktopDisplay.shared.increasedContrast ? 1 : 0.55
       frameMark.background = brush(theme.text.faded(isLit ? 0.22 : 0.14))
       ring.visibility = isFocused ? .visible : .collapsed
+      placeFrame()
     }
 
     func showPreview(_ shown: OverviewPreview?) {

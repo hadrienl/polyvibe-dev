@@ -188,7 +188,12 @@ xdotool key Escape
 top=$(value "o['top']")
 ask "overview off"
 expect "hidden by its setting, the scroll bar is back" "not o['shown'] and o['scrollBar']"
+# The scroll bar fades away when nothing moves.
+(for _ in $(seq 1 12); do xdotool click 5 click 4; sleep 0.1; done) &
+turns=$!
 shot hidden
+wait "$turns"
+sleep 0.5
 ask "overview on"
 expect "shown again, the bookmark kept" "o['shown'] and not o['scrollBar'] and o['bookmarks'] == 1"
 expect "the reader's place kept too" "o['top'] == '$top'"

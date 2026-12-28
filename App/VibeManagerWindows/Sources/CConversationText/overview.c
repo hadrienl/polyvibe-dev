@@ -77,9 +77,11 @@ static void overview_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
   }
   if (self->opacity < 1) gtk_snapshot_pop(snapshot);
   if (self->frame_height > 0) {
-    gtk_snapshot_append_color(
-        snapshot, &self->frame,
-        &GRAPHENE_RECT_INIT(0, (float)self->frame_top, width, (float)self->frame_height));
+    // Inside the outline, which would hide the few points it is at an end of a long conversation.
+    float inset = self->outline.alpha > 0 ? 2 : 0;
+    float tall = (float)self->frame_height;
+    float top = CLAMP((float)self->frame_top, inset, MAX(height - inset - tall, inset));
+    gtk_snapshot_append_color(snapshot, &self->frame, &GRAPHENE_RECT_INIT(0, top, width, tall));
   }
   if (self->outline.alpha > 0) {
     GskRoundedRect shape;
