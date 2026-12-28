@@ -12,11 +12,10 @@ subprocess.run(["cmd", "/d", "/c", str(out / "b.cmd")], check=True)
 HOST = r'''
 import ctypes, sys, time
 d = ctypes.CDLL(sys.argv[1] + r"\side.dll"); k = ctypes.WinDLL("kernel32")
-d.polyvibe_crash_files_start.restype = ctypes.c_bool
 go = lambda: d.polyvibe_crash_files_start(ctypes.c_wchar_p(sys.argv[1] + r"\PolyvibeCrash.dll"), ctypes.c_wchar_p(sys.argv[2]))
 print("start", go(), flush=True)
 if sys.argv[3] == "again": print("again", go(), flush=True)
-if sys.argv[3] == "off": d.polyvibe_crash_files_stop()
+if sys.argv[3] == "off": d.polyvibe_crash_files_stop(ctypes.c_wchar_p(sys.argv[1] + r"\PolyvibeCrash.dll"))
 time.sleep(1)
 if sys.argv[3] == "quit": sys.exit(0)
 for _ in range(2 if sys.argv[3] == "two" else 1): k.CreateThread(None, 0, ctypes.c_void_p(16), None, 0, None)
