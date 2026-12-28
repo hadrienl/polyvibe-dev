@@ -17,6 +17,8 @@
     case sidebar, tools, document, bolt, bug, experiment, network
     case open, closed, copy, edit, picture, question, list, plugin, failed, refused, folder, dismiss
     case bookmark, commit, filter
+    /// Back to the end of the conversation.
+    case down
     /// The web view's: a page before and after, a connection nobody else reads, a tab kept, what an
     /// agent does.
     case previous, next, lock, pin, spark
@@ -90,6 +92,7 @@
         case .bookmark: "\u{E8A4}"
         case .commit: "\u{EA3B}"
         case .filter: "\u{E71C}"
+        case .down: "\u{E74B}"
         case .previous: "\u{E72B}"
         case .next: "\u{E72A}"
         case .lock: "\u{E72E}"
@@ -192,6 +195,7 @@
           case .bookmark: ["polyvibe-bookmark", "user-bookmarks", "starred"]
           case .commit: ["polyvibe-commit", "media-record"]
           case .filter: ["polyvibe-filter", "view-list"]
+          case .down: ["go-down", "pan-down"]
           case .previous: ["go-previous"]
           case .next: ["go-next"]
           case .lock: ["polyvibe-lock", "changes-prevent"]

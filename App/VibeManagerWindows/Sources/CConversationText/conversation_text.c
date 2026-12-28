@@ -52,6 +52,10 @@ void polyvibe_paragraph_tag_center(void *tag) {
   g_object_set(tag, "justification", GTK_JUSTIFY_CENTER, NULL);
 }
 
+void polyvibe_paragraph_tag_trail(void *tag) {
+  g_object_set(tag, "justification", GTK_JUSTIFY_RIGHT, NULL);
+}
+
 void polyvibe_paragraph_tag_flatten(void *tag) { g_object_set(tag, "size-points", 1.0, NULL); }
 
 void polyvibe_text_tag_background(void *tag, const char *color) {
@@ -100,6 +104,11 @@ static void draw_band(GtkTextView *view, GtkSnapshot *snapshot, const PolyvibeTe
   bottom += height;
   if (bottom < visible->y) return;
   double y = top + band->top;
+  if (band->through) {
+    GdkRectangle letters;
+    gtk_text_view_get_iter_location(view, &first, &letters);
+    y = letters.y + letters.height / 2;
+  }
   graphene_rect_t bounds = GRAPHENE_RECT_INIT(
       (float)band->left, (float)y, (float)MAX(width - band->left - band->right, 0),
       (float)(band->height > 0 ? band->height : MAX(bottom - band->bottom - y, 0)));

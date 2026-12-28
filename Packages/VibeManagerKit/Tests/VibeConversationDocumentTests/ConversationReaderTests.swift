@@ -355,4 +355,61 @@ struct ConversationReaderTests {
       ConversationTextChange.between(page, page + [block("d")])?.keepsText(of: page) == false)
     #expect(ConversationTextChange.between(page, [page[0]])?.keepsText(of: page) == false)
   }
+
+  @Test("The first message of a day is under its name, and earlier ones change nothing (#913)")
+  func days() {
+    let today = Date.now
+    let entries = (0..<4).map { index in
+      ConversationEntry(
+        id: "m\(index)", date: today.addingTimeInterval(index < 2 ? -3 * 86_400 : 0),
+        content: index.isMultiple(of: 2)
+          ? .userPrompt("Question", attachments: []) : .agentText("Answer"))
+    }
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    reader.show(Self.model(entries))
+    #expect(view.blocks.map(\.headCount) == [1, 0, 1, 0])
+  }
+
+  @Test("A command is run in the session once, as typed, and held while the agent works (#913)")
+  func runsCommand() async {
+    final class Terminal: @unchecked Sendable { var written: [[UInt8]] = [] }
+    let terminal = Terminal()
+    let model = Self.model([
+      ConversationEntry(id: "a", content: .agentText("```\n! gcloud auth login\n```"))
+    ])
+    model.write = { terminal.written.append($0) }
+    model.processRunning = { true }
+    model.promptFormat = AgentPromptFormat(
+      submitDelay: .zero, shellEntry: ShellEntry(switchDelay: .zero, chunkDelay: .zero))
+    model.draft = "half a thought"
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    reader.show(model)
+    #expect(view.blocks.first?.canRun == true)
+
+    model.activity = .working
+    await settle { view.blocks.first?.canRun == false }
+    #expect(view.blocks.first?.canRun == false)
+    reader.perform(.runCommand("! gcloud auth login"))
+    await settle { false }
+    #expect(terminal.written.isEmpty)
+
+    model.activity = .idle
+    await settle { view.blocks.first?.canRun == true }
+    // What the block could not show whole is not run, whoever asks.
+    reader.perform(.runCommand("! ls\n! rm x"))
+    reader.perform(.runCommand("ls"))
+    reader.perform(.runCommand("! gcloud auth login"))
+    await settle { terminal.written.count == 3 }
+    #expect(terminal.written == [Array("!".utf8), Array("gcloud auth login".utf8), [0x0D]])
+    await settle { model.draft == "half a thought" }
+    #expect(model.draft == "half a thought")
+
+    model.promptFormat.shellEntry = nil
+    await settle { view.blocks.first?.canRun == nil }
+    #expect(view.blocks.first?.canRun == nil)
+  }
 }

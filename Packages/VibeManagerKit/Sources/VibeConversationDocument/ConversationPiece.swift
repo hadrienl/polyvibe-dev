@@ -19,6 +19,8 @@ public struct ConversationPiece: Hashable, Sendable {
     /// A title and, unfolded, what is under it.
     case section(ConversationParagraph, ConversationTitle, [ConversationPiece])
     case control(ConversationParagraph)
+    /// The day a message opens.
+    case day(ConversationParagraph)
   }
 
   /// In levels, from what holds it.
@@ -39,7 +41,7 @@ public struct ConversationPiece: Hashable, Sendable {
     case .table(let rows): rows.first?.text
     case .quote(let pieces), .message(_, let pieces):
       pieces.lazy.compactMap(\.firstWords).first
-    case .rule, .attachment, .section, .control: nil
+    case .rule, .attachment, .section, .control, .day: nil
     }
   }
 
@@ -106,6 +108,9 @@ public struct ConversationPiece: Hashable, Sendable {
       case .control:
         rest = rest.dropFirst()
         content = .control(first)
+      case .day:
+        rest = rest.dropFirst()
+        content = .day(first)
       case .prose, .line:
         if first.isCode {
           rest = rest.dropFirst()

@@ -18,6 +18,13 @@ public protocol ConversationOverviewPage: AnyObject {
   func selectedBlockID() -> String?
   /// Lights a block a moment brought up, or none.
   func light(_ blockID: String?)
+  /// How much of what it holds is under what it shows.
+  var distanceToEnd: Double { get }
+  /// It was sent to its end, and is not there yet.
+  var isSentToEnd: Bool { get }
+  /// The button back to the end of the conversation (#619, #913): none, an arrow alone (0), or how
+  /// many messages came while the reader was above.
+  func showWayToEnd(_ unseen: Int?)
 }
 
 /// What draws the overview beside the page.
@@ -112,6 +119,7 @@ public final class ConversationOverviewDriver {
     var ends = 0
     var echoes = 0
     var lit: String?
+    var unseen: Int?
 
     init() {}
 
@@ -127,6 +135,7 @@ public final class ConversationOverviewDriver {
       ends = model.scrollToBottomRequest
       echoes = model.echoes.count
       lit = model.highlightedBlockID
+      unseen = model.unseenMessages
     }
   }
 
@@ -154,6 +163,8 @@ public final class ConversationOverviewDriver {
 
   private func modelChanged() {
     model = reader.model
+    // A conversation opens on its end, wherever its reader was the last time.
+    model?.followEnd()
     model?.selectedBlockID = { [weak self] in self?.page?.selectedBlockID() }
     model?.bookmarkToggled = { [weak self] _, isSet in self?.bookmarked(isSet) }
     layout = ConversationOverviewLayout()
@@ -184,6 +195,7 @@ public final class ConversationOverviewDriver {
     state = next
     if isNew || next.isShown != previous.isShown { place() }
     guard page != nil else { return }
+    if isNew || next.unseen != previous.unseen { page?.showWayToEnd(next.unseen) }
     if next.isShown {
       if isNew || !previous.isShown {
         rowsChanged()
@@ -250,8 +262,9 @@ public final class ConversationOverviewDriver {
 
   /// The page wrote blocks, or laid them out again.
   public func rowsChanged() {
+    guard state.isShown else { return followReader() }
     // Another conversation's page is written before `onShow` says so.
-    guard state.isShown, let model, reader.model === model, let page else { return }
+    guard let model, reader.model === model, let page else { return }
     model.overview.rowsLaidOut(
       page.rows().filter {
         $0.id != ConversationTextBlock.earlierID && $0.id != ConversationTextBlock.laterID
@@ -260,7 +273,31 @@ public final class ConversationOverviewDriver {
     scrolled()
   }
 
+  /// Whether the reader is at the end of the conversation or above, which the model counts the
+  /// messages that come by. With the overview or without.
+  private func followReader() {
+    guard let model, reader.model === model, let page else { return }
+    let visible = page.visible
+    guard visible.height > 0 else { return }
+    if reader.endShown != nil {
+      // The end of this page is not that of the conversation.
+      model.jumpAway()
+    } else {
+      model.scrollGeometryChanged(
+        contentFrame: CGRect(
+          x: 0, y: -visible.top, width: 0,
+          height: visible.top + visible.height + page.distanceToEnd),
+        viewportHeight: visible.height)
+      // Its lines are still being laid out: it passes above the end on its way there.
+      if page.isSentToEnd { model.followEnd() }
+    }
+  }
+
+  /// The page stays where the reader is rather than at its end: under a title just unfolded.
+  public func leftEnd() { model?.jumpAway() }
+
   public func scrolled() {
+    followReader()
     guard state.isShown, let model, reader.model === model, let visible = page?.visible else {
       return
     }
@@ -465,6 +502,7 @@ public final class ConversationOverviewDriver {
   }
 
   public func goToEnd() {
+    model?.followEnd()
     reader.showEnd()
     page?.scrollToEnd()
   }
@@ -474,6 +512,7 @@ public final class ConversationOverviewDriver {
     guard let model, let page else { return }
     let end = max(layout.height - model.overview.readableHeight, 0)
     guard y < end - 1 else { return goToEnd() }
+    model.jumpAway()
     let y = max(y, 0)
     guard let position = layout.position(atY: y) else { return }
     write(around: y)

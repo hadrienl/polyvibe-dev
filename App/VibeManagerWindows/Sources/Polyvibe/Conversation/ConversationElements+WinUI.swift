@@ -35,6 +35,11 @@
       /// The texts of a message and their menu; a tool's have WinUI's own.
       var texts: [WinUI.TextBlock] = []
       var flyout: WinUI.MenuFlyout?
+      /// The day over the message.
+      var day: WinUI.FrameworkElement?
+      var run: WinUI.Button?
+      /// Whether the command of its code can be run now, `nil` for no button.
+      var canRun: Bool?
     }
 
     init(theme: ConversationTheme) { self.theme = theme }
@@ -44,7 +49,34 @@
     /// How far left of a message its bookmark is.
     static let markWidth = 26.0
 
+    /// The room under a day.
+    private static let dayMargin = 14.0
+
+    /// How far under the top of its block a message starts: under the day it opens.
+    func messageTop(of id: String) -> Double {
+      drawn[id]?.day.map { $0.actualHeight + Self.dayMargin } ?? 0
+    }
+
+    /// A button that runs a command, of those drawn: for the interface's proof.
+    var drawnRunButton: WinUI.Button? { drawn.values.lazy.compactMap(\.run).first }
+
     func element(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
+      guard block.headCount > 0, let line = block.paragraphs.first else {
+        return message(of: block)
+      }
+      var rest = block
+      rest.paragraphs.removeFirst()
+      let message = self.message(of: rest)
+      let day = self.day(line)
+      day.margin = WinUI.Thickness(left: 0, top: 4, right: 0, bottom: Self.dayMargin)
+      drawn[block.id]?.day = day
+      let stack = WinUI.StackPanel()
+      stack.children.append(day)
+      stack.children.append(message)
+      return stack
+    }
+
+    private func message(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
       let element = content(of: block)
       guard block.mark == .set else { return element }
       // Beside the message, out of the column: nothing in it moves.
@@ -76,6 +108,7 @@
       let pieces = ConversationPiece.pieces(of: block)
       let isStatus = block.isPageLine
       let message = Drawn()
+      message.canRun = block.canRun
       // A tool's card has WinUI's own menu, which copies the text selected.
       if !isStatus, !pieces.contains(where: \.isSection) { addMenu(to: message, of: block) }
       drawn[block.id] = message
@@ -147,6 +180,7 @@
       case .attachment(let line): attachment(line)
       case .section(let line, let title, let pieces): section(line, title, pieces, in: message)
       case .control(let line): control(line)
+      case .day(let line): day(line)
       }
     }
 
@@ -367,10 +401,40 @@
       grid.columnDefinitions.append(Self.column(1, .auto))
       grid.children.append(groups)
       let copy = copyButton(lines.map(\.text).joined(separator: "\n"))
-      WinUI.Grid.setColumn(copy, 1)
-      grid.children.append(copy)
+      if let command = lines.first?.command, let canRun = message.canRun {
+        let run = runButton(command, isEnabled: canRun)
+        message.run = run
+        let buttons = WinUI.StackPanel()
+        buttons.orientation = .horizontal
+        buttons.children.append(run)
+        buttons.children.append(copy)
+        WinUI.Grid.setColumn(buttons, 1)
+        grid.children.append(buttons)
+      } else {
+        WinUI.Grid.setColumn(copy, 1)
+        grid.children.append(copy)
+      }
       box.child = grid
       return box
+    }
+
+    /// Runs the command the block shows whole (#548): the reader checks it again.
+    private func runButton(_ command: String, isEnabled: Bool) -> WinUI.Button {
+      let button = subtleButton(name: MomentLook.runCommand)
+      let row = label(
+        .doing, String(localized: "Run", bundle: .target("VibeConversationUI")),
+        theme.secondaryText)
+      button.content = row
+      button.padding = WinUI.Thickness(left: 8, top: 5, right: 8, bottom: 5)
+      button.margin = WinUI.Thickness(left: 0, top: 3, right: 0, bottom: 0)
+      button.verticalAlignment = .top
+      button.isEnabled = isEnabled
+      if !isEnabled { row.opacity = 0.45 }
+      WinUI.ToolTipService.setToolTip(button, MomentLook.runCommand)
+      button.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.perform(.runCommand(command)) }
+      }
+      return button
     }
 
     private func copyButton(_ code: String) -> WinUI.Button {
@@ -519,13 +583,63 @@
       return button
     }
 
-    /// What is under an answer: read aloud, or stop.
+    /// The day a message opens, between two lines.
+    private func day(_ line: ConversationParagraph) -> WinUI.FrameworkElement {
+      let grid = WinUI.Grid()
+      grid.columnSpacing = 10
+      for (column, unit) in [WinUI.GridUnitType.star, .auto, .star].enumerated() {
+        grid.columnDefinitions.append(Self.column(1, unit))
+        guard column != 1 else { continue }
+        let side = WinUI.Border()
+        side.height = 1
+        side.verticalAlignment = .center
+        side.background = brush(isPlain ? theme.border : theme.secondaryText.faded(0.2))
+        WinUI.Grid.setColumn(side, Int32(column))
+        grid.children.append(side)
+      }
+      let words = small(line.text)
+      words.fontWeight = UWP.FontWeight(weight: 500)
+      WinUI.AutomationProperties.setHeadingLevel(words, .level1)
+      WinUI.Grid.setColumn(words, 1)
+      grid.children.append(words)
+      return grid
+    }
+
+    private func small(_ words: String) -> WinUI.TextBlock {
+      let text = WinUI.TextBlock()
+      text.text = words
+      text.fontSize = 11
+      text.foreground = brush(theme.secondaryText)
+      text.verticalAlignment = .center
+      return text
+    }
+
+    /// What is under a message: read an answer aloud, or stop; the time it was sent.
     private func control(_ line: ConversationParagraph) -> WinUI.FrameworkElement? {
-      guard let action = line.spans.first?.action else { return nil }
-      let words = line.text.drop { !$0.isLetter }
+      let row = WinUI.StackPanel()
+      row.orientation = .horizontal
+      row.spacing = 6
+      if line.style.isTrailing { row.horizontalAlignment = .right }
+      var isEmpty = true
+      for span in line.spans {
+        if let action = span.action {
+          isEmpty = false
+          row.children.append(control(span.text, action))
+        } else if let date = span.tooltip {
+          isEmpty = false
+          let time = small(span.text)
+          WinUI.ToolTipService.setToolTip(time, date)
+          row.children.append(time)
+        }
+      }
+      return isEmpty ? nil : row
+    }
+
+    private func control(_ text: String, _ action: ConversationTextAction) -> WinUI.Button {
+      let words = text.drop { !$0.isLetter }
       let button = subtleButton(name: String(words))
       button.content = label(
-        line.text.hasPrefix("■") ? .stop : .sound, String(words), theme.secondaryText)
+        text.hasPrefix("■") ? .stop : .sound, String(words), theme.secondaryText)
       button.margin = WinUI.Thickness(left: -8, top: 0, right: 0, bottom: 0)
       button.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.perform(action) }
@@ -687,7 +801,7 @@
       whole.text = String(localized: "Copy Message", bundle: .target("VibeConversationUI"))
       let text = block.paragraphs.filter { line in
         switch line.kind {
-        case .author, .attachment, .control: return false
+        case .author, .attachment, .control, .day: return false
         default: return true
         }
       }

@@ -1,4 +1,5 @@
 import Foundation
+import VibeApplication
 import VibeMarkdown
 
 /// A message's Markdown written as paragraphs and spans (#495), as the Mac's `MarkdownProse`
@@ -15,6 +16,8 @@ struct MarkdownText {
   static let blockSpacing = 8.0
   /// The band behind every line of it: the user's message has the bubble's.
   var background: ConversationParagraphStyle.Background?
+  /// Whether its code may be a command for the user to run (#548): in the agent's own answers.
+  var offersCommands = false
 
   func paragraphs(_ blocks: [MarkdownBlock]) -> [ConversationParagraph] {
     var paragraphs: [ConversationParagraph] = []
@@ -91,6 +94,7 @@ struct MarkdownText {
       }
     case .code(let language, let code):
       var lines = Self.code(code, language: language, indent: indent)
+      if offersCommands { lines[0].command = ShellCommandBlock.prompt(in: code) }
       // Two blocks in a row, in a list or a quote too: the space tells where the second starts.
       if paragraphs.last?.isCode == true { lines[0].style.spaceAbove = Self.blockSpacing }
       paragraphs += lines

@@ -69,6 +69,17 @@
       String(localized: "Remove the Bookmark", bundle: .target("VibeConversationUI"))
     }
 
+    /// The button back to the end of the conversation, by the messages not seen (#913).
+    static func wayToEnd(_ unseen: Int) -> String {
+      unseen > 0
+        ? String(localized: "\(unseen) new messages", bundle: .target("VibeConversationUI"))
+        : String(localized: "Scroll to Bottom", bundle: .target("VibeConversationUI"))
+    }
+
+    static var runCommand: String {
+      String(localized: "Run the command in the session", bundle: .target("VibeConversationUI"))
+    }
+
     static func name(of kind: ConversationMomentKind) -> String {
       switch kind {
       case .bookmark: String(localized: "Bookmarks", bundle: .target("VibeConversationUI"))

@@ -1644,10 +1644,27 @@ public final class ConversationModel {
   /// The reader went to something above: the end is no longer followed. Written only when that
   /// changes — mutated in place, an observed property tells its views even when nothing changed,
   /// and a drag in the overview would have the whole list made again at each step (#567).
-  func jumpAway() {
+  package func jumpAway() {
     var next = scroll
     next.jumpedAway()
     if next != scroll { scroll = next }
+  }
+
+  /// The end is followed again: the views of Windows and Linux went there themselves (#913).
+  package func followEnd() {
+    var next = scroll
+    next.jumpedToBottom()
+    if next != scroll { scroll = next }
+  }
+
+  /// The messages that came while the reader was above, 0 when none did; `nil` while the end is
+  /// followed: what the button back to the end shows on Windows and Linux (#913).
+  package var unseenMessages: Int? {
+    switch scroll.jumpToBottom {
+    case .hidden: return nil
+    case .arrow: return 0
+    case .newMessages(let count): return count
+    }
   }
 
   /// The view went where `scrollToBottomRequest` asked: where it landed is read again, without

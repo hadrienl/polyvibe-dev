@@ -3,6 +3,7 @@ which the mock agent reads as its own, with what the overview marks — commits,
 fail, a push, messages.
 
 Usage: overview_conversation.py <exchanges>, written to the standard output
+       overview_conversation.py more <answers>, those that arrive after (#913)
 """
 
 import json
@@ -29,6 +30,8 @@ func total(remise: Decimal) -> Decimal {
 ```
 
 L'arrondi se fait maintenant une seule fois, à la fin."""
+# The last answer: a command the user is given to run (#548).
+TO_RUN = ANSWER + "\n\nPour vérifier toi-même :\n\n```\n! echo bonjour\n```"
 COMMANDS = [
     ("git commit -am 'Arrondir le total une seule fois'",
      "[remise 1a2b3c4] Arrondir le total une seule fois\n 2 files changed, 9 insertions(+)", False),
@@ -40,12 +43,18 @@ COMMANDS = [
 
 
 def main():
-    exchanges = int(sys.argv[1])
+    arriving = sys.argv[1] == "more"
+    exchanges = int(sys.argv[2 if arriving else 1])
     # Windows' own encoding has no "✔", and its lines end otherwise.
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     file = sys.stdout
-    start = time.time() - exchanges * 60
-    number = 0
+    number = 100000 if arriving else 0
+
+    def moment(index):
+        """A minute between two exchanges, in three days: the last ones today, those before the day
+        before, the first half three days ago."""
+        days = 3 if index < exchanges // 2 else 1 if index < exchanges - 4 else 0
+        return time.time() - (exchanges - index) * 60 - days * 86400
 
     def line(kind, content, when, **more):
         nonlocal number
@@ -55,8 +64,14 @@ def main():
             "type": kind, "uuid": f"o-{number}", "timestamp": stamp,
             "message": {"role": kind, "content": content}, **more}, ensure_ascii=False) + "\n"
 
+    if arriving:
+        for index in range(exchanges):
+            file.write(line("assistant", [{
+                "type": "text", "text": f"Vérification {index + 1} : tout est vert."}], time.time()))
+        return
+
     for index in range(exchanges):
-        when = start + index * 60
+        when = moment(index)
         file.write(line("user", QUESTIONS[index % len(QUESTIONS)], when))
         if index % 5 == 2:
             command, output, failed = COMMANDS[index // 5 % len(COMMANDS)]
@@ -68,7 +83,8 @@ def main():
                 "type": "tool_result", "tool_use_id": call, "content": output,
                 "is_error": failed}], when + 9,
                 toolUseResult={"stdout": output, "stderr": "", "interrupted": False}))
-        file.write(line("assistant", [{"type": "text", "text": ANSWER}], when + 20))
+        file.write(line("assistant", [{
+            "type": "text", "text": TO_RUN if index == exchanges - 1 else ANSWER}], when + 20))
 
 
 if __name__ == "__main__":

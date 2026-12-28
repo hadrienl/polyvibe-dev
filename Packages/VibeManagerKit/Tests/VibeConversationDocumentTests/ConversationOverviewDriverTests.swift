@@ -22,6 +22,8 @@ struct ConversationOverviewDriverTests {
     var height = 500.0
     var lit: String?
     var selected: String?
+    var unseen: Int?
+    var isSentToEnd = false
 
     func apply(_ change: ConversationTextChange) {
       blocks.replaceSubrange(change.range, with: change.blocks)
@@ -44,6 +46,8 @@ struct ConversationOverviewDriverTests {
     func scrollToEnd() { go(to: end) }
     func selectedBlockID() -> String? { selected }
     func light(_ blockID: String?) { lit = blockID }
+    var distanceToEnd: Double { max(end - top, 0) }
+    func showWayToEnd(_ unseen: Int?) { self.unseen = unseen }
 
     private func go(to y: Double) {
       top = min(max(y, 0), end)
@@ -343,5 +347,47 @@ struct ConversationOverviewDriverTests {
     #expect(bench.driver.filters.first { $0.kind == .message }?.count == 500)
     bench.driver.setShown(false, .message)
     #expect(changed.map(\.0) == [.message] && changed.map(\.1) == [false])
+  }
+
+  @Test("Above the end, a button goes back to it, and counts the messages that come (#913)")
+  func wayToEnd() async {
+    let bench = Bench()
+    #expect(bench.page.unseen == nil)
+    bench.driver.press(.pageUp)
+    await bench.settle { bench.page.unseen == 0 }
+    #expect(bench.page.unseen == 0)
+
+    bench.model.apply(Bench.snapshot(1_003, revision: 2))
+    await bench.settle { bench.page.unseen == 3 }
+    #expect(bench.page.unseen == 3)
+
+    bench.driver.goToEnd()
+    await bench.settle { bench.page.unseen == nil }
+    #expect(bench.page.unseen == nil)
+    #expect(bench.page.distanceToEnd == 0)
+  }
+
+  @Test("The end of a page that stops before the conversation's is not its end (#913)")
+  func wayToEndFromAPage() async {
+    let bench = Bench()
+    bench.driver.press(.home)
+    await bench.settle { bench.page.unseen == 0 }
+    #expect(bench.reader.endShown != nil)
+    bench.page.scrollToEnd()
+    await bench.settle { false }
+    #expect(bench.page.unseen == 0)
+  }
+
+  @Test("The button is there without the overview too (#913)")
+  func wayToEndAlone() async {
+    let bench = Bench()
+    bench.model.appearance.showsOverview = false
+    await bench.settle { !bench.driver.isShown }
+    bench.page.scroll(by: -300)
+    await bench.settle { bench.page.unseen == 0 }
+    #expect(bench.page.unseen == 0)
+    bench.page.scrollToEnd()
+    await bench.settle { bench.page.unseen == nil }
+    #expect(bench.page.unseen == nil)
   }
 }

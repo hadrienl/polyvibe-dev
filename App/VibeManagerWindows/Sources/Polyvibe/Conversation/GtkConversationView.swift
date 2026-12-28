@@ -6,6 +6,7 @@
   import VibeApplication
   import VibeConversationDocument
   import VibeDesktopComposition
+  import VibePresentation
 
   /// The conversation on Linux (#495): one `GtkTextView`, read-only, in a scrolled window. One
   /// view for the whole page, so that a selection runs across messages and copies as GTK copies
@@ -61,9 +62,24 @@
     private var paragraphTagsMade = 0
     /// The buttons that copy a block of code: where each block starts, how far its right edge is from
     /// the view's, and what it says.
-    private var copies: [(start: Int, right: Double, code: String)] = []
+    private var copies: [CodeButton] = []
+
+    /// A button beside a block of code: the one at its edge copies it, the one before it runs it.
+    private struct CodeButton {
+      var start: Int
+      var right: Double
+      var code: String
+      /// The command it runs, and whether the agent would take it now (#548).
+      var command: String?
+      var canRun = false
+    }
+    /// Back to the end of the conversation (#913), over its bottom while the reader is above.
+    private var wayToEnd: Gtk.Widget?
+    /// The messages it says came meanwhile; `nil` while it is hidden.
+    private(set) var unseen: Int?
     /// The code just copied, whose button says so for a moment: its place can change meanwhile.
     private var copied: String?
+    private var shownTooltip: String?
     /// The layout of the paragraphs of each block, and what is behind them.
     private var layouts: [BlockLayout] = []
     /// The width the margins were computed for.
@@ -390,6 +406,7 @@
           UnsafeMutableRawPointer(tag), layout.tabs, Int32(layout.tabs.count))
       }
       if layout.isCentered { polyvibe_paragraph_tag_center(UnsafeMutableRawPointer(tag)) }
+      if layout.isTrailing { polyvibe_paragraph_tag_trail(UnsafeMutableRawPointer(tag)) }
       if layout.isFlat { polyvibe_paragraph_tag_flatten(UnsafeMutableRawPointer(tag)) }
       paragraphTags[layout] = tag
       setMargins(of: tag, layout)
@@ -411,6 +428,7 @@
       /// Where the cells of a table's row start, after the first.
       var tabs: [Int32] = []
       var isCentered = false
+      var isTrailing = false
       /// The empty line that ends a block: the space under it is its own, whatever the font.
       var isFlat = false
     }
@@ -455,6 +473,13 @@
           place.left += place.hanging
         }
         return place
+      }
+      for (index, paragraph) in block.paragraphs.enumerated() {
+        if paragraph.style.isTrailing { places[index].isTrailing = true }
+        guard paragraph.kind == .day else { continue }
+        places[index].isCentered = true
+        places[index].above = 6
+        places[index].below = 12
       }
       let isStatus = block.id == "status"
       if isStatus {
@@ -508,7 +533,12 @@
           }
       }
       func copyRoom(at paragraph: Int) -> Int {
-        copied.contains { $0.paragraphs.contains(paragraph) } ? Self.copyRoom : 0
+        guard let band = copied.first(where: { $0.paragraphs.contains(paragraph) }) else {
+          return 0
+        }
+        let runs =
+          block.canRun != nil && block.paragraphs[band.paragraphs.lowerBound].command != nil
+        return runs ? 2 * Self.copyRoom : Self.copyRoom
       }
       // Each ground before those over it: the inner ones are inset by the outer ones.
       for band in all {
@@ -708,7 +738,7 @@
         let block = blocks[index]
         if block.id == litBlock {
           var light = PolyvibeTextBand()
-          light.start = Int32(blockStart)
+          light.start = Int32(blockStart + headLength(of: block))
           light.end = Int32(blockStart + lengths[index])
           light.left = Double(side - 10)
           light.right = Double(rightSide - 10)
@@ -718,13 +748,31 @@
         }
         if let mark = block.mark, mark == .set || block.id == pointedBlock {
           var icon = PolyvibeTextIcon()
-          let sign = block.paragraphs[0].spans.isEmpty ? 0 : Self.sign(0, of: block.paragraphs[0])
-          icon.at = Int32(blockStart + sign)
+          let first = block.paragraphs[min(block.headCount, block.paragraphs.count - 1)]
+          let sign = first.spans.isEmpty ? 0 : Self.sign(0, of: first)
+          icon.at = Int32(blockStart + headLength(of: block) + sign)
           icon.x = Double(side - Self.markWidth)
           names.append(strdup(NativeLook.name(of: .bookmark)))
           icon.name = names[names.count - 1].map { UnsafePointer($0) }
           icon.color = packed(mark == .set ? theme.accent : theme.secondaryText.faded(0.45))
           icons.append(icon)
+        }
+        if block.headCount > 0, let words = block.paragraphs[0].spans.first {
+          // A line on each side of the day, across the column.
+          let room = Double(width - side - rightSide - measure(words)) / 2 - 10
+          for isRight in [false, true] where room > 0 {
+            var line = PolyvibeTextBand()
+            line.start = Int32(blockStart)
+            line.end = Int32(blockStart + 1)
+            line.left = isRight ? Double(width - rightSide) - room : Double(side)
+            line.right = Double(width) - line.left - room
+            line.height = 1
+            line.through = 1
+            line.fill = packed(
+              DesktopDisplay.shared.increasedContrast
+                ? theme.border : theme.secondaryText.faded(0.2))
+            shown.append(line)
+          }
         }
         guard !layout.bands.isEmpty || !layout.icons.isEmpty else { continue }
         var starts = [blockStart]
@@ -781,7 +829,21 @@
               let code = blocks[index].paragraphs[place.band.paragraphs]
               let start = Int(band.start)
               let written = code.map(\.text).joined(separator: "\n")
-              copies.append((start, band.right, written))
+              let command = block.canRun == nil ? nil : code.first?.command
+              copies.append(
+                CodeButton(
+                  start: start, right: band.right, code: written, command: command,
+                  canRun: block.canRun ?? false))
+              if command != nil {
+                var run = PolyvibeTextIcon()
+                run.at = band.start
+                run.x = -(band.right + 8 + Double(Self.copyRoom))
+                names.append(strdup(NativeLook.name(of: .doing)))
+                run.name = names[names.count - 1].map { UnsafePointer($0) }
+                run.color = packed(
+                  block.canRun == true ? theme.secondaryText : theme.secondaryText.faded(0.35))
+                icons.append(run)
+              }
               var icon = PolyvibeTextIcon()
               icon.at = band.start
               icon.x = -(band.right + 8)
@@ -812,6 +874,80 @@
       }
     }
 
+    /// How long the day over a message is, in characters.
+    private func headLength(of block: ConversationTextBlock) -> Int {
+      block.paragraphs.prefix(block.headCount).reduce(0) { length, paragraph in
+        paragraph.spans.reduce(length + 1) {
+          $0 + Self.writable($1.text).unicodeScalars.count
+        }
+      }
+    }
+
+    // MARK: - Back to the end
+
+    private func makeWayToEnd(over overlay: OpaquePointer) {
+      let button: WidgetPointer = gtk_button_new()
+      NativeLook.add("polyvibe-way-to-end", to: button)
+      gtk_widget_set_halign(button, GTK_ALIGN_CENTER)
+      gtk_widget_set_valign(button, GTK_ALIGN_END)
+      gtk_widget_set_margin_bottom(button, 10)
+      gtk_widget_set_margin_end(button, Int32(reserved))
+      // What is being typed keeps the keyboard.
+      gtk_widget_set_focus_on_click(button, 0)
+      gtk_widget_set_visible(button, 0)
+      GtkSignals.onVoid(UnsafeMutableRawPointer(button), "clicked") { [weak self] in
+        self?.driver?.goToEnd()
+      }
+      gtk_overlay_add_overlay(overlay, button)
+      wayToEnd = Gtk.Widget(button)
+    }
+
+    func showWayToEnd(_ unseen: Int?) {
+      self.unseen = unseen
+      guard let button = wayToEnd?.widgetPointer else { return }
+      guard let unseen else {
+        if gtk_widget_has_focus(button) != 0 { gtk_widget_grab_focus(text.widgetPointer) }
+        return gtk_widget_set_visible(button, 0)
+      }
+      let words = MomentLook.wayToEnd(unseen)
+      let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5)
+      gtk_widget_set_halign(row, GTK_ALIGN_CENTER)
+      gtk_box_append(row.cast(GtkBox.self), NativeLook.image(.down, size: 14))
+      if unseen > 0 { gtk_box_append(row.cast(GtkBox.self), gtk_label_new(words)) }
+      gtk_button_set_child(button.cast(GtkButton.self), row)
+      // The arrow alone is a circle as tall as the pill with words.
+      if unseen > 0 {
+        NativeLook.add("words", to: button)
+      } else {
+        gtk_widget_remove_css_class(button, "words")
+      }
+      gtk_widget_set_tooltip_text(button, unseen > 0 ? nil : words)
+      NativeAccessibility.setLabel(words, of: button)
+      gtk_widget_set_visible(button, 1)
+    }
+
+    /// The buttons a script presses: for the interface's proof.
+    var wayToEndButton: Gtk.Widget? { unseen == nil ? nil : wayToEnd }
+    /// Where the button that runs a command is, as parts of the text's width and height.
+    var runPlace: (x: Double, y: Double)? {
+      guard let run = copies.last(where: { $0.command != nil }) else { return nil }
+      var iter = GtkTextIter()
+      var line = GdkRectangle()
+      var (x, y): (Int32, Int32) = (0, 0)
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(run.start))
+      gtk_text_view_get_iter_location(view, &iter, &line)
+      gtk_text_view_buffer_to_window_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, line.x, line.y + line.height / 2, &x, &y)
+      let (width, height) = (
+        Double(gtk_widget_get_width(text.widgetPointer)),
+        Double(gtk_widget_get_height(text.widgetPointer))
+      )
+      guard width > 0, height > 0 else { return nil }
+      let middle = width - run.right - 16 - Double(Self.copyRoom)
+      return (middle / width, Double(y) / height)
+    }
+    var textWidget: Gtk.Widget { text }
+
     // MARK: - The overview
 
     /// How far left of the messages a bookmark's tag starts.
@@ -824,6 +960,7 @@
       band.applyTheme(theme)
       band.placed = { [weak self] in self?.placed($0) }
       let overlay = OpaquePointer(root.widgetPointer)
+      makeWayToEnd(over: overlay)
       gtk_overlay_add_overlay(overlay, band.widget)
       gtk_overlay_add_overlay(overlay, band.preview)
       dressOverview()
@@ -846,6 +983,7 @@
       guard reserved != self.reserved else { return }
       let wasAtEnd = staysAtEnd
       self.reserved = reserved
+      if let wayToEnd { gtk_widget_set_margin_end(wayToEnd.widgetPointer, Int32(reserved)) }
       if width > 0 { layOutColumn(staysAtEnd: wasAtEnd) }
     }
 
@@ -945,7 +1083,9 @@
       gtk_text_view_window_to_buffer_coords(
         view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bufferX, &bufferY)
       var iter = GtkTextIter()
-      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(lengths[..<index].reduce(0, +)))
+      // Beside its first line, under the day it opens.
+      let start = lengths[..<index].reduce(0, +) + headLength(of: block)
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(start))
       var line = GdkRectangle()
       gtk_text_view_get_iter_location(view, &iter, &line)
       return bufferY >= line.y - 5 && bufferY <= line.y + line.height + 5 ? block : nil
@@ -989,12 +1129,8 @@
 
     // MARK: - Scrolling
 
-    private var isAtEnd: Bool {
-      let value = gtk_adjustment_get_value(adjustment)
-      let page = gtk_adjustment_get_page_size(adjustment)
-      let upper = gtk_adjustment_get_upper(adjustment)
-      return value + page >= upper - 8
-    }
+    /// As near as the model takes for the end: it counts the messages that come from there on.
+    private var isAtEnd: Bool { distanceToEnd <= ConversationScrollState.bottomTolerance }
 
     /// The line shown at the top — the line as laid out, not its whole paragraph — as its block
     /// and its offset in it: a mark would fall to the start of a block written again.
@@ -1024,20 +1160,50 @@
 
     // MARK: - Copying code
 
-    /// The block whose button is there, in the view's coordinates.
-    private func copy(atX x: Double, y: Double) -> (start: Int, right: Double, code: String)? {
+    /// The block of code whose buttons are on the line there, and whether it is the one that runs
+    /// it, in the view's coordinates.
+    private func codeButton(atX x: Double, y: Double) -> (button: CodeButton, runs: Bool)? {
       var (column, line): (gint, gint) = (0, 0)
       gtk_text_view_window_to_buffer_coords(
         view, GTK_TEXT_WINDOW_WIDGET, gint(x), gint(y), &column, &line)
-      return copies.first { copy in
-        let end = Double(width) - copy.right
-        guard x >= end - 32, x <= end else { return false }
+      func isLevel(_ copy: CodeButton) -> Bool {
         var iter = GtkTextIter()
         var place = GdkRectangle()
         gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(copy.start))
         gtk_text_view_get_iter_location(view, &iter, &place)
         return line >= place.y - 8 && line <= place.y + place.height + 8
       }
+      for copy in copies {
+        let end = Double(width) - copy.right
+        if x >= end - 32, x <= end, isLevel(copy) { return (copy, false) }
+        guard copy.command != nil else { continue }
+        // Apart from the one that copies: a command is run in one click.
+        let run = (end - 32 - Double(Self.copyRoom))..<(end - 34)
+        if run.contains(x), isLevel(copy) { return (copy, true) }
+      }
+      return nil
+    }
+
+    /// The messages alone (#913): not the days between them, nor the times under them.
+    private func copySelection() -> Bool {
+      var (start, end) = (GtkTextIter(), GtkTextIter())
+      guard gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0 else { return false }
+      let range = Int(gtk_text_iter_get_offset(&start))..<Int(gtk_text_iter_get_offset(&end))
+      let kept = ConversationTextLookup.copied(range, in: blocks, lengths: lengths) {
+        Self.writable($0).unicodeScalars.count
+      }
+      guard let kept else { return false }
+      let words = kept.map { part -> String in
+        var (from, to) = (GtkTextIter(), GtkTextIter())
+        gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(part.lowerBound))
+        gtk_text_buffer_get_iter_at_offset(buffer, &to, Int32(part.upperBound))
+        // Without the signs icons are drawn for.
+        guard let text = gtk_text_buffer_get_text(buffer, &from, &to, 0) else { return "" }
+        defer { g_free(text) }
+        return String(cString: text)
+      }.joined()
+      if !words.isEmpty { SystemActions.hooks.copy(words) }
+      return true
     }
 
     private func copy(_ code: String) {
@@ -1060,7 +1226,11 @@
         GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") {
           [unowned self] count, x, y in
           guard count == 1, gtk_text_buffer_get_has_selection(buffer) == 0 else { return }
-          if let copy = copy(atX: x, y: y) { return self.copy(copy.code) }
+          if let (code, runs) = codeButton(atX: x, y: y) {
+            guard runs else { return copy(code.code) }
+            if code.canRun, let command = code.command { perform(.runCommand(command)) }
+            return
+          }
           if let block = markedBlock(atX: x, y: y) {
             return perform(.toggleBookmark(block.id))
           }
@@ -1073,21 +1243,30 @@
       if let motion = gtk_event_controller_motion_new() {
         GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [unowned self] x, y in
           pointed(at: block(atY: y))
-          let isCopy = copy(atX: x, y: y) != nil
+          let code = codeButton(atX: x, y: y)
           let isLink =
-            isCopy || markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil
+            code.map { !$0.runs || $0.button.canRun }
+            ?? (markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil)
           gtk_widget_set_cursor_from_name(widget, isLink ? "pointer" : "text")
-          if isCopy != (gtk_widget_get_has_tooltip(widget) != 0) {
-            gtk_widget_set_tooltip_text(
-              widget,
-              isCopy
-                ? String(localized: "Copy the code", bundle: .target("VibeConversationUI")) : nil)
+          let tooltip =
+            code.map {
+              $0.runs
+                ? MomentLook.runCommand
+                : String(localized: "Copy the code", bundle: .target("VibeConversationUI"))
+            } ?? self.tooltip(atX: x, y: y)
+          if tooltip != shownTooltip {
+            shownTooltip = tooltip
+            gtk_widget_set_tooltip_text(widget, tooltip)
           }
         }
         GtkSignals.onVoid(UnsafeMutableRawPointer(motion), "leave") { [unowned self] in
           pointed(at: nil)
         }
         gtk_widget_add_controller(widget, motion)
+      }
+      GtkSignals.onVoid(UnsafeMutableRawPointer(widget), "copy-clipboard") { [unowned self] in
+        // Before GTK's own, which copies all of it.
+        if copySelection() { g_signal_stop_emission_by_name(widget, "copy-clipboard") }
       }
       // The reader takes the page from where it was being sent.
       if let wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL) {
@@ -1137,6 +1316,20 @@
           reachedEnd()
         }
       }
+    }
+
+    /// What the words under a point of the widget say more: the full date of a time.
+    private func tooltip(atX x: Double, y: Double) -> String? {
+      var (bufferX, bufferY): (Int32, Int32) = (0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bufferX, &bufferY)
+      var iter = GtkTextIter()
+      guard gtk_text_view_get_iter_at_location(view, &iter, bufferX, bufferY) != 0 else {
+        return nil
+      }
+      return ConversationTextLookup.tooltip(
+        at: Int(gtk_text_iter_get_offset(&iter)), in: blocks, lengths: lengths
+      ) { Self.writable($0).unicodeScalars.count }
     }
 
     /// The action of the span under a point of the widget.
@@ -1204,6 +1397,13 @@
     func scrollToEnd() {
       send(to: .end)
     }
+
+    var distanceToEnd: Double {
+      max(
+        gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
+          - gtk_adjustment_get_value(adjustment), 0)
+    }
+    var isSentToEnd: Bool { destination == .end }
 
     func selectedBlockID() -> String? {
       guard gtk_text_buffer_get_has_selection(buffer) != 0 else { return nil }

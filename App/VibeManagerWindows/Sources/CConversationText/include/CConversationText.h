@@ -18,6 +18,8 @@ void polyvibe_paragraph_tag_margins(void *tag, int left, int right, int hanging)
 void polyvibe_paragraph_tag_tabs(void *tag, const int *stops, int count);
 /// A line in the middle of its column; the empty line between two blocks, no higher than a hair.
 void polyvibe_paragraph_tag_center(void *tag);
+/// A line written from the right of its column.
+void polyvibe_paragraph_tag_trail(void *tag);
 void polyvibe_paragraph_tag_flatten(void *tag);
 /// The ground behind the words of a tag, a CSS colour.
 void polyvibe_text_tag_background(void *tag, const char *color);
@@ -35,6 +37,8 @@ typedef struct {
   /// Instead of its lines', when it is not 0.
   double height;
   unsigned int fill, border;
+  /// A thin line at half the height of the first line's letters.
+  int through;
 } PolyvibeTextBand;
 /// Those drawn under the text of a `GtkTextView`, in order, in place of those before.
 void polyvibe_text_bands(void *view, const PolyvibeTextBand *bands, unsigned long count);

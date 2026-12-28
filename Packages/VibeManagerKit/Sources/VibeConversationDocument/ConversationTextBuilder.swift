@@ -39,8 +39,17 @@ public struct ConversationTextBuilder {
   }
 
   /// A block, with the empty line that ends it.
-  public func block(_ block: ConversationBlock) -> ConversationTextBlock {
+  ///
+  /// - Parameter day: the words of the day it opens, over it.
+  public func block(_ block: ConversationBlock, day: String? = nil) -> ConversationTextBlock {
     var paragraphs = self.paragraphs(block, indent: 0)
+    if let day {
+      paragraphs.insert(
+        ConversationParagraph(
+          spans: [
+            ConversationSpan(day, style: ConversationSpanStyle(color: .secondary, scale: 0.8))
+          ], kind: .day), at: 0)
+    }
     paragraphs.append(ConversationParagraph(spans: []))
     return ConversationTextBlock(id: block.id, paragraphs: paragraphs)
   }
@@ -104,10 +113,12 @@ public struct ConversationTextBuilder {
   {
     switch entry.content {
     case .userPrompt(let text, let attachments):
-      return userPrompt(text, attachments: attachments, indent: indent)
+      return userPrompt(text, attachments: attachments, date: entry.date, indent: indent)
     case .agentText(let text):
-      return MarkdownText(indent: indent).paragraphs(markdown(text))
-        + readAloud(entry.id, indent: indent)
+      // Only the agent's own answers: a command in a sub-agent's work or a plan was not written for
+      // the user to run (#548).
+      return MarkdownText(indent: indent, offersCommands: indent == 0).paragraphs(markdown(text))
+        + footer(entry.id, date: entry.date, indent: indent)
     case .reasoning(let text):
       return reasoning(text, id: entry.id, indent: indent)
     case .tool(let call) where call.kind == .subagent:
@@ -123,9 +134,9 @@ public struct ConversationTextBuilder {
 
   // MARK: - Messages
 
-  private func userPrompt(_ text: String, attachments: [MessageAttachment], indent: Int)
-    -> [ConversationParagraph]
-  {
+  private func userPrompt(
+    _ text: String, attachments: [MessageAttachment], date: Date?, indent: Int
+  ) -> [ConversationParagraph] {
     // Polyvibe's or the coordinator's, not the user's: who wrote it says so.
     if let relayed = RelayedMessage(text) {
       let author: String
@@ -138,7 +149,7 @@ public struct ConversationTextBuilder {
         .paragraphs(markdown(relayed.body))
       return [
         label(author, indent: indent, background: .surface, following: body.count)
-      ] + body
+      ] + body + time(date, indent: indent)
     }
     // Without the paths that became attachments, and the passage a reply quotes over it (#565).
     let (quote, shown) = ReplyLinks.shown(text, attachments: attachments)
@@ -173,12 +184,34 @@ public struct ConversationTextBuilder {
               action: attachment.file.map { .reveal($0.path) })
           ], kind: .attachment))
     }
-    return paragraphs
+    return paragraphs + time(date, indent: indent, isTrailing: true)
   }
 
-  /// The Mac's ▶ under an answer: a click reads it aloud, or stops it. Not in a sub-agent's work.
-  private func readAloud(_ id: String, indent: Int) -> [ConversationParagraph] {
-    guard indent == 0, let isReading else { return [] }
+  /// When a message was sent, small under it, its full date under the pointer (#913). Nothing for a
+  /// message without a date, nor in a sub-agent's work.
+  private func time(_ date: Date?, indent: Int, isTrailing: Bool = false)
+    -> [ConversationParagraph]
+  {
+    guard indent == 0, let span = timeSpan(date) else { return [] }
+    return [
+      ConversationParagraph(
+        style: ConversationParagraphStyle(spaceAbove: 4, isTrailing: isTrailing), spans: [span],
+        kind: .control)
+    ]
+  }
+
+  private func timeSpan(_ date: Date?) -> ConversationSpan? {
+    date.map {
+      ConversationSpan(
+        ConversationDates.time($0), style: ConversationSpanStyle(color: .secondary, scale: 0.8),
+        tooltip: ConversationDates.fullDate($0))
+    }
+  }
+
+  /// Under an answer: the Mac's ▶, a click on which reads it aloud, or stops it, then its time. Not
+  /// in a sub-agent's work.
+  private func footer(_ id: String, date: Date?, indent: Int) -> [ConversationParagraph] {
+    guard indent == 0, let isReading else { return time(date, indent: indent) }
     let title =
       isReading(id)
       ? "■ " + String(localized: "Stop Reading", bundle: .module)
@@ -190,7 +223,10 @@ public struct ConversationTextBuilder {
           ConversationSpan(
             title, style: ConversationSpanStyle(color: .secondary, scale: 0.9),
             action: .readAloud(id))
-        ], kind: .control)
+        ]
+          + (timeSpan(date).map {
+            [ConversationSpan("   ", style: ConversationSpanStyle(color: .secondary)), $0]
+          } ?? []), kind: .control)
     ]
   }
 

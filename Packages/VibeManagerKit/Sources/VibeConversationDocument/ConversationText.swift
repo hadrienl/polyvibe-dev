@@ -21,6 +21,9 @@ public struct ConversationTextBlock: Hashable, Sendable, Identifiable {
   public var paragraphs: [ConversationParagraph]
   /// `nil` where there is none to set: bookmarks go with the overview.
   public var mark: Mark?
+  /// Whether the command of a block of code written for the user can be run now (#548); `nil` where
+  /// there is none, or an agent without a shell mode: no button.
+  public var canRun: Bool?
 
   /// The lines over and under the page, for the messages it does not hold: not blocks of the
   /// conversation.
@@ -32,6 +35,12 @@ public struct ConversationTextBlock: Hashable, Sendable, Identifiable {
     self.id = id
     self.paragraphs = paragraphs
   }
+
+  /// Whether one of its blocks of code is a command to run.
+  var holdsCommand: Bool { paragraphs.contains { $0.command != nil } }
+
+  /// The paragraphs over its message: the day it opens (#913).
+  public var headCount: Int { paragraphs.first?.kind == .day ? 1 : 0 }
 
   /// Its text as a view holds it: each paragraph followed by a line break.
   public var text: String {
@@ -58,13 +67,18 @@ public struct ConversationParagraph: Hashable, Sendable {
     case title(ConversationTitle)
     /// A row of a table, cell by cell: its text has a tab between them.
     case row([[ConversationSpan]], isHeader: Bool)
-    /// An action on what is above.
+    /// What is under a message: an action on it, the time it was sent.
     case control
+    /// The day the message under it opens, across the column (#913).
+    case day
   }
 
   public var style: ConversationParagraphStyle
   public var spans: [ConversationSpan]
   public var kind: Kind
+  /// On the first line of a block of code the agent wrote for the user to run: what its button
+  /// types (`ShellCommandBlock`, #548).
+  public var command: String?
 
   public init(
     style: ConversationParagraphStyle = ConversationParagraphStyle(), spans: [ConversationSpan],
@@ -118,14 +132,18 @@ public struct ConversationParagraphStyle: Hashable, Sendable {
   public var spaceAbove: Double
   /// Part of a passage quoted.
   public var isQuoted: Bool
+  /// Written from the right: under a bubble.
+  public var isTrailing: Bool
 
   public init(
-    indent: Int = 0, background: Background? = nil, spaceAbove: Double = 0, isQuoted: Bool = false
+    indent: Int = 0, background: Background? = nil, spaceAbove: Double = 0, isQuoted: Bool = false,
+    isTrailing: Bool = false
   ) {
     self.indent = indent
     self.background = background
     self.spaceAbove = spaceAbove
     self.isQuoted = isQuoted
+    self.isTrailing = isTrailing
   }
 }
 
@@ -135,14 +153,17 @@ public struct ConversationSpan: Hashable, Sendable {
   public var style: ConversationSpanStyle
   /// What a click on it does: a link opens, a block's title folds or unfolds it.
   public var action: ConversationTextAction?
+  /// Said under the pointer: the full date of a time.
+  public var tooltip: String?
 
   public init(
     _ text: String, style: ConversationSpanStyle = ConversationSpanStyle(),
-    action: ConversationTextAction? = nil
+    action: ConversationTextAction? = nil, tooltip: String? = nil
   ) {
     self.text = text
     self.style = style
     self.action = action
+    self.tooltip = tooltip
   }
 }
 
@@ -199,6 +220,8 @@ public enum ConversationTextAction: Hashable, Sendable {
   case toggleBookmark(String)
   /// An answer of the agent, by its entry's identifier: read aloud, or silenced (#511).
   case readAloud(String)
+  /// A command the agent wrote for the user (#548), run in the session as if typed.
+  case runCommand(String)
 }
 
 public struct ConversationFold: Hashable, Sendable {
