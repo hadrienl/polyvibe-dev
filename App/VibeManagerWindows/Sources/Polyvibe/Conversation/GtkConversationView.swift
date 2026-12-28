@@ -35,10 +35,17 @@
     private var reserved = 0
     /// The block a moment brought up, and the one under the pointer.
     private var litBlock: String?
-    private var pointedBlock: String?
+    private var pointed: Passage?
+
+    /// A passage of a message, which a bookmark is set on (#913).
+    private struct Passage: Equatable {
+      var block: String
+      var index: Int
+    }
     /// Where the page is sent: a point of a block, or its end.
     private enum Destination: Equatable {
       case block(String, offset: Double)
+      case passage(String, Int)
       case end
     }
     /// Where the page was just sent, and until when it is brought there again: GTK lays the lines
@@ -748,15 +755,13 @@
           light.fill = packed(theme.accent.faded(0.16))
           shown.append(light)
         }
-        if let mark = block.mark, mark == .set || block.id == pointedBlock {
+        for place in block.mark == .set ? block.bookmarks : [] {
           var icon = PolyvibeTextIcon()
-          let first = block.paragraphs[min(block.headCount, block.paragraphs.count - 1)]
-          let sign = first.spans.isEmpty ? 0 : Self.sign(0, of: first)
-          icon.at = Int32(blockStart + headLength(of: block) + sign)
+          icon.at = Int32(markOffset(ofParagraph: place.paragraph, in: block, from: blockStart))
           icon.x = Double(side - Self.markWidth)
           names.append(strdup(NativeLook.name(of: .bookmark)))
           icon.name = names[names.count - 1].map { UnsafePointer($0) }
-          icon.color = packed(mark == .set ? theme.accent : theme.secondaryText.faded(0.45))
+          icon.color = packed(theme.accent)
           icons.append(icon)
         }
         if block.headCount > 0, let words = block.paragraphs[0].spans.first {
@@ -874,6 +879,7 @@
       icons.withUnsafeBufferPointer {
         polyvibe_text_icons(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(icons.count))
       }
+      showOffer()
     }
 
     /// How long the day over a message is, in characters.
@@ -1049,17 +1055,23 @@
       switch destination {
       case nil: sent = nil
       case .end: showEndMark()
-      case .block(let id, let offset):
-        guard let index = blocks.firstIndex(where: { $0.id == id }) else {
-          sent = nil
-          return
-        }
-        let start = lengths[..<index].reduce(0, +)
-        let place = place(ofBlockAt: start, length: lengths[index])
-        let wanted = place.top + min(offset, max(place.height - 1, 0)) + topMargin
-        let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
-        gtk_adjustment_set_value(adjustment, min(wanted, max(end, 0)))
+      case .passage(let id, let passage):
+        let place = place(ofPassage: passage, in: id)
+        go(to: id, offset: place.map { max($0.top - 8, 0) } ?? 0)
+      case .block(let id, let offset): go(to: id, offset: offset)
       }
+    }
+
+    private func go(to id: String, offset: Double) {
+      guard let index = blocks.firstIndex(where: { $0.id == id }) else {
+        sent = nil
+        return
+      }
+      let start = lengths[..<index].reduce(0, +)
+      let place = place(ofBlockAt: start, length: lengths[index])
+      let wanted = place.top + min(offset, max(place.height - 1, 0)) + topMargin
+      let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
+      gtk_adjustment_set_value(adjustment, min(wanted, max(end, 0)))
     }
 
     private var topMargin: Double { Double(gtk_text_view_get_top_margin(view)) }
@@ -1075,29 +1087,155 @@
         .map { blocks[$0.block] }
     }
 
-    /// The block whose bookmark is under a point of the widget, beside its first line.
-    private func markedBlock(atX x: Double, y: Double) -> ConversationTextBlock? {
+    /// The start of a paragraph of the block written from `start`, past the sign of a title, which
+    /// is hidden.
+    private func markOffset(
+      ofParagraph index: Int, in block: ConversationTextBlock, from start: Int
+    ) -> Int {
+      let paragraph = block.paragraphs[index]
+      return offset(ofParagraph: index, in: block, from: start)
+        + (paragraph.spans.isEmpty ? 0 : Self.sign(0, of: paragraph))
+    }
+
+    private func offset(
+      ofParagraph index: Int, in block: ConversationTextBlock, from start: Int
+    ) -> Int {
+      block.paragraphs.prefix(index).reduce(start) { offset, paragraph in
+        paragraph.spans.reduce(offset + 1) {
+          $0 + Self.writable($1.text).unicodeScalars.count
+        }
+      }
+    }
+
+    /// The passage at a character of the text, in a message a bookmark can be set on.
+    private func passage(atOffset offset: Int) -> Passage? {
+      guard let anchor = ConversationAnchor(offset: offset, lengths: lengths) else { return nil }
+      let block = blocks[anchor.block]
+      guard block.mark != nil else { return nil }
+      var end = 0
+      let paragraph =
+        block.paragraphs.firstIndex { paragraph in
+          end += paragraph.spans.reduce(1) { $0 + Self.writable($1.text).unicodeScalars.count }
+          return anchor.offset < end
+        } ?? block.paragraphs.count - 1
+      return Passage(block: block.id, index: block.passage(atParagraph: paragraph))
+    }
+
+    /// The passage under a point of the widget, or level with it.
+    private func passage(atY y: Double) -> Passage? {
+      var (bufferX, bufferY, top): (Int32, Int32, Int32) = (0, 0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, 0, Int32(y), &bufferX, &bufferY)
+      var iter = GtkTextIter()
+      gtk_text_view_get_line_at_y(view, &iter, bufferY, &top)
+      return passage(atOffset: Int(gtk_text_iter_get_offset(&iter)))
+    }
+
+    /// Sets a bookmark on the passage, or takes the one beside it away.
+    private func toggleBookmark(_ passage: Passage) {
+      let marked = blocks.first { $0.id == passage.block }?.bookmark(beside: passage.index)
+      perform(.toggleBookmark(passage.block, passage: marked ?? passage.index))
+    }
+
+    /// The bookmark offered beside the passage under the pointer: drawn apart, so that a pointer
+    /// going down lines of code has nothing else made again.
+    private func showOffer() {
+      guard let pointed, let index = blocks.firstIndex(where: { $0.id == pointed.block }),
+        blocks[index].bookmark(beside: pointed.index) == nil
+      else { return polyvibe_text_pointed_icon(UnsafeMutableRawPointer(view), nil) }
+      let start = lengths[..<index].reduce(0, +)
+      var icon = PolyvibeTextIcon()
+      icon.at = Int32(
+        markOffset(
+          ofParagraph: blocks[index].paragraph(ofPassage: pointed.index), in: blocks[index],
+          from: start))
+      icon.x = Double(side - Self.markWidth)
+      icon.color = theme.secondaryText.faded(0.45).packed
+      NativeLook.name(of: .bookmark).withCString { name in
+        icon.name = name
+        polyvibe_text_pointed_icon(UnsafeMutableRawPointer(view), &icon)
+      }
+    }
+
+    /// The passage whose bookmark is under a point of the widget, beside its first line.
+    private func markedPassage(atX x: Double, y: Double) -> Passage? {
       guard x >= Double(side - Self.markWidth - 2), x < Double(side - 2),
-        let block = block(atY: y), block.mark != nil,
-        let index = blocks.firstIndex(where: { $0.id == block.id })
+        let passage = passage(atY: y),
+        let index = blocks.firstIndex(where: { $0.id == passage.block })
       else { return nil }
+      let block = blocks[index]
       var (bufferX, bufferY): (Int32, Int32) = (0, 0)
       gtk_text_view_window_to_buffer_coords(
         view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bufferX, &bufferY)
       var iter = GtkTextIter()
-      // Beside its first line, under the day it opens.
-      let start = lengths[..<index].reduce(0, +) + headLength(of: block)
+      let start = markOffset(
+        ofParagraph: block.paragraph(ofPassage: passage.index), in: block,
+        from: lengths[..<index].reduce(0, +))
       gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(start))
       var line = GdkRectangle()
       gtk_text_view_get_iter_location(view, &iter, &line)
-      return bufferY >= line.y - 5 && bufferY <= line.y + line.height + 5 ? block : nil
+      return bufferY >= line.y - 5 && bufferY <= line.y + line.height + 5 ? passage : nil
     }
 
-    private func pointed(at block: ConversationTextBlock?) {
-      let id = block?.mark == nil ? nil : block?.id
-      guard id != pointedBlock else { return }
-      pointedBlock = id
-      showBands()
+    private func pointed(at passage: Passage?) {
+      guard passage != pointed else { return }
+      pointed = passage
+      showOffer()
+    }
+
+    // MARK: - The menu
+
+    /// What a click on each entry of the menu does, as it was offered.
+    private var menuActions: [ConversationTextAction] = []
+
+    /// The entries of the menu for the passage it opens on: its command, its bookmark.
+    ///
+    /// - Parameter offset: the character under the pointer, or at the caret.
+    private func offerMenu(at offset: Int) {
+      var entries: [(title: String, action: ConversationTextAction)] = []
+      if let run = copies.last(where: { $0.start <= offset }), let command = run.command,
+        run.canRun, offset <= run.start + run.code.unicodeScalars.count
+      {
+        entries.append((MomentLook.runCommand, .runCommand(command)))
+      }
+      if let passage = passage(atOffset: offset),
+        let block = blocks.first(where: { $0.id == passage.block })
+      {
+        let marked = block.bookmark(beside: passage.index)
+        entries.append(
+          (
+            marked == nil ? MomentLook.addBookmark : MomentLook.removeBookmark,
+            .toggleBookmark(passage.block, passage: marked ?? passage.index)
+          ))
+      }
+      menuActions = entries.map(\.action)
+      // GMenu reads `_` as the mark of a mnemonic.
+      let titles = entries.map { strdup($0.title.replacingOccurrences(of: "_", with: "__")) }
+      defer { titles.forEach { free($0) } }
+      titles.map { UnsafePointer<CChar>($0) }.withUnsafeBufferPointer {
+        polyvibe_text_menu_entries(
+          UnsafeMutableRawPointer(view), $0.baseAddress, Int32($0.count))
+      }
+    }
+
+    private func menuChosen(_ index: Int) {
+      guard menuActions.indices.contains(index) else { return }
+      perform(menuActions[index])
+    }
+
+    private func connectMenu() {
+      polyvibe_text_menu_connect(
+        UnsafeMutableRawPointer(view),
+        { context, offset in
+          guard let context else { return }
+          let page = Unmanaged<GtkConversationView>.fromOpaque(context).takeUnretainedValue()
+          MainActor.assumeIsolated { page.offerMenu(at: Int(offset)) }
+        },
+        { context, index in
+          guard let context else { return }
+          let page = Unmanaged<GtkConversationView>.fromOpaque(context).takeUnretainedValue()
+          MainActor.assumeIsolated { page.menuChosen(Int(index)) }
+        }, Unmanaged.passUnretained(self).toOpaque())
     }
 
     // MARK: - The caret
@@ -1246,9 +1384,7 @@
             }
             return
           }
-          if let block = markedBlock(atX: x, y: y) {
-            return perform(.toggleBookmark(block.id))
-          }
+          if let passage = markedPassage(atX: x, y: y) { return toggleBookmark(passage) }
           guard let action = action(atX: x, y: y)
           else { return }
           perform(action)
@@ -1257,11 +1393,11 @@
       }
       if let motion = gtk_event_controller_motion_new() {
         GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [unowned self] x, y in
-          pointed(at: block(atY: y))
+          pointed(at: passage(atY: y))
           let code = codeButton(atX: x, y: y)
           let isLink =
             code.map { !$0.runs || $0.button.canRun }
-            ?? (markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil)
+            ?? (markedPassage(atX: x, y: y) != nil || action(atX: x, y: y) != nil)
           gtk_widget_set_cursor_from_name(widget, isLink ? "pointer" : "text")
           let tooltip =
             code.map {
@@ -1279,6 +1415,7 @@
         }
         gtk_widget_add_controller(widget, motion)
       }
+      connectMenu()
       GtkSignals.onVoid(UnsafeMutableRawPointer(widget), "copy-clipboard") { [unowned self] in
         // Before GTK's own, which copies all of it.
         if copySelection() { g_signal_stop_emission_by_name(widget, "copy-clipboard") }
@@ -1423,6 +1560,30 @@
     func selectedBlockID() -> String? {
       guard gtk_text_buffer_get_has_selection(buffer) != 0 else { return nil }
       return caretAnchors().insert.map { blocks[$0.block] }.flatMap { $0.mark == nil ? nil : $0.id }
+    }
+
+    func scroll(to blockID: String, passage: Int) {
+      send(to: .passage(blockID, passage))
+    }
+
+    func place(ofPassage passage: Int, in blockID: String) -> (top: Double, height: Double)? {
+      guard let index = blocks.firstIndex(where: { $0.id == blockID }) else { return nil }
+      let block = blocks[index]
+      guard let first = block.paragraphs.firstIndex(where: { $0.passage == passage }),
+        let last = block.paragraphs.lastIndex(where: { $0.passage == passage })
+      else { return nil }
+      let start = lengths[..<index].reduce(0, +)
+      let from = offset(ofParagraph: first, in: block, from: start)
+      let to = offset(ofParagraph: last + 1, in: block, from: start)
+      let place = place(ofBlockAt: from, length: to - from)
+      guard place.height > 0 else { return nil }
+      return (place.top - self.place(ofBlockAt: start, length: 1).top, place.height)
+    }
+
+    func selectedPassage() -> (blockID: String, passage: Int)? {
+      var (start, end) = (GtkTextIter(), GtkTextIter())
+      guard gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0 else { return nil }
+      return passage(atOffset: Int(gtk_text_iter_get_offset(&start))).map { ($0.block, $0.index) }
     }
 
     func light(_ blockID: String?) {

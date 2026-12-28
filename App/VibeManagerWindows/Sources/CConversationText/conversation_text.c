@@ -84,6 +84,7 @@ int polyvibe_text_width(void *view, const char *text, const char *family, int bo
 
 static const char *BANDS_KEY = "polyvibe-text-bands";
 static const char *ICONS_KEY = "polyvibe-text-icons";
+static const char *POINTED_KEY = "polyvibe-text-pointed-icon";
 static void (*snapshot_text_layer)(GtkTextView *, GtkTextViewLayer, GtkSnapshot *) = NULL;
 
 static GdkRGBA rgba(unsigned int color) {
@@ -172,6 +173,12 @@ static void snapshot_layer(GtkTextView *view, GtkTextViewLayer layer, GtkSnapsho
       draw_icon(view, snapshot, &g_array_index(icons, PolyvibeTextIcon, index), &visible, width);
     }
   }
+  PolyvibeTextIcon *pointed = g_object_get_data(G_OBJECT(view), POINTED_KEY);
+  if (layer == GTK_TEXT_VIEW_LAYER_BELOW_TEXT && pointed) {
+    GdkRectangle visible;
+    gtk_text_view_get_visible_rect(view, &visible);
+    draw_icon(view, snapshot, pointed, &visible, gtk_widget_get_width(GTK_WIDGET(view)));
+  }
   if (snapshot_text_layer) snapshot_text_layer(view, layer, snapshot);
 }
 
@@ -202,6 +209,91 @@ void polyvibe_text_icons(void *widget, const PolyvibeTextIcon *icons, unsigned l
   }
   g_object_set_data_full(G_OBJECT(widget), ICONS_KEY, kept, (GDestroyNotify)g_array_unref);
   gtk_widget_queue_draw(GTK_WIDGET(widget));
+}
+
+void polyvibe_text_pointed_icon(void *widget, const PolyvibeTextIcon *icon) {
+  PolyvibeTextIcon *kept = NULL;
+  if (icon) {
+    kept = g_new(PolyvibeTextIcon, 1);
+    *kept = *icon;
+    kept->name = g_intern_string(icon->name);
+  }
+  g_object_set_data_full(G_OBJECT(widget), POINTED_KEY, kept, g_free);
+  gtk_widget_queue_draw(GTK_WIDGET(widget));
+}
+
+typedef struct {
+  void (*opening)(void *context, int offset);
+  void (*chosen)(void *context, int index);
+  void *context;
+} TextMenu;
+
+static void menu_chosen(GSimpleAction *action, GVariant *parameter, gpointer data) {
+  (void)action;
+  TextMenu *menu = data;
+  menu->chosen(menu->context, g_variant_get_int32(parameter));
+}
+
+static void menu_pressed(GtkGestureClick *click, int count, double x, double y, gpointer data) {
+  (void)count;
+  TextMenu *menu = data;
+  GtkTextView *view =
+      GTK_TEXT_VIEW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(click)));
+  int column, line;
+  GtkTextIter at;
+  gtk_text_view_window_to_buffer_coords(view, GTK_TEXT_WINDOW_WIDGET, (int)x, (int)y, &column,
+                                        &line);
+  gtk_text_view_get_iter_at_location(view, &at, column, line);
+  menu->opening(menu->context, gtk_text_iter_get_offset(&at));
+}
+
+static gboolean menu_key(GtkEventControllerKey *keys, guint key, guint code, GdkModifierType state,
+                         gpointer data) {
+  (void)code;
+  if (key != GDK_KEY_Menu && !(key == GDK_KEY_F10 && (state & GDK_SHIFT_MASK))) return FALSE;
+  TextMenu *menu = data;
+  GtkTextView *view = GTK_TEXT_VIEW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys)));
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
+  GtkTextIter at;
+  gtk_text_buffer_get_iter_at_mark(buffer, &at, gtk_text_buffer_get_insert(buffer));
+  menu->opening(menu->context, gtk_text_iter_get_offset(&at));
+  // The view opens it.
+  return FALSE;
+}
+
+void polyvibe_text_menu_connect(void *widget, void (*opening)(void *context, int offset),
+                                void (*chosen)(void *context, int index), void *context) {
+  TextMenu *menu = g_new(TextMenu, 1);
+  *menu = (TextMenu){opening, chosen, context};
+  g_object_set_data_full(G_OBJECT(widget), "polyvibe-text-menu", menu, g_free);
+  GSimpleActionGroup *actions = g_simple_action_group_new();
+  GSimpleAction *action = g_simple_action_new("choose", G_VARIANT_TYPE_INT32);
+  g_signal_connect(action, "activate", G_CALLBACK(menu_chosen), menu);
+  g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
+  g_object_unref(action);
+  gtk_widget_insert_action_group(GTK_WIDGET(widget), "conversation", G_ACTION_GROUP(actions));
+  g_object_unref(actions);
+  // Both before the view's own, which open it.
+  GtkGesture *click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+  gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+  g_signal_connect(click, "pressed", G_CALLBACK(menu_pressed), menu);
+  gtk_widget_add_controller(GTK_WIDGET(widget), GTK_EVENT_CONTROLLER(click));
+  GtkEventController *keys = gtk_event_controller_key_new();
+  gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+  g_signal_connect(keys, "key-pressed", G_CALLBACK(menu_key), menu);
+  gtk_widget_add_controller(GTK_WIDGET(widget), keys);
+}
+
+void polyvibe_text_menu_entries(void *widget, const char *const *titles, int count) {
+  GMenu *menu = g_menu_new();
+  for (int index = 0; index < count; index++) {
+    char *detailed = g_strdup_printf("conversation.choose(%d)", index);
+    g_menu_append(menu, titles[index], detailed);
+    g_free(detailed);
+  }
+  gtk_text_view_set_extra_menu(GTK_TEXT_VIEW(widget), count ? G_MENU_MODEL(menu) : NULL);
+  g_object_unref(menu);
 }
 
 char *polyvibe_monospace_family(void) {

@@ -32,7 +32,7 @@
     /// Sets a bookmark on the message under the pointer: one for the page, left of it.
     private let offer: WinUI.Button
     private let offerGlyph = NativeLook.glyph(.bookmark, size: 14)
-    private var offered: String?
+    private var offered: (blockID: String, passage: Int)?
     private var litBlock: String?
     /// Back to the end of the conversation (#913), over its bottom while the reader is above.
     private let wayToEnd = WinUI.Button()
@@ -260,6 +260,7 @@
     /// Where the page is sent: a point of a block, or its end.
     private enum Destination: Equatable {
       case block(String, offset: Double)
+      case passage(String, Int)
       case end
     }
     /// Where the page was just sent, brought there again until it has stayed. The scroll viewer
@@ -322,6 +323,9 @@
         guard let element = element(ofBlock: id) as? WinUI.FrameworkElement else { return nil }
         let inside = min(offset, max(element.actualHeight - 1, 0))
         return stack.margin.top + Double(element.actualOffset.y) + inside
+      case .passage(let id, let passage):
+        let top = elements.places(of: id).first { $0.passage == passage }?.top ?? 0
+        return place(of: .block(id, offset: max(top - 8, 0)))
       }
     }
 
@@ -478,9 +482,9 @@
       WinUI.ToolTipService.setToolTip(offer, MomentLook.addBookmark)
       offer.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {
-          guard let self, let id = self.offered else { return }
+          guard let self, let offered = self.offered else { return }
           self.moveOffer(to: nil)
-          self.perform(.toggleBookmark(id))
+          self.perform(.toggleBookmark(offered.blockID, passage: offered.passage))
         }
       }
       page.pointerMoved.addHandler { [weak self] _, args in
@@ -507,21 +511,31 @@
       // Read from the page at each move, never kept: a few dozen blocks.
       let row = rows().last { $0.top <= position }
       guard let row, position <= row.top + row.height,
-        blocks.first(where: { $0.id == row.id })?.mark == .offered
+        let block = blocks.first(where: { $0.id == row.id }), block.mark != nil
       else { return moveOffer(to: nil) }
-      moveOffer(to: row)
+      let passage = elements.passage(at: position - row.top, of: row.id)
+      elements.pointed = (row.id, passage)
+      guard block.bookmark(beside: passage) == nil else { return moveOffer(to: nil) }
+      moveOffer(to: row, passage: passage)
     }
 
-    private func moveOffer(to row: (id: String, top: Double, height: Double)?) {
-      guard row?.id != offered else { return }
-      offered = row?.id
+    private func moveOffer(
+      to row: (id: String, top: Double, height: Double)?, passage: Int = 0
+    ) {
+      guard row?.id != offered?.blockID || (row != nil && passage != offered?.passage) else {
+        return
+      }
+      offered = row.map { ($0.id, passage) }
       guard let row else {
         offer.visibility = .collapsed
         return
       }
       offer.margin = WinUI.Thickness(
         left: max(columnLeft - ConversationElements.markWidth, 0),
-        top: max(row.top + elements.messageTop(of: row.id) - scrollViewer.verticalOffset, 0),
+        top: max(
+          row.top
+            + (elements.places(of: row.id).first { $0.passage == passage }?.top
+              ?? elements.messageTop(of: row.id)) - scrollViewer.verticalOffset, 0),
         right: 0, bottom: 0)
       offer.visibility = .visible
     }
@@ -544,7 +558,18 @@
     }
 
     func scroll(to blockID: String, offset: Double) {
-      let destination = Destination.block(blockID, offset: offset)
+      scroll(to: .block(blockID, offset: offset))
+    }
+
+    func scroll(to blockID: String, passage: Int) { scroll(to: .passage(blockID, passage)) }
+
+    func place(ofPassage passage: Int, in blockID: String) -> (top: Double, height: Double)? {
+      elements.places(of: blockID).first { $0.passage == passage }.map { ($0.top, $0.height) }
+    }
+
+    func selectedPassage() -> (blockID: String, passage: Int)? { elements.selectedPassage() }
+
+    private func scroll(to destination: Destination) {
       guard let wanted = place(of: destination) else { return }
       // The page was sized by estimated heights: too short under this line, it takes some more.
       for _ in 0..<3

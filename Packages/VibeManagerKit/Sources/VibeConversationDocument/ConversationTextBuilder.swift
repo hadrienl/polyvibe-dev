@@ -1,6 +1,7 @@
 import Foundation
 import VibeApplication
 import VibeMarkdown
+import VibePresentation
 
 /// Writes the blocks of a conversation as text (#495), as the Mac's views show them
 /// (`ConversationView`, `MessageViews`, `ToolBlockView`, `SubagentViews`): the user's messages on
@@ -43,6 +44,7 @@ public struct ConversationTextBuilder {
   /// - Parameter day: the words of the day it opens, over it.
   public func block(_ block: ConversationBlock, day: String? = nil) -> ConversationTextBlock {
     var paragraphs = self.paragraphs(block, indent: 0)
+    if block.bookmarkMarkdown != nil { ConversationPassages.number(&paragraphs) }
     if let day {
       paragraphs.insert(
         ConversationParagraph(

@@ -156,10 +156,10 @@ public final class ConversationReader {
       reveal(path)
     case .showEarlier: showEarlier()
     case .showLater: showLater()
-    case .toggleBookmark(let id):
+    case .toggleBookmark(let id, let passage):
       guard let model, model.usesMoments, let block = model.blocks.first(where: { $0.id == id })
       else { return }
-      model.toggleBookmark(block)
+      model.toggleBookmark(block, unit: passage)
     case .fold(let fold): self.fold(fold)
     case .readAloud(let id): toggleReading(id)
     case .runCommand(let command):
@@ -304,6 +304,7 @@ public final class ConversationReader {
         text.mark = nil
       } else if model.isBookmarked(block) {
         text.mark = .set
+        text.marked = Set(model.bookmarkUnits(in: block))
       } else {
         text.mark = block.bookmarkMarkdown == nil ? nil : .offered
       }

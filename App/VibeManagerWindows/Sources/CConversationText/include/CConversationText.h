@@ -53,6 +53,14 @@ typedef struct {
 } PolyvibeTextIcon;
 /// Those drawn beside the text, in place of those before.
 void polyvibe_text_icons(void *view, const PolyvibeTextIcon *icons, unsigned long count);
+/// The one offered where the pointer is, over the others; `NULL` for none.
+void polyvibe_text_pointed_icon(void *view, const PolyvibeTextIcon *icon);
+/// The menu of a text view: `opening` is told the character it is about to open on, under the pointer
+/// or at the caret, and sets the entries; `chosen` the index of one of them.
+void polyvibe_text_menu_connect(void *view, void (*opening)(void *context, int offset),
+                                void (*chosen)(void *context, int index), void *context);
+/// The entries added under its own ones.
+void polyvibe_text_menu_entries(void *view, const char *const *titles, int count);
 
 /// The overview beside the conversation (#903): a `GtkWidget *` that shows a picture of the
 /// conversation, the icons of its moments and the frame of what is read, each kept until it is given

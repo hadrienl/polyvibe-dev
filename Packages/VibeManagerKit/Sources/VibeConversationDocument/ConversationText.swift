@@ -21,6 +21,8 @@ public struct ConversationTextBlock: Hashable, Sendable, Identifiable {
   public var paragraphs: [ConversationParagraph]
   /// `nil` where there is none to set: bookmarks go with the overview.
   public var mark: Mark?
+  /// The passages that have a bookmark (`ConversationParagraph.passage`), when `mark` is `set`.
+  public var marked: Set<Int> = []
   /// Whether the command of a block of code written for the user can be run now (#548); `nil` where
   /// there is none, or an agent without a shell mode: no button.
   public var canRun: Bool?
@@ -79,6 +81,8 @@ public struct ConversationParagraph: Hashable, Sendable {
   /// On the first line of a block of code the agent wrote for the user to run: what its button
   /// types (`ShellCommandBlock`, #548).
   public var command: String?
+  /// The passage of its message it is of, which a bookmark is set on (`ConversationPassages`).
+  public var passage: Int?
 
   public init(
     style: ConversationParagraphStyle = ConversationParagraphStyle(), spans: [ConversationSpan],
@@ -216,8 +220,8 @@ public enum ConversationTextAction: Hashable, Sendable {
   case showEarlier
   /// The messages after a page that stops before the end, a page more (#903).
   case showLater
-  /// The bookmark of a block, by its identifier, set or taken away (#903).
-  case toggleBookmark(String)
+  /// The bookmark of a passage of a block, by its identifier, set or taken away (#903, #913).
+  case toggleBookmark(String, passage: Int = 0)
   /// An answer of the agent, by its entry's identifier: read aloud, or silenced (#511).
   case readAloud(String)
   /// A command the agent wrote for the user (#548), run in the session as if typed.

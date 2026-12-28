@@ -40,7 +40,18 @@
       var runs: [WinUI.Button] = []
       /// Whether the command of its code can be run now, `nil` for no button.
       var canRun: Bool?
+      /// Where each passage starts (`ConversationParagraph.passage`): the text it is in, and its
+      /// first words there; a table is an element whole.
+      var passages: [Int: (element: WinUI.FrameworkElement, run: WinUI.Run?)] = [:]
+      /// The bookmarks set, each beside its passage, and what holds them.
+      var marks: [(passage: Int, button: WinUI.Button)] = []
+      var root: WinUI.FrameworkElement?
+      /// The places of the passages, for the size the message had: read again once it has another.
+      var places: (width: Double, height: Double, tops: [PassagePlace])?
     }
+
+    /// How far under the top of its block a passage is, and the height of its first line.
+    typealias PassagePlace = (passage: Int, top: Double, height: Double)
 
     init(theme: ConversationTheme) { self.theme = theme }
 
@@ -73,7 +84,77 @@
       button.opacity = isEnabled ? 1 : 0.45
     }
 
+    /// The passages of a message in their order, once it is laid out: none of one that is folded.
+    func places(of id: String) -> [PassagePlace] {
+      guard let message = drawn[id], let root = message.root, root.actualHeight > 0 else {
+        return []
+      }
+      if let places = message.places, places.width == root.actualWidth,
+        places.height == root.actualHeight
+      {
+        return places.tops
+      }
+      let tops = message.passages.compactMap { passage, start -> PassagePlace? in
+        var inside = WindowsFoundation.Rect(
+          x: 0, y: 0, width: 0, height: Float(start.element.actualHeight))
+        if let run = start.run {
+          guard let rect = try? run.contentStart.getCharacterRect(.forward) else { return nil }
+          inside = rect
+        }
+        guard
+          let point = try? start.element.transformToVisual(root)?.transformPoint(
+            Point(x: 0, y: inside.y))
+        else { return nil }
+        return (passage, Double(point.y), Double(inside.height))
+      }.sorted { $0.top < $1.top }
+      message.places = (root.actualWidth, root.actualHeight, tops)
+      return tops
+    }
+
+    /// The passage level with a point under the top of the block, or the one over it.
+    func passage(at y: Double, of id: String) -> Int {
+      let places = places(of: id)
+      return (places.last { $0.top <= y } ?? places.first)?.passage ?? 0
+    }
+
+    /// The passage the selection of text starts in.
+    func selectedPassage() -> (blockID: String, passage: Int)? {
+      for (id, message) in drawn {
+        guard let root = message.root,
+          let text = message.texts.first(where: { !$0.selectedText.isEmpty }),
+          let rect = try? text.selectionStart.getCharacterRect(.forward),
+          let point = try? text.transformToVisual(root)?.transformPoint(
+            Point(x: 0, y: rect.y + rect.height / 2))
+        else { continue }
+        return (id, passage(at: Double(point.y), of: id))
+      }
+      return nil
+    }
+
+    /// Puts each bookmark beside its passage: once the message is laid out, then each time its
+    /// lines wrap otherwise.
+    private func layOutMarks(of id: String) {
+      guard let message = drawn[id] else { return }
+      let places = places(of: id)
+      let head = messageTop(of: id)
+      for mark in message.marks {
+        let top = places.first { $0.passage == mark.passage }.map { $0.top - head } ?? 0
+        guard abs(mark.button.margin.top - top) > 0.5 else { continue }
+        mark.button.margin = WinUI.Thickness(
+          left: -Self.markWidth, top: max(top, 0), right: 0, bottom: 0)
+      }
+    }
+
+    /// The passage the pointer is on, which the menu of its message marks.
+    var pointed: (blockID: String, passage: Int)?
+
     func element(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
+      let element = whole(block)
+      drawn[block.id]?.root = element
+      return element
+    }
+
+    private func whole(_ block: ConversationTextBlock) -> WinUI.FrameworkElement {
       guard block.headCount > 0, let line = block.paragraphs.first else {
         return message(of: block)
       }
@@ -92,7 +173,22 @@
     private func message(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
       let element = content(of: block)
       guard block.mark == .set else { return element }
-      // Beside the message, out of the column: nothing in it moves.
+      let grid = WinUI.Grid()
+      grid.children.append(element)
+      let id = block.id
+      for passage in block.bookmarks.map(\.passage) {
+        let button = mark(on: passage, of: id)
+        drawn[id]?.marks.append((passage, button))
+        grid.children.append(button)
+      }
+      grid.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.layOutMarks(of: id) }
+      }
+      return grid
+    }
+
+    /// A bookmark set, beside the message, out of the column: nothing in it moves.
+    private func mark(on passage: Int, of id: String) -> WinUI.Button {
       let glyph = NativeLook.glyph(.bookmark, size: 14)
       glyph.foreground = brush(theme.accent)
       let button = subtleButton(name: MomentLook.removeBookmark)
@@ -102,14 +198,10 @@
       button.horizontalAlignment = .left
       button.verticalAlignment = .top
       WinUI.ToolTipService.setToolTip(button, MomentLook.removeBookmark)
-      let id = block.id
       button.click.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.perform(.toggleBookmark(id)) }
+        MainActor.assumeIsolated { self?.perform(.toggleBookmark(id, passage: passage)) }
       }
-      let grid = WinUI.Grid()
-      grid.children.append(element)
-      grid.children.append(button)
-      return grid
+      return button
     }
 
     /// The block some text is selected in.
@@ -210,7 +302,9 @@
           let isTight = line.kind == .line && lines[index - 1].kind == .line
           writer.breakLine(isTight ? 1 : 2)
         }
+        writer.start()
         writer.write(line.spans)
+        if let passage = line.passage { message.passages[passage] = (block, writer.first) }
       }
       writer.finish()
       register(block, in: message)
@@ -251,6 +345,8 @@
       let block: WinUI.TextBlock
       let scale: Double
       var position = 0
+      /// The first words of the line being written.
+      var first: WinUI.Run?
       var code: [ConversationTextRole: [WinUI.TextRange]] = [:]
 
       init(elements: ConversationElements, block: WinUI.TextBlock, scale: Double = 1) {
@@ -267,12 +363,23 @@
         position += count
       }
 
+      /// - Parameter isEmpty: an empty line has words of no length, which say where it is.
+      @MainActor
+      mutating func start(isEmpty: Bool = false) {
+        first = nil
+        guard isEmpty else { return }
+        let run = WinUI.Run()
+        block.inlines.append(run)
+        first = run
+      }
+
       @MainActor
       mutating func write(_ spans: [ConversationSpan], isInCode: Bool = false) {
         // One link however many styles its words have: each would be a stop of Tab.
         var last: (action: ConversationTextAction, link: WinUI.Hyperlink)?
         for span in spans where !span.text.isEmpty {
           let run = WinUI.Run()
+          if first == nil { first = run }
           run.text = span.text
           elements.style(run, span.style, scale: scale, isInCode: isInCode)
           let length = span.text.utf16.count
@@ -394,7 +501,9 @@
         var writer = Writer(elements: self, block: block, scale: 0.9)
         for (index, line) in group.enumerated() {
           if index > 0 { writer.breakLine() }
+          writer.start(isEmpty: line.text.isEmpty)
           writer.write(line.spans, isInCode: true)
+          if let passage = line.passage { message.passages[passage] = (block, writer.first) }
         }
         register(block, in: message)
         let band = WinUI.Border()
@@ -510,6 +619,7 @@
       let box = card(nil, radius: theme.layout.innerRadius)
       if fits { box.horizontalAlignment = .left }
       box.child = grid
+      if let passage = rows.first?.passage { message.passages[passage] = (box, nil) }
       return box
     }
 
@@ -835,8 +945,20 @@
         let bookmark = WinUI.MenuFlyoutItem()
         bookmark.text = mark == .set ? MomentLook.removeBookmark : MomentLook.addBookmark
         let id = block.id
+        // On the passage the menu opens on: the pointer's, else the one selected.
+        var passage = 0
+        flyout.opening.addHandler { [weak self, bookmark] _, _ in
+          MainActor.assumeIsolated {
+            guard let self else { return }
+            let place = [self.pointed, self.selectedPassage()].lazy.compactMap { $0 }
+              .first { $0.blockID == id }
+            let marked = block.bookmark(beside: place?.passage ?? 0)
+            passage = marked ?? place?.passage ?? 0
+            bookmark.text = marked == nil ? MomentLook.addBookmark : MomentLook.removeBookmark
+          }
+        }
         bookmark.click.addHandler { [weak self] _, _ in
-          MainActor.assumeIsolated { self?.perform(.toggleBookmark(id)) }
+          MainActor.assumeIsolated { self?.perform(.toggleBookmark(id, passage: passage)) }
         }
         flyout.items.append(WinUI.MenuFlyoutSeparator())
         flyout.items.append(bookmark)

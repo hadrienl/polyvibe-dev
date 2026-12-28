@@ -16,6 +16,13 @@ public protocol ConversationOverviewPage: AnyObject {
   func scrollToEnd()
   /// The block some text is selected in.
   func selectedBlockID() -> String?
+  /// The same, to a passage of the block, wherever it is once laid out.
+  func scroll(to blockID: String, passage: Int)
+  /// How far under the top of its block a passage is, and its height; `nil` while it is not laid
+  /// out, or is folded.
+  func place(ofPassage passage: Int, in blockID: String) -> (top: Double, height: Double)?
+  /// The passage the selection of text starts in.
+  func selectedPassage() -> (blockID: String, passage: Int)?
   /// Lights a block a moment brought up, or none.
   func light(_ blockID: String?)
   /// How much of what it holds is under what it shows.
@@ -166,6 +173,10 @@ public final class ConversationOverviewDriver {
     // A conversation opens on its end, wherever its reader was the last time.
     model?.followEnd()
     model?.selectedBlockID = { [weak self] in self?.page?.selectedBlockID() }
+    model?.selectedBookmarkPlace = { [weak self] in
+      self?.page?.selectedPassage().flatMap { self?.bookmarkPlace($0.passage, in: $0.blockID) }
+    }
+    model?.visibleBookmarkPlace = { [weak self] in self?.visiblePassage() }
     model?.bookmarkToggled = { [weak self] _, isSet in self?.bookmarked(isSet) }
     layout = ConversationOverviewLayout()
     blocksRevision = -1
@@ -176,6 +187,28 @@ public final class ConversationOverviewDriver {
     setPreview(nil)
     state = State()
     follow(isNew: true)
+  }
+
+  /// A passage as the model names a place of a message.
+  private func bookmarkPlace(_ passage: Int, in blockID: String) -> SelectionPlace? {
+    guard let model, let block = model.blocks.first(where: { $0.id == blockID }) else { return nil }
+    let units = model.units(in: block)
+    guard units.indices.contains(passage) else { return nil }
+    return SelectionPlace(
+      block: blockID, segment: units[passage].segment, offset: units[passage].range.location)
+  }
+
+  /// The first passage that starts in what is read, of the message at its top.
+  private func visiblePassage() -> SelectionPlace? {
+    guard let page, let top = model?.overview.top,
+      let block = reader.shown.first(where: { $0.id == top.blockID })
+    else { return nil }
+    let passages = Set(block.paragraphs.compactMap(\.passage)).sorted()
+    let first =
+      passages.first { passage in
+        page.place(ofPassage: passage, in: block.id).map { $0.top >= top.offset - 0.5 } ?? false
+      } ?? passages.last
+    return first.flatMap { bookmarkPlace($0, in: block.id) }
   }
 
   private func follow(isNew: Bool = false) {
@@ -270,6 +303,15 @@ public final class ConversationOverviewDriver {
         $0.id != ConversationTextBlock.earlierID && $0.id != ConversationTextBlock.laterID
       }
       .map { ($0.id, CGRect(x: 0, y: $0.top, width: 0, height: $0.height)) })
+    // Where its bookmarks are, for the overview and for Next Moment.
+    for block in reader.shown where block.mark == .set {
+      model.recordBookmarkPositions(
+        block.marked.sorted().compactMap { passage in
+          page.place(ofPassage: passage, in: block.id).map {
+            ParagraphBookmarkPosition(unit: passage, top: $0.top, height: $0.height)
+          }
+        }, for: block.id)
+    }
     scrolled()
   }
 
@@ -528,7 +570,11 @@ public final class ConversationOverviewDriver {
       return
     }
     write(around: layout.tops[index])
-    page?.scroll(to: blockID, offset: 0)
+    if let moment = model.revealedMoment, moment.kind == .bookmark, moment.unit > 0 {
+      page?.scroll(to: blockID, passage: moment.unit)
+    } else {
+      page?.scroll(to: blockID, offset: 0)
+    }
     if let moment = model.revealedMoment {
       revealed(
         OverviewPreview.Item(
