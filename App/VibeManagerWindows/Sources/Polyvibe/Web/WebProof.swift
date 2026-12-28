@@ -133,6 +133,15 @@
       await until("the sign-in window closes") { browser.allTabs.count == before }
       content.tabsAfterSignIn = browser.allTabs.count
 
+      // Side by side whatever the screen's size: in turn, the button swaps and closes nothing.
+      if desktop.arrangement != .beside {
+        content.waiting = "wide"
+        write()
+        await until("there is room for both") { desktop.arrangement == .beside }
+        content.waiting = nil
+        write()
+      }
+
       // The panel closed, then opened again: the page is back in it.
       // Its tab is brought to the front: a window that closes leaves it to the tab after.
       browser.activate(sign.id)

@@ -7,7 +7,8 @@ import VibePresentation
 public struct WebViewButtonState: Equatable, Sendable {
   public static let shortcut = DesktopShortcut.option("b")
 
-  /// The web view is open, though the session may be in front of it in a window too narrow for both.
+  /// The web view is open, though the session may be in front of it in a window too narrow for
+  /// both.
   public let isOpen: Bool
   public let isEnabled: Bool
 

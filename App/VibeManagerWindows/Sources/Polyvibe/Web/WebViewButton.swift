@@ -9,8 +9,8 @@
     import WinUI
   #endif
 
-  /// The button that shows and hides the web view (#918), in the title bar on Windows and in GNOME's
-  /// header bar. It follows the model by itself, whoever changes the web view.
+  /// The button that shows and hides the web view (#918), in the title bar on Windows and in
+  /// GNOME's header bar. It follows the model by itself, whoever changes the web view.
   @MainActor
   final class WebViewButton {
     /// The one in the window, for the interface proof.
