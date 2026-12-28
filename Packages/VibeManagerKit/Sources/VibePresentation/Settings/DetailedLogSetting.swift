@@ -10,10 +10,25 @@ public final class DetailedLogSetting {
       if isOn != oldValue { changed(isOn) }
     }
   }
+  /// The files kept of a crash while it is on (Windows); `nil` where none are.
+  @ObservationIgnored public let crashFiles: CrashFiles?
   @ObservationIgnored private let changed: @MainActor (Bool) -> Void
 
-  public init(isOn: Bool, changed: @escaping @MainActor (Bool) -> Void) {
+  public struct CrashFiles {
+    public let count: @MainActor () -> Int
+    public let show: @MainActor () -> Void
+
+    public init(count: @escaping @MainActor () -> Int, show: @escaping @MainActor () -> Void) {
+      self.count = count
+      self.show = show
+    }
+  }
+
+  public init(
+    isOn: Bool, crashFiles: CrashFiles? = nil, changed: @escaping @MainActor (Bool) -> Void
+  ) {
     self.isOn = isOn
+    self.crashFiles = crashFiles
     self.changed = changed
   }
 }

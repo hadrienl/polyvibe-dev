@@ -53,6 +53,9 @@ try {
   Pop-Location
 }
 
+# What keeps a file of a crash, while the detailed log is on (#905).
+& (Join-Path $PSScriptRoot 'crash-helper.ps1') -Output $Output
+
 Set-PolyvibeVersion -Package $Output -Version $Version -Build $Build
 
 # The Swift runtime: the folder of swiftCore.dll on the PATH the toolchain set.

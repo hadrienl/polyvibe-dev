@@ -144,6 +144,16 @@ of Polyvibe that Windows recorded in the last 30 days, without any path or accou
 problem that comes back, turn on Settings → Privacy → Detailed log first: it records the commands
 used and the states of the sessions, never a text or a name.
 
+On Windows, while the detailed log is on, a crash also leaves a file in `CrashDumps`, in the data
+folder: Settings → Privacy → Show Crash Files. Three at most, never sent, and not in the export: it
+may contain fragments of the sessions, so **never attach it to a public issue**. To read one, take
+`Polyvibe.pdb` from the artifact `symbols-windows` of the run that made the version (kept 90 days),
+then:
+
+```
+cdb -z <file.dmp> -y "<folder of Polyvibe.pdb>;srv*<cache>*https://msdl.microsoft.com/download/symbols" -i "<folder of Polyvibe.exe>;srv*<cache>*https://msdl.microsoft.com/download/symbols" -c ".ecxr; kc 60; ~*kc; q"
+```
+
 On the Mac, `defaults write
 eu.hadrien.VibeManager DiagnosticsVerbose -bool YES` adds debug events to the log — made of the
 same types as the others: verbose is not indiscreet — and turns on the main-thread hang detector.
