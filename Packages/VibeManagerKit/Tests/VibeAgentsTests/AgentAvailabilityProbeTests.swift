@@ -524,10 +524,9 @@ struct AgentAvailabilityProbeTests {
 
   @Test("A detection started before an invalidation never repopulates the cache")
   func staleDetectionDoesNotRepopulateCache() async {
-    let locator = CountingLocator(
-      location: .found(path: "/old/stub-agent", source: .processPath),
-      delay: .milliseconds(100)
-    )
+    let locator = ScriptedLocator(
+      first: .found(path: "/old/stub-agent", source: .processPath),
+      next: .found(path: "/custom/stub-agent", source: .userDefined))
     let subject = probe(
       locator: locator,
       processProbe: StubProcessProbe(
@@ -536,8 +535,9 @@ struct AgentAvailabilityProbeTests {
     )
 
     async let inFlight = subject.availability(forceRefresh: false)
-    try? await Task.sleep(for: .milliseconds(20))
+    await locator.firstCall.wait()
     await subject.setUserDefinedPath("/custom/stub-agent")
+    locator.firstAnswer.open()
     _ = await inFlight
 
     // The stale result must not be served from the cache afterwards.
@@ -721,11 +721,10 @@ struct AgentAvailabilityProbeTests {
   }
 
   @Test("A forced refresh is not overwritten by the slower detection it supersedes")
-  func forcedRefreshSupersedesTheDetectionInFlight() async throws {
-    let locator = ScriptedLocator(responses: [
-      (.notFound, .milliseconds(300)),
-      (.found(path: "/opt/homebrew/bin/stub-agent", source: .candidateDirectory), .zero),
-    ])
+  func forcedRefreshSupersedesTheDetectionInFlight() async {
+    let locator = ScriptedLocator(
+      first: .notFound,
+      next: .found(path: "/opt/homebrew/bin/stub-agent", source: .candidateDirectory))
     let subject = probe(
       locator: locator,
       processProbe: StubProcessProbe(
@@ -734,8 +733,15 @@ struct AgentAvailabilityProbeTests {
     )
 
     async let pending = subject.availability(forceRefresh: false)
-    try await Task.sleep(for: .milliseconds(50))
+    await locator.firstCall.wait()
+    // Should the refresh ever wait for the detection in flight, the test fails instead of hanging.
+    let release = Task {
+      try await Task.sleep(for: .seconds(30))
+      locator.firstAnswer.open()
+    }
     let refreshed = await subject.availability(forceRefresh: true)
+    release.cancel()
+    locator.firstAnswer.open()
     _ = await pending
 
     #expect(refreshed.state == .available)
@@ -745,10 +751,8 @@ struct AgentAvailabilityProbeTests {
 
   @Test("A caller waiting on an invalidated detection is re-probed, not handed its cancellation")
   func waiterIsReprobedAfterAnInvalidation() async throws {
-    let locator = ScriptedLocator(responses: [
-      (.notFound, .milliseconds(300)),
-      (.found(path: "/custom/bin/stub-agent", source: .userDefined), .zero),
-    ])
+    let locator = ScriptedLocator(
+      first: .notFound, next: .found(path: "/custom/bin/stub-agent", source: .userDefined))
     let subject = probe(
       locator: locator,
       processProbe: StubProcessProbe(
@@ -757,10 +761,12 @@ struct AgentAvailabilityProbeTests {
     )
 
     async let owner = subject.availability(forceRefresh: false)
-    try await Task.sleep(for: .milliseconds(50))
+    await locator.firstCall.wait()
     async let waiter = subject.availability(forceRefresh: false)
+    // Time for it to wait too; come later, it makes a detection of its own, which is as good.
     try await Task.sleep(for: .milliseconds(50))
     await subject.setUserDefinedPath("/custom/bin/stub-agent")
+    locator.firstAnswer.open()
 
     let results = await [owner, waiter]
     #expect(results.allSatisfy { $0.state == .available })

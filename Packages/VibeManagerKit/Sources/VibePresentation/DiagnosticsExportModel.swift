@@ -51,7 +51,18 @@ public final class DiagnosticsExportModel: Identifiable {
 
   /// Writes the archive of the files on screen to `url`, owner only.
   public func save(to url: URL) {
-    let data = archive(files, createdAt)
+    write(archive(files, createdAt), to: url)
+  }
+
+  /// The same, the archive made off the main thread: outside the Mac, compressing the logs takes
+  /// long enough for the window to stop answering (#905).
+  public func saveInBackground(to url: URL) async {
+    let (archive, files, createdAt) = (archive, files, createdAt)
+    let data = await Task.detached { archive(files, createdAt) }.value
+    write(data, to: url)
+  }
+
+  private func write(_ data: Data, to url: URL) {
     do {
       try data.write(to: url, options: .atomic)
       try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

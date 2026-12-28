@@ -70,6 +70,7 @@ struct StandInAgent {
     openTerminal()
     if !isCodex { report("SessionStart", ["source": "startup"]) }
     if FileManager.default.fileExists(atPath: named("trust").path) { askTrust() }
+    offerUpdate()
     // A first message handed as an argument.
     if let separator = arguments.firstIndex(of: "--"), separator + 1 < arguments.count,
       !(isCodex && arguments.first == "resume")
@@ -141,6 +142,7 @@ struct StandInAgent {
         typed = []
         if !message.isEmpty { take(message) }
       }
+      if !typed.isEmpty, offerUpdate() { typed = [] }
       draw(text(typed))
     }
   }
@@ -239,6 +241,26 @@ struct StandInAgent {
         " Enter to confirm · Esc to cancel",
       ].joined(separator: "\r\n").withScreenCleared)
     note(["key": keys()], in: "keys")
+  }
+
+  /// The update Codex offers, "Update now" pointed at, when the test left a file `update` in its
+  /// folder: as it starts, or over what is being typed. Only Return answers it, noted; the other
+  /// keys are lost.
+  @discardableResult
+  private func offerUpdate() -> Bool {
+    let marker = named("update")
+    guard isCodex, FileManager.default.fileExists(atPath: marker.path) else { return false }
+    say(
+      [
+        "  Update available · 0.174.0 → 0.175.0", "", "› 1. Update now (runs `update`)",
+        "  2. Skip", "  3. Skip until next version", "", "  enter continue · esc skip",
+      ].joined(separator: "\r\n").withScreenCleared)
+    // Once drawn: the test waits for it to go.
+    try? FileManager.default.removeItem(at: marker)
+    while !keys().contains("\r") {}
+    note(["key": "\r"], in: "keys")
+    say("".withScreenCleared)
+    return true
   }
 
   /// Codex's `/model` panel: the model, then its level, moved by the arrows; `s` takes the level.

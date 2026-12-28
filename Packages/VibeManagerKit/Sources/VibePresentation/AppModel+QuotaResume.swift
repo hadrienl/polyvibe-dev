@@ -59,6 +59,13 @@ extension AppModel {
     _ id: SessionID, of providerID: String, since date: Date, turn: Int? = nil,
     refusal: ConversationEntry? = nil
   ) async {
+    diagnostics.record(
+      .session, .debug, "session.limitReached",
+      [
+        "session": diagnostics.pseudonym(id),
+        "agent": .token(AgentProviderID(providerID).diagnosticToken),
+        "said": .flag(refusal != nil),
+      ])
     // Refused long after it was resumed, it worked meanwhile.
     if let resumed = quotaResume.resumes[id],
       date.timeIntervalSince(resumed.date) > QuotaResumeRules.refusalDelay
@@ -238,8 +245,6 @@ extension AppModel {
     diagnostics.record(
       .session, .info, "session.quotaResumed", ["session": diagnostics.pseudonym(id)])
     if quotaResume.waits[id] == wait { forgetQuotaWait(id) }
-    // A message the agent did not take is given Return again (#435).
-    if coordination.leftInInput[id] != nil { startCoordinationTicker() }
   }
 
   private func showsLimitMenu(_ id: SessionID) async -> Bool {

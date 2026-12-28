@@ -118,6 +118,17 @@ struct DesktopMenusTests {
     }
   }
 
+  @Test("Bookmarks and moments have their commands with the overview, without the session's (#903)")
+  func moments() async throws {
+    try await withComposedApplication { environment in
+      let menus = DesktopMenus(
+        model: environment.appModel, surfaces: .moments, openURL: { _ in })
+      let ids = Set(Self.flatten(menus.resolve()).map(\.id))
+      #expect(ids.isSuperset(of: ["toggle-bookmark", "next-moment", "previous-moment"]))
+      #expect(ids.isDisjoint(with: ["zoom-in", "copy-as-markdown", "next-session"]))
+    }
+  }
+
   @Test("The sidebar folds and comes back with its command, without the rest of its column (#881)")
   func foldsSidebar() async throws {
     try await withComposedApplication { environment in

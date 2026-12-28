@@ -11773,6 +11773,107 @@
         }
       }
     },
+    "Read the file, then attach it to a report yourself: nothing is sent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اقرأ الملف، ثم أرفقه بنفسك ببلاغ: لا يُرسَل أي شيء."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lies die Datei und hänge sie dann selbst an eine Meldung an: Es wird nichts gesendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee el archivo y adjúntalo tú mismo a un informe: no se envía nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisez le fichier, puis joignez-le vous-même à un signalement : rien n’est envoyé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइल पढ़ें, फिर उसे स्वयं किसी रिपोर्ट में जोड़ें: कुछ भी भेजा नहीं जाता।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leggi il file, poi allegalo tu stesso a una segnalazione: non viene inviato nulla."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを読んでから、ご自身でレポートに添付してください。何も送信されません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 읽어 본 다음 직접 보고서에 첨부하세요. 아무것도 전송되지 않습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lees het bestand en voeg het daarna zelf toe aan een melding: er wordt niets verstuurd."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeczytaj plik, a potem samodzielnie dołącz go do zgłoszenia: nic nie jest wysyłane."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leia o arquivo e depois anexe-o você mesmo a um relato: nada é enviado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитайте файл, затем сами приложите его к отчёту: ничего не отправляется."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosyayı okuyun, ardından bir bildirime kendiniz ekleyin: hiçbir şey gönderilmez."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитайте файл, а потім самі додайте його до звіту: нічого не надсилається."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先阅读该文件，再自行将其附加到报告中：不会发送任何内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先閱讀該檔案，再自行將其附加到報告中：不會傳送任何內容。"
+          }
+        }
+      }
+    },
     "Reads are grouped. Kept with the session.": {
       "localizations": {
         "ar": {

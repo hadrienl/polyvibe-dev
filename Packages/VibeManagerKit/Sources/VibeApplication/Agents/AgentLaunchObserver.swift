@@ -139,23 +139,39 @@ public struct FirstMessageStore: Sendable {
       .appendingPathComponent("first-message.txt", isDirectory: false)
   }
 
+  /// Opens the file of a message typed already, which its agent's prompt has not shown: in the same
+  /// file, for the two to be written at once. No message typed holds it.
+  private static let typedMark: UInt8 = 0
+
+  private static func content(_ message: String, typed: Bool) -> Data {
+    Data((typed ? [typedMark] : []) + Array(message.utf8))
+  }
+
   /// Asked once, for the main thread: `saveAgain` when another program holds the file (#855).
-  public func save(_ message: String, for id: SessionID) throws {
+  public func save(_ message: String, for id: SessionID, typed: Bool = false) throws {
     let file = file(of: id)
     try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
-    try Data(message.utf8).write(to: file, options: .atomic)
+    try Self.content(message, typed: typed).write(to: file, options: .atomic)
   }
 
   /// Written with the waits Windows may need, away from the main thread.
-  package func saveAgain(_ message: String, for id: SessionID) async throws {
+  package func saveAgain(_ message: String, for id: SessionID, typed: Bool = false) async throws {
     let file = file(of: id)
-    try await Task.detached { try FileReplacement.write(Data(message.utf8), to: file) }.value
+    let content = Self.content(message, typed: typed)
+    try await Task.detached { try FileReplacement.write(content, to: file) }.value
   }
 
   public func message(for id: SessionID) -> String? {
-    (try? Data(contentsOf: file(of: id))).map { String(decoding: $0, as: UTF8.self) }
+    (try? Data(contentsOf: file(of: id))).map {
+      String(decoding: $0.first == Self.typedMark ? $0.dropFirst() : $0, as: UTF8.self)
+    }
+  }
+
+  /// Whether the message kept was typed already: it is followed, not typed again.
+  public func isTyped(for id: SessionID) -> Bool {
+    (try? Data(contentsOf: file(of: id)))?.first == Self.typedMark
   }
 
   /// Asked once, for the main thread, as `save`. Nothing to remove is no error.

@@ -109,6 +109,9 @@
       self.environment = environment
       let conversation = ConversationScreen()
       self.conversation = conversation
+      conversation.reader.aroundApply = { [diagnostics = environment.diagnostics] write in
+        diagnostics.step("ui.conversationDrawn", write)
+      }
       let proof = ConversationProof(environment: ProcessInfo.processInfo.environment)
       self.proof = proof
       let model = environment.appModel
@@ -168,10 +171,10 @@
           model: model,
           surfaces: CreationShell.surfaces.union([
             .sessionList, .notes, .sideTerminals, .agentTerminal, .webView, .sessionCommands,
-            .sidebarFold,
+            .sidebarFold, .diagnostics, .moments,
           ]),
           openURL: hooks.openURL, quit: { Shell.shared.quit() },
-          openSettings: { Shell.shared.openSettings?() }))
+          openSettings: { Shell.shared.openSettings?() }, diagnostics: environment.diagnostics))
       WebEngine.connect(menus: menus, model: model)
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
@@ -289,7 +292,11 @@
       notifications.start(in: window)
       SystemAnnouncer.install(on: window)
       inspector.start(in: window)
-      dialogs = QuestionDialogs(questions: questions, window: window)
+      questions.chooseDestination = { [weak window] name, chosen in
+        ArchiveDestination.choose(over: window, named: name, chosen)
+      }
+      dialogs = QuestionDialogs(
+        questions: questions, window: window, diagnostics: environment.diagnostics)
       let model = environment.appModel
       selection = InspectorWatch({
         // A draft in the session's place leaves it, as another session does.

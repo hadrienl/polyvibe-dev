@@ -56,6 +56,20 @@ public enum AgentPanelRecognition {
     }
   }
 
+  /// Whether a dialog took the place of the prompt `text` was typed into. The text may name such
+  /// keys itself — "translate Esc to cancel": shown in the prompt, it is no dialog's hint.
+  package static func dialogReplacesPrompt(holding text: String, screen: String) -> Bool {
+    guard waitsForUser(screen: screen),
+      PromptInputRecognition.input(screen: screen) == nil
+    else { return false }
+    // Codex's prompt has no frame to be read by. A word starts after an apostrophe, as in `hint`:
+    // "d'Esc to cancel".
+    let keys = #/\besc(ape)?\b|\benter\b/#.ignoresCase().wordBoundaryKind(.simple)
+    return
+      !(text.contains(keys) && !showsCodexQuestions(screen: screen)
+      && PromptInputRecognition.unframedPromptShows(text, on: screen))
+  }
+
   /// How many lines a narrow terminal may wrap a panel's hint onto.
   private static let hintLines = 3
 

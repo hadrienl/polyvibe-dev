@@ -436,7 +436,7 @@ let package = Package(
       dependencies: [
         "VibeAgents", "VibeApplication", "VibeDomain", "VibeGit", "VibePersistence",
         "VibePresentation", "VibeTerminal", "VibeTerminalReading", "VibeMarkdown",
-        "VibeAvatar", "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech",
+        "VibeAvatar", "VibeBrowser", "VibeLocalizationCompat", "VibeDesktopSpeech", "VibeProcess",
         // The updates' signatures (#515).
         .product(name: "Crypto", package: "swift-crypto"),
       ],

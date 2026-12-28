@@ -186,10 +186,14 @@ expect "the conversation is back" "not r['showsTerminal']"
 # the one chosen reaches the agent.
 expect "the menu of the agent lists its models" \
   "'Front' in r['running'] and 'Mock Deep' in r['agentMenu'] and r['agentModel'] == 'mock-fast' and r['agentMenuPoint']"
-read -r x y < <(/usr/bin/python3 -c 'import json, sys
+open_agent_menu() {
+  local x y
+  read -r x y < <(/usr/bin/python3 -c 'import json, sys
 print(*[round(x) for x in json.load(open(sys.argv[1]))["agentMenuPoint"]])' "$POLYVIBE_CREATION_REPORT")
-xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
-expect "a click opens it" "r['agentMenuOpen']"
+  xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
+  expect "a click opens it" "r['agentMenuOpen']"
+}
+open_agent_menu
 # Longer than the composer goes on asking for the keyboard, once the conversation is back.
 sleep 2
 shot agent-menu
@@ -213,6 +217,24 @@ xdotool key ctrl+Return
 expect "Ctrl+Enter starts the agent again with that model" \
   "r['stage'] == 'none' and r['selected'] == 'Front' and 'Front' in r['running'] and r['agentModel'] == 'mock-deep'"
 expect "the menu says so" "'✓ Mock Deep' in r['agentMenu'] and not r['agentMenuOpen']"
+
+# Left open, it goes with its session, and with its button; it opens again after.
+sleep 1
+open_agent_menu
+ask "select Background"
+expect "another session closes it" "r['selected'] == 'Background' and not r['agentMenuOpen']"
+ask "select Front"
+expect "the session is back" "r['selected'] == 'Front' and r['agentMenuPoint']"
+sleep 1
+open_agent_menu
+ask "button hidden"
+expect "its button hidden closes it" "not r['agentMenuOpen']"
+ask "button shown"
+sleep 1
+expect "its button is back" "r['agentMenuPoint']"
+open_agent_menu
+xdotool key Escape
+expect "Escape closes it" "not r['agentMenuOpen']"
 
 # Off by default, as on the Mac.
 ask "panel on"

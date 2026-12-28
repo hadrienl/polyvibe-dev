@@ -21,6 +21,7 @@ public final class DesktopRequestNotifier: RequestNotifying {
 
   private let center: any DesktopNotificationCenter
   private weak var model: AppModel?
+  private let diagnostics: Diagnostics
   private let activate: @MainActor () -> Void
   /// The notifications shown and not taken away since, by token. One taken away while the system was
   /// asked must not arrive.
@@ -32,8 +33,9 @@ public final class DesktopRequestNotifier: RequestNotifying {
 
   init(
     model: AppModel, center: any DesktopNotificationCenter,
-    activate: @escaping @MainActor () -> Void
+    activate: @escaping @MainActor () -> Void, diagnostics: Diagnostics = .disabled
   ) {
+    self.diagnostics = diagnostics
     self.model = model
     self.center = center
     self.activate = activate
@@ -160,7 +162,7 @@ public final class DesktopRequestNotifier: RequestNotifying {
       // choice too when it does not say whether it is quiet.
       let isSystems = center.playsSystemSound && (sound == .systemDefault || quiet == .unknown)
       shown.playsSystemSound = sound != silence && isSystems
-      let isTaken = center.show(shown)
+      let isTaken = diagnostics.step("ui.notificationShown") { center.show(shown) }
       guard sound != silence, !isSystems || !isTaken, quiet == .audible else { return }
       if fixed != nil { model?.alertSounds?.play(sound) } else { model?.alertSounds?.playAlert() }
     }

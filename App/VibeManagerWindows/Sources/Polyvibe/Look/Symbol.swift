@@ -16,6 +16,7 @@
     case phone, template, microphone, ticket, privacy, updates
     case sidebar, tools, document, bolt, bug, experiment, network
     case open, closed, copy, edit, picture, question, list, plugin, failed, refused, folder, dismiss
+    case bookmark, commit, filter
     /// The web view's: a page before and after, a connection nobody else reads, a tab kept, what an
     /// agent does.
     case previous, next, lock, pin, spark
@@ -86,6 +87,9 @@
         case .refused: "\u{E733}"
         case .folder: "\u{E8B7}"
         case .dismiss: "\u{E711}"
+        case .bookmark: "\u{E8A4}"
+        case .commit: "\u{EA3B}"
+        case .filter: "\u{E71C}"
         case .previous: "\u{E72B}"
         case .next: "\u{E72A}"
         case .lock: "\u{E72E}"
@@ -185,6 +189,9 @@
           case .refused: ["action-unavailable", "process-stop"]
           case .folder: ["folder"]
           case .dismiss: ["window-close"]
+          case .bookmark: ["polyvibe-bookmark", "user-bookmarks", "starred"]
+          case .commit: ["polyvibe-commit", "media-record"]
+          case .filter: ["polyvibe-filter", "view-list"]
           case .previous: ["go-previous"]
           case .next: ["go-next"]
           case .lock: ["polyvibe-lock", "changes-prevent"]

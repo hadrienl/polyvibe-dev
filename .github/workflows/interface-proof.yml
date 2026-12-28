@@ -123,6 +123,18 @@ jobs:
       - name: Conversation
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/conversation-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\conversation"
+      # The overview beside it (#903): clicked, dragged and walked through with the keyboard, bookmarks
+      # and moments, in French, in light and dark. Its checks fail the job.
+      - name: Overview, bookmarks and moments
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        run: Scripts/ci/overview-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\overview"
+      # At once, as the look: read while the rest runs.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: overview-windows
+          path: ${{ runner.temp }}/proof/overview
+          if-no-files-found: ignore
       # The web view (#506), on the runner's WebView2: tabs, back and forward, a sign-in window, the
       # microphone and the camera asked, cookies kept over a restart and apart for each project,
       # and what is said when WebView2 is missing. Its checks fail the job.
@@ -162,7 +174,7 @@ jobs:
       - name: Typing latency
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         shell: powershell
-        run: Scripts/ci/latency-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\latency" -Exchanges 0 -LimitMilliseconds 150
+        run: Scripts/ci/latency-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\latency" -Exchanges 0, 300 -LimitMilliseconds 150
       # The toasts, their answers, the alert sounds and the taskbar's badge (#508), read back from
       # Windows' notification center. Its checks fail the job.
       - name: Notifications and alert sounds
@@ -423,6 +435,17 @@ jobs:
       - name: Conversation
         if: ${{ !cancelled() }}
         run: Scripts/ci/conversation-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/conversation"
+      # The overview beside it (#903): the same run as on Windows. Its checks fail the job.
+      - name: Overview, bookmarks and moments
+        if: ${{ !cancelled() }}
+        run: Scripts/ci/overview-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/overview"
+      # At once, as the look: read while the rest runs.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: overview-linux
+          path: ${{ runner.temp }}/proof/overview
+          if-no-files-found: ignore
       # The web view (#506), on WebKitGTK under sway: the same run as on Windows. Its checks fail
       # the job.
       - name: Web view
@@ -460,7 +483,7 @@ jobs:
       # limit is wide, for a slow machine. Its checks fail the job.
       - name: Typing latency
         if: ${{ !cancelled() }}
-        run: LATENCY_EXCHANGES=0 LATENCY_LIMIT=150 Scripts/ci/latency-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/latency"
+        run: LATENCY_EXCHANGES='0 300' LATENCY_LIMIT=150 Scripts/ci/latency-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/latency"
       # The notifications, their answers, the alert sounds and the icon's number (#508), before
       # stand-ins of KDE's service then GNOME's, the sound recorded. Its checks fail the job.
       - name: Notifications and alert sounds

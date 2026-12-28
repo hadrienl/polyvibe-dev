@@ -16,7 +16,8 @@
 
     /// Those Adwaita has not, or draws as something else: an arrow with its shaft, which reads as
     /// "send" and not as "unfold", an insect, a network, a box to file things in, a label, a
-    /// conversation without the "+" of a new one, a globe without a pointer over it, a branch.
+    /// conversation without the "+" of a new one, a globe without a pointer over it, a branch, the
+    /// tag of a bookmark, a commit on its line, a funnel of three lines.
     private static let own: [String: String] = [
       "send": """
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
@@ -80,6 +81,20 @@
       d="M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><path fill="#2e3436" \
       d="M3.250 4.500h1.500v7h-1.500z"/><path fill="#2e3436" \
       d="M11.250 6.500h1.500v1a3 3 0 0 1-3 3H4.500V9h5.250a1.500 1.500 0 0 0 1.500-1.500z"/></svg>
+      """,
+      "bookmark": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M1 4h9.500L15 8l-4.500 4H1z"/></svg>
+      """,
+      "commit": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="M8 3.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM8 5.500a2.500 \
+      2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"/><path fill="#2e3436" \
+      d="M0 7.250h4v1.500H0zM12 7.250h4v1.500h-4z"/></svg>
+      """,
+      "filter": """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      d="M1 3h14v1.700H1zM3.500 7.150h9v1.700h-9zM6 11.300h4V13H6z"/></svg>
       """,
     ]
     private static var hasOwnIcons = false

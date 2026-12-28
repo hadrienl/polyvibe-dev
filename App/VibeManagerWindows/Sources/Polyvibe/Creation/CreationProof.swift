@@ -14,6 +14,9 @@
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
   ///   menu <session>  its terminal ends on a menu no hook reports (#886)
+  ///   write <text>    the agent of the session selected is sent this line, and says it again
+  ///   select <session>  shows the session named
+  ///   button <state>  takes the button of the agent's menu off the bar when "hidden" (GTK)
   ///   present <form>  shows the session selected as "conversation" or as "terminal"
   ///   askfor <session>  the same, for a command that reads as markup
   ///   content detail  shows the command in the notifications, as its setting does
@@ -24,6 +27,9 @@
   ///   announce <text> says it to the screen reader (#500)
   ///   settings <number> opens the settings' window on a page (#500)
   ///   cut <number>    looks for titles of the settings drawn cut, and gives the number back (#500)
+  ///   overview <what> the overview beside the conversation (#903): "on" and "off" as its setting,
+  ///                   "focus" gives it the keyboard; on Linux, "styles" writes the page again and
+  ///                   counts the spans that lost their style, "unread" forgets that count
   ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   ///   allow first     answers the first request of the palette
@@ -158,6 +164,8 @@
             // The menu of the agent (#901): where it is, whether it is open, what it says, and the
             // model the mock agent says it was started with.
             "agentMenuPoint": agentMenuPoint(in: screen.window),
+            // Where the window was as that was read: a script that moves it waits for the new place.
+            "windowPoint": screen.window.map { NativeDrawerTab.pointer(at: (0, 0), in: $0) } ?? [],
             "agentMenuOpen": Shell.shared.inspector.barMenus.isOpen,
             "agentMenuKeyboard": agentMenuHasKeyboard,
             "agentMenu": Shell.shared.inspector.bar.value.map { titles($0.agent.items) } ?? [],
@@ -191,6 +199,7 @@
             "textScale": DesktopDisplay.shared.textScale,
             "cutNumber": cut.number,
             "cutTitles": cut.titles,
+            "overview": OverviewProof.state(of: conversation, in: screen.window),
             "screen": LookProof.shown,
             "screenProblem": LookProof.problem,
           ], to: path)
@@ -269,6 +278,16 @@
           _ = await launcher.writeAnswer(
             Array("Enter to confirm · Esc to cancel\r".utf8), to: id)
         }
+      case "write":
+        guard let id = model.selectedSessionID else { return }
+        Task { _ = await launcher.writeAnswer(Array("\(argument)\r".utf8), to: id) }
+      case "select":
+        guard let id = model.sessions.first(where: { $0.name == argument })?.id else { return }
+        model.select(id)
+      case "button":
+        #if os(Linux)
+          Shell.shared.inspector.barMenus.showForProof(.agent, argument != "hidden")
+        #endif
       case "present":
         guard let id = model.selectedSessionID else { return }
         model.setPresentation(argument == "terminal" ? .terminal : .conversation, of: id)
@@ -314,6 +333,8 @@
       case "theme":
         model.conversations.appearance.lightTheme = argument
         model.conversations.appearance.darkTheme = argument
+      case "overview":
+        OverviewProof.perform(argument, on: Shell.shared.conversation, model: model)
       case "announce": Announcer.announce(argument)
       case "cut":
         #if os(Linux)

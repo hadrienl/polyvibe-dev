@@ -23,6 +23,8 @@ public enum DiagnosticCategory: String, Codable, Sendable, CaseIterable {
   case store
   case notes
   case perf
+  /// What the user did in the window, and what it drew: the detailed log (#905).
+  case interface
 }
 
 public enum DiagnosticLevel: Int, Codable, Sendable, Comparable {

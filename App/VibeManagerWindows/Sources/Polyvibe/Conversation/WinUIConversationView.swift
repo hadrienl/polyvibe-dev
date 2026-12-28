@@ -24,6 +24,16 @@
     var perform: (ConversationTextAction) -> Void = { _ in }
     /// Called when the reader scrolls to the top of the page.
     var reachedTop: () -> Void = {}
+    /// Called when the reader reaches the end of a page that stops before the conversation's.
+    var reachedEnd: () -> Void = {}
+    /// The overview, once the shell gives it (#903).
+    private(set) var band: WinUIOverviewBand?
+    private weak var driver: ConversationOverviewDriver?
+    /// Sets a bookmark on the message under the pointer: one for the page, left of it.
+    private let offer: WinUI.Button
+    private let offerGlyph = NativeLook.glyph(.bookmark, size: 14)
+    private var offered: String?
+    private var litBlock: String?
 
     private let stack: WinUI.StackPanel
     private let elements: ConversationElements
@@ -49,6 +59,8 @@
       page.children.append(backdrop)
       page.children.append(veil)
       page.children.append(scrollViewer)
+      offer = WinUI.Button()
+      page.children.append(offer)
       elements.perform = { [weak self] in self?.perform($0) }
       // The first theme applied is often the one it starts with, which `applyTheme` skips.
       dressPage()
@@ -60,6 +72,18 @@
         let lost = args.map { Double($0.previousSize.height - $0.newSize.height) } ?? 0
         MainActor.assumeIsolated { self?.sizeChanged(heightLost: max(lost, 0)) }
       }
+      stack.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.driver?.rowsChanged() }
+      }
+      // The reader takes the page from where it was being sent: before the scroll viewer, which
+      // keeps the wheel for itself.
+      stack.pointerWheelChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.sent = nil }
+      }
+      page.sizeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.paneChanged() }
+      }
+      dressOffer()
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
       }
@@ -68,8 +92,15 @@
     // MARK: - Changes
 
     func apply(_ change: ConversationTextChange) {
-      let wasAtEnd = isAtEnd
-      let offset = scrollViewer.verticalOffset
+      // Not the end of a page that stops before the conversation's: nobody follows that one.
+      // The whole page: what stood for a conversation being read, or an earlier part of it.
+      let opens = change.range == 0..<blocks.count
+      let wasAtEnd = staysAtEnd && change.kind != .later && change.kind != .jumped
+      if change.kind == .jumped || change.kind == .later {
+        // The page is somewhere else until it is told where to go: neither end is a request.
+        isLoadingEarlier = true
+      }
+      let offset = currentOffset
       let extent = scrollViewer.extentHeight
       let clicked = elements.takeClicked()
       let held = clicked == nil ? keyboardTitle(in: change.range) : nil
@@ -77,19 +108,26 @@
       try? scrollViewer.updateLayout()
       // Another conversation opens on its end, wherever the reader was in the one before. A title
       // unfolded stays under the pointer.
-      if change.kind == .replaced || (wasAtEnd && change.kind != .start && clicked == nil) {
-        _ = try? scrollViewer.changeView(nil, Double(Int32.max), nil, true)
+      if change.kind == .replaced || (wasAtEnd && opens && clicked == nil) {
+        send(to: .end)
+      } else if wasAtEnd, change.kind != .start, clicked == nil {
+        // Not held there: the reader may go up between two changes of an answer.
+        go(to: Double(Int32.max))
       } else if change.kind == .start {
+        sent = nil
         // What was added above the reader moves what they read down by as much.
-        _ = try? scrollViewer.changeView(
-          nil, max(offset + scrollViewer.extentHeight - extent, 0), nil, true)
+        go(to: offset + scrollViewer.extentHeight - extent)
+      } else if clicked != nil {
+        sent = nil
       }
       if let clicked, let button = elements.title(of: clicked.target) {
         _ = try? button.focus(clicked.focus == .unfocused ? .programmatic : clicked.focus)
       } else if let held, let button = elements.title(of: held) {
         _ = try? button.focus(.keyboard)
       }
-      if change.kind == .start {
+      moveOffer(to: nil)
+      driver?.rowsChanged()
+      if change.kind == .start || change.kind == .later || change.kind == .jumped {
         NativeHooks.afterIdle { [weak self] in self?.isLoadingEarlier = false }
       }
     }
@@ -99,6 +137,7 @@
     func applyTheme(_ theme: ConversationTheme) {
       guard theme != elements.theme else { return }
       elements.theme = theme
+      band?.applyTheme(theme)
       dressPage()
       drawAgain()
     }
@@ -112,6 +151,8 @@
       stack.margin = WinUI.Thickness(
         left: theme.layout.sideMargin, top: theme.layout.topPadding,
         right: theme.layout.sideMargin, bottom: 20)
+      offerGlyph.foreground = elements.brush(theme.secondaryText)
+      dressOverview()
       fitColumn()
       if let image = theme.backdrop.localImage {
         backdrop.source = WinUI.BitmapImage(WindowsFoundation.Uri(image.absoluteString))
@@ -129,13 +170,16 @@
     /// typed under it has taken some of its height.
     private func sizeChanged(heightLost: Double) {
       let end = scrollViewer.scrollableHeight - heightLost - 8
-      let (wasAtEnd, width) = (scrollViewer.verticalOffset >= end, stack.width)
+      let (wasAtEnd, width) = (
+        destination.map { $0 == .end } ?? (scrollViewer.verticalOffset >= end), stack.width
+      )
       fitColumn()
+      if sent != nil { settle() }
       guard wasAtEnd, stack.width != width || heightLost > 0 else { return }
       NativeHooks.afterIdle { [weak self] in
         guard let self else { return }
         try? self.scrollViewer.updateLayout()
-        _ = try? self.scrollViewer.changeView(nil, Double(Int32.max), nil, true)
+        self.scrollToEnd()
       }
     }
 
@@ -164,11 +208,12 @@
       let shown = blocks
       guard !shown.isEmpty else { return }
       let held = keyboardTitle(in: 0..<shown.count)
-      let (wasAtEnd, offset) = (isAtEnd, scrollViewer.verticalOffset)
+      let (wasAtEnd, offset) = (staysAtEnd, currentOffset)
       replace(0..<shown.count, with: shown)
       try? scrollViewer.updateLayout()
-      _ = try? scrollViewer.changeView(nil, wasAtEnd ? Double(Int32.max) : offset, nil, true)
+      if wasAtEnd { send(to: .end) } else { go(to: offset) }
       if let held { _ = try? elements.title(of: held)?.focus(.keyboard) }
+      driver?.rowsChanged()
     }
 
     private func replace(_ range: Range<Int>, with replacement: [ConversationTextBlock]) {
@@ -179,20 +224,276 @@
         children.insertAt(UInt32(range.lowerBound + index), elements.element(of: block))
       }
       blocks.replaceSubrange(range, with: replacement)
+      if replacement.contains(where: { $0.id == litBlock }) { paintLight() }
     }
 
     // MARK: - Scrolling
 
+    /// Where the page was last sent: the scroll viewer moves later, and until then gives the place
+    /// it leaves.
+    private var pending: Double?
+    private var currentOffset: Double { pending ?? scrollViewer.verticalOffset }
+
+    /// Where the page is sent: a point of a block, or its end.
+    private enum Destination: Equatable {
+      case block(String, offset: Double)
+      case end
+    }
+    /// Where the page was just sent, brought there again until it has stayed. The scroll viewer
+    /// forgets where it was asked to go when it is laid out before it went: as a conversation
+    /// opens, the overview takes its place beside the page then. Counted in looks at the page, not
+    /// in time: a page not shown yet, or a window held by its first messages, would use it up.
+    private var sent: (to: Destination, looks: Int, inPlace: Int)?
+    private var settles = false
+    /// Half a second in place, and a page that never gets there let go after a dozen.
+    private static let looksInPlace = 16
+    private static let looks = 400
+
+    private var destination: Destination? { sent?.to }
+
+    /// Whether what is written, or laid out again, keeps the page at its end: it is there, or on
+    /// its way.
+    private var staysAtEnd: Bool { destination.map { $0 == .end } ?? isAtEnd }
+
+    private func send(to destination: Destination) {
+      sent = (destination, 0, 0)
+      if let wanted = place(of: destination) { go(to: wanted) }
+      settle()
+    }
+
+    private func settle() {
+      guard !settles else { return }
+      settles = true
+      Task { [weak self] in
+        while self?.bringsBack() == true { try? await Task.sleep(for: .milliseconds(30)) }
+        self?.settles = false
+      }
+    }
+
+    /// Asks again for the place the page was sent to, unless it is there; `false` once it is over,
+    /// or until the page has a height (`sizeChanged`).
+    private func bringsBack() -> Bool {
+      guard let sent, sent.inPlace < Self.looksInPlace, sent.looks < Self.looks,
+        let wanted = place(of: sent.to)
+      else {
+        self.sent = nil
+        pending = nil
+        return false
+      }
+      guard scrollViewer.viewportHeight > 0 else { return false }
+      self.sent?.looks += 1
+      let reachable = min(max(wanted, 0), scrollViewer.scrollableHeight)
+      if abs(reachable - scrollViewer.verticalOffset) > 0.5 {
+        try? scrollViewer.updateLayout()
+        go(to: wanted)
+      } else {
+        self.sent?.inPlace += 1
+      }
+      return true
+    }
+
+    private func place(of destination: Destination) -> Double? {
+      switch destination {
+      case .end: return Double(Int32.max)
+      case .block(let id, let offset):
+        guard let element = element(ofBlock: id) as? WinUI.FrameworkElement else { return nil }
+        let inside = min(offset, max(element.actualHeight - 1, 0))
+        return stack.margin.top + Double(element.actualOffset.y) + inside
+      }
+    }
+
     private var isAtEnd: Bool {
-      scrollViewer.verticalOffset >= scrollViewer.scrollableHeight - 8
+      currentOffset >= scrollViewer.scrollableHeight - 8
     }
 
     private func viewChanged() {
-      guard !isLoadingEarlier, scrollViewer.verticalOffset <= 1,
-        scrollViewer.scrollableHeight > 0, blocks.first?.id == "earlier"
-      else { return }
-      isLoadingEarlier = true
-      reachedTop()
+      pending = nil
+      driver?.scrolled()
+      moveOffer(to: nil)
+      // On its way somewhere, it may pass by an end: nobody asked for what is past it.
+      guard !isLoadingEarlier, destination == nil, scrollViewer.scrollableHeight > 0 else { return }
+      if scrollViewer.verticalOffset <= 1, blocks.first?.id == ConversationTextBlock.earlierID {
+        isLoadingEarlier = true
+        reachedTop()
+      } else if isAtEnd, blocks.last?.id == ConversationTextBlock.laterID {
+        isLoadingEarlier = true
+        reachedEnd()
+      }
+    }
+
+    // MARK: - The overview
+
+    func connect(_ driver: ConversationOverviewDriver) {
+      self.driver = driver
+      let band = WinUIOverviewBand(driver: driver)
+      self.band = band
+      band.applyTheme(elements.theme)
+      band.placed = { [weak self] in self?.placed($0) }
+      page.children.append(band.element)
+      page.children.append(band.preview)
+      dressOverview()
+      driver.connect(page: self, band: band)
+      paneChanged()
+    }
+
+    private func dressOverview() {
+      let layout = elements.theme.layout
+      driver?.dress(
+        elements.theme, margins: (layout.sideMargin, layout.sideMargin),
+        spacing: layout.blockSpacing)
+    }
+
+    /// The overview takes the place of the scroll bar, which comes back without it.
+    private func placed(_ placement: ConversationOverviewLayout.Placement?) {
+      scrollViewer.verticalScrollBarVisibility = placement == nil ? .auto : .hidden
+      let reserved = placement?.reserved ?? 0
+      guard scrollViewer.margin.right != reserved else { return }
+      scrollViewer.margin = WinUI.Thickness(left: 0, top: 0, right: reserved, bottom: 0)
+    }
+
+    var showsLight: Bool {
+      litBlock != nil && (element(ofBlock: litBlock) as? WinUI.Panel)?.background != nil
+    }
+    var hasScrollBar: Bool { scrollViewer.verticalScrollBarVisibility == .auto }
+
+    private func paneChanged() {
+      driver?.resized(width: page.actualWidth, height: page.actualHeight)
+    }
+
+    private func element(ofBlock id: String?) -> WinUI.UIElement? {
+      guard let id, let index = blocks.firstIndex(where: { $0.id == id }),
+        let children = stack.children, index < Int(children.count)
+      else { return nil }
+      return children.getAt(UInt32(index))
+    }
+
+    // MARK: - Bookmarks
+
+    private func dressOffer() {
+      NativeLook.makeSubtle(offer)
+      offer.content = offerGlyph
+      offer.padding = WinUI.Thickness(left: 4, top: 3, right: 4, bottom: 3)
+      offer.minWidth = 0
+      offer.minHeight = 0
+      offer.borderThickness = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
+      offer.horizontalAlignment = .left
+      offer.verticalAlignment = .top
+      offer.visibility = .collapsed
+      // The pointer's alone: the keyboard has the menu's command, and each message its own menu.
+      offer.isTabStop = false
+      WinUI.AutomationProperties.setAccessibilityView(offer, .raw)
+      WinUI.ToolTipService.setToolTip(offer, MomentLook.addBookmark)
+      offer.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated {
+          guard let self, let id = self.offered else { return }
+          self.moveOffer(to: nil)
+          self.perform(.toggleBookmark(id))
+        }
+      }
+      page.pointerMoved.addHandler { [weak self] _, args in
+        MainActor.assumeIsolated {
+          guard let self, let args, let point = try? args.getCurrentPoint(self.page) else { return }
+          self.pointed(x: Double(point.position.x), y: Double(point.position.y))
+        }
+      }
+      page.pointerExited.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.moveOffer(to: nil) }
+      }
+    }
+
+    /// Where the messages start.
+    private var columnLeft: Double {
+      (scrollViewer.actualWidth - stack.actualWidth) / 2
+    }
+
+    private func pointed(x: Double, y: Double) {
+      guard x < columnLeft + stack.actualWidth, x > columnLeft - 40 else {
+        return moveOffer(to: nil)
+      }
+      let position = y + scrollViewer.verticalOffset
+      // Read from the page at each move, never kept: a few dozen blocks.
+      let row = rows().last { $0.top <= position }
+      guard let row, position <= row.top + row.height,
+        blocks.first(where: { $0.id == row.id })?.mark == .offered
+      else { return moveOffer(to: nil) }
+      moveOffer(to: row)
+    }
+
+    private func moveOffer(to row: (id: String, top: Double, height: Double)?) {
+      guard row?.id != offered else { return }
+      offered = row?.id
+      guard let row else {
+        offer.visibility = .collapsed
+        return
+      }
+      offer.margin = WinUI.Thickness(
+        left: max(columnLeft - ConversationElements.markWidth, 0),
+        top: max(row.top - scrollViewer.verticalOffset, 0), right: 0, bottom: 0)
+      offer.visibility = .visible
+    }
+  }
+
+  extension WinUIConversationView: ConversationOverviewPage {
+    func rows() -> [(id: String, top: Double, height: Double)] {
+      guard let children = stack.children, Int(children.count) == blocks.count else { return [] }
+      let top = stack.margin.top
+      return blocks.enumerated().compactMap { index, block in
+        guard let element = children.getAt(UInt32(index)) as? WinUI.FrameworkElement,
+          element.actualHeight > 0
+        else { return nil }
+        return (block.id, top + Double(element.actualOffset.y), element.actualHeight)
+      }
+    }
+
+    var visible: (top: Double, height: Double) {
+      (scrollViewer.verticalOffset, scrollViewer.viewportHeight)
+    }
+
+    func scroll(to blockID: String, offset: Double) {
+      let destination = Destination.block(blockID, offset: offset)
+      guard let wanted = place(of: destination) else { return }
+      // The page was sized by estimated heights: too short under this line, it takes some more.
+      for _ in 0..<3
+      where wanted > scrollViewer.scrollableHeight
+        && blocks.last?.id == ConversationTextBlock.laterID
+      {
+        reachedEnd()
+      }
+      send(to: destination)
+    }
+
+    func scroll(by distance: Double) {
+      sent = nil
+      go(to: currentOffset + distance)
+    }
+
+    func scrollToEnd() { send(to: .end) }
+
+    private func go(to offset: Double) {
+      let offset = min(max(offset, 0), scrollViewer.scrollableHeight)
+      // Nothing says it has moved when it is there already.
+      pending = nil
+      guard abs(offset - scrollViewer.verticalOffset) > 0.5 else { return }
+      if (try? scrollViewer.changeView(nil, offset, nil, true)) == true { pending = offset }
+    }
+
+    func selectedBlockID() -> String? {
+      elements.selectedBlockID.flatMap { id in
+        blocks.first { $0.id == id }?.mark == nil ? nil : id
+      }
+    }
+
+    func light(_ blockID: String?) {
+      guard blockID != litBlock else { return }
+      (element(ofBlock: litBlock) as? WinUI.Panel)?.background = nil
+      litBlock = blockID
+      paintLight()
+    }
+
+    /// Also once its block is written again.
+    private func paintLight() {
+      (element(ofBlock: litBlock) as? WinUI.Panel)?.background = elements.brush(
+        elements.theme.accent.faded(0.16))
     }
   }
 #endif

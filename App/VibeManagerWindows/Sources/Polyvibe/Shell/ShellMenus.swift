@@ -1,4 +1,5 @@
 #if os(Linux) || os(Windows)
+  import VibeApplication
   import VibeDesktopComposition
 
   /// The menus of the window, read from the model as `DesktopMenus` writes them, and handed to the
@@ -25,7 +26,9 @@
       watch = ModelWatch({ [menus] in menus.resolve() }) { [weak self] items in
         guard let self else { return }
         self.items = items
-        for renderer in self.renderers.values { renderer(items) }
+        self.menus.diagnostics.step("ui.menusDrawn") {
+          for renderer in self.renderers.values { renderer(items) }
+        }
       }
     }
 

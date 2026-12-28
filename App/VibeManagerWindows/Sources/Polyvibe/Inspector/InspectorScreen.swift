@@ -190,9 +190,10 @@
         self.map { Date().timeIntervalSince($0.notesClosedAt) < 0.3 } ?? false
       }
       watches = [
-        // Another session's usage is another popover.
+        // Another session's usage is another popover, and its menus others.
         InspectorWatch({ [inspector] in inspector.statusBar?.sessionID }) { [weak self] _ in
           self?.usage.close()
+          self?.barMenus.close()
         },
         InspectorWatch({ [inspector] in inspector.presentedFolder }) { [weak self] in
           self?.showFolder($0)

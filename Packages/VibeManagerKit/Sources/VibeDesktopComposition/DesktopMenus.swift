@@ -59,7 +59,7 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   public static let notes = DesktopSurfaces(rawValue: 1 << 3)
   public static let sideTerminals = DesktopSurfaces(rawValue: 1 << 4)
   public static let webView = DesktopSurfaces(rawValue: 1 << 5)
-  /// The other dialogs: import of conversations, diagnostics, attached files…
+  /// The other dialogs: import of conversations, attached files…
   public static let dialogs = DesktopSurfaces(rawValue: 1 << 6)
   public static let settings = DesktopSurfaces(rawValue: 1 << 7)
   public static let usage = DesktopSurfaces(rawValue: 1 << 8)
@@ -81,7 +81,13 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   /// The sidebar folded and shown again (#881).
   public static let sidebarFold = DesktopSurfaces(rawValue: 1 << 15)
 
-  public static let all = DesktopSurfaces(rawValue: (1 << 16) - 1)
+  /// The export of diagnostics, asked and answered in the window's questions (#905).
+  public static let diagnostics = DesktopSurfaces(rawValue: 1 << 16)
+
+  /// The overview beside the conversation, with its bookmarks and moments (#903).
+  public static let moments = DesktopSurfaces(rawValue: 1 << 17)
+
+  public static let all = DesktopSurfaces(rawValue: (1 << 18) - 1)
 }
 
 /// The Mac's menu bar (`VibeManagerApp`'s commands) on Windows and Linux (#493): the same commands,
@@ -103,13 +109,15 @@ public final class DesktopMenus {
   private let copyAsMarkdown: @MainActor () -> Void
   private let quit: (@MainActor () -> Void)?
   private let openSettings: @MainActor () -> Void
+  public let diagnostics: Diagnostics
   private var actions: [String: @MainActor () -> Void] = [:]
 
   public init(
     model: AppModel, surfaces: DesktopSurfaces, openURL: @escaping @MainActor (URL) -> Void,
     copyAsMarkdown: @escaping @MainActor () -> Void = {}, quit: (@MainActor () -> Void)? = nil,
-    openSettings: @escaping @MainActor () -> Void = {}
+    openSettings: @escaping @MainActor () -> Void = {}, diagnostics: Diagnostics = .disabled
   ) {
+    self.diagnostics = diagnostics
     self.model = model
     self.surfaces = surfaces
     self.openURL = openURL
@@ -145,7 +153,8 @@ public final class DesktopMenus {
 
   /// Runs the item `id` of the last reading, if it was enabled.
   public func perform(_ id: String) {
-    actions[id]?()
+    guard let action = actions[id] else { return }
+    diagnostics.step("ui.command", of: DetailedLog.command(id)) { action() }
   }
 
   /// The menus, in the order of the Mac's menu bar: File, Edit, View, Session, Web, Help.
@@ -332,15 +341,15 @@ public final class DesktopMenus {
       ) { [model] in model.selectPrevious() },
       button(
         "toggle-bookmark", String(localized: "Toggle Bookmark", bundle: .module), .command("b"),
-        needs: .session, enabled: model.canUseBookmarks
+        needs: .moments, enabled: model.canUseBookmarks
       ) { [model] in model.toggleBookmark() },
       button(
         "next-moment", String(localized: "Next Moment", bundle: .module), .option("j"),
-        needs: .session, enabled: model.canUseBookmarks
+        needs: .moments, enabled: model.canUseBookmarks
       ) { [model] in model.revealNextMoment() },
       button(
         "previous-moment", String(localized: "Previous Moment", bundle: .module), .option("k"),
-        needs: .session, enabled: model.canUseBookmarks
+        needs: .moments, enabled: model.canUseBookmarks
       ) { [model] in model.revealPreviousMoment() },
       button(
         "move-up", String(localized: "Move Up", bundle: .module),
@@ -731,7 +740,7 @@ public final class DesktopMenus {
       },
       button(
         "export-diagnostics", String(localized: "Export Diagnostics…", bundle: .module),
-        needs: .dialogs, enabled: model.canExportDiagnostics
+        needs: .diagnostics, enabled: model.canExportDiagnostics
       ) { [model] in model.beginDiagnosticsExport() },
       separator,
       update,

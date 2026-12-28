@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
   import VibeApplication
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
 
@@ -96,7 +97,9 @@
       }
       .onAppear {
         let openWindow = openWindow
-        let openSettings: @MainActor () -> Void = { openWindow(id: "settings") }
+        let openSettings: @MainActor () -> Void = {
+          shell.environment.diagnostics.step("ui.settingsOpened") { openWindow(id: "settings") }
+        }
         shell.openSettings = openSettings
         shell.creation.screen.openSettings = openSettings
         shell.start()

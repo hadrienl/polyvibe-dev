@@ -50,6 +50,19 @@ public final class ConversationOverviewTracker {
     updateTop()
   }
 
+  /// The rows a native view holds now, all of them, at once (#903): those it no longer has are
+  /// gone, their heights kept.
+  package func rowsLaidOut(_ rows: [(id: String, frame: CGRect)]) {
+    frames = Dictionary(rows.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
+    var isChanged = false
+    for (id, frame) in frames where abs((measured[id] ?? -1) - frame.height) > 0.5 {
+      measured[id] = frame.height
+      isChanged = true
+    }
+    if isChanged { scheduleMeasureRevision() }
+    updateTop()
+  }
+
   private func scheduleMeasureRevision() {
     guard !measurePending else { return }
     measurePending = true
@@ -77,7 +90,9 @@ public final class ConversationOverviewTracker {
   /// not built yet are given heights of its own, which nothing tells, so a block further away is
   /// left to it. A drag upwards, where the block is the one just above what is built, lands there
   /// rather than at the block's start and then back in it at the next move (#567).
-  package func documentTop(of index: Int, in layout: ConversationOverviewLayout, reach: Double) -> Double? {
+  package func documentTop(of index: Int, in layout: ConversationOverviewLayout, reach: Double)
+    -> Double?
+  {
     guard layout.ids.indices.contains(index) else { return nil }
     if let frame = frames[layout.ids[index]] { return Double(frame.minY) }
     var nearest: (distance: Double, top: Double)?

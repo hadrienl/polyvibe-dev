@@ -79,10 +79,10 @@
 
     func makeGtkWidget(context: Context) -> Gtk.Box {
       let box = Gtk.Box(orientation: .vertical)
-      let scrolled = conversation.native.scrolled
-      gtk_widget_set_vexpand(scrolled.widgetPointer, 1)
+      let page = conversation.native.root
+      gtk_widget_set_vexpand(page.widgetPointer, 1)
       gtk_widget_set_vexpand(context.coordinator.slot.widgetPointer, 1)
-      box.add(scrolled)
+      box.add(page)
       box.add(context.coordinator.slot)
       NativeInput.observeFiles(of: context.coordinator.slot, zone: { nil }) { [screen] files, _ in
         screen.dropFiles(files, on: screen.terminal(in: .session))
@@ -103,7 +103,7 @@
       let slot = context.coordinator.slot
       TerminalSlots.put(view?.area, in: slot)
       gtk_widget_set_visible(slot.widgetPointer, view == nil ? 0 : 1)
-      gtk_widget_set_visible(conversation.native.scrolled.widgetPointer, view == nil ? 1 : 0)
+      gtk_widget_set_visible(conversation.native.root.widgetPointer, view == nil ? 1 : 0)
     }
 
     func sizeThatFits(
