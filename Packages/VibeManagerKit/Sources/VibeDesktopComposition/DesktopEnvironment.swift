@@ -98,7 +98,8 @@ public final class DesktopEnvironment {
     hasFont: @escaping @Sendable (String) -> Bool = { _ in false },
     projectIcons: any ProjectIconFinding = NoProjectIcons(),
     makeWebEngine: (@MainActor (URL) throws -> any BrowserEngine)? = nil,
-    notifications: (any DesktopNotificationCenter)? = nil
+    notifications: (any DesktopNotificationCenter)? = nil,
+    crashKeeper: (any CrashFileKeeper)? = nil
   ) {
     let data = Self.dataLocation(
       environment: configuration.environment,
@@ -126,6 +127,11 @@ public final class DesktopEnvironment {
         fields: ApplicationFacts.current().launchFields + [
           ("isolatedData", .flag(data.defaultsSuite != nil))
         ]))
+    // Before anything else: the crash of a launch leaves its file too (#905).
+    let crashFiles = crashKeeper.map {
+      CrashFiles(dataFolder: dataFolder, keeper: $0, diagnostics: diagnostics)
+    }
+    crashFiles?.set(isDetailed)
     if !repaired.isEmpty {
       diagnostics.record(
         .store, .notice, "store.permissionsRepaired", ["count": .count(repaired.count)])
@@ -453,12 +459,18 @@ public final class DesktopEnvironment {
     // The detailed log (#905): at once, and again at the next launch.
     let detailedLog = DetailedLog(model: appModel, diagnostics: diagnostics)
     self.detailedLog = detailedLog
-    appModel.detailedLog = DetailedLogSetting(isOn: isDetailed) { isOn in
+    let shown = crashFiles.map { files in
+      DetailedLogSetting.CrashFiles(
+        count: { files.files.count }, isRefused: { files.isRefused },
+        show: { hooks.reveal(files.folder) })
+    }
+    appModel.detailedLog = DetailedLogSetting(isOn: isDetailed, crashFiles: shown) { isOn in
       logDefaults.set(isOn, forKey: DiagnosticsVerbosity.defaultsKey)
       // In the file now: the crash it is turned on for would lose it (`synchronizeDefaults`).
       logDefaults.synchronize()
       diagnosticsFile.setDetailed(isOn)
       detailedLog.set(isOn)
+      crashFiles?.set(isOn)
     }
     detailedLog.set(isDetailed)
     appModel.agentExecutables = AgentExecutablesModel(paths: executablePaths)

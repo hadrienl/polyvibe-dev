@@ -4227,6 +4227,107 @@
         }
       }
     },
+    "Records each command used and each change of state of the sessions and agents, on this computer only. The log never holds what you or the agents write, nor any name; export it from the Help menu. If Polyvibe stops unexpectedly, a crash file may be kept as well, three at most: it may contain fragments of your sessions. It is never sent, and the export leaves it out. Turning this off deletes these files." : {
+      "comment" : "Under the setting that turns the detailed log on, on Windows.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يسجّل كل أمر مستخدَم وكل تغيّر في حالة الجلسات والوكلاء، على هذا الكمبيوتر فقط. لا يحتوي السجل أبدًا على ما تكتبه أنت أو الوكلاء، ولا على أي اسم؛ صدّره من قائمة «مساعدة». إذا توقف Polyvibe بشكل غير متوقع، فقد يُحتفَظ أيضًا بملف أعطال، بحد أقصى ثلاثة: وقد يحتوي على أجزاء من جلساتك. لا يُرسَل أبدًا، ولا يشمله التصدير. يؤدي إيقاف هذا الإعداد إلى حذف هذه الملفات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeichnet jeden verwendeten Befehl und jede Statusänderung der Sitzungen und Agents auf, nur auf diesem Computer. Das Protokoll enthält nie, was du oder die Agents schreiben, und keine Namen; exportiere es über das Menü „Hilfe“. Wird Polyvibe unerwartet beendet, kann auch eine Absturzdatei aufbewahrt werden, höchstens drei: Sie kann Bruchstücke deiner Sitzungen enthalten. Sie wird nie gesendet, und der Export lässt sie aus. Beim Ausschalten werden diese Dateien gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra cada comando usado y cada cambio de estado de las sesiones y los agentes, solo en este ordenador. El registro nunca contiene lo que escribís tú o los agentes, ni ningún nombre; expórtalo desde el menú Ayuda. Si Polyvibe se cierra inesperadamente, también puede guardarse un archivo de fallo, tres como máximo: puede contener fragmentos de tus sesiones. Nunca se envía y la exportación no lo incluye. Al desactivar esta opción se eliminan esos archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note chaque commande utilisée et chaque changement d’état des sessions et des agents, sur cet ordinateur uniquement. Le journal ne contient jamais ce que vous ou les agents écrivez, ni aucun nom ; exportez-le depuis le menu Aide. Si Polyvibe s’arrête de façon inattendue, un fichier de plantage peut aussi être conservé, trois au plus : il peut contenir des fragments de vos sessions. Il n’est jamais envoyé, et l’export ne l’inclut pas. Désactiver ce réglage supprime ces fichiers."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस्तेमाल किए गए हर कमांड और सत्रों व एजेंट की स्थिति में हर बदलाव को केवल इसी कंप्यूटर पर दर्ज करता है। लॉग में आप या एजेंट जो लिखते हैं वह कभी नहीं होता, न ही कोई नाम; इसे सहायता मेनू से निर्यात करें। अगर Polyvibe अचानक बंद हो जाए, तो एक क्रैश फ़ाइल भी रखी जा सकती है, ज़्यादा से ज़्यादा तीन: इसमें आपके सत्रों के अंश हो सकते हैं। इसे कभी भेजा नहीं जाता और निर्यात में यह शामिल नहीं होती। इसे बंद करने पर ये फ़ाइलें हटा दी जाती हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra ogni comando usato e ogni cambio di stato delle sessioni e degli agenti, solo su questo computer. Il registro non contiene mai ciò che scrivete tu o gli agenti, né alcun nome; esportalo dal menu Aiuto. Se Polyvibe si chiude in modo imprevisto, può essere conservato anche un file di arresto anomalo, tre al massimo: può contenere frammenti delle tue sessioni. Non viene mai inviato e l’esportazione non lo include. Disattivando questa opzione i file vengono eliminati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用した各コマンドと、セッションやエージェントの状態の変化を、このコンピュータにのみ記録します。ログにあなたやエージェントが書いた内容や名前が含まれることはありません。ヘルプメニューから書き出せます。Polyvibeが予期せず停止した場合は、クラッシュファイルも最大3件まで保存されることがあります。これにはセッションの断片が含まれることがあります。送信されることはなく、書き出しにも含まれません。この設定をオフにすると、これらのファイルは削除されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용한 각 명령과 세션 및 에이전트의 상태 변화를 이 컴퓨터에만 기록합니다. 로그에는 사용자나 에이전트가 쓴 내용과 이름이 절대 포함되지 않으며, 도움말 메뉴에서 내보낼 수 있습니다. Polyvibe가 예기치 않게 중단되면 충돌 파일도 최대 3개까지 보관될 수 있습니다. 이 파일에는 세션의 일부 내용이 포함될 수 있습니다. 절대 전송되지 않으며 내보내기에도 포함되지 않습니다. 이 설정을 끄면 해당 파일이 삭제됩니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legt elke gebruikte opdracht en elke statuswijziging van de sessies en agents vast, alleen op deze computer. Het logboek bevat nooit wat jij of de agents schrijven, en geen namen; exporteer het via het menu Help. Als Polyvibe onverwacht stopt, kan ook een crashbestand worden bewaard, hooguit drie: dat kan fragmenten van je sessies bevatten. Het wordt nooit verstuurd en de export laat het weg. Als je dit uitschakelt, worden deze bestanden verwijderd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisuje każde użyte polecenie i każdą zmianę stanu sesji oraz agentów, tylko na tym komputerze. Dziennik nigdy nie zawiera tego, co piszesz Ty lub agenci, ani żadnych nazw; wyeksportuj go z menu Pomoc. Jeśli Polyvibe nieoczekiwanie przestanie działać, może zostać zachowany też plik awarii, najwyżej trzy: może on zawierać fragmenty Twoich sesji. Nigdy nie jest wysyłany, a eksport go pomija. Wyłączenie tego ustawienia usuwa te pliki."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra cada comando usado e cada mudança de estado das sessões e dos agentes, somente neste computador. O registro nunca contém o que você ou os agentes escrevem, nem nenhum nome; exporte-o pelo menu Ajuda. Se o Polyvibe parar inesperadamente, um arquivo de falha também pode ser guardado, no máximo três: ele pode conter fragmentos das suas sessões. Ele nunca é enviado, e a exportação não o inclui. Desativar este ajuste apaga esses arquivos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записывает каждую использованную команду и каждое изменение состояния сеансов и агентов только на этом компьютере. Журнал никогда не содержит того, что пишете вы или агенты, и никаких имён; экспортируйте его из меню «Справка». Если Polyvibe неожиданно завершит работу, может сохраниться также файл сбоя, не более трёх: он может содержать фрагменты ваших сеансов. Он никогда не отправляется и не входит в экспорт. При выключении этой настройки такие файлы удаляются."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılan her komutu ve oturumlar ile ajanların her durum değişikliğini yalnızca bu bilgisayarda kaydeder. Günlük, sizin veya ajanların yazdıklarını ve hiçbir adı asla içermez; Yardım menüsünden dışa aktarın. Polyvibe beklenmedik şekilde durursa, en fazla üç tane olmak üzere bir çökme dosyası da saklanabilir: oturumlarınızdan parçalar içerebilir. Asla gönderilmez ve dışa aktarmaya eklenmez. Bu ayarı kapatmak bu dosyaları siler."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записує кожну використану команду й кожну зміну стану сеансів та агентів лише на цьому комп’ютері. Журнал ніколи не містить того, що пишете ви чи агенти, і жодних імен; експортуйте його з меню «Довідка». Якщо Polyvibe несподівано завершить роботу, може зберегтися також файл збою, щонайбільше три: він може містити фрагменти ваших сеансів. Він ніколи не надсилається й не входить до експорту. Вимкнення цього параметра видаляє ці файли."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在这台电脑上记录使用的每个命令以及会话和代理的每次状态变化。日志绝不包含你或代理撰写的内容，也不包含任何名称；可从“帮助”菜单导出。如果 Polyvibe 意外停止，还可能会保留一个崩溃文件，最多三个：其中可能包含你会话的片段。它绝不会被发送，导出时也不包含它。关闭此设置会删除这些文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在這部電腦上記錄使用的每個指令，以及工作階段和代理的每次狀態變化。記錄絕不包含你或代理撰寫的內容，也不包含任何名稱；可從「說明」選單匯出。如果 Polyvibe 意外停止，也可能會保留一個當機檔案，最多三個：其中可能包含你工作階段的片段。它絕不會被傳送，匯出時也不包含它。關閉此設定會刪除這些檔案。"
+          }
+        }
+      }
+    },
     "Save and Apply the Theme" : {
       "localizations" : {
         "ar" : {
@@ -74908,6 +75009,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示子工作階段"
+          }
+        }
+      }
+    },
+    "Show Crash Files" : {
+      "comment" : "A button: opens the folder of the files kept when the application crashed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إظهار ملفات الأعطال"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absturzdateien anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar archivos de fallo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les fichiers de plantage"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "क्रैश फ़ाइलें दिखाएँ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra i file di arresto anomalo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラッシュファイルを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "충돌 파일 보기"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon crashbestanden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż pliki awarii"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar Arquivos de Falha"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать файлы сбоев"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çökme Dosyalarını Göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати файли збоїв"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示崩溃文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示當機檔案"
           }
         }
       }

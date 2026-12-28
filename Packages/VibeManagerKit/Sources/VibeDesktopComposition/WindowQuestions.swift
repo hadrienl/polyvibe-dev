@@ -371,13 +371,15 @@ public final class WindowQuestions {
     let model = model
     let size = ByteCountFormatter.string(
       fromByteCount: Int64(export.totalBytes), countStyle: .file)
+    let hasCrashFiles = (model.detailedLog?.crashFiles?.count() ?? 0) > 0
     return Entry(
       question: WindowQuestion(
         id: "diagnostics-\(export.id)", title: QuestionWording.exportDiagnostics,
         message: [
-          QuestionWording.diagnosticsExclusions, QuestionWording.nothingSent,
+          QuestionWording.diagnosticsExclusions,
+          hasCrashFiles ? QuestionWording.crashFilesLeftOut : nil, QuestionWording.nothingSent,
           "\(QuestionWording.files(export.files.count)), \(size)",
-        ].joined(separator: "\n\n"),
+        ].compactMap { $0 }.joined(separator: "\n\n"),
         answers: [QuestionWording.save, QuestionWording.cancel], defaultAnswer: 0),
       perform: [
         { [weak self] _ in
@@ -438,6 +440,12 @@ enum QuestionWording {
       localized:
         "Not included: what the terminals showed, prompts, notes, and the names of sessions and folders.",
       bundle: .target("VibeUI"))
+  }
+  static var crashFilesLeftOut: String {
+    String(
+      localized:
+        "The crash files are not included either, as they may contain fragments of your sessions: Settings › Privacy shows them.",
+      bundle: .module)
   }
   static var nothingSent: String {
     String(

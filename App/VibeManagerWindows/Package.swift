@@ -85,7 +85,15 @@ let package = Package(
             // by calls in one another, as deep as its views (#881).
             "-Xlinker", "/STACK:8388608",
           ],
-          .when(platforms: [.windows]))
+          .when(platforms: [.windows])),
+        // Polyvibe.pdb, kept apart from the package (#905): the names a crash file is read with. The
+        // program itself only holds that file's name, and stays as small as without it.
+        .unsafeFlags(
+          [
+            "-Xlinker", "/DEBUG", "-Xlinker", "/OPT:REF", "-Xlinker", "/OPT:ICF",
+            "-Xlinker", "/PDBALTPATH:%_PDB%",
+          ],
+          .when(platforms: [.windows], configuration: .release)),
       ]
     )
   ]
@@ -143,6 +151,9 @@ let package = Package(
     // The single-threaded apartment WinUI expects, which swift-winui does not start in (#756).
     package.targets.append(
       .target(name: "CWinUIApartment", linkerSettings: [.linkedLibrary("ole32")]))
+    // The file kept of a crash while the detailed log is on (#905): the application's side of it.
+    package.targets.append(
+      .target(name: "CCrashFiles", linkerSettings: [.linkedLibrary("advapi32")]))
     // Swift's main actor served at once by WinUI's message loop (#497).
     package.targets.append(
       .target(name: "CMainQueue", linkerSettings: [.linkedLibrary("user32")]))
@@ -173,6 +184,7 @@ let package = Package(
       target.dependencies.append("CThemeWIC")
       target.dependencies.append("CTerminalUIA")
       target.dependencies.append("CWinUIApartment")
+      target.dependencies.append("CCrashFiles")
       target.dependencies.append("CComposerClipboard")
       target.dependencies.append("CSystemNotification")
       target.dependencies.append("CFolderPicker")

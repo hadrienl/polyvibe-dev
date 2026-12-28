@@ -1373,7 +1373,38 @@ public enum SettingsForm {
 
   /// What a problem hard to reproduce leaves behind (#905), exported from the Help menu.
   private static func detailedLog(_ log: DetailedLogSetting) -> SettingsFormSection {
-    SettingsFormSection(
+    let detail =
+      log.crashFiles?.isRefused() ?? true
+      ? LocalizedStringResource(
+        """
+        Records each command used and each change of state of the sessions and agents, on \
+        this computer only. Never what you or the agents write, nor any name. Export it \
+        from the Help menu.
+        """,
+        bundle: .module, comment: "Under the setting that turns the detailed log on.")
+      : LocalizedStringResource(
+        """
+        Records each command used and each change of state of the sessions and agents, on \
+        this computer only. The log never holds what you or the agents write, nor any name; \
+        export it from the Help menu. If Polyvibe stops unexpectedly, a crash file may be kept \
+        as well, three at most: it may contain fragments of your sessions. It is never sent, and \
+        the export leaves it out. Turning this off deletes these files.
+        """,
+        bundle: .module,
+        comment: "Under the setting that turns the detailed log on, on Windows.")
+    let buttons = log.crashFiles.map { files in
+      [
+        SettingsButton(
+          id: "show-crash-files",
+          title: text(
+            LocalizedStringResource(
+              "Show Crash Files", bundle: .module,
+              comment: "A button: opens the folder of the files kept when the application crashed."
+            )),
+          isEnabled: files.count() > 0, perform: files.show)
+      ]
+    }
+    return SettingsFormSection(
       id: "log",
       title: text(
         LocalizedStringResource(
@@ -1385,15 +1416,8 @@ public enum SettingsForm {
           title: text(
             LocalizedStringResource(
               "Detailed log", bundle: .module, comment: "A setting, off by default.")),
-          detail: text(
-            LocalizedStringResource(
-              """
-              Records each command used and each change of state of the sessions and agents, on \
-              this computer only. Never what you or the agents write, nor any name. Export it \
-              from the Help menu.
-              """,
-              bundle: .module, comment: "Under the setting that turns the detailed log on.")),
-          control: .toggle(isOn: log.isOn, set: { log.isOn = $0 }))
+          detail: text(detail),
+          control: .toggle(isOn: log.isOn, set: { log.isOn = $0 }), buttons: buttons ?? [])
       ])
   }
 
