@@ -69,6 +69,7 @@ public final class DesktopEnvironment {
   /// The dictation's microphone, which may go while it is heard (#511).
   public internal(set) var microphone: (any InterruptibleRecording)?
   public let diagnostics: Diagnostics
+  private let detailedLog: DetailedLog
   /// Where this copy keeps what it writes.
   public let dataDirectory: URL
   /// The user defaults suite of an isolated copy, `nil` for the application's own defaults.
@@ -113,8 +114,11 @@ public final class DesktopEnvironment {
       data.terminals, data.bookmarks,
     ])
     let diagnosticsLocation = DiagnosticsLocation(directory: data.logs)
-    let (diagnostics, _) = Diagnostics.standard(
+    let logDefaults = data.defaultsSuite.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    let isDetailed = DiagnosticsVerbosity.minimumLevel(defaults: logDefaults) == .debug
+    let (diagnostics, diagnosticsFile) = Diagnostics.standard(
       location: diagnosticsLocation, origin: .app)
+    diagnosticsFile.setDetailed(isDetailed)
     self.diagnostics = diagnostics
     diagnostics.log.record(
       DiagnosticEvent(
@@ -166,6 +170,13 @@ public final class DesktopEnvironment {
     }
     let runtimeStore = FileSessionRuntimeStateStore(url: data.runtime)
     let recorder = SessionRuntimeRecorder(store: runtimeStore)
+    let exported = DesktopDiagnostics(
+      data: data, location: diagnosticsLocation, diagnostics: diagnostics, runtime: runtimeStore,
+      supervisor: supervisor,
+      hostEnabled: Self.hostLauncher(
+        configuration.hostLaunch, logDirectory: data.logs,
+        environment: configuration.environment) != nil,
+      environment: configuration.environment)
     let usageLedger = FileUsageLedger(directory: data.usage)
     let usageTracking = FileUsageTrackingStore(directory: data.usage)
     let usageRecorder = UsageRecorder(ledger: usageLedger, tracking: usageTracking)
@@ -414,6 +425,7 @@ public final class DesktopEnvironment {
       ticketResolvers: FileTicketResolverRepository(storeURL: data.ticketResolvers),
       ticketTitlePreferences: UserDefaultsTicketTitlePreferences(suiteName: data.defaultsSuite),
       diagnostics: diagnostics,
+      collectDiagnostics: { model in await exported.snapshot(of: model) },
       conversations: conversations,
       archiveDiagnostics: { files, date in ZipArchiveWriter.archive(files, at: date) },
       journal: journal,
@@ -438,6 +450,17 @@ public final class DesktopEnvironment {
       beep: hooks.beep,
       platform: .desktop(hooks))
     appModel.applicationName = "Polyvibe"
+    // The detailed log (#905): at once, and again at the next launch.
+    let detailedLog = DetailedLog(model: appModel, diagnostics: diagnostics)
+    self.detailedLog = detailedLog
+    appModel.detailedLog = DetailedLogSetting(isOn: isDetailed) { isOn in
+      logDefaults.set(isOn, forKey: DiagnosticsVerbosity.defaultsKey)
+      // In the file now: the crash it is turned on for would lose it (`synchronizeDefaults`).
+      logDefaults.synchronize()
+      diagnosticsFile.setDetailed(isOn)
+      detailedLog.set(isOn)
+    }
+    detailedLog.set(isDetailed)
     appModel.agentExecutables = AgentExecutablesModel(paths: executablePaths)
     // The automatic archive (#405), as on the Mac: its rules in the data folder, translated by the
     // agents that answer to a schema. Its reports (#408) have no window here: none is kept. The
@@ -505,7 +528,8 @@ public final class DesktopEnvironment {
     if let notifications {
       appModel.openNotificationSettings = hooks.openNotificationSettings
       let notifier = DesktopRequestNotifier(
-        model: appModel, center: notifications, activate: hooks.activate)
+        model: appModel, center: notifications, activate: hooks.activate,
+        diagnostics: diagnostics)
       self.notifier = notifier
       appModel.requestNotifier = notifier
     }

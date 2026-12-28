@@ -1324,8 +1324,9 @@ public enum SettingsForm {
   private static func privacy(_ model: AppModel, scope: SettingsWindowScope)
     -> [SettingsFormSection]
   {
+    let log = model.detailedLog.map { [detailedLog($0)] } ?? []
     // Full Disk Access and the processes' access are macOS's (TCC): the Mac's own view says them.
-    guard let usage = model.usage else { return [] }
+    guard let usage = model.usage else { return log }
     let clear = text(LocalizedStringResource("Clear Usage Data", bundle: .module))
     return [
       SettingsFormSection(
@@ -1367,7 +1368,33 @@ public enum SettingsForm {
                 perform: { Task { await usage.clear() } })
             ])
         ])
-    ]
+    ] + log
+  }
+
+  /// What a problem hard to reproduce leaves behind (#905), exported from the Help menu.
+  private static func detailedLog(_ log: DetailedLogSetting) -> SettingsFormSection {
+    SettingsFormSection(
+      id: "log",
+      title: text(
+        LocalizedStringResource(
+          "Troubleshooting", bundle: .module,
+          comment: "A section of Settings › Privacy: the detailed log.")),
+      rows: [
+        SettingsRow(
+          id: "detailed-log",
+          title: text(
+            LocalizedStringResource(
+              "Detailed log", bundle: .module, comment: "A setting, off by default.")),
+          detail: text(
+            LocalizedStringResource(
+              """
+              Records each command used and each change of state of the sessions and agents, on \
+              this computer only. Never what you or the agents write, nor any name. Export it \
+              from the Help menu.
+              """,
+              bundle: .module, comment: "Under the setting that turns the detailed log on.")),
+          control: .toggle(isOn: log.isOn, set: { log.isOn = $0 }))
+      ])
   }
 
   // MARK: - Web view
