@@ -78,15 +78,20 @@ function New-Child([string] $Name, [bool] $Start) {
 # The keyboard is on a session's row, the coordinator's, and stays there.
 function Assert-Keyboard([string] $When, [string] $Session = 'Session 1') {
   $met = @()
+  $settled = $true
   for ($look = 0; $look -lt 8; $look++) {
     Start-Sleep -Milliseconds 100
-    $focus = Get-Focus
-    $met += "$($focus.role) '$($focus.name)'"
+    try { $focus = Get-Focus } catch { $focus = @{ role = 'nothing'; name = '' } <# Gone while it was read. #> }
+    $told = "$($focus.role) '$($focus.name)'"
+    if ($met[-1] -cne $told) { $met += $told }
+    # The list has lain its rows out by then.
+    if ($look -ge 4 -and $focus.name -cnotlike "$Session,*") { $settled = $false }
   }
-  if ($focus.name -cnotlike "$Session,*") {
+  if (-not $settled) {
     Save-Screen 'failed-keyboard'
     throw "FAILED: ${When}, the keyboard is on $($met -join ', then ')"
   }
+  if ($met.Count -gt 1) { Write-Host "the keyboard went by $($met -join ', then ')" }
   Write-Host "OK: ${When}, the keyboard is on $Session"
 }
 # A failure does not keep the parts after it from being looked at: all are told at the end.
@@ -100,7 +105,13 @@ function Test-Part([scriptblock] $Part) {
 }
 # Whatever the part before left: the children shown or folded, the keyboard on the coordinator.
 function Set-Children([bool] $Shown) {
-  $report = [System.IO.File]::ReadAllText($reportPath) | ConvertFrom-Json
+  $report = $null
+  $deadline = (Get-Date).AddSeconds(10)
+  while (-not $report -and (Get-Date) -lt $deadline) {
+    try { $report = [System.IO.File]::ReadAllText($reportPath) | ConvertFrom-Json } catch {
+      Start-Sleep -Milliseconds 100 <# Read while it is being replaced: read again. #>
+    }
+  }
   if ($report.sidebar[0].expanded -ne $Shown) {
     $name = if ($Shown) { 'Show Children' } else { 'Hide Children' }
     (Find-Named 'Button' $name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -189,6 +200,7 @@ function Test-Children {
       $names = @($r.sidebar | ForEach-Object { $_.name })
       $names.Count -eq 4 + $added -and @($names | Sort-Object -Unique).Count -eq 4 + $added -and
         $r.sidebar[0].children.StartsWith("$(2 + $added) ") } 60
+    Assert-Keyboard 'after all these folds'
     Start-Sleep -Seconds 1
     Save-Screen 'added'
     # The last row, Session 4, does not fit under them.

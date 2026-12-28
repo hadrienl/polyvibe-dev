@@ -159,18 +159,25 @@
       }
       if let held, next.contains(held) {
         keepKeyboard(on: held)
-        keepKeyboard(on: held, after: Date(), wherever: coordinator != nil, turns: 2)
+        keepKeyboard(
+          on: held, after: Date(), wherever: coordinator != nil, turns: coordinator == nil ? 2 : 6)
       }
     }
 
     /// The list may move the keyboard once it has laid the rows out, and again after that: looked at
-    /// on the next turns. A key pressed since decides.
+    /// on the next turns, then for a fifth of a second when its row was taken out. A key pressed
+    /// since decides.
     private func keepKeyboard(on token: String, after splice: Date, wherever: Bool, turns: Int) {
       guard turns > 0 else { return }
-      NativeHooks.afterIdle { [weak self] in
+      let look: @MainActor @Sendable () -> Void = { [weak self] in
         guard let self, self.lastKey <= splice else { return }
         self.keepKeyboard(on: token, wherever: wherever)
         self.keepKeyboard(on: token, after: splice, wherever: wherever, turns: turns - 1)
+      }
+      if wherever, turns <= 4 {
+        NativeHooks.afterDelay(seconds: 0.05, look)
+      } else {
+        NativeHooks.afterIdle(look)
       }
     }
 
@@ -181,16 +188,23 @@
 
     /// Rows put in or taken out above the selected one change its place, and the list then gives it
     /// the keyboard, which may be on another: a coordinator that Left and Right fold. Given back
-    /// only from the list: a field or a button that took it since keeps it. `wherever` it is, when it
-    /// has just left a row taken out: XAML sends it past the list, to what Tab reaches next.
+    /// only from the list: a field or a button that took it since keeps it. `wherever`, when it has
+    /// just left a row taken out: also from a button, since XAML sends it past the list, to what Tab
+    /// reaches next. A field or a terminal still keeps it.
     private func keepKeyboard(on token: String, wherever: Bool = false) {
       guard let item = rows[token]?.item, tokens.contains(token), item.focusState == .unfocused,
-        wherever || keyboardRow != nil || list.focusState != .unfocused
+        keyboardRow != nil || list.focusState != .unfocused || (wherever && isOnButtonOrNothing)
       else { return }
       let wasApplying = applying
       applying = true
       defer { applying = wasApplying }
       _ = try? item.focus(.programmatic)
+    }
+
+    private var isOnButtonOrNothing: Bool {
+      guard let root = list.xamlRoot else { return false }
+      let focused: Any? = WinUI.FocusManager.getFocusedElement(root)
+      return focused == nil || focused is WinUI.Button
     }
 
     /// The keyboard on a child about to be folded away goes to its coordinator, before the row is
