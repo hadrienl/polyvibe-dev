@@ -140,8 +140,9 @@
       applying = true
       defer { applying = false }
       guard let items = list.items else { return }
-      leaveFoldedChildren(tokens[prefix..<(prefix + removed)], under: prefix - 1, in: next)
-      let held = keyboardRow
+      let coordinator = leaveFoldedChildren(
+        tokens[prefix..<(prefix + removed)], under: prefix - 1, in: next)
+      let held = coordinator ?? keyboardRow
       // A row taken out loses the focus with it: the one that had it, moved, gets it back.
       let focused = tokens[prefix..<(prefix + removed)].first { token in
         rows[token].map { $0.item.focusState != .unfocused } ?? false
@@ -158,12 +159,18 @@
       }
       if let held, next.contains(held) {
         keepKeyboard(on: held)
-        // The list may move it once it has laid the rows out; a key pressed since decides.
-        let spliced = Date()
-        NativeHooks.afterIdle { [weak self] in
-          guard let self, self.lastKey <= spliced else { return }
-          self.keepKeyboard(on: held)
-        }
+        keepKeyboard(on: held, after: Date(), wherever: coordinator != nil, turns: 2)
+      }
+    }
+
+    /// The list may move the keyboard once it has laid the rows out, and again after that: looked at
+    /// on the next turns. A key pressed since decides.
+    private func keepKeyboard(on token: String, after splice: Date, wherever: Bool, turns: Int) {
+      guard turns > 0 else { return }
+      NativeHooks.afterIdle { [weak self] in
+        guard let self, self.lastKey <= splice else { return }
+        self.keepKeyboard(on: token, wherever: wherever)
+        self.keepKeyboard(on: token, after: splice, wherever: wherever, turns: turns - 1)
       }
     }
 
@@ -174,10 +181,11 @@
 
     /// Rows put in or taken out above the selected one change its place, and the list then gives it
     /// the keyboard, which may be on another: a coordinator that Left and Right fold. Given back
-    /// only from the list: a field or a button that took it since keeps it.
-    private func keepKeyboard(on token: String) {
+    /// only from the list: a field or a button that took it since keeps it. `wherever` it is, when it
+    /// has just left a row taken out: XAML sends it past the list, to what Tab reaches next.
+    private func keepKeyboard(on token: String, wherever: Bool = false) {
       guard let item = rows[token]?.item, tokens.contains(token), item.focusState == .unfocused,
-        keyboardRow != nil || list.focusState != .unfocused
+        wherever || keyboardRow != nil || list.focusState != .unfocused
       else { return }
       let wasApplying = applying
       applying = true
@@ -186,17 +194,18 @@
     }
 
     /// The keyboard on a child about to be folded away goes to its coordinator, before the row is
-    /// taken out: left there, it would go wherever XAML sends it.
+    /// taken out: left there, it would go wherever XAML sends it. The coordinator's line, if so.
     private func leaveFoldedChildren(
       _ leaving: ArraySlice<String>, under parent: Int, in next: [String]
-    ) {
+    ) -> String? {
       guard !leaving.isEmpty, tokens.indices.contains(parent), let above = rows[tokens[parent]],
         above.line?.children?.isExpanded == false,
         let focused = leaving.first(where: {
           rows[$0].map { $0.item.focusState != .unfocused } ?? false
         }), !next.contains(focused)
-      else { return }
+      else { return nil }
       _ = try? above.item.focus(.programmatic)
+      return tokens[parent]
     }
 
     /// Where a line is: its row, or the list when it is not in it.

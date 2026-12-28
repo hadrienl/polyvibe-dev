@@ -75,15 +75,39 @@ function New-Child([string] $Name, [bool] $Start) {
         name = $Name; folder = $folder; mission = 'Wait.'; agent = 'mock'; start = $Start }))
 }
 
-# The keyboard is on the coordinator's row.
-function Assert-Keyboard([string] $When) {
-  Start-Sleep -Milliseconds 500
-  $focus = Get-Focus
-  if ($focus.name -cnotlike 'Session 1,*') {
-    Save-Screen 'failed'
-    throw "FAILED: ${When}, the keyboard is on $($focus.role) '$($focus.name)'"
+# The keyboard is on a session's row, the coordinator's, and stays there.
+function Assert-Keyboard([string] $When, [string] $Session = 'Session 1') {
+  $met = @()
+  for ($look = 0; $look -lt 8; $look++) {
+    Start-Sleep -Milliseconds 100
+    $focus = Get-Focus
+    $met += "$($focus.role) '$($focus.name)'"
   }
-  Write-Host "OK: ${When}, the keyboard is on the coordinator"
+  if ($focus.name -cnotlike "$Session,*") {
+    Save-Screen 'failed-keyboard'
+    throw "FAILED: ${When}, the keyboard is on $($met -join ', then ')"
+  }
+  Write-Host "OK: ${When}, the keyboard is on $Session"
+}
+# A failure does not keep the parts after it from being looked at: all are told at the end.
+$script:problems = @()
+function Test-Part([scriptblock] $Part) {
+  try { & $Part } catch {
+    if ($process.HasExited) { throw }
+    Write-Host "$_"
+    $script:problems += "$_".Split("`n")[0]
+  }
+}
+# Whatever the part before left: the children shown or folded, the keyboard on the coordinator.
+function Set-Children([bool] $Shown) {
+  $report = [System.IO.File]::ReadAllText($reportPath) | ConvertFrom-Json
+  if ($report.sidebar[0].expanded -ne $Shown) {
+    $name = if ($Shown) { 'Show Children' } else { 'Hide Children' }
+    (Find-Named 'Button' $name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Expect "$name, for what follows" { param($r) $r.sidebar[0].expanded -eq $Shown }
+  }
+  (Find-Named 'ListItem' 'Session 1,*').SetFocus()
+  Start-Sleep -Milliseconds 300
 }
 
 function Test-Children {
@@ -139,43 +163,52 @@ function Test-Children {
   $invoke = [System.Windows.Automation.InvokePattern]::Pattern
   (Find-Named 'Button' 'Show Children').GetCurrentPattern($invoke).Invoke()
   Expect 'a screen reader''s press shows them' { param($r) (Get-Names $r) -ceq $shown }
-  (Find-Named 'ListItem' 'Session 2,*').SetFocus()
-  Start-Sleep -Milliseconds 300
-  (Find-Named 'Button' 'Hide Children').GetCurrentPattern($invoke).Invoke()
-  Expect 'and folds them' { param($r) (Get-Names $r) -ceq $folded }
-  Assert-Keyboard 'from a child folded away'
-  Send '{RIGHT}'
-  Expect 'whose Right shows them again' { param($r) (Get-Names $r) -ceq $shown }
-
-  # Again and again, while children are created under it.
-  $added = 6
-  for ($number = 1; $number -le $added; $number++) {
-    New-Child "Added $number" $false
-    for ($turn = 0; $turn -lt 8; $turn++) {
-      Send '{LEFT}{RIGHT}'
-      Start-Sleep -Milliseconds 50
-    }
+  Test-Part {
+    (Find-Named 'ListItem' 'Session 2,*').SetFocus()
+    Assert-Keyboard 'before its row is folded away' 'Session 2'
+    (Find-Named 'Button' 'Hide Children').GetCurrentPattern($invoke).Invoke()
+    Expect 'and folds them' { param($r) (Get-Names $r) -ceq $folded }
+    Assert-Keyboard 'from a child folded away'
+    Send '{RIGHT}'
+    Expect 'whose Right shows them again' { param($r) (Get-Names $r) -ceq $shown }
   }
-  Expect 'the children created meanwhile are all there' {
-    param($r)
-    $names = @($r.sidebar | ForEach-Object { $_.name })
-    $names.Count -eq 4 + $added -and @($names | Sort-Object -Unique).Count -eq 4 + $added -and
-      $r.sidebar[0].children.StartsWith("$(2 + $added) ") } 60
-  Start-Sleep -Seconds 1
-  Save-Screen 'added'
-  # The last row, Session 4, does not fit under them.
-  Assert-Told 'Hide Children' 'Expanded' (4 + $added) 1
 
-  # One that waits for the user, under a folded coordinator.
-  Send '{LEFT}'
-  Expect 'folded again' { param($r) (Get-Names $r) -ceq $folded }
-  New-Child 'Asker' $true
-  Expect 'a child runs, still folded' { param($r) $r.listening -ccontains 'Asker' -and (Get-Names $r) -ceq $folded } 90
-  Ask 'ask Asker'
-  Expect 'the folded row says that a child waits' {
-    param($r) $r.waiting -ccontains 'Asker' -and $r.sidebar[0].children -ceq '1 needs you' }
-  Start-Sleep -Seconds 1
-  Save-Screen 'needs-you'
-  Assert-Told 'Show Children' 'Collapsed' 2
+  $added = 6
+  Test-Part {
+    Set-Children $true
+    # Again and again, while children are created under it.
+    for ($number = 1; $number -le $added; $number++) {
+      New-Child "Added $number" $false
+      for ($turn = 0; $turn -lt 8; $turn++) {
+        Send '{LEFT}{RIGHT}'
+        Start-Sleep -Milliseconds 50
+      }
+    }
+    Expect 'the children created meanwhile are all there' {
+      param($r)
+      $names = @($r.sidebar | ForEach-Object { $_.name })
+      $names.Count -eq 4 + $added -and @($names | Sort-Object -Unique).Count -eq 4 + $added -and
+        $r.sidebar[0].children.StartsWith("$(2 + $added) ") } 60
+    Start-Sleep -Seconds 1
+    Save-Screen 'added'
+    # The last row, Session 4, does not fit under them.
+    Assert-Told 'Hide Children' 'Expanded' (4 + $added) 1
+  }
+
+  Test-Part {
+    Set-Children $true
+    # One that waits for the user, under a folded coordinator.
+    Send '{LEFT}'
+    Expect 'folded again' { param($r) (Get-Names $r) -ceq $folded }
+    New-Child 'Asker' $true
+    Expect 'a child runs, still folded' { param($r) $r.listening -ccontains 'Asker' -and (Get-Names $r) -ceq $folded } 90
+    Ask 'ask Asker'
+    Expect 'the folded row says that a child waits' {
+      param($r) $r.waiting -ccontains 'Asker' -and $r.sidebar[0].children -ceq '1 needs you' }
+    Start-Sleep -Seconds 1
+    Save-Screen 'needs-you'
+    Assert-Told 'Show Children' 'Collapsed' 2
+  }
   if ($process.HasExited) { throw "The application ended, exit code $($process.ExitCode)" }
+  if ($script:problems) { throw "$($script:problems.Count) part(s) failed:`n$($script:problems -join "`n")" }
 }
