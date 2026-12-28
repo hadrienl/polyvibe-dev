@@ -154,6 +154,9 @@ then:
 cdb -z <file.dmp> -y "<folder of Polyvibe.pdb>;srv*<cache>*https://msdl.microsoft.com/download/symbols" -i "<folder of Polyvibe.exe>;srv*<cache>*https://msdl.microsoft.com/download/symbols" -c ".ecxr; kc 60; ~*kc; q"
 ```
 
+`<cache>` is another folder than the one of `Polyvibe.pdb`: in a cache, the debugger no longer sees a
+file put there by hand, and Polyvibe's functions have no name.
+
 On the Mac, `defaults write
 eu.hadrien.VibeManager DiagnosticsVerbose -bool YES` adds debug events to the log — made of the
 same types as the others: verbose is not indiscreet — and turns on the main-thread hang detector.

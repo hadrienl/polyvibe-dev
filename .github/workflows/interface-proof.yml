@@ -208,18 +208,20 @@ jobs:
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: Scripts/ci/questions-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\questions"
       # The application stopped dead inside WinUI, for real, with the detailed log off then on (#905):
-      # no file, then three at most, without the heap, whose stacks are read with the symbols. Its
-      # checks fail the job.
+      # no file, then three at most, without the heap, whose stacks are read with the symbols. These
+      # have a folder of their own: in "symbols", which the UI Automation step makes a cache of
+      # Microsoft's, the debugger no longer looks for a file put there by hand. Its checks fail the
+      # job.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         with:
           name: Polyvibe-windows-symbols
-          path: ${{ runner.temp }}/symbols
+          path: ${{ runner.temp }}/polyvibe-symbols
       - name: Crash files
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         run: |
           $script = (Resolve-Path Scripts/ci/crash_files_windows.py).Path
-          $env:POLYVIBE_SYMBOLS = Join-Path $env:RUNNER_TEMP 'symbols'
+          $env:POLYVIBE_SYMBOLS = Join-Path $env:RUNNER_TEMP 'polyvibe-symbols'
           Set-Location (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\proof\crash-files")
           python $script
       # Windows' notification service stopped as Polyvibe starts, then running again (#839):
