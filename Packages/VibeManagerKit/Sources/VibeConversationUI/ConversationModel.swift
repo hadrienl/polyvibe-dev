@@ -584,21 +584,9 @@ public final class ConversationModel {
   /// from the start, it is what was read before.
   public var isUpToDate: Bool { followTask != nil && !isRereading }
 
-  /// Whether the window shows it, as its view last said.
-  @ObservationIgnored private var isShownInWindow = true
-  /// The phones showing it (#400): shown for them, whatever the window does, so that what is read
-  /// is laid out and published at once rather than held for later.
-  @ObservationIgnored public var remoteViewers = 0 {
-    didSet { applyShown() }
-  }
-
+  /// Whether the window shows it, as its view last said. A phone showing it reads the follow of
+  /// its transcripts itself, which nothing here lays out for it (#919).
   public func setShown(_ shown: Bool) {
-    isShownInWindow = shown
-    applyShown()
-  }
-
-  private func applyShown() {
-    let shown = isShownInWindow || remoteViewers > 0
     guard shown != isShown else { return }
     isShown = shown
     shownOrder = Self.nextShownOrder()

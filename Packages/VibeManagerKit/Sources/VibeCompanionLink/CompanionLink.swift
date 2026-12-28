@@ -68,6 +68,8 @@ public actor CompanionLink: CompanionPublishing {
   private var onEvent: (@Sendable (CompanionLinkEvent) async -> Void)?
   private var launches = 0
   private var isStopping = false
+  /// The phones the agent said are connected: said gone when the agent goes (#919).
+  private var peers: Set<String> = []
 
   public init(configuration: Configuration, diagnostics: Diagnostics) {
     self.configuration = configuration
@@ -107,6 +109,8 @@ public actor CompanionLink: CompanionPublishing {
   /// The application quits: the agent sees its socket close, writes the Mac offline, and goes.
   public func stop() {
     isStopping = true
+    // Let go of by whoever stopped the link, which says nothing more of them.
+    peers = []
     connection?.close()
     connection = nil
     acceptSource?.cancel()
@@ -191,6 +195,9 @@ public actor CompanionLink: CompanionPublishing {
       return
     }
     connection?.close()
+    // The phones of an agent replaced: gone, told before anything the new one says.
+    let gone = peers
+    peers = []
     let connection = CompanionLinkConnection(descriptor: descriptor)
     self.connection = connection
     connection.send(
@@ -202,10 +209,11 @@ public actor CompanionLink: CompanionPublishing {
     diagnostics.record(.lifecycle, .notice, "companion.agentConnected")
     Self.logger.notice(
       "agent connected, hello sent, snapshot: \(self.latest != nil, privacy: .public)")
-    Task { await self.read(connection) }
+    Task { await self.read(connection, after: gone) }
   }
 
-  private func read(_ connection: CompanionLinkConnection) async {
+  private func read(_ connection: CompanionLinkConnection, after gone: Set<String>) async {
+    await reportGone(gone)
     for await message in connection.messages {
       switch message {
       case .testReceived(let ping):
@@ -221,9 +229,11 @@ public actor CompanionLink: CompanionPublishing {
         // In order: a phone's messages are taken one after another.
         await onRemote?(peer, message)
       case .remoteClosed(let peer):
+        peers.remove(peer)
         await onRemote?(peer, nil)
         await onEvent?(.phoneLeft(peer: peer))
       case .remoteOpened(let peer, let endpointID):
+        peers.insert(peer)
         await onEvent?(.phoneConnected(peer: peer, endpointID: endpointID))
       case .agentStatus(let signedIn, let reachable):
         await onEvent?(.status(signedIn: signedIn, reachable: reachable))
@@ -239,7 +249,19 @@ public actor CompanionLink: CompanionPublishing {
     self.connection = nil
     diagnostics.record(.lifecycle, .notice, "companion.agentDisconnected")
     Self.logger.notice("agent disconnected")
+    // Its phones went with it: the next agent names them anew.
+    let left = peers
+    peers = []
+    await reportGone(left)
     await launchAgent()
+  }
+
+  /// Phones of an agent that went, said gone as if each had left.
+  private func reportGone(_ gone: Set<String>) async {
+    for peer in gone.sorted() {
+      await onRemote?(peer, nil)
+      await onEvent?(.phoneLeft(peer: peer))
+    }
   }
 
   static func wire(_ snapshot: CompanionSnapshot) -> [CompanionSessionInfo] {

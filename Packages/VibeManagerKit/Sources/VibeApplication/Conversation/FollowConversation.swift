@@ -122,7 +122,10 @@ public actor FollowConversation {
   private final class Following {
     var session: WorkSession
     let live: Bool
-    let continuation: AsyncStream<ConversationSnapshot>.Continuation
+    /// Its reader: the model of the session. One started for a watcher alone has none, until a
+    /// model asks to follow the session and is handed it (#919).
+    var continuation: AsyncStream<ConversationSnapshot>.Continuation
+    var hasReader = true
     var chapters: [Chapter] = []
     var isDirty = true
     var lastPublished: ConversationSnapshot?
@@ -221,19 +224,49 @@ public actor FollowConversation {
 
   /// The session's conversation, then every change to it while the stream is kept — or only
   /// once, when `live` is false: a closed or archived session writes nothing more.
+  ///
+  /// A live follow a watcher started is handed over rather than started again: the transcripts
+  /// are never read twice (#919).
   public func follow(_ session: WorkSession, live: Bool = true) -> AsyncStream<ConversationSnapshot>
   {
     let (stream, continuation) = AsyncStream<ConversationSnapshot>.makeStream(
       bufferingPolicy: .bufferingNewest(1))
+    if live,
+      case (let key, let following)? = followings.first(where: {
+        $0.value.live && !$0.value.hasReader && $0.value.session.id == session.id
+      })
+    {
+      following.continuation = continuation
+      following.hasReader = true
+      continuation.onTermination = { [weak self] _ in
+        Task { await self?.readerLeft(key) }
+      }
+      if let last = following.lastPublished { continuation.yield(last) }
+      sessionChanged(session)
+      return stream
+    }
     let key = UUID()
     let following = Following(session: session, live: live, continuation: continuation)
     followings[key] = following
     forgotten.remove(session.id)
     continuation.onTermination = { [weak self] _ in
-      Task { await self?.stop(key) }
+      Task { await self?.readerLeft(key) }
     }
     following.tasks.append(Task { await self.run(key) })
     return stream
+  }
+
+  /// The model stopped reading: the follow goes on for its watchers, if any are left.
+  private func readerLeft(_ key: UUID) {
+    guard let following = followings[key] else { return }
+    guard following.live, watchers[following.session.id] != nil else { return stop(key) }
+    following.hasReader = false
+    following.continuation = Self.nowhere()
+  }
+
+  /// A reader nobody reads: what a follow started for watchers alone publishes to.
+  private static func nowhere() -> AsyncStream<ConversationSnapshot>.Continuation {
+    AsyncStream<ConversationSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1)).continuation
   }
 
   private func stop(_ key: UUID) {
@@ -249,18 +282,30 @@ public actor FollowConversation {
     if !followings.values.contains(where: { $0.session.id == id }) { forgotten.remove(id) }
   }
 
-  /// What the live follows of the session publish, from the last one on, for as long as the
-  /// stream is kept (#919): nothing is read for it, it shares the follow of the session's model,
-  /// which someone else starts. Watched, a conversation is published at the pace of one on screen.
-  public func watch(_ session: SessionID) -> AsyncStream<ConversationSnapshot> {
+  /// What the live follow of the session publishes, from the last publication on, for as long as
+  /// the stream is kept (#919): the follow of the session's model, shared. Without one — a session
+  /// whose conversation the Mac does not show — a follow is started, resuming what was put aside,
+  /// and handed to the model that asks for one later; it stops with its last watcher, unless a
+  /// model reads it. Watched, a conversation is published at the pace of one on screen.
+  public func watch(_ session: WorkSession) -> AsyncStream<ConversationSnapshot> {
+    let id = session.id
     let (stream, continuation) = AsyncStream<ConversationSnapshot>.makeStream(
       bufferingPolicy: .bufferingNewest(1))
     let key = UUID()
-    watchers[session, default: [:]][key] = continuation
+    watchers[id, default: [:]][key] = continuation
     continuation.onTermination = { [weak self] _ in
-      Task { await self?.unwatch(key, of: session) }
+      Task { await self?.unwatch(key, of: id) }
     }
-    let live = followings.filter { $0.value.live && $0.value.session.id == session }
+    let live = followings.filter { $0.value.live && $0.value.session.id == id }
+    guard !live.isEmpty else {
+      let followingKey = UUID()
+      let following = Following(session: session, live: true, continuation: Self.nowhere())
+      following.hasReader = false
+      followings[followingKey] = following
+      forgotten.remove(id)
+      following.tasks.append(Task { await self.run(followingKey) })
+      return stream
+    }
     if let last = live.values.compactMap(\.lastPublished).first {
       continuation.yield(last)
     }
@@ -274,7 +319,18 @@ public actor FollowConversation {
 
   private func unwatch(_ key: UUID, of session: SessionID) {
     watchers[session]?[key] = nil
-    if watchers[session]?.isEmpty == true { watchers[session] = nil }
+    guard watchers[session]?.isEmpty == true else { return }
+    watchers[session] = nil
+    // What was started for the watchers alone goes with the last of them.
+    for (key, following) in followings
+    where following.session.id == session && following.live && !following.hasReader {
+      stop(key)
+    }
+  }
+
+  /// Whether a model reads a follow of the session, for tests.
+  func isRead(_ session: SessionID) -> Bool {
+    followings.values.contains { $0.session.id == session && $0.hasReader }
   }
 
   /// How many watch the session, for tests.
@@ -444,6 +500,8 @@ public actor FollowConversation {
         for watcher in (watchers[following.session.id] ?? [:]).values { watcher.yield(snapshot) }
       }
       following.continuation.finish()
+      // Nobody's stream to end it: ended here.
+      if !following.hasReader { stop(key) }
       return
     }
     if following.live { resume(following, key: key) }

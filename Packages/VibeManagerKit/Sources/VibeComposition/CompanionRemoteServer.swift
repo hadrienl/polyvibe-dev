@@ -27,8 +27,6 @@ final class CompanionRemoteServer {
   private struct Peer {
     var protocolVersion = 1
     var shown: SessionID?
-    /// The conversation it counts as a viewer of.
-    var viewed: ConversationModel?
     /// The web view it shows, mirrored.
     var web: CompanionWebMirror?
   }
@@ -93,7 +91,8 @@ final class CompanionRemoteServer {
     let transcripts = appModel.conversations.transcripts
     feed = CompanionRemoteFeed(
       macName: macName, send: send,
-      snapshots: { id in await transcripts?.watch(id) })
+      snapshots: { session in await transcripts?.watch(session) },
+      sessionChanged: { session in await transcripts?.sessionChanged(session) })
     let inbox = inbox
     sweeping = Task {
       while !Task.isCancelled {
@@ -124,8 +123,6 @@ final class CompanionRemoteServer {
     }
     peers = [:]
     stopObservingSessions()
-    let feed = feed
-    Task { await feed.linkLost() }
   }
 
   func receive(_ message: RemoteMessage, from peer: String) {
@@ -182,12 +179,6 @@ final class CompanionRemoteServer {
             sessionID: id, requestID: requestID, sent: result.sent, quoted: result.quoted,
             failure: result.failure))
       }
-    case .prepareReply(let id, let requestID, let sourceID, let excerpt):
-      let entries = peers[peer]?.viewed?.snapshot.entries ?? []
-      let reply =
-        peers[peer]?.shown == Self.sessionID(id)
-        ? CompanionRemoteReply.prepare(sourceID: sourceID, excerpt: excerpt, entries: entries) : nil
-      send(peer, .replyPrepared(sessionID: id, requestID: requestID, reply: reply))
     case .sendReply(let id, let requestID, let text, let files, let reply):
       Task {
         let result = await self.type(
@@ -278,8 +269,8 @@ final class CompanionRemoteServer {
     case .welcome, .sessions, .conversation, .searchResults, .failure, .newSessionOffer, .created,
       .folderListing, .folderNotCreated, .iconData, .webState, .attachmentData, .httpResponse,
       .folderIconData, .quotas, .sessionUsage, .replyPrepared, .replySent, .transferReceived,
-      .transferRefused, .transferredSent, .attachmentImage:
-      // A picture of an attachment is the feed's to send.
+      .transferRefused, .transferredSent, .attachmentImage, .prepareReply:
+      // A picture of an attachment, a reply's passage: the feed's to answer.
       break
     }
   }
@@ -337,15 +328,19 @@ final class CompanionRemoteServer {
     }
   }
 
-  /// The phone no longer shows its conversation: one viewer less.
+  /// The phone no longer shows its conversation: its usage is no longer followed.
   private func release(_ peer: String) {
     usageFeed?.stop(peer)
-    guard let model = peers[peer]?.viewed else { return }
-    model.remoteViewers = max(0, model.remoteViewers - 1)
-    peers[peer]?.viewed = nil
   }
 
   // MARK: - Sessions
+
+  /// The sessions read once, without observing them, for the first phone to say hello to have
+  /// them at once (#919): at launch, once they are loaded, and when the companion is turned on.
+  func primeSessions() {
+    guard !observesSessions, let appModel else { return }
+    hand(Self.macState(of: appModel))
+  }
 
   /// Reads the sessions under observation and hands them to the feed at each change, at most
   /// every `sessionsInterval`, until no phone is left.
@@ -407,6 +402,7 @@ final class CompanionRemoteServer {
       let theme = themes[session.conversationTheme] ?? theme(of: session, in: appModel)
       themes[session.conversationTheme] = theme
       state.themes[id] = theme
+      state.workSessions[id] = session
       state.requests[id] = appModel.shownActivity(for: session.id)?.requests.first.flatMap(
         request(of:))
     }
@@ -475,21 +471,14 @@ final class CompanionRemoteServer {
 
   // MARK: - Conversation
 
-  /// Counts the phone as a viewer of the conversation — read and published at the pace of one on
-  /// screen — and hands the feed what its model holds, which the feed sends while its follow says
-  /// nothing yet.
+  /// Follows the usage of the session the phone shows; its conversation is the feed's, which
+  /// watches its transcripts without the window laying it out (#919).
   private func follow(_ id: SessionID, for peer: String) {
-    guard let appModel, let session = appModel.sessions.first(where: { $0.id == id }) else {
+    guard let appModel, appModel.sessions.contains(where: { $0.id == id }) else {
       send(peer, .failure(.sessionGone))
       return
     }
     if (peers[peer]?.protocolVersion ?? 1) >= 5 { usageFeed?.follow(id, for: peer) }
-    let model = appModel.conversations.show(session)
-    model.remoteViewers += 1
-    peers[peer]?.viewed = model
-    let snapshot = model.latestSnapshot
-    let feed = feed
-    Task { await feed.seed(snapshot, of: id, for: peer) }
   }
 
   /// The session's theme as the Mac draws it, in both appearances.
@@ -682,9 +671,12 @@ final class CompanionRemoteServer {
     let model = appModel.conversations.show(session)
     let prepared: RemoteReply?
     if let reply {
+      // Checked against what the phone was shown, which the window may not have laid out.
+      let shown = await feed.entries(of: id, for: peer)
       guard let sourceID = reply.sourceID,
         let checked = CompanionRemoteReply.prepare(
-          sourceID: sourceID, excerpt: reply.excerpt, entries: model.snapshot.entries),
+          sourceID: sourceID, excerpt: reply.excerpt,
+          entries: shown ?? model.latestSnapshot.entries),
         checked == reply
       else {
         abandon()

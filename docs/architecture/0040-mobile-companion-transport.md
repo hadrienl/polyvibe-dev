@@ -231,23 +231,30 @@ application 30 s to 2.5 min after the phone connected: the phone showed nothing 
 mirror of an Android device, served by the helper alone, stayed smooth.
 
 - **The feed.** `CompanionRemoteFeed`, an actor of its own, takes each word of the phone before the
-  main actor does. It answers `hello` at once — the welcome and the last list of sessions known —
-  and serves the conversation the phone shows: what the follow of its transcripts publishes
-  (`FollowConversation.watch`), the follow the session's model reads, shared rather than read a
-  second time, made into a `RemoteConversation` there, at most every 250 ms. A pictured attachment
-  is served there too.
+  main actor does. It answers `hello` at once — the welcome and the last list of sessions known,
+  read once at launch so that the first phone has it — and serves the conversation the phone
+  shows: what the follow of its transcripts publishes (`FollowConversation.watch`), made into a
+  `RemoteConversation` there, at most every 250 ms. The passage a reply quotes is prepared from
+  it, and a pictured attachment served, there too.
+- **One reading of a transcript.** The watch shares the follow the session's model reads. A session
+  the Mac does not show has none: the watch starts one, resuming what an earlier follow put aside,
+  and hands it to the model that asks for one later; it stops with its last watcher, unless a model
+  reads it. The window lays out nothing for a phone: the conversation is no longer counted as shown
+  for it, and a watched one is published at the pace of one on screen.
 - **The main actor hands over what it alone knows.** The sessions are read under observation, at
-  most every 400 ms, with the request each waits on and its theme; the reading goes to the feed,
-  which sends the list when it changed and the shown conversation again when its request or theme
-  did. Nothing is read once the last phone left, until the next one says hello. When a phone shows
-  a session, the main actor still counts it as a viewer of the model — readied, followed, published
-  at the pace of one on screen — and hands the feed what the model holds, sent while the follow
-  says nothing yet. A watched conversation is published at the pace of one on screen without
-  waiting for it. Everything else — a message, an answer, a status, a creation — is the main
-  actor's, in the order the phone sent it, without the link waiting for it.
-- **In order, the stale dropped.** What goes to the phones, from the feed and from the main actor,
+  most every 400 ms, with the sessions as it holds them — what a follow is started from —, the
+  request each waits on and its theme; the reading goes to the feed, which sends the list when it
+  changed and the shown conversation again when its request or theme did. Nothing is read once the
+  last phone left, until the next one says hello. Everything else — a message, an answer, a status,
+  a creation — is the main actor's, in the order the phone sent it, without the link waiting for it.
+  A reply sent is checked against what the phone was shown.
+- **The agent gone, its phones gone.** When the companion's agent disconnects or is replaced, the
+  link says each of its phones left; when it is given up for good, or turned off, the feed lets go
+  of every phone before the main actor's turn comes, so that a phone saying hello next is kept.
+- **In order, the stale replaced.** What goes to the phones, from the feed and from the main actor,
   leaves through one queue, in the order it was sent. In the helper, a phone's messages are written
   one after the other, never by a task each; there as in the application, a conversation still
-  waiting is dropped for a newer one of the same session, and a list of sessions for a newer list
-  (`RemoteOutbox`). Over a relay, a write takes a round trip: superseded conversations no longer
-  pile up in front of the latest. The protocol does not change.
+  waiting is replaced, in its place, by a newer one of the same session, and a list of sessions by a
+  newer list (`RemoteOutbox`): what was sent after it still comes after, the list holding a session
+  created before the answer that names it (#697). Over a relay, a write takes a round trip:
+  superseded conversations no longer pile up in front of the latest. The protocol does not change.

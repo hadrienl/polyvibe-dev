@@ -247,7 +247,8 @@ let package = Package(
       dependencies: [
         "VibeComposition", "VibeUI", "VibeApplication", "VibeDomain", "VibeAgents",
         "VibeTerminal", "VibeTerminalUI", "VibePersistence", "VibeGit", "VibeProcess",
-        "VibeTerminalHostFixture", "VibeBrowser", "VibeBrowserBridgeFixture",
+        "VibeTerminalHostFixture", "VibeBrowser", "VibeBrowserBridgeFixture", "VibeCompanionLink",
+        .product(name: "CompanionWire", package: "CompanionKit"),
       ]
     ),
     .testTarget(

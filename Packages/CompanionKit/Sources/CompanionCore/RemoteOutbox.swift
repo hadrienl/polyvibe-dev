@@ -5,8 +5,9 @@ import Foundation
 /// A write per task would leave the order to the scheduler: a conversation could reach the phone
 /// after a newer one of the same session, and stay shown. Over a relay each write takes a round
 /// trip, and conversations a working agent changes several times a second pile up behind it: a
-/// message still waiting that a newer one replaces whole — the same key — is dropped, the newer
-/// one taking its turn at the end.
+/// message still waiting that a newer one replaces whole — the same key — gives its place to the
+/// newer one, so that what was sent after it still comes after: the list holding a session
+/// created before the answer that names it (#697).
 public final class RemoteOutbox<Message: Sendable>: @unchecked Sendable {
   private let lock = NSLock()
   private let key: @Sendable (Message) -> String?
@@ -31,10 +32,12 @@ public final class RemoteOutbox<Message: Sendable>: @unchecked Sendable {
     let key = self.key
     let starts = lock.withLock { () -> Bool in
       guard !isClosed else { return false }
-      if let replaced = key(message) {
-        waiting.removeAll { key($0) == replaced }
+      if let replaced = key(message), let index = waiting.firstIndex(where: { key($0) == replaced })
+      {
+        waiting[index] = message
+      } else {
+        waiting.append(message)
       }
-      waiting.append(message)
       guard !isWriting else { return false }
       isWriting = true
       return true

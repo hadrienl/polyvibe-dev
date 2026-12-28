@@ -126,8 +126,13 @@ final class CompanionComposition {
           await feed?.receive(message, from: peer)
           deliveries.yield(.remote(peer: peer, message))
         },
-        onEvent: { event in deliveries.yield(.event(event)) })
+        onEvent: { event in
+          // Before the main actor's turn: a phone that says hello next is not let go with them.
+          if case .agentGone = event { await feed?.linkLost() }
+          deliveries.yield(.event(event))
+        })
     }
+    remote?.primeSessions()
   }
 
   private func deliver(_ delivery: Delivery) {
@@ -147,7 +152,11 @@ final class CompanionComposition {
   private func halt() {
     connected = [:]
     remote?.linkLost()
-    Task { await link.stop() }
+    let feed = remote?.feed
+    Task {
+      await feed?.linkLost()
+      await link.stop()
+    }
   }
 
   /// The phones connected now, by connection, with their endpoint.
@@ -199,7 +208,14 @@ final class CompanionComposition {
       "sessions read: \(snapshot.sessions.count, privacy: .public) active, handed to the publication"
     )
     publish.update(snapshot)
+    // The phones' list ready before the first of them says hello, once there is one to give.
+    if !primed, !appModel.sessions.isEmpty {
+      primed = true
+      remote?.primeSessions()
+    }
   }
+
+  private var primed = false
 
   /// This copy of the application, kept beside its data: an isolated copy is another Mac to the
   /// phone, on the same iCloud account.

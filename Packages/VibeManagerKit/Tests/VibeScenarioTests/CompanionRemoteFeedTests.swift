@@ -23,6 +23,13 @@ struct CompanionRemoteFeedTests {
       updatedAt: Date(timeIntervalSince1970: 0))
   }
 
+  /// The state the main actor hands over, the session known.
+  private var known: CompanionRemoteFeed.MacState {
+    CompanionRemoteFeed.MacState(
+      sessions: [remoteSession("one")],
+      workSessions: [session.rawValue.uuidString: WorkSession(id: session, name: "one")])
+  }
+
   private func snapshot(_ texts: [String]) -> ConversationSnapshot {
     ConversationSnapshot(
       entries: texts.enumerated().map { index, text in
@@ -90,6 +97,7 @@ struct CompanionRemoteFeedTests {
   func coalesced() async {
     let (feed, follow, messages) = feed(interval: .milliseconds(100))
     var iterator = messages.makeAsyncIterator()
+    await feed.publish(known, revision: 1)
     await feed.receive(hello, from: "A")
     await feed.receive(.show(sessionID: session.rawValue.uuidString), from: "A")
     #expect(await feed.shown(by: "A") == session)
@@ -109,6 +117,7 @@ struct CompanionRemoteFeedTests {
   func requestChanged() async {
     let (feed, follow, messages) = feed(interval: .zero)
     var iterator = messages.makeAsyncIterator()
+    await feed.publish(known, revision: 1)
     await feed.receive(hello, from: "A")
     await feed.receive(.show(sessionID: session.rawValue.uuidString), from: "A")
     follow.yield(snapshot(["hello"]))
@@ -117,31 +126,57 @@ struct CompanionRemoteFeedTests {
     let request = RemoteRequest(
       id: "r", kind: .permission, title: "", subject: "rm",
       choices: [RemoteChoice(id: "allowOnce", label: "")])
-    var state = CompanionRemoteFeed.MacState(sessions: [remoteSession("one")])
+    var state = known
     state.requests[session.rawValue.uuidString] = request
-    await feed.publish(state, revision: 1)
+    await feed.publish(state, revision: 2)
     let (asked, _) = await conversation(from: &iterator)
     #expect(asked?.request == request)
     #expect(asked?.entries.count == 1)
   }
 
-  @Test("What the model holds is sent while the follow says nothing, never after it did")
-  func seeded() async {
+  @Test("A session shown before the main actor handed it over is watched once it is")
+  func watchedOnceKnown() async {
     let (feed, follow, messages) = feed(interval: .zero)
     var iterator = messages.makeAsyncIterator()
     await feed.receive(hello, from: "A")
+    _ = await iterator.next()
     await feed.receive(.show(sessionID: session.rawValue.uuidString), from: "A")
-    await feed.seed(snapshot(["kept"]), of: session, for: "A")
-    let (seeded, _) = await conversation(from: &iterator)
-    #expect(seeded?.entries.map(\.kind) == [.agent("kept")])
-    follow.yield(snapshot(["kept", "read"]))
+    #expect(await !feed.isWatching(for: "A"))
+    await feed.publish(known, revision: 1)
+    #expect(await feed.isWatching(for: "A"))
+    follow.yield(snapshot(["read"]))
     let (read, _) = await conversation(from: &iterator)
-    #expect(read?.entries.count == 2)
-    // Older than what the follow said: dropped.
-    await feed.seed(snapshot(["old"]), of: session, for: "A")
-    follow.yield(snapshot(["kept", "read", "more"]))
-    let (more, _) = await conversation(from: &iterator)
-    #expect(more?.entries.count == 3)
+    #expect(read?.entries.map(\.kind) == [.agent("read")])
+  }
+
+  @Test("A reply's passage is prepared from the conversation the phone shows, and no other")
+  func preparedReply() async {
+    let (feed, follow, messages) = feed(interval: .zero)
+    var iterator = messages.makeAsyncIterator()
+    await feed.publish(known, revision: 1)
+    await feed.receive(hello, from: "A")
+    await feed.receive(.show(sessionID: session.rawValue.uuidString), from: "A")
+    follow.yield(snapshot(["Keep the prices out."]))
+    _ = await conversation(from: &iterator)
+    let id = session.rawValue.uuidString
+    await feed.receive(
+      .prepareReply(sessionID: id, requestID: "1", sourceID: "e0", excerpt: "the prices"),
+      from: "A")
+    await feed.receive(
+      .prepareReply(sessionID: "other", requestID: "2", sourceID: "e0", excerpt: "the prices"),
+      from: "A")
+    var answers: [RemoteMessage] = []
+    while answers.count < 2, let message = await iterator.next() {
+      if case .replyPrepared = message { answers.append(message) }
+    }
+    guard case .replyPrepared(_, "1", let reply) = answers.first,
+      case .replyPrepared(_, "2", let none) = answers.last
+    else {
+      Issue.record("Both requests are answered, in order: \(answers)")
+      return
+    }
+    #expect(reply?.sourceID == "e0")
+    #expect(none == nil)
   }
 
   @Test("A phone that shows nothing more, or leaves, is sent no conversation")

@@ -86,8 +86,39 @@ func outboxSupersededConversation() async {
   outbox.enqueue(.sessions([]))
   #expect(outbox.waitingCount == 4)
   await gate.open()
+  // The newest of each, in the place of the first one waiting.
   #expect(
-    await written(labels, count: 5) == ["a:1", "failure", "b:1", "a:3", "sessions:0"])
+    await written(labels, count: 5) == ["a:1", "a:3", "failure", "b:1", "sessions:0"])
+}
+
+@Test(
+  "A newer list takes the place of the one waiting: the answer after it still comes after (#697)",
+  .timeLimit(.minutes(1)))
+func outboxListBeforeAnswer() async {
+  let gate = Gate()
+  let (labels, output) = AsyncStream.makeStream(of: String.self)
+  let outbox = RemoteOutbox<RemoteMessage>(key: { $0.replacementKey }) { message in
+    await gate.pass()
+    switch message {
+    case .created(let id): output.yield("created:\(id)")
+    case .sessions(let sessions): output.yield("sessions:\(sessions.count)")
+    default: output.yield(label(message))
+    }
+  }
+  outbox.enqueue(.failure(.sessionGone))
+  while await gate.started == 0 { await Task.yield() }
+  outbox.enqueue(.sessions([]))
+  outbox.enqueue(.created(sessionID: "S"))
+  outbox.enqueue(.sessions([session("S")]))
+  await gate.open()
+  #expect(await written(labels, count: 3) == ["failure", "sessions:1", "created:S"])
+}
+
+private func session(_ id: String) -> RemoteSession {
+  RemoteSession(
+    id: id, name: id, folderPath: "/p", folderName: "p", agentName: "Claude Code",
+    status: .doing, activity: .idle, appearance: RemoteAppearance(symbol: "star", color: "#fff"),
+    updatedAt: Date(timeIntervalSince1970: 0))
 }
 
 @Test("Closed, an outbox drops what waits and takes nothing more (#919)", .timeLimit(.minutes(1)))

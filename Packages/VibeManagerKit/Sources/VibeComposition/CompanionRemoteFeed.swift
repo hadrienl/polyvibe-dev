@@ -8,10 +8,11 @@ import VibeDomain
 ///
 /// A phone saying hello is welcomed at once, with the last list of sessions known. The
 /// conversation it shows is the one the follow of its transcripts publishes — the follow its
-/// model reads, shared rather than read again —, made into what the phone reads here, at most
-/// every `interval`. The main actor only hands over what it alone knows, read with the sessions:
-/// the list itself, the request each session waits on and its theme; and, when a phone shows a
-/// conversation, what its model holds, for one whose follow had not started yet.
+/// model reads, shared rather than read again, or started here for a session the Mac does not
+/// show —, made into what the phone reads here, at most every `interval`; the passage a reply
+/// quotes is prepared from it too. The main actor only hands over what it alone knows, read with
+/// the sessions: the list itself, the sessions as it holds them, the request each waits on and its
+/// theme.
 actor CompanionRemoteFeed {
   /// What only the main actor knows, read with the sessions.
   struct MacState: Equatable, Sendable {
@@ -20,6 +21,8 @@ actor CompanionRemoteFeed {
     var requests: [String: RemoteRequest] = [:]
     /// Each session's theme, by session.
     var themes: [String: RemoteTheme] = [:]
+    /// The sessions as the application holds them, by session: what a follow is started from.
+    var workSessions: [String: WorkSession] = [:]
   }
 
   /// A conversation's last entries: a long session's whole history would weigh megabytes, and the
@@ -31,6 +34,10 @@ actor CompanionRemoteFeed {
     let generation: Int
     let wake: AsyncStream<Void>.Continuation
     var tasks: [Task<Void, Never>] = []
+    /// Whether its transcripts are watched: not before the session is known.
+    var isWatching = false
+    /// The session it watches, as last handed over: a change of its conversations is told.
+    var session: WorkSession?
     var snapshot: ConversationSnapshot?
     /// The entries the reply links were last brought up to date for.
     var linkedEntries: [ConversationEntry] = []
@@ -51,7 +58,8 @@ actor CompanionRemoteFeed {
 
   private let macName: String
   private let send: @Sendable (String, RemoteMessage) -> Void
-  private let snapshots: @Sendable (SessionID) async -> AsyncStream<ConversationSnapshot>?
+  private let snapshots: @Sendable (WorkSession) async -> AsyncStream<ConversationSnapshot>?
+  private let sessionChanged: @Sendable (WorkSession) async -> Void
   private let interval: Duration
   private var peers: [String: Peer] = [:]
   private var state: MacState?
@@ -62,16 +70,18 @@ actor CompanionRemoteFeed {
 
   /// `send` queues a message to a phone and returns at once, in the order it is called.
   /// `snapshots` is what the follow of a session's transcripts publishes, `nil` when nothing is
-  /// read.
+  /// read; `sessionChanged` tells that follow the session as it is now.
   init(
     macName: String, interval: Duration = .milliseconds(250),
     send: @escaping @Sendable (String, RemoteMessage) -> Void,
-    snapshots: @escaping @Sendable (SessionID) async -> AsyncStream<ConversationSnapshot>?
+    snapshots: @escaping @Sendable (WorkSession) async -> AsyncStream<ConversationSnapshot>?,
+    sessionChanged: @escaping @Sendable (WorkSession) async -> Void = { _ in /* Nothing told. */ }
   ) {
     self.macName = macName
     self.interval = interval
     self.send = send
     self.snapshots = snapshots
+    self.sessionChanged = sessionChanged
   }
 
   /// What a phone said, or `nil` when it went: what it reads is answered here, the rest is the
@@ -95,6 +105,12 @@ actor CompanionRemoteFeed {
       if let sessionID = id.flatMap(UUID.init(uuidString:)).map(SessionID.init(rawValue:)) {
         view(sessionID, for: peer)
       }
+    case .prepareReply(let id, let requestID, let sourceID, let excerpt):
+      // From the conversation the phone shows, and only that one.
+      let reply = entries(of: id, for: peer).flatMap {
+        CompanionRemoteReply.prepare(sourceID: sourceID, excerpt: excerpt, entries: $0)
+      }
+      send(peer, .replyPrepared(sessionID: id, requestID: requestID, reply: reply))
     case .attachmentImage(let path):
       // Only a file a conversation sent to a phone joins: never any path a phone names.
       guard servedAttachments.contains(path) else { return }
@@ -118,7 +134,8 @@ actor CompanionRemoteFeed {
 
   /// The sessions and what goes with them, as the main actor read them at `revision`: an older
   /// reading arriving late changes nothing. The list goes to every phone when it changed, a
-  /// conversation shown again when its request or theme did.
+  /// conversation shown again when its request or theme did; a session shown before it was
+  /// known is watched now.
   func publish(_ state: MacState, revision: Int) {
     guard revision > stateRevision else { return }
     stateRevision = revision
@@ -127,23 +144,31 @@ actor CompanionRemoteFeed {
     if previous?.sessions != state.sessions {
       for peer in peers.keys { send(peer, .sessions(state.sessions)) }
     }
-    for peer in peers.values {
-      guard let viewer = peer.viewer else { continue }
+    for (peer, value) in peers {
+      guard let viewer = value.viewer else { continue }
       let id = viewer.sessionID.rawValue.uuidString
+      guard let session = state.workSessions[id] else { continue }
+      if !viewer.isWatching {
+        watch(session, for: peer)
+      } else if viewer.session?.conversationAgents != session.conversationAgents {
+        // A switch of agent, an identifier learned: what the follow reads changes.
+        peers[peer]?.viewer?.session = session
+        let sessionChanged = self.sessionChanged
+        Task { await sessionChanged(session) }
+      }
       if previous?.requests[id] != state.requests[id] || previous?.themes[id] != state.themes[id] {
         viewer.wake.yield()
       }
     }
   }
 
-  /// What the session's model holds as a phone shows it: sent unless its follow said more already
-  /// — one not started yet, or that will publish nothing, an agent whose transcripts are not read.
-  func seed(_ snapshot: ConversationSnapshot, of id: SessionID, for peer: String) {
-    guard let viewer = peers[peer]?.viewer, viewer.sessionID == id, viewer.snapshot == nil else {
-      return
+  /// The entries of the conversation the phone shows, when it shows that session: what a reply's
+  /// passage is checked against.
+  func entries(of id: String, for peer: String) -> [ConversationEntry]? {
+    guard let viewer = peers[peer]?.viewer, viewer.sessionID.rawValue.uuidString == id else {
+      return nil
     }
-    peers[peer]?.viewer?.snapshot = snapshot
-    viewer.wake.yield()
+    return viewer.snapshot?.entries
   }
 
   // MARK: - Conversation
@@ -153,15 +178,7 @@ actor CompanionRemoteFeed {
     let generation = generation
     let (wakes, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     var viewer = Viewer(sessionID: id, generation: generation, wake: wake)
-    let snapshots = self.snapshots
     let interval = self.interval
-    viewer.tasks.append(
-      Task { [weak self] in
-        guard let stream = await snapshots(id) else { return }
-        for await snapshot in stream {
-          await self?.received(snapshot, for: peer, generation: generation)
-        }
-      })
     // One push per pause, whatever came meanwhile: a generating agent changes the conversation
     // many times a second.
     viewer.tasks.append(
@@ -172,6 +189,23 @@ actor CompanionRemoteFeed {
         }
       })
     peers[peer]?.viewer = viewer
+    // Not known yet — never read since launch, or created a moment ago —: watched once it is.
+    if let session = state?.workSessions[id.rawValue.uuidString] { watch(session, for: peer) }
+  }
+
+  /// Reads what the follow of the session publishes, for the phone's viewer.
+  private func watch(_ session: WorkSession, for peer: String) {
+    guard let generation = peers[peer]?.viewer?.generation else { return }
+    let snapshots = self.snapshots
+    peers[peer]?.viewer?.isWatching = true
+    peers[peer]?.viewer?.session = session
+    peers[peer]?.viewer?.tasks.append(
+      Task { [weak self] in
+        guard let stream = await snapshots(session) else { return }
+        for await snapshot in stream {
+          await self?.received(snapshot, for: peer, generation: generation)
+        }
+      })
   }
 
   private func stopViewing(_ peer: String) {
@@ -227,6 +261,9 @@ actor CompanionRemoteFeed {
       entries.map(ConversationBlock.entry), from: unchanged, places: &viewer.places)
     viewer.linkedEntries = entries
   }
+
+  /// Whether the phone's conversation is watched, for tests.
+  func isWatching(for peer: String) -> Bool { peers[peer]?.viewer?.isWatching ?? false }
 
   /// The session each phone shows, for tests.
   func shown(by peer: String) -> SessionID? { peers[peer]?.viewer?.sessionID }
