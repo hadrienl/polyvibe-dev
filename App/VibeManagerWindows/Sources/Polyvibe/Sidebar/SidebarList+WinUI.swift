@@ -34,6 +34,7 @@
 
     /// Under a coordinator's state, how many children it has and what folds them away: the Mac's
     /// capsule (#387). Only its words change: it is never made again.
+    @MainActor
     private final class Children {
       let button = WinUI.Button()
       let mark = NativeLook.glyph(.people, size: 12)
