@@ -64,6 +64,23 @@
         return made
       }
 
+      /// The height of the screen the window is on, in points.
+      private var screenHeight: Int? {
+        guard let native = gtk_widget_get_native(button.widgetPointer),
+          let surface = gtk_native_get_surface(native),
+          let display = gdk_surface_get_display(surface),
+          let monitor = gdk_display_get_monitor_at_surface(display, surface)
+        else { return nil }
+        var frame = GdkRectangle()
+        gdk_monitor_get_geometry(monitor, &frame)
+        return Int(frame.height)
+      }
+
+      /// What the button says, read from it.
+      private var title: String {
+        gtk_widget_get_tooltip_text(button.widgetPointer).map { String(cString: $0) } ?? ""
+      }
+
       private func show(_ shown: AccountQuotasPane.Button) {
         dial.show(shown)
         gtk_widget_set_tooltip_text(button.widgetPointer, shown.help)
@@ -81,6 +98,11 @@
         }
         return made
       }
+
+      private var screenHeight: Int? { NativeHooks.workAreaInPoints()?.height }
+
+      /// What the button says, read from it.
+      private var title: String { WinUI.AutomationProperties.getName(button) ?? "" }
 
       func paint(isDark: Bool) { dial.paint(isDark: isDark) }
 
@@ -100,7 +122,10 @@
       }
       guard !popover.hasJustClosed else { return }
       pane.opened()
-      popover.open(at: PopoverAnchor(element: button)) { [pane] in pane.closed() }
+      popover.open(
+        at: PopoverAnchor(element: button),
+        maximumHeight: InspectorLine.quotasHeight(onScreen: screenHeight)
+      ) { [pane] in pane.closed() }
     }
 
     private func perform(_ command: InspectorCommand) {
@@ -116,6 +141,15 @@
     }
 
     // MARK: - The interface proof
+
+    static var titleForProof: String { shown?.title ?? "" }
+
+    /// The sentences of the popover, none while it is closed.
+    static var captionsForProof: [String] {
+      (shown?.popover.shown ?? []).compactMap {
+        if case .caption(let words) = $0.kind { words } else { nil }
+      }
+    }
 
     /// Where a script clicks to press it.
     static func pointForProof(in window: NativeWindow?) -> [Double] {

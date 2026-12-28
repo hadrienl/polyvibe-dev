@@ -148,20 +148,20 @@ public final class AccountQuotasPane {
         InspectorLine(.button(QuotasWording.cancel, .cancelSignIn(id))),
       ]
     case .progress(.otherAccount(let expected, let actual, let detail, _, _)):
-      return [
-        .caption(
-          QuotasWording.otherAccount(
-            name, actual: AgentSignInProgress.label(of: actual), expected: expected.label),
-          tone: .primary)
-      ] + [detail].compactMap { $0 }.map { .caption($0) } + [
-        again, InspectorLine(.button(QuotasWording.keepAccount, .keepAccount(id))),
-      ]
+      let said = QuotasWording.otherAccount(
+        name, actual: AgentSignInProgress.label(of: actual), expected: expected.label)
+      var lines: [InspectorLine] = [.caption(said, tone: .primary)]
+      if let detail { lines.append(.caption(detail)) }
+      lines.append(again)
+      lines.append(InspectorLine(.button(QuotasWording.keepAccount, .keepAccount(id))))
+      return lines
     case .progress(.sameAccount(let other)):
       return [.caption(QuotasWording.sameAccount(name, as: other), tone: .primary), again]
     case .progress(.failed(let detail, _)):
-      return [detail].compactMap { $0 }.map { .caption($0) } + [
-        InspectorLine(.button(QuotasWording.signIn, .signIn(id)))
-      ]
+      var lines: [InspectorLine] = []
+      if let detail { lines.append(.caption(detail)) }
+      lines.append(InspectorLine(.button(QuotasWording.signIn, .signIn(id))))
+      return lines
     }
   }
 

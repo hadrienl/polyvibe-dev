@@ -23,6 +23,7 @@
     private(set) lazy var drag = WinUI.Grid()
     /// The room of the window's own buttons.
     private lazy var buttons = WinUI.ColumnDefinition()
+    var buttonsWidth: Double { buttons.width.value }
     private weak var window: NativeWindow?
     /// What `keepBottom(of:)` was given, before the window or after it.
     private weak var content: WinUI.FrameworkElement?
@@ -164,7 +165,8 @@
   }
 
   /// The main window's title bar: the sidebar's button, the menus, Open Quickly, every account's
-  /// quotas (#920), the web view's button (#918) and the settings, on one row with the window's own buttons.
+  /// quotas (#920), the web view's button (#918) and the settings, on one row with the window's own
+  /// buttons.
   struct ShellTitleBar: WinUIElementRepresentable {
     @MainActor
     final class Coordinator {
@@ -224,7 +226,18 @@
       parts.root.sizeChanged.addHandler { [coordinator] _, args in
         MainActor.assumeIsolated {
           guard let args else { return }
-          Self.fit(coordinator, to: Double(args.newSize.width))
+          Self.fit(
+            coordinator, to: Double(args.newSize.width), menus: menu.actualWidth,
+            buttons: parts.buttonsWidth)
+        }
+      }
+      // Its titles are measured after the first size of the bar.
+      menu.sizeChanged.addHandler { [coordinator, weak menu] _, _ in
+        MainActor.assumeIsolated {
+          guard let menu, parts.root.actualWidth > 0 else { return }
+          Self.fit(
+            coordinator, to: parts.root.actualWidth, menus: menu.actualWidth,
+            buttons: parts.buttonsWidth)
         }
       }
       return parts.root
@@ -283,7 +296,23 @@
       }
     }
 
-    private static func fit(_ coordinator: Coordinator, to width: Double) {
+    /// The least left to move the window by.
+    private static let dragWidth = 24.0
+
+    /// Where the menus of a long language would push the last buttons under the window's own, Open
+    /// Quickly goes first, then the web view's button: both are in the menus, the quotas are not.
+    private static func fit(
+      _ coordinator: Coordinator, to width: Double, menus: Double, buttons: Double
+    ) {
+      // The sidebar's, the settings' and the quotas' buttons with their margins.
+      let kept = 50.0 + 48 + (coordinator.quotas == nil ? 0 : 44)
+      let room = width - buttons - menus - kept - dragWidth
+      let web = coordinator.webView == nil ? 0.0 : 44
+      let search: WinUI.Visibility = room >= 40 + web ? .visible : .collapsed
+      if coordinator.search.visibility != search { coordinator.search.visibility = search }
+      let webShown: WinUI.Visibility = room >= web ? .visible : .collapsed
+      if coordinator.web.visibility != webShown { coordinator.web.visibility = webShown }
+
       let isWide = width >= wideEnough
       let words: WinUI.Visibility = isWide ? .visible : .collapsed
       guard coordinator.searchWords.visibility != words else { return }

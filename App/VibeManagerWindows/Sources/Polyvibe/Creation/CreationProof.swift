@@ -125,12 +125,10 @@
             "webButtonPoint": WebViewButton.pointForProof(in: screen.window),
             "webShown": Shell.shared.web.map { String(describing: $0.arrangement.value) } ?? "",
             // Every account's quotas (#920): their button, and the popover it opens.
-            "quotasButton": QuotasButton.shown?.pane.button?.help ?? "",
+            "quotasButton": QuotasButton.titleForProof,
             "quotasButtonPoint": QuotasButton.pointForProof(in: screen.window),
             "quotasOpen": QuotasButton.shown?.isOpen ?? false,
-            "quotasCaptions": (QuotasButton.shown?.pane.lines ?? []).compactMap {
-              if case .caption(let words) = $0.kind { words } else { nil }
-            },
+            "quotasCaptions": QuotasButton.captionsForProof,
             "webInTurn": Shell.shared.web?.arrangement.value == .inTurn(showsWeb: true),
             "stage": screen.showsQuickOpen.value ? "quickOpen" : name(of: screen.stage.value),
             "canCreate": model.newSessionModel?.canSubmit ?? false,

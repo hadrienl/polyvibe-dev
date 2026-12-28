@@ -131,7 +131,8 @@ struct DesktopQuotasTests {
       #expect(Self.buttons(lines) == [.openUsagePage("claude-code")])
       #expect(pane.perform(.openUsagePage("claude-code")) == Self.page)
       #expect(pane.perform(.openUsagePage("other")) == nil)
-      #expect(lines.contains { $0.kind == .value("API equivalent · last 30 days", "—") })
+      #expect(
+        lines.contains { $0.kind == .value(label: "API equivalent · last 30 days", value: "—") })
     }
   }
 
@@ -170,6 +171,16 @@ struct DesktopQuotasTests {
     }
   }
 
+  @Test("As tall as the screen allows, and two short words of a total on one line")
+  func room() {
+    #expect(InspectorLine.quotasHeight(onScreen: 1_080) == 920)
+    #expect(InspectorLine.quotasHeight(onScreen: 480) == 460)
+    let total = InspectorLine(
+      .value(label: String(repeating: "a", count: 40), value: "≈ 127 €"))
+    #expect(!total.isStacked(in: InspectorLine.quotasWidth))
+    #expect(total.isStacked(in: InspectorLine.width))
+  }
+
   @Test("Open, every account is asked; closed, what followed it ends")
   func watching() async throws {
     try await Self.withModel { model in
@@ -182,10 +193,14 @@ struct DesktopQuotasTests {
         )
       ])
       #expect(quotas.entry(for: "a") == nil)
+      #expect(quotas.watched == [])
       pane.opened()
       pane.opened()
       #expect(await Self.eventually { quotas.entry(for: "a") != nil })
+      // Every account, not some.
+      #expect(quotas.watched == nil)
       pane.closed()
+      #expect(quotas.watched == [])
       pane.closed()
       #expect(pane.button?.needle == 0.5)
     }

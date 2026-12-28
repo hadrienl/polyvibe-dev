@@ -234,6 +234,8 @@
     /// Held here: a popover that closes lets go of it.
     nonisolated(unsafe) let element: WidgetPointer
     private let column: WidgetPointer
+    private let scrolls: Bool
+    private let width: Int
     private let perform: @MainActor (InspectorCommand) -> Void
     private var buttons: [InspectorCommand: WidgetPointer] = [:]
 
@@ -243,6 +245,8 @@
     ) {
       InspectorStyle.install()
       self.perform = perform
+      self.scrolls = scrolls
+      self.width = width
       column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6)
       if scrolls {
         gtk_widget_set_size_request(column, gint(width), -1)
@@ -264,6 +268,11 @@
 
     deinit { g_object_unref(UnsafeMutableRawPointer(element)) }
 
+    func setMaximumHeight(_ height: Int) {
+      guard scrolls else { return }
+      gtk_scrolled_window_set_max_content_height(OpaquePointer(element), gint(height))
+    }
+
     func show(_ lines: [InspectorLine]) {
       let focused = buttons.first { gtk_widget_has_focus($0.value) != 0 }?.key
       while let child = gtk_widget_get_first_child(column) {
@@ -273,7 +282,8 @@
       for line in lines {
         let widget = make(line)
         gtk_widget_set_margin_start(widget, gint(line.indent * 12))
-        if let help = line.help { gtk_widget_set_tooltip_text(widget, help) }
+        // An account's is its cost's.
+        if let help = line.help, !line.isAccount { gtk_widget_set_tooltip_text(widget, help) }
         gtk_box_append(column.cast(GtkBox.self), widget)
       }
       // The button pressed is drawn again: the keyboard stays on it.
@@ -292,8 +302,8 @@
         return label
       case .value(let title, let value):
         let box: WidgetPointer = gtk_box_new(
-          line.isStacked ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL,
-          line.isStacked ? 0 : 12)
+          line.isStacked(in: width) ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL,
+          line.isStacked(in: width) ? 0 : 12)
         let name = Self.label(title, tone: line.tone == .secondary ? .secondary : .primary)
         gtk_widget_set_hexpand(name, 1)
         gtk_box_append(box.cast(GtkBox.self), name)
@@ -321,7 +331,10 @@
         return button
       case .link(let title, let command):
         let button: WidgetPointer = gtk_button_new_with_label(title)
-        for name in ["flat", "link", "caption"] { gtk_widget_add_css_class(button, name) }
+        for name in ["flat", "link"] { gtk_widget_add_css_class(button, name) }
+        if let words = gtk_button_get_child(button.cast(GtkButton.self)) {
+          gtk_widget_add_css_class(words, "caption")
+        }
         gtk_widget_set_halign(button, GTK_ALIGN_START)
         connect(button, command)
         return button
@@ -329,15 +342,18 @@
         let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8)
         let title = Self.label(name)
         gtk_widget_add_css_class(title, "heading")
-        // Beside the name, and what gives way to a long cost.
-        let detail = Self.label(plan ?? "", tone: .secondary)
-        gtk_widget_add_css_class(detail, "caption")
-        gtk_widget_set_hexpand(detail, 1)
+        var parts = [NativeLook.image(Symbol(agent: symbolName)), title]
+        if let plan {
+          let detail = Self.label(plan, tone: .secondary)
+          gtk_widget_add_css_class(detail, "caption")
+          parts.append(detail)
+        }
+        // The last of them takes the room before the cost.
+        gtk_widget_set_hexpand(parts[parts.count - 1], 1)
         let cost = Self.label(value, tone: line.tone)
         gtk_widget_add_css_class(cost, "numeric")
-        for part in [NativeLook.image(Symbol(agent: symbolName)), title, detail, cost] {
-          gtk_box_append(row.cast(GtkBox.self), part)
-        }
+        if let help = line.help { gtk_widget_set_tooltip_text(cost, help) }
+        for part in parts + [cost] { gtk_box_append(row.cast(GtkBox.self), part) }
         return row
       case .disclosure(let title, let summary, let isExpanded, let command):
         let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6)

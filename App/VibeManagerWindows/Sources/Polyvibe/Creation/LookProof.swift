@@ -60,16 +60,17 @@
       }
       let accounts: [(name: String, symbol: String, page: String?, reading: AccountQuotaReading)] =
         [
+          // First: the total is meant to be on the screen with the others.
+          ("Claude Code 2", "asterisk", nil, .unavailable(.signedOut)),
           (
             "Claude Code", "asterisk", "https://example.com/usage",
-            windows([(.session, 0.34), (.weekly, 0.61)], plan: "max")
+            windows([(.weekly, 0.61)], plan: "max")
           ),
           (
             "Codex", "chevron.left.forwardslash.chevron.right", "https://example.com/usage",
             windows([(.minutes(300), 0.12), (.minutes(10_080), 0.86)], plan: "plus")
           ),
           ("Antigravity", "sparkles", nil, windows([(.group("Gemini Models"), 1)], plan: nil)),
-          ("Claude Code 2", "asterisk", nil, .unavailable(.signedOut)),
         ]
       quotas.connect(
         accounts: accounts.enumerated().map { index, account in
