@@ -195,6 +195,13 @@ public struct AnswerAgentRequest: Sendable {
       text = await screen(id.sessionID)
       if isReread { reread = text }
       guard let text, await tracker.dialogOnScreen(text, readBefore: before, isFor: id) else {
+        // Another request's, drawn before this one: its card takes this one's place.
+        if let text,
+          await tracker.nameDialogOnScreen(text, readBefore: before, in: id.sessionID),
+          await !tracker.isFirstRequest(id)
+        {
+          return .requestGone
+        }
         let isFirst = await tracker.isFirstRequest(id)
         // A dialog no hook reports may be the one drawn: its card takes this one's place, to be
         // answered from there (#603).
@@ -534,6 +541,19 @@ public struct AnswerAgentRequest: Sendable {
       }
       do { try await sleep(Self.startupDialogPollInterval) } catch { return }
     }
+  }
+
+  /// Reads which request the dialog on screen is, when it may not be the first: its card then is
+  /// the one shown, before anyone answers another. Nothing is typed. `isAnswering` is asked last: a
+  /// queue moved under an answer being typed would leave its request there.
+  public func nameDialog(
+    in session: SessionID, isAnswering: @Sendable () async -> Bool = { false }
+  ) async -> Bool {
+    guard await tracker.mayNameDialog(in: session), let before = await screen(session),
+      await tracker.drawnDialog(before, in: session) != nil, await tracker.catchUp(session),
+      let after = await screen(session), await !isAnswering()
+    else { return false }
+    return await tracker.nameDialogOnScreen(after, readBefore: before, in: session)
   }
 
   /// Whether the imports asked about are others, or asked no more: not the same files wrapped

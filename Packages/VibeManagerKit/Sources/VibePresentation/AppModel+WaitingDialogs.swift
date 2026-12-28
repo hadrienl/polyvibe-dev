@@ -20,6 +20,12 @@ struct WaitingDialogRead {
   var situation = WaitingDialogSituation.atWork
 }
 
+/// What a session was at when its dialog was last named: read again once either changes.
+struct NamedDialogReading: Equatable {
+  let output: ContinuousClock.Instant?
+  let requests: [AgentRequestID]
+}
+
 enum WaitingDialogSituation {
   case atWork
   case starting
@@ -106,6 +112,7 @@ extension AppModel {
     waitingDialogWatch = nil
     waitingDialogReads = [:]
     answeredStartupDialogs = [:]
+    namedDialogReadings = [:]
   }
 
   private func readWaitingDialogs() async {
@@ -116,8 +123,10 @@ extension AppModel {
     let gone = Set(waitingDialogs.keys).union(waitingDialogReads.keys).subtracting(watched)
     for id in gone { forgetWaitingDialog(of: id) }
     answeredStartupDialogs = answeredStartupDialogs.filter { watched.contains($0.key) }
+    namedDialogReadings = namedDialogReadings.filter { watched.contains($0.key) }
     for id in watched {
       guard !Task.isCancelled else { return }
+      await nameDialog(of: id)
       // A request is known; or the application opened the panel itself and shows it: read then
       // only for the diagnostics, when a request the agent reported is hidden meanwhile.
       let isOwnPanel = handlesPanel(of: id)
@@ -200,6 +209,33 @@ extension AppModel {
             reference: AgentToolReference(tool: nil), isShown: true), of: id)
       }
     }
+  }
+
+  /// Of several requests, or of one taken away too soon, the one whose dialog is drawn has its card
+  /// shown (#915).
+  private func nameDialog(of id: SessionID) async {
+    guard let launcher, let answerRequest, let activityTracker,
+      await activityTracker.mayNameDialog(in: id), !isAnswering(id)
+    else {
+      namedDialogReadings[id] = nil
+      return
+    }
+    let reading = NamedDialogReading(
+      output: await launcher.lastOutput(of: id),
+      requests: activity(for: id)?.requests.map(\.id) ?? [])
+    guard reading.output == nil || namedDialogReadings[id] != reading else { return }
+    namedDialogReadings[id] = reading
+    let isNamed = await answerRequest.nameDialog(in: id) { @MainActor [weak self] in
+      self?.isAnswering(id) ?? true
+    }
+    if isNamed {
+      diagnostics.record(
+        .session, .info, "dialog.named", ["session": diagnostics.pseudonym(id)])
+    }
+  }
+
+  private func isAnswering(_ id: SessionID) -> Bool {
+    answeringRequestIDs.contains { $0.sessionID == id }
   }
 
   /// A dialog read long enough where the watch says nothing itself: an agent's start has a request
