@@ -1,6 +1,6 @@
 # Lab #924: everyday gestures, with a real keyboard and mouse and no UI Automation, while the first
 # thread's stack is sampled.
-param([string] $Executable, [string] $Symbols, [string] $Output, [int[]] $Counts = @(1, 10, 50))
+param([string] $Executable, [string] $Symbols, [string] $Output, [int[]] $Counts = @(1, 10, 50), [switch] $Trace)
 $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $false
 New-Item -ItemType Directory -Force $Output | Out-Null; $t = $env:RUNNER_TEMP
 $tool = New-Item -ItemType Directory -Force "$t\tool"
@@ -69,6 +69,18 @@ foreach ($count in $Counts) {
   $main = $app.MainWindowHandle
   $times.Add("$count open - window $([int](([G]::Now() - $clock) * 1000))"); $env:PATH = $path
   Start-Sleep 6; [void][G]::ShowWindow($main, 3); [void][G]::SetForegroundWindow($main); Start-Sleep 2
+  if ($Trace) {
+    # Who tells the views that a model changed: the notice is given inside the property's setter.
+    $log = "$Output\notices.txt"
+    Set-Content "$root\trace.cdb" @(".logopen $log", 'sxd *', 'bm /a Polyvibe!*ModelObserverPAAE7observe4with*cfU0_ ".echo NOTICE; .echotime; k 30; gc"', 'bl', 'g')
+    $cdb = Start-Process "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe" -PassThru -NoNewWindow -RedirectStandardOutput "$Output\cdb.log" -ArgumentList '-p', $app.Id, '-y', "`"$Symbols`"", '-cf', "$root\trace.cdb"
+    Start-Sleep 25
+    foreach ($i in 1..4) { Add-Content "$Output\acts.txt" "$(Get-Date -Format HH:mm:ss.fff) switch"; [void][G]::SetForegroundWindow($main); [G]::Keys(0x11, 0x30 + $i); Start-Sleep 9 }
+    foreach ($i in 5..6) { Add-Content "$Output\acts.txt" "$(Get-Date -Format HH:mm:ss.fff) launch"; [G]::Keys(0x11, 0x30 + $i); Start-Sleep 5; [G]::Keys(0x11, 0x10, 0x52); Start-Sleep 6 }
+    Add-Content "$Output\acts.txt" "$(Get-Date -Format HH:mm:ss.fff) working"; Save 'traced'; Start-Sleep 25
+    Stop-Process -Id $cdb.Id -Force; Get-Process Polyvibe*, codex -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Content "$Output\cdb.log" -TotalCount 60 | Select-Object -Last 25; (Select-String NOTICE $log).Count; exit 0
+  }
   $first = ($app.Threads | Sort-Object StartTime | Select-Object -First 1).Id
   $sampler = Start-Process "$tool\sampler.exe" -PassThru -NoNewWindow -RedirectStandardOutput "$Output\sampler-$count.log" -ArgumentList $app.Id, $first, "$Output\samples-$count.bin", "$Output\names-$count.txt", "$root\stop", "`"$Symbols;srv*$t\cache*https://msdl.microsoft.com/download/symbols`""
   Start-Sleep 2
