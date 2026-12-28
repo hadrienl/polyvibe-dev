@@ -20,6 +20,9 @@ public protocol ConversationTextView: AnyObject {
 /// reader: a long conversation opens on what was said last, without writing every block it holds
 /// — 2,000 messages and more are read by the model, a page of them is written into the view.
 ///
+/// The overview brings up any part of the conversation (#903): the page is then the blocks around
+/// it, and ends on a line for those after them, until it reaches the end again.
+///
 /// It follows the model through Swift's Observation, as `ModelMirror` does for SwiftCrossUI's
 /// views, but writes into the view itself: SwiftCrossUI never lays the conversation out.
 @MainActor
@@ -32,6 +35,9 @@ public final class ConversationReader {
   public private(set) var shown: [ConversationTextBlock] = []
   /// The index, in the model's blocks, of the first one shown.
   public private(set) var firstShown = 0
+  /// One past the last one shown, while the page stops before the end of the conversation; `nil`
+  /// when it goes to its end, and follows it.
+  public private(set) var endShown: Int?
   public let pageSize: Int
   /// Opens an address in the default browser.
   public var openURL: (URL) -> Void = { _ in }
@@ -43,13 +49,18 @@ public final class ConversationReader {
   public var aroundApply: (@MainActor (() -> Void) -> Void)?
   /// Called once a change is written: the measures of the interface proof.
   public var onApply: ((ConversationTextChange, _ total: Int) -> Void)?
+  /// Called once another conversation is shown, its page written.
+  public var onShow: (() -> Void)?
 
   private var tracking = 0
+  /// The first block of the page, by its identifier.
+  private var firstID: String?
   /// The page starts at the end of what is read until the first reading is done: the transcript
   /// arrives in pieces while it is read.
   private var isAnchoredAtEnd = true
-  private var cache: [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =
-    [:]
+  private var cache:
+    [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =
+      [:]
 
   /// What, besides a block, decides how it is written: the folds clicked, the settings that
   /// unfold failures and edits, the request answered under a call.
@@ -76,8 +87,10 @@ public final class ConversationReader {
     model?.setShown(true)
     cache = [:]
     firstShown = 0
+    endShown = nil
     isAnchoredAtEnd = true
     update(kind: .replaced)
+    onShow?()
   }
 
   /// Shows a page of earlier blocks over those shown.
@@ -88,11 +101,47 @@ public final class ConversationReader {
     update(kind: .start)
   }
 
+  /// Shows a page of the blocks after those shown.
+  public func showLater() {
+    guard let end = endShown, let model else { return }
+    let next = end + pageSize
+    endShown = next < model.blocks.count ? next : nil
+    update(kind: .later)
+  }
+
+  /// The blocks shown now, by their index in the model's.
+  public var shownRange: Range<Int> {
+    let count = model?.blocks.count ?? 0
+    let first = min(firstShown, count)
+    return first..<max(min(endShown ?? count, count), first)
+  }
+
+  /// Shows these blocks alone, wherever they are in the conversation: what the overview brings up.
+  /// The view is not scrolled.
+  public func show(blocks range: Range<Int>) {
+    guard let model else { return }
+    let range = range.clamped(to: 0..<model.blocks.count)
+    guard !range.isEmpty else { return }
+    isAnchoredAtEnd = false
+    firstShown = range.lowerBound
+    endShown = range.upperBound < model.blocks.count ? range.upperBound : nil
+    update(kind: .jumped)
+  }
+
+  /// Back to the last page, when the page shown stops before it.
+  public func showEnd() {
+    guard endShown != nil, let model else { return }
+    endShown = nil
+    firstShown = max(model.blocks.count - pageSize, 0)
+    update(kind: .jumped)
+  }
+
   public func perform(_ action: ConversationTextAction) {
     switch action {
     case .open(let url):
       // A session's own address (#833) is the application's: never handed to the system.
-      guard MarkdownDocument.safeLink(url.absoluteString) != nil, SessionLink.session(at: url) == nil
+      guard MarkdownDocument.safeLink(url.absoluteString) != nil,
+        SessionLink.session(at: url) == nil
       else { return }
       // Opens outside: only web and mail addresses, checked just above by
       // `MarkdownDocument.safeLink`, the same rule as `LinkRouting` on the Mac (#245).
@@ -103,6 +152,11 @@ public final class ConversationReader {
       guard let path = ConversationFileLink.path(linked, in: workingDirectory) else { return }
       reveal(path)
     case .showEarlier: showEarlier()
+    case .showLater: showLater()
+    case .toggleBookmark(let id):
+      guard let model, model.usesMoments, let block = model.blocks.first(where: { $0.id == id })
+      else { return }
+      model.toggleBookmark(block)
     case .fold(let fold): self.fold(fold)
     case .readAloud(let id): toggleReading(id)
     }
@@ -147,7 +201,7 @@ public final class ConversationReader {
     tracking += 1
     let token = tracking
     let page = Observation.withObservationTracking {
-      self.page()
+      self.page(keepsPlace: kind == nil)
     } onChange: { [weak self] in
       // Called as the change begins: the model is read again once it is made.
       Task { @MainActor [weak self] in
@@ -158,6 +212,9 @@ public final class ConversationReader {
     guard var change = ConversationTextChange.between(shown, page) else { return }
     if let kind {
       change = ConversationTextChange(range: change.range, blocks: change.blocks, kind: kind)
+    } else if endShown != nil, change.kind == .end {
+      // The end of the page is not that of the conversation: nobody follows it.
+      change = ConversationTextChange(range: change.range, blocks: change.blocks, kind: .later)
     }
     shown = page
     if let aroundApply {
@@ -169,7 +226,9 @@ public final class ConversationReader {
   }
 
   /// The page as it should be shown now.
-  private func page() -> [ConversationTextBlock] {
+  ///
+  /// - Parameter keepsPlace: not when another place was just asked for.
+  private func page(keepsPlace: Bool) -> [ConversationTextBlock] {
     guard let model else { return [] }
     let blocks = model.blocks
     switch model.snapshot.availability {
@@ -197,6 +256,8 @@ public final class ConversationReader {
       // A conversation read again from its start may hold fewer blocks than before.
       firstShown = max(blocks.count - pageSize, 0)
     }
+    if keepsPlace { keepPlace(in: blocks) }
+    if let end = endShown, end >= blocks.count || end <= firstShown { endShown = nil }
     // Read so that a fold, or a change of the settings that fold blocks, writes them again.
     let readAloud = model.readAloud
     let context = Context(
@@ -212,17 +273,47 @@ public final class ConversationReader {
     if firstShown > 0 { page.append(ConversationTextBuilder.earlierMessages(count: firstShown)) }
     var kept: [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =
       [:]
-    for block in blocks[firstShown...] {
-      let text: ConversationTextBlock
+    let usesMarks = model.usesMoments
+    for block in blocks[firstShown..<(endShown ?? blocks.count)] {
+      var text: ConversationTextBlock
       if let cached = cache[block.id], cached.context == context, cached.block == block {
         text = cached.text
       } else {
         text = builder.block(block)
       }
+      // Not in what is kept: a bookmark set or taken away writes its block alone.
+      if !usesMarks {
+        text.mark = nil
+      } else if model.isBookmarked(block) {
+        text.mark = .set
+      } else {
+        text.mark = block.bookmarkMarkdown == nil ? nil : .offered
+      }
       kept[block.id] = (block, context, text)
       page.append(text)
     }
+    if let endShown {
+      page.append(ConversationTextBuilder.laterMessages(count: blocks.count - endShown))
+    }
     cache = kept
+    firstID = blocks.indices.contains(firstShown) ? blocks[firstShown].id : nil
     return page
+  }
+
+  /// A page in the middle stays on its messages when blocks before it are put together, or apart:
+  /// the settings group the tools and the reasoning.
+  private func keepPlace(in blocks: [ConversationBlock]) {
+    guard let end = endShown, let firstID, blocks.indices.contains(firstShown),
+      blocks[firstShown].id != firstID
+    else { return }
+    // The first of the page still there, when its own first one is gone.
+    let indices = Dictionary(
+      blocks.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let ids = shown.filter { !$0.isPageLine }.map(\.id)
+    guard let first = ids.lazy.compactMap({ indices[$0] }).first else { return }
+    let last = ids.reversed().lazy.compactMap { indices[$0] }.first ?? first
+    let count = end - firstShown
+    firstShown = first
+    endShown = max(last + 1, min(first + count, first + pageSize))
   }
 }

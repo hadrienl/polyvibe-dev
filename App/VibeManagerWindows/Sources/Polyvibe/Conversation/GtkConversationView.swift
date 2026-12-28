@@ -18,11 +18,34 @@
   /// come in above it.
   @MainActor
   final class GtkConversationView: ConversationTextView {
+    /// The page and, over its right side, the overview (#903).
+    let root: Gtk.Widget
     let scrolled: Gtk.ScrolledWindow
     /// Called with the action of the text clicked: a fold, a link, the earlier messages.
     var perform: (ConversationTextAction) -> Void = { _ in }
     /// Called when the reader reaches the top of the page.
     var reachedTop: () -> Void = {}
+    /// Called when the reader reaches the end of a page that stops before the conversation's.
+    var reachedEnd: () -> Void = {}
+    /// The overview, once the shell gives it (#903).
+    private(set) var band: GtkOverviewBand?
+    private weak var driver: ConversationOverviewDriver?
+    /// What the messages give up on their right for it.
+    private var reserved = 0
+    /// The block a moment brought up, and the one under the pointer.
+    private var litBlock: String?
+    private var pointedBlock: String?
+    /// Where the page is sent: a point of a block, or its end.
+    private enum Destination: Equatable {
+      case block(String, offset: Double)
+      case end
+    }
+    /// Where the page was just sent, and until when it is brought there again: GTK lays the lines
+    /// out after, and the page's height follows at the next frame only. Asked before, the place is
+    /// short of the one wanted.
+    private var sent: (to: Destination, until: ContinuousClock.Instant)?
+    private static let settlingTime = Duration.milliseconds(500)
+    private var tellsRows = false
 
     private let text: Gtk.TextView
     private let view: UnsafeMutablePointer<GtkTextView>
@@ -68,6 +91,8 @@
       scrolled.setChild(text)
       gtk_widget_set_hexpand(scrolled.widgetPointer, 1)
       gtk_widget_set_vexpand(scrolled.widgetPointer, 1)
+      root = Gtk.Widget(gtk_overlay_new())
+      gtk_overlay_set_child(OpaquePointer(root.widgetPointer), scrolled.widgetPointer)
       adjustment = gtk_scrolled_window_get_vadjustment(scrolled.opaquePointer)
 
       // The desktop's monospaced font (Adwaita Mono on GNOME), fontconfig's otherwise.
@@ -89,13 +114,29 @@
     // MARK: - Changes
 
     func apply(_ change: ConversationTextChange) {
-      let wasAtEnd = isAtEnd
+      if change.kind == .middle || change.kind == .end, change.keepsText(of: blocks) {
+        // Drawn beside the text: written again, it would lose the reader's place.
+        blocks.replaceSubrange(change.range, with: change.blocks)
+        showBands()
+        return
+      }
+      // Not the end of a page that stops before the conversation's: nobody follows that one.
+      // Nor while the overview's place is still being reached, by the first heights GTK gives.
+      // The whole page: what stood for a conversation being read, or an earlier part of it.
+      let opens = change.range == 0..<blocks.count
+      let wasAtEnd =
+        staysAtEnd && change.kind != .later && change.kind != .jumped
+      if change.kind == .jumped || change.kind == .later {
+        // The page is somewhere else until it is told where to go: neither end is a request.
+        isLoadingEarlier = true
+      }
       // The line at the top, kept there when blocks above it or around it are written again. Not
       // for a change at the end: GTK keeps the text above as it is, and the reader with it.
       let anchor =
         change.kind == .start || (change.kind == .middle && !wasAtEnd) ? topAnchor() : nil
       // Another conversation has a caret of its own, at its end.
-      let caret = change.kind == .replaced ? nil : caretAnchors()
+      let caret =
+        change.kind == .replaced || change.kind == .jumped ? nil : caretAnchors()
       replace(change.range, with: change.blocks)
       showBands()
       if let caret {
@@ -103,12 +144,22 @@
           caret.insert?.moved(by: change, lengths: lengths),
           caret.bound?.moved(by: change, lengths: lengths))
       }
-      if change.kind == .replaced || (wasAtEnd && change.kind != .start) {
-        gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
+      if change.kind == .replaced || (wasAtEnd && opens) {
+        send(to: .end)
+      } else if wasAtEnd, change.kind != .start {
+        // Not held there: the reader may go up between two changes of an answer.
+        showEndMark()
       } else if let anchor {
         scroll(to: anchor.moved(by: change, lengths: lengths))
       }
-      if change.kind == .start {
+      // What is written after the place the page was sent to leaves it there.
+      switch change.kind {
+      case .jumped, .later, .end, .replaced: break
+      case .middle where destination == .end: break
+      default: sent = nil
+      }
+      tellRows()
+      if change.kind == .start || change.kind == .later || change.kind == .jumped {
         // Let the view settle on the anchor before a new top is taken as a new request.
         NativeHooks.afterIdle { [weak self] in self?.isLoadingEarlier = false }
       }
@@ -121,7 +172,7 @@
       self.theme = theme
       // Taken while the text is still laid out with its tags: without them the lines wrap
       // otherwise, and the line at the top would be another.
-      let anchor = blocks.isEmpty || isAtEnd ? nil : topAnchor()
+      let anchor = blocks.isEmpty || destination != nil || isAtEnd ? nil : topAnchor()
       for tag in tags.values { gtk_text_tag_table_remove(table, tag) }
       for tag in paragraphTags.values { gtk_text_tag_table_remove(table, tag) }
       tags.removeAll()
@@ -131,6 +182,8 @@
       let veil =
         "rgba(\(Int(color.red * 255)),\(Int(color.green * 255)),\(Int(color.blue * 255)),\(theme.backdrop.shownVeil))"
       polyvibe_text_backdrop(UnsafeMutableRawPointer(view), color.hex, image, veil)
+      band?.applyTheme(theme)
+      dressOverview()
 
       let shown = blocks
       guard !shown.isEmpty else { return }
@@ -140,6 +193,7 @@
       select(caret.insert, caret.bound)
       // The same blocks, of the same lengths: the line at the top is where it was.
       if let anchor { scroll(to: anchor) }
+      tellRows()
     }
 
     /// `Swift.Range`: the Gtk module's own `Range` (GtkRange, a widget) hides the standard one.
@@ -167,26 +221,36 @@
     }
 
     /// Writes a block at `offset`, each paragraph ended by a line break; its length.
+    ///
+    /// All its text before its tags: a tag that ends where the text after the block starts with
+    /// the same one becomes one with it, and what is inserted between them then takes it.
     private func insert(_ block: ConversationTextBlock, _ layout: BlockLayout, at offset: Int)
       -> Int
     {
-      var position = offset
+      let text = block.paragraphs.map { paragraph in
+        paragraph.spans.map { Self.writable($0.text) }.joined() + "\n"
+      }.joined()
       var iter = GtkTextIter()
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
+      gtk_text_buffer_insert(buffer, &iter, text, -1)
+      // Those of the block before it and of the text after it, when they were the same.
+      var from = GtkTextIter()
+      var to = GtkTextIter()
+      gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(offset))
+      gtk_text_buffer_get_iter_at_offset(
+        buffer, &to, Int32(offset + text.unicodeScalars.count))
+      gtk_text_buffer_remove_all_tags(buffer, &from, &to)
+      var position = offset
       for (paragraph, place) in zip(block.paragraphs, layout.paragraphs) {
         let paragraphStart = position
         for (index, span) in paragraph.spans.enumerated() {
-          let written = Self.writable(span.text)
-          let length = written.unicodeScalars.count
+          let length = Self.writable(span.text).unicodeScalars.count
           guard length > 0 else { continue }
           let sign = Self.sign(index, of: paragraph)
-          gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
-          gtk_text_buffer_insert(buffer, &iter, written, -1)
           if sign < length { apply(tag(for: span.style), from: position, to: position + length) }
           if sign > 0 { apply(hiddenTag, from: position, to: position + sign) }
           position += length
         }
-        gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
-        gtk_text_buffer_insert(buffer, &iter, "\n", -1)
         position += 1
         apply(tag(for: place), from: paragraphStart, to: position)
       }
@@ -220,6 +284,52 @@
     }
 
     // MARK: - Tags
+
+    /// The spans in another style than their own, as the page is, then once its messages are
+    /// written again, as a setting that changes them all does: for the interface's proof.
+    func misstyledOnceRewritten() -> Int {
+      let before = misstyled
+      let messages = blocks.indices.filter { !blocks[$0].isPageLine }
+      if let first = messages.first, let last = messages.last {
+        let anchor = topAnchor()
+        replace(first..<last + 1, with: Array(blocks[first...last]))
+        showBands()
+        scroll(to: anchor)
+        tellRows()
+      }
+      return before + misstyled
+    }
+
+    private var misstyled: Int {
+      var count = 0
+      var start = 0
+      for (block, length) in zip(blocks, lengths) {
+        var position = start
+        start += length
+        for paragraph in block.paragraphs {
+          for (index, span) in paragraph.spans.enumerated() {
+            let written = Self.writable(span.text).unicodeScalars.count
+            defer { position += written }
+            guard written > 0, Self.sign(index, of: paragraph) == 0 else { continue }
+            let own = tag(for: span.style)
+            var iter = GtkTextIter()
+            for offset in Set([position, position + written - 1]) {
+              gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
+              let worn = tags.filter { gtk_text_iter_has_tag(&iter, $0.value) != 0 }
+              guard worn.count != 1 || worn.first?.value != own else { continue }
+              count += 1
+              if count <= 3 {
+                let names = worn.keys.sorted().joined(separator: ", ")
+                FileHandle.standardError.write(
+                  Data("Misstyled in \(block.id), span \(index): \(names)\n".utf8))
+              }
+            }
+          }
+          position += 1
+        }
+      }
+      return count
+    }
 
     private func tag(for style: ConversationSpanStyle) -> UnsafeMutablePointer<GtkTextTag> {
       let name =
@@ -483,18 +593,23 @@
 
     /// From an edge of the view to the column the conversation is read in.
     private var side: Int {
-      max((width - Int(theme.layout.contentWidth)) / 2, 24)
+      max((width - reserved - Int(theme.layout.contentWidth)) / 2, Self.sideMargin)
     }
+
+    private static let sideMargin = 24
+
+    /// The same on the right, with what the overview takes.
+    private var rightSide: Int { side + reserved }
 
     /// From the column's left edge to that of a bubble of this width.
     private func bubbleLeft(_ hugged: Int) -> Int {
-      max(width - 2 * side - hugged, 80)
+      max(width - side - rightSide - hugged, 80)
     }
 
     private func setMargins(of tag: UnsafeMutablePointer<GtkTextTag>, _ layout: ParagraphLayout) {
       let left = side + layout.left + (layout.hugged.map(bubbleLeft) ?? 0)
       polyvibe_paragraph_tag_margins(
-        UnsafeMutableRawPointer(tag), Int32(left), Int32(side + layout.right),
+        UnsafeMutableRawPointer(tag), Int32(left), Int32(rightSide + layout.right),
         Int32(layout.hanging))
     }
 
@@ -502,11 +617,21 @@
     private func widthChanged() {
       let width = Int(gtk_widget_get_width(text.widgetPointer))
       guard width > 0, width != self.width else { return }
-      let wasAtEnd = self.width == 0 || isAtEnd
+      let wasAtEnd = self.width == 0 || staysAtEnd
       self.width = width
+      layOutColumn(staysAtEnd: wasAtEnd)
+    }
+
+    private func layOutColumn(staysAtEnd wasAtEnd: Bool) {
+      let anchor = wasAtEnd || destination != nil || blocks.isEmpty ? nil : topAnchor()
       for (layout, tag) in paragraphTags { setMargins(of: tag, layout) }
       showBands()
-      if wasAtEnd { gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1) }
+      if wasAtEnd {
+        send(to: .end)
+      } else if let anchor {
+        scroll(to: anchor)
+      }
+      tellRows()
     }
 
     /// The message typed under the page takes some of its height: read to its end, it stays there.
@@ -521,17 +646,13 @@
       // After the layout under way.
       NativeHooks.afterIdle { [weak self] in
         guard let self else { return }
-        gtk_text_view_scroll_to_mark(self.view, self.endMark, 0, 1, 0, 1)
+        self.showEndMark()
       }
     }
 
     /// Tells the view what to draw behind the text, where the blocks are now.
     private func showBands() {
-      func packed(_ color: ThemeColor) -> UInt32 {
-        func byte(_ value: Double) -> UInt32 { UInt32((min(max(value, 0), 1) * 255).rounded()) }
-        return byte(color.red) << 24 | byte(color.green) << 16 | byte(color.blue) << 8
-          | byte(color.opacity)
-      }
+      func packed(_ color: ThemeColor) -> UInt32 { color.packed }
       var shown: [PolyvibeTextBand] = []
       var icons: [PolyvibeTextIcon] = []
       /// The names given to C, until it has read them.
@@ -540,6 +661,27 @@
       var blockStart = 0
       for (index, layout) in layouts.enumerated() {
         defer { blockStart += lengths[index] }
+        let block = blocks[index]
+        if block.id == litBlock {
+          var light = PolyvibeTextBand()
+          light.start = Int32(blockStart)
+          light.end = Int32(blockStart + lengths[index])
+          light.left = Double(side - 10)
+          light.right = Double(rightSide - 10)
+          light.radius = 8
+          light.fill = packed(theme.accent.faded(0.16))
+          shown.append(light)
+        }
+        if let mark = block.mark, mark == .set || block.id == pointedBlock {
+          var icon = PolyvibeTextIcon()
+          let sign = block.paragraphs[0].spans.isEmpty ? 0 : Self.sign(0, of: block.paragraphs[0])
+          icon.at = Int32(blockStart + sign)
+          icon.x = Double(side - Self.markWidth)
+          names.append(strdup(NativeLook.name(of: .bookmark)))
+          icon.name = names[names.count - 1].map { UnsafePointer($0) }
+          icon.color = packed(mark == .set ? theme.accent : theme.secondaryText.faded(0.45))
+          icons.append(icon)
+        }
         guard !layout.bands.isEmpty || !layout.icons.isEmpty else { continue }
         var starts = [blockStart]
         for paragraph in blocks[index].paragraphs {
@@ -556,7 +698,7 @@
           icon.at = Int32(starts[place.paragraph] + sign)
           switch place.edge {
           case .left(let left): icon.x = Double(side + left)
-          case .right(let right): icon.x = -Double(side + right)
+          case .right(let right): icon.x = -Double(rightSide + right)
           }
           names.append(strdup(NativeLook.name(of: place.symbol)))
           icon.name = names[names.count - 1].map { UnsafePointer($0) }
@@ -568,7 +710,7 @@
           band.start = Int32(starts[place.band.paragraphs.lowerBound])
           band.end = Int32(starts[place.band.paragraphs.upperBound])
           band.left = Double(side + place.left + (place.hugged.map(bubbleLeft) ?? 0))
-          band.right = Double(side + place.right)
+          band.right = Double(rightSide + place.right)
           if let wide = place.width {
             band.right = max(Double(width) - band.left - Double(wide), band.right)
           }
@@ -611,6 +753,152 @@
       icons.withUnsafeBufferPointer {
         polyvibe_text_icons(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(icons.count))
       }
+    }
+
+    // MARK: - The overview
+
+    /// How far left of the messages a bookmark's tag starts.
+    private static let markWidth = 22
+
+    func connect(_ driver: ConversationOverviewDriver) {
+      self.driver = driver
+      let band = GtkOverviewBand(driver: driver)
+      self.band = band
+      band.applyTheme(theme)
+      band.placed = { [weak self] in self?.placed($0) }
+      let overlay = OpaquePointer(root.widgetPointer)
+      gtk_overlay_add_overlay(overlay, band.widget)
+      gtk_overlay_add_overlay(overlay, band.preview)
+      dressOverview()
+      driver.connect(page: self, band: band)
+      paneChanged()
+    }
+
+    private func dressOverview() {
+      let margin = Double(Self.sideMargin)
+      // The blocks follow one another: the space between two is in their height.
+      driver?.dress(theme, margins: (margin, margin), spacing: 0)
+    }
+
+    /// The overview takes the place of the scroll bar, which comes back without it.
+    private func placed(_ placement: ConversationOverviewLayout.Placement?) {
+      gtk_scrolled_window_set_policy(
+        scrolled.opaquePointer, GTK_POLICY_NEVER,
+        placement == nil ? GTK_POLICY_AUTOMATIC : GTK_POLICY_EXTERNAL)
+      let reserved = Int(placement?.reserved ?? 0)
+      guard reserved != self.reserved else { return }
+      let wasAtEnd = staysAtEnd
+      self.reserved = reserved
+      if width > 0 { layOutColumn(staysAtEnd: wasAtEnd) }
+    }
+
+    var showsLight: Bool { blocks.contains { $0.id == litBlock } }
+    var hasScrollBar: Bool {
+      var policy = GTK_POLICY_NEVER
+      gtk_scrolled_window_get_policy(scrolled.opaquePointer, nil, &policy)
+      return policy == GTK_POLICY_AUTOMATIC
+    }
+
+    private func paneChanged() {
+      driver?.resized(
+        width: Double(gtk_widget_get_width(scrolled.widgetPointer)),
+        height: Double(gtk_widget_get_height(scrolled.widgetPointer)))
+    }
+
+    /// Tells the overview where the blocks are, once GTK has laid them out: once for all the
+    /// changes of a turn.
+    private func tellRows() {
+      guard driver != nil, !tellsRows else { return }
+      tellsRows = true
+      NativeHooks.afterIdle { [weak self] in
+        guard let self else { return }
+        self.tellsRows = false
+        self.reachDestination()
+        self.driver?.rowsChanged()
+      }
+    }
+
+    /// Where a block's first line is, from the top of the text, and the height of its lines: 0
+    /// while GTK has not laid them out.
+    private func place(ofBlockAt start: Int, length: Int) -> (top: Double, height: Double) {
+      var iter = GtkTextIter()
+      var (top, height, last, lastHeight): (Int32, Int32, Int32, Int32) = (0, 0, 0, 0)
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(start))
+      gtk_text_view_get_line_yrange(view, &iter, &top, &height)
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(start + max(length - 1, 0)))
+      gtk_text_view_get_line_yrange(view, &iter, &last, &lastHeight)
+      return (Double(top), height > 0 ? Double(last + lastHeight - top) : 0)
+    }
+
+    private var destination: Destination? {
+      guard let sent, ContinuousClock.now < sent.until else { return nil }
+      return sent.to
+    }
+
+    /// Whether what is written, or laid out again, keeps the page at its end: it is there, or on
+    /// its way.
+    private var staysAtEnd: Bool { destination.map { $0 == .end } ?? isAtEnd }
+
+    private func send(to destination: Destination) {
+      sent = (destination, ContinuousClock.now + Self.settlingTime)
+      reachDestination()
+      // Again once the lines are laid out, then each time the page's height changes.
+      tellRows()
+    }
+
+    private func showEndMark() { gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1) }
+
+    private func reachDestination() {
+      switch destination {
+      case nil: sent = nil
+      case .end: showEndMark()
+      case .block(let id, let offset):
+        guard let index = blocks.firstIndex(where: { $0.id == id }) else {
+          sent = nil
+          return
+        }
+        let start = lengths[..<index].reduce(0, +)
+        let place = place(ofBlockAt: start, length: lengths[index])
+        let wanted = place.top + min(offset, max(place.height - 1, 0)) + topMargin
+        let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
+        gtk_adjustment_set_value(adjustment, min(wanted, max(end, 0)))
+      }
+    }
+
+    private var topMargin: Double { Double(gtk_text_view_get_top_margin(view)) }
+
+    /// The block under a point of the widget, or level with it.
+    private func block(atY y: Double) -> ConversationTextBlock? {
+      var (bufferX, bufferY, top): (Int32, Int32, Int32) = (0, 0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, 0, Int32(y), &bufferX, &bufferY)
+      var iter = GtkTextIter()
+      gtk_text_view_get_line_at_y(view, &iter, bufferY, &top)
+      return ConversationAnchor(offset: Int(gtk_text_iter_get_offset(&iter)), lengths: lengths)
+        .map { blocks[$0.block] }
+    }
+
+    /// The block whose bookmark is under a point of the widget, beside its first line.
+    private func markedBlock(atX x: Double, y: Double) -> ConversationTextBlock? {
+      guard x >= Double(side - Self.markWidth - 2), x < Double(side - 2),
+        let block = block(atY: y), block.mark != nil,
+        let index = blocks.firstIndex(where: { $0.id == block.id })
+      else { return nil }
+      var (bufferX, bufferY): (Int32, Int32) = (0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bufferX, &bufferY)
+      var iter = GtkTextIter()
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(lengths[..<index].reduce(0, +)))
+      var line = GdkRectangle()
+      gtk_text_view_get_iter_location(view, &iter, &line)
+      return bufferY >= line.y - 5 && bufferY <= line.y + line.height + 5 ? block : nil
+    }
+
+    private func pointed(at block: ConversationTextBlock?) {
+      let id = block?.mark == nil ? nil : block?.id
+      guard id != pointedBlock else { return }
+      pointedBlock = id
+      showBands()
     }
 
     // MARK: - The caret
@@ -685,6 +973,12 @@
         // As GTK's hypertext demo does: on release, unless the press selected text.
         GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") {
           [unowned self] count, x, y in
+          if count == 1, gtk_text_buffer_get_has_selection(buffer) == 0,
+            let block = markedBlock(atX: x, y: y)
+          {
+            perform(.toggleBookmark(block.id))
+            return
+          }
           guard count == 1, gtk_text_buffer_get_has_selection(buffer) == 0,
             let action = action(atX: x, y: y)
           else { return }
@@ -694,11 +988,27 @@
       }
       if let motion = gtk_event_controller_motion_new() {
         GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [unowned self] x, y in
-          gtk_widget_set_cursor_from_name(widget, action(atX: x, y: y) == nil ? "text" : "pointer")
+          let block = block(atY: y)
+          pointed(at: block)
+          let isLink = markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil
+          gtk_widget_set_cursor_from_name(widget, isLink ? "pointer" : "text")
+        }
+        GtkSignals.onVoid(UnsafeMutableRawPointer(motion), "leave") { [unowned self] in
+          pointed(at: nil)
         }
         gtk_widget_add_controller(widget, motion)
       }
+      // The reader takes the page from where it was being sent.
+      if let wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL) {
+        gtk_event_controller_set_propagation_phase(wheel, GTK_PHASE_CAPTURE)
+        GtkSignals.onScroll(UnsafeMutableRawPointer(wheel), "scroll") { [weak self] _, _ in
+          self?.sent = nil
+          return false
+        }
+        gtk_widget_add_controller(scrolled.widgetPointer, wheel)
+      }
       NativeInput.observeKeys(of: text) { [weak self] key in
+        self?.sent = nil
         guard let self, key.name == .enter, key.isPlain, let action = self.actionAtCaret() else {
           return false
         }
@@ -708,20 +1018,33 @@
       if let across = gtk_scrolled_window_get_hadjustment(scrolled.opaquePointer) {
         // After the layout under way, which the margins would start again.
         GtkSignals.onVoid(UnsafeMutableRawPointer(across), "changed") { [weak self] in
-          NativeHooks.afterIdle { self?.widthChanged() }
+          NativeHooks.afterIdle {
+            self?.widthChanged()
+            self?.paneChanged()
+          }
         }
       }
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "changed") { [weak self] in
         self?.heightChanged()
+        self?.tellRows()
+        NativeHooks.afterIdle { self?.paneChanged() }
       }
       polyvibe_text_keeps_page(text.widgetPointer)
       GtkSignals.onVoid(UnsafeMutableRawPointer(adjustment), "value-changed") { [unowned self] in
-        guard !isLoadingEarlier, gtk_adjustment_get_value(adjustment) <= 0,
-          gtk_adjustment_get_upper(adjustment) > gtk_adjustment_get_page_size(adjustment),
-          blocks.first?.id == "earlier"
+        driver?.scrolled()
+        // On its way somewhere, it may pass by an end: nobody asked for what is past it.
+        guard !isLoadingEarlier, destination == nil,
+          gtk_adjustment_get_upper(adjustment) > gtk_adjustment_get_page_size(adjustment)
         else { return }
-        isLoadingEarlier = true
-        reachedTop()
+        if gtk_adjustment_get_value(adjustment) <= 0,
+          blocks.first?.id == ConversationTextBlock.earlierID
+        {
+          isLoadingEarlier = true
+          reachedTop()
+        } else if isAtEnd, blocks.last?.id == ConversationTextBlock.laterID {
+          isLoadingEarlier = true
+          reachedEnd()
+        }
       }
     }
 
@@ -734,7 +1057,7 @@
       var iter = GtkTextIter()
       let isOnText = gtk_text_view_get_iter_at_location(view, &iter, bufferX, bufferY) != 0
       if isOnText, let action = action(at: iter) { return action }
-      guard x >= Double(side), x <= Double(width - side) else { return nil }
+      guard x >= Double(side), x <= Double(width - rightSide) else { return nil }
       return titleAction(at: iter)
     }
 
@@ -758,6 +1081,48 @@
       return ConversationTextLookup.action(
         at: Int(gtk_text_iter_get_offset(&iter)), in: blocks, lengths: lengths
       ) { $0.unicodeScalars.count }
+    }
+  }
+
+  extension GtkConversationView: ConversationOverviewPage {
+    func rows() -> [(id: String, top: Double, height: Double)] {
+      var start = 0
+      return zip(blocks, lengths).compactMap { block, length in
+        defer { start += length }
+        let place = place(ofBlockAt: start, length: length)
+        return place.height > 0 ? (block.id, place.top, place.height) : nil
+      }
+    }
+
+    var visible: (top: Double, height: Double) {
+      (
+        gtk_adjustment_get_value(adjustment) - topMargin,
+        gtk_adjustment_get_page_size(adjustment)
+      )
+    }
+
+    func scroll(to blockID: String, offset: Double) {
+      send(to: .block(blockID, offset: offset))
+    }
+
+    func scroll(by distance: Double) {
+      sent = nil
+      gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + distance)
+    }
+
+    func scrollToEnd() {
+      send(to: .end)
+    }
+
+    func selectedBlockID() -> String? {
+      guard gtk_text_buffer_get_has_selection(buffer) != 0 else { return nil }
+      return caretAnchors().insert.map { blocks[$0.block] }.flatMap { $0.mark == nil ? nil : $0.id }
+    }
+
+    func light(_ blockID: String?) {
+      guard blockID != litBlock else { return }
+      litBlock = blockID
+      showBands()
     }
   }
 #endif
