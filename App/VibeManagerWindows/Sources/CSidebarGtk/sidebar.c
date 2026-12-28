@@ -23,6 +23,14 @@ typedef struct {
   int indent;
   int expanded;
   char *accessible;
+  // A coordinator's children (#914): NULL words for any other line, NULL action without a child.
+  char *children;
+  char *children_action;
+  char *children_tooltip;
+  int children_attention;
+  int children_expanded;
+  char *children_icon;
+  char *children_arrow;
 } Row;
 
 static void row_free(gpointer data) {
@@ -36,6 +44,11 @@ static void row_free(gpointer data) {
   g_free(row->symbol);
   g_free(row->trailing);
   g_free(row->accessible);
+  g_free(row->children);
+  g_free(row->children_action);
+  g_free(row->children_tooltip);
+  g_free(row->children_icon);
+  g_free(row->children_arrow);
   g_free(row);
 }
 
@@ -60,6 +73,8 @@ typedef struct {
   // The line being dragged, and the row the drop is marked on.
   char *dragged;
   GtkWidget *marked;
+  // The line whose count of children is being clicked.
+  char *folding;
 } Sidebar;
 
 static const char *TOKEN_KEY = "polyvibe-token";
@@ -76,9 +91,85 @@ static GtkWidget *new_label(void) {
   return label;
 }
 
+static const char *CHILDREN_CLASS = "polyvibe-children";
+
+/// Pressed by a screen reader: a click is taken by the list, before the row is selected.
+static void on_children_clicked(GtkButton *button, gpointer data) {
+  Sidebar *sidebar = data;
+  GtkWidget *row = GTK_WIDGET(button);
+  const char *token = NULL;
+  while (row != NULL && token == NULL) {
+    token = g_object_get_data(G_OBJECT(row), TOKEN_KEY);
+    row = gtk_widget_get_parent(row);
+  }
+  if (token != NULL) sidebar->callbacks.children_toggled(sidebar->callbacks.context, token);
+}
+
+/// Under a coordinator's state, how many children it has and what folds them away: the Mac's
+/// capsule (#387); a plain text while it has none.
+static void add_children(Sidebar *sidebar, GtkWidget *row, GtkWidget *texts) {
+  GtkWidget *button = gtk_button_new();
+  GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+  GtkWidget *icon = gtk_image_new();
+  gtk_image_set_pixel_size(GTK_IMAGE(icon), 12);
+  GtkWidget *words = new_label();
+  gtk_widget_add_css_class(words, "caption");
+  GtkWidget *arrow = gtk_image_new();
+  gtk_image_set_pixel_size(GTK_IMAGE(arrow), 12);
+  gtk_box_append(GTK_BOX(content), icon);
+  gtk_box_append(GTK_BOX(content), words);
+  gtk_box_append(GTK_BOX(content), arrow);
+  gtk_button_set_child(GTK_BUTTON(button), content);
+  gtk_widget_add_css_class(button, CHILDREN_CLASS);
+  gtk_widget_set_halign(button, GTK_ALIGN_START);
+  // The keyboard stays on the rows, whose Left and Right do the same.
+  gtk_widget_set_focus_on_click(button, FALSE);
+  gtk_widget_set_focusable(button, FALSE);
+  gtk_widget_set_visible(button, FALSE);
+  g_signal_connect(button, "clicked", G_CALLBACK(on_children_clicked), sidebar);
+  gtk_box_append(GTK_BOX(texts), button);
+  GtkWidget *note = new_label();
+  gtk_widget_add_css_class(note, "caption");
+  gtk_widget_set_visible(note, FALSE);
+  gtk_box_append(GTK_BOX(texts), note);
+  g_object_set_data(G_OBJECT(row), "children", button);
+  g_object_set_data(G_OBJECT(row), "children-icon", icon);
+  g_object_set_data(G_OBJECT(row), "children-words", words);
+  g_object_set_data(G_OBJECT(row), "children-arrow", arrow);
+  g_object_set_data(G_OBJECT(row), "children-note", note);
+}
+
+static void apply_children(GtkWidget *row, const Row *line) {
+  GtkWidget *button = child(row, "children");
+  GtkWidget *note = child(row, "children-note");
+  gboolean shown = line != NULL && line->children != NULL;
+  gboolean folds = shown && line->children_action != NULL;
+  gtk_widget_set_visible(button, folds);
+  gtk_widget_set_visible(note, shown && !folds);
+  if (!shown) return;
+  GtkWidget *words = folds ? child(row, "children-words") : note;
+  gtk_label_set_text(GTK_LABEL(words), line->children);
+  gtk_widget_remove_css_class(words, "warning");
+  gtk_widget_remove_css_class(words, "dim-label");
+  gtk_widget_add_css_class(words, line->children_attention ? "warning" : "dim-label");
+  if (line->children_attention) {
+    char *markup = g_markup_printf_escaped("<b>%s</b>", line->children);
+    gtk_label_set_markup(GTK_LABEL(words), markup);
+    g_free(markup);
+  }
+  if (!folds) return;
+  gtk_image_set_from_icon_name(GTK_IMAGE(child(row, "children-icon")), line->children_icon);
+  gtk_image_set_from_icon_name(GTK_IMAGE(child(row, "children-arrow")), line->children_arrow);
+  gtk_widget_set_tooltip_text(button, line->children_tooltip);
+  gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                 line->children_action, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                 line->children, -1);
+  gtk_accessible_update_state(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_STATE_EXPANDED,
+                              line->children_expanded ? 1 : 0, -1);
+}
+
 static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointer data) {
   (void)factory;
-  (void)data;
   GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
   GtkWidget *badge = gtk_label_new(NULL);
   gtk_widget_set_valign(badge, GTK_ALIGN_CENTER);
@@ -103,6 +194,7 @@ static void on_setup(GtkSignalListItemFactory *factory, GObject *object, gpointe
   gtk_box_append(GTK_BOX(texts), title);
   gtk_box_append(GTK_BOX(texts), words);
   g_object_set_data(G_OBJECT(row), "words", words);
+  add_children(data, row, texts);
   GtkWidget *image = gtk_image_new();
   gtk_image_set_pixel_size(GTK_IMAGE(image), 32);
   gtk_box_append(GTK_BOX(row), image);
@@ -191,6 +283,7 @@ static void apply(GtkListItem *item, GtkWidget *row, const Row *line) {
   GtkWidget *detail = child(row, "detail");
   GtkWidget *status = child(row, "status");
   GtkWidget *trailing = child(row, "trailing");
+  apply_children(row, line);
   if (line == NULL) {
     gtk_list_item_set_selectable(item, FALSE);
     set_text(title, "");
@@ -365,6 +458,15 @@ static gboolean on_key(GtkEventControllerKey *controller, guint keyval, guint ke
     sidebar->callbacks.menu_requested(context, focused_token(sidebar, NULL), 0, 0, 1);
     return TRUE;
   }
+  // As in a tree of GTK: towards the start folds a coordinator's children, the other way shows them.
+  if (modifiers == 0 && (keyval == GDK_KEY_Left || keyval == GDK_KEY_Right)) {
+    gboolean mirrored = gtk_widget_get_direction(sidebar->view) == GTK_TEXT_DIR_RTL;
+    const char *token = focused_token(sidebar, NULL);
+    if (token != NULL &&
+        sidebar->callbacks.show_children(context, token, (keyval == GDK_KEY_Right) != mirrored)) {
+      return TRUE;
+    }
+  }
   if (modifiers == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
     if (keyval == GDK_KEY_Page_Up || keyval == GDK_KEY_KP_Page_Up) {
       sidebar->callbacks.key(context, POLYVIBE_SIDEBAR_KEY_MOVE_UP);
@@ -389,9 +491,20 @@ static GtkWidget *row_at(Sidebar *sidebar, double x, double y) {
   return NULL;
 }
 
+/// Whether what folds a coordinator's children is under (x, y), in the list's coordinates.
+static gboolean children_at(Sidebar *sidebar, double x, double y) {
+  GtkWidget *widget = gtk_widget_pick(sidebar->view, x, y, GTK_PICK_DEFAULT);
+  while (widget != NULL && widget != sidebar->view) {
+    if (gtk_widget_has_css_class(widget, CHILDREN_CLASS)) return TRUE;
+    widget = gtk_widget_get_parent(widget);
+  }
+  return FALSE;
+}
+
 static void on_pressed(GtkGestureClick *gesture, int presses, double x, double y, gpointer data) {
   Sidebar *sidebar = data;
   sidebar->by_keyboard = FALSE;
+  g_clear_pointer(&sidebar->folding, g_free);
   GtkWidget *row = row_at(sidebar, x, y);
   if (row == NULL) return;
   const char *token = g_object_get_data(G_OBJECT(row), TOKEN_KEY);
@@ -401,6 +514,11 @@ static void on_pressed(GtkGestureClick *gesture, int presses, double x, double y
     sidebar->callbacks.menu_requested(sidebar->callbacks.context, token, x, y, 0);
     return;
   }
+  if (button == GDK_BUTTON_PRIMARY && children_at(sidebar, x, y)) {
+    // Taken before the row: it is neither selected, nor opened by a second click, nor dragged.
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    sidebar->folding = g_strdup(token);
+  }
   (void)presses;
 }
 
@@ -409,6 +527,15 @@ static void on_pressed(GtkGestureClick *gesture, int presses, double x, double y
 static void on_released(GtkGestureClick *gesture, int presses, double x, double y, gpointer data) {
   Sidebar *sidebar = data;
   GtkWidget *row = row_at(sidebar, x, y);
+  char *folding = g_steal_pointer(&sidebar->folding);
+  if (folding != NULL) {
+    if (row != NULL && children_at(sidebar, x, y) &&
+        g_strcmp0(folding, g_object_get_data(G_OBJECT(row), TOKEN_KEY)) == 0) {
+      sidebar->callbacks.children_toggled(sidebar->callbacks.context, folding);
+    }
+    g_free(folding);
+    return;
+  }
   if (row == NULL || sidebar->dragged != NULL || presses != 1 ||
       gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture)) != GDK_BUTTON_PRIMARY) {
     return;
@@ -529,7 +656,11 @@ static void add_dragging(Sidebar *sidebar) {
   gtk_css_provider_load_from_string(
       provider,
       ".polyvibe-drop-before { box-shadow: 0 -2px 0 0 currentColor; }"
-      ".polyvibe-drop-after { box-shadow: 0 2px 0 0 currentColor; }");
+      ".polyvibe-drop-after { box-shadow: 0 2px 0 0 currentColor; }"
+      "button.polyvibe-children { min-height: 0; min-width: 0; padding: 1px 7px 1px 6px;"
+      " margin: 2px 0 0 -6px; border-radius: 99px; font-weight: normal;"
+      " background: alpha(currentColor, 0.08); }"
+      "button.polyvibe-children:hover { background: alpha(currentColor, 0.15); }");
   gtk_style_context_add_provider_for_display(gdk_display_get_default(),
                                              GTK_STYLE_PROVIDER(provider),
                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -639,6 +770,42 @@ void polyvibe_sidebar_set_row(void *handle, const char *token, int kind, const c
   g_hash_table_replace(sidebar->rows, g_strdup(token), line);
   GtkWidget *row = g_hash_table_lookup(sidebar->bound, token);
   if (row != NULL) apply(g_object_get_data(G_OBJECT(row), ITEM_KEY), row, line);
+}
+
+void polyvibe_sidebar_set_children(void *handle, const char *token, const char *words,
+                                   const char *action, const char *tooltip, int attention,
+                                   int expanded, const char *icon, const char *arrow) {
+  Sidebar *sidebar = handle;
+  Row *line = g_hash_table_lookup(sidebar->rows, token);
+  // `set_row` has just made the line anew, without children.
+  if (line == NULL || words == NULL) return;
+  g_free(line->children);
+  g_free(line->children_action);
+  g_free(line->children_tooltip);
+  g_free(line->children_icon);
+  g_free(line->children_arrow);
+  line->children = g_strdup(words);
+  line->children_action = g_strdup(action);
+  line->children_tooltip = g_strdup(tooltip);
+  line->children_attention = attention;
+  line->children_expanded = expanded;
+  line->children_icon = g_strdup(icon);
+  line->children_arrow = g_strdup(arrow);
+  GtkWidget *row = g_hash_table_lookup(sidebar->bound, token);
+  if (row != NULL) apply_children(row, line);
+}
+
+int polyvibe_sidebar_children_point(void *handle, const char *token, double *x, double *y) {
+  Sidebar *sidebar = handle;
+  GtkWidget *row = g_hash_table_lookup(sidebar->bound, token);
+  graphene_rect_t bounds;
+  if (row == NULL || !gtk_widget_get_mapped(child(row, "children")) ||
+      !gtk_widget_compute_bounds(child(row, "children"), sidebar->box, &bounds)) {
+    return 0;
+  }
+  *x = bounds.origin.x + bounds.size.width / 2;
+  *y = bounds.origin.y + bounds.size.height / 2;
+  return 1;
 }
 
 void polyvibe_sidebar_set_tokens(void *handle, const char *const *tokens, size_t count) {

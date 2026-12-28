@@ -47,7 +47,7 @@ public final class SidebarPresentation {
         case .session(let session):
           return SidebarLine(
             id: .session(session.id),
-            content: .session(row(session, position: positions[session.id])))
+            content: .session(listedRow(session, position: positions[session.id])))
         case .doneChildren(let coordinator, let done):
           return SidebarLine(
             id: .doneChildren(coordinator),
@@ -111,6 +111,45 @@ public final class SidebarPresentation {
 
   /// What a session's line says, for the head of the session itself.
   public func row(of session: WorkSession) -> SidebarSessionRow { row(session, position: nil) }
+
+  /// A session's row in its column: a coordinator's says what its children do as well, to a screen
+  /// reader too, whether they show or not (#914).
+  private func listedRow(_ session: WorkSession, position: Int?) -> SidebarSessionRow {
+    var listed = row(session, position: position)
+    listed.children = childrenRow(of: session)
+    if let children = listed.children {
+      listed.accessibilityLabel += ", " + children.words
+      if children.action != nil {
+        listed.accessibilityLabel +=
+          ", " + SidebarWording.folding(isExpanded: children.isExpanded)
+      }
+    }
+    return listed
+  }
+
+  private func childrenRow(of session: WorkSession) -> SidebarChildrenRow? {
+    guard model.showsAsCoordinator(session) else { return nil }
+    let summary = model.summary(ofCoordinator: session.id)
+    let isExpanded = model.isExpanded(coordinator: session.id)
+    let call = model.coordination.calls[session.id]
+    let words: String
+    if call != nil {
+      words = SidebarWording.callingYou
+    } else if summary.needingUser > 0 {
+      words = SidebarWording.needYou(summary.needingUser)
+    } else if summary.count == 0 {
+      words = SidebarWording.coordinator
+    } else {
+      let count = SidebarWording.children(summary.count)
+      words =
+        summary.running > 0 ? "\(count) · \(SidebarWording.running(summary.running))" : count
+    }
+    let action = summary.count > 0 ? SidebarWording.toggleChildren(isExpanded: isExpanded) : nil
+    return SidebarChildrenRow(
+      words: words, needsAttention: call != nil || summary.needingUser > 0,
+      isExpanded: isExpanded, action: action,
+      tooltip: call.map { DisplaySafeText.visible($0) } ?? action ?? "")
+  }
 
   private func row(_ session: WorkSession, position: Int?) -> SidebarSessionRow {
     let status =
@@ -342,6 +381,16 @@ public final class SidebarPresentation {
     case .session:
       _ = model.focusSession()
     }
+  }
+
+  /// Left and Right on a coordinator's row fold and unfold its children, the keyboard's way to what
+  /// a click on their count does (#914). False on any other row, which leaves the key to the list.
+  public func setChildrenShown(_ isShown: Bool, of line: SidebarLineID) -> Bool {
+    guard let id = line.sessionID, !model.children(of: id).isEmpty else { return false }
+    if model.isExpanded(coordinator: id) != isShown {
+      model.setExpanded(isShown, coordinator: id)
+    }
+    return true
   }
 
   /// Escape: back to the session on screen alone.

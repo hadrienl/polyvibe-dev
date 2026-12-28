@@ -1,0 +1,155 @@
+# A coordinator's children in the sidebar (#914), read by a11y-windows.ps1 with -Children: folded and
+# unfolded by a real click on their count, by the keyboard and as Narrator presses a button, then again
+# and again while its agent creates others; a child that waits for the user, told by the folded row.
+Add-Type -Namespace PolyvibeChildren -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetProcessDPIAware();
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetCursorPos(int x, int y);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
+'@
+[PolyvibeChildren.Native]::SetProcessDPIAware() | Out-Null
+
+function Get-Names($Report) { @($Report.sidebar | ForEach-Object { $_.name }) -join ',' }
+function Find-Elements([string] $Type) {
+  # Read first: as an argument, it would be the text of the expression.
+  $control = [System.Windows.Automation.ControlType]::$Type
+  @((Get-Window 'Polyvibe').FindAll([System.Windows.Automation.TreeScope]::Descendants,
+      (New-Object System.Windows.Automation.PropertyCondition $automation::ControlTypeProperty, $control)))
+}
+function Find-Named([string] $Type, [string] $Pattern) {
+  $deadline = (Get-Date).AddSeconds(15)
+  while ((Get-Date) -lt $deadline) {
+    try {
+      $found = Find-Elements $Type | Where-Object { $_.Current.Name -clike $Pattern } | Select-Object -First 1
+      if ($found) { return $found }
+    } catch { $null = $_ <# Gone while it was read. #> }
+    Start-Sleep -Milliseconds 200
+  }
+  Save-Screen 'failed'
+  throw "FAILED: no $Type named $Pattern"
+}
+# What Narrator is given: the row's label, the button's, and the rows left in the list.
+function Assert-Told([string] $Action, [string] $State, [int] $Count) {
+  $deadline = (Get-Date).AddSeconds(15)
+  $rows = @(); $buttons = @()
+  while ((Get-Date) -lt $deadline) {
+    try {
+      $rows = @(Find-Elements 'ListItem' | ForEach-Object { $_.Current.Name } | Where-Object { $_ -cmatch '^(Session |Added |Asker)' })
+      $buttons = @(Find-Elements 'Button' | ForEach-Object { $_.Current.Name })
+      $first = @($rows | Where-Object { $_ -clike 'Session 1,*' })[0]
+      if ($buttons -ccontains $Action -and $first -clike "*, $State" -and $rows.Count -eq $Count) {
+        Write-Host "OK: a screen reader is given '$first' and '$Action'"
+        return
+      }
+    } catch { $null = $_ <# Gone while it was read. #> }
+    Start-Sleep -Milliseconds 300
+  }
+  Save-Screen 'failed'
+  throw "FAILED: no '$Action' or '$State' for $Count rows: $($rows -join ' | ') / $($buttons -join ' | ')"
+}
+function Invoke-Click($Element, [int] $Times = 1) {
+  $place = $Element.Current.BoundingRectangle
+  [PolyvibeChildren.Native]::SetCursorPos([int]($place.X + $place.Width / 2), [int]($place.Y + $place.Height / 2)) | Out-Null
+  Start-Sleep -Milliseconds 300
+  for ($click = 0; $click -lt $Times; $click++) {
+    [PolyvibeChildren.Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [PolyvibeChildren.Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+  }
+}
+function New-Child([string] $Name, [bool] $Start) {
+  $folder = Join-Path $project $Name
+  New-Item -ItemType Directory $folder | Out-Null
+  # The command before has been read: there is one file.
+  $deadline = (Get-Date).AddSeconds(20)
+  while (Test-Path "$reportPath.command") {
+    if ((Get-Date) -gt $deadline) { throw "FAILED: a command is not read, before $Name" }
+    Start-Sleep -Milliseconds 50
+  }
+  Ask ('coordinate session_create ' + (ConvertTo-Json -Compress @{
+        name = $Name; folder = $folder; mission = 'Wait.'; agent = 'mock'; start = $Start }))
+}
+
+function Test-Children {
+  $folded = 'Session 1,Session 4'
+  $shown = 'Session 1,Session 2,Session 3,Session 4'
+  Expect 'the children are shown under their coordinator' { param($r) (Get-Names $r) -ceq $shown -and $r.sidebar[0].expanded }
+  Start-Sleep -Seconds 1
+  Save-Screen 'unfolded'
+  Assert-Told 'Hide Children' 'Expanded' 4
+
+  Ask 'select Session 4'
+  Expect 'another session is on screen' { param($r) $r.selected -ceq 'Session 4' }
+  Invoke-Click (Find-Named 'Button' 'Hide Children')
+  Expect 'a click on their count folds them, and selects nothing' {
+    param($r) (Get-Names $r) -ceq $folded -and $r.selected -ceq 'Session 4' }
+  Start-Sleep -Seconds 1
+  Save-Screen 'folded'
+  Assert-Told 'Show Children' 'Collapsed' 2
+  Invoke-Click (Find-Named 'Button' 'Show Children') 2
+  Start-Sleep -Seconds 1
+  Expect 'two quick clicks unfold and fold, and do not open the session' {
+    param($r) (Get-Names $r) -ceq $folded -and $r.selected -ceq 'Session 4' }
+
+  # The keyboard, on the coordinator's row.
+  (Find-Named 'ListItem' 'Session 1,*').SetFocus()
+  Start-Sleep -Milliseconds 300
+  Send '{RIGHT}'
+  Expect 'Right shows them' { param($r) (Get-Names $r) -ceq $shown }
+  Send '{LEFT}'
+  Expect 'Left folds them' { param($r) (Get-Names $r) -ceq $folded }
+  Send '+{F10}'
+  $null = Find-Named 'MenuItem' 'Show Children'
+  Save-Screen 'menu'
+  Write-Host "OK: the row's menu has Show Children"
+  Send '{ESC}'
+  Start-Sleep -Milliseconds 500
+
+  # As Narrator presses it; then the keyboard on a child folded away goes to its coordinator.
+  $invoke = [System.Windows.Automation.InvokePattern]::Pattern
+  (Find-Named 'Button' 'Show Children').GetCurrentPattern($invoke).Invoke()
+  Expect 'a screen reader''s press shows them' { param($r) (Get-Names $r) -ceq $shown }
+  (Find-Named 'ListItem' 'Session 2,*').SetFocus()
+  Start-Sleep -Milliseconds 300
+  (Find-Named 'Button' 'Hide Children').GetCurrentPattern($invoke).Invoke()
+  Expect 'and folds them' { param($r) (Get-Names $r) -ceq $folded }
+  Start-Sleep -Milliseconds 500
+  $focus = Get-Focus
+  if ($focus.name -cnotlike 'Session 1,*') { throw "FAILED: the keyboard went to $($focus.role) '$($focus.name)'" }
+  Write-Host 'OK: the keyboard goes from a child folded away to its coordinator'
+  Send '{RIGHT}'
+  Expect 'whose Right shows them again' { param($r) (Get-Names $r) -ceq $shown }
+
+  # Again and again, while children are created under it.
+  $added = 6
+  for ($number = 1; $number -le $added; $number++) {
+    New-Child "Added $number" $false
+    for ($turn = 0; $turn -lt 8; $turn++) {
+      Send '{LEFT}{RIGHT}'
+      Start-Sleep -Milliseconds 50
+    }
+  }
+  Expect 'the children created meanwhile are all there' {
+    param($r)
+    $names = @($r.sidebar | ForEach-Object { $_.name })
+    $names.Count -eq 4 + $added -and @($names | Sort-Object -Unique).Count -eq 4 + $added -and
+      $r.sidebar[0].children.StartsWith("$(2 + $added) ") } 60
+  Start-Sleep -Seconds 1
+  Save-Screen 'added'
+  Assert-Told 'Hide Children' 'Expanded' (4 + $added)
+
+  # One that waits for the user, under a folded coordinator.
+  Send '{LEFT}'
+  Expect 'folded again' { param($r) (Get-Names $r) -ceq $folded }
+  New-Child 'Asker' $true
+  Expect 'a child runs, still folded' { param($r) $r.listening -ccontains 'Asker' -and (Get-Names $r) -ceq $folded } 90
+  Ask 'ask Asker'
+  Expect 'the folded row says that a child waits' {
+    param($r) $r.waiting -ccontains 'Asker' -and $r.sidebar[0].children -ceq '1 needs you' }
+  Start-Sleep -Seconds 1
+  Save-Screen 'needs-you'
+  Assert-Told 'Show Children' 'Collapsed' 2
+  if ($process.HasExited) { throw "The application ended, exit code $($process.ExitCode)" }
+}

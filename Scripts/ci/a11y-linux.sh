@@ -10,6 +10,9 @@
 # With A11Y_FIELDS=1, instead of the screens: what the fields do of what is typed in them (#887,
 # fields_linux.py).
 #
+# With A11Y_CHILDREN=1, instead of the screens: a coordinator's children folded and unfolded (#914,
+# children_linux.py).
+#
 # Usage: a11y-linux.sh <Polyvibe executable> <output folder> [--report-only]
 set -euo pipefail
 if [[ -z "${A11Y_IN_SESSION:-}" ]]; then
@@ -31,7 +34,7 @@ cleanup() {
 trap cleanup EXIT
 export A11Y_PROJECT="$data/My project"
 mkdir "$A11Y_PROJECT"
-/usr/bin/python3 "$scripts/creation-sessions.py" 4 \
+/usr/bin/python3 "$scripts/creation-sessions.py" 4 2 \
   <"$scripts/../../Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
   >"$data/sessions.json"
 export DISPLAY=":${A11Y_DISPLAY:-94}" GDK_BACKEND=x11 VIBE_DATA_DIRECTORY="$data" VIBE_TERMINAL_HOST=off
@@ -70,5 +73,9 @@ if ! /usr/bin/python3 "$scripts/a11y-linux.py" "$app" "$output"; then
   exit 1
 fi
 kill -0 "$app" || { echo "The application ended"; exit 1; }
-if [[ -n "${A11Y_FIELDS:-}" ]]; then exit 0; fi
+if [[ -n "${A11Y_CHILDREN:-}" ]] && grep -E '(Gtk|GLib|GLib-GObject|Gdk)-CRITICAL' "$output/app.log"; then
+  echo "GTK complained: see above"
+  exit 1
+fi
+if [[ -n "${A11Y_FIELDS:-}${A11Y_CHILDREN:-}" ]]; then exit 0; fi
 /usr/bin/python3 "$scripts/a11y-check.py" "$output" "${@:3}"

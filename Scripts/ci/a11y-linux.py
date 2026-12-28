@@ -227,6 +227,9 @@ def main():
     if "A11Y_FIELDS" in os.environ:
         import fields_linux
         return fields_linux.run(sys.modules[__name__])
+    if "A11Y_CHILDREN" in os.environ:
+        import children_linux
+        return children_linux.run(sys.modules[__name__])
     contrast = os.environ.get("A11Y_CONTRAST") == "1"
     expect(
         "the contrast and the text's size are the desktop's",

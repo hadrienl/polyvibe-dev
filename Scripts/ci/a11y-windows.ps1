@@ -9,7 +9,9 @@ param(
   # Under Windows' high contrast.
   [switch] $Contrast,
   # Instead of the screens: what the fields do of what is typed in them (#887, fields-windows.ps1).
-  [switch] $Fields
+  [switch] $Fields,
+  # Instead of the screens: a coordinator's children folded and unfolded (#914, children-windows.ps1).
+  [switch] $Children
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, Microsoft.VisualBasic
@@ -21,7 +23,7 @@ New-Item -ItemType Directory $project | Out-Null
 $fixture = Join-Path $PSScriptRoot '..\..\Packages\VibeManagerKit\Tests\VibePersistenceTests\Fixtures\mac-sessions.json'
 $python = (Get-Command python -ErrorAction Stop).Source
 $made = Start-Process $python -NoNewWindow -Wait -PassThru `
-  -ArgumentList ('"' + (Join-Path $PSScriptRoot 'creation-sessions.py') + '"'), '4' `
+  -ArgumentList ('"' + (Join-Path $PSScriptRoot 'creation-sessions.py') + '"'), '4', '2' `
   -RedirectStandardInput $fixture -RedirectStandardOutput (Join-Path $data 'sessions.json')
 if ($made.ExitCode -ne 0) { throw 'The sessions were not written' }
 $reportPath = Join-Path $data 'report.json'
@@ -186,6 +188,11 @@ try {
   if ($Fields) {
     . (Join-Path $PSScriptRoot 'fields-windows.ps1')
     Test-Fields
+    return
+  }
+  if ($Children) {
+    . (Join-Path $PSScriptRoot 'children-windows.ps1')
+    Test-Children
     return
   }
   Save-Tree 'main'

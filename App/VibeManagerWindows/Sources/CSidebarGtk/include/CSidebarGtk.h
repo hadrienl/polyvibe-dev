@@ -53,6 +53,10 @@ typedef struct PolyvibeSidebarCallbacks {
                             int by_keyboard);
   /// Return, a double click, or a click on a header or a fold.
   void (*activated)(void *context, const char *token);
+  /// A click on the count of a coordinator's children (#914).
+  void (*children_toggled)(void *context, const char *token);
+  /// Left (`shown` 0) or Right on the row of `token`; 0 when it has no children to fold.
+  int (*show_children)(void *context, const char *token, int shown);
   /// A right click at (x, y) on `token`; or Shift+F10 or the menu key (`by_keyboard`), on the
   /// row that has the focus (NULL: none has it).
   void (*menu_requested)(void *context, const char *token, double x, double y, int by_keyboard);
@@ -80,6 +84,17 @@ void polyvibe_sidebar_set_row(void *sidebar, const char *token, int kind, const 
                               const char *color_hex, const char *monogram, const char *symbol,
                               const char *icon, const char *trailing,
                               int indent, int expanded, const char *accessible);
+
+/// What the line of a coordinator, set just before, says of its children (#914): `words`, NULL for any
+/// other line; `action` is what a click on them does, NULL when there is nothing to fold. `icon` and
+/// `arrow` are icons of the theme.
+void polyvibe_sidebar_set_children(void *sidebar, const char *token, const char *words,
+                                   const char *action, const char *tooltip, int attention,
+                                   int expanded, const char *icon, const char *arrow);
+
+/// The middle of what folds the children of `token`, in the coordinates of the list's widget; 0 when it
+/// is not on screen.
+int polyvibe_sidebar_children_point(void *sidebar, const char *token, double *x, double *y);
 
 /// The lines, in order: those that stayed in place keep their widgets.
 void polyvibe_sidebar_set_tokens(void *sidebar, const char *const *tokens, size_t count);

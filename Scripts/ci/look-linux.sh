@@ -133,7 +133,7 @@ for mode in light dark; do
     export POLYVIBE_CREATION_REPORT="$work/report-$mode-$sessions.json"
     mkdir "$VIBE_DATA_DIRECTORY"
     if [[ "$sessions" != 0 ]]; then
-      /usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" "$sessions" \
+      /usr/bin/python3 "$repository/Scripts/ci/creation-sessions.py" "$sessions" 3 \
         <"$repository/Packages/VibeManagerKit/Tests/VibePersistenceTests/Fixtures/mac-sessions.json" \
         >"$VIBE_DATA_DIRECTORY/sessions.json"
     fi

@@ -199,6 +199,12 @@ jobs:
         if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
         shell: powershell
         run: Scripts/ci/a11y-windows.ps1 -Fields -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\fields"
+      # A coordinator's children (#914): folded by a click, the keyboard and a client of UI
+      # Automation, again and again while others are created. Its checks fail the job.
+      - name: Children of a coordinator
+        if: ${{ !cancelled() && env.POLYVIBE_PACKAGE != '' }}
+        shell: powershell
+        run: Scripts/ci/a11y-windows.ps1 -Children -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\proof\children"
       # Dictation and reading aloud (#511): the model downloaded, a recording dictated in the
       # microphone's place, an answer read. Its checks fail the job.
       - name: Dictation and reading aloud
@@ -516,6 +522,11 @@ jobs:
       - name: Typing in the fields
         if: ${{ !cancelled() }}
         run: A11Y_FIELDS=1 Scripts/ci/a11y-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/fields"
+      # A coordinator's children (#914): the same run as on Windows, over AT-SPI. Its checks fail the
+      # job.
+      - name: Children of a coordinator
+        if: ${{ !cancelled() }}
+        run: A11Y_CHILDREN=1 Scripts/ci/a11y-linux.sh "$POLYVIBE_PACKAGE/Polyvibe" "$RUNNER_TEMP/proof/children"
       # Dictation (#511): the model downloaded, a recording dictated in the microphone's place. Its
       # checks fail the job.
       - name: Dictation

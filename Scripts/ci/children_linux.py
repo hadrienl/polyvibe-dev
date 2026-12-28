@@ -1,0 +1,145 @@
+"""A coordinator's children in the sidebar (#914), run by a11y-linux.py with A11Y_CHILDREN=1: folded and
+unfolded by a real click on their count, by the keyboard and as Orca presses a button, then again and
+again while its agent creates others; a child that waits for the user, told by the folded row.
+"""
+
+import json
+import os
+import pathlib
+import sys
+import time
+
+from gi.repository import Atspi
+
+
+def run(proof):
+    def names(report):
+        return [row["name"] for row in report["sidebar"]]
+
+    def coordinator(report):
+        return report["sidebar"][0]
+
+    def elements(role):
+        """What is in sight with this role, each with its node."""
+        found, stack = [], [proof.application()]
+        while stack:
+            node = stack.pop()
+            try:
+                node.clear_cache_single()
+                states = node.get_state_set()
+                if node.get_role_name() == role and states.contains(Atspi.StateType.SHOWING):
+                    found.append(node)
+                stack += [c for c in (
+                    node.get_child_at_index(i) for i in range(node.get_child_count())) if c]
+            except Exception:  # noqa: BLE001 - gone while it was read
+                continue
+        return found
+
+    def told(action, state, count):
+        """What Orca is given: the row's label, the button's, and the rows left in the list."""
+        said = rows = None
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            rows = [n.get_name() or "" for n in elements("list item")]
+            rows = [name for name in rows if name.startswith(("Session ", "Added ", "Asker"))]
+            said = [n.get_name() for n in elements("push button") + elements("button")]
+            first = next((name for name in rows if name.startswith("Session 1,")), "")
+            if action in said and first.endswith(", " + state) and len(rows) == count:
+                print(f"OK: a screen reader is given “{first}” and “{action}”", flush=True)
+                return
+            time.sleep(0.3)
+        proof.shot("failed")
+        sys.exit(f"FAILED: no “{action}” or “{state}” for {count} rows: {rows} {said}")
+
+    def click(report, times=1):
+        x, y = report["childrenPoint"]
+        window = proof.subprocess.run(
+            ["xdotool", "search", "--onlyvisible", "--name", "^Polyvibe$"],
+            check=True, capture_output=True, text=True).stdout.split()[-1]
+        proof.subprocess.run(
+            ["xdotool", "mousemove", "--window", window, str(round(x)), str(round(y)),
+             "click", "--repeat", str(times), "--delay", "60", "1"], check=True)
+
+    def create(name, start):
+        folder = pathlib.Path(os.environ["A11Y_PROJECT"]) / name
+        folder.mkdir()
+        proof.ask("coordinate session_create " + json.dumps({
+            "name": name, "folder": str(folder), "mission": "Wait.", "agent": "mock",
+            "start": start}))
+
+    folded, shown = ["Session 1", "Session 4"], [f"Session {n}" for n in range(1, 5)]
+    report = proof.expect(
+        "the children are shown under their coordinator",
+        lambda r: names(r) == shown and coordinator(r)["expanded"] and r["childrenPoint"])
+    time.sleep(1)
+    proof.shot("unfolded")
+    told("Hide Children", "Expanded", 4)
+
+    proof.ask("select Session 4")
+    proof.expect("another session is on screen", lambda r: r["selected"] == "Session 4")
+    click(report)
+    report = proof.expect(
+        "a click on their count folds them, and selects nothing",
+        lambda r: names(r) == folded and r["selected"] == "Session 4" and r["childrenPoint"])
+    time.sleep(1)
+    proof.shot("folded")
+    told("Show Children", "Collapsed", 2)
+    click(report, times=2)
+    time.sleep(1)
+    proof.expect(
+        "two quick clicks unfold and fold, and do not open the session",
+        lambda r: names(r) == folded and r["selected"] == "Session 4")
+
+    # The keyboard, on the coordinator's row. A letter clicked first: the name, away from the count.
+    x, y = report["childrenPoint"]
+    report = dict(report, childrenPoint=[x + 60, y - 34])
+    click(report)
+    proof.expect("a click beside the count selects the row", lambda r: r["selected"] == "Session 1")
+    proof.reach("Session 1, ", "list item", starts=True)
+    proof.key("Right")
+    proof.expect("Right shows them", lambda r: names(r) == shown)
+    proof.key("Left")
+    proof.expect("Left folds them", lambda r: names(r) == folded)
+    proof.key("shift+F10")
+    time.sleep(1)
+    proof.shot("menu")
+    if not any((n.get_name() or "") == "Show Children" for n in elements("menu item")):
+        sys.exit("FAILED: the menu of the row has no Show Children")
+    print("OK: the row's menu has Show Children", flush=True)
+    proof.key("Escape")
+    time.sleep(0.5)
+
+    # As Orca presses it.
+    button = next(n for n in elements("push button") + elements("button")
+                  if n.get_name() == "Show Children")
+    Atspi.Action.do_action(button, 0)
+    proof.expect("a screen reader's press shows them", lambda r: names(r) == shown)
+
+    # Again and again, while children are created under it.
+    proof.reach("Session 1, ", "list item", starts=True)
+    added = 6
+    for number in range(1, added + 1):
+        create(f"Added {number}", start=False)
+        for _ in range(8):
+            proof.key("Left", "Right")
+            time.sleep(0.05)
+    proof.expect(
+        "the children created meanwhile are all there",
+        lambda r: len(names(r)) == 4 + added and len(set(names(r))) == 4 + added
+        and coordinator(r)["children"].startswith(f"{2 + added} "), 60)
+    time.sleep(1)
+    proof.shot("added")
+    told("Hide Children", "Expanded", 4 + added)
+
+    # One that waits for the user, under a folded coordinator.
+    proof.key("Left")
+    proof.expect("folded again", lambda r: names(r) == folded)
+    create("Asker", start=True)
+    proof.expect("a child runs, still folded",
+                 lambda r: "Asker" in r["listening"] and names(r) == folded, 60)
+    proof.ask("ask Asker")
+    proof.expect("the folded row says that a child waits",
+                 lambda r: "Asker" in r["waiting"] and coordinator(r)["children"] == "1 needs you")
+    time.sleep(1)
+    proof.shot("needs-you")
+    told("Show Children", "Collapsed", 2)

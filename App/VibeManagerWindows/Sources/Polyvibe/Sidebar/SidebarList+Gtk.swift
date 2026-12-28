@@ -37,6 +37,20 @@
         let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
         MainActor.assumeIsolated { target.driver?.activated(name) }
       }
+      callbacks.children_toggled = { context, token in
+        guard let context, let token else { return }
+        let name = String(cString: token)
+        let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
+        MainActor.assumeIsolated { target.driver?.childrenToggled(name) }
+      }
+      callbacks.show_children = { context, token, isShown in
+        guard let context, let token else { return 0 }
+        let name = String(cString: token)
+        let target = Unmanaged<Target>.fromOpaque(context).takeUnretainedValue()
+        return MainActor.assumeIsolated {
+          target.driver?.showChildren(isShown != 0, of: name) == true ? 1 : 0
+        }
+      }
       callbacks.menu_requested = { context, token, x, y, byKeyboard in
         guard let context else { return }
         let name = token.map { String(cString: $0) }
@@ -97,7 +111,20 @@
           row.symbol.map(NativeLook.name(of:)), row.icon?.path, row.trailing,
           row.indent,
           row.isExpanded ? 1 : 0, row.accessibilityLabel)
+        let children = row.children
+        polyvibe_sidebar_set_children(
+          handle, token, children?.words, children?.action, children?.tooltip,
+          children?.needsAttention == true ? 1 : 0, children?.isExpanded == true ? 1 : 0,
+          NativeLook.name(of: .people),
+          NativeLook.name(of: children?.isExpanded == true ? .open : .closed))
       }
+    }
+
+    /// Where a script clicks to fold the children of a line, in the coordinates of the list's widget.
+    func childrenPoint(of token: String) -> (x: Double, y: Double)? {
+      var (x, y) = (0.0, 0.0)
+      guard polyvibe_sidebar_children_point(handle, token, &x, &y) != 0 else { return nil }
+      return (x, y)
     }
 
     func setOrder(_ tokens: [String]) {

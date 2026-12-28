@@ -18,22 +18,29 @@ struct SidebarPresentationTests {
   }
 
   /// A store of `count` sessions made from the fixture's, closed, spread over `columns` and over
-  /// three folders, named "Session 1"…
+  /// three folders, named "Session 1"… With `children`, that many after the first one are its children.
   private static func store(
-    count: Int, columns: [String] = ["doing"], in data: URL
+    count: Int, columns: [String] = ["doing"], children: Int = 0, in data: URL
   ) throws {
     let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: macSessions))
     guard var document = fixture as? [String: Any],
       let sessions = document["sessions"] as? [[String: Any]], sessions.count > 1
     else { throw CocoaError(.fileReadCorruptFile) }
     let template = sessions[1]
+    let first = UUID().uuidString
     document["sessions"] = (0..<count).map { index -> [String: Any] in
       var session = template
-      session["id"] = UUID().uuidString
+      session["id"] = index == 0 ? first : UUID().uuidString
+      if children > 0, index <= children {
+        session["coordination"] =
+          index == 0 ? ["role": "coordinator"] : ["role": "child", "coordinator": first]
+      }
       session["name"] = "Session \(index + 1)"
       session["rank"] = index
       session["taskStatus"] = columns[index % columns.count]
       var lifecycle = template["lifecycle"] as? [String: Any] ?? [:]
+      // One minute apart, the first one last at work: listed in their order.
+      if children > 0 { lifecycle["updatedAt"] = "2026-09-21T15:\(59 - index):00.000Z" }
       lifecycle["status"] = "closed"
       lifecycle["closedAt"] = lifecycle["updatedAt"]
       session["lifecycle"] = lifecycle
@@ -70,6 +77,31 @@ struct SidebarPresentationTests {
         UserDefaults.standard.removePersistentDomain(forName: suite)
       }
     )
+  }
+
+  /// The application on `data`, with the stand-in agent, as a launch composes it.
+  private static func launch(on data: URL, suite: String) async -> (
+    DesktopEnvironment, SidebarPresentation
+  ) {
+    var variables = ProcessInfo.processInfo.environment
+    variables["VIBE_DATA_DIRECTORY"] = data.path
+    variables["VIBE_TERMINAL_HOST"] = "off"
+    variables["VIBE_ENABLE_MOCK_AGENT"] = "only"
+    let environment = DesktopEnvironment(
+      configuration: DesktopEnvironment.Configuration(
+        environment: variables, hostLaunch: .none, defaultsSuite: suite))
+    await environment.appModel.load()
+    return (environment, SidebarPresentation(model: environment.appModel))
+  }
+
+  private func children(_ line: SidebarLine?) -> SidebarChildrenRow? {
+    guard case .session(let row)? = line?.content else { return nil }
+    return row.children
+  }
+
+  private func label(_ line: SidebarLine?) -> String {
+    guard case .session(let row)? = line?.content else { return "" }
+    return row.accessibilityLabel
   }
 
   /// Waits for what a command started as a task.
@@ -322,6 +354,124 @@ struct SidebarPresentationTests {
     #expect(sidebar.menu(for: [moved]).contains { $0.command == .moveDown && $0.isEnabled })
     sidebar.perform(.moveDown, on: [moved])
     #expect(await eventually { sidebar.lines.map(\.id) == [before[1], before[0], before[2]] })
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test(
+    "A coordinator folds its children: by its count, its menu and the keyboard, found by a search",
+    .timeLimit(.minutes(2)))
+  func coordinatorChildren() async throws {
+    let data = FileManager.default.temporaryDirectory
+      .appendingPathComponent("VibeSidebar-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+    let suite = "polyvibe-sidebar-tests-\(UUID().uuidString)"
+    defer {
+      try? FileManager.default.removeItem(at: data)
+      UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+    try Self.store(count: 4, children: 2, in: data)
+    let (environment, sidebar) = await Self.launch(on: data, suite: suite)
+    let model = environment.appModel
+    let all = ["Session 1", "Session 2", "Session 3", "Session 4"]
+    let folded = ["Session 1", "Session 4"]
+    #expect(names(sidebar.lines) == all)
+    let line = try #require(sidebar.lines.first).id
+    let other = try #require(sidebar.lines.last).id
+
+    var row = try #require(children(sidebar.lines.first))
+    #expect(row.isExpanded && !row.needsAttention)
+    #expect(row.words == SidebarWording.children(2))
+    #expect(row.action == SidebarWording.toggleChildren(isExpanded: true))
+    #expect(label(sidebar.lines.first).hasSuffix(SidebarWording.folding(isExpanded: true)))
+    #expect(sidebar.lines.dropFirst().allSatisfy { children($0) == nil })
+
+    // Its menu and a click on its count run the same command; the child on screen stays selected.
+    let child = sidebar.lines[1].id
+    sidebar.select([child], byKeyboard: false)
+    #expect(
+      sidebar.menu(for: [line]).contains {
+        $0.command == .toggleChildren && $0.title == row.action
+      })
+    sidebar.perform(.toggleChildren, on: [line])
+    #expect(names(sidebar.lines) == folded)
+    #expect(model.selectedSessionID == child.sessionID)
+    row = try #require(children(sidebar.lines.first))
+    #expect(!row.isExpanded)
+    #expect(row.words == SidebarWording.children(2))
+    #expect(row.action == SidebarWording.toggleChildren(isExpanded: false))
+    #expect(label(sidebar.lines.first).hasSuffix(SidebarWording.folding(isExpanded: false)))
+
+    // The keyboard: a key already obeyed is still taken, and any other row leaves it to the list.
+    #expect(sidebar.setChildrenShown(true, of: line))
+    #expect(names(sidebar.lines) == all)
+    #expect(sidebar.setChildrenShown(true, of: line))
+    #expect(names(sidebar.lines) == all)
+    #expect(!sidebar.setChildrenShown(false, of: other))
+    #expect(sidebar.setChildrenShown(false, of: line))
+    #expect(names(sidebar.lines) == folded)
+
+    // A search shows a folded child under its coordinator, and folds nothing meanwhile.
+    sidebar.setSearchText("Session 3")
+    #expect(names(sidebar.lines) == ["Session 1", "Session 3"])
+    sidebar.setSearchText("Session")
+    #expect(names(sidebar.lines) == all)
+    _ = sidebar.setChildrenShown(false, of: line)
+    #expect(names(sidebar.lines) == all)
+    sidebar.setSearchText("")
+    #expect(names(sidebar.lines) == folded)
+
+    // Folded, it still says that it calls the user.
+    sidebar.select([other], byKeyboard: false)
+    #expect(
+      await model.runCoordinationToolForProof(
+        "notify_user", json: #"{"message": "Approve the plan."}"#,
+        caller: try #require(line.sessionID)))
+    row = try #require(children(sidebar.lines.first))
+    #expect(row.needsAttention && !row.isExpanded)
+    #expect(row.words == SidebarWording.callingYou)
+    #expect(row.tooltip == "Approve the plan.")
+    #expect(label(sidebar.lines.first).contains(SidebarWording.callingYou))
+    await environment.shutdown(keepingAgentsRunning: false)
+
+    // The next launch finds it folded.
+    let (next, reopened) = await Self.launch(on: data, suite: suite)
+    #expect(names(reopened.lines) == folded)
+    #expect(children(reopened.lines.first)?.isExpanded == false)
+    await next.shutdown(keepingAgentsRunning: false)
+  }
+
+  @Test("Children added while their coordinator folds and unfolds", .timeLimit(.minutes(2)))
+  func childrenAddedWhileFolding() async throws {
+    let data = FileManager.default.temporaryDirectory
+      .appendingPathComponent("VibeSidebar-\(UUID().uuidString)", isDirectory: true)
+    let project = data.appendingPathComponent("project", isDirectory: true)
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+    let suite = "polyvibe-sidebar-tests-\(UUID().uuidString)"
+    defer {
+      try? FileManager.default.removeItem(at: data)
+      UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+    try Self.store(count: 3, children: 1, in: data)
+    let (environment, sidebar) = await Self.launch(on: data, suite: suite)
+    let model = environment.appModel
+    let line = try #require(sidebar.lines.first).id
+    let coordinator = try #require(line.sessionID)
+    for index in 1...6 {
+      sidebar.perform(.toggleChildren, on: [line])
+      let isExpanded = model.isExpanded(coordinator: coordinator)
+      #expect(isExpanded == index.isMultiple(of: 2))
+      let arguments = try JSONSerialization.data(withJSONObject: [
+        "name": "Added \(index)", "folder": project.path, "mission": "Wait.", "agent": "mock",
+        "start": false,
+      ])
+      #expect(
+        await model.runCoordinationToolForProof(
+          "session_create", json: String(decoding: arguments, as: UTF8.self), caller: coordinator))
+      #expect(model.isExpanded(coordinator: coordinator) == isExpanded)
+      #expect(sidebar.lines.count == (isExpanded ? 3 + index : 2))
+      #expect(children(sidebar.lines.first)?.words == SidebarWording.children(1 + index))
+      #expect(Set(sidebar.lines.map(\.id)).count == sidebar.lines.count)
+    }
     await environment.shutdown(keepingAgentsRunning: false)
   }
 

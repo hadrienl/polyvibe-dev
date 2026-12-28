@@ -73,6 +73,42 @@ enum SidebarWording {
         comment: "Unfolds a coordinator session's children.")
   }
 
+  static var callingYou: String {
+    String(
+      localized: "Calling you", bundle: .module,
+      comment: "A coordinator session asked for the user.")
+  }
+
+  static func needYou(_ count: Int) -> String {
+    String(
+      localized: "\(count) need you", bundle: .module,
+      comment: "How many child sessions of a coordinator wait for the user.")
+  }
+
+  static var coordinator: String {
+    String(
+      localized: "Coordinator", bundle: .module,
+      comment: "A session that coordinates child sessions.")
+  }
+
+  static func children(_ count: Int) -> String {
+    String(
+      localized: "\(count) children", bundle: .module,
+      comment: "How many child sessions a coordinator has.")
+  }
+
+  static func running(_ count: Int) -> String {
+    String(
+      localized: "\(count) running", bundle: .module,
+      comment: "How many child sessions of a coordinator have their agent running.")
+  }
+
+  static func folding(isExpanded: Bool) -> String {
+    isExpanded
+      ? String(localized: "Expanded", bundle: .module)
+      : String(localized: "Collapsed", bundle: .module)
+  }
+
   static var moveUp: String { String(localized: "Move Up", bundle: .module) }
   static var moveDown: String { String(localized: "Move Down", bundle: .module) }
   static var moveGroupUp: String { String(localized: "Move Group Up", bundle: .module) }
