@@ -21,9 +21,11 @@ struct WaitingDialogRead {
 }
 
 /// What a session was at when its dialog was last named: read again once either changes.
-struct NamedDialogReading: Equatable {
-  let output: ContinuousClock.Instant?
-  let requests: [AgentRequestID]
+struct NamedDialogReading {
+  let follower: any TerminalScreenFollowing
+  let terminal: any TerminalSession
+  var output: ContinuousClock.Instant?
+  var requests: [AgentRequestID]?
 }
 
 enum WaitingDialogSituation {
@@ -215,16 +217,25 @@ extension AppModel {
   /// shown (#915).
   private func nameDialog(of id: SessionID) async {
     guard let launcher, let answerRequest, let activityTracker,
-      await activityTracker.mayNameDialog(in: id), !isAnswering(id)
+      await activityTracker.mayNameDialog(in: id), let terminal = pane(for: id)?.session
     else {
       namedDialogReadings[id] = nil
       return
     }
-    let reading = NamedDialogReading(
-      output: await launcher.lastOutput(of: id),
-      requests: activity(for: id)?.requests.map(\.id) ?? [])
-    guard reading.output == nil || namedDialogReadings[id] != reading else { return }
+    guard !isAnswering(id) else { return }
+    var reading =
+      namedDialogReadings[id].flatMap { $0.terminal === terminal ? $0 : nil }
+      ?? NamedDialogReading(follower: launcher.makeScreenFollower(), terminal: terminal)
+    let output = await launcher.lastOutput(of: id)
+    let requests = activity(for: id)?.requests.map(\.id) ?? []
+    guard output == nil || output != reading.output || requests != reading.requests,
+      let screen = await launcher.screen(of: id, following: reading.follower)
+    else { return }
+    reading.output = output
+    reading.requests = requests
     namedDialogReadings[id] = reading
+    // Read by the follower, which replays only what is new; whole, only for a dialog to name.
+    guard await activityTracker.asksNaming(screen, in: id) else { return }
     let isNamed = await answerRequest.nameDialog(in: id) { @MainActor [weak self] in
       self?.isAnswering(id) ?? true
     }

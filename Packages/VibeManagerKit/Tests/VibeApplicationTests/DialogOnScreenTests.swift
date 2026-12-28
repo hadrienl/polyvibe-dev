@@ -198,6 +198,7 @@ private actor Written {
 private struct Fixture {
   let logs = ScriptedActivityLogs()
   let tracker: TrackAgentActivity
+  let store = MemoryActivityStore()
   let screen = Screen()
   let written = Written()
   let answer: AnswerAgentRequest
@@ -210,7 +211,7 @@ private struct Fixture {
     }
   ) {
     tracker = TrackAgentActivity(
-      logs: logs, store: MemoryActivityStore(), now: { clock?.now ?? t1 }, sleep: sleep,
+      logs: logs, store: store, now: { clock?.now ?? t1 }, sleep: sleep,
       persistenceDelay: .seconds(3600))
     let screen = screen
     let written = written
@@ -857,10 +858,10 @@ struct DialogOnScreenTests {
     #expect(await fixture.answer.nameDialog(in: fixture.id))
     #expect(await !fixture.answer.nameDialog(in: fixture.id))
     #expect(await fixture.answer(.allowOnce, to: first) == .sent)
+    // Two wait: which one is drawn is not known until the screen is read.
+    #expect(await fixture.answering(second) == .inTerminalOnly(.uncertain))
     await fixture.screen.show("$ touch c")
-    // Answered before the screen was read: nothing typed, the right card takes over.
-    #expect(await fixture.answer(.allowOnce, to: second) == .requestGone)
-    #expect(await fixture.written.bytes.count == 1)
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
     #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [third, second])
     #expect(await fixture.answering(third) == .fromPalette([.allowOnce, .deny]))
     #expect(await fixture.answer(.allowOnce, to: third) == .sent)
@@ -905,6 +906,62 @@ struct DialogOnScreenTests {
     #expect(await fixture.answering(late) == .fromPalette([.allowOnce, .deny]))
     #expect(await fixture.answer(.allowOnce, to: late) == .sent)
     #expect(await fixture.written.bytes.count == 2)
+  }
+
+  @Test("Answered in the terminal, a command does not come back over the screen it left (#915)")
+  func answeredInTheTerminal() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let first = await fixture.ask("touch a")
+    let second = await fixture.ask("touch b")
+    for command in ["touch a", "touch b"] {
+      await fixture.tracker.terminalNotification(fixture.id, "whole:\(command)")
+    }
+    // Answered before the screen was read: taken away on a guess, its dialog not redrawn yet.
+    await fixture.tracker.userInput(fixture.id, [0x79])
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [second])
+    for text in ["$ touch a", "", "cut: 37", "$ touch a"] {
+      await fixture.screen.show(text)
+      #expect(await !fixture.answer.nameDialog(in: fixture.id), "\(text)")
+      #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [second])
+    }
+    // The next one drawn, the first may be asked after all.
+    await fixture.screen.show("$ touch b")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.answer(.allowOnce, to: second) == .sent)
+    await fixture.screen.show("$ touch a")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [first])
+  }
+
+  @Test("A patch like one set aside, no word of its dialog, is shown to be answered there (#915)")
+  func hiddenLikeOneSetAside() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("a.txt", event: "patch")
+    let command = await fixture.ask("touch b")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch b")
+    await fixture.screen.show("$ touch b")
+    #expect(await fixture.answer(.allowOnce, to: command) == .sent)
+    let patch = await fixture.ask("a.txt", event: "patch")
+    let shown = "Destination: /p/a.txt\n› 1. Yes, proceed (y)\n  2. No (esc)"
+    #expect(await !fixture.tracker.dialogOnScreen(shown, readBefore: shown, isFor: patch))
+    #expect(await fixture.tracker.dialogUnnamedOnScreen(shown, readBefore: shown, isFor: patch))
+    #expect(
+      await fixture.tracker.state(for: fixture.id)?.drawnCandidates.contains(patch) == true)
+    #expect(await fixture.tracker.dialogSeen(shown, insteadOf: patch) == .severalRequests)
+  }
+
+  @Test("A request set aside as the application closes leaves a doubt for the next launch (#915)")
+  func setAsideThenRelaunched() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("a.txt", event: "patch")
+    _ = await fixture.ask("touch b")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch b")
+    #expect(await fixture.tracker.state(for: fixture.id)?.isFirstRequestUncertain == false)
+    await fixture.tracker.flush()
+    #expect(await fixture.store.stored[fixture.id]?.isFirstRequestUncertain == true)
   }
 
   @Test("A patch set aside does not come back: its files may be another's (#915)")

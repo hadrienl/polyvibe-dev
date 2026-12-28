@@ -576,6 +576,35 @@ public actor TrackAgentActivity {
     return named == id && tracked.state.requests.first?.id == id
   }
 
+  /// Whether `text` is worth reading again to name its dialog: it is one's that is not known to be
+  /// drawn, or one held back may be let go.
+  public func asksNaming(_ text: String, in session: SessionID) -> Bool {
+    guard mayNameDialog(in: session), let state = sessions[session]?.state else { return false }
+    if state.setAside.contains(where: { state.heldBack.contains($0.id) }) { return true }
+    guard let dialog = drawnDialog(text, in: session), dialog.quotesWhole else { return false }
+    if !state.isFirstRequestUncertain, state.requests.first.map(dialog.matches) == true {
+      return false
+    }
+    return (state.requests + state.setAside).contains(where: dialog.matches)
+  }
+
+  /// Lets go those held back whose dialog is on neither screen: another dialog, or none, drawn
+  /// since the key that may have answered them. A screen blank or cut short says nothing.
+  private func letGoHeldBack(_ screens: [String], in session: SessionID) {
+    guard let state = sessions[session]?.state, !state.heldBack.isEmpty,
+      let keymap = sessions[session]?.decoder?.answerKeymap
+    else { return }
+    let gone = state.setAside.filter { request in
+      screens.allSatisfy { text in
+        if let dialog = keymap.drawnDialog(onScreen: text) { return !dialog.matches(request) }
+        return keymap.dialogScreen(onScreen: text) == nil
+          && keymap.linesOfCutDialog(onScreen: text) == nil
+          && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      }
+    }
+    sessions[session]?.state.heldBack.subtract(gone.map(\.id))
+  }
+
   /// Whether the dialog on screen may be another request's than the first: several wait, or one was
   /// taken away with no word of its end.
   public func mayNameDialog(in session: SessionID) -> Bool {
@@ -592,6 +621,7 @@ public actor TrackAgentActivity {
   public func nameDialogOnScreen(
     _ text: String, readBefore before: String, in session: SessionID
   ) -> Bool {
+    letGoHeldBack([before, text], in: session)
     guard var tracked = sessions[session], tracked.state.isStructured,
       let keymap = tracked.decoder?.answerKeymap, keymap.readsRequestOnScreen,
       let dialog = keymap.drawnDialog(onScreen: text), dialog.quotesWhole,
@@ -602,7 +632,8 @@ public actor TrackAgentActivity {
     let named: AgentRequest
     if waiting.isEmpty {
       let aside = tracked.state.setAside.filter(dialog.matches)
-      guard isCommand, aside.count == 1 else { return false }
+      guard isCommand, aside.count == 1, !tracked.state.heldBack.contains(aside[0].id)
+      else { return false }
       named = aside[0]
     } else {
       guard waiting.count == 1, isCommand || !tracked.state.isTrackLost,
@@ -643,7 +674,7 @@ public actor TrackAgentActivity {
     guard matching.contains(where: { $0.id == id }) else {
       return matching.isEmpty ? .unknownRequest : .otherRequest
     }
-    if matching.count > 1
+    if matching.count > 1 || sessions[id.sessionID]?.mayBeSetAside(dialog) == true
       || matching.contains(where: {
         sessions[id.sessionID]?.mayBeAnother(dialog, than: $0) == true
       })
@@ -755,7 +786,7 @@ public actor TrackAgentActivity {
       // Read, and another request's alone: not this one's (#283).
       let matching = requests.filter { !$0.isShown && dialog.matches($0) }
       guard matching.contains(where: { $0.id == id }),
-        matching.count > 1 || tracked.state.isTrackLost
+        matching.count > 1 || tracked.state.isTrackLost || tracked.mayBeSetAside(dialog)
           || matching.contains(where: { tracked.mayBeAnother(dialog, than: $0) })
       else { return false }
       candidates = Set(matching.map(\.id))
@@ -1033,7 +1064,9 @@ public actor TrackAgentActivity {
         isConfirmed: tracked.state.source == .structured,
         sourceEvent: tracked.sourceEvent.map(PersistedAgentActivityEvent.init),
         requests: tracked.state.requests,
-        isFirstRequestUncertain: tracked.state.isFirstRequestUncertain,
+        // Those set aside are not kept: that some were is, as a doubt.
+        isFirstRequestUncertain: tracked.state.isFirstRequestUncertain
+          || !tracked.state.setAside.isEmpty,
         isTurnUnprompted: tracked.state.isTurnUnprompted
       )
     }

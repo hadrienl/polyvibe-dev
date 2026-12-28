@@ -550,7 +550,7 @@ public struct AnswerAgentRequest: Sendable {
     in session: SessionID, isAnswering: @Sendable () async -> Bool = { false }
   ) async -> Bool {
     guard await tracker.mayNameDialog(in: session), let before = await screen(session),
-      await tracker.drawnDialog(before, in: session) != nil, await tracker.catchUp(session),
+      await tracker.asksNaming(before, in: session), await tracker.catchUp(session),
       let after = await screen(session), await !isAnswering()
     else { return false }
     return await tracker.nameDialogOnScreen(after, readBefore: before, in: session)
