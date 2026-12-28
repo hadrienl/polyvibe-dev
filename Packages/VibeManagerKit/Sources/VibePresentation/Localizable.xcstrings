@@ -4251,7 +4251,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Note chaque commande utilisée et chaque changement d’état des sessions et des agents, sur cet ordinateur uniquement. Le journal ne contient jamais ce que vous ou les agents écrivez, ni aucun nom ; exportez-le depuis le menu Aide. Si Polyvibe s’arrête de façon inattendue, un fichier de plantage peut aussi être conservé, trois au plus : il peut contenir des fragments de vos sessions. Il n’est jamais envoyé, et l’export ne l’inclut pas. Désactiver ce réglage supprime ces fichiers."
+            "value" : "Note chaque commande utilisée et chaque changement d’état des sessions et des agents, sur cet ordinateur uniquement. Le journal ne contient jamais ce que vous ou les agents écrivez, ni aucun nom ; exportez-le depuis le menu Aide. Si Polyvibe s’arrête de façon inattendue, un fichier de plantage peut aussi être conservé, trois au plus : il peut contenir des fragments de vos sessions. Il n’est jamais envoyé, et l’export ne l’inclut pas. Désactiver ce réglage supprime ces fichiers."
           }
         },
         "hi" : {
