@@ -23,6 +23,8 @@ public static extern System.IntPtr GetWindowLongPtr(System.IntPtr window, int in
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetCursorPos(int x, int y);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool ClientToScreen(System.IntPtr window, int[] point);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
@@ -246,8 +248,13 @@ try {
   $process.Refresh()
   [PolyvibeCreation.Native]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 100, 0, 0, 0, 0x15) | Out-Null
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $corner = [int[]] @(0, 0)
+  [PolyvibeCreation.Native]::ClientToScreen($process.MainWindowHandle, $corner) | Out-Null
+  # Of the window where it is now: the report written before the move may have it on the screen too, and
+  # the click would go where it was.
   $null = Expect 'its button is on the screen' {
-    param($r) @($r.agentMenuPoint).Count -eq 2 -and $r.agentMenuPoint[1] -lt $screen.Bottom - 10 }
+    param($r) @($r.agentMenuPoint).Count -eq 2 -and $r.windowPoint[0] -eq $corner[0] -and
+      $r.windowPoint[1] -eq $corner[1] -and $r.agentMenuPoint[1] -lt $screen.Bottom - 10 }
   Invoke-PanelClick 'agentMenuPoint'
   $null = Expect 'a click opens it' { param($r) $r.agentMenuOpen }
   Start-Sleep -Seconds 1

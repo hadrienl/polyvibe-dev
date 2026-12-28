@@ -161,6 +161,8 @@
             // The menu of the agent (#901): where it is, whether it is open, what it says, and the
             // model the mock agent says it was started with.
             "agentMenuPoint": agentMenuPoint(in: screen.window),
+            // Where the window was as that was read: a script that moves it waits for the new place.
+            "windowPoint": screen.window.map { NativeDrawerTab.pointer(at: (0, 0), in: $0) } ?? [],
             "agentMenuOpen": Shell.shared.inspector.barMenus.isOpen,
             "agentMenuKeyboard": agentMenuHasKeyboard,
             "agentMenu": Shell.shared.inspector.bar.value.map { titles($0.agent.items) } ?? [],
