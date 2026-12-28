@@ -187,14 +187,20 @@
         model.floatingPanel?.isEnabled = false
         guard let card = requests.conversationCard else { return false }
         requests.choose(option: 0, ofQuestion: 1, in: card.id)
+        let before = model.requestOutcome?.id
         requests.sendChoices(in: card.id)
-        guard await until({ requests.conversationCard == nil }) else { return false }
-        // The stand-in takes one answer: for the second question, the terminal comes in front.
+        // The stand-in says it is done at the first answer. Read before the second is typed, that
+        // brings the terminal in front; read after, both were sent, and it stays behind (#915). The
+        // outcome comes once the terminal was put in front, if it is to be: nothing moves after it.
+        var outcome: AnswerAgentRequest.Outcome?
         guard
           await until({
-            model.sessions.first { $0.name == "Front" }.map { model.presentation(of: $0) }
-              == .terminal
-          }), let id = session("Front")
+            if let said = model.requestOutcome, said.id != before { outcome = said.outcome }
+            return outcome != nil
+          }), outcome == .sent || outcome == .interrupted,
+          await until({ requests.conversationCard == nil }), let id = session("Front"),
+          let session = model.sessions.first(where: { $0.id == id }),
+          outcome == .sent || model.presentation(of: session) == .terminal
         else { return false }
         model.setPresentation(.conversation, of: id)
         write("Enter to confirm · Esc to cancel", in: "Front")
