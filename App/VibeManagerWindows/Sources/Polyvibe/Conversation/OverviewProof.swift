@@ -43,14 +43,25 @@
       let commands = (screen.reader.model?.blocks ?? []).filter {
         if case .entry(let entry) = $0, case .notice(.shell) = entry.content { true } else { false }
       }
-      return [
+      #if os(Linux)
+        let wrapped = native.wrappedCells
+      #else
+        let wrapped = -1
+      #endif
+      // Apart from the others: the compiler takes its time over a long literal.
+      let passages: [String: Any] = [
+        "pictures": native.drawnPictures,
+        "wrappedCells": wrapped,
+        "passagePoint": middle(native.passagePoint),
+        "marked": screen.reader.shown.last { $0.mark != nil }?.marked.sorted() ?? [],
+      ]
+      let state: [String: Any] = [
         // The days, the button that runs a command and the one back to the end (#913).
         "days": screen.reader.shown.filter { $0.headCount > 0 }.count,
         "runPoint": middle(run),
         "canRun": screen.reader.shown.contains { $0.canRun == true },
         "commands": commands.count,
         "unseen": native.unseen ?? -1,
-        "pictures": native.drawnPictures,
         "wayToEndPoint": middle(
           native.wayToEndButton.flatMap { NativeDrawerTab.point(of: $0, x: 0.5, y: 0.5) }),
         "pointer": pointer,
@@ -75,6 +86,7 @@
         "page": screen.reader.shown.count,
         "scrollBar": screen.native.hasScrollBar,
       ]
+      return state.merging(passages) { first, _ in first }
     }
 
     static func perform(_ command: String, on screen: ConversationScreen, model: AppModel) {

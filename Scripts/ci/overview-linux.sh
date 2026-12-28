@@ -151,6 +151,29 @@ expect "a click goes back to the end, and the button goes" \
   "o['unseen'] == -1 and o['progress'] > 99 and o['commands'] == 1"
 shot back
 
+# An image pasted, a table wider than the page, and a bookmark on a passage of a message (#913).
+/usr/bin/python3 "$scripts/overview_conversation.py" picture \
+  >>"$work/transcripts/mock-overview.jsonl"
+expect "the image is shown and the table's cells wrap, the page at its end" \
+  "o['pictures'] == 1 and o['wrappedCells'] >= 9 and o['progress'] > 99 and o['passagePoint']"
+shot picture
+at passagePoint
+shot offer
+xdotool click 1
+expect "a click beside the last passage marks it, not the message" \
+  "o['bookmarks'] == 1 and len(o['marked']) == 1 and o['marked'][0] > 0"
+shot passage
+x=$(value "round(o['passagePoint'][0] + 60)")
+xdotool mousemove --window "$window" "$x" "$(value "round(o['passagePoint'][1])")"
+sleep 0.5
+xdotool click 3
+shot menu
+xdotool key Escape
+at passagePoint
+xdotool click 1
+expect "a second click takes it away" "o['bookmarks'] == 0 and not o['marked']"
+ask "focus composer"
+
 # The older messages are drawn closer: the middle of the drawing is not that of the conversation.
 point 40 0.1
 xdotool click 1

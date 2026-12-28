@@ -762,7 +762,7 @@
     }
 
     /// For the interface's proof: the images drawn, and the tables whose words wrap.
-    var drawnPictures: Int { picturesShown.count { $0.place.texture != nil } }
+    var drawnPictures: Int { picturesShown.count(where: { $0.place.texture != nil }) }
     var wrappedCells: Int { cells.count }
 
     /// A span as Pango reads it, for the cells drawn apart from the text.
@@ -965,7 +965,10 @@
           }
           var place = PolyvibeTextPicture()
           place.at = Int32(offset(ofParagraph: index, in: block, from: blockStart))
-          place.x = Double(width - rightSide) - room.width
+          place.x =
+            paragraph.style.isTrailing
+            ? Double(width - rightSide) - room.width
+            : Double(side + layout.paragraphs[index].left)
           place.y =
             Double(layout.paragraphs[index].above - Self.pictureGap) - room.height.rounded(.up)
           (place.width, place.height) = (room.width, room.height)
@@ -1080,7 +1083,7 @@
       shown.withUnsafeBufferPointer {
         polyvibe_text_bands(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(shown.count))
       }
-      picturesShown.map(\.place).withUnsafeBufferPointer {
+      picturesShown.map { $0.place }.withUnsafeBufferPointer {
         polyvibe_text_pictures(
           UnsafeMutableRawPointer(view), $0.baseAddress, UInt($0.count), packed(theme.surface))
       }
@@ -1150,6 +1153,30 @@
     /// The buttons a script presses: for the interface's proof.
     var wayToEndButton: Gtk.Widget? { unseen == nil ? nil : wayToEnd }
     /// Where the button that runs a command is, as parts of the text's width and height.
+    /// Beside the last passage a bookmark can be set on, in the window.
+    var passagePoint: (x: Double, y: Double)? {
+      guard let index = blocks.lastIndex(where: { $0.mark != nil }),
+        let passage = blocks[index].paragraphs.compactMap(\.passage).max()
+      else { return nil }
+      let start = markOffset(
+        ofParagraph: blocks[index].paragraph(ofPassage: passage), in: blocks[index],
+        from: lengths[..<index].reduce(0, +))
+      var iter = GtkTextIter()
+      var line = GdkRectangle()
+      var (x, y): (Int32, Int32) = (0, 0)
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(start))
+      gtk_text_view_get_iter_location(view, &iter, &line)
+      gtk_text_view_buffer_to_window_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, Int32(side - Self.markWidth + 7), line.y + line.height / 2,
+        &x, &y)
+      let (width, height) = (
+        Double(gtk_widget_get_width(text.widgetPointer)),
+        Double(gtk_widget_get_height(text.widgetPointer))
+      )
+      guard width > 0, height > 0 else { return nil }
+      return NativeDrawerTab.point(of: text, x: Double(x) / width, y: Double(y) / height)
+    }
+
     var runPlace: (x: Double, y: Double)? {
       guard let run = copies.last(where: { $0.command != nil }) else { return nil }
       var iter = GtkTextIter()

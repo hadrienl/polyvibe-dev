@@ -36,7 +36,7 @@
     let composerFocus = ComposerFocus()
     let composerRoom = EditorRoom()
     /// The images of the messages (#913): WinUI reads them from files, GTK from memory.
-    private let pictures = {
+    private let pictures: ConversationPictures = {
       let codec = DesktopImageCodec()
       #if os(Windows)
         let writesFiles = true
@@ -125,14 +125,20 @@
     /// out nothing else (`MarkdownDocument.safeLink`).
     private static func open(_ url: URL) {
       #if os(Windows)
+        // A file by its path: Windows reads an accent escaped in an address as others.
+        let target =
+          url.isFileURL
+          ? url.path.replacingOccurrences(of: "/", with: "\\") : url.absoluteString
         _ = "open".withCString(encodedAs: UTF16.self) { verb in
-          url.absoluteString.withCString(encodedAs: UTF16.self) { address in
-            // Opens outside: a web or mail address, checked by `ConversationReader.perform`.
+          target.withCString(encodedAs: UTF16.self) { address in
+            // Opens outside: a web or mail address, checked by `ConversationReader.perform`, or an
+            // image the application wrote.
             ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
           }
         }
       #else
-        // Opens outside: a web or mail address, checked by `ConversationReader.perform`.
+        // Opens outside: a web or mail address, checked by `ConversationReader.perform`, or an image
+        // the application wrote.
         _ = g_app_info_launch_default_for_uri(url.absoluteString, nil, nil)
       #endif
     }

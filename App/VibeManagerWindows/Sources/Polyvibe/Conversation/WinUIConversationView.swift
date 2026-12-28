@@ -104,7 +104,9 @@
 
     func apply(_ change: ConversationTextChange) {
       if change.kind == .middle || change.kind == .end, change.keepsText(of: blocks),
-        zip(blocks[change.range], change.blocks).allSatisfy({ $0.mark == $1.mark })
+        zip(blocks[change.range], change.blocks).allSatisfy({
+          $0.mark == $1.mark && $0.marked == $1.marked
+        })
       {
         // Only whether commands can be run: drawn again, the blocks would lose the text selected
         // in them, and the button the keyboard.
@@ -247,6 +249,7 @@
         children.insertAt(UInt32(range.lowerBound + index), elements.element(of: block))
       }
       blocks.replaceSubrange(range, with: replacement)
+      elements.pictures?.keep(blocks.flatMap(\.pictures))
       if replacement.contains(where: { $0.id == litBlock }) { paintLight() }
     }
 
@@ -469,6 +472,18 @@
     var pictures: ConversationPictures? {
       get { elements.pictures }
       set { elements.pictures = newValue }
+    }
+
+    /// Beside the last passage a bookmark can be set on, in the window: for the proof too.
+    var passagePoint: (x: Double, y: Double)? {
+      guard let block = blocks.last(where: { $0.mark != nil }),
+        let row = rows().last(where: { $0.id == block.id }),
+        let place = elements.places(of: block.id).max(by: { $0.passage < $1.passage }),
+        page.actualWidth > 0, page.actualHeight > 0
+      else { return nil }
+      let x = columnLeft - ConversationElements.markWidth / 2
+      let y = row.top + place.top - scrollViewer.verticalOffset + 10
+      return NativeDrawerTab.point(of: page, x: x / page.actualWidth, y: y / page.actualHeight)
     }
 
     // MARK: - Bookmarks

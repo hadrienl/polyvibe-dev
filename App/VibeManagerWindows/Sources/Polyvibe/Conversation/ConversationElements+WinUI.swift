@@ -695,7 +695,7 @@
 
     /// For the interface's proof: the images drawn.
     var drawnPictures: Int {
-      drawn.values.reduce(0) { $0 + $1.pictures.count { $0.room.content != nil } }
+      drawn.values.reduce(0) { $0 + $1.pictures.count(where: { $0.room.content != nil }) }
     }
 
     /// A file a message came with: an image over its name, the others by their name.
@@ -708,7 +708,7 @@
       else { return name }
       let room = subtleButton(name: line.text.drop { !$0.isLetter && !$0.isNumber }.description)
       room.padding = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
-      room.horizontalAlignment = .right
+      room.horizontalAlignment = line.style.isTrailing ? .right : .left
       room.background = brush(theme.surface)
       room.cornerRadius = WinUI.CornerRadius(
         topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8)
@@ -756,7 +756,7 @@
       button.background = ground(theme.surface)
       button.borderBrush = brush(theme.border)
       button.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
-      button.horizontalAlignment = .right
+      button.horizontalAlignment = line.style.isTrailing ? .right : .left
       if let action = line.spans.first?.action {
         button.click.addHandler { [weak self] _, _ in
           MainActor.assumeIsolated { self?.perform(action) }

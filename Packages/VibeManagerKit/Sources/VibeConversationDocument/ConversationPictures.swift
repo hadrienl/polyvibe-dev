@@ -100,7 +100,7 @@ public final class ConversationPictures {
     while loading < 2, !waiting.isEmpty {
       let (key, attachment) = waiting.removeFirst()
       loading += 1
-      let encode = encode
+      let encode = self.encode
       let file =
         writesFiles ? folder.appendingPathComponent(UUID().uuidString + ".png") : nil
       Task { [weak self] in
@@ -124,7 +124,8 @@ public final class ConversationPictures {
   /// A copy of an image at its full size, written by the application, for a click to open: never the
   /// file a transcript names (ADR 0025).
   public func copy(of attachment: MessageAttachment) async -> URL? {
-    let (encode, file) = (encode, folder.appendingPathComponent(UUID().uuidString + ".png"))
+    let encode = self.encode
+    let file = folder.appendingPathComponent(UUID().uuidString + ".png")
     return await Task.detached(priority: .userInitiated) {
       Self.read(attachment, side: Self.fullSide, encode: encode, into: file)?.file
     }.value
@@ -133,10 +134,10 @@ public final class ConversationPictures {
   private nonisolated static func read(
     _ attachment: MessageAttachment, side: Int, encode: Encode, into file: URL?
   ) -> Picture? {
-    guard let data = data(of: attachment), let png = try? encode(data, side),
-      let size = size(ofPNG: png)
+    guard let bytes = Self.bytes(of: attachment), let png = try? encode(bytes, side),
+      let (width, height) = Self.size(ofPNG: png)
     else { return nil }
-    var picture = Picture(png: png, width: size.width, height: size.height, file: nil)
+    var picture = Picture(png: png, width: width, height: height, file: nil)
     guard let file else { return picture }
     do {
       try FileManager.default.createDirectory(
@@ -148,7 +149,7 @@ public final class ConversationPictures {
   }
 
   /// The file's own bytes, or those the transcript holds when it is gone.
-  private nonisolated static func data(of attachment: MessageAttachment) -> Data? {
+  private nonisolated static func bytes(of attachment: MessageAttachment) -> Data? {
     if let file = attachment.file, AttachmentOpening.canPreview(file) {
       let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber
       if let size, size.intValue <= maximumBytes, let data = try? Data(contentsOf: file) {

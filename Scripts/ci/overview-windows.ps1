@@ -146,6 +146,33 @@ function Test-Overview {
     param($r, $o) $o.unseen -eq -1 -and $o.progress -gt 99 -and $o.commands -eq 1 }
   Save-Screen 'back'
 
+  # An image pasted, a table, and a bookmark on a passage of a message (#913).
+  $made = Start-Process $python -NoNewWindow -Wait -PassThru -RedirectStandardOutput $more `
+    -ArgumentList ('"' + (Join-Path $PSScriptRoot 'overview_conversation.py') + '"'), 'picture'
+  if ($made.ExitCode -ne 0) { throw 'The message with an image was not written' }
+  [System.IO.File]::AppendAllText(
+    (Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-overview.jsonl'),
+    [System.IO.File]::ReadAllText($more))
+  $null = Expect 'the image is shown, the page at its end' {
+    param($r, $o) $o.pictures -eq 1 -and $o.progress -gt 99 -and $o.passagePoint.Count -eq 2 }
+  Save-Screen 'picture'
+  Move-To 'passagePoint'
+  Save-Screen 'offer'
+  Send-Click
+  $null = Expect 'a click beside the last passage marks it, not the message' {
+    param($r, $o) $o.bookmarks -eq 1 -and $o.marked.Count -eq 1 -and $o.marked[0] -gt 0 }
+  Save-Screen 'passage'
+  $point = (Get-Report).overview.passagePoint
+  Move-Screen ($point[0] + 60) $point[1]
+  Send-Mouse 8
+  Send-Mouse 16
+  Save-Screen 'menu'
+  Send '{ESC}'
+  Move-To 'passagePoint'
+  Send-Click
+  $null = Expect 'a second click takes it away' { param($r, $o) $o.bookmarks -eq 0 -and $o.marked.Count -eq 0 }
+  Ask 'focus composer'
+
   # The older messages are drawn closer: the middle of the drawing is not that of the conversation.
   Move-Pointer 40 0.1
   Send-Click
