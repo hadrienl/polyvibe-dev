@@ -10,43 +10,52 @@ concurrency:
   cancel-in-progress: true
 jobs:
   names:
-    name: Why the debugger gives no name for Polyvibe
+    name: The names in a real crash file
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: feat/windows-crash-dump
       - name: The program and its symbols, already built
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\package"
+          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\Polyvibe-windows-x64"
           gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-symbols -D "$env:RUNNER_TEMP\symbols"
-      - name: Read it
-        shell: pwsh
+          "POLYVIBE_PACKAGE=$env:RUNNER_TEMP\Polyvibe-windows-x64" >> $env:GITHUB_ENV
+          "POLYVIBE_SYMBOLS=$env:RUNNER_TEMP\symbols" >> $env:GITHUB_ENV
+      - name: Windows App Runtime
+        run: Scripts/ci/app-runtime-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\runtime"
+      - name: Crash files, the debugger talking
+        continue-on-error: true
+        run: |
+          $path = (Resolve-Path Scripts/ci/crash_files_windows.py).Path
+          $text = Get-Content -Raw $path
+          $text = $text.Replace('"-c", ".ecxr;', '"-c", "!sym noisy; .ecxr;').Replace('.echo END; q"', '.echo END; lmvm Polyvibe; q"')
+          $text = $text.Replace('shutil.copy(fresh[0], copy)', 'shutil.copy(fresh[0], copy); shutil.copy(copy, output / "read.dmp")')
+          if ($text -notmatch 'sym noisy' -or $text -notmatch 'lmvm' -or $text -notmatch 'output / "read.dmp"') { throw 'not patched' }
+          Set-Content -NoNewline $path $text
+          Set-Location (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\lab")
+          python $path
+      - name: Read again, alone
+        if: ${{ !cancelled() }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           $t = $env:RUNNER_TEMP
+          Set-Location "$t\lab"
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
-          "cdb $((Get-Item $cdb).VersionInfo.FileVersion), dbghelp $((Get-Item (Join-Path (Split-Path $cdb) 'dbghelp.dll')).VersionInfo.FileVersion)"
-          # Waiting on its page for the missing runtime: the first thread is in Polyvibe's own code.
-          # r leaves out what is not a pointer, R the folders of the modules.
-          $kinds = 'm', 'mr', 'mR', 'mrRtu'
-          $write = ($kinds | ForEach-Object { ".dump /$_ $t\$($_.Replace('R','P')).dmp" }) -join '; '
-          $app = Start-Process "$t\package\Polyvibe.exe" -PassThru
-          Start-Sleep 12
-          "gone: $($app.HasExited)"
-          & $cdb -p $app.Id -c "$write; q" 2>&1 | Select-Object -Last 14
-          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-          Get-ChildItem $t -Filter *.dmp | ForEach-Object { "$($_.Name) $($_.Length)" }
           $server = "srv*$t\cache*https://msdl.microsoft.com/download/symbols"
-          function Read-It($name, $dump, $images, $symbols, $ask) {
-            "::group::$name"
-            & $cdb -z "$t\$dump.dmp" -y $symbols -i $images -c $ask 2>&1 | ForEach-Object { "$_" } |
-              Where-Object { $_ -and $_ -notmatch 'NatVis|Repository' } | Select-Object -Skip 22
-            "::endgroup::"
+          & $cdb -z read.dmp -y "$t\symbols;$server" -i "$env:POLYVIBE_PACKAGE;$server" -c '.ecxr; .echo CRASHED; kc 60; .echo FIRST; ~0s; kc 200; .echo END; q' > again.txt
+          & $cdb -z read.dmp -y "$t\symbols;$server" -i "$env:POLYVIBE_PACKAGE;$server" -c '~0s; k 200; lmvm Polyvibe; .reload /f Polyvibe.exe; k 200; q' > first-only.txt
+          foreach ($f in 'stacks.txt', 'again.txt', 'first-only.txt') {
+            "== $f"
+            Select-String -Path $f -Pattern 'Polyvibe|FIRST|END|out of memory|error' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length)) }
           }
-          foreach ($k in 'm', 'mr', 'mP', 'mrPtu') {
-            Read-It "$k, plain" $k "$t\package" "$t\symbols" '!sym noisy; ~0s; kc 60; lmvm Polyvibe; q'
-          }
-          Read-It 'as the proof does, noisy' 'mrPtu' "$t\package;$server" "$t\symbols;$server" '!sym noisy; ~0s; kc 60; k 60; lmvm Polyvibe; q'
-          Read-It 'as the proof does' 'mrPtu' "$t\package;$server" "$t\symbols;$server" '.echo FIRST; ~0s; kc 200; .echo END; q'
           exit 0
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: names
+          path: ${{ runner.temp }}/lab
+          retention-days: 1
