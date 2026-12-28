@@ -261,7 +261,9 @@
         let conversation = model.conversations.existingModel(for: id)
       else { return }
       self.conversation.composerFocus.takePending(of: conversation) { [model] in
+        // A menu opened since has the keyboard: what it was asked for is behind the user (#901).
         model.selectedSessionID == id && model.canClaimKeyboard
+          && !Shell.shared.inspector.barMenus.isOpen
       }
     }
 

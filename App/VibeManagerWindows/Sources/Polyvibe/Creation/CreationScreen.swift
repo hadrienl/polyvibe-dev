@@ -187,13 +187,32 @@
         guard let self, let element = self.fields[field] else { return }
         switch field {
         case .agentSwitch:
-          if self.model.pendingSwitch != nil { NativeInput.focusFirst(in: element) }
+          self.focusSwitch(element)
         case .quickOpen:
           if self.model.quickOpen.isPresented { NativeInput.focus(element) }
         default:
           if self.model.isPresentingNewSession { NativeInput.focus(element) }
         }
       }
+    }
+
+    /// Under GTK, held for a second: opened from the menu of the agent, the switch takes the place of
+    /// the button that had the keyboard, and GTK, once it has drawn, gives it to the sidebar's search
+    /// (#901).
+    private func focusSwitch(_ element: NativeInput.Element) {
+      guard model.pendingSwitch != nil else { return }
+      NativeInput.focusFirst(in: element)
+      #if os(Linux)
+        var checks = 20
+        NativeHooks.every(milliseconds: 50) { [weak self] in
+          guard let self, self.model.pendingSwitch != nil, !self.model.quickOpen.isPresented,
+            self.fields[.agentSwitch] === element
+          else { return false }
+          if !NativeInput.hasFocus(element) { NativeInput.focusFirst(in: element) }
+          checks -= 1
+          return checks > 0
+        }
+      #endif
     }
 
     func isFocused(_ field: Field) -> Bool {

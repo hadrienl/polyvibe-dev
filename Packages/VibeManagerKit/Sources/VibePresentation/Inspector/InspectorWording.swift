@@ -47,6 +47,12 @@ enum EffortWording {
       comment: "Help of the status bar's menu of reasoning effort.")
   }
 
+  static var stoppedHelp: String {
+    String(
+      localized: "Start the agent to change its effort.", bundle: .module,
+      comment: "A line of the status bar's menu of reasoning effort, while the agent does not run.")
+  }
+
   static var workingHelp: String {
     String(
       localized: "The agent is working: its effort can be changed between two turns.",

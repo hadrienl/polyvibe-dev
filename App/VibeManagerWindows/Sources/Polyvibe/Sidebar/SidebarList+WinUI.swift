@@ -236,7 +236,7 @@
     }
 
     /// The entries from `index` to the end of their submenu, as XAML's menu items.
-    private static func menuItems(
+    static func menuItems(
       _ entries: [SidebarMenuEntry], from index: inout Int,
       chosen: @escaping @MainActor (Int) -> Void
     ) -> [WinUI.MenuFlyoutItemBase] {

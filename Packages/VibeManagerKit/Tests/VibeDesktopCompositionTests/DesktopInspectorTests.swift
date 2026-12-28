@@ -104,18 +104,37 @@ struct DesktopInspectorTests {
     let composed = try await Self.compose()
     defer { composed.cleanUp() }
     let inspector = SessionInspector(model: composed.model)
-    let session = try #require(composed.model.sessions.first { $0.agent != nil })
+    let session = try #require(
+      composed.model.sessions.first { $0.agent != nil && $0.status != .archived })
     composed.model.select(session.id)
     let bar = try #require(inspector.statusBar)
     #expect(bar.sessionID == session.id)
     let agent = try #require(session.agent)
     #expect(bar.agent.title == composed.model.agentLabels.label(agent))
     // The agent, then its state: read, never pressed.
-    #expect(bar.agent.items.count >= 2)
-    #expect(bar.agent.items.allSatisfy { $0.kind == .text || $0.kind == .separator })
+    #expect(bar.agent.items.prefix(2).map(\.kind) == [.text, .text])
+    // Then what to switch to, or why it cannot be (#901): here no agent is offered.
+    #expect(composed.model.canSwitchAgent(session))
+    #expect(bar.agent.items.last?.title == "Switch To")
+    #expect(
+      bar.agent.items.last?.kind
+        == .submenu([InspectorMenuItem("Other Settings…", .switchAgent(nil))]))
     #expect(bar.usage != nil)
     // Nothing runs: no effort to change.
     #expect(bar.effort == nil)
+  }
+
+  @Test("An archived session's menu says why its agent cannot be switched (#901)")
+  func archivedAgentMenu() async throws {
+    let composed = try await Self.compose()
+    defer { composed.cleanUp() }
+    let session = try #require(
+      composed.model.sessions.first { $0.agent != nil && $0.status == .archived })
+    composed.model.select(session.id)
+    let bar = try #require(SessionInspector(model: composed.model).statusBar)
+    #expect(
+      bar.agent.items.last
+        == InspectorMenuItem("An archived session's agent cannot be switched.", .text))
   }
 
   // MARK: - The usage

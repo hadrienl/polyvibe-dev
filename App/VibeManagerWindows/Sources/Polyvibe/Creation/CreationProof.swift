@@ -116,6 +116,7 @@
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
             "promptFocused": screen.isFocused(.prompt),
+            "switchFocused": screen.isFocused(.agentSwitch),
             "sessions": model.sessions.count,
             "running": model.sessions.filter { launcher.isRunning($0.id) }.map(\.name),
             "listening": model.sessions.filter {
@@ -154,6 +155,18 @@
             "echoes": terminal.components(separatedBy: "echo: ").dropFirst().map {
               String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
             },
+            // The menu of the agent (#901): where it is, whether it is open, what it says, and the
+            // model the mock agent says it was started with.
+            "agentMenuPoint": agentMenuPoint(in: screen.window),
+            "agentMenuOpen": Shell.shared.inspector.barMenus.isOpen,
+            "agentMenuKeyboard": agentMenuHasKeyboard,
+            "agentMenu": Shell.shared.inspector.bar.value.map { titles($0.agent.items) } ?? [],
+            "switch": model.pendingSwitch.map {
+              ["model": $0.modelID ?? "", "ready": $0.canSwitch] as [String: Any]
+            } ?? [:],
+            "agentModel": terminal.components(separatedBy: "model: ").dropFirst().last.map {
+              String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
+            } ?? "",
             "active": panel.isApplicationActive,
             "sidebarShown": model.layout.columns.isSidebarVisible,
             "settings": model.settingsPage == .alertSounds
@@ -183,6 +196,31 @@
           ], to: path)
         return true
       }
+    }
+
+    /// Every entry, those of the submenus after the one that opens them.
+    private static func titles(_ items: [InspectorMenuItem]) -> [String] {
+      items.flatMap { item -> [String] in
+        guard case .submenu(let children) = item.kind else { return [item.title] }
+        return [item.title] + titles(children)
+      }
+    }
+
+    /// Read under GTK alone, whose menu takes the focus of the window it opens in.
+    private static var agentMenuHasKeyboard: Bool {
+      #if os(Linux)
+        Shell.shared.inspector.barMenus.hasKeyboard
+      #else
+        false
+      #endif
+    }
+
+    /// Where a script clicks to open the menu of the agent.
+    private static func agentMenuPoint(in window: NativeWindow?) -> [Double] {
+      guard let window, let button = Shell.shared.inspector.barMenus.elements[.agent],
+        let place = NativeDrawerTab.point(of: button, x: 0.5, y: 0.5)
+      else { return [] }
+      return NativeDrawerTab.pointer(at: place, in: window)
     }
 
     /// The height of the composer's field as it is drawn, and what is left under it for its buttons,
