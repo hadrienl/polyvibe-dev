@@ -171,6 +171,9 @@ public actor FollowConversation {
   /// older than the last one heard, arriving late, is dropped.
   private var hidden: Set<SessionID> = []
   private var shownOrders: [SessionID: Int] = [:]
+  /// Those watching a session's conversation from elsewhere — a phone (#919) —, by session: given
+  /// what its follows publish, without reading anything again.
+  private var watchers: [SessionID: [UUID: AsyncStream<ConversationSnapshot>.Continuation]] = [:]
   /// How often, at most, the sub-agents of one transcript are looked for.
   static let subagentLookInterval = Duration.seconds(1)
   /// How many looks follow at the short interval once something said a file may appear.
@@ -244,6 +247,42 @@ public actor FollowConversation {
     // Forgotten for the follows that were ending when its model was let go of: once none is left,
     // there is nothing more to forget.
     if !followings.values.contains(where: { $0.session.id == id }) { forgotten.remove(id) }
+  }
+
+  /// What the live follows of the session publish, from the last one on, for as long as the
+  /// stream is kept (#919): nothing is read for it, it shares the follow of the session's model,
+  /// which someone else starts. Watched, a conversation is published at the pace of one on screen.
+  public func watch(_ session: SessionID) -> AsyncStream<ConversationSnapshot> {
+    let (stream, continuation) = AsyncStream<ConversationSnapshot>.makeStream(
+      bufferingPolicy: .bufferingNewest(1))
+    let key = UUID()
+    watchers[session, default: [:]][key] = continuation
+    continuation.onTermination = { [weak self] _ in
+      Task { await self?.unwatch(key, of: session) }
+    }
+    let live = followings.filter { $0.value.live && $0.value.session.id == session }
+    if let last = live.values.compactMap(\.lastPublished).first {
+      continuation.yield(last)
+    }
+    // What waits for the hidden pace is published now.
+    for (key, following) in live where following.publishTask != nil {
+      following.publishTask?.cancel()
+      publishNow(key)
+    }
+    return stream
+  }
+
+  private func unwatch(_ key: UUID, of session: SessionID) {
+    watchers[session]?[key] = nil
+    if watchers[session]?.isEmpty == true { watchers[session] = nil }
+  }
+
+  /// How many watch the session, for tests.
+  func watcherCount(of session: SessionID) -> Int { watchers[session]?.count ?? 0 }
+
+  /// Published at the slow pace: hidden from the window, and watched from nowhere else.
+  private func isUnseen(_ session: SessionID) -> Bool {
+    hidden.contains(session) && watchers[session] == nil
   }
 
   /// The sessions put aside, the oldest first: for tests.
@@ -398,8 +437,12 @@ public actor FollowConversation {
     await prepareChapters(following)
     guard following.chapters.contains(where: { $0.reporter != nil }) else {
       let name = following.chapters.last?.providerName
-      following.continuation.yield(
-        ConversationSnapshot(availability: name.map { .unsupported(providerName: $0) } ?? .noAgent))
+      let snapshot = ConversationSnapshot(
+        availability: name.map { .unsupported(providerName: $0) } ?? .noAgent)
+      following.continuation.yield(snapshot)
+      if following.live {
+        for watcher in (watchers[following.session.id] ?? [:]).values { watcher.yield(snapshot) }
+      }
       following.continuation.finish()
       return
     }
@@ -481,8 +524,7 @@ public actor FollowConversation {
   /// while transcripts are first read, and longer still for a conversation nobody sees.
   private func schedulePublish(_ following: Following, key: UUID) {
     guard following.publishTask == nil else { return }
-    var interval =
-      hidden.contains(following.session.id) ? hiddenPublishInterval : publishInterval
+    var interval = isUnseen(following.session.id) ? hiddenPublishInterval : publishInterval
     if isCatchingUp(following) { interval = max(interval, Self.catchingUpPublishInterval) }
     following.publishTask = Task { [weak self] in
       try? await Task.sleep(for: interval)
@@ -791,6 +833,8 @@ public actor FollowConversation {
     snapshot.unchangedPrefix = unchanged
     following.lastPublished = snapshot
     following.continuation.yield(snapshot)
+    guard following.live else { return }
+    for watcher in (watchers[following.session.id] ?? [:]).values { watcher.yield(snapshot) }
   }
 
   /// How many entries, from the first, two lists share.

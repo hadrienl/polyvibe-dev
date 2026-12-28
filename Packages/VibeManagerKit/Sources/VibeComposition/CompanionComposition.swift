@@ -1,3 +1,4 @@
+import CompanionCore
 import Foundation
 import Observation
 import VibeApplication
@@ -23,11 +24,26 @@ final class CompanionComposition {
   private weak var model: MobileCompanionModel?
   /// The direct channel's end (#399).
   private var remote: CompanionRemoteServer?
+  /// What the link hands over for the main actor, taken there one after the other in the order it
+  /// came, without the link waiting for it (#919): a main actor busy with the window held every
+  /// phone's words behind it — the `hello` and `show` the feed answers on its own too.
+  private let deliveries: AsyncStream<Delivery>.Continuation
+  private var delivering: Task<Void, Never>?
+
+  private enum Delivery: Sendable {
+    case remote(peer: String, RemoteMessage?)
+    case event(CompanionLinkEvent)
+  }
 
   private init(link: CompanionLink, appModel: AppModel) {
     self.link = link
     self.appModel = appModel
     publish = PublishCompanionSnapshot(publisher: link)
+    let (stream, deliveries) = AsyncStream.makeStream(of: Delivery.self)
+    self.deliveries = deliveries
+    delivering = Task { [weak self] in
+      for await delivery in stream { self?.deliver(delivery) }
+    }
   }
 
   /// `Contents/Helpers/Polyvibe Companion.app`, when this build embeds it (`VIBE_EMBED_COMPANION`).
@@ -61,12 +77,17 @@ final class CompanionComposition {
         buildLabel: buildLabel(applicationName: AppEnvironment.bundleName())),
       diagnostics: diagnostics)
     let composition = CompanionComposition(link: link, appModel: appModel)
+    // One queue for every phone, from the feed and from the main actor: what is sent leaves in
+    // the order it was, a conversation still waiting dropped for a newer one of its session.
+    let outbox = RemoteOutbox<RemoteDelivery>(
+      key: { delivery in delivery.message.replacementKey.map { "\(delivery.peer) \($0)" } },
+      write: { delivery in await link.sendRemote(delivery.message, to: delivery.peer) })
     let remote = CompanionRemoteServer(
       appModel: appModel, macName: Host.current().localizedName ?? "Mac",
       attachmentsFolder: dataFolder.appendingPathComponent(
         "Companion/Attachments", isDirectory: true),
       incomingFolder: dataFolder.appendingPathComponent("Companion/Incoming", isDirectory: true),
-      send: { peer, message in Task { await link.sendRemote(message, to: peer) } })
+      send: { peer, message in outbox.enqueue(RemoteDelivery(peer: peer, message: message)) })
     composition.remote = remote
     composition.model = model
     model.enabledChanged = { [weak composition] enabled in
@@ -95,18 +116,25 @@ final class CompanionComposition {
     model?.update(state: .starting)
     let link = self.link
     let receive = ReceiveCompanionTest(publisher: link, alerts: AppKitCompanionTestAlert())
-    let remote = self.remote
-    Task { [weak self] in
+    let feed = remote?.feed
+    let deliveries = self.deliveries
+    Task {
       await link.start(
         onTest: { test in await receive(test) },
         onRemote: { peer, message in
-          await MainActor.run {
-            if let message { remote?.receive(message, from: peer) } else { remote?.closed(peer) }
-          }
+          // What the phone reads first, away from the main actor; then the rest, in turn.
+          await feed?.receive(message, from: peer)
+          deliveries.yield(.remote(peer: peer, message))
         },
-        onEvent: { event in
-          await MainActor.run { self?.apply(event) }
-        })
+        onEvent: { event in deliveries.yield(.event(event)) })
+    }
+  }
+
+  private func deliver(_ delivery: Delivery) {
+    switch delivery {
+    case .remote(let peer, let message?): remote?.receive(message, from: peer)
+    case .remote(let peer, nil): remote?.closed(peer)
+    case .event(let event): apply(event)
     }
   }
 
@@ -196,4 +224,10 @@ final class CompanionComposition {
     guard let name = applicationName, name.hasPrefix("Polyvibe") else { return "" }
     return name.dropFirst("Polyvibe".count).trimmingCharacters(in: .whitespaces)
   }
+}
+
+/// A message to one phone, in the queue of them all.
+private struct RemoteDelivery: Sendable {
+  let peer: String
+  let message: RemoteMessage
 }

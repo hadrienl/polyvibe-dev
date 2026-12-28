@@ -119,6 +119,10 @@ public final class ConversationWorkspace {
     }
   }
 
+  /// The follow of the transcripts, which a phone watches away from the main actor (#919); `nil`
+  /// when nothing is read.
+  public var transcripts: FollowConversation? { follow }
+
   /// Learns which agents write a transcript the view can read.
   public func prepare() async {
     // The user's own themes first: a conversation drawn with one of them needs it at launch, not

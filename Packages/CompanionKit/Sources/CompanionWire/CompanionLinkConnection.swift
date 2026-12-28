@@ -93,7 +93,9 @@
   ///
   /// Reading runs on its own queue and hands whole messages to a single stream, in the order they
   /// arrived; writing runs on another serial queue, so messages leave in the order they were sent.
-  /// The traffic is a few messages a minute: none of the host's back pressure is needed.
+  /// A phone showing a conversation an agent writes makes it a few messages a second; the other
+  /// end reads them as they come and drops, before the network, a conversation a newer one
+  /// replaces (#919): none of the host's back pressure is needed.
   public final class CompanionLinkConnection: @unchecked Sendable {
     private static let readBufferSize = 64 * 1_024
 

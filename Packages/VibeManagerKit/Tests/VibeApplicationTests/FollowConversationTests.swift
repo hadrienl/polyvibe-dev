@@ -565,4 +565,54 @@ struct FollowConversationTests {
     #expect(tail.opened.count("one.jsonl") == 1)
     #expect(tail.opened.count("two.jsonl") == 1)
   }
+
+  @Test("A watcher is given what the follow publishes, from the last, and reads nothing (#919)")
+  func watched() async throws {
+    let file = URL(fileURLWithPath: "/t/watched.jsonl")
+    let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "watched"))
+    var followed = await follow.follow(session).makeAsyncIterator()
+    _ = await next(&followed) { $0.entries.count == 2 }
+    var watched = await follow.watch(session.id).makeAsyncIterator()
+    let last = await next(&watched) { _ in true }
+    #expect(last?.entries.count == 2)
+    await tail.write(["agent:more"], to: file)
+    let more = await next(&watched) { $0.entries.count == 3 }
+    #expect(more?.entries.last?.content == .agentText("more"))
+    #expect(tail.opened.count("watched.jsonl") == 1)
+    // A watcher that stops is let go.
+    let stream = await follow.watch(session.id)
+    let watching = Task { for await _ in stream {} }
+    #expect(await eventually { await follow.watcherCount(of: session.id) == 2 })
+    watching.cancel()
+    #expect(await eventually { await follow.watcherCount(of: session.id) == 1 })
+  }
+
+  @Test("Watched, a conversation hidden from the window is published at once (#919)")
+  func watchedWhileHidden() async throws {
+    let file = URL(fileURLWithPath: "/t/away.jsonl")
+    let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
+    // The hidden pace never comes within the test: only the watch publishes.
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10),
+      hiddenPublishInterval: .seconds(3600))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "away"))
+    await follow.setShown(false, for: session.id, order: 1)
+    let stream = await follow.follow(session)
+    #expect(await eventually { await follow.hasPendingPublication(for: session.id) })
+    var watched = await follow.watch(session.id).makeAsyncIterator()
+    let shown = await next(&watched) { $0.availability == .available }
+    #expect(shown?.entries.count == 2)
+    // Then at the pace of one on screen.
+    await tail.write(["agent:more"], to: file)
+    let more = await next(&watched) { $0.entries.count == 3 }
+    #expect(more?.entries.count == 3)
+    _ = stream
+  }
 }
