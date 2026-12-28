@@ -61,6 +61,11 @@ struct CodexManualSandboxTests {
     let narrow =
       "[sandbox_workspace_write]\nwritable_roots = [ ]\nnetwork_access = false\nexclude_slash_tmp = true"
     #expect(sandbox(user: [narrow], isWindows: true) == .workspace)
+    // `:workspace` would give the temporary folder back.
+    #expect(sandbox(user: [narrow]) == .readOnly)
+    #expect(
+      sandbox(user: ["[sandbox_workspace_write]\nexclude_tmpdir_env_var = true"]) == .readOnly)
+    #expect(sandbox(user: ["sandbox_workspace_write = { exclude_slash_tmp = true }"]) == .readOnly)
   }
 
   @Test("Whatever way it is written")
@@ -75,36 +80,6 @@ struct CodexManualSandboxTests {
     ] {
       #expect(sandbox(user: [text]) == .readOnly, "\(text)")
     }
-  }
-
-  @Test("A profile not known to stay in the workspace is read-only")
-  func wideProfiles() {
-    let select = "default_permissions = \"dev\"\n"
-    for text in [
-      "[permissions.dev.filesystem]\n\":root\" = \"write\"",
-      "[permissions.dev.filesystem.\":root\"]\n\".\" = \"write\"",
-      "[permissions.dev]\nfilesystem = { \"/\" = \"write\" }",
-      "[permissions.dev.filesystem]\n\"~/.cache\" = \"write\"",
-      "[permissions.dev.filesystem]\n\":workspace_roots\" = \"write\"\n\"/\" = \"write\"",
-      "[permissions.dev]\nextends = \":danger-full-access\"",
-      "[permissions.dev]\nextends = \"base\"",
-      "[permissions]\ndev = { extends = \":read-only\" }",
-      "[permissions.dev]\nextends = \":workspace\"\n[permissions.dev.workspace_roots]\n\"/\" = true",
-      "[permissions.dev.filesystem.\":workspace_roots\"]\n\"../..\" = \"write\"",
-      "",
-    ] {
-      #expect(sandbox(user: [select + text]) == .readOnly, "\(text)")
-    }
-    for text in [
-      "[permissions.dev.filesystem]\n\":root\" = \"read\"\n\":tmpdir\" = \"write\"",
-      "[permissions.dev]\nextends = \":workspace\"",
-      "[permissions.dev.filesystem.\":workspace_roots\"]\n\".\" = \"write\"\n\"docs\" = \"read\"",
-    ] {
-      #expect(sandbox(user: [select + text]) == .profile("dev"), "\(text)")
-    }
-    let own = select + "[permissions.dev]\nextends = \":workspace\""
-    let project = "[permissions.dev.filesystem]\n\":root\" = \"write\""
-    #expect(sandbox(user: [own], project: [project]) == .readOnly)
   }
 
   @Test("A conversation left read-only is resumed so")
@@ -143,12 +118,13 @@ struct CodexManualSandboxTests {
     }
   }
 
-  @Test("The user's own permission profile is named; a project's, or a value unknown, is not")
+  @Test("A permission profile, or a value unknown, is read-only")
   func profiles() {
-    let own = "default_permissions = \"dev\"\n[permissions.dev.filesystem]\n\":minimal\" = \"read\""
-    #expect(sandbox(user: [own]) == .profile("dev"))
-    #expect(CodexManualSandbox.profile("dev").option == #"default_permissions="dev""#)
-    #expect(sandbox(user: [], project: [own]) == .readOnly)
+    let own = "default_permissions = \"dev\"\n[permissions.dev]\nextends = \":workspace\""
+    for isWindows in [false, true] {
+      #expect(sandbox(user: [own], isWindows: isWindows) == .readOnly)
+      #expect(sandbox(user: [], project: [own], isWindows: isWindows) == .readOnly)
+    }
     for line in [
       #"sandbox_mode = "something-new""#, "sandbox_mode = 3", #"default_permissions = "a b""#,
     ] {

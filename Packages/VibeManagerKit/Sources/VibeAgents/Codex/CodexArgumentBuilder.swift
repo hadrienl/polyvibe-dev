@@ -44,7 +44,7 @@ public struct CodexArgumentBuilder: CommandLineAgentArgumentBuilder {
         "-c", #"approval_policy="on-request""#, "-c", CodexManualSandbox.workspaceOption,
       ]
     case .manual:
-      // The provider puts the user's own sandbox in place of the workspace's: `CodexManualSandbox`.
+      // The provider makes it read-only when the user's own setting is: `CodexManualSandbox`.
       arguments += [
         "-a", "on-request", "-c", #"approvals_reviewer="user""#,
         "-c", CodexManualSandbox.workspaceOption,

@@ -6,13 +6,12 @@ import VibeDomain
 ///
 /// `/new` and `/clear` read `config.toml` again: a session started in the workspace went on with
 /// full access once that file said so. The options of the command line win over it for as long as
-/// the process runs. So Manual names the user's own sandbox, never wider than the workspace: what
-/// goes past it is what Codex asks about.
+/// the process runs. So Manual names the workspace, or read-only when the user's own setting is, or
+/// may be, narrower: what goes past it is what Codex asks about. A permission profile of the user's
+/// is not named: its content is read again at `/new`, and may have grown.
 enum CodexManualSandbox: Equatable {
   case workspace
   case readOnly
-  /// A permission profile the user wrote, under its name, that writes no further.
-  case profile(String)
 
   static let workspaceOption = optionForWorkspace(isWindows: HostPlatform.isWindows)
 
@@ -29,7 +28,6 @@ enum CodexManualSandbox: Equatable {
     switch self {
     case .workspace: Self.workspaceOption
     case .readOnly: #"sandbox_mode="read-only""#
-    case .profile(let name): #"default_permissions="\#(name)""#
     }
   }
 
@@ -51,70 +49,36 @@ enum CodexManualSandbox: Equatable {
     isWindows: Bool = HostPlatform.isWindows
   ) -> CodexManualSandbox {
     if saved?.isReadOnly == true { return .readOnly }
-    let own = files.user.map { sandbox($0, profiles: files.user.flatMap(\.settings)) }
-    // A project's file may complete the user's profiles, and its own may not be known to Codex:
-    // named, it would refuse to start.
-    let others = files.project.map { file -> CodexManualSandbox? in
-      file.settings.contains { $0.path.hasPrefix("permissions") }
-        ? .readOnly : sandbox(file, profiles: [])
-    }
-    if (own + others).contains(.readOnly) { return .readOnly }
-    if let profile = own.compactMap({ $0 }).first(where: { $0 != .workspace }) { return profile }
-    return isWindows && (files.user + files.project).contains(where: widensWorkspace)
-      ? .readOnly : .workspace
+    let files = files.user + files.project
+    return files.allSatisfy { fitsWorkspace($0, isWindows: isWindows) } ? .workspace : .readOnly
   }
 
-  /// What one file says, `nil` when it says nothing. A value this does not know is taken for the
-  /// strictest.
-  private static func sandbox(
-    _ file: CodexConfiguration, profiles known: [CodexConfiguration.Setting]
-  ) -> CodexManualSandbox? {
-    guard file.isRead else { return .readOnly }
-    let modes = file.values(of: "sandbox_mode")
-    let profiles = file.values(of: "default_permissions")
-    guard !modes.isEmpty || !profiles.isEmpty else { return nil }
-    guard modes.allSatisfy(["workspace-write", "danger-full-access"].contains) else {
-      return .readOnly
-    }
-    guard let own = profiles.last(where: { ![":workspace", ":danger-full-access"].contains($0) })
-    else { return .workspace }
-    guard !own.isEmpty,
-      own.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) }),
-      staysInWorkspace(own, known)
-    else { return .readOnly }
-    return .profile(own)
+  /// Whether the workspace is no wider than what this file says. A value this does not know is
+  /// taken for a narrower one.
+  private static func fitsWorkspace(_ file: CodexConfiguration, isWindows: Bool) -> Bool {
+    file.isRead
+      && file.values(of: "sandbox_mode").allSatisfy(
+        ["workspace-write", "danger-full-access"].contains)
+      && file.values(of: "default_permissions").allSatisfy(
+        [":workspace", ":danger-full-access"].contains)
+      && !file.settings.contains { changesWorkspace($0, isWindows: isWindows) }
   }
 
-  /// Whether `[sandbox_workspace_write]` adds a folder or the network to the workspace.
-  private static func widensWorkspace(_ file: CodexConfiguration) -> Bool {
-    file.settings.contains { setting in
-      let value = setting.value.filter { !$0.isWhitespace }
-      let table = "sandbox_workspace_write"
-      if setting.path == table { return true }
-      return (setting.path == table + ".writable_roots" && value != "[]")
-        || (setting.path == table + ".network_access" && value != "false")
-    }
-  }
-
-  /// Whether every setting of a permission profile is known to write no further than the
-  /// workspace and the temporary folders. Anything else — another folder, the network, a profile
-  /// it stands on, a table on one line — is not looked into: the profile is not handed on.
-  private static func staysInWorkspace(
-    _ name: String, _ settings: [CodexConfiguration.Setting]
+  /// Whether a setting of `[sandbox_workspace_write]` makes the option of a launch wider than it
+  /// says: a temporary folder taken out, which `:workspace` puts back; on Windows, where the table
+  /// stays in force, a folder or the network added.
+  private static func changesWorkspace(
+    _ setting: CodexConfiguration.Setting, isWindows: Bool
   ) -> Bool {
-    let prefix = "permissions.\(name)"
-    let own = settings.filter { $0.path == prefix || $0.path.hasPrefix(prefix + ".") }
-    return !own.isEmpty
-      && own.allSatisfy { setting in
-        let path = setting.path.dropFirst(prefix.count + 1)
-        let value = CodexConfiguration.string(setting.value)
-        if path == "description" { return true }
-        if path == "extends" { return [":workspace", ":read-only"].contains(value) }
-        guard path.hasPrefix("filesystem.") else { return false }
-        if ["read", "none", "deny"].contains(value) { return true }
-        // `"."`, in a table of its own, ends the path with two dots.
-        let written = [":workspace_roots", ":tmpdir", ":slash_tmp"].flatMap { [$0, $0 + ".."] }
-        return value == "write" && written.contains(String(path.dropFirst("filesystem.".count)))
-      }
+    let table = "sandbox_workspace_write"
+    let value = setting.value.filter { !$0.isWhitespace }
+    switch setting.path {
+    case table: return true
+    case table + ".writable_roots": return isWindows && value != "[]"
+    case table + ".network_access": return isWindows && value != "false"
+    case table + ".exclude_slash_tmp", table + ".exclude_tmpdir_env_var":
+      return !isWindows && value != "false"
+    default: return false
+    }
   }
 }

@@ -115,15 +115,17 @@ Codex account has its own choice on its agent settings page. For an endpoint dri
 (including Automatic with the Responses protocol), the same choice is in its **Agent** section.
 
 Manual leaves permission requests to you, and keeps Codex to your workspace, or to your own
-read-only sandbox: never full access, nor the folders and network your `config.toml` adds. A
-permission profile of yours is kept when Polyvibe knows each of its settings to stay in the
-workspace and the temporary folders; any other is read-only. Automatic uses Codex’s **Approve for
-me** mode to review requests while keeping the workspace sandbox. It may refuse an action or still
-require your input. As Set in the CLI, the default, passes nothing: the `approval_policy` and
-`approvals_reviewer` of `~/.codex/config.toml` (or Antigravity's `agentMode`) apply as the user set
-them. One thing is said to a conversation resumed that was left in Automatic: that you answer its
-requests, unless your file asks for the automatic review. The choice is saved per agent and applies
-to new or restarted sessions, including resumed conversations. A Codex conversation opened with
-`/new` or `/clear` keeps the session's mode, whatever `config.toml` says; a session still in
-Automatic after another choice says so and offers to restart. An endpoint's harness always has
-Manual or Automatic, Manual for an existing endpoint.
+read-only sandbox: never full access, nor the folders and network your `config.toml` adds. It is
+read-only too when your `config.toml` names a permission profile of your own, or takes a temporary
+folder out of the workspace. Automatic uses Codex’s **Approve for me** mode to review requests while
+keeping the workspace sandbox. It may refuse an action or still require your input. As Set in the
+CLI, the default, passes nothing: the `approval_policy` and `approvals_reviewer` of
+`~/.codex/config.toml` (or Antigravity's `agentMode`) apply as the user set them. One thing is said
+to a conversation resumed that was left in Automatic: that you answer its requests, unless your file
+asks for the automatic review. The choice is saved per agent and applies to new or restarted
+sessions, including resumed conversations. A Codex conversation opened with `/new` or `/clear` keeps
+the session's mode, whatever mode `config.toml` says; a session still in Automatic after another
+choice says so and offers to restart. An endpoint's harness always has Manual or Automatic, Manual
+for an existing endpoint. On Windows, the folders and network added in `[sandbox_workspace_write]`
+stay in Automatic, make Manual read-only, and count from the next `/new` when added during a
+session.
