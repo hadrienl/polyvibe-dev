@@ -37,7 +37,7 @@ pids+=($!)
 
 fail() {
   import -window root "$output/failed.png"
-  tail -40 "$output/app.log" "$output"/app-session-*.log 2>/dev/null || true
+  tail -40 "$output/app.log" "$output"/app-session-*.log "$output"/app-requests-*.log 2>/dev/null || true
   echo "FAILED: $1"
   exit 1
 }
@@ -85,8 +85,8 @@ session_screens() {
   app=$!
   expect "r['active'] and r['sessions'] > 0"
   local screen
-  for screen in block session agent drawer ended usage notes notesWindow webEmpty web webQuestion \
-    webTrace; do
+  for screen in block session archived archivedLeft agent drawer ended usage notes notesWindow \
+    webEmpty web webQuestion webTrace; do
     ask "screen $screen"
     expect "r['screen'] == '$screen' or r['screenProblem'] == '$screen'"
     sleep 2
@@ -100,6 +100,27 @@ session_screens() {
   # Read after the picture: the application is still there to answer.
   rm -f "$POLYVIBE_CREATION_REPORT"
   expect "r['webInTurn']"
+  kill "$app" && wait "$app" 2>/dev/null || true
+  app=
+}
+# What the agents ask (#896): in the sidebar, in the conversation, in the floating panel; then a
+# question of the window's.
+request_screens() {
+  local mode=$1 screen
+  mkdir "$work/requests-$mode"
+  export POLYVIBE_CREATION_REPORT="$work/report-requests-$mode.json"
+  # Held: an agent that ends asks nothing.
+  VIBE_MOCK_BEHAVIOUR=--hold VIBE_DATA_DIRECTORY="$work/requests-$mode" "$executable" >"$output/app-requests-$mode.log" 2>&1 &
+  app=$!
+  expect "r['active'] and r['sessions'] == 0"
+  for screen in palette request question panel panelQuestion menu dialog; do
+    ask "screen $screen"
+    expect "r['screen'] == '$screen' or r['screenProblem'] == '$screen'"
+    sleep 2
+    import -window root "$output/linux-requests-$screen-$mode.png"
+    expect "r['screen'] == '$screen'"
+    echo "OK: requests $screen, $mode"
+  done
   kill "$app" && wait "$app" 2>/dev/null || true
   app=
 }
@@ -175,4 +196,5 @@ print(json.load(open(sys.argv[1]))["settingsPages"])' "$POLYVIBE_CREATION_REPORT
     app=
   done
   session_screens "$mode"
+  request_screens "$mode"
 done

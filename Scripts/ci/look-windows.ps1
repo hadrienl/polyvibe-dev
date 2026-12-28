@@ -192,6 +192,7 @@ function Test-Columns {
       $null = $process.Handle
       Expect "the columns in $language at $scale %" { param($r) $r.sessions -eq 6 -and $r.columns.titles -contains $expected[$language] -and [Math]::Abs($r.columns.scale * 100 - $scale) -lt 1 } 240
       Save-Window "columns-$language-$scale"
+      Assert-Inside "in $language at $scale %" $scale
       $columns = (Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json).columns
       $said = "the columns in $language at $scale %: asked $($columns.asked), needed $($columns.needed), $($columns.room) under the names"
       if ($columns.asked -lt $columns.needed - 0.5 -or $columns.room -lt 4) {
@@ -229,7 +230,7 @@ function Save-SessionScreens([string] $Mode) {
     $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   }
   Expect 'the session is listed' { param($r) $r.sessions -gt 0 } 240
-  foreach ($screen in 'block', 'session', 'agent', 'drawer', 'ended', 'usage', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
+  foreach ($screen in 'block', 'session', 'archived', 'archivedLeft', 'agent', 'drawer', 'ended', 'usage', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
     Ask "screen $screen"
     Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen }
     Start-Sleep -Seconds 2
@@ -242,6 +243,44 @@ function Save-SessionScreens([string] $Mode) {
   Start-Sleep -Seconds 3
   Save-Screen "screen-webTurn-$Mode"
   Expect 'the web view in turn, down to the bottom of the window' { param($r) $r.webInTurn -and [Math]::Abs($r.bareBand) -le 2 } 5
+}
+# What the agents ask (#896): in the sidebar, in the conversation, in the floating panel; then a
+# question of the window's.
+function Save-RequestScreens([string] $Mode) {
+  $data = Join-Path $work "requests-$Mode"
+  New-Item -ItemType Directory $data | Out-Null
+  $script:reportPath = Join-Path $work "report-requests-$Mode.json"
+  $env:VIBE_DATA_DIRECTORY = $data
+  $env:POLYVIBE_CREATION_REPORT = $reportPath
+  # Held: an agent that ends asks nothing.
+  $env:VIBE_MOCK_BEHAVIOUR = '--hold'
+  $script:process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output "app-requests-$Mode.log") -RedirectStandardError (Join-Path $Output "app-requests-$Mode.err.log")
+  Remove-Item Env:VIBE_MOCK_BEHAVIOUR
+  $null = $process.Handle
+  Expect 'the window without a session' { param($r) $r.sessions -eq 0 } 240
+  foreach ($screen in 'palette', 'request', 'question', 'panel', 'panelQuestion', 'menu', 'dialog') {
+    Ask "screen $screen"
+    # Two agents start first, each a PowerShell.
+    Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen } 150
+    Start-Sleep -Seconds 2
+    Save-Screen "requests-$screen-$Mode"
+    Expect "the screen $screen" { param($r) $r.screen -eq $screen } 2
+  }
+}
+# A first window, without a kept place: whole in the screen's work area.
+function Assert-Inside([string] $What, [double] $Scale = 100) {
+  $process.Refresh()
+  $rect = New-Object PolyvibeLook.Native+Rect
+  [PolyvibeLook.Native]::DwmGetWindowAttribute($process.MainWindowHandle, 9, [ref]$rect, 16) | Out-Null
+  $points = [System.Windows.Forms.Screen]::FromHandle($process.MainWindowHandle).WorkingArea
+  # The frame is in the screen's pixels, the work area in points: this script knows no scale.
+  $area = @{}
+  foreach ($side in 'Left', 'Top', 'Right', 'Bottom') { $area[$side] = [Math]::Round($points.$side * $Scale / 100) }
+  $said = "the first window $What, $($rect.Left),$($rect.Top) to $($rect.Right),$($rect.Bottom), in $($area.Left),$($area.Top) to $($area.Right),$($area.Bottom)"
+  if ($rect.Left -lt $area.Left -or $rect.Top -lt $area.Top -or $rect.Right -gt $area.Right -or $rect.Bottom -gt $area.Bottom) {
+    $script:problems += "FAILED: out of the screen, $said"
+    $script:problems[-1]
+  } else { "OK: $said" }
 }
 # The whole screen: a popover and the notes' window are windows of their own.
 function Save-Screen([string] $Name) {
@@ -347,6 +386,9 @@ try {
     Assert-Stack $process "the screens of a session, $mode"
     Stop-Process -Id $process.Id -Force
     $process.WaitForExit()
+    Save-RequestScreens $mode
+    Stop-Process -Id $process.Id -Force
+    $process.WaitForExit()
   }
   Set-Mode 1
   Test-Columns
@@ -361,7 +403,7 @@ try {
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1024 -Height 768 -Force }
   if ($original) { Set-Mode $original.AppsUseLightTheme }
   else { Remove-ItemProperty $registry AppsUseLightTheme -ErrorAction SilentlyContinue }
-  foreach ($name in 'VIBE_DATA_DIRECTORY', 'VIBE_TERMINAL_HOST', 'VIBE_ENABLE_MOCK_AGENT', 'POLYVIBE_CREATION_REPORT', 'POLYVIBE_WEB_MOCK_DEVICES') {
+  foreach ($name in 'VIBE_DATA_DIRECTORY', 'VIBE_TERMINAL_HOST', 'VIBE_ENABLE_MOCK_AGENT', 'VIBE_MOCK_BEHAVIOUR', 'POLYVIBE_CREATION_REPORT', 'POLYVIBE_WEB_MOCK_DEVICES') {
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
   }
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

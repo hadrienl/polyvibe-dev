@@ -2,12 +2,14 @@
   import Foundation
   import VibeApplication
   import VibeBrowser
+  import VibeDesktopComposition
   import VibeDomain
   import VibePresentation
 
   /// The screens of a session put in the window one after the other, for the screenshots a person
   /// judges (#896): asked by `screen <name>` of `CreationProof`. Its agent is the stand-in of
-  /// `Scripts/ci/terminals-agent`, its pages those of `Scripts/ci/web-pages.py`.
+  /// `Scripts/ci/terminals-agent`, its pages those of `Scripts/ci/web-pages.py`; the requests are
+  /// those of the mock agent.
   @MainActor
   enum LookProof {
     /// The last screen reached, and what kept the one asked from coming.
@@ -97,6 +99,14 @@
         open("media-audio", in: id)
         return await until { web.desktop.content.question != nil }
       case "webTrace": return await showTrace()
+      case "archived":
+        Shell.shared.showArchivedForProof?(true)
+        return Shell.shared.showArchivedForProof != nil
+      case "archivedLeft":
+        Shell.shared.showArchivedForProof?(false)
+        return true
+      case "palette", "request", "question", "panel", "panelQuestion", "menu", "dialog":
+        return await showRequest(name)
       default: return false
       }
     }
@@ -126,6 +136,117 @@
       model.selectPreviousDrawerTerminal()
       return await until {
         front.map { terminals.text(of: $0).contains("test 6 passed") } == true
+      }
+    }
+
+    // MARK: - What the agents ask
+
+    private static var requests: RequestPalettePresentation { Shell.shared.creation.requests }
+    /// The dialog on screen, until the next screen.
+    private static var dialog: Task<Void, Never>?
+
+    /// Two sessions of the mock agent, one behind the other, whose agents ask what each screen shows.
+    private static func showRequest(_ name: String) async -> Bool {
+      switch name {
+      case "palette":
+        guard await create("Background"), await create("Front") else { return false }
+        ask(
+          "PermissionRequest", tool: "Bash",
+          #"{"command":"make release && git push origin main","description":"Publish the release"}"#,
+          in: "Background")
+        return await until { requests.cards.count == 1 }
+      case "request":
+        ask(
+          "PermissionRequest", tool: "Bash",
+          #"{"command":"swift test --filter VibeDesktopCompositionTests"}"#, in: "Front")
+        return await until { requests.conversationCard?.answers.isEmpty == false }
+      case "question":
+        guard let card = requests.conversationCard else { return false }
+        requests.send(.deny, to: card.id)
+        guard await until({ requests.conversationCard == nil }) else { return false }
+        ask(
+          "AskUserQuestion", tool: "AskUserQuestion",
+          #"{"questions":[{"header":"Storage","question":"Where should the captures be kept?","multiSelect":false,"options":[{"label":"In the artifact","description":"Kept for a week, nothing to clean"},{"label":"In the repository"}]},{"header":"Theme","question":"Which one is captured first?","multiSelect":false,"options":[{"label":"Light"},{"label":"Dark"}]}]}"#,
+          in: "Front")
+        guard await until({ requests.conversationCard?.questions.count == 2 }),
+          let id = requests.conversationCard?.id
+        else { return false }
+        requests.choose(option: 0, ofQuestion: 0, in: id)
+        return await until {
+          requests.conversationCard?.questions.first?.options.first?.isChosen == true
+        }
+      case "panel":
+        model.floatingPanel?.isEnabled = true
+        // As when another application comes in front, which this screen then hides.
+        NotificationCenter.default.post(name: .desktopApplicationWillResignActive, object: nil)
+        return await until { model.floatingPanel?.requests.count == 2 }
+      case "panelQuestion":
+        requests.perform(.next, on: nil)
+        return await until { model.floatingPanel?.position?.index == 2 }
+      case "menu":
+        model.floatingPanel?.isEnabled = false
+        guard let card = requests.conversationCard else { return false }
+        requests.choose(option: 0, ofQuestion: 1, in: card.id)
+        requests.sendChoices(in: card.id)
+        guard await until({ requests.conversationCard == nil }) else { return false }
+        // The stand-in takes one answer: for the second question, the terminal comes in front.
+        guard
+          await until({
+            model.sessions.first { $0.name == "Front" }.map { model.presentation(of: $0) }
+              == .terminal
+          }), let id = session("Front")
+        else { return false }
+        model.setPresentation(.conversation, of: id)
+        write("Enter to confirm · Esc to cancel", in: "Front")
+        return await until { requests.conversationCard?.isTerminalOnly == true }
+      case "dialog":
+        let question = WindowQuestion(
+          id: "look", title: "Keep the agents running?",
+          message:
+            "Two agents are at work. They can go on in the background and be found again at the next launch.",
+          answers: ["Keep Them Running", "Stop Them", "Cancel"], defaultAnswer: 0, cancelAnswer: 2,
+          dontAskAgain: "Don't ask again")
+        dialog = Task { _ = await Shell.shared.questions.ask(question) }
+        return await until { Shell.shared.dialogs?.isOpen == true }
+      default: return false
+      }
+    }
+
+    /// The form filled as the window fills it, and sent.
+    private static func create(_ name: String) async -> Bool {
+      let folder = Shell.shared.environment.dataDirectory
+        .appendingPathComponent("project", isDirectory: true)
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      model.beginNewSession()
+      guard await until({ model.newSessionModel?.agents.isEmpty == false }),
+        let draft = model.newSessionModel
+      else { return false }
+      await draft.folderChosen(folder.path)
+      draft.draft.name = name
+      draft.draftChanged()
+      if draft.draft.providerID != "mock" { await draft.select(agent: "mock") }
+      guard await until({ draft.canSubmit }) else { return false }
+      model.sendNewSession(launching: true)
+      return await until {
+        guard let id = session(name) else { return false }
+        return model.creationRow == nil && model.activity(for: id)?.source == .structured
+      }
+    }
+
+    private static func session(_ name: String) -> SessionID? {
+      model.sessions.first { $0.name == name }?.id
+    }
+
+    private static func ask(_ event: String, tool: String, _ input: String, in name: String) {
+      write(
+        #"event:\#(event) {"hook_event_name":"\#(event)","tool_name":"\#(tool)","tool_input":\#(input)}"#,
+        in: name)
+    }
+
+    private static func write(_ line: String, in name: String) {
+      guard let id = session(name) else { return }
+      Task {
+        _ = await Shell.shared.environment.launcher.writeAnswer(Array("\(line)\r".utf8), to: id)
       }
     }
 
