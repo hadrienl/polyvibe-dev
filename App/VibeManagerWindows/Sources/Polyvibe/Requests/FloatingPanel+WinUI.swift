@@ -172,6 +172,8 @@
       SetWindowPos(
         handle, HWND(bitPattern: -1), 0, 0, 0, 0,
         UINT(SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW))
+      // What came while it was hidden has not been measured on screen.
+      NativeHooks.afterIdle { [weak self] in self?.grow() }
     }
 
     func hide() { try? window.appWindow.hide() }
@@ -243,7 +245,13 @@
       guard missing > 1, scroller.viewportHeight > 0, GetWindowRect(handle, &frame) else { return }
       let scale = max(Double(GetDpiForWindow(handle)) / Double(USER_DEFAULT_SCREEN_DPI), 1)
       let height = frame.bottom - frame.top
-      let wanted = min(height + Int32((missing * scale).rounded(.up)), Int32(Self.most * scale))
+      var most = Int32(Self.most * scale)
+      var monitor = MONITORINFO()
+      monitor.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+      if GetMonitorInfoW(MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST)), &monitor) {
+        most = min(most, monitor.rcWork.bottom - monitor.rcWork.top)
+      }
+      let wanted = min(height + Int32((missing * scale).rounded(.up)), most)
       guard wanted > height else { return }
       resize(handle, from: frame, to: (frame.right - frame.left, wanted))
     }

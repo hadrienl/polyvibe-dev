@@ -33,7 +33,7 @@
         Text(Self.words("Preview")).font(.ui(.headline))
         ConversationPreviewSlot(screen: screen)
           // All of it: the page opens on its end, and would cut the first message.
-          .frame(height: 304)
+          .frame(height: 304 * DesktopDisplay.shared.textScale)
           // Inside the card's own corners.
           .cornerRadius(Look.cardRadius - 1)
           .padding(1)

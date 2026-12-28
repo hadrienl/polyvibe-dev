@@ -447,12 +447,27 @@
       bubble.horizontalAlignment = .right
       bubble.child = stack(pieces, in: message)
       // On the right without a word for the eye: said to a screen reader.
-      if let first = message.texts.first, let said = pieces.lazy.compactMap(\.firstWords).first {
+      let said = Self.said(in: pieces)
+      if let first = message.texts.first, !said.isEmpty {
         WinUI.AutomationProperties.setName(
           first, String(localized: "You said: \(said)", bundle: .target("VibeConversationUI")))
         WinUI.AutomationProperties.setHeadingLevel(first, .level2)
       }
       return bubble
+    }
+
+    /// Its first words, after those it quotes, between marks: they are another's.
+    private static func said(in pieces: [ConversationPiece]) -> String {
+      var said: [String] = []
+      for piece in pieces {
+        guard let words = piece.firstWords else { continue }
+        guard case .quote = piece.content else {
+          said.append(words)
+          break
+        }
+        said.append("“\(words)”")
+      }
+      return said.joined(separator: " ")
     }
 
     private func attachment(_ line: ConversationParagraph) -> WinUI.FrameworkElement {

@@ -39,8 +39,8 @@
     /// The buttons that copy a block of code: where each block starts, how far its right edge is from
     /// the view's, and what it says.
     private var copies: [(start: Int, right: Double, code: String)] = []
-    /// The block just copied, whose button says so for a moment.
-    private var copied: Int?
+    /// The code just copied, whose button says so for a moment: its place can change meanwhile.
+    private var copied: String?
     /// The layout of the paragraphs of each block, and what is behind them.
     private var layouts: [BlockLayout] = []
     /// The width the margins were computed for.
@@ -638,11 +638,12 @@
             if place.isCopied {
               let code = blocks[index].paragraphs[place.band.paragraphs]
               let start = Int(band.start)
-              copies.append((start, band.right, code.map(\.text).joined(separator: "\n")))
+              let written = code.map(\.text).joined(separator: "\n")
+              copies.append((start, band.right, written))
               var icon = PolyvibeTextIcon()
               icon.at = band.start
               icon.x = -(band.right + 8)
-              names.append(strdup(NativeLook.name(of: copied == start ? .done : .copy)))
+              names.append(strdup(NativeLook.name(of: copied == written ? .done : .copy)))
               icon.name = names[names.count - 1].map { UnsafePointer($0) }
               icon.color = packed(theme.secondaryText)
               icons.append(icon)
@@ -751,12 +752,12 @@
       }
     }
 
-    private func copy(_ code: String, from start: Int) {
+    private func copy(_ code: String) {
       SystemActions.hooks.copy(code)
-      copied = start
+      copied = code
       showBands()
       NativeHooks.afterDelay(seconds: 1.5) { [weak self] in
-        guard let self, copied == start else { return }
+        guard let self, copied == code else { return }
         copied = nil
         showBands()
       }
@@ -771,7 +772,7 @@
         GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") {
           [unowned self] count, x, y in
           guard count == 1, gtk_text_buffer_get_has_selection(buffer) == 0 else { return }
-          if let copy = copy(atX: x, y: y) { return self.copy(copy.code, from: copy.start) }
+          if let copy = copy(atX: x, y: y) { return self.copy(copy.code) }
           guard let action = action(atX: x, y: y)
           else { return }
           perform(action)

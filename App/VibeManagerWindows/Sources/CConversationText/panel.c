@@ -163,6 +163,24 @@ static void x11_height_changed(GdkSurface *surface, GParamSpec *spec, gpointer w
   g_idle_add(x11_keep_inside, g_object_ref(window));
 }
 
+// Whole above the bottom of the screen it was left on: what it says now can be longer.
+static void x11_lift(GdkSurface *surface, Place *place) {
+  GListModel *monitors = gdk_display_get_monitors(gdk_surface_get_display(surface));
+  int scale = gdk_surface_get_scale_factor(surface);
+  for (guint i = 0; i < g_list_model_get_n_items(monitors); i++) {
+    GdkMonitor *monitor = g_list_model_get_item(monitors, i);
+    GdkRectangle area;
+    gdk_monitor_get_geometry(monitor, &area);
+    int isThere = gdk_rectangle_contains_point(&area, place->x / scale, place->y / scale);
+    gdk_x11_monitor_get_workarea(monitor, &area);
+    g_object_unref(monitor);
+    if (!isThere) continue;
+    int lowest = (area.y + area.height - gdk_surface_get_height(surface)) * scale;
+    if (place->y > lowest) place->y = MAX(lowest - 24 * scale, area.y * scale);
+    return;
+  }
+}
+
 // Where it was, or at first the bottom right of the main screen's work area.
 static void x11_place(void *window, GdkSurface *surface) {
   GdkDisplay *gdk = gdk_surface_get_display(surface);
@@ -170,6 +188,7 @@ static void x11_place(void *window, GdkSurface *surface) {
   Place place = {0, 0};
   if (kept) {
     place = *kept;
+    x11_lift(surface, &place);
   } else {
     GdkMonitor *monitor = gdk_x11_display_get_primary_monitor(gdk);
     if (!monitor) return;
@@ -188,9 +207,9 @@ static gboolean x11_after_map(gpointer window) {
   if (surface && gtk_widget_get_mapped(GTK_WIDGET(window))) {
     x11_add_state(surface, "_NET_WM_STATE_ABOVE", "_NET_WM_STATE_STICKY");
     x11_add_state(surface, "_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER");
-    x11_place(window, surface);
     g_signal_handlers_disconnect_by_func(surface, x11_height_changed, window);
     g_signal_connect_object(surface, "notify::height", G_CALLBACK(x11_height_changed), window, 0);
+    x11_place(window, surface);
     XFlush(gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface)));
   }
   g_object_unref(window);

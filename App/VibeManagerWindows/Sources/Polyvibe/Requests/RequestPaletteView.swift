@@ -179,6 +179,7 @@
       if card.details != nil { height += 40 }
       if card.reason != nil || card.isTerminalOnly { height += 26 }
       if card.answers.count > 3 { height += 40 * Double(card.answers.count) }
+      if card.answers.count == 3 { height += 44 }
       return height
     }
 
@@ -217,7 +218,7 @@
       VStack(alignment: .leading, spacing: 0) {
         if let height, card.answers.count <= 3 {
           // The answers stay in sight under what scrolls.
-          ScrollView { asked.padding(16) }.frame(height: height - Self.answersHeight)
+          ScrollView { asked.padding(16) }.frame(height: height - answersHeight)
           Hairline()
           conversationAnswers.padding(.horizontal, 16).padding(.vertical, 12)
         } else if let height {
@@ -230,7 +231,11 @@
       .inspect(.onCreate) { NativeAccessibility.setLabel(card.accessibilityLabel, of: $0) }
     }
 
-    private static let answersHeight = 58
+    /// The room of what does not scroll: a line of buttons, the terminal's under three answers, and
+    /// the reason over them.
+    private var answersHeight: Int {
+      58 + (card.answers.count == 3 ? 44 : 0) + (card.reason != nil || card.isTerminalOnly ? 26 : 0)
+    }
 
     private var content: some View {
       VStack(alignment: .leading, spacing: isInConversation ? 10 : 8) {
@@ -326,13 +331,16 @@
           terminalButton(.subtle).padding(.leading, -Look.buttonInset)
         } else {
           if let title = card.sendTitle { sendButton(title) }
-          // The terminal at the end of the answers' line.
+          // The terminal at the end of the answers' line, or under three: they fill it.
           HStack(spacing: 8) {
             ForEach(card.answers) { answer in
               answerButton(answer, isFirst: answer.id == card.answers[0].id)
             }
             Spacer()
-            terminalButton(.subtle)
+            if card.answers.count < 3 { terminalButton(.subtle) }
+          }
+          if card.answers.count == 3 {
+            terminalButton(.subtle).padding(.leading, -Look.buttonInset)
           }
         }
       }
