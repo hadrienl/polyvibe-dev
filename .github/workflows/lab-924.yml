@@ -12,7 +12,7 @@ jobs:
   handles:
     name: Both versions, the same steps
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The program, its symbols and the Windows App Runtime
@@ -29,7 +29,7 @@ jobs:
           if ((Get-FileHash "$env:RUNNER_TEMP\runtime.exe").Hash -ne $hash) { throw 'hash' }
           Start-Process "$env:RUNNER_TEMP\runtime.exe" -ArgumentList '--quiet' -Wait
       - name: Gestures
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/ci/lab924/themes.ps1 -Before "$env:RUNNER_TEMP\package\Polyvibe.exe" -After "$env:RUNNER_TEMP\fixed\Polyvibe.exe" -Output "$env:RUNNER_TEMP\lab"
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/ci/lab924/switches.ps1 -Before "$env:RUNNER_TEMP\package\Polyvibe.exe" -After "$env:RUNNER_TEMP\fixed\Polyvibe.exe" -Output "$env:RUNNER_TEMP\lab" -Count 10
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
