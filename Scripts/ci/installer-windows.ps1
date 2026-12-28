@@ -3,7 +3,8 @@
 #   2. the previous version is installed: files, menu, uninstall entry, nothing for the whole machine;
 #   3. it opens from there on the sessions a Mac wrote, and is not replaced while its window is open;
 #   4. the next version is installed over it while a program of the old one still runs (a copy on data
-#      of its own stands for the terminal host): that program goes on, the data is the same;
+#      of its own stands for the terminal host): that program goes on, the data is the same. Its
+#      executable is held, as an antivirus does: for good, nothing is changed; for a moment, it waits;
 #   5. the next version opens on it, and knows its version;
 #   6. uninstalled, the program is gone, its processes too, and the data stays.
 #
@@ -165,7 +166,48 @@ $sessions = Get-Sessions
 $isolated = Join-Path $env:RUNNER_TEMP 'polyvibe-installer-other'
 New-Item -ItemType Directory -Force $isolated | Out-Null
 $other = Open 'other' $isolated
+# Reads the executable without letting it be renamed: until the log of `$Name` says so, then two seconds
+# more, or with `-ForGood` until it is stopped.
+function Hold([string] $Name, [switch] $ForGood) {
+  $job = Start-Job -ArgumentList $executable, (Join-Path $Output "$Name.log"), $ForGood.IsPresent -ScriptBlock {
+    param($File, $Log, $ForGood)
+    $held = [System.IO.File]::Open($File, 'Open', 'Read', 'Read')
+    try {
+      'held'
+      $deadline = (Get-Date).AddMinutes(3)
+      while ((Get-Date) -lt $deadline) {
+        if (-not $ForGood -and (Select-String -Path $Log -SimpleMatch "Held: $File" -Quiet -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Milliseconds 100
+      }
+      Start-Sleep -Seconds 2
+    } finally { $held.Dispose() }
+  }
+  $deadline = (Get-Date).AddSeconds(60)
+  while (-not (Receive-Job $job -Keep)) {
+    if ((Get-Date) -gt $deadline) { throw "The executable could not be held ($Name)" }
+    Start-Sleep -Milliseconds 200
+  }
+  $job
+}
+$before = Get-FileHash $executable
+$holder = Hold 'held' -ForGood
+$code = Install $Next 'held'
+Stop-Job $holder
+Remove-Job $holder -Force
+Assert "an executable held for good stops it before it changes anything (exit code $code)" {
+  $code -eq 7 -and (Get-FileHash $executable).Hash -eq $before.Hash -and -not $other.HasExited -and
+    -not (Get-ChildItem $app -Recurse -Filter '*.replaced') }
+Assert 'its log says which file, and Windows'' error' {
+  # ERROR_SHARING_VIOLATION
+  Select-String -Path (Join-Path $Output 'held.log') -Pattern 'Still held after ten seconds: .*\\Polyvibe\.exe \(32, ' -Quiet }
+Assert 'and what to do' {
+  Select-String -Path (Join-Path $Output 'held.log') -SimpleMatch 'Polyvibe.exe is in use by another program' -Quiet }
+$holder = Hold 'upgrade'
 $code = Install $Next 'upgrade'
+Stop-Job $holder
+Remove-Job $holder -Force
+Assert 'it waits for an executable held for a moment' {
+  Select-String -Path (Join-Path $Output 'upgrade.log') -Pattern 'Let go after \d+ ms: .*\\Polyvibe\.exe$' -Quiet }
 Assert "the next version is installed over it while one of its programs runs (exit code $code)" {
   $code -eq 0 -and (Get-Item $executable).VersionInfo.ProductVersion -eq $NextVersion }
 Assert 'that program goes on, under another name' {

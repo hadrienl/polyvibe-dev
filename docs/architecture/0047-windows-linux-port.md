@@ -3103,7 +3103,11 @@ artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#5
   silent installation gives up while it is open. The agents left running are not stopped, which
   Restart Manager would do: Windows refuses to write over a program that runs but lets it be renamed,
   so the installer renames each file (`Polyvibe.exe.1.replaced`) just before it puts the new one in place.
-  Windows then gives the running host its new name, and `ExecutablePeerVerifier` knows that suffix:
+  A program that reads the file, as an antivirus does, may refuse that for a moment (#925): it is
+  tried again for ten seconds. Every program and library is asked for before the first file is
+  written; one still held then stops the installation, which says so and has changed nothing. The log
+  has the file and Windows' error.
+  Once renamed, the running host has its new name for Windows, and `ExecutablePeerVerifier` knows that suffix:
   the new version takes the host back. The renamed files go at the end, those in use at the next
   installation. One that fails or is cancelled gives them all their names back.
 - **Uninstalling** removes the program and the name of its notifications (#508), and keeps the data (`%LOCALAPPDATA%\com.hadrienl.VibeManager`)
