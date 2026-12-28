@@ -8,11 +8,13 @@ import VibeApplication
 /// than the workspace, nor than what the user set. Each was tried on Codex 0.153 and 0.179.
 @Suite("The sandbox of a Codex session in Manual")
 struct CodexManualSandboxTests {
-  private func sandbox(user: [String], project: [String] = []) -> CodexManualSandbox {
+  private func sandbox(
+    user: [String], project: [String] = [], isWindows: Bool = false
+  ) -> CodexManualSandbox {
     CodexManualSandbox.strictest(
       CodexConfigurationFiles(
         user: user.map(CodexConfiguration.init(toml:)),
-        project: project.map(CodexConfiguration.init(toml:))))
+        project: project.map(CodexConfiguration.init(toml:))), isWindows: isWindows)
   }
 
   @Test("Full access is never handed on, and nothing said is the workspace")
@@ -41,6 +43,26 @@ struct CodexManualSandboxTests {
         == .readOnly)
   }
 
+  @Test("Folders and network added to the workspace are not handed on")
+  func widenedWorkspace() {
+    #expect(
+      CodexManualSandbox.optionForWorkspace(isWindows: false)
+        == #"default_permissions=":workspace""#)
+    #expect(
+      CodexManualSandbox.optionForWorkspace(isWindows: true) == #"sandbox_mode="workspace-write""#)
+    for line in ["writable_roots = [\"/\"]", "network_access = true"] {
+      for mode in ["", "default_permissions = \":workspace\"\n"] {
+        let text = mode + "[sandbox_workspace_write]\n" + line
+        #expect(sandbox(user: [text]) == .workspace, "\(text)")
+        #expect(sandbox(user: [text], isWindows: true) == .readOnly, "\(text)")
+        #expect(sandbox(user: [], project: [text], isWindows: true) == .readOnly, "\(text)")
+      }
+    }
+    let narrow =
+      "[sandbox_workspace_write]\nwritable_roots = [ ]\nnetwork_access = false\nexclude_slash_tmp = true"
+    #expect(sandbox(user: [narrow], isWindows: true) == .workspace)
+  }
+
   @Test("Whatever way it is written")
   func forms() {
     for text in [
@@ -48,6 +70,7 @@ struct CodexManualSandboxTests {
       "profile = \"safe\"\nprofiles.safe.sandbox_mode = \"read-only\"",
       "list = [\n  [\"a\"],\n  [\"b\"]\n]\nsandbox_mode = \"read-only\"",
       "list = [ # a [ comment\n\"]\" # another\n]\nsandbox_mode = 'read-only' # mine",
+      "sandbox_mode = \"\"\"\nread-only\"\"\"",
       "list = [ # never closed\n\"a\"\nsandbox_mode = \"workspace-write\"",
     ] {
       #expect(sandbox(user: [text]) == .readOnly, "\(text)")

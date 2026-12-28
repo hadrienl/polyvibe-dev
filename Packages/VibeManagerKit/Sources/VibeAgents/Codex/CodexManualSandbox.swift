@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// The sandbox a launch in Manual holds Codex to, for every conversation of its process.
 ///
@@ -13,7 +14,15 @@ enum CodexManualSandbox: Equatable {
   /// A permission profile the user wrote, under its name, that writes no further.
   case profile(String)
 
-  static let workspaceOption = #"sandbox_mode="workspace-write""#
+  static let workspaceOption = optionForWorkspace(isWindows: HostPlatform.isWindows)
+
+  /// Named, the workspace is Codex's own: `sandbox_mode` adds to it the folders and the network of
+  /// the user's `[sandbox_workspace_write]`, read again at `/new` (seen on 0.153 and 0.179). Not on
+  /// Windows, where Codex takes `sandbox_mode` for read-only when its sandbox is off, and the name
+  /// as it is.
+  static func optionForWorkspace(isWindows: Bool) -> String {
+    isWindows ? #"sandbox_mode="workspace-write""# : #"default_permissions=":workspace""#
+  }
 
   /// The value of `-c`.
   var option: String {
@@ -38,7 +47,8 @@ enum CodexManualSandbox: Equatable {
   /// project's file may be ignored by Codex, for a folder that is not trusted: it only ever makes
   /// this stricter.
   static func strictest(
-    _ files: CodexConfigurationFiles, saved: CodexSavedPermissions? = nil
+    _ files: CodexConfigurationFiles, saved: CodexSavedPermissions? = nil,
+    isWindows: Bool = HostPlatform.isWindows
   ) -> CodexManualSandbox {
     if saved?.isReadOnly == true { return .readOnly }
     let own = files.user.map { sandbox($0, profiles: files.user.flatMap(\.settings)) }
@@ -49,7 +59,9 @@ enum CodexManualSandbox: Equatable {
         ? .readOnly : sandbox(file, profiles: [])
     }
     if (own + others).contains(.readOnly) { return .readOnly }
-    return own.compactMap { $0 }.first { $0 != .workspace } ?? .workspace
+    if let profile = own.compactMap({ $0 }).first(where: { $0 != .workspace }) { return profile }
+    return isWindows && (files.user + files.project).contains(where: widensWorkspace)
+      ? .readOnly : .workspace
   }
 
   /// What one file says, `nil` when it says nothing. A value this does not know is taken for the
@@ -71,6 +83,17 @@ enum CodexManualSandbox: Equatable {
       staysInWorkspace(own, known)
     else { return .readOnly }
     return .profile(own)
+  }
+
+  /// Whether `[sandbox_workspace_write]` adds a folder or the network to the workspace.
+  private static func widensWorkspace(_ file: CodexConfiguration) -> Bool {
+    file.settings.contains { setting in
+      let value = setting.value.filter { !$0.isWhitespace }
+      let table = "sandbox_workspace_write"
+      if setting.path == table { return true }
+      return (setting.path == table + ".writable_roots" && value != "[]")
+        || (setting.path == table + ".network_access" && value != "false")
+    }
   }
 
   /// Whether every setting of a permission profile is known to write no further than the

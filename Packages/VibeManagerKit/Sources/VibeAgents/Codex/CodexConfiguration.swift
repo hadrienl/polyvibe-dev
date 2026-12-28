@@ -45,6 +45,8 @@ struct CodexConfiguration: Equatable {
         !written.dropFirst(mark.count).contains(mark)
       {
         openString = mark
+        // Said, but not read: a value nothing knows.
+        settings.append(Setting(path: path, value: ""))
         continue
       }
       let value = Self.uncommented(written)
