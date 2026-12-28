@@ -19,7 +19,7 @@ if ($LASTEXITCODE) { throw 'prepare failed' }
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Polyvibe.exe'
 $dumps = Join-Path $root 'dumps'; New-Item -ItemType Directory -Force $dumps | Out-Null
 New-Item -Force $key | Out-Null
-Set-ItemProperty $key DumpFolder $dumps; Set-ItemProperty $key DumpType 1
+Set-ItemProperty $key DumpFolder $dumps; Set-ItemProperty $key DumpType 1; Set-ItemProperty $key DumpCount 100 -Type DWord
 if ($heap -ge 0) {
   # The heap that stops the application at the use of what was freed, for this one program.
   $options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Polyvibe.exe'
@@ -224,7 +224,7 @@ if ($env:LAB_MODE) {
     Say "cycle $cycle, agents $(Running), answered $answered, emptied $emptied, waits $waits, children $made, web $webs"
     if ($process.HasExited -and $mta) {
       # The witness: where a window in the other apartment dies, launch after launch.
-      $limit = (Get-Date).AddSeconds(20)
+      $limit = (Get-Date).AddSeconds(6)
       do { Start-Sleep -Seconds 1; $said = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $at } -MaxEvents 1 -ErrorAction SilentlyContinue } until ($said -or (Get-Date) -gt $limit)
       $where = if ($said) { "$($said.Properties[3].Value) $($said.Properties[6].Value) +$($said.Properties[7].Value)" } else { "none, exit 0x{0:X8}" -f $process.ExitCode }
       $offsets += $where; Write-Host "  died: $where"
@@ -239,7 +239,7 @@ if ($env:LAB_MODE) {
     }
   }
   Write-Host "APARTMENTS $(($apartments.GetEnumerator() | ForEach-Object { "$($_.Key) x$($_.Value)" }) -join ', ')"
-  if ($mta) { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $since } -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Properties[3].Value) $($_.Properties[6].Value) +$($_.Properties[7].Value)" } | Group-Object | ForEach-Object { Write-Host "EVENTS $($_.Count) x $($_.Name)" } }
+  if ($mta) { python (Join-Path $PSScriptRoot 'where.py') $dumps; Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $since } -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Properties[3].Value) $($_.Properties[6].Value) +$($_.Properties[7].Value)" } | Group-Object | ForEach-Object { Write-Host "EVENTS $($_.Count) x $($_.Name)" } }
   $offsets | Group-Object | Sort-Object Count -Descending | ForEach-Object { Write-Host "OFFSET $($_.Count) x $($_.Name)" }
   Get-ChildItem $Output -Filter 'client-*.log' | Select-Object -First 4 | ForEach-Object { Write-Host "CLIENT $($_.Name) $(Get-Content $_.FullName -Tail 1)" }
   Write-Host "REPLAYED $cycle cycles, answered $answered, emptied $emptied, waits $waits, children $made, web $webs"
