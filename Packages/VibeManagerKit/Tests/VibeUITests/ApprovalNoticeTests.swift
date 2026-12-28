@@ -14,7 +14,9 @@ import VibeTerminalUI
 struct ApprovalNoticeTests {
   private static let stub = AgentProviderID("stub")
   private static let auto = ["--approve-for-me"]
-  private static let manual = ["-c", #"approvals_reviewer="user""#]
+  private static let manual = [
+    "-a", "on-request", "-c", #"approvals_reviewer="user""#,
+  ]
 
   private func session(_ name: String = "Audit", provider: String = "stub") -> WorkSession {
     let path = NSTemporaryDirectory().appending("vibe-approval-\(UUID().uuidString)")

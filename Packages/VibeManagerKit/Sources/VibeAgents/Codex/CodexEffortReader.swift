@@ -46,9 +46,7 @@ public struct CodexEffortReader: Sendable {
       !identifier.isEmpty
     else { return report }
     // The latest rollout of the conversation: a resumed one may have been written to another.
-    let rollouts = locator.codexRollouts(for: identifier, since: since, until: now())
-      .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    for rollout in rollouts.reversed() {
+    for rollout in rollouts(of: identifier, since: since).reversed() {
       if let turn = Self.lastTurnContext(of: rollout) {
         report.effort = turn.effort
         report.modelID = turn.modelID ?? report.modelID
@@ -57,6 +55,12 @@ public struct CodexEffortReader: Sendable {
       }
     }
     return report
+  }
+
+  /// The conversation's rollouts, the latest last.
+  func rollouts(of identifier: String, since: Date) -> [URL] {
+    locator.codexRollouts(for: identifier, since: since, until: now())
+      .sorted { $0.lastPathComponent < $1.lastPathComponent }
   }
 
   func configuredReport() -> AgentEffortReport {
@@ -94,6 +98,11 @@ public struct CodexEffortReader: Sendable {
 
   /// The last `turn_context` of a rollout, read from its end.
   static func lastTurnContext(of rollout: URL) -> AgentEffortReport? {
+    lastTurn(of: rollout, lastTurnContext(in:))
+  }
+
+  /// What `read` finds in the last whole lines of a rollout that hold it.
+  static func lastTurn<Turn>(of rollout: URL, _ read: (Data) -> Turn?) -> Turn? {
     guard let handle = try? FileHandle(forReadingFrom: rollout) else { return nil }
     defer { try? handle.close() }
     guard let end = try? handle.seekToEnd() else { return nil }
@@ -114,9 +123,15 @@ public struct CodexEffortReader: Sendable {
       } else {
         carried = Data()
       }
-      if let report = lastTurnContext(in: data) { return report }
+      if let turn = read(data) { return turn }
     }
     return nil
+  }
+
+  /// The whole lines that may be a `turn_context`, the last first.
+  static func turnContextLines(in data: Data) -> some Sequence<Data> {
+    data.split(separator: 0x0A).reversed().lazy
+      .filter { $0.range(of: marker) != nil }.map { Data($0) }
   }
 
   private static let marker = Data(#""turn_context""#.utf8)
@@ -124,8 +139,8 @@ public struct CodexEffortReader: Sendable {
   /// The last `turn_context` among whole lines. Only lines whose bytes hold the record's type are
   /// decoded, into a type that declares nothing but the model and the effort.
   static func lastTurnContext(in data: Data) -> AgentEffortReport? {
-    for line in data.split(separator: 0x0A).reversed() where line.range(of: marker) != nil {
-      guard let decoded = try? JSONDecoder().decode(TurnContextLine.self, from: Data(line)),
+    for line in turnContextLines(in: data) {
+      guard let decoded = try? JSONDecoder().decode(TurnContextLine.self, from: line),
         decoded.type == "turn_context", let payload = decoded.payload
       else { continue }
       return AgentEffortReport(

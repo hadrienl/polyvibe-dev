@@ -148,8 +148,11 @@ public final class AppModel {
   public func setApprovalMode(_ mode: AgentApprovalMode?, for provider: AgentProviderID) {
     approvalPreferences.setMode(mode, for: provider)
     approvalModes[provider] = .some(mode)
-    // Another choice is another thing to say.
-    closedApprovalNotices = []
+    // Another choice is another thing to say, and none is owed a restart for the last one.
+    for session in sessions where session.agent?.providerID == provider.rawValue {
+      closedApprovalNotices.remove(session.id)
+      if mode == .autoReview { pendingApprovalRestarts.remove(session.id) }
+    }
   }
   let agentUpdatePreferences: any AgentUpdatePreferences
   /// Requests whose answer is being typed: their buttons wait.

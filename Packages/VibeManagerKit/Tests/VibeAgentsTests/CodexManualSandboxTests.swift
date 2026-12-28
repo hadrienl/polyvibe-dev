@@ -8,30 +8,98 @@ import VibeApplication
 /// than the workspace, nor than what the user set. Each was tried on Codex 0.153 and 0.179.
 @Suite("The sandbox of a Codex session in Manual")
 struct CodexManualSandboxTests {
+  private func sandbox(user: [String], project: [String] = []) -> CodexManualSandbox {
+    CodexManualSandbox.strictest(
+      CodexConfigurationFiles(
+        user: user.map(CodexConfiguration.init(toml:)),
+        project: project.map(CodexConfiguration.init(toml:))))
+  }
+
   @Test("Full access is never handed on, and nothing said is the workspace")
   func workspace() {
-    #expect(CodexManualSandbox.strictest(user: []) == .workspace)
-    #expect(CodexManualSandbox.strictest(user: ["model = \"gpt-5.2\""]) == .workspace)
+    #expect(sandbox(user: []) == .workspace)
+    #expect(sandbox(user: ["model = \"gpt-5.2\""]) == .workspace)
     for line in [
       #"sandbox_mode = "danger-full-access""#, #"sandbox_mode='workspace-write' # mine"#,
       #"default_permissions = ":danger-full-access""#, #"default_permissions = ":workspace""#,
     ] {
-      #expect(CodexManualSandbox.strictest(user: [line]) == .workspace, "\(line)")
+      #expect(sandbox(user: [line]) == .workspace, "\(line)")
     }
   }
 
   @Test("A read-only sandbox stays one, wherever it is said")
   func readOnly() {
     let line = #"sandbox_mode = "read-only""#
-    #expect(CodexManualSandbox.strictest(user: [line]) == .readOnly)
+    #expect(sandbox(user: [line]) == .readOnly)
     #expect(
-      CodexManualSandbox.strictest(user: [#"default_permissions = ":read-only""#]) == .readOnly)
+      sandbox(user: [#"default_permissions = ":read-only""#]) == .readOnly)
     #expect(
-      CodexManualSandbox.strictest(user: [#"sandbox_mode = "danger-full-access""#], project: [line])
+      sandbox(user: [#"sandbox_mode = "danger-full-access""#], project: [line])
         == .readOnly)
     #expect(
-      CodexManualSandbox.strictest(user: ["profile = \"safe\"\r\n[profiles.safe]\r\n" + line])
+      sandbox(user: ["profile = \"safe\"\r\n[profiles.safe]\r\n" + line])
         == .readOnly)
+  }
+
+  @Test("Whatever way it is written")
+  func forms() {
+    for text in [
+      "\u{FEFF}sandbox_mode = \"read-only\"",
+      "profile = \"safe\"\nprofiles.safe.sandbox_mode = \"read-only\"",
+      "list = [\n  [\"a\"],\n  [\"b\"]\n]\nsandbox_mode = \"read-only\"",
+      "list = [ # a [ comment\n\"]\" # another\n]\nsandbox_mode = 'read-only' # mine",
+      "list = [ # never closed\n\"a\"\nsandbox_mode = \"workspace-write\"",
+    ] {
+      #expect(sandbox(user: [text]) == .readOnly, "\(text)")
+    }
+  }
+
+  @Test("A profile that is full access under another name is held to the workspace")
+  func wideProfiles() {
+    let select = "default_permissions = \"dev\"\n"
+    for text in [
+      "[permissions.dev.filesystem]\n\":root\" = \"write\"",
+      "[permissions.dev.filesystem.\":root\"]\n\".\" = \"write\"",
+      "[permissions.dev]\nfilesystem = { \"/\" = \"write\" }",
+      "[permissions.dev.filesystem]\n'C:\\' = \"write\"",
+      "[permissions.dev]\nextends = \":danger-full-access\"",
+      "[permissions.dev]\nextends = \"base\"\n[permissions.base.filesystem]\n\"~\" = \"write\"",
+      "[permissions.dev]\nextends = \"dev\"",
+      "",
+    ] {
+      #expect(sandbox(user: [select + text]) == .workspace, "\(text)")
+    }
+    for text in [
+      "[permissions.dev.filesystem]\n\":root\" = \"read\"\n\"~/.cache\" = \"write\"",
+      "[permissions.dev]\nextends = \":workspace\"",
+      "[permissions.dev.filesystem.\":workspace_roots\"]\n\".\" = \"write\"",
+    ] {
+      #expect(sandbox(user: [select + text]) == .profile("dev"), "\(text)")
+    }
+  }
+
+  @Test("A conversation left read-only is resumed so")
+  func saved() throws {
+    let turn =
+      #"{"type":"turn_context","payload":{"approvals_reviewer":"auto_review","sandbox_policy":{"type":"read-only"}}}"#
+    let saved = try #require(CodexEffortReader.savedPermissions(in: Data(turn.utf8)))
+    #expect(saved == CodexSavedPermissions(isReadOnly: true, reviewsItself: true))
+    #expect(
+      CodexManualSandbox.strictest(CodexConfigurationFiles(user: []), saved: saved) == .readOnly)
+    let date = try #require(
+      CodexEffortReader.creationDate(of: "01a25387-8e94-75b1-9886-7915f317f2d5"))
+    #expect(abs(date.timeIntervalSince1970 - 1_796_697_722) < 86_400)
+    #expect(CodexEffortReader.creationDate(of: "session-123") == nil)
+  }
+
+  @Test("Only a user's own setting for it leaves Codex its automatic review")
+  func reviewer() {
+    func reviews(_ text: String) -> Bool {
+      CodexConfigurationFiles(user: [CodexConfiguration(toml: text)]).reviewsItself
+    }
+    #expect(reviews(#"approvals_reviewer = "auto_review""#))
+    #expect(!reviews(#"approvals_reviewer = "user""#))
+    #expect(!reviews("model = \"gpt-5.2\""))
   }
 
   @Test("What is not in force does not count")
@@ -41,20 +109,20 @@ struct CodexManualSandboxTests {
       "developer_instructions = \"\"\"\nsandbox_mode = \"read-only\"\n\"\"\"",
       "# sandbox_mode = \"read-only\"",
     ] {
-      #expect(CodexManualSandbox.strictest(user: [text]) == .workspace, "\(text)")
+      #expect(sandbox(user: [text]) == .workspace, "\(text)")
     }
   }
 
   @Test("The user's own permission profile is named; a project's, or a value unknown, is not")
   func profiles() {
     let own = "default_permissions = \"dev\"\n[permissions.dev.filesystem]\n\":minimal\" = \"read\""
-    #expect(CodexManualSandbox.strictest(user: [own]) == .profile("dev"))
+    #expect(sandbox(user: [own]) == .profile("dev"))
     #expect(CodexManualSandbox.profile("dev").option == #"default_permissions="dev""#)
-    #expect(CodexManualSandbox.strictest(user: [], project: [own]) == .readOnly)
+    #expect(sandbox(user: [], project: [own]) == .readOnly)
     for line in [
       #"sandbox_mode = "something-new""#, "sandbox_mode = 3", #"default_permissions = "a b""#,
     ] {
-      #expect(CodexManualSandbox.strictest(user: [line]) == .readOnly, "\(line)")
+      #expect(sandbox(user: [line]) == .readOnly, "\(line)")
     }
   }
 
@@ -70,19 +138,20 @@ struct CodexManualSandboxTests {
     ] {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
-    func sandbox() -> CodexManualSandbox {
-      CodexManualSandbox.configured(home: home, workingDirectoryPath: work.path)
+    func read() -> CodexManualSandbox {
+      CodexManualSandbox.strictest(
+        CodexConfigurationFiles(home: home, workingDirectoryPath: work.path, environment: [:]))
     }
     let file = home.appendingPathComponent("config.toml")
     try Data(#"sandbox_mode = "danger-full-access""#.utf8).write(to: file)
-    #expect(sandbox() == .workspace)
+    #expect(read() == .workspace)
     try Data([0x73, 0xFF, 0xFE, 0xC3]).write(to: file)
-    #expect(sandbox() == .readOnly)
+    #expect(read() == .readOnly)
     try FileManager.default.removeItem(at: file)
-    #expect(sandbox() == .workspace)
+    #expect(read() == .workspace)
     try Data(#"sandbox_mode = "read-only""#.utf8).write(
       to: root.appendingPathComponent("repository/.codex/config.toml"))
-    #expect(sandbox() == .readOnly)
+    #expect(read() == .readOnly)
   }
 
   @Test("Only the option of the launch is replaced, never the user's words")

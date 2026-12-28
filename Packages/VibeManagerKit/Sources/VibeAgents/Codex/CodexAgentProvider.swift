@@ -214,10 +214,26 @@ public struct CodexAgentProvider: AgentProvider {
       request.approvalMode = await approvalPreferences.mode(for: descriptor.id)
     }
     let plan = try await base.launchPlan(for: request)
-    guard request.approvalMode == .manual else { return plan }
-    return CodexManualSandbox.configured(
-      home: CodexHome.directory(environment: plan.environment),
-      workingDirectoryPath: plan.workingDirectoryPath
-    ).applied(to: plan)
+    let saved = request.resume.conversationIdentifier.flatMap(effortReader.savedPermissions(of:))
+    let files = {
+      CodexConfigurationFiles(
+        home: CodexHome.directory(environment: plan.environment),
+        workingDirectoryPath: plan.workingDirectoryPath, environment: plan.environment)
+    }
+    switch request.approvalMode {
+    case .manual:
+      return CodexManualSandbox.strictest(files(), saved: saved).applied(to: plan)
+    case nil:
+      // Codex gives a conversation resumed the reviewer it was left with (seen on 0.179): one left
+      // in Auto would stay in it, when its own setting is what is asked for.
+      guard saved?.reviewsItself == true, !files().reviewsItself else { return plan }
+      var arguments = plan.arguments
+      arguments.insert(
+        contentsOf: ["-c", #"approvals_reviewer="user""#],
+        at: arguments.firstIndex(of: "--") ?? arguments.endIndex)
+      return plan.replacing(arguments: arguments)
+    case .autoReview:
+      return plan
+    }
   }
 }

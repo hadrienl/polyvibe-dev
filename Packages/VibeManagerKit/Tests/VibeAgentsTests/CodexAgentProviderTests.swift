@@ -13,7 +13,8 @@ struct CodexAgentProviderTests {
     location: ExecutableLocation = .found(
       path: CodexAgentProviderTests.path, source: .candidateDirectory),
     probe: StubProcessProbe,
-    preferences: (any AgentApprovalPreferences)? = nil
+    preferences: (any AgentApprovalPreferences)? = nil,
+    effortReader: CodexEffortReader = CodexEffortReader(environment: ["HOME": "/nonexistent"])
   ) -> CodexAgentProvider {
     let environment = ["PATH": "/usr/bin", "HOME": "/Users/test"]
     return CodexAgentProvider(
@@ -35,6 +36,7 @@ struct CodexAgentProviderTests {
       catalog: CodexModelCatalog(cacheURL: URL(fileURLWithPath: "/nonexistent/models_cache.json")),
       discovery: CodexRolloutSessionDiscovery(
         sessionsDirectory: URL(fileURLWithPath: "/nonexistent/sessions")),
+      effortReader: effortReader,
       approvalPreferences: preferences
     )
   }
@@ -62,6 +64,44 @@ struct CodexAgentProviderTests {
     overridden.approvalMode = .autoReview
     let endpoint = try await agent.launchPlan(for: overridden)
     #expect(endpoint.arguments.contains("--approve-for-me"))
+  }
+
+  /// Codex 0.179 resumes a conversation with the reviewer and the sandbox it was left with.
+  @Test("A conversation left in Auto and read-only is resumed in neither Auto nor a wider sandbox")
+  func savedPermissions() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let id = "01a25387-8e94-75b1-9886-7915f317f2d5"
+    let day = root.appendingPathComponent("2026/12/08")
+    try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+    let turn =
+      #"{"type":"turn_context","payload":{"approvals_reviewer":"auto_review","sandbox_policy":{"type":"read-only"}}}"#
+    try Data((turn + "\n").utf8).write(
+      to: day.appendingPathComponent("rollout-2026-12-08T02-42-02-\(id).jsonl"))
+    let agent = provider(
+      probe: StubProcessProbe(),
+      effortReader: CodexEffortReader(
+        configURL: root.appendingPathComponent("config.toml"),
+        locator: AgentTranscriptLocator(codexSessions: root),
+        now: { Date(timeIntervalSince1970: 1_796_800_000) }))
+
+    var request = AgentLaunchRequest(workingDirectoryPath: "/tmp", resume: .identifier(id))
+    let cli = try await agent.launchPlan(for: request)
+    let separator = try #require(cli.arguments.firstIndex(of: "--"))
+    #expect(cli.arguments[..<separator].suffix(2) == ["-c", #"approvals_reviewer="user""#])
+    #expect(AgentLaunchApproval(cli.arguments) == .cli)
+
+    request.approvalMode = .manual
+    let manual = try await agent.launchPlan(for: request)
+    #expect(manual.arguments.contains(#"sandbox_mode="read-only""#))
+    #expect(!manual.arguments.contains(CodexManualSandbox.workspaceOption))
+
+    // Another conversation is resumed as it was before.
+    request.resume = .identifier("01a25387-8e94-75b1-9886-7915f317f2d6")
+    request.approvalMode = nil
+    #expect(
+      try await agent.launchPlan(for: request).arguments.contains { $0.contains("reviewer") }
+        == false)
   }
 
   @Test("Codex follow-ups steer the active turn; its queue key remains available for commands")

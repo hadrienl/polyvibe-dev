@@ -2866,8 +2866,11 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   therefore said with `-c` options too — the reviewer, the policy, the sandbox — which win over the
   file until the process ends (tried on 0.153 and 0.179). Nothing is written in the user's
   `~/.codex`. **Manual** names a sandbox as well, `CodexManualSandbox`: the user's own when it is
-  read-only or a permission profile of theirs, the workspace otherwise, never full access. A file
-  that cannot be read, or a value unknown, is read-only.
+  read-only or a permission profile of theirs, the workspace otherwise, never full access, nor a
+  profile that writes from the root or the home folder. A file that cannot be read, a value unknown,
+  or a conversation left read-only, is read-only. Codex 0.179 resumes a conversation with the
+  reviewer it was left with: As Set in the CLI, one left in Auto is resumed with `user`, unless the
+  user's file asks for the automatic review.
 - **A mode chosen since** applies when the session restarts. One started in Auto that is no longer to
   be says so — over its conversation or its terminal, and over the session on Windows and Linux —
   with Restart, which waits for the agent to be done; nothing restarts by itself. The mode of a

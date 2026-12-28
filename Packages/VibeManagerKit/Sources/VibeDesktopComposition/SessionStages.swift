@@ -42,9 +42,10 @@ public final class SessionStages {
   /// The session shown is still in Auto, which is no longer the mode chosen (#915): said over it,
   /// whether its conversation or its terminal is on screen.
   private var approval: SettingsFormSection? {
-    guard let id = model.selectedSessionID, let notice = model.approvalNotice(for: id) else {
-      return nil
-    }
+    // Under a new session's draft, the one selected is not on screen.
+    guard !model.isPresentingNewSession, let id = model.selectedSessionID,
+      let notice = model.approvalNotice(for: id)
+    else { return nil }
     let model = model
     // The session is in the names: two of them would compare equal, and the buttons of the one
     // left would stay on screen and act on it.

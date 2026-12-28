@@ -34,28 +34,16 @@ enum CodexManualSandbox: Equatable {
     return plan.replacing(arguments: arguments)
   }
 
-  /// `config.toml` observed in the wild is a few kilobytes.
-  private static let maximumByteCount = 1024 * 1024
-
-  /// Read where Codex reads it: the user's file, the system's, and those of the project.
-  static func configured(home: URL, workingDirectoryPath: String) -> CodexManualSandbox {
-    var user = [home.appendingPathComponent("config.toml")]
-    #if !os(Windows)
-      user.append(URL(fileURLWithPath: "/etc/codex/config.toml"))
-    #endif
-    // Working in one's home folder, the user's file is not a project's.
-    let own = user[0].standardizedFileURL.path
-    let project = projectFiles(of: workingDirectoryPath).filter {
-      $0.standardizedFileURL.path != own
-    }
-    return strictest(user: user.compactMap(text), project: project.compactMap(text))
-  }
-
-  /// The strictest of what the files say. A project's may be ignored by Codex, for a folder that
-  /// is not trusted: it only ever makes this stricter.
-  static func strictest(user: [String], project: [String] = []) -> CodexManualSandbox {
-    let own = user.map(sandbox(toml:))
-    let others = project.map(sandbox(toml:))
+  /// The strictest of what the files say, and of the sandbox a conversation resumed ran in. A
+  /// project's file may be ignored by Codex, for a folder that is not trusted: it only ever makes
+  /// this stricter.
+  static func strictest(
+    _ files: CodexConfigurationFiles, saved: CodexSavedPermissions? = nil
+  ) -> CodexManualSandbox {
+    if saved?.isReadOnly == true { return .readOnly }
+    let known = files.user.flatMap(\.settings)
+    let own = files.user.map { sandbox($0, profiles: known) }
+    let others = files.project.map { sandbox($0, profiles: known) }
     if (own + others).contains(.readOnly) { return .readOnly }
     // Its profile may not be known to Codex there: named, it would refuse to start.
     if others.contains(where: { if case .profile = $0 { true } else { false } }) {
@@ -64,91 +52,53 @@ enum CodexManualSandbox: Equatable {
     return own.compactMap { $0 }.first { $0 != .workspace } ?? .workspace
   }
 
-  /// From the folder the agent works in up to the repository's.
-  private static func projectFiles(of path: String) -> [URL] {
-    var folder = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
-    var files: [URL] = []
-    for _ in 0..<64 {
-      files.append(folder.appendingPathComponent(".codex/config.toml"))
-      if FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) {
-        return files
-      }
-      let parent = folder.deletingLastPathComponent().standardizedFileURL
-      if parent.path == folder.path || parent.path.count >= folder.path.count { break }
-      folder = parent
-    }
-    // Outside a repository, Codex reads the folder's own only.
-    return Array(files.prefix(1))
-  }
-
-  /// `nil` for a file that is not there. One that cannot be read says the strictest.
-  private static func text(of url: URL) -> String? {
-    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-    let unread = #"sandbox_mode="read-only""#
-    guard
-      let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber,
-      size.intValue <= maximumByteCount, let text = try? String(contentsOf: url, encoding: .utf8)
-    else { return unread }
-    return text
-  }
-
-  /// What one file says, `nil` when it says nothing: its first keys, or those of the profile it
-  /// selects. A value this does not know is taken for the strictest.
-  static func sandbox(toml: String) -> CodexManualSandbox? {
-    var selected: String?
-    var values: [String: [String: String]] = [:]
-    var table = ""
-    var openString: String?
-    for line in toml.split(whereSeparator: \.isNewline) {
-      let trimmed = line.trimmingCharacters(in: .whitespaces)
-      // The lines of a long text are not settings.
-      if let mark = openString {
-        if trimmed.contains(mark) { openString = nil }
-        continue
-      }
-      if trimmed.hasPrefix("#") { continue }
-      if let mark = ["\"\"\"", "'''"].first(where: {
-        trimmed.components(separatedBy: $0).count.isMultiple(of: 2)
-      }) {
-        openString = mark
-        continue
-      }
-      if trimmed.hasPrefix("[") {
-        table = trimmed.prefix { $0 != "]" }.dropFirst()
-          .filter { !"\"' ".contains($0) }
-        continue
-      }
-      guard let equals = trimmed.firstIndex(of: "=") else { continue }
-      let key = trimmed[..<equals].filter { !"\"' ".contains($0) }
-      let value = string(String(trimmed[trimmed.index(after: equals)...]))
-      if table.isEmpty, key == "profile" { selected = value }
-      if key == "sandbox_mode" || key == "default_permissions" {
-        values[table, default: [:]][key] = value
-      }
-    }
-    let read = [values[""], selected.flatMap { values["profiles." + $0] }].compactMap { $0 }
-    let modes = read.compactMap { $0["sandbox_mode"] }
-    let profiles = read.compactMap { $0["default_permissions"] }
+  /// What one file says, `nil` when it says nothing. A value this does not know is taken for the
+  /// strictest.
+  private static func sandbox(
+    _ file: CodexConfiguration, profiles known: [CodexConfiguration.Setting]
+  ) -> CodexManualSandbox? {
+    guard file.isRead else { return .readOnly }
+    let modes = file.values(of: "sandbox_mode")
+    let profiles = file.values(of: "default_permissions")
     guard !modes.isEmpty || !profiles.isEmpty else { return nil }
-    let wide = ["workspace-write", "danger-full-access"]
-    let widePermissions = [":workspace", ":danger-full-access"]
-    guard modes.allSatisfy(wide.contains) else { return .readOnly }
-    guard let own = profiles.last(where: { !widePermissions.contains($0) }) else {
-      return .workspace
+    guard modes.allSatisfy(["workspace-write", "danger-full-access"].contains) else {
+      return .readOnly
     }
-    let isName =
-      !own.isEmpty
-      && own.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_-.".contains($0)) }
-    return isName ? .profile(own) : .readOnly
+    guard let own = profiles.last(where: { ![":workspace", ":danger-full-access"].contains($0) })
+    else { return .workspace }
+    guard !own.isEmpty,
+      own.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) })
+    else { return .readOnly }
+    return writesEverywhere(own, known, seen: []) ? .workspace : .profile(own)
   }
 
-  /// A plain string; empty, which no setting is, for anything fancier.
-  private static func string(_ text: String) -> String {
-    let value = text.trimmingCharacters(in: .whitespaces)
-    guard let quote = value.first, quote == "\"" || quote == "'" else { return "" }
-    let body = value.dropFirst()
-    guard let end = body.firstIndex(of: quote) else { return "" }
-    let rest = body[body.index(after: end)...].trimmingCharacters(in: .whitespaces)
-    return rest.isEmpty || rest.hasPrefix("#") ? String(body[..<end]) : ""
+  /// Whether a permission profile is full access under another name: it may write from the root or
+  /// from the home folder, or stands on one that may, or that is not known.
+  private static func writesEverywhere(
+    _ name: String, _ settings: [CodexConfiguration.Setting], seen: Set<String>
+  ) -> Bool {
+    let prefix = "permissions.\(name)."
+    let own = settings.filter { $0.path.hasPrefix(prefix) }
+    guard !own.isEmpty, !seen.contains(name) else { return true }
+    for setting in own {
+      let path = String(setting.path.dropFirst(prefix.count))
+      if path == "extends" {
+        let parent = CodexConfiguration.string(setting.value)
+        if [":workspace", ":read-only"].contains(parent) { continue }
+        if writesEverywhere(parent, settings, seen: seen.union([name])) { return true }
+      } else if setting.value.contains("write") {
+        let roots = #"(:root|/|~[/\\]*|[A-Za-z]:[/\\]*)"#
+        // The whole of it, `"."` in a table of its own: not a folder in it.
+        let isRoot = "^filesystem\\." + roots + #"(\.\.)?$"#
+        // A table written on one line has its paths in the value.
+        let holdsRoot = "[\"']" + roots + "[\"']"
+        if path.range(of: isRoot, options: .regularExpression) != nil
+          || setting.value.range(of: holdsRoot, options: .regularExpression) != nil
+        {
+          return true
+        }
+      }
+    }
+    return false
   }
 }

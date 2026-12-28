@@ -182,6 +182,9 @@ extension AppModel {
     // The mode of the launch chosen again: there is nothing to restart for any more.
     let owed = pendingApprovalRestarts.filter { keepsAutoAgainstChoice($0) }
     if owed != pendingApprovalRestarts { pendingApprovalRestarts = owed }
+    // Chosen in an endpoint's own page, a mode is only seen here.
+    let closed = closedApprovalNotices.filter { keepsAutoAgainstChoice($0) }
+    if closed != closedApprovalNotices { closedApprovalNotices = closed }
     let waiting = pendingUpdateRestarts.union(owed)
     updateRestartScreens = updateRestartScreens.filter { waiting.contains($0.key) }
     for id in waiting {
