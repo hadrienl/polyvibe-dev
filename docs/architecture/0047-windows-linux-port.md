@@ -2243,8 +2243,11 @@ icons and the frame are (`OverviewGeometry`, taken out of the Mac's view) are th
   Windows the half second only counts while the page is where it was sent: a page not shown yet, or a
   window held by its first messages, used it up.
 - **Bookmarks change without the text:** hiding the overview takes the mark of every message away. On
-  Linux the page is then not written again: it lost the reader's place, and links underlined what
-  followed them. Tags are taken off a text before it is deleted, for the pages that are written again.
+  Linux the page is then not written again, which lost the reader's place.
+- **A block's text before its tags, on Linux:** a `GtkTextTag` that ends where the text after it starts
+  with the same one becomes one with it, and what was inserted between them took it: messages
+  written over the line of the later ones, a link, were underlined after their first link. The interface
+  proof reads the tags back.
 - **`ConversationOverviewDriver`** (`VibeConversationDocument`, tested on the three platforms) follows the
   model, lays the overview out and turns clicks, drags and keys into places; each system only gives the
   heights of its blocks, scrolls, and shows what it is told. A drag is followed at the last place of the

@@ -204,9 +204,6 @@
       var to = GtkTextIter()
       gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(start))
       gtk_text_buffer_get_iter_at_offset(buffer, &to, Int32(start + removed))
-      // Its tags first: their ends, left where the text was, would mix with those of the text
-      // written there.
-      gtk_text_buffer_remove_all_tags(buffer, &from, &to)
       gtk_text_buffer_delete(buffer, &from, &to)
       var offset = start
       var written: [Int] = []
@@ -224,26 +221,36 @@
     }
 
     /// Writes a block at `offset`, each paragraph ended by a line break; its length.
+    ///
+    /// All its text before its tags: a tag that ends where the text after the block starts with
+    /// the same one becomes one with it, and what is inserted between them then takes it.
     private func insert(_ block: ConversationTextBlock, _ layout: BlockLayout, at offset: Int)
       -> Int
     {
-      var position = offset
+      let text = block.paragraphs.map { paragraph in
+        paragraph.spans.map { Self.writable($0.text) }.joined() + "\n"
+      }.joined()
       var iter = GtkTextIter()
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
+      gtk_text_buffer_insert(buffer, &iter, text, -1)
+      // Those of the block before it and of the text after it, when they were the same.
+      var from = GtkTextIter()
+      var to = GtkTextIter()
+      gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(offset))
+      gtk_text_buffer_get_iter_at_offset(
+        buffer, &to, Int32(offset + text.unicodeScalars.count))
+      gtk_text_buffer_remove_all_tags(buffer, &from, &to)
+      var position = offset
       for (paragraph, place) in zip(block.paragraphs, layout.paragraphs) {
         let paragraphStart = position
         for (index, span) in paragraph.spans.enumerated() {
-          let written = Self.writable(span.text)
-          let length = written.unicodeScalars.count
+          let length = Self.writable(span.text).unicodeScalars.count
           guard length > 0 else { continue }
           let sign = Self.sign(index, of: paragraph)
-          gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
-          gtk_text_buffer_insert(buffer, &iter, written, -1)
           if sign < length { apply(tag(for: span.style), from: position, to: position + length) }
           if sign > 0 { apply(hiddenTag, from: position, to: position + sign) }
           position += length
         }
-        gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(position))
-        gtk_text_buffer_insert(buffer, &iter, "\n", -1)
         position += 1
         apply(tag(for: place), from: paragraphStart, to: position)
       }
@@ -308,8 +315,14 @@
             var iter = GtkTextIter()
             for offset in Set([position, position + written - 1]) {
               gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
-              let worn = tags.values.filter { gtk_text_iter_has_tag(&iter, $0) != 0 }
-              if worn != [own] { count += 1 }
+              let worn = tags.filter { gtk_text_iter_has_tag(&iter, $0.value) != 0 }
+              guard worn.count != 1 || worn.first?.value != own else { continue }
+              count += 1
+              if count <= 3 {
+                let names = worn.keys.sorted().joined(separator: ", ")
+                FileHandle.standardError.write(
+                  Data("Misstyled in \(block.id), span \(index): \(names)\n".utf8))
+              }
             }
           }
           position += 1
