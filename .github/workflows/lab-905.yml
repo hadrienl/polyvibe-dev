@@ -10,52 +10,34 @@ concurrency:
   cancel-in-progress: true
 jobs:
   names:
-    name: The names in a real crash file
+    name: The names, in a folder already used as a cache
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: feat/windows-crash-dump
-      - name: The program and its symbols, already built
+      - name: The program and its symbols, already built, and a real crash file
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\Polyvibe-windows-x64"
-          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-symbols -D "$env:RUNNER_TEMP\symbols"
-          "POLYVIBE_PACKAGE=$env:RUNNER_TEMP\Polyvibe-windows-x64" >> $env:GITHUB_ENV
-          "POLYVIBE_SYMBOLS=$env:RUNNER_TEMP\symbols" >> $env:GITHUB_ENV
-      - name: Windows App Runtime
-        run: Scripts/ci/app-runtime-windows.ps1 -Executable (Join-Path $env:POLYVIBE_PACKAGE "Polyvibe.exe") -Output "$env:RUNNER_TEMP\runtime"
-      - name: Crash files, the debugger talking
-        continue-on-error: true
-        run: |
-          $path = (Resolve-Path Scripts/ci/crash_files_windows.py).Path
-          $text = Get-Content -Raw $path
-          $text = $text.Replace('"-c", ".ecxr;', '"-c", "!sym noisy; .ecxr;').Replace('.echo END; q"', '.echo END; lmvm Polyvibe; q"')
-          $text = $text.Replace('shutil.copy(fresh[0], copy)', 'shutil.copy(fresh[0], copy); shutil.copy(copy, output / "read.dmp")')
-          if ($text -notmatch 'sym noisy' -or $text -notmatch 'lmvm' -or $text -notmatch 'output / "read.dmp"') { throw 'not patched' }
-          [IO.File]::WriteAllText($path, $text)
-          Set-Location (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\lab")
-          python $path
-      - name: Read again, alone
-        if: ${{ !cancelled() }}
+          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\package"
+          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-symbols -D "$env:RUNNER_TEMP\pdb"
+          gh run download 52259251826 -R ${{ github.repository }} -n names -D "$env:RUNNER_TEMP\lab"
+      - name: Read it
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           $t = $env:RUNNER_TEMP
-          Set-Location "$t\lab"
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
-          $server = "srv*$t\cache*https://msdl.microsoft.com/download/symbols"
-          & $cdb -z read.dmp -y "$t\symbols;$server" -i "$env:POLYVIBE_PACKAGE;$server" -c '.ecxr; .echo CRASHED; kc 60; .echo FIRST; ~0s; kc 200; .echo END; q' > again.txt
-          & $cdb -z read.dmp -y "$t\symbols;$server" -i "$env:POLYVIBE_PACKAGE;$server" -c '~0s; k 200; lmvm Polyvibe; .reload /f Polyvibe.exe; k 200; q' > first-only.txt
-          foreach ($f in 'stacks.txt', 'again.txt', 'first-only.txt') {
-            "== $f"
-            Select-String -Path $f -Pattern 'Polyvibe|FIRST|END|out of memory|error' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length)) }
+          $web = 'https://msdl.microsoft.com/download/symbols'
+          $server = "srv*$t\cache*$web"
+          function Read-It($name, $symbols) {
+            "::group::$name"
+            & $cdb -z "$t\lab\read.dmp" -y "$symbols;$server" -i "$t\package;$server" -c '!sym noisy; ~0s; kc 60; q' 2>&1 |
+              ForEach-Object { "$_" } | Where-Object { $_ -match 'Polyvibe' }
+            "::endgroup::"
           }
+          # As the journeys do: the UI Automation step first fills the folder with Microsoft's.
+          & $cdb -z "$t\lab\read.dmp" -y "srv*$t\symbols*$web" -c '~0s; kc 12; q' | Select-Object -Last 3
+          Copy-Item "$t\pdb\Polyvibe.pdb" "$t\symbols"
+          "In the shared folder:"; Get-ChildItem $t\symbols | ForEach-Object { "  $($_.Name)" }
+          Read-It 'shared with the cache' "$t\symbols"
+          Read-It 'in its own folder' "$t\pdb"
           exit 0
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: names
-          path: ${{ runner.temp }}/lab
-          retention-days: 1
