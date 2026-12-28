@@ -21,6 +21,9 @@ void polyvibe_paragraph_tag_center(void *tag);
 /// A line written from the right of its column.
 void polyvibe_paragraph_tag_trail(void *tag);
 void polyvibe_paragraph_tag_flatten(void *tag);
+/// A line whose words are drawn elsewhere (`polyvibe_text_cells`): they stay in the text, for the
+/// selection, a copy and a screen reader, without a height or a colour.
+void polyvibe_paragraph_tag_veil(void *tag);
 /// The ground behind the words of a tag, a CSS colour.
 void polyvibe_text_tag_background(void *tag, const char *color);
 /// A tag whose text stays in the page, copied by nobody: an icon is drawn for it.
@@ -53,6 +56,25 @@ typedef struct {
 } PolyvibeTextIcon;
 /// Those drawn beside the text, in place of those before.
 void polyvibe_text_icons(void *view, const PolyvibeTextIcon *icons, unsigned long count);
+
+/// A cell of a table wider than its column (#913), its words wrapped, drawn over the line that
+/// holds its row.
+typedef struct {
+  /// The characters of its row.
+  int start, end;
+  /// From the left of the view, and from the top of the row's line.
+  double x, y;
+  int width;
+  /// Pango's markup.
+  const char *markup;
+} PolyvibeTextCell;
+/// Those drawn, in place of those before. `selection` is the ground of a row that is selected.
+void polyvibe_text_cells(void *view, const PolyvibeTextCell *cells, unsigned long count,
+                         unsigned int color, unsigned int selection);
+/// The height of a cell's words, wrapped.
+int polyvibe_text_cell_height(void *view, const char *markup, int width);
+/// The cell whose words are under a point of the widget, and the byte of them; -1 for none.
+int polyvibe_text_cell_at(void *view, double x, double y, int *byte);
 /// The one offered where the pointer is, over the others; `NULL` for none.
 void polyvibe_text_pointed_icon(void *view, const PolyvibeTextIcon *icon);
 /// The menu of a text view: `opening` is told the character it is about to open on, under the pointer

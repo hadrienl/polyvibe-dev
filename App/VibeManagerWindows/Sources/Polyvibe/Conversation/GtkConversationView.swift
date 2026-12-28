@@ -70,6 +70,8 @@
     /// The buttons that copy a block of code: where each block starts, how far its right edge is from
     /// the view's, and what it says.
     private var copies: [CodeButton] = []
+    /// The words of the cells drawn apart, in the order they were given to C.
+    private var cells: [[ConversationSpan]] = []
 
     /// A button beside a block of code: the one at its edge copies it, the one before it runs it.
     private struct CodeButton {
@@ -292,7 +294,9 @@
           let length = Self.writable(span.text).unicodeScalars.count
           guard length > 0 else { continue }
           let sign = Self.sign(index, of: paragraph)
-          if sign < length { apply(tag(for: span.style), from: position, to: position + length) }
+          if sign < length, !place.isVeiled {
+            apply(tag(for: span.style), from: position, to: position + length)
+          }
           if sign > 0 { apply(hiddenTag, from: position, to: position + sign) }
           position += length
         }
@@ -348,14 +352,16 @@
     private var misstyled: Int {
       var count = 0
       var start = 0
-      for (block, length) in zip(blocks, lengths) {
+      for (blockIndex, (block, length)) in zip(blocks, lengths).enumerated() {
         var position = start
         start += length
-        for paragraph in block.paragraphs {
+        for (place, paragraph) in zip(layouts[blockIndex].paragraphs, block.paragraphs) {
           for (index, span) in paragraph.spans.enumerated() {
             let written = Self.writable(span.text).unicodeScalars.count
             defer { position += written }
-            guard written > 0, Self.sign(index, of: paragraph) == 0 else { continue }
+            guard written > 0, !place.isVeiled, Self.sign(index, of: paragraph) == 0 else {
+              continue
+            }
             let own = tag(for: span.style)
             var iter = GtkTextIter()
             for offset in Set([position, position + written - 1]) {
@@ -417,6 +423,7 @@
       if layout.isCentered { polyvibe_paragraph_tag_center(UnsafeMutableRawPointer(tag)) }
       if layout.isTrailing { polyvibe_paragraph_tag_trail(UnsafeMutableRawPointer(tag)) }
       if layout.isFlat { polyvibe_paragraph_tag_flatten(UnsafeMutableRawPointer(tag)) }
+      if layout.isVeiled { polyvibe_paragraph_tag_veil(UnsafeMutableRawPointer(tag)) }
       paragraphTags[layout] = tag
       setMargins(of: tag, layout)
       return tag
@@ -440,6 +447,17 @@
       var isTrailing = false
       /// The empty line that ends a block: the space under it is its own, whatever the font.
       var isFlat = false
+      /// A row whose cells are drawn apart, their words wrapped.
+      var isVeiled = false
+    }
+
+    /// A cell of a table too wide for the column: from the left of its row, and from its top.
+    private struct CellLayout {
+      var paragraph: Int
+      var x: Int
+      var width: Int
+      var spans: [ConversationSpan]
+      var markup: String
     }
 
     /// An icon beside a title, from an edge of the column.
@@ -469,6 +487,9 @@
       var paragraphs: [ParagraphLayout]
       var bands: [BandLayout]
       var icons: [IconLayout] = []
+      var cells: [CellLayout] = []
+      /// Whether it holds a table, whose rows are laid out for the width of the column.
+      var hasTable = false
     }
 
     private func layout(of block: ConversationTextBlock) -> BlockLayout {
@@ -503,6 +524,8 @@
           Int(theme.layout.blockSpacing * (isCard ? 0.45 : 0.6))
       }
       var tables: [Int: Int] = [:]
+      var cells: [CellLayout] = []
+      let column = width - side - rightSide
       for (index, paragraph) in block.paragraphs.enumerated() {
         guard case .row(_, isHeader: true) = paragraph.kind else { continue }
         let end =
@@ -513,7 +536,16 @@
           guard case .row(let cells, _) = block.paragraphs[row].kind else { return [] }
           return cells.map { cell in cell.reduce(0) { $0 + measure($1) } }
         }
-        let widths = (0..<(rows[0].count)).map { column in rows.map { $0[column] }.max() ?? 0 }
+        let natural = (0..<(rows[0].count)).map { column in rows.map { $0[column] }.max() ?? 0 }
+        // A bubble leaves some of the column on its left.
+        let around =
+          places[index].left + 2 * Self.inset + 4
+          + (paragraph.style.background == .bubble ? 80 + 2 * Self.inset + 8 : 0)
+        let widths =
+          column > 0
+          ? ConversationTableColumns.widths(
+            natural: natural, available: column - around, spacing: Self.cellSpacing) : natural
+        let wraps = widths != natural
         var stop = 0
         let tabs = widths.dropLast().map { width -> Int32 in
           stop += width + Self.cellSpacing
@@ -521,10 +553,25 @@
         }
         tables[index] = stop + (widths.last ?? 0) + 2 * Self.inset + 4
         for row in index..<end {
-          places[row].tabs = tabs
+          places[row].tabs = wraps ? [] : tabs
           // Its frame gives the first and the last their own.
           if row > index { places[row].above = 6 }
           if row < end - 1 { places[row].below = 8 }
+          guard wraps, case .row(let words, _) = block.paragraphs[row].kind else { continue }
+          places[row].isVeiled = true
+          var x = 0
+          var height = 0
+          for (spans, width) in zip(words, widths) {
+            let markup = spans.map(self.markup).joined()
+            cells.append(
+              CellLayout(paragraph: row, x: x, width: width, spans: spans, markup: markup))
+            height = max(
+              height,
+              Int(
+                polyvibe_text_cell_height(UnsafeMutableRawPointer(view), markup, Int32(width))))
+            x += width + Self.cellSpacing
+          }
+          places[row].below += height
         }
       }
       var bands: [BandLayout] = []
@@ -625,7 +672,31 @@
         }
       }
       let icons = self.icons(of: block, in: &places)
-      return BlockLayout(paragraphs: places, bands: bands, icons: icons)
+      return BlockLayout(
+        paragraphs: places, bands: bands, icons: icons, cells: cells, hasTable: !tables.isEmpty)
+    }
+
+    /// A span as Pango reads it, for the cells drawn apart from the text.
+    private func markup(_ span: ConversationSpan) -> String {
+      func escaped(_ text: String) -> String {
+        Self.writable(text).replacingOccurrences(of: "&", with: "&amp;")
+          .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+          .replacingOccurrences(of: "\"", with: "&quot;")
+          .replacingOccurrences(of: "'", with: "&#39;")
+      }
+      let style = span.style
+      var attributes = "foreground=\"\(theme.color(style.color).hex)\""
+      let family =
+        style.isMonospaced ? (theme.codeFontFamily ?? monospace) : theme.messageFontFamily
+      if let family { attributes += " font_family=\"\(escaped(family))\"" }
+      if style.isBold { attributes += " weight=\"bold\"" }
+      if style.isItalic { attributes += " style=\"italic\"" }
+      if style.isStrikethrough { attributes += " strikethrough=\"true\"" }
+      if style.isUnderlined { attributes += " underline=\"single\"" }
+      if style.isCode, !DesktopDisplay.shared.increasedContrast {
+        attributes += " background=\"\(theme.codeBackground.hex)\""
+      }
+      return "<span \(attributes)>\(escaped(span.text))</span>"
     }
 
     /// What a title shows beside its words: whether it is open, what the tool is, how it ended.
@@ -706,6 +777,7 @@
 
     private func layOutColumn(staysAtEnd wasAtEnd: Bool) {
       let anchor = wasAtEnd || destination != nil || blocks.isEmpty ? nil : topAnchor()
+      layOutTables()
       for (layout, tag) in paragraphTags { setMargins(of: tag, layout) }
       showBands()
       if wasAtEnd {
@@ -714,6 +786,20 @@
         scroll(to: anchor)
       }
       tellRows()
+    }
+
+    /// The rows of a table wrap for the width of the column: those it changes are written again.
+    private func layOutTables() {
+      let changed = layouts.indices.filter { index in
+        guard layouts[index].hasTable else { return false }
+        let layout = self.layout(of: blocks[index])
+        return layout.paragraphs != layouts[index].paragraphs
+          || layout.cells.map(\.width) != layouts[index].cells.map(\.width)
+      }
+      guard !changed.isEmpty else { return }
+      let caret = caretAnchors()
+      for index in changed { replace(index..<index + 1, with: [blocks[index]]) }
+      select(caret.insert, caret.bound)
     }
 
     /// The message typed under the page takes some of its height: read to its end, it stays there.
@@ -738,6 +824,8 @@
       var shown: [PolyvibeTextBand] = []
       var icons: [PolyvibeTextIcon] = []
       copies = []
+      cells = []
+      var cellsShown: [PolyvibeTextCell] = []
       /// The names given to C, until it has read them.
       var names: [UnsafeMutablePointer<CChar>?] = []
       defer { names.forEach { free($0) } }
@@ -788,6 +876,19 @@
             $0 + Self.writable($1.text).unicodeScalars.count
           }
           starts.append(starts[starts.count - 1] + length + 1)
+        }
+        for cell in layout.cells {
+          let place = layout.paragraphs[cell.paragraph]
+          var drawn = PolyvibeTextCell()
+          drawn.start = Int32(starts[cell.paragraph])
+          drawn.end = Int32(starts[cell.paragraph + 1])
+          drawn.x = Double(side + place.left + (place.hugged.map(bubbleLeft) ?? 0) + cell.x)
+          drawn.y = Double(place.above)
+          drawn.width = Int32(cell.width)
+          names.append(strdup(cell.markup))
+          drawn.markup = names[names.count - 1].map { UnsafePointer($0) }
+          cellsShown.append(drawn)
+          cells.append(cell.spans)
         }
         for place in layout.icons {
           let paragraph = blocks[index].paragraphs[place.paragraph]
@@ -875,6 +976,11 @@
       }
       shown.withUnsafeBufferPointer {
         polyvibe_text_bands(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(shown.count))
+      }
+      cellsShown.withUnsafeBufferPointer {
+        polyvibe_text_cells(
+          UnsafeMutableRawPointer(view), $0.baseAddress, UInt($0.count), packed(theme.text),
+          packed(theme.accent.faded(0.3)))
       }
       icons.withUnsafeBufferPointer {
         polyvibe_text_icons(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(icons.count))
@@ -1486,6 +1592,7 @@
 
     /// The action of the span under a point of the widget.
     private func action(atX x: Double, y: Double) -> ConversationTextAction? {
+      if let action = cellAction(atX: x, y: y) { return action }
       var bufferX: Int32 = 0
       var bufferY: Int32 = 0
       gtk_text_view_window_to_buffer_coords(
@@ -1495,6 +1602,18 @@
       if isOnText, let action = action(at: iter) { return action }
       guard x >= Double(side), x <= Double(width - rightSide) else { return nil }
       return titleAction(at: iter)
+    }
+
+    /// The link under a point, in a cell drawn apart from the text.
+    private func cellAction(atX x: Double, y: Double) -> ConversationTextAction? {
+      var byte: Int32 = 0
+      let index = Int(polyvibe_text_cell_at(UnsafeMutableRawPointer(view), x, y, &byte))
+      guard cells.indices.contains(index) else { return nil }
+      var end = 0
+      return cells[index].first { span in
+        end += Self.writable(span.text).utf8.count
+        return Int(byte) < end
+      }?.action
     }
 
     private func titleAction(at iter: GtkTextIter) -> ConversationTextAction? {
