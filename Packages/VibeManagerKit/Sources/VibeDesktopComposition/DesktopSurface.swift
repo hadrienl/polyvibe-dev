@@ -150,6 +150,7 @@ enum GnomeStyle {
       }
       headerbar > windowhandle > box { border: none; box-shadow: none; }
       window:backdrop headerbar { background: \(hex(.sidebar)); }
+      headerbar.polyvibe-plain, window:backdrop headerbar.polyvibe-plain { background: none; }
       headerbar button, headerbar menubutton > button {
         background: none; border: none; box-shadow: none; border-radius: 9px;
         min-width: 34px; min-height: 34px; padding: 0; margin: 0 1px;

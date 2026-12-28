@@ -101,6 +101,17 @@ typedef struct {
   int x, y;
 } Place;
 
+// From the surface's corner to the window's far edges: GTK draws the bar, and a shadow around it
+// which is not to be counted.
+static void x11_extent(gpointer window, GdkSurface *surface, int *width, int *height) {
+  double left = 0, top = 0;
+  int wide = gtk_widget_get_width(GTK_WIDGET(window));
+  int high = gtk_widget_get_height(GTK_WIDGET(window));
+  gtk_native_get_surface_transform(GTK_NATIVE(window), &left, &top);
+  if (width) *width = wide > 0 ? (int)left + wide : gdk_surface_get_width(surface);
+  if (height) *height = high > 0 ? (int)top + high : gdk_surface_get_height(surface);
+}
+
 // Where it is on the root window, kept as it hides: a window manager places a window anew each time
 // it is mapped.
 static void x11_keep_place(void *window) {
@@ -145,7 +156,9 @@ static gboolean x11_keep_inside(gpointer window) {
       GdkRectangle area;
       gdk_x11_monitor_get_workarea(monitor, &area);
       int scale = gdk_surface_get_scale_factor(surface);
-      int lowest = (area.y + area.height - gdk_surface_get_height(surface)) * scale;
+      int height;
+      x11_extent(window, surface, NULL, &height);
+      int lowest = (area.y + area.height - height) * scale;
       if (place.y > lowest - 24 * scale) {
         place.y = MAX(lowest - 24 * scale, area.y * scale);
         x11_move(surface, place);
@@ -164,18 +177,24 @@ static void x11_height_changed(GdkSurface *surface, GParamSpec *spec, gpointer w
 }
 
 // Whole above the bottom of the screen it was left on: what it says now can be longer.
-static void x11_lift(GdkSurface *surface, Place *place) {
+static void x11_lift(void *window, GdkSurface *surface, Place *place) {
   GListModel *monitors = gdk_display_get_monitors(gdk_surface_get_display(surface));
   int scale = gdk_surface_get_scale_factor(surface);
+  double left = 0, top = 0;
+  gtk_native_get_surface_transform(GTK_NATIVE(window), &left, &top);
   for (guint i = 0; i < g_list_model_get_n_items(monitors); i++) {
     GdkMonitor *monitor = g_list_model_get_item(monitors, i);
     GdkRectangle area;
     gdk_monitor_get_geometry(monitor, &area);
-    int isThere = gdk_rectangle_contains_point(&area, place->x / scale, place->y / scale);
+    // The window's own corner: the shadow's can be on the next screen.
+    int isThere = gdk_rectangle_contains_point(&area, place->x / scale + (int)left,
+                                               place->y / scale + (int)top);
     gdk_x11_monitor_get_workarea(monitor, &area);
     g_object_unref(monitor);
     if (!isThere) continue;
-    int lowest = (area.y + area.height - gdk_surface_get_height(surface)) * scale;
+    int height;
+    x11_extent(window, surface, NULL, &height);
+    int lowest = (area.y + area.height - height) * scale;
     if (place->y > lowest) place->y = MAX(lowest - 24 * scale, area.y * scale);
     return;
   }
@@ -188,15 +207,17 @@ static void x11_place(void *window, GdkSurface *surface) {
   Place place = {0, 0};
   if (kept) {
     place = *kept;
-    x11_lift(surface, &place);
+    x11_lift(window, surface, &place);
   } else {
     GdkMonitor *monitor = gdk_x11_display_get_primary_monitor(gdk);
     if (!monitor) return;
     GdkRectangle area;
     gdk_x11_monitor_get_workarea(monitor, &area);
     int scale = gdk_surface_get_scale_factor(surface);
-    place.x = (area.x + area.width - gdk_surface_get_width(surface) - 24) * scale;
-    place.y = (area.y + area.height - gdk_surface_get_height(surface) - 24) * scale;
+    int width, height;
+    x11_extent(window, surface, &width, &height);
+    place.x = (area.x + area.width - width - 24) * scale;
+    place.y = (area.y + area.height - height - 24) * scale;
   }
   x11_move(surface, place);
 }
