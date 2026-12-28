@@ -40,7 +40,14 @@ public struct ConversationAgentUpdate: Equatable, Sendable {
 
 /// A session's agent was started in Auto, which is no longer the mode chosen for it (#915). It
 /// stays in it until it restarts, and the user is told so rather than left to believe otherwise.
+/// Or it was started without limits the user set for it in its own configuration.
 public struct ConversationApprovalNotice: Equatable, Sendable {
+  public enum Reason: Equatable, Sendable {
+    case staysInAuto
+    case losesUserLimits
+  }
+
+  public var reason = Reason.staysInAuto
   public let agentName: String
   /// Whether a restart would resume the conversation: none is offered otherwise.
   public let canRestart: Bool
@@ -49,7 +56,13 @@ public struct ConversationApprovalNotice: Equatable, Sendable {
 
   /// The same words in the conversation, over the terminal, and on Windows and Linux.
   public var title: String {
-    String(
+    if reason == .losesUserLimits {
+      return String(
+        localized:
+          "Polyvibe could not keep the permission profile of your \(agentName) configuration. This session is read-only, but can read files that profile forbids. To keep the profile, choose As Set in the CLI, then restart the session.",
+        bundle: .module, comment: "Over a session: an agent's name.")
+    }
+    return String(
       localized:
         "This session was started in Auto and stays in it until it restarts. The approval mode you chose since applies then.",
       bundle: .module, comment: "Over a session whose agent still reviews its own requests.")

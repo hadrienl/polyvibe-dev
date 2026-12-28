@@ -4,10 +4,13 @@ import Foundation
 /// lines `key = value`, under their table. What is not understood is never taken for permissive.
 struct CodexConfiguration: Equatable {
   struct Setting: Equatable {
-    /// The table and the key, joined by dots, without quotes.
-    let path: String
-    /// As written: a table or a list on several lines is whole.
+    /// The table's and its own, without quotes: a path in one of them may hold dots.
+    let keys: [String]
+    /// As written: a list on several lines is whole. A table on one line is not kept, its settings
+    /// are.
     let value: String
+
+    var path: String { keys.joined(separator: ".") }
   }
 
   var settings: [Setting] = []
@@ -15,9 +18,10 @@ struct CodexConfiguration: Equatable {
   var isRead = true
 
   init(toml: String) {
-    var table = ""
+    var table: [String] = []
     var openString: String?
-    var open: (path: String, value: String)?
+    var hasUnreadTable = false
+    var open: (keys: [String], value: String)?
     let text = toml.hasPrefix("\u{FEFF}") ? String(toml.dropFirst()) : toml
     for line in text.split(whereSeparator: \.isNewline) {
       let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -29,35 +33,42 @@ struct CodexConfiguration: Equatable {
       if trimmed.hasPrefix("#") { continue }
       if let begun = open {
         let value = begun.value + " " + Self.uncommented(trimmed)
-        open = Self.isOpen(value) ? (begun.path, value) : nil
-        if open == nil { settings.append(Setting(path: begun.path, value: value)) }
+        open = Self.isOpen(value) ? (begun.keys, value) : nil
+        if open == nil { append(value, to: begun.keys) }
         continue
       }
       if trimmed.hasPrefix("[") {
-        table = Self.plain(trimmed.prefix { $0 != "]" }.drop { $0 == "[" })
+        guard let header = Self.keys(of: trimmed.drop { $0 == "[" }, until: "]") else {
+          hasUnreadTable = true
+          continue
+        }
+        table = header.keys
         continue
       }
-      guard let equals = trimmed.firstIndex(of: "=") else { continue }
-      let key = Self.plain(trimmed[..<equals])
-      let path = table.isEmpty ? key : table + "." + key
-      let written = trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+      guard let key = Self.keys(of: trimmed[...], until: "=") else {
+        // Something is said there, and it is not known what.
+        if !trimmed.isEmpty { settings.append(Setting(keys: table + [""], value: "")) }
+        continue
+      }
+      let keys = table + key.keys
+      let written = key.rest.trimmingCharacters(in: .whitespaces)
       if let mark = ["\"\"\"", "'''"].first(where: { written.hasPrefix($0) }),
         !written.dropFirst(mark.count).contains(mark)
       {
         openString = mark
         // Said, but not read: a value nothing knows.
-        settings.append(Setting(path: path, value: ""))
+        settings.append(Setting(keys: keys, value: ""))
         continue
       }
       let value = Self.uncommented(written)
       if Self.isOpen(value) {
-        open = (path, value)
+        open = (keys, value)
       } else {
-        settings.append(Setting(path: path, value: value))
+        append(value, to: keys)
       }
     }
     // Never closed: whatever came after it was not read.
-    isRead = open == nil && openString == nil
+    isRead = open == nil && openString == nil && !hasUnreadTable
   }
 
   private init(isRead: Bool) { self.isRead = isRead }
@@ -73,8 +84,72 @@ struct CodexConfiguration: Equatable {
     }
   }
 
-  private static func plain(_ text: Substring) -> String {
-    String(text.filter { !"\"' \t".contains($0) })
+  /// A setting, or those of a table written on one line.
+  private mutating func append(_ value: String, to keys: [String]) {
+    let text = value.trimmingCharacters(in: .whitespaces)
+    guard text.hasPrefix("{"), text.hasSuffix("}") else {
+      settings.append(Setting(keys: keys, value: value))
+      return
+    }
+    let inner = String(text.dropFirst().dropLast())
+    var depth = 0
+    var start = inner.startIndex
+    var members: [Substring] = []
+    for (index, character) in Self.unquoted(inner) {
+      if "[{".contains(character) { depth += 1 }
+      if "]}".contains(character) { depth -= 1 }
+      if character == ",", depth == 0 {
+        members.append(inner[start..<index])
+        start = inner.index(after: index)
+      }
+    }
+    members.append(inner[start...])
+    for member in members where !member.allSatisfy(\.isWhitespace) {
+      if let key = Self.keys(of: member, until: "=") {
+        append(String(key.rest), to: keys + key.keys)
+      } else {
+        settings.append(Setting(keys: keys, value: ""))
+      }
+    }
+  }
+
+  /// The keys a line opens with, and what follows `end`; `nil` when it does not open so.
+  private static func keys(
+    of text: Substring, until end: Character
+  ) -> (keys: [String], rest: Substring)? {
+    var keys: [String] = []
+    var rest = text.drop(while: \.isWhitespace)
+    while let first = rest.first {
+      if first == "\"" || first == "'" {
+        rest = rest.dropFirst()
+        var key = ""
+        while let character = rest.first, character != first {
+          rest = rest.dropFirst()
+          if character == "\\", first == "\"" {
+            // The two escapes a path needs; another is not read.
+            guard let escaped = rest.first, "\\\"".contains(escaped) else { return nil }
+            key.append(escaped)
+            rest = rest.dropFirst()
+          } else {
+            key.append(character)
+          }
+        }
+        guard !rest.isEmpty else { return nil }
+        rest = rest.dropFirst()
+        keys.append(key)
+      } else {
+        let key = rest.prefix { !$0.isWhitespace && $0 != "." && $0 != end }
+        guard !key.isEmpty else { return nil }
+        keys.append(String(key))
+        rest = rest.dropFirst(key.count)
+      }
+      rest = rest.drop(while: \.isWhitespace)
+      guard let next = rest.first, next == "." || next == end else { return nil }
+      rest = rest.dropFirst()
+      if next == end { return (keys, rest) }
+      rest = rest.drop(while: \.isWhitespace)
+    }
+    return nil
   }
 
   /// Each character of a line outside its strings, and where it is.
@@ -117,7 +192,7 @@ struct CodexConfiguration: Equatable {
   }
 
   /// A plain string; empty, which no setting is, for anything fancier.
-  private static func string(_ text: String) -> String {
+  static func string(_ text: String) -> String {
     let value = text.trimmingCharacters(in: .whitespaces)
     guard let quote = value.first, quote == "\"" || quote == "'" else { return "" }
     let body = value.dropFirst()
@@ -127,7 +202,8 @@ struct CodexConfiguration: Equatable {
   }
 }
 
-/// The files Codex reads its settings from: the user's and the system's, then the project's.
+/// The files Codex reads its settings from: the user's and the system's, then the project's. The
+/// strongest comes first in each.
 struct CodexConfigurationFiles {
   var user: [CodexConfiguration]
   var project: [CodexConfiguration] = []

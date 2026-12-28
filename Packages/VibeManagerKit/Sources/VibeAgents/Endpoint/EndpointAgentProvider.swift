@@ -215,7 +215,8 @@ public struct EndpointAgentProvider: AgentProvider {
     return AgentLaunchPlan(
       providerID: descriptor.id, executablePath: plan.executablePath, arguments: plan.arguments,
       environment: plan.environment, workingDirectoryPath: plan.workingDirectoryPath,
-      promptDelivery: plan.promptDelivery, version: plan.version)
+      promptDelivery: plan.promptDelivery, version: plan.version,
+      losesUserLimits: plan.losesUserLimits)
   }
 
   /// The name the harness is given for a model. The CLIs refuse a `/` in a model's name, and
@@ -376,7 +377,8 @@ extension EndpointAgentProvider: AgentLaunchPreparing {
     return AgentLaunchPlan(
       providerID: plan.providerID, executablePath: plan.executablePath, arguments: arguments,
       environment: plan.environment, workingDirectoryPath: plan.workingDirectoryPath,
-      promptDelivery: plan.promptDelivery, version: plan.version)
+      promptDelivery: plan.promptDelivery, version: plan.version,
+      losesUserLimits: plan.losesUserLimits)
   }
 
   /// A TOML basic string.
@@ -404,7 +406,7 @@ extension AgentLaunchPlan {
     return AgentLaunchPlan(
       providerID: providerID, executablePath: executablePath, arguments: arguments,
       environment: environment, workingDirectoryPath: workingDirectoryPath,
-      promptDelivery: promptDelivery, version: version)
+      promptDelivery: promptDelivery, version: version, losesUserLimits: losesUserLimits)
   }
 }
 

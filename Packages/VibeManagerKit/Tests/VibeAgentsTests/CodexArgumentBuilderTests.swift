@@ -45,7 +45,7 @@ struct CodexArgumentBuilderTests {
         #expect(
           Array(args[..<separator].drop { $0 != "--approve-for-me" }.prefix(7)) == [
             "--approve-for-me", "-c", #"approvals_reviewer="auto_review""#,
-            "-c", #"approval_policy="on-request""#, "-c", CodexManualSandbox.workspaceOption,
+            "-c", #"approval_policy="on-request""#, "-c", CodexLaunchSandbox.workspaceOption,
           ])
         // Codex refuses `-a` beside it.
         #expect(!args.contains("-a"))
@@ -53,7 +53,7 @@ struct CodexArgumentBuilderTests {
         #expect(
           Array(args[..<separator].drop { $0 != "-a" }.prefix(6)) == [
             "-a", "on-request", "-c", #"approvals_reviewer="user""#,
-            "-c", CodexManualSandbox.workspaceOption,
+            "-c", CodexLaunchSandbox.workspaceOption,
           ])
         #expect(!args.contains("--approve-for-me"))
       }

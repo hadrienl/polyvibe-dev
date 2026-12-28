@@ -98,6 +98,9 @@ public struct AgentLaunchPlan: Hashable, Sendable {
   public let workingDirectoryPath: String
   public let promptDelivery: PromptDelivery
   public let version: AgentVersion?
+  /// The agent starts without limits the user set for it, which could not be kept (#915): said over
+  /// the session.
+  public let losesUserLimits: Bool
 
   public init(
     providerID: AgentProviderID,
@@ -106,7 +109,8 @@ public struct AgentLaunchPlan: Hashable, Sendable {
     environment: [String: String],
     workingDirectoryPath: String,
     promptDelivery: PromptDelivery,
-    version: AgentVersion? = nil
+    version: AgentVersion? = nil,
+    losesUserLimits: Bool = false
   ) {
     self.providerID = providerID
     self.executablePath = executablePath
@@ -115,6 +119,7 @@ public struct AgentLaunchPlan: Hashable, Sendable {
     self.workingDirectoryPath = workingDirectoryPath
     self.promptDelivery = promptDelivery
     self.version = version
+    self.losesUserLimits = losesUserLimits
   }
 
   public var executableURL: URL {

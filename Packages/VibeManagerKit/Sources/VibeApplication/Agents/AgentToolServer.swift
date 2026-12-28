@@ -60,7 +60,8 @@ extension AgentLaunchPlan {
       environment: environment,
       workingDirectoryPath: workingDirectoryPath,
       promptDelivery: promptDelivery,
-      version: version
+      version: version,
+      losesUserLimits: losesUserLimits
     )
   }
 }

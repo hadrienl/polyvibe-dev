@@ -129,6 +129,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// The approval mode each running agent was started with (#915), which it keeps until it ends;
   /// none for one a version that did not write it down left running.
   public private(set) var launchApprovals: [SessionID: AgentLaunchApproval] = [:]
+  /// The running agents started without limits the user set for them, until the user has read so.
+  public internal(set) var sessionsWithoutUserLimits: Set<SessionID> = []
   /// The files written for the launches (#826); `nil` where no launch needs any.
   public var launchFiles: AgentLaunchFiles?
   private var firstMessages: [SessionID: (terminal: any TerminalSession, task: Task<Void, Never>)] =
@@ -321,6 +323,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       return .failed(reason: nil)
     }
     launchApprovals[session.id] = AgentLaunchApproval(plan.arguments)
+    if plan.losesUserLimits { sessionsWithoutUserLimits.insert(session.id) }
     // Before anything that waits, the disk above all: the agent already runs, and its tools are
     // refused until its process is known (#847).
     if case .running(let processIdentifier) = await terminal.state() {
@@ -382,7 +385,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // nothing left to look for at the next launch.
     if case .running(let processIdentifier) = await terminal.state() {
       await recorder?.started(
-        session.id, processGroup: processIdentifier, approval: AgentLaunchApproval(plan.arguments))
+        session.id, processGroup: processIdentifier, approval: AgentLaunchApproval(plan.arguments),
+        losesUserLimits: plan.losesUserLimits)
     }
     startedAt[session.id] = launchedAt
     if case .typedOnceReady(let command) = plan.promptDelivery {
@@ -1132,6 +1136,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     if let observer { observers[session.id] = observer }
     startedAt[session.id] = .now
     launchApprovals[session.id] = inherited?.approval
+    if inherited?.losesUserLimits == true { sessionsWithoutUserLimits.insert(session.id) }
     watchForExit(id: session.id, terminal: terminal)
     // The hooks it was started with still write to its log: what it did meanwhile is read from
     // where the last launch stopped.
@@ -1155,7 +1160,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // written its conversation hands the same identifier to the next instance.
     await recorder?.started(
       session.id, processGroup: processIdentifier, awaitedResumeIdentifier: awaited,
-      approval: inherited?.approval)
+      approval: inherited?.approval, losesUserLimits: inherited?.losesUserLimits ?? false)
     // The side terminals it kept running are taken back with it.
     await sideTerminals?.sessionAdopted(session.id)
     return true
@@ -1470,6 +1475,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     activityTasks.removeValue(forKey: id)?.cancel()
     startedAt[id] = nil
     launchApprovals[id] = nil
+    sessionsWithoutUserLimits.remove(id)
     return observers.removeValue(forKey: id)
   }
 

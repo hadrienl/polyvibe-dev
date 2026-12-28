@@ -30,7 +30,8 @@ struct ApprovalNoticeTests {
   /// A workspace whose sessions run, each started with its arguments, Auto chosen for the agent.
   private func running(
     _ sessions: [(WorkSession, [String])], history: String = "",
-    store: any SessionRuntimeStateStore = EphemeralSessionRuntimeStateStore()
+    store: any SessionRuntimeStateStore = EphemeralSessionRuntimeStateStore(),
+    losesUserLimits: Bool = false
   ) async throws -> (AppModel, SessionLauncher, WorkspaceSupervisor) {
     let supervisor = WorkspaceSupervisor(history: Array(history.utf8))
     let repository = WorkspaceRepository(sessions: sessions.map(\.0))
@@ -51,7 +52,7 @@ struct ApprovalNoticeTests {
         providerID: AgentProviderID(session.agent?.providerID ?? ""),
         executablePath: "/usr/bin/true", arguments: arguments, environment: [:],
         workingDirectoryPath: try #require(RestartSession.workingDirectoryPath(of: session)),
-        promptDelivery: .none)
+        promptDelivery: .none, losesUserLimits: losesUserLimits)
       await launcher.launch(session: session, plan: plan)
     }
     await model.reload()
@@ -135,6 +136,27 @@ struct ApprovalNoticeTests {
     #expect(model.pendingApprovalRestarts.isEmpty)
     model.setApprovalMode(nil, for: Self.stub)
     #expect(model.approvalNotice(for: subject.id) != nil)
+  }
+
+  @Test("Limits of the user's that could not be kept are said, until put away")
+  func lostLimits() async throws {
+    let subject = session()
+    let store = EphemeralSessionRuntimeStateStore()
+    let (model, launcher, _) = try await running(
+      [(subject, Self.manual)], store: store, losesUserLimits: true)
+    let notice = try #require(model.approvalNotice(for: subject.id))
+    #expect(notice.reason == .losesUserLimits)
+    #expect(notice.title.contains("Stub Agent"))
+    #expect(!notice.canRestart)
+    let record = try #require(await store.read()?.sessions.first)
+    #expect(record.losesUserLimits)
+    #expect(record.awaiting("later").losesUserLimits)
+    let data = try JSONEncoder().encode(record)
+    #expect(try JSONDecoder().decode(SessionRuntimeRecord.self, from: data) == record)
+
+    model.closeApprovalNotice(subject.id)
+    #expect(model.approvalNotice(for: subject.id) == nil)
+    #expect(launcher.sessionsWithoutUserLimits.isEmpty)
   }
 
   @Test("The mode is written down for the next Polyvibe, and forgotten with the agent")

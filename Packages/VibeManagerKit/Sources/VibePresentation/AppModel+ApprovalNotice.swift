@@ -24,13 +24,17 @@ extension AppModel {
   }
 
   public func approvalNotice(for id: SessionID) -> ConversationApprovalNotice? {
-    guard keepsAutoAgainstChoice(id), !closedApprovalNotices.contains(id),
-      let provider = agentProvider(of: id)
+    guard let provider = agentProvider(of: id) else { return nil }
+    let name = agentDescriptors.first { $0.id == provider }?.displayName ?? provider.rawValue
+    if keepsAutoAgainstChoice(id), !closedApprovalNotices.contains(id) {
+      return ConversationApprovalNotice(
+        agentName: name, canRestart: canRestartInPlace(id),
+        isPending: pendingApprovalRestarts.contains(id))
+    }
+    guard let launcher, launcher.sessionsWithoutUserLimits.contains(id), launcher.isRunning(id)
     else { return nil }
     return ConversationApprovalNotice(
-      agentName: agentDescriptors.first { $0.id == provider }?.displayName ?? provider.rawValue,
-      canRestart: canRestartInPlace(id),
-      isPending: pendingApprovalRestarts.contains(id))
+      reason: .losesUserLimits, agentName: name, canRestart: false, isPending: false)
   }
 
   /// Restarts the agent in the mode chosen, its conversation resumed, as soon as it is done.
@@ -42,6 +46,10 @@ extension AppModel {
 
   /// Puts the notice away until another mode is chosen, and drops the restart waiting.
   public func closeApprovalNotice(_ id: SessionID) {
+    if approvalNotice(for: id)?.reason == .losesUserLimits {
+      launcher?.sessionsWithoutUserLimits.remove(id)
+      return
+    }
     pendingApprovalRestarts.remove(id)
     closedApprovalNotices.insert(id)
   }

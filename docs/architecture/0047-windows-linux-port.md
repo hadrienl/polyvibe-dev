@@ -2865,19 +2865,22 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   `/clear`: Auto was lost there, or gave way to the full access that file asked for. The mode is
   therefore said with `-c` options too — the reviewer, the policy, the sandbox — which win over the
   file until the process ends (tried on 0.153 and 0.179). Nothing is written in the user's
-  `~/.codex`. **Manual** names a sandbox as well, `CodexManualSandbox`: the workspace, never full
-  access, or read-only when the user's file says so, names a permission profile of theirs (its
-  content is read again at `/new`), cannot be read or has a value unknown, or when the conversation
-  was left so. A project's `.codex/config.toml` counts too, only to make it stricter. Codex's
-  read-only and workspace sandboxes read the whole disk: what a permission profile of the user's
-  forbids to read is not forbidden in Manual, nor in Auto. In both modes the workspace is Codex's
-  `:workspace`, without what `[sandbox_workspace_write]` adds or takes out: Manual is read-only when
-  a temporary folder is taken out, Auto writes there. On Windows it is `sandbox_mode`, which Codex
-  takes for read-only when its sandbox is off, and which keeps that table: Manual is read-only when
-  the table adds a folder or the network, Auto keeps them, and in both what is added there after the
-  launch counts from the next `/new`. Codex 0.179 resumes a conversation with the reviewer it was
-  left with: As Set in the CLI, one left in Auto is resumed with `user`, unless the user's file asks
-  for the automatic review. An Auto chosen in Codex itself is dropped the same way.
+  `~/.codex`. The sandbox is `CodexLaunchSandbox`, on the three systems. It never takes away a limit
+  the user wrote, and in Manual never widens one. A permission profile of the user's keeps its name,
+  and so what it forbids to read; what it writes past the workspace, and the network, are taken back
+  by naming it again with `-c permissions.<name>={…}`. No profile is made up: 0.179 refuses to
+  resume a conversation whose profile it does not find. The name is kept rather than a copy: what
+  the user changes in that profile during the session counts from the next `/new`, but for what was
+  taken back. Without a profile it is Codex's `:workspace`, without what `[sandbox_workspace_write]`
+  adds; when that table takes a temporary folder out, `sandbox_mode`, which keeps the whole table —
+  in Manual, read-only if it adds anything too. Manual is read-only when the user's file, a
+  project's or the conversation resumed is. A project may tighten the profile, never widen it; one
+  that names its own, a profile not understood or a file that cannot be read makes the session
+  read-only, in both modes, and the session says over it that the profile was not kept. On Windows
+  with its sandbox off, Codex asks before each command under any of these (read in its sources, not
+  tried). Codex 0.179 resumes a conversation with the reviewer it was left with: As Set in the CLI,
+  one left in Auto is resumed with `user`, unless the user's file asks for the automatic review. An
+  Auto chosen in Codex itself is dropped the same way.
 - **A mode chosen since** applies when the session restarts. One started in Auto that is no longer to
   be says so — over its conversation or its terminal, and over the session on Windows and Linux —
   with Restart, which waits for the agent to be done; nothing restarts by itself. The mode of a

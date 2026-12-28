@@ -52,7 +52,7 @@ struct CodexAgentProviderTests {
     #expect(!unset.arguments.contains("--approve-for-me"))
     #expect(!unset.arguments.contains("-a"))
     #expect(!unset.arguments.contains { $0.contains("approvals_reviewer") })
-    #expect(!unset.arguments.contains(CodexManualSandbox.workspaceOption))
+    #expect(!unset.arguments.contains(CodexLaunchSandbox.workspaceOption))
     preferences.setMode(.autoReview, for: CodexAgentProvider.id)
     let auto = try await agent.launchPlan(for: request)
     #expect(auto.arguments.contains("--approve-for-me"))
@@ -94,7 +94,7 @@ struct CodexAgentProviderTests {
     request.approvalMode = .manual
     let manual = try await agent.launchPlan(for: request)
     #expect(manual.arguments.contains(#"sandbox_mode="read-only""#))
-    #expect(!manual.arguments.contains(CodexManualSandbox.workspaceOption))
+    #expect(!manual.arguments.contains(CodexLaunchSandbox.workspaceOption))
 
     // Another conversation is resumed as it was before.
     request.resume = .identifier("01a25387-8e94-75b1-9886-7915f317f2d6")

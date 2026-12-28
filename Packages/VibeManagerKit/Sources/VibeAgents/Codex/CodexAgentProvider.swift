@@ -221,8 +221,9 @@ public struct CodexAgentProvider: AgentProvider {
         workingDirectoryPath: plan.workingDirectoryPath, environment: plan.environment)
     }
     switch request.approvalMode {
-    case .manual:
-      return CodexManualSandbox.strictest(files(), saved: saved).applied(to: plan)
+    case .manual?, .autoReview?:
+      return CodexLaunchSandbox(for: request.approvalMode ?? .manual, files(), saved: saved)
+        .applied(to: plan)
     case nil:
       // Codex gives a conversation resumed the reviewer it was left with (seen on 0.179): one left
       // in Auto would stay in it, when its own setting is what is asked for.
@@ -232,8 +233,6 @@ public struct CodexAgentProvider: AgentProvider {
         contentsOf: ["-c", #"approvals_reviewer="user""#],
         at: arguments.firstIndex(of: "--") ?? arguments.endIndex)
       return plan.replacing(arguments: arguments)
-    case .autoReview:
-      return plan
     }
   }
 }

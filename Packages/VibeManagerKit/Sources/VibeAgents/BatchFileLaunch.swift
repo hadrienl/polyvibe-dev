@@ -84,11 +84,12 @@ enum BatchFileLaunch {
 }
 
 extension AgentLaunchPlan {
-  func replacing(arguments: [String]) -> AgentLaunchPlan {
+  func replacing(arguments: [String], losesUserLimits: Bool? = nil) -> AgentLaunchPlan {
     AgentLaunchPlan(
       providerID: providerID, executablePath: executablePath, arguments: arguments,
       environment: environment, workingDirectoryPath: workingDirectoryPath,
-      promptDelivery: promptDelivery, version: version)
+      promptDelivery: promptDelivery, version: version,
+      losesUserLimits: losesUserLimits ?? self.losesUserLimits)
   }
 }
 
