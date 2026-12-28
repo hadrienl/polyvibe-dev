@@ -27,24 +27,22 @@ jobs:
           $t = $env:RUNNER_TEMP
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
           "cdb $((Get-Item $cdb).VersionInfo.FileVersion), dbghelp $((Get-Item (Join-Path (Split-Path $cdb) 'dbghelp.dll')).VersionInfo.FileVersion)"
-          & $cdb -c ".dump /m $t\start.dmp; q" "$t\package\Polyvibe.exe" | Select-Object -Last 5
-          $ask = '!sym noisy; .reload /f Polyvibe.exe; lmvm Polyvibe; ln Polyvibe+0x558b78; ln Polyvibe+0x558b48; ln Polyvibe+0x217c6f8; x Polyvibe!mainCRTStartup; q'
-          function Read-It($name, $images, $symbols) {
+          # Stopped at Polyvibe's own entry, then written as each flag has it: r leaves out what is not
+          # a pointer, R the folders of the modules. rRt is what the application writes.
+          $kinds = 'm', 'mr', 'mR', 'mrRtu'
+          $write = ($kinds | ForEach-Object { ".dump /$_ $t\$($_.Replace('R','P')).dmp" }) -join '; '
+          & $cdb -c "bp Polyvibe+0x558b40; g; kc; $write; q" "$t\package\Polyvibe.exe" | Select-Object -Last 45
+          Get-ChildItem $t -Filter *.dmp | ForEach-Object { "$($_.Name) $($_.Length)" }
+          $server = "srv*$t\cache*https://msdl.microsoft.com/download/symbols"
+          function Read-It($name, $dump, $images, $symbols, $ask) {
             "::group::$name"
-            $clock = [Diagnostics.Stopwatch]::StartNew()
-            $arguments = @('-z', "$t\start.dmp", '-y', $symbols)
-            if ($images) { $arguments += @('-i', $images) }
-            & $cdb @arguments -c $ask 2>&1 | Select-Object -Skip 20 | ForEach-Object { "$_" }
-            "$name took $($clock.Elapsed)"
+            & $cdb -z "$t\$dump.dmp" -y $symbols -i $images -c $ask 2>&1 | ForEach-Object { "$_" } |
+              Where-Object { $_ -and $_ -notmatch 'NatVis|Repository' } | Select-Object -Skip 22
             "::endgroup::"
           }
-          Read-It 'as the proof does' "$t\package" "$t\symbols"
-          Read-It 'without the program' $null "$t\symbols"
-          $strip = 'C:\Program Files\LLVM\bin\llvm-objcopy.exe'
-          if (Test-Path $strip) {
-            New-Item -ItemType Directory "$t\bare" | Out-Null
-            & $strip --strip-debug "$t\package\Polyvibe.exe" "$t\bare\Polyvibe.exe"
-            Get-Item "$t\package\Polyvibe.exe", "$t\bare\Polyvibe.exe" | ForEach-Object { "$($_.FullName) $($_.Length)" }
-            Read-It 'program without its DWARF' "$t\bare" "$t\symbols"
-          } else { "no llvm-objcopy" }
+          foreach ($k in 'm', 'mr', 'mP', 'mrPtu') {
+            Read-It "$k, plain" $k "$t\package" "$t\symbols" '!sym noisy; ~0s; kc 60; lmvm Polyvibe; q'
+          }
+          Read-It 'as the proof does, noisy' 'mrPtu' "$t\package;$server" "$t\symbols;$server" '!sym noisy; ~0s; kc 60; k 60; lmvm Polyvibe; q'
+          Read-It 'as the proof does' 'mrPtu' "$t\package;$server" "$t\symbols;$server" '.echo FIRST; ~0s; kc 200; .echo END; q'
           exit 0
