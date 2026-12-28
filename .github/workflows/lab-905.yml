@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [replay, replay-again, replay-heap, children, children-heap]
+        scenario: [replay-web, replay-web-again, replay-web-heap, children-web, children-web-heap]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The published beta 3 and the Windows App Runtime

@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force $bin, $home905, $work | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'fake_codex.py') $bin
 if ($Scenario -like '*quota*') { $env:LAB_QUOTA = '1'; $env:LAB_RESET = if ($Scenario -like '*relaunch*') { '1200' } else { '150' }; $Seconds = 400 }
 if ($Scenario -like 'ask*') { $env:LAB_ASKS = '1' }
-if ($Scenario -match '^(replay|children)') { $env:LAB_MODE = $Matches[1]; $env:LAB_ASKS = '1'; $env:LAB_QUOTA = '1'; $env:LAB_RESET = '3000' }
+if ($Scenario -match '^(replay|children)') { $env:LAB_MODE = $Matches[1]; if ($Scenario -like '*-web*') { $env:LAB_WEB = '1' }; $env:LAB_ASKS = '1'; $env:LAB_QUOTA = '1'; $env:LAB_RESET = '3000' }
 python (Join-Path $PSScriptRoot 'prepare.py') $data $home905 $bin $work
 if ($LASTEXITCODE) { throw 'prepare failed' }
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Polyvibe.exe'
@@ -57,6 +57,11 @@ $animated = 0; [void][Lab]::SystemParametersInfoW(0x1042, 0, [ref] $animated, 0)
 [void][Lab]::SystemParametersInfoW(0x1043, 0, [IntPtr] 1, 2)
 $now = 0; [void][Lab]::SystemParametersInfoW(0x1042, 0, [ref] $now, 0)
 Write-Host "animations: $animated, then $now"
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop; Start-Sleep -Seconds 2 } catch { Write-Host "screen: $($_.Exception.Message)" }
+$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; Write-Host "screen: $($b.Width) x $($b.Height)"
+if ($env:LAB_WEB) { Start-Process (Get-Command python).Source -WindowStyle Hidden -ArgumentList ('"' + (Join-Path $PSScriptRoot '..\web-pages.py') + '" 8506 8507') }
+function Has-Web { $process.Refresh(); [bool]@($process.Modules | Where-Object { $_.ModuleName -eq 'EmbeddedBrowserWebView.dll' }).Count }
+$webs = 0
 $slow = if ($heap -ge 0) { 4 } else { 1 }
 # The first card of the sidebar's panel, not the one of the conversation.
 function Card-Spot {
@@ -202,21 +207,23 @@ if ($env:LAB_MODE) {
       Watch 4000
     }
     if ($cycle -le 3) { Save-Screen "after-$cycle" }
+    if (-not $process.HasExited) { try { if (Has-Web) { $webs += 1 } } catch { Write-Host "modules: $($_.Exception.Message)" } }
     $log = "$data\Logs\app.jsonl"
     $answered += @(Select-String -Path $log -Pattern 'request.answered' -SimpleMatch -ErrorAction SilentlyContinue).Count
     $waits += @(Select-String -Path $log -Pattern 'session.quotaWait"' -SimpleMatch -ErrorAction SilentlyContinue).Count
     $made += @(Select-String -Path $log -Pattern 'childCreated' -SimpleMatch -ErrorAction SilentlyContinue).Count
-    Say "cycle $cycle, agents $(Running), answered $answered, emptied $emptied, waits $waits, children $made"
+    Say "cycle $cycle, agents $(Running), answered $answered, emptied $emptied, waits $waits, children $made, web $webs"
     if ($process.HasExited) { $crashed = $true; break }
     # Ended all at once, the host too, then the same data again.
-    Stop-Process -Name Polyvibe, codex, python, python3 -Force -ErrorAction SilentlyContinue
+    Stop-Process -Name Polyvibe, codex, msedgewebview2 -Force -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*fake_codex*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 800
     foreach ($pair in @(@($data, 'pristine-data'), @($home905, 'pristine-codex'))) {
       Remove-Item $pair[0] -Recurse -Force -ErrorAction SilentlyContinue
       Copy-Item "$root\$($pair[1])" $pair[0] -Recurse -Force
     }
   }
-  Write-Host "REPLAYED $cycle cycles, answered $answered, emptied $emptied, waits $waits, children $made"
+  Write-Host "REPLAYED $cycle cycles, answered $answered, emptied $emptied, waits $waits, children $made, web $webs"
   if ($crashed) { Write-Host ('CRASHED in cycle {0}, exit code 0x{1:X8}, {2:N1} s after the launch' -f $cycle, $process.ExitCode, ((Get-Date) - $at).TotalSeconds); Show-Crash; exit 1 }
   Write-Host 'ALIVE'
   Get-Content "$data\Logs\app.jsonl" -Tail 30 -ErrorAction SilentlyContinue
