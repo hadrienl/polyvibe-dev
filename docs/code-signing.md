@@ -52,8 +52,8 @@ these steps, with the token once there is one.
   what the updates read (#515).
 - **Checked when signed:** `verify-signature.ps1`, with signtool: valid, by SignPath Foundation, with
   a timestamp. `Scripts/ci/signature-windows.ps1` proves it on a certificate made for the test.
-- **Not signed:** `PolyvibeCrash.dll` (#905), this repository's own, which the request to SignPath is
-  to name beside the program; the libraries of other projects, as SignPath asks; and Inno Setup's uninstaller,
+- **Not signed:** `PolyvibeCrash.exe` and `PolyvibeCrash.dll` (#905), this repository's own, which the
+  request to SignPath is to name beside the program; the libraries of other projects, as SignPath asks; and Inno Setup's uninstaller,
   which it writes into the installer when compiling.
 - **SignPath's action** is pinned to a commit, and followed by Dependabot.
 
@@ -66,7 +66,7 @@ open-source component", but "you may include System Libraries", as section 1 of 
 | Component | Licence, origin | Open source | Against the rule? |
 | --- | --- | --- | --- |
 | `Polyvibe.exe`, its texts and resources | MIT, this repository | Yes | No |
-| `PolyvibeCrash.dll` (#905), with Microsoft's static C runtime linked in | MIT, this repository | Yes | No |
+| `PolyvibeCrash.exe` and `PolyvibeCrash.dll` (#905), with Microsoft's static C runtime linked in | MIT, this repository | Yes | No |
 | Swift packages, linked in (SwiftCrossUI, swift-winui, SwiftTerm, swift-crypto…) | MIT, BSD, Apache 2.0 and similar | Yes | No |
 | whisper.cpp, linked in | MIT | Yes | No |
 | Swift runtime, Foundation, with ICU, curl, libxml2, zlib, Brotli | Apache 2.0, Unicode, curl, MIT, zlib; from swift.org | Yes | No: "unsigned binaries of upstream OSS projects" are allowed |

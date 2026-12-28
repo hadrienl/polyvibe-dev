@@ -3,7 +3,8 @@
   import Foundation
   import VibeDesktopComposition
 
-  /// Has Windows Error Reporting call `PolyvibeCrash.dll` when Polyvibe stops dead (#905).
+  /// Has `PolyvibeCrash.exe` wait for Polyvibe to stop dead, and Windows Error Reporting call
+  /// `PolyvibeCrash.dll` when that one was not told (#905).
   @MainActor
   final class WindowsCrashKeeper: CrashFileKeeper {
     private let module: String

@@ -2,14 +2,15 @@
 inside WinUI, for real, and what is left is read.
 
 The crash is swift-winui's own (#756): in the multi-threaded apartment, a UI Automation client kills
-the window in Microsoft.UI.Xaml.dll. While the log is on, nothing is set for the computer, as on a
-user's: only what the application registers for itself.
+the window in Microsoft.UI.Xaml.dll. Nothing is set for the computer, as on a user's. Each crash must
+leave its file through PolyvibeCrash.exe. Then that helper is stopped before the crash, which leaves
+PolyvibeCrash.dll and Windows Error Reporting: it misses many crashes of any program on these
+machines, so several are allowed there, and how many it took is said.
 
 Usage: crash_files_windows.py, with the folder of the application in POLYVIBE_PACKAGE and the one of
 Polyvibe.pdb in POLYVIBE_SYMBOLS. The logs and the stacks go in the working directory.
 """
 
-import contextlib
 import os
 import pathlib
 import plistlib
@@ -26,7 +27,7 @@ from settings_pages import Application, packaged_application, stored_files
 
 KEPT = 3
 MODULES = r"Software\Microsoft\Windows\Windows Error Reporting\RuntimeExceptionHelperModules"
-LOCAL_DUMPS = r"SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Polyvibe.exe"
+WAITING = "PolyvibeCrash.exe"
 CANARY = f"VIBE-CANARY-{uuid.uuid4()}"
 # Asks for the whole tree, the focused element and the one under a point, until the window is gone.
 CLIENT = """
@@ -67,14 +68,22 @@ def set_detailed_log(is_on):
     files[0].write_bytes(plistlib.dumps(stored))
 
 
-def crash(executable, output, work, name):
-    """One launch, stopped dead. Its exit code."""
+def helper_waits():
+    """Whether the helper's process is there."""
+    listed = subprocess.run(
+        ["tasklist", "/FI", f"IMAGENAME eq {WAITING}", "/NH"], capture_output=True, text=True, check=True).stdout
+    return WAITING.lower() in listed.lower()
+
+
+def crash(executable, output, work, name, before=lambda: None):
+    """One launch, stopped dead, `before` being done once its window is there."""
     os.environ["POLYVIBE_APARTMENT"] = "mta"
     try:
         application = Application(executable, output, work, name)
     finally:
         del os.environ["POLYVIBE_APARTMENT"]
     try:
+        before()
         client = subprocess.Popen(
             ["powershell", "-NoProfile", "-Command", CLIENT.replace("PID", str(application.process.pid))],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -87,19 +96,6 @@ def crash(executable, output, work, name):
     finally:
         application.stop()
     check(f"{name}: stopped dead, exit code {code & 0xFFFFFFFF:#x}", (code & 0xFFFFFFFF) >= 0x80000000)
-
-
-@contextlib.contextmanager
-def local_dumps(folder):
-    """Windows' own files of the crashes, set for the computer: the runner's, and taken away after."""
-    folder.mkdir()
-    key = rf"HKLM\{LOCAL_DUMPS}"
-    for name, kind, value in (("DumpFolder", "REG_SZ", str(folder)), ("DumpType", "REG_DWORD", "1")):
-        subprocess.run(["reg", "add", key, "/v", name, "/t", kind, "/d", value, "/f"], capture_output=True, check=True)
-    try:
-        yield
-    finally:
-        subprocess.run(["reg", "delete", key, "/f"], capture_output=True, check=True)
 
 
 def wait_for(read, seconds):
@@ -179,39 +175,47 @@ def main():
         first = Application(executable, output, work, "first")
         first.quit()
 
-        # Off: with Windows' own setting for the computer, to know that it did take the crash.
         set_detailed_log(False)
-        own = work / "own"
-        taken = 0
-        with local_dumps(own):
-            for turn in range(1, 7):
-                crash(executable, output, work, f"off-{turn}")
-                taken = len(wait_for(lambda: crash_files(own), 10))
-                if taken:
-                    break
-        check("detailed log off: Windows took a crash", taken)
-        check("detailed log off: no file of ours", not folder.exists())
+        crash(executable, output, work, "off", lambda: check("detailed log off: no helper", not helper_waits()))
         check("detailed log off: nothing registered", not registered(helper))
+        time.sleep(3)
+        check("detailed log off: no file", not folder.exists())
 
-        # On: Windows does not take every crash. How many it takes is said.
         set_detailed_log(True)
-        seen, crashes = [], 0
-        while len(seen) < KEPT + 1 and crashes < 14:
-            crashes += 1
-            crash(executable, output, work, f"on-{crashes}")
-            check(f"on-{crashes}: registered for this user", registered(helper))
-            fresh = wait_for(lambda: [f for f in crash_files(folder) if f not in seen], 10)
-            check(f"on-{crashes}: {len(fresh)} file more", len(fresh) <= 1)
+        seen = []
+        for turn in range(1, KEPT + 2):
+            crash(executable, output, work, f"on-{turn}", lambda: check("the helper waits", helper_waits()))
+            # Written before the process ends: nothing is waited for.
+            fresh = [f for f in crash_files(folder) if f not in seen]
+            check(f"on-{turn}: its file is there", len(fresh) == 1)
             seen += fresh
-            if fresh and reading is None:
+            check(f"on-{turn}: the helper is gone", wait_for(lambda: not helper_waits(), 10))
+            if reading is None:
                 # Read while the next ones are made: Microsoft's symbols are long to come.
                 copy = work / "read.dmp"
                 shutil.copy(fresh[0], copy)
                 reading = read_stacks(copy, package, os.environ["POLYVIBE_SYMBOLS"], work / "symbols")
-        print(f"MEASURED: {len(seen)} files for {crashes} crashes", flush=True)
-        check(f"{KEPT + 1} files were made", len(seen) == KEPT + 1)
         time.sleep(1)
         check(f"the last {KEPT} are kept, nothing else", sorted(folder.iterdir()) == sorted(seen[-KEPT:]))
+
+        def leave_windows_alone():
+            subprocess.run(["taskkill", "/F", "/IM", WAITING], capture_output=True, check=True)
+            check("Windows alone: registered for this user", registered(helper))
+            # Started by Windows at the first crash otherwise, which is then missed.
+            subprocess.run(["sc", "start", "wersvc"], capture_output=True, check=False)
+
+        kept, crashes = crash_files(folder), 0
+        fresh = []
+        while not fresh and crashes < 14:
+            crashes += 1
+            crash(executable, output, work, f"windows-{crashes}", leave_windows_alone)
+            fresh = wait_for(lambda: [f for f in crash_files(folder) if f not in kept], 6)
+        print(f"MEASURED: Windows alone kept {len(fresh)} file for {crashes} crashes", flush=True)
+        check("Windows alone: a file is made", len(fresh) == 1)
+        where = (alone := Dump(fresh[0])).module_at(alone.address)
+        check("Windows alone: it says where it stopped", where and where[2].lower() == "microsoft.ui.xaml.dll")
+        seen = crash_files(folder)
+        check(f"{KEPT} files still", len(seen) == KEPT)
 
         dump = Dump(work / "read.dmp")
         where = dump.module_at(dump.address)
@@ -241,6 +245,7 @@ def main():
 
         set_detailed_log(False)
         last = Application(executable, output, work, "off-again")
+        check("off again: no helper", not helper_waits())
         check("off again: the files are deleted", not folder.exists())
         last.quit()
     finally:

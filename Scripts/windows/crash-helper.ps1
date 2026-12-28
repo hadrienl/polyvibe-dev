@@ -1,6 +1,7 @@
-# Builds PolyvibeCrash.dll (#905), which Windows Error Reporting loads to keep a small file of a crash
-# while the detailed log is on. With Visual Studio's own compiler and the C runtime inside: WerFault.exe
-# loads it alone, without the libraries of the application.
+# Builds PolyvibeCrash.exe and PolyvibeCrash.dll (#905), which keep a small file of a crash while the
+# detailed log is on: the first waits beside the application, the second is loaded by Windows Error
+# Reporting. With Visual Studio's own compiler and the C runtime inside: WerFault.exe loads the .dll
+# alone, without the libraries of the application.
 #
 # Usage: crash-helper.ps1 -Output <folder>
 param([Parameter(Mandatory)] [string] $Output)
@@ -16,11 +17,13 @@ try {
 @echo off
 call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 cd /d "$work" || exit /b 1
-cl /nologo /W4 /WX /O2 /MT /GS /guard:cf /LD /I "$application\Sources\CCrashFiles\include" "$application\CrashHelper\crash_helper.c" /Fe:PolyvibeCrash.dll /link /NOLOGO /INCREMENTAL:NO /GUARD:CF dbghelp.lib
+set CL=/nologo /W4 /WX /O2 /MT /GS /guard:cf /I "$application\Sources\CCrashFiles\include"
+cl /LD "$application\CrashHelper\crash_helper.c" /Fe:PolyvibeCrash.dll /link /NOLOGO /INCREMENTAL:NO /GUARD:CF dbghelp.lib || exit /b 1
+cl /DPOLYVIBE_CRASH_PROGRAM "$application\CrashHelper\crash_helper.c" /Fe:PolyvibeCrash.exe /link /NOLOGO /INCREMENTAL:NO /GUARD:CF /SUBSYSTEM:WINDOWS dbghelp.lib
 "@
   & $env:ComSpec /d /c (Join-Path $work 'build.cmd') | Out-Host
-  if ($LASTEXITCODE -ne 0) { throw 'PolyvibeCrash.dll did not build.' }
-  Copy-Item (Join-Path $work 'PolyvibeCrash.dll') $Output
+  if ($LASTEXITCODE -ne 0) { throw 'The crash helpers did not build.' }
+  Copy-Item (Join-Path $work 'PolyvibeCrash.dll'), (Join-Path $work 'PolyvibeCrash.exe') $Output
 } finally {
   Remove-Item -Recurse -Force $work
 }

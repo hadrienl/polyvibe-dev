@@ -131,13 +131,19 @@ the calls that led to it do.
 
 - While the detailed log is on, and then only, a crash may leave a minidump in `CrashDumps`, in the data
   folder, which the user alone reads. Three at most, the last ones; turning the log off deletes them.
-- It is not written by the process that falls, whose memory cannot be trusted any more. The
-  application registers `PolyvibeCrash.dll` with Windows Error Reporting
-  (`WerRegisterRuntimeExceptionModule`, and the list `RuntimeExceptionHelperModules` of the user's
-  own registry, without an administrator); Windows loads it in `WerFault.exe`, from where it reads
-  the process. It never claims the crash: Windows' own report goes on. Microsoft does not document
-  that the user's list is enough, so the job “Interface proof” checks it on real crashes of WinUI.
-  Windows Error Reporting does not take every crash: no file does not mean no crash.
+- It is not written by the process that falls, whose memory cannot be trusted any more, but by
+  another, in one of two ways. Windows' own report goes on after either.
+  - `PolyvibeCrash.exe` is started with the setting and waits. The application's last exception
+    filter wakes it, and holds the process, ten seconds at most, until the file is written. It ends
+    with the application, or with the setting.
+  - `PolyvibeCrash.dll` is registered with Windows Error Reporting
+    (`WerRegisterRuntimeExceptionModule`, and the list `RuntimeExceptionHelperModules` of the user's
+    own registry, without an administrator), which loads it in `WerFault.exe`. It serves the ends
+    that reach no filter (a fail-fast, a full stack), and writes nothing when the first has.
+- The second alone was not enough: on GitHub's machines Windows Error Reporting took 3 crashes of
+  Polyvibe out of 14, and none of 10 of a program unrelated to it. For the ends that reach no filter,
+  no file therefore does not mean no crash. Microsoft does not document that the user's list is enough
+  either: the job “Interface proof” checks both ways on real crashes of WinUI.
 - It holds the threads and their stacks, the registers, the modules and their versions. Not the heap,
   the environment or the command line, nor the folders of the modules. Windows blanks in the stacks
   what the calls do not need (`MiniDumpFilterMemory`), which is no promise: **the file may hold

@@ -3,8 +3,8 @@ import VibeApplication
 import VibePersistence
 import VibePresentation
 
-/// What has the system keep a small file when the application stops dead (#905): Windows Error
-/// Reporting. There is none on Linux.
+/// What has another process keep a small file when the application stops dead (#905): a helper of
+/// its own, or Windows Error Reporting. There is none on Linux.
 @MainActor
 public protocol CrashFileKeeper {
   /// From now on, in `folder`, which exists. False when the system refuses it.
