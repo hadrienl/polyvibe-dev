@@ -137,6 +137,14 @@ struct CodexLaunchSandboxTests {
         "[permissions.dev.workspace_roots]\n\"~/other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\"**/.env\" = \"deny\"",
         "{'filesystem'={'~/other'={'**/.env'=\"deny\"}},'workspace_roots'={'~/other'=false}}"
       ),
+      (
+        "[permissions.dev.workspace_roots]\n\"/other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\"~notes\" = \"deny\"\n\"~/mail\" = \"deny\"",
+        "{'filesystem'={'/other'={'~notes'=\"deny\"}},'workspace_roots'={'/other'=false}}"
+      ),
+      (
+        "[permissions.dev.workspace_roots]\n\"../other\" = true",
+        "{'workspace_roots'={'../other'=false}}"
+      ),
       // What the profile says over the one it stands on is what counts.
       (
         "[permissions.dev]\nextends = \"base\"\nfilesystem = { \"/a\" = \"deny\" }\n[permissions.base.filesystem]\n\"/a\" = \"write\"\n\"/b\" = \"write\"",
@@ -176,6 +184,8 @@ struct CodexLaunchSandboxTests {
       "[permissions.dev]\nextends = \"gone\"",
       "[permissions.dev]\nextends = \"dev\"", "[permissions.dev]\nnew_right = true",
       "[permissions.dev.filesystem]\n\"/a\" = \"execute\"",
+      "[permissions.dev.workspace_roots]\n\"../other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\".env\" = \"deny\"",
+      "[permissions.dev.workspace_roots]\n\"/other\" = true\n[permissions.dev.filesystem.\":project_roots\"]\n\".env\" = \"deny\"",
       "[permissions.dev.filesystem]\n\"/\\u0061\" = \"deny\"",
       "[permissions.dev.filesystem]\n\"/a&b\" = \"write\"", "list = [ # never closed",
     ] {

@@ -145,10 +145,15 @@ struct CodexHeldProfile {
       if access == "true" {
         held.set(keys, "false")
         // What is forbidden in every folder of the workspace stays so in the one taken out.
-        for (path, access) in said.values
-        where access == "deny" && path.starts(with: ["filesystem", ":workspace_roots"]) {
+        for (path, access) in said.values where access == "deny" && path[0] == "filesystem" {
+          // The former name of the same folders is not followed here.
+          if path[1] == ":project_roots" { return nil }
           // One in the home folder is forbidden by itself, wherever the workspace is.
-          if path.count == 3, path[2].hasPrefix("~") { continue }
+          guard path[1] == ":workspace_roots", path.count < 3 || !Self.isInHome(path[2]) else {
+            continue
+          }
+          // Codex starts with no path relative to the folder there.
+          guard Self.isInHome(keys[1]) || Self.isAbsolute(keys[1]) else { return nil }
           let here: [String] = ["filesystem", keys[1]] + Array(path.dropFirst(2))
           guard said.values[here] == nil || said.values[here] == "deny", !said.meets(here) else {
             return nil
@@ -247,6 +252,16 @@ struct CodexHeldProfile {
     default:
       return nil
     }
+  }
+
+  private static func isInHome(_ path: String) -> Bool {
+    path == "~" || path.hasPrefix("~/") || path.hasPrefix("~\\")
+  }
+
+  /// On any system: the drive of a Windows path, or its share, counts.
+  private static func isAbsolute(_ path: String) -> Bool {
+    path.hasPrefix("/") || path.hasPrefix("\\\\")
+      || path.first?.isLetter == true && [":/", ":\\"].contains(String(path.dropFirst().prefix(2)))
   }
 
   /// Whether a right to write stays in the workspace, without what Codex protects there, and the

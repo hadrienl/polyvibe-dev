@@ -2876,14 +2876,15 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   back. Without a profile it is Codex's `:workspace`, without what `[sandbox_workspace_write]` adds;
   when that table takes a temporary folder out, `sandbox_mode`, which keeps the whole table — in
   Manual, read-only if it adds anything too. Manual is read-only when the user's file, a project's
-  or the conversation resumed is. A project may tighten the user's profile; a path it alone opens is
-  closed. One that names its own profile makes the session read-only, under the user's profile when
-  there is one. A profile not understood, a project's touching it in another way, or a file that
-  cannot be read makes the session read-only too, in both modes, and the session says over it that
-  these permissions were not kept. On Windows with its sandbox off, Codex asks before each command
-  under any of these (read in its sources, not tried). Codex 0.179 resumes a conversation with the
-  reviewer it was left with: As Set in the CLI, one left in Auto is resumed with `user`, unless the
-  user's file asks for the automatic review. An Auto chosen in Codex itself is dropped the same way.
+  or the conversation resumed is. A project may tighten the user's profile; a path that it names to
+  open, and the user does not, is closed. One that names its own profile makes the session
+  read-only, under the user's profile when there is one. A profile not understood, a project's
+  touching it in another way, or a file that cannot be read makes the session read-only too, in both
+  modes, and the session says over it that these permissions were not kept. On Windows with its
+  sandbox off, Codex asks before each command under any of these (read in its sources, not tried).
+  Codex 0.179 resumes a conversation with the reviewer it was left with: As Set in the CLI, one left
+  in Auto is resumed with `user`, unless the user's file asks for the automatic review. An Auto
+  chosen in Codex itself is dropped the same way.
 - **A mode chosen since** applies when the session restarts. One started in Auto that is no longer to
   be says so — over its conversation or its terminal, and over the session on Windows and Linux —
   with Restart, which waits for the agent to be done; nothing restarts by itself. The mode of a
