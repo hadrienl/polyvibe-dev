@@ -413,10 +413,16 @@ struct DesktopAgentsTests {
     #expect(await eventually { await showsOffer() })
     // A launch under way counts as running before it has a pane.
     let pane = try #require(model.pane(for: id))
-    // The application may have told by then that the session waits (#886).
-    let block = await model.typingBlock(of: id)
-    #expect(block == .panel || block == .awaitingUser)
+    // Just drawn, the agent looks at work, its hooks silent before a first turn.
     #expect(await !model.typeCoordinationMessage("Later", into: id))
+    // At rest, the dialog itself holds the message, or the session told to wait on it (#886).
+    #expect(
+      await eventually {
+        let block = await model.typingBlock(of: id)
+        return block == .panel || block == .awaitingUser
+      })
+    #expect(await !model.typeCoordinationMessage("Later", into: id))
+    #expect(await showsOffer())
     #expect(returns() == 0)
     await pane.write([0x0D])
     #expect(await eventually { workspace.messages(of: "codex") == ["remember this"] })
