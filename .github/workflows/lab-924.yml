@@ -1,16 +1,16 @@
 name: Lab 924 (temporary)
 on:
   push:
-    branches: [lab/924-handles]
+    branches: [lab/924-mesure]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: lab-924-handles
+  group: lab-924-mesure
   cancel-in-progress: true
 jobs:
   handles:
-    name: Epic, agents at work
+    name: Beta 3, agents at work
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -19,8 +19,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 52291348536 -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\package"
-          gh run download 52291348536 -R ${{ github.repository }} -n Polyvibe-windows-symbols -D "$env:RUNNER_TEMP\pdb"
+          gh release download 2.0.0-beta.3 -R ${{ github.repository }} -p Polyvibe-windows-x64.zip -D $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP\Polyvibe-windows-x64.zip" "$env:RUNNER_TEMP\package"
+          "LAB_EXE=$((Get-ChildItem "$env:RUNNER_TEMP\package" -Recurse -Filter Polyvibe.exe | Select-Object -First 1).FullName)" >> $env:GITHUB_ENV
           $iss = Get-Content -Raw Scripts/windows/installer.iss
           $null = $iss -match '#define AppRuntimeUrl "([^"]+)"'; $url = $Matches[1]
           $null = $iss -match '#define AppRuntimeHash "([^"]+)"'; $hash = $Matches[1]
@@ -28,7 +29,7 @@ jobs:
           if ((Get-FileHash "$env:RUNNER_TEMP\runtime.exe").Hash -ne $hash) { throw 'hash' }
           Start-Process "$env:RUNNER_TEMP\runtime.exe" -ArgumentList '--quiet' -Wait
       - name: The same measure
-        run: Scripts/ci/lab924/compare.ps1 -Executable "$env:RUNNER_TEMP\package\Polyvibe.exe" -Output "$env:RUNNER_TEMP\lab"
+        run: Scripts/ci/lab924/compare.ps1 -Executable $env:LAB_EXE -Output "$env:RUNNER_TEMP\lab"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
